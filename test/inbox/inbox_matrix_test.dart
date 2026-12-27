@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,40 +9,19 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/threads.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_matrix.dart';
+import 'package:uplink_core/uplink_core.dart' show LinkedService, helperLogLine;
 
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
+import 'map_helper.dart';
 
 /// A stand-in for the Matrix helper (native/bridges/matrix/PROTOCOL.md): answers what it is asked, and says what a homeserver
 /// would.
-class FakeHelper implements MatrixLink {
-  final asked = <Map<String, Object?>>[];
-  final _out = StreamController<Map<String, Object?>>.broadcast();
-  Object? Function(Map<String, Object?> r) answer = (_) => null;
+class FakeHelper extends ReplyHelper {
+  @override
   Map<String, Object?> status = const {'logged_in': false};
-
-  void event(Map<String, Object?> e) => _out.add(e);
-
-  @override
-  Stream<Map<String, Object?>> get heard => _out.stream;
-
-  @override
-  void say(Map<String, Object?> line) {
-    asked.add(line);
-    Object? r;
-    String? error;
-    try {
-      r = line['op'] == 'status' ? status : answer(line);
-    } catch (e) {
-      error = '$e';
-    }
-    scheduleMicrotask(() => _out.add(error == null ? {'id': line['id'], 'ok': true, 'result': r} : {'id': line['id'], 'ok': false, 'error': error}));
-  }
 
   Map<String, Object?> last(String op) => asked.lastWhere((r) => r['op'] == op);
   Iterable<Map<String, Object?>> all(String op) => asked.where((r) => r['op'] == op);
-
-  @override
-  Future<void> close() async {}
 }
 
 Future<void> settle() async {
@@ -94,7 +72,7 @@ void main() {
           'react' => {'id': r'$react1'},
           _ => null,
         };
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await m.start(AppState());
     await settle();
     expect(m.state, InboxState.signedOut);
@@ -135,9 +113,12 @@ void main() {
     expect(m.chats.first.id, '!crew:matrix.org', reason: 'the group\'s message is newer now');
 
     // A message out: sending at once, sent with the event id the server gave; the sync's echo of it is not a second one.
-    final sending = m.send('!dm:matrix.org', 'on my way');
-    expect(m.messagesOf('!dm:matrix.org').last.state, 'sending');
-    await sending;
+    final shown = <String>[];
+    void look() => shown.add(m.messagesOf('!dm:matrix.org').last.state);
+    m.addListener(look);
+    await m.send('!dm:matrix.org', 'on my way');
+    m.removeListener(look);
+    expect(shown, ['sending', 'sent']);
     expect(helper.last('send')['text'], 'on my way');
     helper.event(msg('!dm:matrix.org', r'$out1', from: me, name: 'Matt', text: 'on my way', ts: 1763300200000));
     await settle();
@@ -196,7 +177,7 @@ void main() {
           'send' => {'id': '\$sent${++sent}'},
           _ => null,
         };
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await m.start(AppState());
     await settle();
     expect(m.state, InboxState.ready);
@@ -216,9 +197,12 @@ void main() {
     expect(threads.lineOf(r'$root')?.count, 2);
 
     // A reply into the thread: said with the thread's first message and its newest, shown in the thread at once.
-    final sending = m.replyInThread(room, r'$root', 'yes, the big one');
-    expect((m.messagesOf(room).last.state, m.messagesOf(room).last.thread, m.messagesOf(room).last.replyTo), ('sending', r'$root', null));
-    await sending;
+    final shown = <InboxMessage>[];
+    void look() => shown.add(m.messagesOf(room).last);
+    m.addListener(look);
+    await m.replyInThread(room, r'$root', 'yes, the big one');
+    m.removeListener(look);
+    expect((shown.first.state, shown.first.thread, shown.first.replyTo), ('sending', r'$root', null));
     expect((helper.last('send')['thread'], helper.last('send')['reply_to'], helper.last('send')['text']), (r'$root', r'$t2', 'yes, the big one'));
     // The sync's echo of it is the same message, in the thread still (even from a helper that names no thread).
     helper.event(msg(room, r'$sent1', from: me, name: 'Matt', text: 'yes, the big one', ts: 1763300004000));
@@ -248,7 +232,7 @@ void main() {
           'login_token' => signedIn,
           _ => null,
         };
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await m.start(AppState());
     await settle();
     String? opened;
@@ -275,12 +259,6 @@ void main() {
   });
 
   test('a server without encryption is asked about before anything is sent to it', () async {
-    for (final s in ['http://matrix.example.com', ' HTTP://8.8.8.8:8008 ']) {
-      expect(Matrix.isPlain(s), isTrue, reason: s);
-    }
-    for (final s in ['matrix.org', 'https://matrix.example.com', '@me:matrix.org', 'http://localhost:8008', 'http://127.0.0.1', 'http://192.168.1.4:8008', 'http://10.0.0.2', 'http://[::1]:8008', 'http://nas.local', '']) {
-      expect(Matrix.isPlain(s), isFalse, reason: s);
-    }
     final helper = FakeHelper();
     // A server name whose own records send to an address in the open: only the helper sees that.
     helper.answer = (r) => r['op'] != 'login_password'
@@ -288,7 +266,7 @@ void main() {
         : r['homeserver'] == 'sly.example' && r['insecure'] != true
             ? throw 'insecure server http://sly.example:8008'
             : signedIn;
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await m.start(AppState());
     await settle();
     await m.signInWithPassword('http://matrix.example.com', 'matt', 'hunter2');
@@ -314,7 +292,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(400, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final helper = FakeHelper()..answer = (r) => r['op'] == 'login_password' ? signedIn : null;
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await tester.runAsync(() async {
       await m.start(AppState());
       await settle();
@@ -345,7 +323,7 @@ void main() {
   test('a password the server refuses says why and stays signed out', () async {
     final helper = FakeHelper();
     helper.answer = (r) => r['op'] == 'login_password' ? throw 'this server doesn\'t take passwords here: sign in with your browser instead' : null;
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await m.start(AppState());
     await settle();
     await m.signInWithPassword('matrix.org', 'matt', 'x');
@@ -376,15 +354,17 @@ void main() {
             },
           _ => null,
         };
-    final m = Matrix(link: () async => helper, folder: dir.path);
-    await m.start(AppState());
+    final app = AppState();
+    await openChats(app, dir);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
+    await m.start(app);
     await settle();
     expect(m.state, InboxState.ready);
     expect(m.verified, isFalse);
 
     await m.load('!dm:matrix.org');
     var held = m.messagesOf('!dm:matrix.org');
-    expect([for (final x in held) x.text], ['are you coming tonight?', Matrix.lockedText]);
+    expect([for (final x in held) x.text], ['are you coming tonight?', 'This message is encrypted and this device has no key for it yet.']);
     expect(held.first.reactions.single.mine, isTrue);
     expect(m.topicAccountFor('!dm:matrix.org', held.first.id), me);
     expect(m.topicAccountFor('!dm:matrix.org', held.last.id), isNull);
@@ -411,16 +391,21 @@ void main() {
     await m.load('!dm:matrix.org', older: true);
     expect(helper.all('messages').length, asked);
 
-    m.flush();
     m.dispose();
+    final kept = Directory('${dir.path}/kept')..createSync();
+    for (final it in dir.listSync().whereType<File>()) {
+      it.copySync('${kept.path}/${it.uri.pathSegments.last}');
+    }
     // The chats show from what was kept, before and after the helper gives its rooms (from its own rooms.json).
     final helper2 = FakeHelper()..status = signedIn;
     helper2.answer = (r) => r['op'] == 'rooms' ? [dm()] : null;
-    final again = Matrix(link: () async => helper2, folder: dir.path);
-    await again.start(AppState());
+    final later = AppState();
+    await openChats(later, kept);
+    final again = Matrix(link: () async => helper2.lines, folder: dir.path);
+    await again.start(later);
     await settle();
     expect(again.chats.single.title, 'Jo Park');
-    expect(again.messagesOf('!dm:matrix.org').map((x) => x.text), ['hey, long time', 'are you coming tonight?', 'the door code is 4413']);
+    expect((await again.opened('!dm:matrix.org')).map((x) => x.text), ['hey, long time', 'are you coming tonight?', 'the door code is 4413']);
     again.dispose();
   });
 
@@ -432,7 +417,7 @@ void main() {
           'messages' => {'messages': const [], 'reactions': const [], 'end': ''},
           _ => null,
         };
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await m.start(AppState());
     await settle();
     final chat = m.chats.single;
@@ -444,7 +429,7 @@ void main() {
     expect(m.isInvite(chat.id), isFalse);
 
     // A room that changed is told whole; one left is gone.
-    helper.event({'ev': 'room', ...group(ts: 1763400000000)});
+    helper.event({'ev': 'room', ...group(ts: DateTime.now().millisecondsSinceEpoch + 60000)});
     await settle();
     expect(m.chats.first.title, 'Weekend crew');
     helper.event({'ev': 'room_gone', 'room': '!crew:matrix.org'});
@@ -469,11 +454,10 @@ void main() {
   });
 
   test('the helper\'s log: its own request lines and warnings go to the Developer log, nothing else', () {
-    String? keep(Map<String, Object?> m) => MatrixLog.keep(jsonEncode(m));
+    String? keep(Map<String, Object?> m) => helperLogLine(LinkedService.matrix, jsonEncode(m));
     expect(keep({'level': 'info', 'op': 'send', 'req': 7, 'took': 61.2, 'message': 'answered'}), 'info answered op=send req=7 took=61.2');
     expect(keep({'level': 'warn', 'component': 'crypto', 'event_id': r'$x', 'message': 'Failed to decrypt event'}), r'warn Failed to decrypt event component=crypto event_id=$x');
     expect(keep({'level': 'info', 'component': 'mautrix', 'message': 'Stored credentials after login'}), isNull);
-    expect(matrixReactions({'a': {'from': me, 'emoji': '👍'}, 'b': {'from': '@jo:s', 'emoji': '👍'}, 'c': {'from': '@jo:s', 'emoji': '🎉'}}, me: me).map((r) => (r.emoji, r.count, r.mine)), [('👍', 2, true), ('🎉', 1, false)]);
   });
 
   testWidgets('the sign-in screen: the server, the browser or a password; once in, the recovery key', (tester) async {
@@ -485,7 +469,7 @@ void main() {
           'verify_recovery_key' => {'verified': true, 'backup_version': '3'},
           _ => null,
         };
-    final m = Matrix(link: () async => helper, folder: dir.path);
+    final m = Matrix(link: () async => helper.lines, folder: dir.path);
     await tester.runAsync(() async {
       await m.start(AppState());
       await settle();

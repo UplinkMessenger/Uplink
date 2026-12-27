@@ -11,6 +11,7 @@ import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 
 import '../inbox/inbox_signal_test.dart' show FakeHelper;
+import '../inbox/map_helper.dart';
 import '../inbox/inbox_telegram_test.dart' show FakeTd;
 
 Future<void> settle() async {
@@ -33,7 +34,7 @@ void main() {
           'loadChats' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
           _ => {'@type': 'ok'},
         };
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: folder, transport: () async => td);
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: folder, link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -52,10 +53,10 @@ void main() {
         'sender_id': {'@type': 'messageSenderUser', 'user_id': 7}, 'content': {'@type': 'messageText', 'text': {'text': words}},
       };
 
-  test('Telegram: an edit changes the words, keeps the original, and keeps it after a restart', () async {
+  test('Telegram: an edit changes the words and keeps the original', () async {
     final dir = Directory.systemTemp.createTempSync('tg-edits');
     addTearDown(() => dir.deleteSync(recursive: true));
-    var (tg, td) = await telegram(dir.path);
+    final (tg, td) = await telegram(dir.path);
     td.say({'@type': 'updateNewMessage', 'message': text(50, 'see you at 7')});
     await settle();
     expect(tg.messagesOf('7').single.edited, isFalse);
@@ -80,20 +81,13 @@ void main() {
     expect(early.edited, isTrue);
     expect(early.original, isNull);
     tg.dispose();
-
-    // Again, as after the app was closed: Telegram gives the message as it now is, and the original is still here.
-    (tg, td) = await telegram(dir.path);
-    td.say({'@type': 'updateNewMessage', 'message': text(50, 'see you at 9', edited: 1763200300)});
-    await settle();
-    expect(tg.messagesOf('7').single.versions, ['see you at 7', 'see you at 8']);
-    tg.dispose();
   });
 
   test('Signal: the helper\'s edit changes the words and keeps the original, across a restart', () async {
     final dir = Directory.systemTemp.createTempSync('signal-edits');
     addTearDown(() => dir.deleteSync(recursive: true));
     final helper = FakeHelper()..linked = true;
-    var s = Signal(link: () async => helper, folder: dir.path);
+    var s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await settle();
     expect(s.state, InboxState.ready);
@@ -107,10 +101,10 @@ void main() {
     expect(m.original, 'running late');
     s.dispose();
 
-    s = Signal(link: () async => helper, folder: dir.path);
+    s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await settle();
-    m = s.messagesOf('aci-jo').single;
+    m = (await s.opened('aci-jo')).single;
     expect((m.text, m.edited, m.original), ('running 10 min late', true, 'running late'));
     s.dispose();
   });

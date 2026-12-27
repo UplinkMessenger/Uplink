@@ -104,7 +104,6 @@ void main() {
     // The microphone as a device, and no volume of its own beside Output's.
     expect(find.text('Input level'), findsNothing);
     expect(find.text('Output level'), findsOneWidget);
-    expect(find.text('How loud everyone is in a call. A browser plays nobody louder than they arrive.'), findsOneWidget);
     // The browser's own, whatever was chosen elsewhere; and only it, or none, to choose from.
     expect(find.text('Standard'), findsOneWidget);
     await tester.ensureVisible(find.text('Noise suppression'));

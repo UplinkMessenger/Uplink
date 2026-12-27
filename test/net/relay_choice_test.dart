@@ -14,6 +14,7 @@ import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/ui/network/network.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsModel;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 /// GMFB-25, "Self-hosting the relay, documented": another relay's address is tidied, asked whether an Uplink
 /// relay answers there, and only then used; going back to ours is one step; and nothing changes for anyone who never
@@ -94,28 +95,28 @@ void main() {
 
   group('what a typed address becomes', () {
     test('tidied to a WebSocket address ending in /hub', () {
-      expect(tidyRelayAddress(''), '');
-      expect(tidyRelayAddress('   '), '');
-      expect(tidyRelayAddress('relay.example.com'), 'wss://relay.example.com/hub');
-      expect(tidyRelayAddress('Relay.Example.com/'), 'wss://relay.example.com/hub');
-      expect(tidyRelayAddress('https://relay.example.com'), 'wss://relay.example.com/hub');
-      expect(tidyRelayAddress('wss://relay.example.com/hub'), 'wss://relay.example.com/hub');
-      expect(tidyRelayAddress('wss://relay.example.com/ghost/hub/'), 'wss://relay.example.com/ghost/hub');
-      expect(tidyRelayAddress('wss://relay.example.com/ghost'), 'wss://relay.example.com/ghost/hub');
-      expect(tidyRelayAddress('http://192.168.1.20:8787'), 'ws://192.168.1.20:8787/hub');
-      expect(tidyRelayAddress('wss://relay.example.com:8443/hub?x=1#y'), 'wss://relay.example.com:8443/hub');
-      expect(tidyRelayAddress('deepspaceshipping.co'), Net.defaultHub);
-      expect(tidyRelayAddress('satellite.im'), 'wss://satellite.im/hub');
-      expect(Net.isFormerDefaultHub(tidyRelayAddress('satellite.im')!), isTrue, reason: 'the box under the name it had before');
-      expect(tidyRelayAddress('gogho.st'), 'wss://gogho.st/hub');
-      expect(Net.isFormerDefaultHub(tidyRelayAddress('gogho.st')!), isTrue, reason: 'typed, it is ours again (useRelay)');
+      expect(relayTidy(''), '');
+      expect(relayTidy('   '), '');
+      expect(relayTidy('relay.example.com'), 'wss://relay.example.com/hub');
+      expect(relayTidy('Relay.Example.com/'), 'wss://relay.example.com/hub');
+      expect(relayTidy('https://relay.example.com'), 'wss://relay.example.com/hub');
+      expect(relayTidy('wss://relay.example.com/hub'), 'wss://relay.example.com/hub');
+      expect(relayTidy('wss://relay.example.com/ghost/hub/'), 'wss://relay.example.com/ghost/hub');
+      expect(relayTidy('wss://relay.example.com/ghost'), 'wss://relay.example.com/ghost/hub');
+      expect(relayTidy('http://192.168.1.20:8787'), 'ws://192.168.1.20:8787/hub');
+      expect(relayTidy('wss://relay.example.com:8443/hub?x=1#y'), 'wss://relay.example.com:8443/hub');
+      expect(relayTidy('deepspaceshipping.co'), Net.defaultHub);
+      expect(relayTidy('satellite.im'), 'wss://satellite.im/hub');
+      expect(Net.isFormerDefaultHub(relayTidy('satellite.im')!), isTrue, reason: 'the box under the name it had before');
+      expect(relayTidy('gogho.st'), 'wss://gogho.st/hub');
+      expect(Net.isFormerDefaultHub(relayTidy('gogho.st')!), isTrue, reason: 'typed, it is ours again (useRelay)');
     });
 
     test('refused where it cannot be an address', () {
-      expect(tidyRelayAddress('ftp://relay.example.com'), isNull);
-      expect(tidyRelayAddress('relay example com'), isNull);
-      expect(tidyRelayAddress('wss://'), isNull);
-      expect(tidyRelayAddress('wss://me:secret@relay.example.com/hub'), isNull);
+      expect(relayTidy('ftp://relay.example.com'), isNull);
+      expect(relayTidy('relay example com'), isNull);
+      expect(relayTidy('wss://'), isNull);
+      expect(relayTidy('wss://me:secret@relay.example.com/hub'), isNull);
     });
 
     test('the relay in use, named', () {

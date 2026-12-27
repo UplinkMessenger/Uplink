@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -25,11 +26,11 @@ class AppSeen {
   /// What is shown is **read** only while this is so:
   /// a conversation left open in a window behind others, or on a phone in a pocket, used to mark everything that came
   /// into it read as it came, with nobody looking, and now that a read is told to every device of the account
-  /// (Friends.readKind) it would be read everywhere. Stricter than [now], which a window behind another still is.
+  /// (Friends.noteRead) it would be read everywhere. Stricter than [now], which a window behind another still is.
   static final ValueNotifier<bool> front = ValueNotifier(true);
 
   /// Whether the app is in front in [state]. Where nothing says (a test with no app to follow), it is.
-  static bool frontIn(AppLifecycleState? state) => state == null || state == AppLifecycleState.resumed;
+  static bool frontIn(AppLifecycleState? state) => core.appForeground(state?.name).front;
 
   /// Whether the app is in front now, asked of the app's state itself where there is one.
   static bool get inFront {
@@ -44,18 +45,19 @@ class AppSeen {
 
   /// Whether the app can be seen in [state]: in front, or still on the screen without the keyboard's attention (a
   /// computer's window behind another, a phone's with the shade pulled down). Not while hidden, paused or detached.
-  static bool seenIn(AppLifecycleState? state) => state == null || state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+  static bool seenIn(AppLifecycleState? state) => core.appForeground(state?.name).seen;
 
   /// Begins following the app's state, once. Safe to call again, and where there is no app to follow.
   static void follow() {
     if (_listener != null) return;
     try {
-      now.value = seenIn(WidgetsBinding.instance.lifecycleState);
-      front.value = frontIn(WidgetsBinding.instance.lifecycleState);
-      _listener = AppLifecycleListener(onStateChange: (state) {
-        now.value = seenIn(state);
-        front.value = frontIn(state);
-      });
+      void update(AppLifecycleState? state) {
+        final next = core.appForeground(state?.name);
+        now.value = next.seen;
+        front.value = next.front;
+      }
+      update(WidgetsBinding.instance.lifecycleState);
+      _listener = AppLifecycleListener(onStateChange: update);
     } catch (_) {
       // No binding (a plain test): nothing to follow, and everything stays as if seen.
     }
@@ -102,15 +104,15 @@ class PacedTimer {
 
   void _arm() {
     _timer?.cancel();
-    final every = AppSeen.now.value ? seen : away;
-    _timer = every == null ? null : Timer.periodic(every, (_) => work());
+    final visible = AppSeen.now.value;
+    final pace = core.wakePace(was: _wasSeen, visible: visible, seen: seen.inMicroseconds, away: away?.inMicroseconds);
+    _wasSeen = visible;
+    _timer = pace.every == null ? null : Timer.periodic(Duration(microseconds: pace.every!), (_) => work());
+    if (pace.catchUp) work();
   }
 
   void _changed() {
-    if (_cancelled || AppSeen.now.value == _wasSeen) return;
-    _wasSeen = AppSeen.now.value;
-    _arm();
-    if (_wasSeen) work();
+    if (!_cancelled) _arm();
   }
 
   void cancel() {

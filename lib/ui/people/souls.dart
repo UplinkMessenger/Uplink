@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -19,7 +20,6 @@ import '../../l10n/words.dart';
 import '../../me/locked_souls.dart';
 import '../../me/me.dart';
 import '../../net/net.dart' show Net;
-import '../../net/official_relays.dart' show officialRelayAt;
 import '../../store_build.dart';
 import '../common/common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
@@ -193,14 +193,7 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
 }
 
 /// 1234 as "1,234", 12 500 as "12.5k".
-String soulsCount(int n) {
-  if (n >= 10000) {
-    final k = n / 1000;
-    return '${k >= 100 ? k.round() : (k * 10).round() / 10}k'.replaceAll('.0k', 'k');
-  }
-  final s = '$n';
-  return s.length > 3 ? '${s.substring(0, s.length - 3)},${s.substring(s.length - 3)}' : s;
-}
+String soulsCount(int n) => core.stardustCount(n);
 
 /// The count of souls with its flame, round like the top bar's other buttons, beside Share feedback. A press says
 /// what souls are. Souls given while the app is open are said as they come.
@@ -240,7 +233,7 @@ class _SoulsChipState extends State<SoulsChip> {
     if (!mounted || Me.instance.gifts.value.isEmpty) return;
     final all = Me.instance.takeGifts();
     // Given while the app was away: a card that waits to be read, each with why. Given now: said as it comes.
-    if (all.any((g) => g.away)) {
+    if (_giftSummary(all).away) {
       unawaited(showSoulsGifts(context, all));
       return;
     }
@@ -328,10 +321,14 @@ String giftLine(SoulsGift g) {
   return g.why.isEmpty ? what : '$what · ${g.why}';
 }
 
+core.ScreenGiftSummary _giftSummary(List<SoulsGift> gifts) => core.screenGifts(
+  [for (final g in gifts) g.souls], [for (final g in gifts) g.away],
+);
+
 /// What was given while the app was away, each with why, in a card that waits to be read; one press opens the souls.
 Future<void> showSoulsGifts(BuildContext context, List<SoulsGift> gifts) {
   final t = context.tokens;
-  final got = gifts.fold<int>(0, (a, g) => a + (g.souls > 0 ? g.souls : 0));
+  final got = _giftSummary(gifts).received;
   final title = got > 0 ? 'You got ${soulsCount(got)} stardust' : (gifts.length == 1 ? giftWords(gifts.single) : 'Stardust and badges');
   return showChoices(
     context,
@@ -431,9 +428,8 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                   InviteCodeCard(key: const ValueKey('souls-invite'), onOpenPass: invite),
                   SizedBox(height: t.space(4)),
                 ],
-                // Earned by reporting bugs and inviting friends, sent to a friend from a chat, spent in the shop
-                // (none in the App Store
-                // build, lib/store_build.dart).
+                // Earned by reporting bugs and inviting friends, spent in the shop (none in the App Store build,
+                // lib/store_build.dart). Sent to a friend from + in a chat with them (lib/ui/people/souls_send.dart).
                 Row(key: const ValueKey('souls-ways'), crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
                     child: SoulsWay(
@@ -451,16 +447,6 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                       label: 'Invite'.t,
                       tip: 'Invite friends'.t,
                       onPressed: invite,
-                    ),
-                  ),
-                  // Since GMFB-39 some can be sent to a friend (lib/ui/people/souls_send.dart), from + in a chat with them.
-                  Expanded(
-                    child: SoulsWay(
-                      key: const ValueKey('souls-send'),
-                      icon: Lucide.send,
-                      label: 'Send'.t,
-                      tip: 'Press + in a chat to send a friend Stardust'.t,
-                      onPressed: () => toast(context, 'Press + in a chat to send a friend Stardust'.t),
                     ),
                   ),
                   if (!StoreBuild.on)
@@ -497,9 +483,9 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
 /// relay's, and the ones given on Uplink's are still there. Null on ours, where there is nothing to say.
 String? soulsRelayWords(String hubUrl) {
   // Ours, or another of Uplink's relays, where the count is the box's (Me.soulsFromBox).
-  if (hubUrl == Net.defaultHub || officialRelayAt(hubUrl) != null) return null;
-  final u = Uri.tryParse(hubUrl);
-  final host = u == null || u.host.isEmpty ? 'the relay you chose' : u.host;
+  final relay = core.screenGiftHost(hubUrl, Net.defaultHub);
+  if (relay == null) return null;
+  final host = relay.isEmpty ? 'the relay you chose' : relay;
   return 'Each relay counts stardust apart. This is your count on $host, and stardust goes only between people on it. The ones you were given on Uplink\'s relay are still yours there, and show again when you go back to it. Bug bounties are given on Uplink\'s relay.';
 }
 

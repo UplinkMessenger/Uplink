@@ -60,29 +60,9 @@ class _ViewSwitcher extends StatelessWidget {
   );
 }
 
-bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
-
 // Consecutive uploads by the same person in the same folder share an event header. Limit the number of
 // cards per event so one large upload doesn't build thousands of children in a single list item.
 typedef _UploadGroup = ({SpaceFile first, SpaceFile? second, bool startsDay});
-
-List<_UploadGroup> _groupUploads(List<SpaceFile> files) {
-  final groups = <_UploadGroup>[];
-  for (var i = 0; i < files.length; i++) {
-    final first = files[i];
-    final startsDay = i == 0 || !_sameDay(files[i - 1].when, first.when);
-    SpaceFile? second;
-    if (i + 1 < files.length) {
-      final next = files[i + 1];
-      if (first.by == next.by && first.folder == next.folder && _sameDay(first.when, next.when)) {
-        second = next;
-        i++;
-      }
-    }
-    groups.add((first: first, second: second, startsDay: startsDay));
-  }
-  return groups;
-}
 
 extension _FileViews on _FilesSpaceScreenState {
   // The top-level folders serve as filters in the gallery and in place of Activity's rail on phones.
@@ -187,9 +167,11 @@ extension _FileViews on _FilesSpaceScreenState {
     final sidebar = _hasSidebar && !searching;
     final children = here != null && !searching ? _subfolders : const <String>[];
     final requested = space.files[_selectedId];
-    final selected = requested != null && (searching || _kind != null ? _sorted.contains(requested) : _driveRoot || requested.folder == here)
-        ? requested
-        : _sorted.firstOrNull;
+    final index = requested == null ? -1 : _sorted.indexOf(requested);
+    final keep = requested != null && core.filesInspectorKeep(
+      folder: requested.folder, here: here, own: _mine, searching: searching, kind: _kind != null, listed: index >= 0,
+    );
+    final selected = keep ? requested : _sorted.firstOrNull;
     if ((sidebar ? children : _neighbors).isEmpty && selected == null) return _noItems(t, searching);
     return LayoutBuilder(
       builder: (context, box) {
@@ -258,7 +240,7 @@ extension _FileViews on _FilesSpaceScreenState {
           key: const ValueKey('files-inspector'),
           decoration: stacked ? BoxDecoration(border: Border(top: rule)) : null,
           // The next file's preview comes from the way you went down or up the list.
-          child: Passage(place: selected.id, at: _sorted.indexOf(selected), axis: Axis.vertical, reach: 12, child: _inspector(t, selected, stacked, bottom, box.maxHeight)),
+          child: Passage(place: selected.id, at: keep ? index : 0, axis: Axis.vertical, reach: 12, child: _inspector(t, selected, stacked, bottom, box.maxHeight)),
         );
         return stacked
             ? Column(
@@ -337,7 +319,7 @@ extension _FileViews on _FilesSpaceScreenState {
           style: pageText(t, t.fontSize(stacked ? 'md' : 'lg'), weight: 'semibold'),
         ),
         SizedBox(height: t.space(1)),
-        Text('${f.kind.label} · ${fileSize(f.size)}', style: muted),
+        Text([f.kind.label, fileSize(f.size), if (_store.downloading(f) == null && _store.cachedSeen(f) != null) 'On this device'.t].join(' · '), style: muted),
         SizedBox(height: t.space(2)),
         LayoutBuilder(
           builder: (context, box) => Row(

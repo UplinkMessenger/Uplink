@@ -7,10 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/ui/common/common.dart' show listWhen;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/calls/voice_screen.dart';
+import 'package:ghost_messaging/ui/spaces/space_invite.dart' show showSpaceInvite;
 import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/remote_call.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -36,10 +37,10 @@ void main() {
     await settle(tester);
   }
 
-  tearDown(() {
+  tearDown(() async {
     v.ringing = null;
     v.offers = [];
-    v.own = [];
+    await v.clearTestSpaces();
     v.clearHangouts();
     v.viewing = null;
     Buddies.instance.all = [];
@@ -57,7 +58,8 @@ void main() {
     expect(v.own.single.name, 'Planning');
     expect(v.own.single.kind, SpaceKind.text);
     expect(find.textContaining("couldn't reach Maya"), findsOneWidget);
-    expect(tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel, v.own.single);
+    final opened = tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel;
+    expect((opened.wire, opened.web), (v.own.single.wire, v.own.single.web));
     expect(v.session, isNull);
   });
 
@@ -71,7 +73,8 @@ void main() {
     expect(find.textContaining("Couldn't join"), findsOneWidget);
     expect(find.byType(VoiceScreen), findsOneWidget);
     await press(tester, find.text('Team'));
-    expect(tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel, v.own.single);
+    final opened = tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel;
+    expect((opened.wire, opened.web), (v.own.single.wire, v.own.single.web));
   });
 
   testWidgets('joining a group from Spaces reports a disconnected relay', (tester) async {
@@ -83,35 +86,16 @@ void main() {
     expect(v.session, isNull);
   });
 
-  testWidgets('a group with callers is live and can be opened or moved from the menu', (tester) async {
-    final group = VoiceChannel.ofGroup('film', 'Film club');
-    var opened = 0;
-    v.putLook(group.room, ['a']);
-    addTearDown(() => v.putLook(group.room, []));
-    await show(
-      tester,
-      Center(
-        child: VoiceRow(channel: group, onPress: () => opened++),
-      ),
-    );
-    expect(find.text('Live'), findsOneWidget);
-    await press(tester, find.text(group.name), held: true);
-    await press(tester, find.text('Open'));
-    expect(opened, 1);
-    await press(tester, find.text(group.name), held: true);
-    await press(tester, find.text('Move to group…'));
-    expect(find.text('Move Film club to'), findsOneWidget);
-    expect(find.text('New group…'), findsOneWidget);
-  });
-
   testWidgets('opening settings offline explains why, deleting a space requires confirmation', (tester) async {
     final c = VoiceChannel.make('Friday');
-    v.own = [c];
+    await v.takeShared(c);
     v.view(c);
     await show(
       tester,
       Center(
-        child: VoiceRow(channel: c, onPress: () {}),
+        child: Builder(
+          builder: (context) => GestureDetector(onLongPress: () => showHangoutMenu(context, c), child: Text(c.name)),
+        ),
       ),
     );
     final tile = find.text(c.name);
@@ -123,7 +107,7 @@ void main() {
     await press(tester, tile, held: true);
     await press(tester, find.text('Delete space'));
     expect(find.textContaining('Delete Friday?'), findsOneWidget);
-    expect(v.own, [c]);
+    expect([for (final channel in v.own) (channel.wire, channel.web)], [(c.wire, c.web)]);
     await press(tester, find.text('Delete space'));
     expect(v.own, isEmpty);
     expect(v.viewing, isNull);
@@ -132,7 +116,7 @@ void main() {
 
   testWidgets('copying an invitation uses the shareable link, leaving only forgets the local copy', (tester) async {
     final c = VoiceChannel.make('Book club');
-    v.own = [c];
+    await v.takeShared(c);
     v.view(c);
     await show(
       tester,
@@ -140,7 +124,10 @@ void main() {
         child: Builder(
           builder: (context) => Column(
             children: [
-              GestureDetector(onTap: () => copyInvite(context, c), child: const Text('Copy')),
+              GestureDetector(
+                onTap: () => showSpaceInvite(context, c, contacts: () async => const [], compose: (_) {}, canText: false),
+                child: const Text('Invite'),
+              ),
               GestureDetector(onTap: () => confirmLeaveHangout(context, c), child: const Text('Leave')),
             ],
           ),
@@ -152,12 +139,13 @@ void main() {
       if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
       return null;
     });
-    await press(tester, find.text('Copy'));
+    await press(tester, find.text('Invite'));
+    await press(tester, find.byKey(const ValueKey('invite-copy')));
     expect(copied, c.link);
     expect(find.textContaining('Invite link copied'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await press(tester, find.text('Leave'));
-    expect(v.own, [c]);
+    expect([for (final channel in v.own) (channel.wire, channel.web)], [(c.wire, c.web)]);
     await press(tester, find.text('Leave space'));
     expect(v.own, isEmpty);
     expect(v.viewing, isNull);
@@ -165,15 +153,22 @@ void main() {
   });
 
   testWidgets('accepting a texting invitation without voice adds it just once', (tester) async {
-    final c = VoiceChannel.make('Plans', kind: SpaceKind.text);
-    final ring = VoiceRing(c, 'Maya', DateTime.now(), offer: true, invite: true);
-    v.offers = [ring];
-    v.ringing = ring;
+    final previous = FriendCalls.instance;
+    final calls = FriendCalls.instance = FriendCalls();
+    addTearDown(() => FriendCalls.instance = previous);
+    addTearDown(calls.close);
+    final offered = VoiceChannel.make('Plans', kind: SpaceKind.text);
+    expect(await v.offerSpace(offered, 'Maya'), isTrue);
+    final c = v.offers.single.channel;
+    expect(c.wire, offered.wire);
+    expect((v.ringing?.channel, v.ringing?.from, v.ringing?.offer, v.ringing?.invite), (c, 'Maya', true, true));
+    expect(v.own, isEmpty);
     await show(tester, const RingCard());
     await press(tester, find.byKey(const ValueKey('ring-answer')));
     expect(v.ringing, isNull);
     expect(v.offers, isEmpty);
-    expect(v.own, [c]);
+    expect([for (final channel in v.own) (channel.wire, channel.web)], [(c.wire, c.web)]);
+    expect((v.own.single.wire, v.own.single.web), (offered.wire, offered.web));
     expect(v.session, isNull);
     expect(find.text('Join'), findsNothing);
   });
@@ -190,7 +185,7 @@ void main() {
     expect(find.text('Answer'), findsOneWidget);
   });
 
-  testWidgets('a quiet group shows its saved last call time until someone joins again', (tester) async {
+  testWidgets('a quiet group keeps its saved last call time until someone joins again', (tester) async {
     final h = await SpaceHarness.load(tester);
     final channel = VoiceChannel.ofGroup('quiet', 'Book club');
     final time = DateTime(2024, 4, 3, 13, 7);
@@ -204,25 +199,13 @@ void main() {
       v.testApp = null;
       v.putLook(channel.room, const []);
     });
-    await pumpScreen(
-      tester,
-      h.sheet,
-      Center(
-        child: VoiceRow(channel: channel, onPress: () {}),
-      ),
-      app,
-    );
-    expect(find.text(listWhen(time)), findsOneWidget);
+    // As a space's row in Messages asks (lib/ui/chat/conversations.dart).
+    await pumpScreen(tester, h.sheet, Text(channel.name), app);
+    expect(v.live(channel), isFalse);
+    expect(v.lastActive(channel), time);
     v.putLook(channel.room, ['maya']);
-    await pumpScreen(
-      tester,
-      h.sheet,
-      Center(
-        child: VoiceRow(channel: channel, onPress: () {}),
-      ),
-      app,
-    );
-    expect(find.text('Live'), findsOneWidget);
-    expect(find.text(listWhen(time)), findsNothing);
+    await settle(tester);
+    expect(v.live(channel), isTrue);
+    expect(v.lastActive(channel)!.isAfter(time), isTrue);
   });
 }

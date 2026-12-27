@@ -67,14 +67,33 @@ void main() {
       });
       final got = await askMeshDirect(Uri.parse('http://127.0.0.1:${server.port}/mesh'));
       expect(got, isNotNull);
-      expect(got!.$1, lessThan(2000));
-      final said = jsonDecode(got.$2!) as Map;
+      expect(got!.ms, lessThan(2000));
+      final said = jsonDecode(got.mesh) as Map;
       expect(said['n'], 4, reason: 'the last answer is the one kept');
       expect(said['city'], 'São Paulo');
       expect(asked, 4);
       expect(from, hasLength(1), reason: 'one connection for all four');
     });
   }
+
+  test('a finalist keeps the latest successful body while a first answer can end sampling', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var requests = 0;
+    server.listen((req) {
+      requests++;
+      req.response.statusCode = requests.isOdd ? 200 : 503;
+      req.response.write('reply $requests');
+      req.response.close();
+    });
+    final url = Uri.parse('http://127.0.0.1:${server.port}/mesh');
+    final repeated = await askMeshDirect(url, refine: (_, first) async => first == 'reply 1');
+    expect(requests, 4);
+    expect(repeated?.mesh, 'reply 3');
+    final once = await askMeshDirect(url, refine: (_, _) async => false);
+    expect(requests, 5);
+    expect(once?.mesh, 'reply 5');
+  });
 
   test('failed HTTP replies and refused connections cannot win selection', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

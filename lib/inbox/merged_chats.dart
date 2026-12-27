@@ -5,19 +5,21 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
-import '../compute/native_compute.dart' show nativeChronology;
-import '../compute/palette.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../app/finding.dart';
 import '../files/files_store.dart';
 import '../files/received_file.dart';
 import '../friends/file_card.dart';
 import '../friends/friend_files.dart';
 import '../platform_info.dart';
-import '../standalone/chats.dart' show UsernameChats;
 import '../voice/voice.dart' show VoiceChannel;
 import '../friends/friends.dart';
 import '../sms.dart';
+import '../chat/sending.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
+
+typedef MergedChatMember = ({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text});
 
 /// A linked chat sent a file card, but the separate caption was refused.
 /// Retrying the file card as well would deliver duplicate attachments.
@@ -54,13 +56,7 @@ class MergedChats extends InboxNetwork {
 
   /// Sends [words] to [address]'s conversation: to a friend over the internet, as their own page does, else as a text.
   /// Replaced in a test.
-  static Future<void> Function(String address, String words) sendWords = (address, words) async {
-    if (isFriend(address) && await Friends.instance.sendText(address, words)) return;
-    // Usernames have no carrier destination. Never hand unsealed words
-    // to the phone when the Uplink route fails or the friendship ends.
-    if (UsernameChats.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
-    await Sms.instance.send([address], words);
-  };
+  static Future<void> Function(String address, String words) sendWords = (address, words) => sendTo(core.Asks.together, [address], words, friend: isFriend(address));
 
   static const networkId = 'linked';
 
@@ -89,17 +85,27 @@ class MergedChats extends InboxNetwork {
 
   /// The list read its conversations: those with one person are kept, by address. Says whether any linked one changed.
   bool noteTexts(Iterable<Conversation> conversations) {
-    var changed = false;
+    final batch = conversations.toList(growable: false);
+    if (batch.isEmpty) return false;
     final linked = ChatLinks.instance;
-    for (final c in conversations) {
-      if (c.people.length != 1 || c.group) continue;
-      final address = c.people.first.address;
+    core.MergedPhone snapshot(Conversation c) {
+      final address = c.people.firstOrNull?.address;
       final had = _texts[address];
-      _texts[address] = c;
-      if (linked.personOf(ChatLinks.text(address)) != null && (had == null || had.date != c.date || had.unread != c.unread || had.snippet != c.snippet || had.archived != c.archived)) changed = true;
+      return (
+        people: c.people.length, group: c.group,
+        linked: address != null && linked.personOf(ChatLinks.text(address)) != null,
+        previous: had != null, dateChanged: had?.date != c.date,
+        wordsChanged: had?.snippet != c.snippet, unreadChanged: had?.unread != c.unread,
+        archiveChanged: had?.archived != c.archived,
+      );
     }
-    if (changed) _changedSoon();
-    return changed;
+    final plan = core.mergedPhones([for (final c in batch) snapshot(c)]);
+    for (final index in plan.keep) {
+      final c = batch[index];
+      _texts[c.people.first.address] = c;
+    }
+    if (plan.changed) _changedSoon();
+    return plan.changed;
   }
 
   /// Every one-person conversation the list has told of.
@@ -122,23 +128,23 @@ class MergedChats extends InboxNetwork {
   // --- members ---------------------------------------------------------------------------------------------------------
 
   /// One of a person's chats, as it stands here now.
-  ({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text})? _member(String address) {
-    if (address.startsWith('text:')) {
-      final c = _texts[address.substring(5)];
-      return c == null ? null : (address: address, network: null, chatId: address.substring(5), chat: null, text: c);
+  MergedChatMember? _member(String address) {
+    final source = core.mergedAddress(address, false);
+    if (source == null) return null;
+    final chatId = source.chat;
+    if (source.network == null) {
+      final c = _texts[chatId];
+      return c == null ? null : (address: address, network: null, chatId: chatId, chat: null, text: c);
     }
-    final colon = address.indexOf(':');
-    if (colon <= 0) return null;
-    final n = Inbox.instance.named(address.substring(0, colon));
-    if (n == null || n is MergedChats || n.state != InboxState.ready) return null;
-    final chatId = address.substring(colon + 1);
+    final n = Inbox.instance.named(source.network!);
+    if (n == null || n.state != InboxState.ready) return null;
     // Listed or archived; one deleted, blocked or held back here (lib/inbox/human_check.dart) is not one of theirs now.
     final c = n.shownChats.where((c) => c.id == chatId).firstOrNull ?? n.archivedChats.where((c) => c.id == chatId).firstOrNull;
     return c == null ? null : (address: address, network: n, chatId: chatId, chat: c, text: null);
   }
 
   /// [person]'s chats that are here now, in the order they were linked.
-  List<({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text})> membersOf(String person) =>
+  List<MergedChatMember> membersOf(String person) =>
       [for (final a in ChatLinks.instance.membersOf(person)) ?_member(a)];
 
   /// The person [address] is drawn as, where it is linked to one with another chat here: then the list draws that
@@ -146,20 +152,21 @@ class MergedChats extends InboxNetwork {
   String? foldedInto(String address) {
     final person = ChatLinks.instance.personOf(address);
     if (person == null) return null;
-    return membersOf(person).length >= 2 ? person : null;
+    return chatOf(person)?.id;
   }
 
   /// Whether the list leaves out [c]'s own row, it being drawn in a person's.
   bool folds(InboxChat c) => c.network != networkId && foldedInto(ChatLinks.chat(c.network, c.id)) != null;
 
   /// Whether the list leaves out the conversation [c], it being drawn in a person's.
-  bool foldsText(Conversation c) => c.people.length == 1 && !c.group && foldedInto(ChatLinks.text(c.people.first.address)) != null;
+  bool foldsText(Conversation c) => core.mergedPrivate(c.people.length, c.group) && foldedInto(ChatLinks.text(c.people.first.address)) != null;
 
   /// Where a member is: the network's id, 'uplink' for a friend's conversation, 'sms' for texts.
   static String viaOf(String address) {
-    if (!address.startsWith('text:')) return address.substring(0, address.indexOf(':'));
-    final recipient = address.substring(5);
-    return UsernameChats.isUsername(recipient) || isFriend(recipient) ? 'uplink' : 'sms';
+    final source = core.mergedAddress(address, false);
+    if (source == null) return '';
+    if (source.network != null || source.card) return source.via;
+    return core.mergedAddress(address, isFriend(source.chat))!.via;
   }
 
   /// What a member's place is called: its network's name, "Uplink", or "Text message".
@@ -168,46 +175,41 @@ class MergedChats extends InboxNetwork {
     return via == 'uplink' ? 'Uplink' : via == 'sms' ? 'Text message' : (Inbox.instance.named(via)?.name ?? via);
   }
 
-  static bool _archived(({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text}) m) =>
+  static bool _archived(MergedChatMember m) =>
       m.text != null ? m.text!.archived : !m.network!.shownChats.any((c) => c.id == m.chatId);
 
   /// Whether any of [person]'s chats is called something [query] finds: a search for the name they have on one network
   /// finds the chat they are drawn in.
   bool answers(String person, String query) {
     return filterInbox(membersOf(person), query.toLowerCase(),
-        (m) => MatchFields((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
+        (m) => foundBy((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
   }
 
-  static DateTime _dateOf(({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text}) m) => m.text?.date ?? m.chat!.date;
+  static DateTime _dateOf(MergedChatMember m) => m.text?.date ?? m.chat!.date;
 
-  /// The chat [person] is drawn as, made from [members]: the name of the first linked, the newest member's last words.
-  InboxChat? _chatOf(String person, List<({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text})> members) {
-    if (members.length < 2) return null;
-    final newest = members.reduce((a, b) => _dateOf(b).isAfter(_dateOf(a)) ? b : a);
-    final first = members.first;
-    final title = first.text?.title ?? first.chat!.title;
-    var unread = 0;
-    var pinned = false, muted = true;
-    String? avatar;
-    for (final m in members) {
-      unread += m.text != null ? (m.text!.unread ? 1 : 0) : m.chat!.unread;
-      pinned = pinned || (m.text?.pinned ?? m.network!.isPinned(m.chat!));
-      muted = muted && (m.text?.muted ?? m.chat!.muted);
-      avatar ??= m.text?.people.first.photo ?? m.chat?.avatar;
-    }
-    final n = newest.text;
-    return InboxChat(
-      network: networkId,
-      id: person,
-      title: title,
-      date: _dateOf(newest),
-      snippet: n != null ? n.snippet.replaceFirst(RegExp(r'^You: '), '') : newest.chat!.snippet,
-      unread: unread,
-      avatar: avatar,
-      lastFromMe: n != null ? n.snippet.startsWith('You: ') : newest.chat!.lastFromMe,
-      pinned: pinned,
-      muted: muted,
+  static InboxChat lineOf(core.PersonLine line, {DateTime? date}) => InboxChat(
+    network: networkId, id: line.id, title: line.title,
+    date: date ?? DateTime.fromMillisecondsSinceEpoch(line.at), snippet: line.said,
+    unread: line.unread, avatar: line.picture, lastFromMe: line.mine,
+    pinned: line.pinned, muted: line.muted,
+  );
+
+  InboxChat? _chatOf(String person, List<MergedChatMember> members, {bool? archived}) {
+    final line = core.listPerson(
+      id: person, page: archived,
+      members: [
+        for (final m in members) (
+          id: m.address, title: m.text?.title ?? m.chat!.title, at: _dateOf(m).microsecondsSinceEpoch,
+          said: m.text?.snippet ?? m.chat!.snippet,
+          mine: m.chat?.lastFromMe ?? false,
+          unread: m.text == null ? m.chat!.unread : m.text!.unread ? 1 : 0,
+          picture: m.text?.people.first.photo ?? m.chat?.avatar,
+          pinned: m.text?.pinned ?? m.network!.isPinned(m.chat!), muted: m.text?.muted ?? m.chat!.muted,
+        ),
+      ],
+      archived: [for (final m in members) archived != null && _archived(m)],
     );
+    return line == null ? null : lineOf(line, date: DateTime.fromMicrosecondsSinceEpoch(line.at));
   }
 
   /// How many times every linked person's chats have been walked ([_people]): a test counts by it.
@@ -228,16 +230,12 @@ class MergedChats extends InboxNetwork {
       final c = _personIn(person, archived: archived);
       if (c != null) out.add(c);
     }
-    out.sort((a, b) => b.date.compareTo(a.date));
-    return out;
+    final order = core.linkedChatOrder([for (final c in out) (at: c.date.microsecondsSinceEpoch, off: false, archived: archived)], archived);
+    return [for (final i in order) out[i]];
   }
 
   /// [person] as [_people] has them; null where they are not among them.
-  InboxChat? _personIn(String person, {required bool archived}) {
-    final members = membersOf(person);
-    if (members.length < 2 || members.every(_archived) != archived) return null;
-    return _chatOf(person, archived ? members : [for (final m in members) if (!_archived(m)) m].ifEmpty(members));
-  }
+  InboxChat? _personIn(String person, {required bool archived}) => _chatOf(person, membersOf(person), archived: archived);
 
   /// The open page asks at each build of it: only that person's chats are walked, not everyone's.
   @override
@@ -256,29 +254,27 @@ class MergedChats extends InboxNetwork {
   InboxChat? chatOf(String person) => _chatOf(person, membersOf(person));
 
   @override
-  int get unreadChats => chats.where((c) => c.unread > 0).length;
+  int get unreadChats => countUnread(chats, const {});
 
   // --- where the next message goes -------------------------------------------------------------------------------------
 
   /// The member [person]'s next message goes to: the one chosen from the dropdown, unless something newer has happened
   /// in another since; else the one with the newest message.
-  String? target(String person) {
-    final members = membersOf(person);
-    if (members.isEmpty) return null;
-    final newest = members.reduce((a, b) => _dateOf(b).isAfter(_dateOf(a)) ? b : a);
+  String? target(String person) => _choice(person).target;
+
+  core.MergedChoice _choice(String person, [String? selecting]) {
     final chosen = ChatLinks.instance.chosen(person);
-    if (chosen != null) {
-      final m = members.where((m) => m.address == chosen.address).firstOrNull;
-      if (m != null && (newest.address == m.address || !_dateOf(newest).isAfter(chosen.at))) return m.address;
-    }
-    return newest.address;
+    return core.mergedChoice(
+      members: [for (final m in membersOf(person)) (address: m.address, micros: _dateOf(m).microsecondsSinceEpoch)],
+      chosen: chosen?.address, at: chosen?.at.microsecondsSinceEpoch ?? 0, selecting: selecting,
+    );
   }
 
   /// Sends [person]'s next messages on [address], from the dropdown. Kept as a choice even where it is the one already
   /// kept, since a newer message elsewhere may have outdone it ([target]); nothing is written where it is where the next
   /// goes already.
   void choose(String person, String address) {
-    if (target(person) == address) return;
+    if (!_choice(person, address).change) return;
     ChatLinks.instance.choose(person, address);
     notifyListeners();
   }
@@ -291,7 +287,7 @@ class MergedChats extends InboxNetwork {
     _chosenName = t == null ? null : placeName(t);
   }
 
-  ({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text})? get _writer {
+  MergedChatMember? get _writer {
     final p = _writing;
     if (p == null) return null;
     final t = target(p);
@@ -308,16 +304,22 @@ class MergedChats extends InboxNetwork {
   // --- messages --------------------------------------------------------------------------------------------------------
 
   /// The parts of a message's id here: its member's address, then its own id.
-  static const _sep = '\u001e';
-  static (String, String)? split(String id) {
-    final i = id.indexOf(_sep);
-    return i < 0 ? null : (id.substring(0, i), id.substring(i + 1));
-  }
+  static (String, String)? split(String id) => switch (core.mergedKey(id)) {
+    null => null,
+    final key => (key.address, key.id),
+  };
 
   /// Recover the original text key (including its kind) for a selected
   /// message. The current sending target has no bearing on this lookup.
-  Message? originalText(String address, String id) =>
-      _textRaw[address]?.where((m) => '${m.kind}${m.id}' == id).firstOrNull;
+  static List<int> _smsRows(List<Message> raw, [String? id]) =>
+      core.mergedSmsRows([for (final m in raw) (kind: m.kind, id: m.id)], id);
+
+  Message? originalText(String address, String id) {
+    final raw = _textRaw[address];
+    if (raw == null) return null;
+    final index = _smsRows(raw, id).firstOrNull;
+    return index == null ? null : raw[index];
+  }
 
   /// Each conversation of texts' messages once read, by address, the oldest first: as the phone gave them, and as
   /// they are drawn here (made again as a picture of theirs is brought down).
@@ -366,62 +368,65 @@ class MergedChats extends InboxNetwork {
     // performance audit, list35). With it what changes without telling anyone: which list of them it hands out
     // ([_listIn]), and the list of those left out here, as by another device's word. Two chats of one network go by the
     // whole of it, as they did: it may not hold both, and each asking would then make both anew.
+    final shared = core.mergedSharedSources([for (final m in members) m.address]);
     final key = [
-      for (final m in members)
+      for (final (index, m) in members.indexed)
         '${m.address}@${switch (m.network) {
-          final n? when members.any((o) => o.network == n && o.chatId != m.chatId) => n.stamp,
+          final n? when shared[index] => n.stamp,
           final n? => '${n.stampFor(m.chatId)}/${_listIn(n, m.chatId)}/${identityHashCode(n.localList('deleted_msg_${m.chatId}'))}',
           null => '${viaOf(m.address)}/${identityHashCode(_textMessages[m.address])}',
         }}',
     ].join('|');
     final had = _made[chatId];
     if (had != null && had.$1 == key) return had.$2;
-    final all = <InboxMessage>[];
-    for (final m in members) {
-      final via = viaOf(m.address);
-      final own = m.network != null ? m.network!.shownMessages(m.chatId) : (_textMessages[m.address] ?? const <InboxMessage>[]);
-      for (final x in own) {
-        final id = '${m.address}$_sep${x.id}';
-        _originals[id] = x;
-        assert(() {
-          copies++;
-          return true;
-        }());
-        // A text's files are numbered here already (fromText); a network's are numbered here now.
-        all.add(_as(x, id: id, via: m.network == null ? (x.via ?? via) : via, address: m.address, renumber: m.network != null));
-      }
+    final originals = [
+      for (final m in members) m.network?.shownMessages(m.chatId) ?? _textMessages[m.address] ?? const <InboxMessage>[],
+    ];
+    final order = core.mergedHistory([
+      for (final (i, m) in members.indexed) (
+        address: m.address,
+        friend: m.network == null && isFriend(m.chatId),
+        messages: [for (final x in originals[i])
+          (at: x.date.microsecondsSinceEpoch, id: x.id, local: x.localId, reply: x.replyTo, via: x.via)],
+      ),
+    ]);
+    final sorted = <InboxMessage>[];
+    for (final e in order) {
+      final x = originals[e.source][e.index], m = members[e.source];
+      _originals[e.id] = x;
+      assert(() {
+        copies++;
+        return true;
+      }());
+      sorted.add(_as(x, e, m.address));
     }
-    // Oldest first, by when each was written; one network's own order kept where two share a moment.
-    final sorted = nativeChronology(all, (x) => x.date.microsecondsSinceEpoch);
-    if (sorted != null) {
-      _made[chatId] = (key, sorted);
-      return sorted;
-    }
-    final order = {for (final (i, x) in all.indexed) x.id: i};
-    all.sort((a, b) {
-      final c = a.date.compareTo(b.date);
-      return c != 0 ? c : order[a.id]!.compareTo(order[b.id]!);
-    });
-    _made[chatId] = (key, all);
-    return all;
+    _made[chatId] = (key, sorted);
+    return sorted;
   }
 
   @override
   List<InboxMessage> shownMessages(String chatId) => messagesOf(chatId);
 
+  @override
+  bool holds(String chatId) => core.mergedHeld([for (final m in membersOf(chatId)) m.network?.holds(m.chatId)]);
+
+  @override
+  Future<List<InboxMessage>> heldMessages(String chatId, {int? newest}) async {
+    messagesOf(chatId);
+    await Future.wait([for (final m in membersOf(chatId)) ?m.network?.heldMessages(m.chatId)]);
+    return messagesOf(chatId);
+  }
+
   /// Which list of [chatId]'s messages [n] hands out now; 0 while there are none. It is another once a picture of
-  /// theirs is found on this device, which nobody is told of: [InboxNetwork.stampFor] moves for that only where the
-  /// network holds the chat's messages ([InboxNetwork.touchFile]), and one that holds as many as it may does not, so
-  /// the picture stayed in bones here. Read twice running, by which a network knows a chat that is open and holds it.
+  /// theirs is found on this device, which nobody may be told of.
   static int _listIn(InboxNetwork n, String chatId) {
-    n.messagesOf(chatId);
     final now = n.messagesOf(chatId);
     return now.isEmpty ? 0 : identityHashCode(now);
   }
 
-  InboxMessage _as(InboxMessage x, {required String id, required String via, required String address, bool renumber = true}) => InboxMessage(
-        id: id,
-        localId: x.localId == null ? null : '$address$_sep${x.localId}',
+  InboxMessage _as(InboxMessage x, core.MergedEntry entry, String address) => InboxMessage(
+        id: entry.id,
+        localId: entry.local,
         text: x.text,
         date: x.date,
         mine: x.mine,
@@ -431,7 +436,7 @@ class MergedChats extends InboxNetwork {
           for (final f in x.media)
             InboxMedia(
                 kind: f.kind,
-                fileId: renumber ? _fileOf(address, f.fileId) : f.fileId,
+                fileId: entry.renumber ? _fileOf(address, f.fileId) : f.fileId,
                 mime: f.mime,
                 path: f.path,
                 name: f.name,
@@ -439,11 +444,11 @@ class MergedChats extends InboxNetwork {
                 width: f.width,
                 height: f.height,
                 duration: f.duration,
-                thumbId: f.thumbId == null || !renumber ? f.thumbId : _fileOf(address, f.thumbId!),
+                thumbId: f.thumbId == null || !entry.renumber ? f.thumbId : _fileOf(address, f.thumbId!),
                 thumbPath: f.thumbPath),
         ],
         reactions: x.reactions,
-        replyTo: x.replyTo == null ? null : '$address$_sep${x.replyTo}',
+        replyTo: entry.reply,
         replyText: x.replyText,
         replySender: x.replySender,
         event: x.event,
@@ -453,7 +458,7 @@ class MergedChats extends InboxNetwork {
         senderId: x.senderId,
         cards: x.cards,
         cardsOnly: x.cardsOnly,
-        via: via,
+        via: entry.via,
       );
 
   /// A text of [address]'s conversation as a message of a network's is: its pictures and files as media, a friend's
@@ -466,25 +471,25 @@ class MergedChats extends InboxNetwork {
       return InboxMedia(kind: kind, fileId: id, mime: mime, path: _textPaths[id], name: name, size: size, width: width, height: height);
     }
 
+    final row = core.mergedText(address: address, kind: m.kind, id: m.id, via: m.via, state: m.state);
     return InboxMessage(
-      id: '${m.kind}${m.id}',
-      via: m.kind == 'net' || m.via == 'net' || address.startsWith('text:@') ? 'uplink'
-          : const {'sms', 'mms', 'rcs'}.contains(m.kind) ? 'sms' : null,
+      id: row.id,
+      via: row.via,
       // A card's words are where its files are, for an app that can't draw them: its files are drawn instead.
       text: card != null ? '' : m.body,
       date: m.date,
       mine: m.outgoing,
-      state: switch (m.state) { 'failed' => 'failed', 'sending' || 'pending' || 'queued' || 'waiting' => 'sending', _ => 'sent' },
+      state: row.state,
       media: card != null
           ? [
               for (final (i, f) in card.files.indexed)
                 // Kept apart from the phone's parts, whose ids are never below zero.
-                media(-(m.id * FileCard.mostFiles + i) - 1, (FileCard.channelOf(card.seed), f),
+                media(core.mergedCardPart(m.id, i), (FileCard.channelOf(card.seed), f),
                     kind: InboxMedia.kindOf(f.mime), mime: f.mime, name: f.name, size: f.size, width: f.width, height: f.height),
             ]
           : [
               for (final a in m.attachments)
-                media(a.id, a.id, kind: a.isImage ? (a.isSticker ? 'sticker' : 'photo') : a.isVideo ? 'video' : a.isAudio ? 'audio' : 'file', mime: a.type, name: a.name),
+                media(a.id, a.id, kind: core.mergedSmsMedia(mime: a.type, name: a.name, heic: readsHeic()).name, mime: a.type, name: a.name),
             ],
     );
   }
@@ -493,7 +498,7 @@ class MergedChats extends InboxNetwork {
   void _remakeText(String address) {
     final raw = _textRaw[address];
     if (raw == null) return;
-    _textMessages[address] = [for (final m in raw) if (m.kind != 'pending') fromText(address, m)];
+    _textMessages[address] = [for (final i in _smsRows(raw)) fromText(address, raw[i])];
   }
 
   /// The file of a conversation of texts numbered [id] here, brought to this device: a part read from the phone and
@@ -507,15 +512,14 @@ class MergedChats extends InboxNetwork {
       if (source is (VoiceChannel, SpaceFile)) {
         path = await fetchCardFile(source.$1, source.$2);
       } else if (source is int) {
-        final sep = PlatformInfo.pathSeparator;
-        final dir = Directory('${Directory.systemTemp.path}${sep}ghost-text-files$sep$source');
-        final file = File('${dir.path}${sep}part');
-        if (await file.exists() && await file.length() > 0) {
+        core.MergedPart part(int? size) => core.mergedPart(tmp: Directory.systemTemp.path, separator: PlatformInfo.pathSeparator, id: source, size: size);
+        final file = File(part(null).path);
+        if (await file.exists() && part(await file.length()).present) {
           path = file.path;
         } else {
           final bytes = await readPart(source);
-          if (bytes != null && bytes.isNotEmpty) {
-            await dir.create(recursive: true);
+          if (bytes != null && part(bytes.length).present) {
+            await file.parent.create(recursive: true);
             await file.writeAsBytes(bytes, flush: true);
             // Drawn at once: a picture doesn't wait for its mark.
             unawaited(markFromInternet(file.path));
@@ -544,38 +548,48 @@ class MergedChats extends InboxNetwork {
   StreamSubscription<int>? _smsChanges;
 
   Future<void> _loadText(String address) async {
-    final c = _texts[address.substring(5)];
+    final c = _texts[core.mergedAddress(address, false)?.chat];
     if (c == null) return;
     try {
       final list = await Sms.instance.messages(c.id);
       // The phone gives the newest first.
-      _textRaw[address] = list.reversed.toList();
+      _textRaw[address] = list;
       _remakeText(address);
       notifyListeners();
     } catch (e) {
       debugPrint('linked: $address\'s texts were not read: $e');
     }
     _smsChanges ??= Sms.instance.changes.stream.listen((thread) {
-      for (final e in _textMessages.keys.toList()) {
-        if (_texts[e.substring(5)]?.id == thread) unawaited(_loadText(e));
+      final reload = core.mergedThreads([
+        for (final e in _textMessages.keys) (address: e, thread: _texts[core.mergedAddress(e, false)?.chat]?.id),
+      ], thread);
+      for (final e in reload) {
+        unawaited(_loadText(e));
       }
     });
   }
 
+  Iterable<MergedChatMember> _apply(String id, core.MergedAction action) {
+    final all = membersOf(id);
+    final indices = core.mergedApply(action, [
+      for (final m in all) (
+        phone: m.text != null, unread: m.text?.unread ?? (m.chat!.unread > 0),
+        pinned: m.text?.pinned ?? false, archived: m.text?.archived ?? false,
+      ),
+    ]);
+    return indices.map((i) => all[i]);
+  }
+
   @override
   Future<void> load(String chatId, {bool older = false}) async {
-    await Future.wait([
-      for (final m in membersOf(chatId))
-        if (m.network != null) m.network!.load(m.chatId, older: older) else if (!older) _loadText(m.address),
-    ]);
+    await Future.wait([for (final m in _apply(chatId, older ? .older : .load))
+      m.network?.load(m.chatId, older: older) ?? _loadText(m.address)]);
   }
 
   @override
   Future<void> markRead(String chatId) async {
-    await Future.wait([
-      for (final m in membersOf(chatId))
-        if (m.network != null && m.chat!.unread > 0) m.network!.markRead(m.chatId) else if (m.text != null && m.text!.unread) Sms.instance.markRead(m.text!.id),
-    ]);
+    await Future.wait([for (final m in _apply(chatId, .read))
+      m.network?.markRead(m.chatId) ?? Sms.instance.markRead(m.text!.id)]);
   }
 
   /// The person whose chat is open, whose members were told they are watched.
@@ -602,12 +616,15 @@ class MergedChats extends InboxNetwork {
 
   /// Files go everywhere a chat's own page sends them: a network's where it can, an Uplink friend's as a card, a number's
   /// as a picture message.
-  @override
-  bool get canSendFiles {
-    final w = _writer;
-    if (w == null) return false;
-    return w.network?.canSendFiles ?? true;
+  core.MergedWriter get _capabilities {
+    final writer = _writer, service = writer?.network;
+    return core.mergedWriter(writer?.address, service == null ? null : (
+      files: service.canSendFiles, react: service.canReact, reply: service.canReply,
+    ));
   }
+
+  @override
+  bool get canSendFiles => _capabilities.files;
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
@@ -618,16 +635,24 @@ class MergedChats extends InboxNetwork {
     if (n != null) return n.sendFiles(m.chatId, paths, caption: caption, voice: voice, sticker: sticker);
     // A conversation kept with the phone's messages: to a friend by username as a card of files, then the words; to a
     // number as a picture message with the words.
-    if (UsernameChats.isUsername(m.chatId)) {
+    if (core.mergedAddress(m.address, false)!.card) {
       final destination = friendDestination(m.chatId);
       await sendFriendFiles(m.chatId, paths);
-      if (caption.trim().isNotEmpty) {
-        if (friendDestination(m.chatId) != destination) throw const LinkedCaptionFailed();
-        try {
-          await sendWords(m.chatId, caption);
-        } catch (_) {
+      final now = friendDestination(m.chatId);
+      switch (core.mergedCaption(
+        caption: caption, sender: destination.sender, recipient: destination.recipient,
+        nowSender: now.sender, nowRecipient: now.recipient,
+      )) {
+        case .none:
+          return;
+        case .refuse:
           throw const LinkedCaptionFailed();
-        }
+        case .send:
+          try {
+            await sendWords(m.chatId, caption);
+          } catch (_) {
+            throw const LinkedCaptionFailed();
+          }
       }
       return;
     }
@@ -637,9 +662,12 @@ class MergedChats extends InboxNetwork {
   /// The member a message here is from, and its own id there.
   (InboxNetwork, String, String)? _on(String messageId) {
     final s = split(messageId);
-    if (s == null) return null;
-    final m = _member(s.$1);
-    return m?.network == null ? null : (m!.network!, m.chatId, s.$2);
+    return s == null ? null : _onSource(s.$1, s.$2);
+  }
+
+  (InboxNetwork, String, String)? _onSource(String address, String message) {
+    final m = _member(address);
+    return m?.network == null ? null : (m!.network!, m.chatId, message);
   }
 
   @override
@@ -668,7 +696,7 @@ class MergedChats extends InboxNetwork {
   }
 
   @override
-  bool get canReact => _writer?.network?.canReact ?? false;
+  bool get canReact => _capabilities.react;
 
   @override
   List<String> get reactionChoices => _writer?.network?.reactionChoices ?? super.reactionChoices;
@@ -684,7 +712,7 @@ class MergedChats extends InboxNetwork {
   }
 
   @override
-  bool get canReply => _writer?.network?.canReply ?? false;
+  bool get canReply => _capabilities.reply;
 
   @override
   bool get hasThreads => false;
@@ -693,9 +721,10 @@ class MergedChats extends InboxNetwork {
   bool get replyIsThread => false;
 
   (InboxNetwork, String, String)? replySource(String chatId, String messageId) {
-    final parts = split(messageId);
-    if (parts == null || ChatLinks.instance.personOf(parts.$1) != chatId) return null;
-    return _on(messageId);
+    final key = core.mergedKey(messageId);
+    if (key == null) return null;
+    final source = core.mergedReply(key: messageId, person: chatId, current: ChatLinks.instance.personOf(key.address));
+    return source == null ? null : _onSource(source.address, source.id);
   }
 
   @override
@@ -735,21 +764,16 @@ class MergedChats extends InboxNetwork {
 
   @override
   InboxPresence? presenceOf(String id) {
-    InboxPresence? best;
-    for (final m in membersOf(id)) {
-      final p = m.network?.presenceOf(m.chatId);
-      if (p == null) continue;
-      if (p.online) return p;
-      if (best == null || (p.lastSeen != null && (best.lastSeen == null || p.lastSeen!.isAfter(best.lastSeen!)))) best = p;
-    }
-    return best;
+    final all = [for (final m in membersOf(id)) ?m.network?.presenceOf(m.chatId)];
+    final index = core.mergedActive([for (final p in all) (online: p.online, seen: p.lastSeen?.microsecondsSinceEpoch)]);
+    return index == null ? null : all[index];
   }
 
   @override
   Future<void> archive(String chatId, bool archived) async {
     await Future.wait([
-      for (final m in membersOf(chatId))
-        if (m.network != null) m.network!.archive(m.chatId, archived) else if (m.text != null && m.text!.archived != archived) Sms.instance.archive(m.text!.id, archived),
+      for (final m in _apply(chatId, archived ? .archive : .unarchive))
+        m.network?.archive(m.chatId, archived) ?? Sms.instance.archive(m.text!.id, archived),
     ]);
     notifyListeners();
   }
@@ -757,8 +781,8 @@ class MergedChats extends InboxNetwork {
   @override
   Future<void> pin(String chatId, bool pinned) async {
     await Future.wait([
-      for (final m in membersOf(chatId))
-        if (m.network != null) m.network!.pin(m.chatId, pinned) else if (m.text != null && m.text!.pinned != pinned) Sms.instance.threadFlag('pinned', m.text!.id, pinned).then((_) => Sms.instance.changes.add(m.text!.id)),
+      for (final m in _apply(chatId, pinned ? .pin : .unpin))
+        m.network?.pin(m.chatId, pinned) ?? Sms.instance.threadFlag('pinned', m.text!.id, pinned).then((_) => Sms.instance.changes.add(m.text!.id)),
     ]);
     notifyListeners();
   }
@@ -768,7 +792,7 @@ class MergedChats extends InboxNetwork {
 
   @override
   Future<void> deleteChat(String chatId) async {
-    final members = membersOf(chatId);
+    final members = _apply(chatId, .delete);
     ChatLinks.instance.separate(chatId);
     await Future.wait([
       for (final m in members)
@@ -806,8 +830,4 @@ class MergedChats extends InboxNetwork {
 
   @override
   Future<void> signOut() async {}
-}
-
-extension<T> on List<T> {
-  List<T> ifEmpty(List<T> other) => isEmpty ? other : this;
 }

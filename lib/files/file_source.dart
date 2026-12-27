@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' as crypto;
+import 'package:uplink_core/uplink_core.dart' as core;
 
-import 'package:uplink_crypto/crypto.dart';
+import 'file_digest.dart';
 
 /// A file to go up that is no path on this device (FilesStore.uploadSources): in a browser, the `File` a person
 /// picked or dropped on the page (lib/files/browser_files_web.dart), read a piece at a time, never whole. The app's
@@ -46,27 +46,16 @@ class BytesSource implements FileSource {
 
 /// The SHA-256 of [source] in hex, read [piece] bytes at a time (4 MB): each read waits for the browser, so the page
 /// draws between them. [told] hears how many bytes are read.
-Future<String> shaOfSource(FileSource source, {void Function(int read)? told, int piece = 4 << 20}) async {
-  late crypto.Digest digest;
-  final sink = crypto.sha256.startChunkedConversion(_Sink((d) => digest = d));
+Future<String> shaOfSource(FileSource source, {void Function(int read)? told, int? piece}) async {
+  final sink = FileDigestSink();
   var at = 0;
-  while (at < source.size) {
-    final want = source.size - at < piece ? source.size - at : piece;
+  while (true) {
+    final want = core.uploadReadSize(size: source.size, at: at, piece: piece);
+    if (want == null) return sink.hex();
     final got = await source.read(at, want);
     if (got.length != want) throw StateError('The file changed while it was going up.');
     sink.add(got);
     at += want;
     told?.call(at);
   }
-  sink.close();
-  return NetCrypto.hex(Uint8List.fromList(digest.bytes));
-}
-
-class _Sink implements Sink<crypto.Digest> {
-  _Sink(this._then);
-  final void Function(crypto.Digest) _then;
-  @override
-  void add(crypto.Digest data) => _then(data);
-  @override
-  void close() {}
 }

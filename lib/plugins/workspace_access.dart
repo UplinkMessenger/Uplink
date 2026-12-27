@@ -4,7 +4,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart';
@@ -33,63 +33,59 @@ abstract interface class WorkspaceActions {
 final class WorkspaceRef {
   const WorkspaceRef._(this.provider, this.account, this.team, this.chat, this.parent, this.root, this.message);
   final String provider, account, team, chat, parent, root, message;
-  List<String> get _parts => [provider, account, team, chat, parent, root, message];
-  String get handle => sha256.convert(utf8.encode(jsonEncode(_parts))).toString();
+  factory WorkspaceRef._from(core.WorkspaceAddress a) => WorkspaceRef._(a.provider, a.account, a.team, a.chat, a.parent, a.root, a.message);
+  core.WorkspaceAddress get _address => (provider: provider, account: account, team: team, chat: chat, parent: parent, root: root, message: message);
+  String get handle => core.workspaceHandle(_address);
 
-  static WorkspaceRef? capture(InboxNetwork n, String chat, {String? root, InboxMessage? message}) {
+  static core.WorkspaceAccess? _access(InboxNetwork n, String chat) {
     final w = workspacesOf(n);
     final team = w?.workspaceOf(chat);
-    final channel = w?.channelOf(chat);
-    if (w == null ||
-        team == null ||
-        team.me.isEmpty ||
-        team.network != n.id ||
-        channel == null ||
-        channel.chatId != chat ||
-        !channel.member ||
-        !w.synced(team.id) ||
-        w.hidden(team.id) ||
-        (channel.thread && channel.parent.isEmpty) ||
-        message?.state == 'sending') {
-      return null;
-    }
-    final thread = root ?? message?.thread ?? '';
-    if (thread.isNotEmpty && !n.threadsIn(chat)) return null;
-    return WorkspaceRef._(n.id, team.me, team.id, chat, channel.parent, thread, message?.id ?? '');
+    if (w == null || team == null) return null;
+    final ch = w.channelOf(chat);
+    return (
+      provider: team.network, account: team.me, team: team.id, chat: ch?.chatId ?? '', parent: ch?.parent ?? '',
+      synced: w.synced(team.id), hidden: w.hidden(team.id), ready: n.state == InboxState.ready,
+      connected: team.connected, member: ch?.member ?? false, thread: ch?.thread ?? false,
+      threads: n.threadsIn(chat), muted: team.mutedNow, channelMuted: ch?.muted ?? false,
+      archived: ch?.archived ?? false, canSend: ch?.canSend ?? false, slowmode: ch?.slowmode ?? 0,
+    );
+  }
+
+  static WorkspaceRef? capture(InboxNetwork n, String chat, {String? root, InboxMessage? message}) {
+    final state = _access(n, chat);
+    if (state == null) return null;
+    final address = core.workspaceCapture(state: state, network: n.id, chat: chat, root: root ?? message?.thread ?? '',
+      message: message?.id ?? '', sending: message?.state == 'sending');
+    return address == null ? null : WorkspaceRef._from(address);
   }
 
   WorkspaceResult check(InboxNetwork n, WorkspaceEffect effect, {DateTime? now}) {
-    if (n.id != provider) return WorkspaceResult.denied;
-    final w = workspacesOf(n);
-    final ws = w?.workspaceOf(chat);
-    if (w == null || ws == null || ws.id != team || ws.me != account || !w.synced(team) || w.hidden(team)) {
-      return WorkspaceResult.denied;
-    }
-    if (n.state != InboxState.ready || !ws.connected) return WorkspaceResult.unavailable;
-    final channel = w.channelOf(chat);
-    if (channel == null || channel.chatId != chat || !channel.member || channel.parent != parent) return WorkspaceResult.denied;
-    if (effect == WorkspaceEffect.follow && (ws.mutedNow || channel.muted)) return WorkspaceResult.denied;
-    if (effect == WorkspaceEffect.draft && (!channel.canSend || channel.archived)) return WorkspaceResult.denied;
-    final messages = n.messagesOf(chat);
-    if (root.isNotEmpty && (!n.threadsIn(chat) || !messages.any((m) => m.id == root))) return WorkspaceResult.stale;
-    if (message.isNotEmpty && !messages.any((m) => m.id == message && (m.thread ?? '') == root && m.state != 'sending')) {
-      return WorkspaceResult.stale;
-    }
-    if (effect == WorkspaceEffect.draft && channel.slowmode > 0) {
-      final cutoff = (now ?? DateTime.now()).subtract(Duration(seconds: channel.slowmode));
-      if (messages.any((m) => m.mine && m.date.isAfter(cutoff))) return WorkspaceResult.unavailable;
-    }
-    return WorkspaceResult.completed;
+    final state = _access(n, chat);
+    if (state == null || n.id != provider) return WorkspaceResult.denied;
+    final found = core.pluginWorkspaceMessages(
+      root: root, message: message,
+      messages: [
+        for (final item in n.messagesOf(chat))
+          (id: item.id, parent: item.thread, sending: item.state == 'sending', mine: item.mine, at: item.date.millisecondsSinceEpoch),
+      ],
+    );
+    final result = core.workspaceCheck(
+      address: _address, effect: core.WorkspaceEffect.values.byName(effect.name), state: state,
+      found: found,
+      now: (now ?? DateTime.now()).millisecondsSinceEpoch,
+    );
+    return WorkspaceResult.values.byName(result.name);
   }
 }
 
 class WorkspaceGrant {
   WorkspaceGrant({required this.plugin, required this.target, required this.effect, required this.active, DateTime? now})
-    : expires = (now ?? DateTime.now()).add(const Duration(minutes: 15));
+    : _issued = now ?? DateTime.now();
   final String plugin;
   final WorkspaceRef target;
   final WorkspaceEffect effect;
-  final DateTime expires;
+  final DateTime _issued;
+  DateTime get expires => _issued.add(Duration(milliseconds: core.workspaceGrantMs()));
   final bool Function() active;
   bool _spent = false;
   void revoke() => _spent = true;
@@ -103,14 +99,13 @@ class WorkspaceGrant {
     bool Function() apply, {
     DateTime? now,
   }) {
-    if (_spent ||
-        caller != plugin ||
-        operation != effect ||
-        !active() ||
-        target.handle != destination.handle ||
-        !(now ?? DateTime.now()).isBefore(expires)) {
-      return WorkspaceResult.denied;
-    }
+    final permitted = core.workspacePermit((
+      plugin: plugin, address: target._address, effect: core.WorkspaceEffect.values.byName(effect.name),
+      issued: _issued.millisecondsSinceEpoch, caller: caller, destination: destination._address,
+      operation: core.WorkspaceEffect.values.byName(operation.name), now: (now ?? DateTime.now()).millisecondsSinceEpoch,
+      active: !_spent && active(),
+    ));
+    if (!permitted) return WorkspaceResult.denied;
     final result = target.check(n, effect, now: now);
     if (result != WorkspaceResult.completed) return result;
     _spent = true;
@@ -119,22 +114,13 @@ class WorkspaceGrant {
 }
 
 class SavedSource {
-  SavedSource(this.plugin, this.ref, this.label, this.expires, this.change, this._seen);
+  SavedSource(this.plugin, this.ref, this.label, this.expires, this.change);
   final String plugin;
   final WorkspaceRef ref;
   final String label;
   final DateTime expires;
   SelectedChange change;
-  final List<String> _seen;
-  bool get watching => change != SelectedChange.saved && change != SelectedChange.deleted;
-  Map<String, Object> _json() => {
-    'plugin': plugin,
-    'ref': ref._parts,
-    'label': label,
-    'expires': expires.millisecondsSinceEpoch,
-    'change': change.name,
-    'seen': _seen,
-  };
+  bool get watching => core.workspaceWatching(core.WorkspaceChange.values.byName(change.name));
 }
 
 /// Lives inside this provider's existing local cache. No content or access
@@ -143,138 +129,95 @@ class WorkspaceVault {
   WorkspaceVault(this.changed, {DateTime Function()? clock}) : _now = clock ?? DateTime.now;
   final void Function() changed;
   final DateTime Function() _now;
-  static const limit = 50;
   static const personal = 'uplink.saved';
-  final _items = <SavedSource>[];
-  bool get isEmpty => _items.isEmpty;
-  void _expire() => _items.removeWhere((i) => !i.expires.isAfter(_now()));
-  List<SavedSource> list(String plugin, String provider, String account, String team) {
-    _expire();
-    return List.unmodifiable(
-      _items.where((i) => i.plugin == plugin && i.ref.provider == provider && i.ref.account == account && i.ref.team == team),
-    );
+  String? _provider;
+  var _snapshot = (kept: '[]', empty: true);
+  bool get isEmpty => _snapshot.empty;
+
+  /// Keep the chats of current sources open in the linked account's message feed.
+  Set<String> get chats => {for (final item in _project(core.WorkspaceUpdate.list).items) item.address.chat};
+
+  // Preserve the identity of cards already on screen while applying a helper event.
+  final _cards = <(String, String, int), SavedSource>{};
+  SavedSource _card(core.WorkspaceSource source) {
+    final key = (source.plugin, source.handle, source.expires);
+    final card = _cards.putIfAbsent(key, () => SavedSource(
+      source.plugin, WorkspaceRef._from(source.address), source.label,
+      DateTime.fromMillisecondsSinceEpoch(source.expires), SelectedChange.values.byName(source.change.name),
+    ));
+    card.change = SelectedChange.values.byName(source.change.name);
+    return card;
   }
 
-  /// For the person's management page only. Plugin hosts always call list
-  /// with the authenticated tool's own ID.
-  List<SavedSource> forOwner(String provider, String account, String team) {
-    _expire();
-    return List.unmodifiable(_items.where((i) => i.ref.provider == provider && i.ref.account == account && i.ref.team == team));
+  core.WorkspaceProjection _project(core.WorkspaceUpdate update, {
+    String? plugin, String? account, String? team, String? chat, String? message, String? handle, String? restore,
+    WorkspaceRef? address, String? label, bool follow = false, bool allowed = false,
+    SelectedChange? change, Object? revision,
+  }) {
+    final next = core.workspaceProjection((
+      provider: _provider ?? '', saved: restore ?? _snapshot.kept, now: _now().millisecondsSinceEpoch, update: update,
+      plugin: plugin, account: account, team: team, chat: chat, message: message, handle: handle,
+      address: address?._address, label: label, follow: follow, allowed: allowed,
+      change: change == null ? null : core.WorkspaceChange.values.byName(change.name),
+      revision: revision == null ? null : jsonEncode(revision),
+    ));
+    _snapshot = (kept: next.kept, empty: next.empty);
+    if (next.effect.replace) {
+      final keys = <(String, String, int)>{};
+      for (final source in next.items) {
+        keys.add((source.plugin, source.handle, source.expires));
+        _card(source);
+      }
+      _cards.removeWhere((key, _) => !keys.contains(key));
+      if (next.effect.notify) changed();
+    }
+    return next;
   }
+
+  List<SavedSource> _read(String provider, String account, String team, String? plugin) {
+    if (_provider != provider) return const [];
+    final next = _project(core.WorkspaceUpdate.list, account: account, team: team, plugin: plugin);
+    return List.unmodifiable(next.items.map(_card));
+  }
+
+  List<SavedSource> list(String plugin, String provider, String account, String team) => _read(provider, account, team, plugin);
+  List<SavedSource> forOwner(String provider, String account, String team) => _read(provider, account, team, null);
 
   WorkspaceResult save(String plugin, WorkspaceRef ref, String label, {bool watch = false}) {
-    _expire();
-    if (label.trim().isEmpty || label.length > 80 || ref.message.isEmpty) return WorkspaceResult.denied;
-    final group = _items.where((i) => i.plugin == plugin && i.ref.account == ref.account && i.ref.provider == ref.provider);
-    final old = group.where((i) => i.ref.handle == ref.handle).firstOrNull;
-    if (old != null) {
-      if (old.change == SelectedChange.deleted) return WorkspaceResult.stale;
-      _items.remove(old);
-    } else if (group.length >= limit) {
-      return WorkspaceResult.full;
-    }
-    _items.insert(
-      0,
-      SavedSource(
-        plugin,
-        ref,
-        label.trim(),
-        _now().add(const Duration(days: 90)),
-        watch ? SelectedChange.following : SelectedChange.saved,
-        [],
-      ),
-    );
-    changed();
-    return WorkspaceResult.completed;
+    _provider ??= ref.provider;
+    final saved = _project(core.WorkspaceUpdate.save, plugin: plugin, address: ref, label: label, follow: watch);
+    return WorkspaceResult.values.byName(saved.result.name);
   }
 
   void remove(SavedSource item) {
-    if (_items.remove(item)) changed();
+    if (!_cards.containsValue(item)) return;
+    _project(core.WorkspaceUpdate.purge, plugin: item.plugin, handle: item.ref.handle);
   }
 
   void purge({String? team, String? chat, String? plugin}) {
-    final size = _items.length;
-    _items.removeWhere(
-      (i) => (team == null || team == i.ref.team) && (chat == null || chat == i.ref.chat) && (plugin == null || plugin == i.plugin),
-    );
-    if (_items.length != size) changed();
+    _project(core.WorkspaceUpdate.purge, team: team, chat: chat, plugin: plugin);
   }
 
-  /// Events are obtained from the existing helper stream, never a new
-  /// subscription. Edits signal change only. A deletion is terminal.
-  void observe(
-    String chat,
-    String message, {
-    required String account,
-    required String team,
-    required bool allowed,
-    bool deleted = false,
-    SelectedChange change = SelectedChange.edited,
-    Object? revision,
+  void observe(String chat, String message, {
+    required String account, required String team, required bool allowed,
+    bool deleted = false, SelectedChange change = SelectedChange.edited, Object? revision,
   }) {
-    _expire();
-    for (final item in _items) {
-      final ref = item.ref;
-      if (ref.chat != chat ||
-          ref.message != message ||
-          ref.account != account ||
-          ref.team != team ||
-          item.change == SelectedChange.deleted) {
-        continue;
-      }
-      if (deleted) {
-        item.change = SelectedChange.deleted;
-        item._seen.clear();
-      } else if (!item.watching) {
-        continue;
-      } else if (!allowed || revision == null) {
-        if (item.change == SelectedChange.gap) continue;
-        item.change = SelectedChange.gap;
-      } else {
-        final sig = sha256.convert(utf8.encode(jsonEncode(revision))).toString();
-        if (item._seen.contains(sig)) continue;
-        item._seen.add(sig);
-        if (item._seen.length > 8) item._seen.removeAt(0);
-        item.change = change;
-      }
-      changed();
-    }
+    _project(core.WorkspaceUpdate.observe, chat: chat, message: message, account: account, team: team,
+      allowed: allowed, change: deleted ? SelectedChange.deleted : change, revision: revision);
   }
 
   void gap([String? team]) {
-    for (final i in _items) {
-      if (i.watching && (team == null || i.ref.team == team)) i.change = SelectedChange.gap;
-    }
+    _project(core.WorkspaceUpdate.gap, team: team);
   }
 
   List<Map<String, Object>> encode() {
-    _expire();
-    return [for (final item in _items) item._json()];
+    _project(core.WorkspaceUpdate.list);
+    return [for (final data in jsonDecode(_snapshot.kept) as List) Map<String, Object>.from(data)];
   }
 
   void restore(Object? raw, String provider) {
-    _items.clear();
-    if (raw is! List) return;
-    for (final data in raw) {
-      try {
-        final p = List<String>.from(data['ref'] as List);
-        if (p.length != 7 || p.first != provider || p[1].isEmpty || p.last.isEmpty) continue;
-        final ref = WorkspaceRef._(p[0], p[1], p[2], p[3], p[4], p[5], p[6]);
-        final item = SavedSource(
-          data['plugin'],
-          ref,
-          data['label'],
-          DateTime.fromMillisecondsSinceEpoch(data['expires']),
-          SelectedChange.values.byName(data['change']),
-          List<String>.from(data['seen'] as List),
-        );
-        if (item.label.length > 80 || item._seen.length > 8 || !item.expires.isAfter(_now())) continue;
-        if (_items.where((i) => i.plugin == item.plugin && i.ref.account == ref.account).length >= limit) continue;
-        if (item.watching) item.change = SelectedChange.gap;
-        _items.add(item);
-      } catch (_) {
-        // One malformed entry does not prevent loading the inbox.
-      }
-    }
+    _cards.clear();
+    _provider = provider;
+    _project(core.WorkspaceUpdate.restore, restore: raw is List ? jsonEncode(raw) : '[]');
   }
 }

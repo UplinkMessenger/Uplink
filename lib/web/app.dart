@@ -9,7 +9,9 @@ import '../ui/common/common.dart' show RightClick;
 import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app/app_seen.dart';
+import '../app_core.dart' show AppCore;
 import '../app_state.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../desktop/notices.dart';
 import '../emoji/emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;
@@ -65,13 +67,20 @@ import '../ui/motion/motion.dart' show ThemeWash;
 Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = startBrowserServices}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
-  PicturesAway.start();
   RightClick.watch();
   // A call's media (packages/uplink_voice) reads only while the page can be seen: told how to know that.
   AppSeen.lendToCalls();
   final b = browser ?? Browser.instance;
   final unfit = b.unfit;
   if (unfit != null) return runApp(WebNotice(words: unfit));
+  try {
+    await core.open();
+  } catch (error) {
+    debugPrint('Uplink\'s core did not open: $error (node native/core/web/build.mjs web builds it)');
+    return runApp(WebNotice(words: 'Part of Uplink didn\'t load.', more: 'Check your connection, then try again.', action: 'Try again', onAction: () async => b.reload()));
+  }
+  // Picture-cache policy asks the core for its sampling settings immediately.
+  PicturesAway.start();
   final hold = await b.holdTab(onAsked: letGo, onTaken: _taken);
   if (hold == null) {
     // Open in another tab already: said, with the way to have it here instead.
@@ -80,7 +89,13 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
       more: 'It runs in one tab at a time, so each message arrives once.',
       action: 'Use it here',
       onAction: () async {
-        await b.takeTab(onAsked: letGo, onTaken: _taken);
+        try {
+          await b.takeTab(onAsked: letGo, onTaken: _taken);
+        } on StateError {
+          // The browser refused even the final request. Keep the notice
+          // and leave the store unopened so only its current owner writes.
+          return;
+        }
         await _start(b, startServices);
       },
     ));
@@ -94,14 +109,23 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
 @visibleForTesting
 Future<void> letGo() async {
   _stopChecking();
-  try {
-    await Net.instance.shutdown();
-  } catch (_) {}
-  await Sms.instance.prefsWritten();
   final calls = Sms.calls;
-  if (calls is StandaloneCalls) {
-    await calls.flushed();
-    calls.close();
+  core.TabStep? step;
+  while (true) {
+    step = core.tabNext(step, calls is StandaloneCalls && calls.closed);
+    switch (step) {
+      case core.TabStep.stopRoutes:
+        try {
+          await Net.instance.shutdown();
+        } catch (_) {}
+      case core.TabStep.writePrefs:
+        await Sms.instance.prefsWritten();
+      case core.TabStep.flush:
+        if (calls is StandaloneCalls) await calls.flushed();
+      case core.TabStep.close:
+        if (calls is StandaloneCalls) calls.close();
+      case core.TabStep.finished: return;
+    }
   }
 }
 
@@ -130,13 +154,12 @@ const webCalls = bool.fromEnvironment('GHOST_WEB_CALLS', defaultValue: true);
 /// none, beside the app's own folder, `/hub` where the page is `/app/`, as a relay that serves the app itself has it
 /// (services/relay/lib/web_app.dart). Either way the page's policy lets it speak to that one address and its own
 /// (web/index.html).
-String hubFor(Uri address, {String built = builtHub}) {
-  if (built.isNotEmpty) return built;
-  final path = address.path;
-  final at = path.lastIndexOf('/app/');
-  final before = at >= 0 ? path.substring(0, at) : (path.endsWith('/app') ? path.substring(0, path.length - 4) : '');
-  return Uri(scheme: address.scheme == 'https' ? 'wss' : 'ws', host: address.host, port: address.hasPort ? address.port : null, path: '$before/hub').toString();
-}
+String hubFor(Uri address, {String built = builtHub}) => core.pageHub(
+  built: built,
+  secure: address.scheme == 'https',
+  authority: Uri(host: address.host, port: address.hasPort ? address.port : null).authority,
+  path: address.path,
+);
 
 bool _losing = false;
 
@@ -152,7 +175,9 @@ Future<void> _lost(Browser b, BrowserStore kept) async {
   try {
     await Net.instance.shutdown();
   } catch (_) {}
-  await kept.wipe();
+  if (core.storeFailed(problem: core.StoreProblem.lost, page: true, attempt: 1, tries: 1) == core.StoreAction.wipePage) {
+    await kept.wipe();
+  }
   b.reload(note: 'lost');
 }
 
@@ -265,7 +290,7 @@ void startBrowserServices(
   AppState state,
   Browser b, {
   Future<void> Function(AppState) connectPeople = startPeople,
-  Future<void> Function()? startFiles,
+  Future<void> Function({required AppCore seat})? startFiles,
 }) {
   _stopChecking();
   connectSoundboardFiles();
@@ -273,7 +298,10 @@ void startBrowserServices(
     debugPrint('Browser conversation startup failed: ${error.runtimeType}');
   }));
   if (webFiles) {
-    unawaited(Future<void>.sync(startFiles ?? FilesStore.instance.start).catchError((Object error) {
+    // Circles opens the page's key store asynchronously. Files must listen on
+    // that same core, including when a space opens before the keys are ready.
+    final openFiles = startFiles ?? FilesStore.instance.start;
+    unawaited(Future<void>.sync(() => openFiles(seat: AppCore.of(state))).catchError((Object error) {
       debugPrint('Browser files startup failed: ${error.runtimeType}');
     }));
   }
@@ -283,7 +311,7 @@ void startBrowserServices(
 
 /// How often a page left open asks whether its browser is still on the account's list.
 @visibleForTesting
-Duration removalCheckEvery = const Duration(minutes: 3);
+Duration removalCheckEvery = Duration(milliseconds: core.pageWatchInterval());
 
 /// A browser removed from the account while its tab stays open (a library's computer) stops being the account within
 /// a few minutes, as soon as the page is looked at again, or as the hub's connection comes back, not only when it is
@@ -293,35 +321,23 @@ Duration removalCheckEvery = const Duration(minutes: 3);
 void Function() watchForRemoval(Browser b, {DateTime Function()? now, Net? routes}) {
   final network = routes ?? Net.instance;
   final clock = now ?? DateTime.now;
-  DateTime? last;
-  void ask() {
-    final at = clock();
-    if (last != null && at.difference(last!) < const Duration(seconds: 30)) return;
-    last = at;
-    unawaited(Account.instance.check());
-  }
-
-  final every = Timer.periodic(removalCheckEvery, (_) => ask());
-  final stopVisible = b.onVisible(ask);
-  // The hub's connection back up after it went down (not its first: the page asked as it started).
   HubCarrier? hub;
-  var wasUp = false, everUp = false;
-  void stateChanged() {
-    final up = hub?.state.value == CarrierState.up;
-    if (up && !wasUp && everUp) ask();
-    if (up) everUp = true;
-    wasUp = up;
+  core.PageWatch? watch;
+  void check({bool? up, bool changed = false}) {
+    final next = watch = core.pageWatch(previous: watch, now: clock().millisecondsSinceEpoch, up: up, changed: changed);
+    if (next.check) unawaited(Account.instance.check());
   }
 
-  // The routes were set up anew: the hub's route listened to is the one there is now.
+  final every = Timer.periodic(removalCheckEvery, (_) => check());
+  final stopVisible = b.onVisible(check);
+  void stateChanged() => check(up: hub?.state.value == CarrierState.up);
   void netChanged() {
     final now = network.hub;
     if (identical(now, hub)) return;
     hub?.state.removeListener(stateChanged);
     hub = now;
-    wasUp = false;
     now?.state.addListener(stateChanged);
-    stateChanged();
+    check(up: hub?.state.value == CarrierState.up, changed: true);
   }
 
   network.addListener(netChanged);

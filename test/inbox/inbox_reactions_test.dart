@@ -1,10 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
-import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/chat/reaction_usage.dart';
 import 'package:ghost_messaging/ui/chat/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
@@ -12,6 +13,9 @@ import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/chat/reaction_stickers.dart';
 
 import '../support/list_harness.dart';
+import 'inbox_signal_test.dart' as signal show FakeHelper, settle;
+import 'inbox_telegram_test.dart' as tg show FakeTd, settle, signedInTo;
+import 'map_helper.dart';
 
 /// Reacting to and replying to a Signal or Telegram message.
 class _Net extends InboxNetwork {
@@ -65,23 +69,43 @@ class _Net extends InboxNetwork {
 }
 
 void main() {
-  test('Signal\'s reactions, one a person, as kinds: how many each and whether yours is among them', () {
-    final r = signalReactions({'aci-jo': '❤️', 'aci-sam': '❤️', 'aci-me': '😂', '': '👍'}, me: 'aci-me');
-    expect(r.map((x) => (x.emoji, x.count, x.mine)), [('❤️', 2, false), ('😂', 1, true), ('👍', 1, true)]);
-    expect(signalReactions(null), isEmpty);
+  test('Signal\'s reactions, one a person, as kinds: how many each and whether yours is among them', () async {
+    final dir = Directory.systemTemp.createTempSync('signal-reactions');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final helper = signal.FakeHelper();
+    final s = Signal(link: () async => helper.lines, folder: dir.path);
+    addTearDown(s.dispose);
+    await s.start(AppState());
+    helper.event({'ev': 'linked', 'aci': 'aci-me', 'number': '+15550100199'});
+    helper.event({'ev': 'message', 'chat': 'g1', 'group': true, 'from': 'aci-jo', 'mine': false, 'ts': 5, 'text': 'hi', 'media': const []});
+    for (final (from, emoji) in [('aci-jo', '❤️'), ('aci-sam', '👍'), ('aci-me', '😂'), ('aci-sam', '❤️')]) {
+      helper.event({'ev': 'reaction', 'chat': 'g1', 'target_ts': 5, 'from': from, 'emoji': emoji, 'remove': false});
+    }
+    await signal.settle();
+    expect((await s.opened('g1')).single.reactions.map((x) => (x.emoji, x.count, x.mine)), [('❤️', 2, false), ('😂', 1, true)]);
   });
 
-  test('Telegram\'s reactions: the emoji ones, with their counts and whether this account chose them', () {
-    final r = telegramReactions({
-      'reactions': {
-        'reactions': [
-          {'type': {'@type': 'reactionTypeEmoji', 'emoji': '👍'}, 'total_count': 3, 'is_chosen': true},
-          {'type': {'@type': 'reactionTypeCustomEmoji', 'custom_emoji_id': '1'}, 'total_count': 1, 'is_chosen': false},
-        ],
+  test('Telegram\'s reactions: the emoji ones, with their counts and whether this account chose them', () async {
+    final td = tg.FakeTd(), n = await tg.signedInTo(td);
+    await n.opened('42');
+    td.say({
+      '@type': 'updateNewMessage',
+      'message': {
+        'id': 1, 'chat_id': 42, 'date': 1763200000, 'sender_id': {'@type': 'messageSenderUser', 'user_id': 42},
+        'content': {'@type': 'messageText', 'text': {'text': 'Hi'}},
+        'interaction_info': {
+          'reactions': {
+            'reactions': [
+              {'type': {'@type': 'reactionTypeEmoji', 'emoji': '👍'}, 'total_count': 3, 'is_chosen': true},
+              {'type': {'@type': 'reactionTypeCustomEmoji', 'custom_emoji_id': '1'}, 'total_count': 1, 'is_chosen': false},
+            ],
+          },
+        },
       },
     });
-    expect(r.map((x) => (x.emoji, x.count, x.mine)), [('👍', 3, true)]);
-    expect(Telegram().reactionChoices, isNot(contains('😂')), reason: 'Telegram has no 😂; 🤣 stands in');
+    await tg.settle();
+    expect(n.messagesOf('42').single.reactions.map((x) => (x.emoji, x.count, x.mine)), [('👍', 3, true)]);
+    expect(n.reactionChoices, isNot(contains('😂')), reason: 'Telegram has no 😂; 🤣 stands in');
   });
 
   for (final group in [false, true]) {

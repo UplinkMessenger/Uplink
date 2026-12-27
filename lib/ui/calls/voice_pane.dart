@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../app_state.dart';
@@ -89,11 +90,16 @@ class _VoicePaneState extends State<VoicePane> {
     ]);
   }
 
+  static String _mbps(int height) {
+    final bits = core.callPicture(height, 1).bits;
+    return (bits / 1000000).toStringAsFixed(bits % 1000000 == 0 ? 0 : 1);
+  }
+
   /// The chosen device's name for its row: an empty [id] is the system's own; one found again by [name] (its id
   /// changed) is that one; one not there at all is unplugged, and a call uses the system's own until it is back.
   static String _name(List<MediaDeviceInfo> list, String id, String name) {
     if (id.isEmpty) return 'System default'.t;
-    final c = DeviceChoice.resolve(id, name, list);
+    final c = core.callDevice(id: id, name: name, there: [for (final d in list) (id: d.deviceId, name: d.label)]);
     if (c.missing) return name.isEmpty ? 'Not connected: using the system\'s own' : '$name is not connected: using the system\'s own';
     for (final d in list) {
       if (d.deviceId == c.id) return d.label.isEmpty ? 'A device' : d.label;
@@ -103,7 +109,7 @@ class _VoicePaneState extends State<VoicePane> {
 
   /// DeepFilterNet is offered where this device runs it; RNNoise always (WebRTC's own stands in where it cannot run).
   /// In a browser neither: the page has the browser's own alone (callsInBrowser).
-  bool _offered(NoiseMode m) => Sms.browser ? m == NoiseMode.off || m == NoiseMode.webrtc : m != NoiseMode.deepfilter || VoiceFx.available.contains(m);
+  bool _offered(NoiseMode m) => core.controlsNoise(browser: Sms.browser, mode: m.name, available: VoiceFx.available.contains(m));
 
   /// The noise suppression chosen, marked where this device will use another in its place (VoiceSettings.noiseOn).
   /// Not marked until the device has been asked what it runs.
@@ -160,7 +166,6 @@ class _VoicePaneState extends State<VoicePane> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneSection(
         title: 'Microphone',
-        footer: !Sms.browser && v.inputVolume > 100 ? const Tr('Input is boosted above 100%.') : null,
         children: [
           SettingRow(icon: icon(Lucide.mic), label: 'Input', value: _named('audioinput', _inputs, v.input, v.inputName), onPress: () => _pick('Microphone', _inputs, v.input, _useInput)),
           if (!Sms.browser) _Level(label: 'Input level', value: v.inputVolume, onChanged: (p) => set('voice_in_volume', '$p')),
@@ -171,7 +176,6 @@ class _VoicePaneState extends State<VoicePane> {
       gap,
       PaneSection(
         title: 'Speaker & video',
-        footer: Sms.browser ? const Tr('How loud everyone is in a call. A browser plays nobody louder than they arrive.') : v.outputVolume > 100 ? const Tr('Output is boosted above 100%.') : null,
         children: [
           // A browser that can't send a page's sound to a speaker of its choosing (Safari) plays through the computer's.
           if (CallSound.canChooseOutput)
@@ -187,7 +191,7 @@ class _VoicePaneState extends State<VoicePane> {
             value: Text(VoiceSettings.videoLabel(v.video)),
             onPress: () => showChoices(context, title: 'Video quality', choices: [
               for (final q in VoiceSettings.videoChoices)
-                Choice('${q == v.video ? '✓  ' : ''}${VoiceSettings.videoLabel(q)} · up to ${switch (q) { 480 => '1.5', 720 => '4', 1080 => '12', _ => '25' }} Mb/s', Lucide.video, () => set('voice_video', '$q')),
+                Choice('${q == v.video ? '✓  ' : ''}${VoiceSettings.videoLabel(q)} · up to ${_mbps(q)} Mb/s', Lucide.video, () => set('voice_video', '$q')),
             ]),
           ),
         ],

@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// A pack of still WebP or animated PNG stickers, sent as picture messages.
 class StickerPack {
@@ -10,42 +11,28 @@ class StickerPack {
   final List<String> stickers;
 }
 
-/// The packs' names, in the order they are offered. A pack with no pictures is not offered.
-const _names = {'uplink': 'Uplink'};
+/// The core resolves names in old messages separately from the packs offered today.
+final _catalogue = _load();
 
-/// Chats can reference stickers by name, including retired packs such as Ghost and Love.
-/// Only the packs in [_names] are offered in the picker.
-final stickerAssets = _readAssets();
-
-Future<Map<String, String>> _readAssets() async {
+Future<core.StickerCatalogue> _load() async {
   try {
     final assets = (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets();
-    return Map<String, String>.unmodifiable({
-      for (final asset in assets)
-        if ((asset.startsWith('assets/stickers/') || asset.startsWith('assets/legacy/ghost/')) &&
-            (asset.endsWith('.webp') || asset.endsWith('.png')))
-          stickerName(asset): asset,
-    });
+    return core.stickerCatalogue(assets);
   } catch (_) {
-    return const {};
+    return (assets: const <core.ChatSticker>[], packs: const <core.ChatStickerPack>[]);
   }
 }
 
-final _packs = stickerAssets.then((assets) {
-  final packs = <StickerPack>[];
-  for (final e in _names.entries) {
-    final stickers = assets.values.where((a) => a.startsWith('assets/stickers/${e.key}/')).toList()..sort();
-    if (stickers.isNotEmpty) packs.add(StickerPack(e.key, e.value, stickers));
-  }
-  return packs;
-});
+final stickerAssets = _catalogue.then((catalogue) => Map<String, String>.unmodifiable({
+  for (final sticker in catalogue.assets) sticker.name: sticker.asset,
+}));
+
+final _packs = _catalogue.then((catalogue) => [
+  for (final p in catalogue.packs) StickerPack(p.id, p.name, p.stickers),
+]);
 
 Future<List<StickerPack>> stickerPacks() => _packs;
 
-/// A sticker's name as it travels: its pack and its number (`love-03`), from its asset.
-String stickerName(String asset) {
-  final parts = asset.split('/');
-  return '${parts[parts.length - 2]}-${parts.last.replaceAll('.webp', '').replaceAll('.png', '')}';
-}
+String stickerName(String asset) => core.stickerName(asset);
 
 Future<String?> stickerAsset(String name) async => (await stickerAssets)[name];

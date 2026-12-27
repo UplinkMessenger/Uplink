@@ -18,7 +18,7 @@ fi
 if [[ ! -f website/public/index.html ]]; then
   echo 'No website/ here, so the tests in test/site are skipped. make website clones it.'
 fi
-if [[ ! -f packages/uplink_crypto/pubspec.yaml ]]; then
+if [[ ! -f packages/crypto/pubspec.yaml ]]; then
   echo 'The parts pinned from their own repositories are absent. make bootstrap fetches them.'
 fi
 actual=$(flutter --version --machine | sed -n 's/^ *"frameworkVersion": *"\([^"]*\)".*/\1/p')
@@ -27,6 +27,6 @@ if [[ -z "$expected" || "$actual" != "$expected" ]]; then
   exit 1
 fi
 # Without the pinned parts there is nothing to resolve yet.
-if [[ -f packages/uplink_crypto/pubspec.yaml ]]; then
+if [[ -f packages/crypto/pubspec.yaml ]]; then
   flutter pub get --dry-run --enforce-lockfile
 fi

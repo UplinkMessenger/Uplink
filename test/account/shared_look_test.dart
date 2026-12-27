@@ -6,31 +6,19 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/shared_choices.dart';
 import 'package:ghost_messaging/account/shared_parts.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/claude/claude_dm.dart';
+import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/topics/followed_topics.dart';
+import 'package:uplink_core/uplink_core.dart' show ChatLine;
 
+import '../support/chat_words.dart';
 import '../support/shared_record.dart';
-
-class _Device {
-  _Device(FakeRecord record, String name, {Map<String, String> had = const {}, List<SharedPart> Function(AppState app)? parts}) {
-    app.keep('acct_address', 'me');
-    had.forEach(app.keep);
-    shared = SharedChoices(app, (parts ?? sharedLook)(app), port: FakeRecordPort(record), device: name)..start();
-  }
-  final app = AppState();
-  late final SharedChoices shared;
-  String of(String key) => app.choice(key, '');
-
-  /// As the app does it: some choices tell nobody but [AppState.kept].
-  void keep(String key, String value) {
-    app.keep(key, value);
-    shared.touched();
-  }
-}
 
 Buddy _friend(String username) => Buddy.fromJson({'u': username, 'i': 'id-$username', 'k': base64Encode(List.filled(65, 4)), 's': 'yes'})!;
 
@@ -38,15 +26,38 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
-  void run(void Function(FakeAsync async, FakeRecord record, void Function() pass, _Device phone, _Device laptop) body, {Map<String, String> phoneHad = const {}, Map<String, String> laptopHad = const {}, List<SharedPart> Function(AppState app)? parts}) =>
+  test('reading an answer on another device clears the live Claude and Codex inbox counts', () async {
+    final app = AppState();
+    final seat = AppCore.of(app);
+    addTearDown(() async {
+      ClaudeNetwork.debugReset();
+      await seat.end();
+    });
+    ClaudeNetwork.startApp(app);
+    final shared = AssistantReadPart(app);
+    for (final network in [ClaudeNetwork.instance, ClaudeNetwork.codex]) {
+      final dm = network.dm;
+      final root = await dm.write('question');
+      final reply = await dm.write('answer', root: root, by: ClaudeBy.claude);
+      final at = dm.message(reply)!.at;
+      expect(network.chats.single.unread, 1);
+      shared.apply({network.id: at});
+      await seat.running.settled;
+      expect(network.chats.single.unread, 0);
+      shared.apply({network.id: at - 1});
+      await seat.running.settled;
+      expect(network.chats.single.unread, 0);
+      expect(shared.read()[network.id], at);
+    }
+  });
+
+  void run(void Function(FakeAsync async, FakeRecord record, void Function() pass, SharingDevice phone, SharingDevice laptop) body, {Map<String, String> phoneHad = const {}, Map<String, String> laptopHad = const {}, List<SharedPart> Function(AppState app) parts = sharedLook}) =>
       fakeAsync((async) {
         final record = FakeRecord();
-        final phone = _Device(record, 'p', had: phoneHad, parts: parts), laptop = _Device(record, 'l', had: laptopHad, parts: parts);
-        void pass() => passRecord(async, [phone.shared, laptop.shared]);
+        final phone = SharingDevice(record, had: phoneHad, parts: parts)..open(), laptop = SharingDevice(record, had: laptopHad, parts: parts)..open();
+        void pass() => passRecord(async, [phone, laptop]);
         pass();
         body(async, record, pass, phone, laptop);
-        phone.shared.dispose();
-        laptop.shared.dispose();
       }, initialTime: DateTime(2026, 12, 25));
 
   test('each device keeps its own look as they meet; one chosen after is on both, whole', () => run(phoneHad: {'theme': 'light', 'emoji': 'twemoji'}, laptopHad: {'theme': 'dark', 'look': 'orbit'}, (async, record, pass, phone, laptop) {
@@ -146,39 +157,40 @@ void main() {
     });
   });
 
-  group('conversations with friends', () {
-    UsernameChats store() => UsernameChats(save: () {}, buddies: () => [_friend('ben'), _friend('amy')]);
-    bool pinned(UsernameChats c, String a) => c.threadWith(a).pinned;
-    bool archived(UsernameChats c, String a) => c.threadWith(a).archived;
+  test('conversations pinned, muted and archived on one are so on the other, also before there is anything of them there', () => fakeAsync((async) {
+        final record = FakeRecord();
+        T now<T>(Future<T> work) {
+          late T done;
+          work.then((it) => done = it);
+          async.flushMicrotasks();
+          return done;
+        }
 
-    test('pinned, muted and archived on one are so on the other, also before there is anything of it there', () => fakeAsync((async) {
-          final record = FakeRecord();
-          final a = store(), b = store();
-          a.textIn('@ben', 'hi', 1000);
-          final phone = _Device(record, 'p', parts: (app) => [ChatMarksPart(() => a)]), laptop = _Device(record, 'l', parts: (app) => [ChatMarksPart(() => b)]);
-          a.marks
-            ..start(phone.app)
-            ..onSaid = phone.shared.touched;
-          b.marks
-            ..start(laptop.app)
-            ..onSaid = laptop.shared.touched;
-          void pass() => passRecord(async, [phone.shared, laptop.shared]);
-          a.flag('pinned', a.threadWith('@ben').id, true);
-          a.archive(a.threadWith('@amy').id, true);
-          pass();
-          expect((pinned(b, '@ben'), archived(b, '@amy')), (true, true));
-          b.flag('pinned', b.threadWith('@ben').id, false);
-          pass();
-          expect(pinned(a, '@ben'), isFalse);
-          // A message after it was archived has it back on both, and no later look puts it away again.
-          final later = DateTime.now().millisecondsSinceEpoch + 100000;
-          for (final c in [a, b]) {
-            c.textIn('@amy', 'hello', later);
-          }
-          pass();
-          expect((archived(a, '@amy'), archived(b, '@amy')), (false, false));
-          phone.shared.dispose();
-          laptop.shared.dispose();
-        }, initialTime: DateTime(2026, 12, 25)));
-  });
+        (UsernameChats, SharingDevice) device() {
+          final it = SharingDevice(record, parts: (_) => const [])..open();
+          final chats = UsernameChats(buddies: () => [_friend('ben'), _friend('amy')], seat: it.seat);
+          now(chats.open());
+          return (chats, it);
+        }
+
+        final (a, phone) = device();
+        final (b, laptop) = device();
+        void pass() => passRecord(async, [phone, laptop]);
+        ChatLine chat(UsernameChats c, String address) => c[now(c.threadWith(address))]!;
+        now(a.textIn('@ben', 'hi', 1000));
+        now(a.flag('pinned', chat(a, '@ben').id, true));
+        now(a.archive(chat(a, '@amy').id, true));
+        pass();
+        expect((chat(b, '@ben').pinned, chat(b, '@amy').archived), (true, true));
+        now(b.flag('pinned', chat(b, '@ben').id, false));
+        pass();
+        expect(chat(a, '@ben').pinned, isFalse);
+        // A message after it was archived has it back on both, and no later look puts it away again.
+        final later = DateTime(2026, 12, 25).millisecondsSinceEpoch + 100000;
+        for (final c in [a, b]) {
+          now(c.textIn('@amy', 'hello', later));
+        }
+        pass();
+        expect((chat(a, '@amy').archived, chat(b, '@amy').archived), (false, false));
+      }, initialTime: DateTime(2026, 12, 25)));
 }

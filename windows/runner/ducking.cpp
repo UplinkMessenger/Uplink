@@ -191,9 +191,8 @@ void Watch() {
 }  // namespace
 
 void RegisterDucking(flutter::BinaryMessenger* messenger) {
-  // This app's own sounds left alone from the start, as the app's choice is unless changed; the app says again before
-  // a call.
-  SetDucking(true);
+  // The watching thread's first walk leaves this app's own sounds alone from the start, as the app's choice is unless
+  // changed; the app says again before a call.
   g_again = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   if (g_again != nullptr) std::thread(Watch).detach();
   g_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(messenger, "ghost/ducking", &flutter::StandardMethodCodec::GetInstance());

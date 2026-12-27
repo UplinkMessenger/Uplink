@@ -9,8 +9,8 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-import '../compute/thumbnails_types.dart' show thumbnailSourceLimit;
 import 'files_store.dart';
 
 /// A file's list row and grid tile share one job. Only those views are
@@ -33,18 +33,19 @@ class LocalThumbs {
   FutureOr<Uint8List?> of(SpaceFile f) {
     if (f.thumb != null) return f.thumb;
     if (_made.containsKey(f.id)) return _made[f.id];
-    if (f.kind != FileKind.image && f.kind != FileKind.video) return null;
-    if (f.kind == FileKind.image && f.size > thumbnailSourceLimit) return null;
-    final pending = _pending[f.id];
-    if (pending != null) return pending.future;
-    if (FilesStore.instance.browser) return null;
-    // Asked at each build of a row or tile, so not of the disk each time.
-    if (_absent.contains(f.id) && FilesStore.instance.cachedSeen(f) == null) return null;
+    final pending = _pending[f.id], store = FilesStore.instance;
+    core.FileThumbLoad lookup([bool? cached]) => core.filesThumbLookup(
+      kind: f.kind.index, size: f.size, pending: pending != null, browser: store.browser, absent: _absent.contains(f.id), cached: cached,
+    );
+    var action = lookup();
+    if (action == core.FileThumbLoad.wait) return pending!.future;
+    if (action == core.FileThumbLoad.checkCache) action = lookup(store.cachedSeen(f) != null);
+    if (action != core.FileThumbLoad.inspect) return null;
     final kept = _keptFile(f);
     if (kept == null) return null;
     final onDisk = kept.existsSync();
     final source = onDisk ? null : FilesStore.instance.cached(f);
-    if (!onDisk && source == null) {
+    if (core.filesThumbRead(onDisk, source != null) == core.FileThumbLoad.absent) {
       _absent.add(f.id);
       return null;
     }
@@ -58,7 +59,7 @@ class LocalThumbs {
   File? _keptFile(SpaceFile f) {
     try {
       final copy = File(FilesStore.instance.cachedPath(f));
-      return File('${copy.parent.parent.path}/${f.id}.thumb.png');
+      return File(core.filesThumbPath(copy.parent.parent.path, f.id));
     } catch (_) {
       return null;
     }
@@ -66,7 +67,8 @@ class LocalThumbs {
 
   /// Two at a time, so a folder of videos does not start a player each at once.
   void _next() {
-    while (_running < 2 && _waiting.isNotEmpty) {
+    final slots = core.filesThumbSlots(_running, _waiting.length);
+    for (var i = 0; i < slots; i++) {
       final next = _waiting.removeFirst();
       _running++;
       unawaited(_make(next.file, next.kept, next.source, _pending[next.file.id]!));
@@ -96,7 +98,7 @@ class LocalThumbs {
       // A preview is optional. A failed cache write still leaves usable bytes.
     } finally {
       if (!job.isCompleted) {
-        if (tried || bytes != null) _made[f.id] = bytes;
+        if (core.filesThumbKeep(tried, bytes != null)) _made[f.id] = bytes;
         _pending.remove(f.id);
         job.complete(bytes);
       }

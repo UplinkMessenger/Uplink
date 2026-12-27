@@ -10,11 +10,11 @@ built; `Recovery.on` turned on for everyone 2026-12-07 (stage 4); see "What stag
 
 Code it touches: `lib/account/account.dart` (words, identity, the account's list), `lib/account/handover.dart` (a new
 device signed in by QR), `lib/friends/handover.dart` and `lib/desktop/link/` (the paired computer),
-`lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `lib/circles/circle_keys.dart`
-(`carryOver`, `sameAs`, epochs and inboxes), `packages/uplink_crypto/lib/forward_secrecy.dart` (prekeys), `lib/files/drive.dart` and
-`lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `lib/friends/friend_devices.dart` (A1, A2),
+`lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `native/core/src/circles/keys.rs`
+(`carryOver`, `sameAs`, epochs and inboxes), `native/core/src/packets/prekeys.rs` (prekeys), `lib/files/drive.dart` and
+`lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `native/core/src/people/new_devices.rs` (A1, A2),
 `services/relay/lib/hub.dart` (the hello), `services/relay/lib/accounts.dart` (accounts), `services/relay/lib/handles.dart` (usernames),
-`lib/net/home_record.dart` and the relay's federation (where an account lives).
+`native/core/src/signed/home.rs` and the relay's federation (where an account lives).
 
 ## Why only a new identity heals
 
@@ -71,7 +71,7 @@ On the device the person trusts, Settings › Security › "I think a device of 
 4. **A new password**, required, not offered as optional: the old one may have been read on the copied device. The
    new backups are sealed with it and with the new words (`Account._put`).
 5. **Every derived key changes with the words**: `mineKey`, the cURL key, the drive's seed, `FileCard.seedOf`. Every
-   device-local secret is made fresh: forward-secrecy prekeys and their ML-KEM seeds (`ForwardSecrecy`, new store),
+   device-local secret is made fresh: forward-secrecy prekeys and their ML-KEM seeds (`native/core/src/packets/prekeys.rs`, new store),
    the circle inbox (`CircleKeys.wipe`, which already makes a new one), the hub device name (`HubCarrier.device`) and
    the account device id (`Account._newDevice`).
 
@@ -92,7 +92,7 @@ The old identity signs that it moved, and the new identity countersigns, so neit
      "d": the account device id it was made on (32 hex), or "" from a device not on the list,
      "so": old key's signature,  "sn": new key's signature}
 
-What each signs ([signedBytes], to be held to test vectors like `test/home_record_vectors.json`): the words
+What each signs (held to `test/vectors/move_v1.json`): the words
 `ghost-move v1` and a newline, then `o`, `ok`, `n`, `nk`, `t` and `d` as fixed or length-prefixed fields. `sn` signs the
 same bytes followed by `so`, so the new key agrees to this exact old signature. Both are P-256, as every identity
 signature is. It is about 400 bytes as JSON.
@@ -227,7 +227,7 @@ new one and offers to send it again to each number it was sent to.
 
 A circle knows people by identity: its owner by the key in its link (`Circle.fromLink`, `c.owner`), its admins by
 grants the owner signs (`adminGrants`), its members by who it has seen (`_seen`), and its keys go to inboxes signed by
-an identity (`CircleKeys.inboxOf`). Today's `carryOver` already moves a paired computer's old key to its identity:
+an identity (`native/core/src/circles/inboxes.rs`). Today's `carryOver` already moves a paired computer's old key to its identity:
 signed `was` statements in each room, folded by `sameAs`, admin granted by the old key as owner. Recovery extends it,
 with one difference that matters: **the old key must lose its powers**, not only share them.
 
@@ -237,7 +237,7 @@ know only `was` read its old/new pair). Each circle's devices then fold the old 
 **A circle where the person is a member.** Any owner or admin device that takes the move, sees the old id as a member
 not banned, and isn't contested:
 
-1. bans the old id (`Circles.removeMember`), which makes a new epoch (`rotateKey`) boxed to everyone's inboxes but the old id's.
+1. bans the old id (`Circles.removeMember`), which makes a new epoch boxed to everyone's inboxes but the old id's.
    The thief's copied inbox is the old id's, so they get no box. This is automatic: the person can't do it, and an
    admin who waits leaves the thief reading;
 2. lets the new id in as the same member: its inbox (signed by the new id, which the move ties to the old) is handed
@@ -381,7 +381,7 @@ All of these are new phrases in all 28 languages, counted per the l10n test (and
 | 0 | Safety numbers for friends by username (60 digits and a QR from both identity keys), in chat settings. **Built 2026-12-06** (lib/friends/safety_number.dart) | first, on its own |
 | 1 | **Read side**: every build verifies move statements, takes the first seen, folds old into new for friends, circles and own devices, shows the lines, contests; owner and admin devices ban and re-admit; `owner-move` judged. Nothing makes a move | with stage 0 or the release after |
 | 2 | **Relay**: `moves.json`, refusing and closing the old id, `moved` to senders, username and kept things moved, `acct-move` and the tombstone, the window and "This wasn't me", federation by home record. Deployed to the box and every official relay | 2 to 4 weeks after stage 1, once most active builds have it (PostHog's version counts) |
-| 3 | **Write side** behind a switch (`Recovery.on`, off as `CircleKeys.renews` shipped): the flow, the drive copy, re-pairing, re-addressing local history. **Built 2026-12-07**, off | after stage 2 is on every official relay |
+| 3 | **Write side** behind a switch (`Recovery.on`, shipped off): the flow, the drive copy, re-pairing, re-addressing local history. **Built 2026-12-07**, off | after stage 2 is on every official relay |
 | 4 | The switch on for Matt's own test accounts, then for everyone. **On for everyone 2026-12-07** (Matt chose it over test accounts first, before an end-to-end run on real accounts); the site's table row and docs/security/forward-secrecy.md updated ("Only a new identity shuts such a device out" now has a way) | after stage 3 has run on test accounts end to end |
 
 The read side costs nothing until someone moves, so it can ship early and wait.
@@ -443,10 +443,10 @@ Matt answered the open questions the same day, each with the choice this design 
 
 Every build reads moves and nothing makes one; the relay doesn't say them until stage 2.
 
-- **The statement**: `lib/net/move_statement.dart` (`MoveStatement.make`, `check`), held to `test/vectors/move_v1.json`
-  (`test/net/move_statement_test.dart` writes it; the relay's tests are to read it in stage 2).
-- **The rules**: `lib/net/moves.dart` (`Moves`): first seen wins, repeats, contested, final, chains of up to 8; kept in
-  the app's choices (`net_moves`) and put back before any route starts (`lib/friends/people.dart`).
+- **The statement**: `native/core/src/signed/moves.rs`, held to `test/vectors/move_v1.json`, which the relay's tests read
+  too; `lib/net/move_statement.dart` has the two keys sign it.
+- **The rules**: `native/core/src/net/moves.rs`, shown by `lib/net/moves.dart` (`Moves`): first seen wins, repeats,
+  contested, final, chains of up to 8; kept with the app's choices (`net_moves`) and there before any route starts.
 - **Friends**: `Buddies.foldMoves` (`lib/friends/buddies.dart`) moves a friend's record to the new id and key, the old
   ids in `Buddy.was` (`w`), username, name and conversation kept, vouches and A2's devices for the old id dropped; a
   contested friend is `contested`, sent nothing, until `chooseMove` after comparing (the claimant not picked is
@@ -454,11 +454,11 @@ Every build reads moves and nothing makes one; the relay doesn't say them until 
   relay (`lib/net/hub_carrier.dart`: the hello refused with `moved`, and `{"moved", "move"}` to a sender). The lines in
   the conversation: `lib/ui/chat/thread.dart` (`moved`, `contested`), pressed to compare (`lib/ui/account/safety_number_ui.dart`,
   `showContestedFriend`).
-- **The routes**: `Switchboard` (`lib/net/switchboard.dart`) seals nothing to an id that moved and drops what comes from
+- **The routes**: the switchboard (`native/core/src/net/board.rs`) seals nothing to an id that moved and drops what comes from
   one (a `moved` envelope aside), and sends nothing once this device's own identity has moved.
 - **This device's own identity moved**: a notification once, and Settings › Me says to sign in again with the new
   words (`lib/ui/account/account_screens.dart`). Signing in again, and "This wasn't me", come with stages 2 and 3.
-- **Circles**: see `lib/circles/` and `test/circles/circles_move_test.dart`.
+- **Circles**: see `native/core/src/circles/owner.rs`, `people.rs` there, and `test/circles/circles_move_test.dart`.
 
 Tests: `test/net/move_statement_test.dart`, `test/friends/friends_move_test.dart`, `test/net/own_move_test.dart`,
 `test/circles/circles_move_test.dart`.
@@ -519,7 +519,7 @@ Matt, 2026-12-07, relayed by Crypto Plugin: "start it now". Nothing is offered u
 - **Friends** (`Buddies.tellMoved`): a `moved` envelope to each friend, **in the clear**, not sealed as section 2 had it:
   a friend can open nothing sealed by the new identity until they know its key, and the statement is what carries it.
 - **Circles** (`Circles.sayMoved`): the statement said in each room as a `was`, signed by the old key. A circle the old
-  key owns is first handed over (`_handOver`): a manifest under the new owner carrying `om` (after any earlier hops),
+  key owns is first handed over (`native/core/src/circles/owner.rs`): a manifest under the new owner carrying `om` (after any earlier hops),
   every admin's grant signed again by the new owner a generation up, then the old id banned, which makes a new key boxed
   to everyone but the copier's inbox.
 - **Computers** (`AppRecoveryWorld.forgetComputers`): every pairing on an Android phone forgotten.

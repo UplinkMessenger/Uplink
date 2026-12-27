@@ -2,6 +2,10 @@
 // Android for what comes in and for how a send went. Bus tells the screen and paired computers that a chat changed.
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -61,6 +65,30 @@ private fun defaultSub(): Int = SubscriptionManager.getDefaultSmsSubscriptionId(
 
 /** What the app sends by the carrier: texts, picture and group messages, stickers, voice messages. */
 object Sender {
+    private enum class Way { Empty, Group, Username, Beside, Text, Picture }
+
+    internal data class Limits(val maximum: Int, val voice: Int, val sticker: Int)
+
+    internal fun limits(carrier: Int?) = Core.ask("mms_limits") {
+        optional(carrier) { u32(it) }
+    }.run { Limits(int, int, int) }
+
+    private fun limits(config: Bundle) = limits(
+        if (config.containsKey(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)) config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE) else null
+    )
+
+    private fun destination(addresses: List<String>, group: Boolean, defaultApp: Boolean, attachments: Boolean): Pair<List<String>, Way> {
+        val plan = Core.ask("sms_destination") {
+            texts(addresses)
+            flag(group)
+            flag(defaultApp)
+            flag(attachments)
+        }.run { list { text() } to Way.entries[get().toInt()] }
+        require(plan.second != Way.Empty) { "No one to send to" }
+        check(plan.second != Way.Group) { GmGroup.unavailable }
+        return plan
+    }
+
     /**
      * Sends one of the app's stickers (Matt, 2026-11-13: "generate 4 sticker packs using our ghost mascot") to
      * [addresses] as a picture message. [picture] is the sticker as the app keeps it (a WebP with a clear
@@ -70,13 +98,11 @@ object Sender {
      */
     fun sendSticker(context: Context, addresses: List<String>, picture: ByteArray, name: String): Long {
         val store = Store(context)
-        val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        require(clean.isNotEmpty()) { "No one to send to" }
-        GmGroup.requireOrdinary(clean)
+        val clean = destination(addresses, group = false, defaultApp = true, attachments = true).first
         val thread = store.threadFor(clean)
         val sub = defaultSub()
         val config = try { smsManager(context, sub).carrierConfigValues } catch (_: Exception) { Bundle() }
-        val budget = config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceAtLeast(100 * 1024) - 8 * 1024
+        val budget = limits(config).sticker
         // A sticker that moves (an animated PNG, generators/sticker_packs.py in UplinkMessenger/design) goes as it is: made over, it would be its
         // first drawing alone. It is a still picture to any phone that does not know the kind.
         val png: ByteArray = if (Stickers.moves(picture) && picture.size <= budget) picture else {
@@ -98,10 +124,11 @@ object Sender {
     }
 
     /** The most a message may weigh on this phone's carrier, less room for its own headers: what a voice message may fill. */
-    fun voiceBudget(context: Context): Long {
+    fun voiceBudget(context: Context): Long = voiceLimits(context).voice.toLong()
+
+    private fun voiceLimits(context: Context): Limits {
         val config = try { smsManager(context, defaultSub()).carrierConfigValues } catch (_: Exception) { Bundle() }
-        // The same limit a picture message is held to (sendMms): the carrier's, and never more than LARGEST.
-        return (config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceIn(100 * 1024, LARGEST) - 8 * 1024).toLong()
+        return limits(config)
     }
 
     /**
@@ -110,14 +137,13 @@ object Sender {
      */
     fun sendVoice(context: Context, addresses: List<String>, file: File): Long {
         val store = Store(context)
-        val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        require(clean.isNotEmpty()) { "No one to send to" }
-        GmGroup.requireOrdinary(clean)
+        val clean = destination(addresses, group = false, defaultApp = true, attachments = true).first
         val bytes = file.readBytes()
-        require(bytes.size <= voiceBudget(context) + 8 * 1024) { "That recording is too long for a message on this carrier" }
+        val maximum = voiceLimits(context).maximum
+        require(bytes.size <= maximum) { "That recording is too long for a message on this carrier" }
         val thread = store.threadFor(clean)
         // For Settings › Developer: what it was, never what was said.
-        DevLog.add(context, "mms", "voice message: ${bytes.size / 1024} KB audio/mp4, the carrier's limit ${(voiceBudget(context) + 8 * 1024) / 1024} KB")
+        DevLog.add(context, "mms", "voice message: ${bytes.size / 1024} KB audio/mp4, the carrier's limit ${maximum / 1024} KB")
         sendMms(context, store, thread, clean, "", emptyList(), listOf(Pdu.Part("audio/mp4", bytes, name = file.name, contentLocation = file.name, contentId = "voice")))
         Bus.changed(thread)
         return thread
@@ -131,28 +157,23 @@ object Sender {
      */
     fun send(context: Context, addresses: List<String>, body: String, attachments: List<String> = emptyList(), plain: Boolean = false, sourceThread: Long? = null): Long {
         val store = Store(context)
-        val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        require(clean.isNotEmpty()) { "No one to send to" }
-        GmGroup.requireOrdinary(clean, sourceThread?.let { GmBridge.Db.get(context).groupBinding(it) })
-        // A friend by username ("@maya") has no number: never written into the phone's store of texts or handed to Google
-        // Messages, from this phone or from a computer paired with it (found in review, 2026-11-23). The app sends to
-        // them over the internet (lib/friends/friends.dart) and says so where it can't.
-        require(clean.none { it.startsWith("@") }) { "A friend by username has no number to text" }
-        // Beside Google Messages (GmBridge): sent through it, or as a plain SMS. Android's database takes no writes from
-        // an app that is not the default, so the way below (which writes the message there first) cannot be used.
-        if (!GmBridge.isDefault(context)) {
+        val binding = sourceThread?.let { GmBridge.Db.get(context).groupBinding(it) }
+        val (clean, way) = destination(addresses, binding != null, GmBridge.isDefault(context), attachments.isNotEmpty())
+        require(way != Way.Username) { "A friend by username has no number to text" }
+        if (way == Way.Beside) {
             val thread = GmBridge.sendBeside(context, clean, body, attachments)
             Bus.changed(thread)
             return thread
         }
         val thread = store.threadFor(clean)
         // To one person with encryption on, the words go sealed (E2e), and are kept sealed in the SMS database.
-        if (clean.size == 1 && attachments.isEmpty()) {
+        if (way == Way.Text) {
             var text = if (plain) body else (E2e.wire(context, clean[0], body) ?: body)
             // Not sealed, so nothing is exchanged with them yet: the invisible hello rides on the text where it costs
             // nothing (the same number of SMS with it as without), so their copy of the app, if they have one, knows.
-            if (!plain && text == body && GhostMark.mayCarry(text) && E2e.wantsMark(context, clean[0]) && sameCost(text, GhostMark.add(text))) {
-                text = GhostMark.add(text)
+            val hello = if (!plain && text == body) E2e.hello(context, clean[0], text) else null
+            if (hello != null && sameCost(text, hello)) {
+                text = hello
                 E2e.marked(context, clean[0])
             }
             sendSms(context, store, thread, clean[0], text)
@@ -224,11 +245,18 @@ object Sender {
         val tries = if (unasked) MmsDiag.tries(context, id) + 1 else 1
         if (smaller) {
             val photos = pictures.count { it.contentType.startsWith("image/") && !Stickers.isSticker(it.name) }.coerceAtLeast(1)
+            val budget = Core.ask("mms_budget") {
+                u32(0)
+                u32(0)
+                u32(0)
+                u32(photos)
+                flag(true)
+            }.int
             pictures = pictures.map { part ->
                 if (!part.contentType.startsWith("image/") || Stickers.isSticker(part.name)) part
                 else try {
                     val bitmap = BitmapFactory.decodeByteArray(part.data, 0, part.data.size) ?: throw IllegalStateException("it couldn't be decoded")
-                    val (bytes, how) = shrink(bitmap, SMALL / photos)
+                    val (bytes, how) = shrink(bitmap, budget)
                     DevLog.add(context, "mms", "a picture made smaller to send again: ${part.data.size / 1024} KB -> $how")
                     Pdu.Part("image/jpeg", bytes, name = part.name, contentLocation = part.contentLocation, contentId = part.contentId)
                 } catch (e: Throwable) { part }
@@ -241,12 +269,6 @@ object Sender {
         return thread
     }
 
-    /** What every carrier takes for a whole picture message, less room for its wrapping. */
-    private const val SMALL = 280 * 1024
-
-    /** The most a picture message is made, whatever a carrier's settings say: larger ones often do not cross to another carrier. */
-    private const val LARGEST = 1024 * 1024
-
     /**
      * Builds one MMS for everyone in [to]: each picture in [attachments] made a JPEG that fits its share of the
      * carrier's limit, then the words; written to the outbox and handed to Android. [again] and [tries] are for the
@@ -256,11 +278,17 @@ object Sender {
         val sub = defaultSub()
         val sms = smsManager(context, sub)
         val config = try { sms.carrierConfigValues } catch (_: Exception) { Bundle() }
-        val maxBytes = config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceIn(100 * 1024, LARGEST)
+        val maxBytes = limits(config).maximum
         // [ready]: parts that go as they are (a sticker, already a PNG that fits; a message's own, sent again).
         val parts = ArrayList<Pdu.Part>(ready)
         val notes = ArrayList<String>()
-        val budget = (maxBytes - 8 * 1024 - body.toByteArray().size - ready.sumOf { it.data.size }) / attachments.size.coerceAtLeast(1)
+        val budget = Core.ask("mms_budget") {
+            u32(maxBytes)
+            u32(body.toByteArray().size)
+            u32(ready.sumOf { it.data.size })
+            u32(attachments.size)
+            flag(false)
+        }.int
         attachments.forEachIndexed { i, a ->
             // A picture that cannot be made ready stops the message, and says so: it used to be left out without a
             // word, and the message went with nothing in it.
@@ -454,11 +482,12 @@ class MmsPushReceiver : BroadcastReceiver() {
         if (ind.type == Pdu.DELIVERY_IND || ind.type == Pdu.READ_ORIG_IND) {
             val id = ind.messageId ?: return
             val store = Store(context)
-            val state = when {
-                ind.type == Pdu.READ_ORIG_IND -> if (ind.readStatus == null || ind.readStatus == 0x80) "read" else null
-                ind.status == 0x81 -> "delivered" // retrieved
-                else -> null
-            }
+            val state = Core.ask("sms_receipt") {
+                u32(ind.type)
+                optional(ind.status) { u8(it) }
+                optional(ind.readStatus) { u8(it) }
+                optional(store.receipts()[id]) { text(it) }
+            }.optional { text() }
             if (state != null) { store.setReceipt(id, state); Bus.changed(-1) }
             return
         }
@@ -573,7 +602,7 @@ class MmsResultReceiver : BroadcastReceiver() {
             for (f in files) {
                 val about = File(f.path + ".txt").takeIf { it.exists() }?.readLines() ?: emptyList()
                 // A fortnight on, it is not coming back: let it go.
-                if (System.currentTimeMillis() - f.lastModified() > 14L * 24 * 3600 * 1000) { f.delete(); File(f.path + ".txt").delete(); continue }
+                if (!Core.ask("mms_kept") { i64(f.lastModified()); i64(System.currentTimeMillis()) }.flag()) { f.delete(); File(f.path + ".txt").delete(); continue }
                 try {
                     if (MmsResultReceiver().keep(context, store, f.readBytes(), about.getOrNull(1)?.ifEmpty { null }, about.getOrNull(2)?.toIntOrNull() ?: defaultSub())) {
                         about.getOrNull(0)?.takeIf { it.isNotEmpty() }?.let { try { store.deleteMms(Uri.parse(it)) } catch (_: Exception) {} }
@@ -597,23 +626,21 @@ class MmsResultReceiver : BroadcastReceiver() {
                 // name), and it says whether the message was accepted. Android calls a message sent once the
                 // carrier's server has answered at all; an answer that refuses it is a message that did not go.
                 val conf = try { intent.getByteArrayExtra(SmsManager.EXTRA_MMS_DATA)?.takeIf { it.isNotEmpty() }?.let { Pdu.parse(it) } } catch (e: Exception) { Log.w(TAG, "send-conf", e); null }
-                val refused = if (resultCode == Activity.RESULT_OK) MmsWhy.refused(conf?.responseStatus, conf?.responseText) else null
-                if (resultCode == Activity.RESULT_OK && refused == null) {
+                val id = row.lastPathSegment?.toLongOrNull()
+                val tries = id?.let { MmsDiag.tries(context, it) } ?: MmsWhy.TRIES
+                val http = intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0)
+                val outcome = MmsWhy.outcome(resultCode,http,conf?.responseStatus,conf?.responseText,tries)
+                if (outcome.sent) {
                     store.setMmsBox(row, Telephony.Mms.MESSAGE_BOX_SENT)
                     if (!conf?.messageId.isNullOrBlank()) store.setMmsMessageId(row, conf!!.messageId!!)
                     MmsDiag.cleared(context, row)
                     MmsDiag.note(context, "send", true, "sent$size")
                     DevLog.add(context, "mms", "sent$size${conf?.messageId?.let { ", the carrier's id for it ${it.take(24)}" } ?: ", no answer from the carrier to read"}")
                 } else {
-                    val http = intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0)
-                    val why = refused ?: MmsWhy.send(resultCode, http)
+                    val why = outcome.reason
                     Log.w(TAG, "mms send result $resultCode: $why")
-                    val id = row.lastPathSegment?.toLongOrNull()
-                    val tries = id?.let { MmsDiag.tries(context, it) } ?: MmsWhy.TRIES
-                    // For want of a connection, or the carrier's server in trouble: tried again unasked, twice, the
-                    // message standing as Sending meanwhile. The person is told only once those have failed too.
-                    if (refused == null && id != null && tries < MmsWhy.TRIES && MmsWhy.worthAnotherTry(resultCode, http)) {
-                        val wait = MmsWhy.waitBefore(tries + 1)
+                    if (outcome.wait > 0 && id != null) {
+                        val wait = outcome.wait
                         DevLog.add(context, "mms", "try $tries did not go$size: $why (result $resultCode, HTTP $http). Trying again in ${wait / 1000} s")
                         val again = PendingIntent.getBroadcast(context, row.hashCode() xor 0x5a5a, Intent(context, MmsResultReceiver::class.java).apply { action = RETRY; data = row }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                         context.getSystemService(android.app.AlarmManager::class.java).setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + wait, again)
@@ -623,7 +650,7 @@ class MmsResultReceiver : BroadcastReceiver() {
                     DevLog.add(context, "mms", "not sent$size: $why (result $resultCode, HTTP $http${conf?.responseStatus?.let { ", carrier status 0x%02X".format(it) } ?: ""})${if (tries > 1) ", after $tries tries" else ""}")
                     store.setMmsBox(row, Telephony.Mms.MESSAGE_BOX_FAILED)
                     // Refused by the carrier, not for want of a connection: its pictures go smaller the next time.
-                    MmsDiag.failed(context, row, why, smaller = refused != null || resultCode == 13 || (resultCode == 4 && http >= 400))
+                    MmsDiag.failed(context, row, why, smaller = outcome.smaller)
                     MmsDiag.note(context, "send", false, "$why$size")
                     Notifier.failed(context, store.threadOfMms(row))
                 }
@@ -646,7 +673,7 @@ class MmsResultReceiver : BroadcastReceiver() {
                         MmsPushReceiver.download(context, location, intent.getStringExtra("tid"), sub, notice, addId = true)
                         return
                     }
-                    val why = if (resultCode == Activity.RESULT_OK) "the carrier sent nothing" else MmsWhy.download(resultCode, http)
+                    val why = MmsWhy.download(resultCode,http)
                     Log.w(TAG, "mms download result $resultCode: $why")
                     DevLog.add(context, "mms", "not fetched: $why (result $resultCode, HTTP $http)")
                     MmsDiag.note(context, "download", false, why)
@@ -679,7 +706,7 @@ class MmsResultReceiver : BroadcastReceiver() {
                 // The moment has passed: the message goes again, if it is still there and still waiting to go.
                 val row = intent.data ?: return
                 val id = row.lastPathSegment?.toLongOrNull() ?: return
-                if (!store.isMmsOutbox(id)) return
+                if (MmsWhy.next(store.isMmsOutbox(id),MmsDiag.tries(context,id)) == null) return
                 val pending = goAsync()
                 Thread {
                     try { Sender.resendMms(context, id, unasked = true) } catch (e: Exception) {
@@ -710,8 +737,11 @@ class MmsResultReceiver : BroadcastReceiver() {
         // The people of the conversation: the sender and everyone else it went to, never this phone. With no number
         // of its own known, a message to one address is taken to be to this phone alone.
         val others = (m.to + m.cc).filter { !store.isOwn(it, own) }
-        val people = if (m.to.size + m.cc.size <= 1) listOf(from) else (listOf(from) + others)
-        val unique = people.filter { it.isNotBlank() }.distinctBy { it.filter(Char::isDigit).takeLast(10).ifEmpty { it } }
+        val unique = Core.ask("mms_people") {
+            text(from)
+            u32(m.to.size + m.cc.size)
+            texts(others)
+        }.list { text() }
         val thread = store.threadFor(unique.ifEmpty { listOf(from) })
         val row = store.insertMms(
             Telephony.Mms.MESSAGE_BOX_INBOX, thread, from, m.to, m.cc, m.parts,

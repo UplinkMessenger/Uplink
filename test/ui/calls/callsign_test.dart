@@ -11,6 +11,7 @@ import 'package:ghost_messaging/app/island_notice.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/app/sounds.dart';
+import 'package:ghost_messaging/ui/inbox/signal_entry.dart' show SignalLink;
 import 'package:ghost_messaging/ui/people/add_me.dart';
 import 'package:ghost_messaging/ui/calls/call_sign.dart';
 import 'package:ghost_messaging/ui/chat/message_banner.dart';
@@ -23,6 +24,31 @@ import '../../support/list_harness.dart';
 void main() {
   setUp(() {
     ListPhone([]).install();
+  });
+
+  testWidgets('the welcome callsign belongs to the account created after the profile opened', (tester) async {
+    final store = MemoryMeStore()..set('me_username', 'maya');
+    final me = Me.instance;
+    Future<void> start(MeStore data) => me.start(data, ValueNotifier(0), () => null);
+    await tester.runAsync(() => start(store));
+    addTearDown(() => tester.runAsync(() => start(MemoryMeStore())));
+    expect(me.callsignOwner, 'maya');
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const SizedBox(key: ValueKey('welcome')), AppState());
+    final nav = Navigator.of(tester.element(find.byKey(const ValueKey('welcome'))));
+    store.set('acct_address', 'Account-One');
+    unawaited(showYourCallsign(nav, welcome: true));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('callsign-popup')), findsOneWidget);
+    expect(me.callsignOwner, 'account-one');
+    expect(store.kept['me_callsign_seen_account-one'], 'on');
+    expect(store.kept.containsKey('me_callsign_seen_maya'), isFalse);
+    nav.pop();
+    await settle(tester);
+    await tester.runAsync(() => start(store));
+    unawaited(showYourCallsign(nav, once: true));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('callsign-popup')), findsNothing);
   });
 
   testWidgets('a returning account gets its callsign once across shell restarts', (tester) async {
@@ -105,7 +131,7 @@ void main() {
     addTearDown(() => Sounds.instance.start(AppState()));
     final before = CallSign(myCallsignKey);
     store.set('me_username', 'newname');
-    Me.instance.setProfile(displayName: 'Maya Chen');
+    await Me.instance.setProfile(displayName: 'Maya Chen');
     expect(myCallsignKey, 'account-one');
     expect(CallSign(myCallsignKey).notes, before.notes);
     await pumpScreen(tester, await loadSheet(tester), const Center(child: YourCallsign()), app);
@@ -158,8 +184,12 @@ void main() {
     expect(CallSign(changed).notes.map((n) => n.step), isNot(orderedEquals(CallSign(original).notes.map((n) => n.step))));
     expect(tester.widget<SignMark>(popup).name, changed);
     expect(Me.instance.callsignKey('another'), 'another');
-    await press(find.byKey(const ValueKey('callsign-undo')));
+    final undo = find.byKey(const ValueKey('callsign-undo'));
+    expect(tester.widget<SignalLink>(undo).onPressed, isNotNull, reason: 'cached audio must not beat the profile write');
+    await press(undo);
     expect(myCallsignKey, original);
+    expect(tester.widget<SignMark>(popup).name, original);
+    expect(undo, findsNothing);
     await press(find.byKey(const ValueKey('callsign-regenerate')));
     final kept = myCallsignKey;
     await press(find.byKey(const ValueKey('callsign-done')));
@@ -169,7 +199,7 @@ void main() {
     await press(tile);
     expect(tester.widget<SignMark>(popup).name, kept);
     final remote = kept == 'orbit-42' ? 'orbit-43' : 'orbit-42';
-    expect(Me.instance.takeOwn('callsign', Me.instance.ownAt('callsign') + 1, {'key': remote}), isTrue);
+    expect(await Me.instance.takeOwn('callsign', Me.instance.ownAt('callsign') + 1, {'key': remote}), isTrue);
     await settle(tester);
     expect(tester.widget<SignMark>(popup).name, remote);
     expect(find.byKey(const ValueKey('callsign-undo')), findsNothing);

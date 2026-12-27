@@ -19,9 +19,7 @@ void main() {
     final kept = <String, String>{};
     final readerKeys = NetKeys.generate();
 
-    HubCarrier reader() => HubCarrier(url: memory.url, signer: KeysSigner(readerKeys), dial: memory.dial)
-      ..recallJoinedAt = ((r) => int.tryParse(kept[r] ?? ''))
-      ..rememberJoinedAt = ((r, at) => kept[r] = '$at');
+    HubCarrier reader() => HubCarrier(url: memory.url, signer: KeysSigner(readerKeys), dial: memory.dial, kept: kept, keep: (name, value) => kept[name] = value);
 
     Future<List<int>> joinAndHear(HubCarrier c) async {
       final heard = <int>[];
@@ -50,7 +48,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final first = reader();
     expect(await joinAndHear(first), [1, 2, 3], reason: 'a device new to the space: all the relay keeps');
-    expect(kept[room], isNotNull, reason: 'its join counted once it had stayed a moment');
+    expect(kept.keys, ['hub_room_at|${memory.url}|$room'], reason: 'its join counted once it had stayed a moment');
     await first.stop();
     // Away a while, then the app started again: a new connection, the time kept.
     for (var i = 4; i <= 5; i++) {

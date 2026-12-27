@@ -7,6 +7,7 @@
 /// for ElevenLabs until a key is pasted and a voice chosen; a call's voice made on the device never leaves it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
@@ -55,9 +56,12 @@ class VoiceChangerPlugin extends UplinkPlugin {
         intro: 'Your voice in calls, changed on this device as you speak; and voice messages in another voice, by ElevenLabs.',
         summary: (prefs) {
           final c = VoiceChanger.instance;
-          if (!c.hasKey) return 'Add your ElevenLabs key';
-          if (c.voice == null) return 'Choose a voice';
-          return c.paused ? 'Your own voice for now' : 'As ${c.voice!.name}';
+          return switch (core.pluginChangerSetup(key: c.hasKey, selected: c.voice != null, paused: c.paused)) {
+            core.ChangerSetup.key => 'Add your ElevenLabs key',
+            core.ChangerSetup.voice => 'Choose a voice',
+            core.ChangerSetup.paused => 'Your own voice for now',
+            core.ChangerSetup.active => 'As ${c.voice!.name}',
+          };
         },
       );
 

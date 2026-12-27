@@ -5,7 +5,7 @@ import WebRTC
 
 /// Spotify in a circle's calls, the Mac's half (lib/voice/spotify_app.dart): the `ghost/spotify` channel.
 ///
-/// - Spotify's own buttons, pressed by AppleScript: play a song, pause, go on, seek, and what it is playing. Nothing of
+/// - Spotify's own buttons, pressed by AppleScript: play a song, pause, go on, and what it is playing. Nothing of
 ///   Spotify's is decoded or signed in to here, and it is never opened: where it is not running, that is what is said.
 ///   The only thing ever put into a script is a track's id, and only one of 22 letters and digits.
 /// - Its sound (SpotifySound.swift), and the connections that send it (MusicLink.swift).
@@ -49,9 +49,6 @@ final class Spotify: NSObject {
       run("pause\nreturn {}", result)
     case "resume":
       run("play\nreturn {}", result)
-    case "seek":
-      let ms = max(0, args["ms"] as? Int ?? 0)
-      run("set player position to \(ms / 1000)\nreturn {}", result)
 
     // Its sound, and the connections.
     case "begin":

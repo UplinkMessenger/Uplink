@@ -5,13 +5,14 @@
 /// [HubCarrier], so messages it writes arrive with `from == agentId`, its own
 /// signature seal (`sl`), and its signed [AgentAttribution] (`ag`).
 ///
-/// Production agent rooms share the exact same policy wiring (`mayPost`,
+/// Production agent rooms share the exact same policy wiring (`facts`,
 /// `mayPostMessage`) as ordinary Circle space rooms (H5).
 library;
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../circles/circles.dart';
 import '../circles/claude.dart' show AssistantCircle;
@@ -20,13 +21,14 @@ import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';
+import '../voice/space_facts.dart';
 import '../voice/voice.dart';
 
-/// Applies Circle posting policies (`mayPost` / `mayPostMessage`) uniformly to
+/// Applies Circle posting policies (`facts` / `mayPostMessage`) uniformly to
 /// both production [AgentVoice] rooms and test speakers.
 void wireAgentRoomPolicies(HangoutRoom room, {Circles? circles}) {
   final c = circles ?? Circles.instance;
-  room.mayPost = (id) => c.mayPostIn(room.channel, id);
+  room.facts = () => factsFrom(c, room.channel);
   room.mayPostMessage = (m, {bool isHistory = false}) => c.mayPostIn(
         room.channel,
         m.from,
@@ -55,13 +57,15 @@ abstract class AgentSpeaker {
 
 /// Real relay-backed speaker managing one [HubCarrier] per active agent ID.
 class AgentVoice implements AgentSpeaker {
-  AgentVoice({HubCarrier Function(NetSigner signer)? hubFor, Circles? circles, this.joinWithin = const Duration(seconds: 15)})
+  AgentVoice({HubCarrier Function(NetSigner signer)? hubFor, Circles? circles, Duration? joinWithin})
       : _hubFor = hubFor ?? _appHub,
+        _joinWithin = joinWithin,
         _circles = circles;
 
   final HubCarrier Function(NetSigner signer) _hubFor;
   final Circles? _circles;
-  final Duration joinWithin;
+  final Duration? _joinWithin;
+  Duration get joinWithin => _joinWithin ?? Duration(milliseconds: core.agentJoinWithin());
 
   final Map<String, HubCarrier> _hubs = {};
   final Map<String, Map<String, HangoutRoom>> _rooms = {};
@@ -84,21 +88,23 @@ class AgentVoice implements AgentSpeaker {
           route: HubVoiceRoute(hub),
           name: displayName,
           signer: signer,
-          store: MemoryHangoutStore(),
+          store: HangoutStore.passing(),
           bare: true,
         );
         wireAgentRoomPolicies(created, circles: _circles);
         return created;
       },
     );
-    if (room.channel != channel || room.channel.web != channel.web) {
+    if (core.agentRoomRefresh(room.channel == channel, room.channel.web == channel.web)) {
       room.updateChannel(channel);
     }
     if (!room.reached) {
       unawaited(room.open());
       final until = DateTime.now().add(joinWithin);
-      while (!room.reached && DateTime.now().isBefore(until)) {
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+      while (true) {
+        final delay = core.agentJoinDelay(room.reached, until.difference(DateTime.now()).inMicroseconds);
+        if (delay == null) break;
+        await Future<void>.delayed(Duration(milliseconds: delay));
       }
     }
     return room.reached ? room : null;
@@ -106,7 +112,7 @@ class AgentVoice implements AgentSpeaker {
 
   static HubCarrier _appHub(NetSigner signer) {
     final app = Net.instance.hub;
-    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer);
+    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer, core: app?.core);
     hub.pass = app?.pass;
     return hub;
   }
@@ -120,12 +126,12 @@ class AgentVoice implements AgentSpeaker {
       }
     }
     final hub = _hubs.remove(agentId);
-    await hub?.stop();
+    await hub?.dispose();
   }
 
   @override
   Future<void> stopAll() async {
-    for (final id in {..._hubs.keys, ..._rooms.keys}) {
+    for (final id in core.agentStopOrder(_hubs.keys.toList(), _rooms.keys.toList())) {
       await stopAgent(id);
     }
   }

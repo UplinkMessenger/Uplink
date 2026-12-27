@@ -117,7 +117,7 @@ class _SourcesState extends State<_Sources> {
     final rail = widget.rail;
     final dialup = isBevelChrome(t);
     final ids = ['all', 'friends', if (search.hasPhone) 'phone', for (final n in search.networks) n.id];
-    // A choice made from the menu or a section header may be off screen.
+    // A choice made from a section's heading may be off screen.
     if (!rail && _last != search.filter) {
       _last = search.filter;
       final duration = UiMotion.of(context).time(165);
@@ -181,30 +181,21 @@ class _SourcesState extends State<_Sources> {
     }
     return Padding(
       padding: EdgeInsets.only(bottom: t.space(2)),
-      child: Row(children: [
-        Expanded(child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) => const LinearGradient(
-            colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-            stops: [0, 0.04, 0.95, 1],
-          ).createShader(bounds),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: t.space(4)),
-            child: Row(spacing: t.space(2), children: [
-              for (final id in ids)
-                KeyedSubtree(key: id == search.filter ? _selected : ValueKey(id), child: item(id)),
-            ]),
-          ),
-        )),
-        if (ids.length > 3)
-          IconTap(
-            icon: Lucide.listFilter, label: 'Choose network', size: 18,
-            onPressed: () => showChoices(context, title: 'Search in', choices: [
-              for (final id in ids) Choice(_sourceName(id), Lucide.users, () => search.select(id), mark: _sourceMark(t, id, 20)),
-            ]),
-          ),
-      ]),
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+          stops: [0, 0.04, 0.95, 1],
+        ).createShader(bounds),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: t.space(4)),
+          child: Row(spacing: t.space(2), children: [
+            for (final id in ids)
+              KeyedSubtree(key: id == search.filter ? _selected : ValueKey(id), child: item(id)),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -227,28 +218,17 @@ class _ContactResults extends StatelessWidget {
   /// In Networks, every listed identity has its own route. In the other
   /// views one row represents all of a person's accounts together.
   Map<String, List<_Entry>> _sections() {
-    final sections = <String, List<_Entry>>{};
-    if (view == _ContactView.networks) {
-      for (final id in ['friends', for (final n in search.networks) n.id, 'phone']) {
-        sections[id] = [];
-      }
-      for (final person in people) {
-        final ways = routes(person);
-        if (ways.isEmpty) sections['phone']!.add((person: person, via: null));
-        for (final r in ways) {
-          if (r.contact == null && !person.friend && !person.inPhone) continue;
-          final id = r.contact == null && person.friend ? 'friends' : r.kind;
-          sections[id]!.add((person: person, via: r));
-        }
-      }
-      sections.removeWhere((_, entries) => entries.isEmpty);
-    } else {
-      for (final person in people) {
-        final id = person.friend && search.filter != 'friends' ? 'friends' : 'all';
-        (sections[id] ??= []).add((person: person, via: null));
-      }
-    }
-    return sections;
+    final sections = core.screenContactSections(
+      people: [for (final p in people) _contactFacts(p)], networks: [for (final n in search.networks) n.id],
+      grouped: view == _ContactView.networks, filter: search.filter, phone: search.hasPhone,
+    );
+    return {
+      for (final section in sections)
+        section.id: [
+          for (final row in section.rows)
+            (person: people[row.person], via: row.route == null ? null : people[row.person].reaches[row.route!]),
+        ],
+    };
   }
 
   @override
@@ -278,10 +258,10 @@ class _ContactResults extends StatelessWidget {
       );
     }
 
-    Widget section(String id, int count) {
+    Widget section(String id) {
       final name = id == 'friends' ? 'On Uplink' : grouping ? _sourceName(id)
           : !browsing ? 'Matches' : friends ? 'Your friends' : sections.containsKey('friends') ? 'Other contacts' : 'Everyone';
-      final canFilter = grouping && search.filter == 'all' && sections.length > 1;
+      final canFilter = core.screenContactFilter(grouping: grouping, filter: search.filter, sections: sections.length);
       Widget heading(bool highlight) => Container(
         margin: EdgeInsetsDirectional.fromSTEB(pad, gap, pad, cards || grouping ? gap : 4),
         padding: grouping ? EdgeInsets.symmetric(horizontal: gap, vertical: 10) : EdgeInsets.zero,
@@ -292,7 +272,6 @@ class _ContactResults extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 155),
             child: Text(name.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize(grouping ? 'md' : 'sm'), weight: 'semibold')),
           ),
-          Text('$count', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           Expanded(child: grouping ? const SizedBox() : Container(height: t.len('glacier-hairline'), color: t.color('app-rule'))),
           if (canFilter) AppIcon(Lucide.listFilter, wash: false, size: 17, color: t.color('app-ink-2')),
         ]),
@@ -321,7 +300,6 @@ class _ContactResults extends StatelessWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           if (showInvites) const SliverToBoxAdapter(child: UsernameFriends()),
-          if (!StoreBuild.on && showInvites && friends) const SliverToBoxAdapter(child: InviteCodeCard()),
           if (search.failed.isNotEmpty)
             SliverToBoxAdapter(child: Padding(
               padding: EdgeInsets.symmetric(horizontal: pad, vertical: gap),
@@ -331,19 +309,11 @@ class _ContactResults extends StatelessWidget {
                 GlacierPressable(onPressed: search.retry, builder: (_, state) => Text('Try again'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
               ]),
             )),
-          if (busy && people.isNotEmpty)
-            SliverToBoxAdapter(child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: pad, vertical: 6),
-              child: Row(spacing: 8, children: [
-                const GhostSpinner(size: 14),
-                Expanded(child: Text('Searching ${search.pending.map(_sourceName).join(', ')}…', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
-              ]),
-            )),
           if (people.isEmpty && busy)
             SliverToBoxAdapter(child: Boned(
               label: 'Reading your contacts…',
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                section(grouping && search.filter == 'all' ? 'phone' : search.filter, 12),
+                section(grouping && search.filter == 'all' ? 'phone' : search.filter),
                 if (grid)
                   GridView.builder(
                     primary: false,
@@ -373,7 +343,7 @@ class _ContactResults extends StatelessWidget {
               ),
             )),
           for (final e in sections.entries) ...[
-            SliverToBoxAdapter(child: section(e.key, e.value.length)),
+            SliverToBoxAdapter(child: section(e.key)),
             if (grid)
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: pad),
@@ -386,7 +356,16 @@ class _ContactResults extends StatelessWidget {
             else
               SliverList.builder(itemCount: e.value.length, itemBuilder: (_, i) => tile(e.value[i])),
           ],
-          if (!StoreBuild.on && showInvites && !friends) const SliverToBoxAdapter(child: InviteCodeCard()),
+          // Under the people already found: the line comes and goes, and no row moves for it.
+          if (busy && people.isNotEmpty)
+            SliverToBoxAdapter(child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: pad, vertical: 6),
+              child: Row(spacing: 8, children: [
+                const GhostSpinner(size: 14),
+                Expanded(child: Text('Searching ${search.pending.map(_sourceName).join(', ')}…', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
+              ]),
+            )),
+          if (!StoreBuild.on && showInvites) const SliverToBoxAdapter(child: InviteCodeCard()),
           SliverToBoxAdapter(child: SizedBox(height: t.space(6))),
         ],
       );
@@ -412,12 +391,16 @@ class _ContactTile extends StatelessWidget {
     final t = context.tokens;
     final card = view == _ContactView.cards;
     final grouped = view == _ContactView.networks;
-    final accounts = ways.map((r) => r.contact).whereType<InboxContact>();
-    final account = accounts.where((c) => contactAnswers(c, query)).firstOrNull ?? accounts.firstOrNull;
-    final specific = grouped || ways.length == 1;
+    final rows = core.screenCircleRows([for (final r in ways) r.contact != null], true);
+    final accounts = [for (final i in rows) ways[i].contact!];
+    final plan = core.screenContactFace(
+      accounts: [for (final c in accounts) (network: c.network, id: c.id, matches: contactAnswers(c, query))],
+      grouped: grouped, ways: ways.length, number: person.number,
+    );
+    final account = plan.account == null ? null : accounts[plan.account!];
+    final specific = plan.specific;
     final name = grouped && account != null ? account.name : person.name;
-    final address = account != null && (specific || person.number == null)
-        ? '${account.network}:${account.id}' : person.number ?? '';
+    final address = plan.address;
     final face = Person(address: address, name: name, photo: (specific ? account?.avatar : null) ?? person.photo);
     final preferred = account != null && (specific || (query.isNotEmpty && contactAnswers(account, query)));
     final detail = preferred
@@ -486,6 +469,7 @@ class _ContactTile extends StatelessWidget {
 
 /// Keep individual routes tappable without letting a long list of networks
 /// crowd out the name. The remaining routes open in the same chooser as the row.
+/// A single route is what the row itself opens: its mark, and no button.
 class _RouteButtons extends StatelessWidget {
   const _RouteButtons({required this.person, required this.ways, required this.card, required this.onReach, required this.more});
   final Someone person;
@@ -497,6 +481,14 @@ class _RouteButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    Widget mark(Reach r) => _sourceMark(t, r.contact?.network ?? (person.friend ? 'friends' : 'text'), 21);
+    if (ways.length == 1) {
+      return HoverTip(
+        message: _routeName(person, ways.single),
+        end: !card,
+        child: SizedBox.square(dimension: 38, child: Center(child: mark(ways.single))),
+      );
+    }
     Widget button(Reach? r, int extra) {
       final label = r == null ? 'Show all ways to message ${person.name}' : 'Message on ${_routeName(person, r)}';
       return HoverTip(
@@ -515,7 +507,7 @@ class _RouteButtons extends StatelessWidget {
             ),
             child: r == null
                 ? Text('+$extra', style: pageText(t, t.fontSize('sm'), weight: 'semibold'))
-                : _sourceMark(t, r.contact?.network ?? (person.friend ? 'friends' : 'text'), 21),
+                : mark(r),
           ),
         ),
       );

@@ -1,22 +1,19 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io' show Directory;
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel;
-import 'package:uplink_crypto/ml_kem_native.dart' show corePlaces;
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import '../../platform_info.dart';
 import 'node.dart';
 
-/// The direct network's core (native/p2p: Rust on iroh, built by tool/build/build-p2p.sh), through its C interface: seven
-/// functions, commands in as bytes and events out as messages to this isolate's port. native/p2p/README.md lays out
-/// every one of them; this file is the other end of that page and nothing here is laid out twice.
+/// The native/p2p handle and its Dart port. net::node in the Rust core owns
+/// the ABI 2 commands, events, permissions and lifecycle on this side.
 ///
 /// How the two ends hold together:
 /// - **events come as messages, never as calls**: the library posts each node's events to a port of this isolate
@@ -43,17 +40,15 @@ class _Core {
   _Core._(DynamicLibrary lib)
     : abi = lib.lookupFunction<Uint32 Function(), int Function()>('ghost_p2p_abi', isLeaf: true),
       ready = lib.lookupFunction<Int32 Function(), int Function()>('ghost_p2p_ready', isLeaf: true),
-      nodeId = lib.lookupFunction<Int32 Function(Pointer<Uint8>, Pointer<Uint8>), int Function(Pointer<Uint8>, Pointer<Uint8>)>('ghost_p2p_node_id', isLeaf: true),
       make = lib.lookupFunction<Uint64 Function(Int64, Pointer<Void>, Int64), int Function(int, Pointer<Void>, int)>('ghost_p2p_new'),
       command = lib.lookupFunction<Int32 Function(Uint64, Pointer<Uint8>, Size), int Function(int, Pointer<Uint8>, int)>('ghost_p2p_command', isLeaf: true),
       drop = lib.lookupFunction<Void Function(Uint64), void Function(int)>('ghost_p2p_drop'),
       finalizer = NativeFinalizer(lib.lookup<NativeFinalizerFunction>('ghost_p2p_finalize'));
 
   /// The library's functions (native/p2p/README.md): its interface's number; whether Android's part is in place (1);
-  /// a node key's node id; a node made for a port; a command given to a node (0 where taken); a node let go.
+  /// a node made for a port; a command given to a node (0 where taken); a node let go.
   final int Function() abi;
   final int Function() ready;
-  final int Function(Pointer<Uint8> secret, Pointer<Uint8> out) nodeId;
   final int Function(int port, Pointer<Void> post, int dartApiMajor) make;
   final int Function(int node, Pointer<Uint8> command, int len) command;
   final void Function(int node) drop;
@@ -99,14 +94,15 @@ class _Core {
   static Future<String?>? _platform;
 
   Future<String?> platformReady() {
-    if (!PlatformInfo.isAndroid || ready() == 1) return Future<String?>.value();
+    if (!PlatformInfo.isAndroid || rust.nodeInstall(ready: ready(), attempted: false) == rust.NodeInstall.ready) return Future<String?>.value();
     return _platform ??= () async {
       const failed = 'The direct network could not be given the phone\'s network settings.';
       try {
-        final installed = await const MethodChannel('ghost_messaging/p2p').invokeMethod<bool>('install').timeout(const Duration(seconds: 10));
-        if (ready() == 1) return null;
+        final installed = await const MethodChannel('ghost_messaging/p2p').invokeMethod<bool>('install').timeout(Duration(milliseconds: rust.nodeInstallWait()));
+        final next = rust.nodeInstall(ready: ready(), attempted: true, installed: installed);
+        if (next == rust.NodeInstall.ready) return null;
         _platform = null;
-        return installed == true ? '$failed (They went to another copy of its core.)' : failed;
+        return next == rust.NodeInstall.another ? '$failed (They went to another copy of its core.)' : failed;
       } catch (_) {
         // No channel here (an isolate of the app's own making), or Kotlin could not: a later start asks again.
         _platform = null;
@@ -138,24 +134,6 @@ class _Core {
   static Uint8List get scratchNow => _room == 0 ? Uint8List(0) : Uint8List.fromList(_scratch.asTypedList(_room));
 }
 
-/// Commands and events by their first byte (native/p2p/README.md).
-abstract final class _Cmd {
-  static const start = 0x01, stop = 0x02, allow = 0x03, disallow = 0x04, openToAll = 0x05, open = 0x06, send = 0x07, close = 0x08, taken = 0x09, done = 0x0a, networkChanged = 0x0b;
-}
-
-/// What the library says of a node, by an event's first byte.
-abstract final class _Ev {
-  static const up = 0x01, down = 0x02, off = 0x03, whereabouts = 0x04, path = 0x05, opened = 0x06, openFailed = 0x07, incoming = 0x08, frame = 0x09, sent = 0x0a, closed = 0x0b;
-}
-
-/// What `ghost_p2p_command` answers a SEND with, where it is not 0.
-abstract final class _Answer {
-  static const overflow = -4, tooLong = -5;
-}
-
-/// The most streams one TAKEN or DONE names (`MAX_LISTED` in native/p2p/src/wire.rs).
-const _mostListed = 4096;
-
 /// Why a stream closed, in words to show, by the number CLOSED gives.
 const _closedBecause = [
   'The stream was closed.',
@@ -166,38 +144,6 @@ const _closedBecause = [
   'More was sent than the stream holds waiting, so it was closed.',
   'The other device sent what is no frame.',
 ];
-
-const _hexDigits = '0123456789abcdef';
-
-/// The 32 bytes of [bytes] from [from], as 64 hex digits: a node id as the app writes it.
-String _hex(Uint8List bytes, int from) {
-  final out = StringBuffer();
-  for (var i = from; i < from + 32; i++) {
-    out
-      ..write(_hexDigits[bytes[i] >> 4])
-      ..write(_hexDigits[bytes[i] & 15]);
-  }
-  return out.toString();
-}
-
-/// A node id's 32 bytes. [id] is one ([isNodeId]).
-Uint8List _unhex(String id) => Uint8List.fromList([for (var i = 0; i < 64; i += 2) int.parse(id.substring(i, i + 2), radix: 16)]);
-
-/// A command, written from the front.
-class _Writer {
-  _Writer(int kind) {
-    _out.addByte(kind);
-  }
-  final _out = BytesBuilder(copy: false);
-
-  // Numbers go in big-endian, as the library reads them.
-  void u8(int v) => _out.addByte(v & 0xff);
-  void u16(int v) => _out.add([(v >> 8) & 0xff, v & 0xff]);
-  void u32(int v) => _out.add([(v >> 24) & 0xff, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff]);
-  void u64(int v) => _out.add((ByteData(8)..setUint64(0, v)).buffer.asUint8List());
-  void bytes(List<int> v) => _out.add(v);
-  Uint8List take() => _out.takeBytes();
-}
 
 /// This device's node on the direct network, by the Rust core ([P2pNode] says what each member means).
 class IrohNode implements P2pNode, Finalizable {
@@ -233,7 +179,7 @@ class IrohNode implements P2pNode, Finalizable {
   /// environment or the folder it was started in. (On an iPhone the library would be in the program itself.)
   @visibleForTesting
   static List<String> libraryPlaces({required bool release, required String os, required String program, required String current, String? named}) =>
-      corePlaces(release: release, os: os, program: program, current: current, named: named);
+      rust.nodeLibraries(release: release, os: os, program: program, current: current, named: named);
 
   /// The command buffer's contents now, for a test.
   @visibleForTesting
@@ -277,14 +223,7 @@ class IrohNode implements P2pNode, Finalizable {
   int _nextRequest = 1;
   String? _nodeId, _problem;
 
-  /// Who may open streams to this node, as the app last said: what the library is told, kept here as well, so that
-  /// it is told again when its node is made, and so that nothing the app does not allow is handed up, whatever was
-  /// already on its way when it said so.
-  final _allowed = <String, Set<int>>{};
-  Set<int> _open = const {};
-
-  /// Whether [nodeId] may open a stream on [channel] to this node: the channel is open to all, or allowed to it.
-  bool _permits(String nodeId, int channel) => _open.contains(channel) || (_allowed[nodeId]?.contains(channel) ?? false);
+  rust.NodeAccess _access = (grants: const [], publicChannels: Uint8List(0));
 
   /// What the app last asked for: the config to be up with, or null to be off. [state] follows it at once; the
   /// library follows in its own time.
@@ -298,9 +237,6 @@ class IrohNode implements P2pNode, Finalizable {
   /// was given them (a START with UP or DOWN, a STOP with OFF), so an answer is always the oldest one's.
   final _asked = Queue<_Asked>();
 
-  /// A library that answers nothing is not given more than this to answer.
-  static const _mostAsked = 8;
-
   /// The start the app is waiting on, for when it asks for the same again.
   Future<void>? _starting;
 
@@ -310,7 +246,7 @@ class IrohNode implements P2pNode, Finalizable {
 
   /// While a batch of events is handled: what was taken of each stream, and the streams whose end was handled, said
   /// to the library once at the batch's end.
-  Map<int, (int, int)>? _takenNow;
+  List<rust.NodeCredit>? _takenNow;
   List<int>? _doneNow;
 
   @override
@@ -337,33 +273,12 @@ class IrohNode implements P2pNode, Finalizable {
   @override
   Future<String> idOf(Uint8List secret) async => _idOf(secret);
 
-  /// The node id [secret] makes, asked of the library with no node running. Throws [P2pError] where the key is not
-  /// 32 bytes or the library is not the one this was written against.
   String _idOf(Uint8List secret) {
-    if (secret.length != 32) throw P2pError('A node key is 32 bytes; this one is ${secret.length}.');
+    final id = rust.directNodeId(secret);
+    if (id == null) throw P2pError('A node key is 32 bytes; this one is ${secret.length}.');
     final problem = _core.problem;
     if (problem != null) throw P2pError(problem);
-    final both = malloc<Uint8>(64);
-    try {
-      both.asTypedList(32).setAll(0, secret);
-      if (_core.nodeId(both, both + 32) != 0) throw P2pError('The direct network could not read the node key.');
-      return _hex(both.asTypedList(64), 32);
-    } finally {
-      // The key does not stay in memory this side no longer holds.
-      both.asTypedList(64).fillRange(0, 64, 0);
-      malloc.free(both);
-    }
-  }
-
-  /// Why [config] can't be started with, in words to show; null where it can.
-  String? _wrong(P2pConfig config) {
-    if (config.secret.length != 32) return 'A node key is 32 bytes; this one is ${config.secret.length}.';
-    if (config.helpers.length > 8) return 'A node takes eight link helpers at most; it was given ${config.helpers.length}.';
-    for (final helper in config.helpers) {
-      if (!helper.startsWith('https://') || utf8.encode(helper).length > 200) return 'This is not a link helper\'s address: $helper';
-    }
-    if (config.helpersOnly && config.helpers.isEmpty) return 'Only through link helpers was chosen, and there is no link helper.';
-    return null;
+    return id;
   }
 
   /// A future that has failed, for whoever awaits it; not an error with nobody to hear it for whoever does not.
@@ -373,25 +288,10 @@ class IrohNode implements P2pNode, Finalizable {
     return failed;
   }
 
-  /// START: whether only link helpers are used, the node key, then each link helper's address, its length first.
-  Uint8List _startCommand(P2pConfig config) {
-    final command = _Writer(_Cmd.start)
-      ..u8(config.helpersOnly ? 1 : 0)
-      ..bytes(config.secret)
-      ..u8(config.helpers.length);
-    for (final helper in config.helpers) {
-      final text = utf8.encode(helper);
-      command
-        ..u16(text.length)
-        ..bytes(text);
-    }
-    return command.take();
-  }
-
   /// Gives the library a START or a STOP, and puts it in the line of those it has yet to answer. False where it
   /// would not take it: there is then nothing to wait for.
   bool _give(_Asked asked, Uint8List command, Duration patience, void Function() unanswered) {
-    if (_command(command) != 0) return false;
+    if (_command(command, queue: true) != 0) return false;
     _asked.add(asked);
     // The library always answers. The wait is only so that a bug there is a node that is down, not one this side
     // waits on for ever; what was asked keeps its place in the line, so an answer that comes late is still its own.
@@ -410,7 +310,12 @@ class IrohNode implements P2pNode, Finalizable {
   /// The library never answered [start].
   void _neverStarted(_Asked start) {
     const why = 'The direct network did not start.';
-    if (!start.said.isCompleted && _asked.isNotEmpty && identical(_asked.last, start) && _wanted == start.config && _state.value == P2pState.starting) {
+    if (rust.nodeStartLate(
+      done: start.said.isCompleted,
+      last: _asked.isNotEmpty && identical(_asked.last, start),
+      wanted: _wanted == start.config,
+      starting: _state.value == P2pState.starting,
+    )) {
       _problem = why;
       _state.value = P2pState.down;
     }
@@ -430,45 +335,50 @@ class IrohNode implements P2pNode, Finalizable {
   }
 
   Future<void> _start(P2pConfig config) {
-    if (_gone) return _fails('This node was let go.');
-    if (_wanted == config) {
-      if (_state.value == P2pState.up) return Future<void>.value();
-      final starting = _starting;
-      if (_state.value == P2pState.starting && starting != null) return starting;
+    final last = _asked.lastOrNull;
+    final plan = rust.nodeStart((
+      secret: config.secret,
+      helpers: config.helpers,
+      only: config.helpersOnly,
+      problem: _core.problem,
+      gone: _gone,
+      wanted: _wanted == config,
+      up: _state.value == P2pState.up,
+      starting: _state.value == P2pState.starting,
+      waiting: _starting != null,
+      configured: _told != null,
+      same: _told == config,
+      last: last?.config == config,
+    ));
+    switch (plan.action) {
+      case rust.NodeStartAction.gone:
+        return _fails('This node was let go.');
+      case rust.NodeStartAction.ready:
+        return Future<void>.value();
+      case rust.NodeStartAction.waiting:
+        return _starting!;
+      case rust.NodeStartAction.resume:
+      case rust.NodeStartAction.begin:
+        break;
     }
     final asks = ++_asks;
-    final was = _state.value;
-    String? id;
-    var wrong = _wrong(config);
-    if (wrong == null) {
-      try {
-        id = _idOf(config.secret);
-      } on P2pError catch (e) {
-        wrong = e.message;
-      }
-    }
-
-    // The library first, so that whatever a listener asks from inside what follows comes after this in its line.
+    var wrong = plan.wrong;
     _callOff();
     _Asked? mine;
-    final last = _asked.isEmpty ? null : _asked.last;
-    if (wrong == null && _told == config && last != null && last.config == config) {
-      // It was given this very start and has not answered it (this side stopped waiting): waited on again, not
-      // asked a second time.
-      mine = last
+    final wait = Duration(milliseconds: plan.waitMs);
+    if (plan.action == rust.NodeStartAction.resume) {
+      mine = last!
         ..said = Completer<String?>()
-        ..guard = Timer(const Duration(seconds: 30), () => _neverStarted(last));
+        ..guard = Timer(wait, () => _neverStarted(last));
     } else {
-      if (_told != null) {
-        // What it has, or is making, is something else: stopped first.
-        final stop = _Asked(null);
-        _give(stop, Uint8List.fromList([_Cmd.stop]), const Duration(seconds: 20), () => stop.say(null));
-        _told = null;
+      if (plan.stop) _sendStop(rust.nodeStop(gone: _gone, configured: true, pending: false));
+      if (wrong == null && !rust.nodeStartRoom(_asked.length)) {
+        plan.command.fillRange(0, plan.command.length, 0);
+        wrong = 'The direct network is not answering.';
       }
-      if (wrong == null && _asked.length >= _mostAsked) wrong = 'The direct network is not answering.';
       if (wrong == null) {
         final start = _Asked(config);
-        if (_give(start, _startCommand(config), const Duration(seconds: 30), () => _neverStarted(start))) {
+        if (_give(start, plan.command, wait, () => _neverStarted(start))) {
           mine = start;
           _told = config;
         } else {
@@ -488,13 +398,13 @@ class IrohNode implements P2pNode, Finalizable {
     _starting = done;
 
     // Then what the app sees, at once: what was up is off, and this is starting (or could not).
-    if ((was == P2pState.up || was == P2pState.starting) && !_showOff(asks)) return done ?? _fails(wrong!);
+    if (plan.showOff && !_showOff(asks)) return done ?? _fails(wrong!);
     if (done == null) {
       _problem = wrong;
       _state.value = P2pState.down;
       return _fails(wrong!);
     }
-    _nodeId = id;
+    _nodeId = plan.node;
     _problem = null;
     _state.value = P2pState.starting;
     return done;
@@ -513,21 +423,25 @@ class IrohNode implements P2pNode, Finalizable {
     }
   }
 
+  Future<void> _sendStop(rust.NodeStopPlan plan) {
+    final mine = _Asked(null);
+    _told = null;
+    if (_give(mine, plan.command, Duration(milliseconds: plan.waitMs), () => mine.say(null))) return mine.said.future.then<void>((_) {});
+    return Future<void>.value();
+  }
+
   Future<void> _stop() {
-    if (_gone) return Future<void>.value();
+    final plan = rust.nodeStop(gone: _gone, configured: _told != null, pending: _asked.isNotEmpty && _asked.last.config == null);
+    if (plan.action == rust.NodeStopAction.gone) return Future<void>.value();
     final asks = ++_asks;
     _wanted = null;
     _starting = null;
     _callOff();
-    var done = Future<void>.value();
-    if (_told != null) {
-      final mine = _Asked(null);
-      _told = null;
-      if (_give(mine, Uint8List.fromList([_Cmd.stop]), const Duration(seconds: 20), () => mine.say(null))) done = mine.said.future.then<void>((_) {});
-    } else if (_asked.isNotEmpty && _asked.last.config == null) {
-      // Stopping already: done when that is.
-      done = _asked.last.said.future.then<void>((_) {});
-    }
+    final done = switch (plan.action) {
+      rust.NodeStopAction.send => _sendStop(plan),
+      rust.NodeStopAction.awaiting => _asked.last.said.future.then<void>((_) {}),
+      _ => Future<void>.value(),
+    };
     if (_state.value != P2pState.off) _showOff(asks);
     return done;
   }
@@ -559,126 +473,74 @@ class IrohNode implements P2pNode, Finalizable {
     _pathNow.clear();
   }
 
-  /// Every stream with [nodeId] that [still] does not keep ends at once, as far as the app can see; the library
-  /// closes them in its own time.
-  void _endStreams(bool Function(_IrohStream stream) still, String why) {
-    for (final stream in _streams.values.where((s) => !still(s)).toList()) {
-      _streams.remove(stream._id);
-      stream._ended(why);
-    }
-  }
-
   @override
   void networkChanged() {
-    if (_number != null) _command(Uint8List.fromList([_Cmd.networkChanged]));
+    if (_number != null) _command(rust.nodeNetworkChanged());
   }
 
-  /// In force when this returns: a stream that comes after it is judged by it, and a stream it opened on a channel it
-  /// no longer has has ended. Never throws: an id that is no node id lets nobody in, and a channel past 255 is none.
   @override
-  void allow(String nodeId, Set<int> channels) {
-    if (_gone || !isNodeId(nodeId)) return;
-    final list = _channels(channels);
-    if (list.isEmpty) {
-      _allowed.remove(nodeId);
-    } else {
-      _allowed[nodeId] = list.toSet();
-    }
-    _endStreams((s) => !s.incoming || s.nodeId != nodeId || _permits(nodeId, s.channel), _closedBecause[4]);
-    if (_number != null) _command(_allowCommand(nodeId, list));
-  }
+  void allow(String nodeId, Set<int> channels) => _change(rust.NodeChange.allow, nodeId, channels);
 
-  /// ALLOW: the node id's 32 bytes, how many channels, and each channel's byte.
-  Uint8List _allowCommand(String nodeId, List<int> channels) => (_Writer(_Cmd.allow)
-        ..bytes(_unhex(nodeId))
-        ..u8(channels.length)
-        ..bytes(channels))
-      .take();
-
-  /// In force when this returns: every stream with [nodeId], whichever end opened it, has ended, and nothing more of
-  /// it is taken. Never throws.
   @override
-  void disallow(String nodeId) {
-    if (_gone || !isNodeId(nodeId)) return;
-    _allowed.remove(nodeId);
-    _endStreams((s) => s.nodeId != nodeId, _closedBecause[4]);
-    // An open to it that is under way fails now, and the stream it may still come to is closed as it comes (an OPENED
-    // nobody waits on): it was handed up, frames and all, after this had returned.
-    for (final entry in _opening.entries.where((e) => e.value.nodeId == nodeId).toList()) {
-      _opening.remove(entry.key);
-      entry.value.fail('This device no longer allows it.');
-    }
-    if (_number != null) _command((_Writer(_Cmd.disallow)..bytes(_unhex(nodeId))).take());
-  }
+  void disallow(String nodeId) => _change(rust.NodeChange.disallow, nodeId, const {});
 
-  /// In force when this returns, as [allow] is. Never throws: a channel past 255 is none.
   @override
-  void openToAll(Set<int> channels) {
+  void openToAll(Set<int> channels) => _change(rust.NodeChange.public, '', channels);
+
+  void _change(rust.NodeChange change, String nodeId, Set<int> channels) {
     if (_gone) return;
-    final list = _channels(channels);
-    _open = list.toSet();
-    _endStreams((s) => !s.incoming || _permits(s.nodeId, s.channel), _closedBecause[4]);
-    if (_number != null) _command(_openCommand(list));
+    final result = rust.nodeChange(
+      access: _access,
+      change: change,
+      node: nodeId,
+      channels: channels.toList(),
+      lines: [for (final line in _streams.values) (id: line._id, node: line.nodeId, channel: line.channel, incoming: line.incoming)],
+    );
+    if (result == null) return;
+    _access = result.access;
+    for (final id in result.close) {
+      _streams.remove(id)?._ended(_closedBecause[4]);
+    }
+    if (result.cancel case final node?) {
+      final opens = [for (final e in _opening.entries) (request: e.key, node: e.value.nodeId)];
+      for (final request in rust.nodeWithdraw(node, opens)) {
+        _opening.remove(request)?.fail('This device no longer allows it.');
+      }
+    }
+    if (_number != null) _command(result.command);
   }
 
-  /// OPEN_TO_ALL: how many channels, and each channel's byte.
-  Uint8List _openCommand(List<int> channels) => (_Writer(_Cmd.openToAll)
-        ..u8(channels.length)
-        ..bytes(channels))
-      .take();
-
-  /// A channel is one byte on the wire: one that is not is passed over.
-  List<int> _channels(Set<int> channels) => channels.where((c) => c >= 0 && c <= 255).toList()..sort();
-
   @override
-  Future<P2pStream> open(String nodeId, int channel, {Whereabouts? hint, Duration timeout = const Duration(seconds: 5)}) {
+  Future<P2pStream> open(String nodeId, int channel, {Whereabouts? hint, Duration? timeout}) {
     try {
-      return _openStream(nodeId, channel, hint, timeout);
+      return _openStream(nodeId, channel, hint, timeout ?? Duration(milliseconds: rust.directRules().waitMs));
     } catch (e) {
       return _fails('The stream could not be opened: $e');
     }
   }
 
   Future<P2pStream> _openStream(String nodeId, int channel, Whereabouts? hint, Duration timeout) {
-    if (!isNodeId(nodeId)) return _fails('That is not a node id.');
-    if (channel < 0 || channel > 255) return _fails('A channel is 0 to 255.');
-    if (_gone || _state.value != P2pState.up || _number == null) return _fails('The direct network is not up.');
     final request = _nextRequest;
-    _nextRequest = _nextRequest >= 0xffffffff ? 1 : _nextRequest + 1;
-    final wait = timeout.inMilliseconds.clamp(0, 0xffffffff);
-    // The library is given a moment less than the open's own wait, so that its answer, with its reason, comes first;
-    // whatever it does, the open has ended by its timeout (the library itself waits no less than 100 ms).
-    final libraryWait = (wait - 25).clamp(1, 0xffffffff);
-    // What the other device last said of where it is, as far as the library takes it (a helper of 200 bytes, eight
-    // addresses of 64); the library itself uses a helper only where it is one of this node's own, and an address only
-    // where it is another device's.
-    final helper = utf8.encode(hint?.helper ?? '');
-    final addresses = [
-      for (final a in hint?.addresses ?? const <String>[])
-        if (a.isNotEmpty && utf8.encode(a).length <= 64) utf8.encode(a),
-    ].take(Whereabouts.mostAddresses).toList();
-    final command = _Writer(_Cmd.open)
-      ..u32(request)
-      ..bytes(_unhex(nodeId))
-      ..u8(channel)
-      ..u32(libraryWait)
-      ..u16(helper.length <= 200 ? helper.length : 0)
-      ..bytes(helper.length <= 200 ? helper : const [])
-      ..u8(addresses.length);
-    for (final a in addresses) {
-      command
-        ..u8(a.length)
-        ..bytes(a);
-    }
+    final dial = rust.nodeDial(
+      node: nodeId,
+      channel: channel,
+      request: request,
+      timeout: timeout.inMilliseconds,
+      helper: hint?.helper,
+      addresses: hint?.addresses ?? const [],
+      up: rust.nodeDialReady(gone: _gone, state: _state.value.name, handle: _number != null),
+    );
+    if (dial.wrong case final why?) return _fails(why);
+    _nextRequest = dial.next;
     final opening = _Opening(nodeId, channel);
     _opening[request] = opening;
-    if (_command(command.take()) != 0) {
+    if (_command(dial.command) != 0) {
       _opening.remove(request);
       return _fails('The direct network is not up.');
     }
     // The open ends by its timeout, whether or not the library has answered: it fails, and a stream that turns up after
     // all is closed.
-    opening.late = Timer(Duration(milliseconds: wait), () {
+    opening.late = Timer(Duration(milliseconds: dial.waitMs), () {
       if (_opening.remove(request) != null) opening.fail('It did not answer in time.');
     });
     // Failed for whoever awaits it; not an error with nobody to hear it for whoever has stopped waiting.
@@ -718,11 +580,11 @@ class IrohNode implements P2pNode, Finalizable {
   /// Hands the library a command. Until the first start has made the library's node, a START or a STOP waits in line
   /// for it (and the first sets the making going), and who is allowed is told it once it is made; anything else
   /// cannot come before then. A START carries the node key: what held it is written over once it has been read.
-  int _command(Uint8List bytes) {
+  int _command(Uint8List bytes, {bool queue = false}) {
     if (_gone || bytes.isEmpty) return -1;
     final number = _number;
     if (number == null) {
-      if (bytes[0] != _Cmd.start && bytes[0] != _Cmd.stop) return 0;
+      if (!queue) return 0;
       _waiting.add(bytes);
       _making ??= _make();
       return 0;
@@ -733,10 +595,8 @@ class IrohNode implements P2pNode, Finalizable {
       there.setAll(0, bytes);
       return _core.command(number, at, bytes.length);
     } finally {
-      if (bytes[0] == _Cmd.start) {
-        there.fillRange(0, bytes.length, 0);
-        bytes.fillRange(0, bytes.length, 0);
-      }
+      there.fillRange(0, bytes.length, 0);
+      bytes.fillRange(0, bytes.length, 0);
     }
   }
 
@@ -764,10 +624,9 @@ class IrohNode implements P2pNode, Finalizable {
         _number = number;
         _nodes[number] = this;
         _core.finalizer.attach(this, Pointer<Void>.fromAddress(number), detach: this);
-        for (final e in _allowed.entries) {
-          _command(_allowCommand(e.key, e.value.toList()..sort()));
+        for (final command in rust.nodeRestore(_access)) {
+          _command(command);
         }
-        if (_open.isNotEmpty) _command(_openCommand(_open.toList()..sort()));
         final waiting = List.of(_waiting);
         _waiting.clear();
         for (final command in waiting) {
@@ -776,10 +635,10 @@ class IrohNode implements P2pNode, Finalizable {
         return;
       }
     }
-    final starts = [for (final command in _waiting) command[0] == _Cmd.start];
+    final answers = [for (final command in _waiting) rust.nodeFailed(command, problem)];
     _wipeWaiting();
-    for (final start in starts) {
-      _on(start ? Uint8List.fromList([_Ev.down, ...utf8.encode(problem)]) : Uint8List.fromList([_Ev.off]), null);
+    for (final answer in answers) {
+      _on(rust.nodeEvent(answer, false)!, null);
     }
   }
 
@@ -792,52 +651,34 @@ class IrohNode implements P2pNode, Finalizable {
   }
 
   /// SEND, written straight into what the library reads from: a frame of the most is copied once this side.
-  int _sendFrame(int stream, Uint8List frame) {
+  rust.NodeSend _sendFrame(int stream, Uint8List frame) {
     final number = _number;
-    if (_gone || number == null) return -1;
-    final len = 9 + frame.length;
+    if (_gone || number == null) return rust.NodeSend.closed;
+    final header = rust.nodeSendHeader(stream, frame.length);
+    if (header == null) return rust.NodeSend.tooLong;
+    final len = header.length + frame.length;
     final at = _Core.scratch(len);
-    final bytes = at.asTypedList(len);
-    bytes[0] = _Cmd.send;
-    ByteData.sublistView(bytes).setUint64(1, stream);
-    bytes.setRange(9, len, frame);
-    return _core.command(number, at, len);
+    at.asTypedList(len)
+      ..setAll(0, header)
+      ..setRange(header.length, len, frame);
+    return rust.nodeSendResult(_core.command(number, at, len));
   }
 
-  /// [frames] frames of [bytes] bytes in all of [stream] were handed on: said at the end of the batch of events being
-  /// handled, together with the rest of what it took, or at once outside one.
-  void _taken(int stream, int frames, int bytes) {
+  void _taken(rust.NodeCredit credit) {
     final now = _takenNow;
-    if (now != null) {
-      final had = now[stream];
-      now[stream] = had == null ? (frames, bytes) : (had.$1 + frames, had.$2 + bytes);
-      return;
-    }
-    _sayTaken({stream: (frames, bytes)});
+    if (now != null) return now.add(credit);
+    _sayTaken([credit]);
   }
 
-  /// TAKEN: for each stream, how many frames and bytes of it were handed on; [_mostListed] streams to a command.
-  void _sayTaken(Map<int, (int, int)> taken) {
-    final list = taken.entries.toList();
-    for (var from = 0; from < list.length; from += _mostListed) {
+  void _sayTaken(List<rust.NodeCredit> taken) {
+    for (final command in rust.nodeTaken(taken)) {
       debugTakens++;
-      final part = list.sublist(from, from + _mostListed < list.length ? from + _mostListed : list.length);
-      final command = _Writer(_Cmd.taken)..u16(part.length);
-      for (final e in part) {
-        command
-          ..u64(e.key)
-          ..u32(e.value.$1 > 0xffffffff ? 0xffffffff : e.value.$1)
-          ..u32(e.value.$2 > 0xffffffff ? 0xffffffff : e.value.$2);
-      }
-      _command(command.take());
+      _command(command);
     }
   }
 
-  /// CLOSE: this side ends [stream].
-  void _close(int stream) => _command((_Writer(_Cmd.close)..u64(stream)).take());
+  void _close(int stream) => _command(rust.nodeClose(stream));
 
-  /// [stream]'s end has been handled here: said at the end of the batch of events being handled, with the rest of
-  /// them, or at once outside one.
   void _done(int stream) {
     final now = _doneNow;
     if (now != null) return now.add(stream);
@@ -846,13 +687,8 @@ class IrohNode implements P2pNode, Finalizable {
 
   /// DONE: the streams whose CLOSED the app has handled; [_mostListed] to a command.
   void _sayDone(List<int> streams) {
-    for (var from = 0; from < streams.length; from += _mostListed) {
-      final part = streams.sublist(from, from + _mostListed < streams.length ? from + _mostListed : streams.length);
-      final command = _Writer(_Cmd.done)..u16(part.length);
-      for (final stream in part) {
-        command.u64(stream);
-      }
-      _command(command.take());
+    for (final command in rust.nodeDone(streams)) {
+      _command(command);
     }
   }
 
@@ -868,24 +704,22 @@ class IrohNode implements P2pNode, Finalizable {
   /// Handles each event of a batch in order, and says once at its end what was taken and which streams are done.
   void _batch(List<Object?> message) {
     debugBatches++;
-    final taken = _takenNow = <int, (int, int)>{};
+    final taken = _takenNow = <rust.NodeCredit>[];
     final done = _doneNow = <int>[];
     try {
       for (var i = 1; i < message.length && !_gone; i++) {
-        final event = message[i];
-        if (event is! Uint8List || event.isEmpty) continue;
-        Uint8List? frame;
-        if (event[0] == _Ev.frame) {
-          if (i + 1 >= message.length) break;
-          final next = message[++i];
-          if (next is! Uint8List) continue;
-          frame = next;
-        }
+        final header = message[i];
+        if (header is! Uint8List) continue;
         try {
-          _on(event, frame);
+          final payload = i + 1 < message.length ? message[i + 1] : null;
+          final packet = rust.nodePacket(header: header, up: _state.value == P2pState.up, payload: payload is Uint8List);
+          if (packet.consume) i++;
+          if (packet.event case final event?) _on(event, packet.consume ? payload as Uint8List : null);
         } catch (error, stack) {
           // One event that could not be read does not stop the ones after it.
-          FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack, library: 'the direct network', context: ErrorDescription('while reading what the core said')));
+          FlutterError.reportError(
+            FlutterErrorDetails(exception: error, stack: stack, library: 'the direct network', context: ErrorDescription('while reading what the core said')),
+          );
         }
       }
     } finally {
@@ -896,90 +730,47 @@ class IrohNode implements P2pNode, Finalizable {
     }
   }
 
-  /// One event: [b] is its bytes, the kind first ([_Ev]); [frame] is a FRAME's own bytes.
-  void _on(Uint8List b, Uint8List? frame) {
-    final d = ByteData.sublistView(b);
-    switch (b[0]) {
-      case _Ev.up:
-        if (b.length < 33) return;
-        // The answer to the oldest START this side is waiting on; with none, not this side's to follow.
-        final asked = _asked.isEmpty ? null : _asked.first;
-        if (asked == null || asked.config == null) return;
-        _asked.removeFirst();
-        if (_asked.isEmpty && _wanted == asked.config) {
-          // It is what the app last asked for, and nothing was asked since: the node is up. (One the app has since
-          // called off is not shown: the stop behind it in the line ends it.)
-          _nodeId = _hex(b, 1);
-          _problem = null;
-          _state.value = P2pState.up;
-        }
-        asked.say(null);
-      case _Ev.down:
-        final why = b.length > 1 ? utf8.decode(Uint8List.sublistView(b, 1), allowMalformed: true) : 'The direct network could not start.';
-        final asked = _asked.isEmpty ? null : _asked.first;
-        if (asked != null && asked.config != null) {
-          // It could not start.
-          _asked.removeFirst();
-          if (_asked.isEmpty) {
-            _told = null;
-            if (_wanted == asked.config) {
-              _problem = why;
-              _state.value = P2pState.down;
-            }
-          }
-          asked.say(why);
-        } else if (asked == null) {
-          // It stopped by itself (a bug in the library, caught): nothing is running.
-          _told = null;
-          if (_wanted != null) {
-            _problem = why;
+  void _on(rust.NodeEvent event, Uint8List? frame) {
+    final id = event.id;
+    switch (event.kind) {
+      case rust.NodeEventKind.up:
+      case rust.NodeEventKind.down:
+      case rust.NodeEventKind.off:
+        final first = _asked.firstOrNull;
+        final answer = rust.nodeAnswer(kind: event.kind, pending: _asked.length, firstStart: first?.config != null, wanted: _wanted != null, same: _wanted == first?.config);
+        final asked = answer.pop ? _asked.removeFirst() : null;
+        if (answer.clear) _told = null;
+        switch (answer.show) {
+          case rust.NodeShow.none:
+            break;
+          case rust.NodeShow.lost:
+            _problem = event.why;
             _whereabouts.value = null;
             _endEverything('The direct network is down.');
             _state.value = P2pState.down;
-          }
+          case rust.NodeShow.up:
+            _problem = null;
+            _nodeId = event.node;
+            _state.value = P2pState.up;
+          case rust.NodeShow.down:
+            _problem = event.why;
+            _state.value = P2pState.down;
         }
-      case _Ev.off:
-        // The answer to the oldest STOP. What the app sees was changed when it asked.
-        final asked = _asked.isEmpty ? null : _asked.first;
-        if (asked != null && asked.config == null) {
-          _asked.removeFirst();
-          asked.say(null);
-        }
-      case _Ev.whereabouts:
-        if (b.length < 4) return;
-        final helperLen = d.getUint16(1);
-        var at = 3 + helperLen;
-        if (b.length < at + 1) return;
-        final helper = helperLen == 0 ? null : utf8.decode(Uint8List.sublistView(b, 3, at), allowMalformed: true);
-        final addresses = <String>[];
-        final count = b[at++];
-        for (var i = 0; i < count; i++) {
-          if (b.length < at + 1) return;
-          final n = b[at++];
-          if (b.length < at + n) return;
-          addresses.add(utf8.decode(Uint8List.sublistView(b, at, at + n), allowMalformed: true));
-          at += n;
-        }
-        if (_state.value == P2pState.up) _whereabouts.value = Whereabouts(helper: helper, addresses: List.unmodifiable(addresses), at: DateTime.now().millisecondsSinceEpoch);
-      case _Ev.path:
-        // (Of a run the app was already told is over: unsaid, like everything below.)
-        if (b.length < 38 || _state.value != P2pState.up) return;
-        final node = _hex(b, 1);
-        final kind = switch (b[33]) { 1 => P2pPathKind.helper, 2 => P2pPathKind.direct, _ => P2pPathKind.none };
-        final rtt = d.getUint32(34);
-        final path = P2pPath(node, kind, rttMs: rtt == 0xffffffff ? null : rtt);
-        if (kind == P2pPathKind.none) {
-          _pathNow.remove(node);
+        asked?.say(event.why);
+      case rust.NodeEventKind.whereabouts:
+        _whereabouts.value = Whereabouts(helper: event.helper, addresses: List.unmodifiable(event.addresses), at: DateTime.now().millisecondsSinceEpoch);
+      case rust.NodeEventKind.path:
+        final kind = P2pPathKind.values.byName(event.path.name);
+        final path = P2pPath(event.node, kind, rttMs: event.rtt);
+        if (!event.keepPath) {
+          _pathNow.remove(event.node);
         } else {
-          _pathNow[node] = path;
+          _pathNow[event.node] = path;
         }
         _paths.add(path);
-      case _Ev.opened:
-        if (b.length < 13) return;
-        final opening = _opening.remove(d.getUint32(1));
-        final id = d.getUint64(5);
+      case rust.NodeEventKind.opened:
+        final opening = _opening.remove(event.request);
         if (opening == null) {
-          // Nobody is waiting for it any longer.
           _close(id);
           _done(id);
           return;
@@ -987,43 +778,26 @@ class IrohNode implements P2pNode, Finalizable {
         final stream = _streams[id] = _IrohStream(this, id, opening.nodeId, opening.channel, incoming: false);
         opening.late?.cancel();
         opening.done.complete(stream);
-      case _Ev.openFailed:
-        if (b.length < 6) return;
-        _opening.remove(d.getUint32(1))?.fail(b.length > 6 ? utf8.decode(Uint8List.sublistView(b, 6), allowMalformed: true) : 'It could not be reached.');
-      case _Ev.incoming:
-        if (b.length < 42) return;
-        final id = d.getUint64(1);
-        final from = _hex(b, 9), channel = b[41];
-        // A stream of a run the app was told is over is not handed up (the library closes it with the rest), nor one
-        // the app no longer allows, which was on its way when it said so.
-        if (_state.value != P2pState.up || !_permits(from, channel)) {
+      case rust.NodeEventKind.openFailed:
+        _opening.remove(event.request)?.fail(event.why!);
+      case rust.NodeEventKind.incoming:
+        if (!rust.nodeAccept(access: _access, node: event.node, channel: event.channel, up: _state.value == P2pState.up, listening: _opened.hasListener)) {
           _close(id);
           return;
         }
-        final stream = _streams[id] = _IrohStream(this, id, from, channel, incoming: true);
-        if (_opened.hasListener) {
-          _opened.add(stream);
-        } else {
-          // Nobody is there to take it.
-          stream.close();
-        }
-      case _Ev.frame:
-        if (frame == null || b.length < 9) return;
-        final id = d.getUint64(1);
+        final stream = _streams[id] = _IrohStream(this, id, event.node, event.channel, incoming: true);
+        _opened.add(stream);
+      case rust.NodeEventKind.frame:
         final stream = _streams[id];
         if (stream == null) {
-          _taken(id, 1, frame.length);
+          _taken((id: id, frames: 1, bytes: frame!.length));
         } else {
-          stream._frame(frame);
+          stream._frame(frame!);
         }
-      case _Ev.sent:
-        if (b.length < 17) return;
-        _streams[d.getUint64(1)]?._sent(d.getUint64(9));
-      case _Ev.closed:
-        if (b.length < 10) return;
-        final id = d.getUint64(1);
-        _streams.remove(id)?._ended(b[9] < _closedBecause.length ? _closedBecause[b[9]] : 'The stream was closed.');
-        // Its end is handled: whatever the library still counted for it is let go.
+      case rust.NodeEventKind.sent:
+        _streams[id]?._sent(event.written);
+      case rust.NodeEventKind.closed:
+        _streams.remove(id)?._ended(_closedBecause[event.reason]);
         _done(id);
     }
   }
@@ -1087,13 +861,11 @@ class _IrohStream implements P2pStream {
   late final StreamController<Uint8List> _frames = StreamController<Uint8List>(onListen: _flow, onResume: _flow, onCancel: _unheard);
 
   /// Frames that are in [_frames] and not yet said to be taken, and their bytes.
-  int _heldFrames = 0, _heldBytes = 0;
+  rust.NodeCredit? _held;
 
-  /// The listener went away: what comes is taken and dropped.
-  bool _deaf = false;
-
-  /// Closed here ([close] was called), and over (the library said so, or the node stopped).
-  bool _closing = false, _over = false;
+  /// Cancelling the listener leaves the write side open. A local close
+  /// waits for the native end once, including when called repeatedly.
+  var _line = rust.nodeStream(rust.NodeStreamMode.open, rust.NodeStreamEvent.begin);
   String _why = 'The stream has closed.';
   Completer<void>? _closed;
 
@@ -1106,36 +878,30 @@ class _IrohStream implements P2pStream {
 
   /// Someone listens, or listens again: the frames that waited go on to them, and are said to be taken.
   void _flow() {
-    if (_heldFrames == 0 || _over) return;
-    _node._taken(_id, _heldFrames, _heldBytes);
-    _heldFrames = 0;
-    _heldBytes = 0;
+    final credit = _held;
+    if (credit == null || _line.over) return;
+    _held = null;
+    _node._taken(credit);
   }
 
   /// The listener went away: what waited is said to be taken, so the library is not held back by a stream nobody reads.
   void _unheard() {
-    _deaf = true;
+    _line = rust.nodeStream(_line.mode, rust.NodeStreamEvent.cancel);
     _flow();
   }
 
   /// A frame came: handed to whoever listens and said to be taken, or held (and not said) until someone does.
   void _frame(Uint8List frame) {
-    if (_closing || _deaf || _frames.isClosed) {
-      _node._taken(_id, 1, frame.length);
-      return;
-    }
-    _frames.add(frame);
-    if (_frames.hasListener && !_frames.isPaused) {
-      _node._taken(_id, 1, frame.length);
-    } else {
-      _heldFrames++;
-      _heldBytes += frame.length;
-    }
+    final flow = rust.nodeFlow(id: _id, size: frame.length, held: _held, closed: _line.discard || _frames.isClosed, listening: _frames.hasListener, paused: _frames.isPaused);
+    if (flow.deliver) _frames.add(frame);
+    _held = flow.held;
+    if (flow.taken case final credit?) _node._taken(credit);
   }
 
   /// The library has written [written] frames of this stream in all: the adds up to there are done.
   void _sent(int written) {
-    while (_written < written && _sending.isNotEmpty) {
+    final count = rust.nodeAcknowledge(previous: _written, written: written, waiting: _sending.length);
+    for (var i = 0; i < count; i++) {
       _sending.removeFirst().complete();
       _written++;
     }
@@ -1143,9 +909,9 @@ class _IrohStream implements P2pStream {
 
   /// The stream is over, and [why]: what was not yet written fails, the frames end, and a [close] waiting is done.
   void _ended(String why) {
-    if (_over) return;
-    _over = true;
-    if (!_closing) _why = why;
+    _line = rust.nodeStream(_line.mode, rust.NodeStreamEvent.end);
+    if (!_line.finish) return;
+    if (_line.takeReason) _why = why;
     for (final waiting in _sending) {
       waiting.completeError(P2pError(_why));
     }
@@ -1166,20 +932,19 @@ class _IrohStream implements P2pStream {
   /// slow to take holds the next back. Fails where the stream has closed, or the frame is longer than a stream carries.
   @override
   Future<void> add(Uint8List frame) {
-    if (_closing || _over) return _no(_why);
-    if (frame.length > P2pNode.maxFrame) return _no('A frame is ${P2pNode.maxFrame} bytes at most; this one is ${frame.length}.');
+    if (!_line.send) return _no(_why);
     switch (_node._sendFrame(_id, frame)) {
-      case 0:
+      case rust.NodeSend.accepted:
         final written = Completer<void>();
         written.future.ignore();
         _sending.add(written);
         return written.future;
-      case _Answer.overflow:
+      case rust.NodeSend.overflow:
         _why = _closedBecause[5];
         return _no(_why);
-      case _Answer.tooLong:
+      case rust.NodeSend.tooLong:
         return _no('A frame is ${P2pNode.maxFrame} bytes at most; this one is ${frame.length}.');
-      default:
+      case rust.NodeSend.closed:
         return _no(_why);
     }
   }
@@ -1187,9 +952,9 @@ class _IrohStream implements P2pStream {
   /// Done when the other end has seen the end (or was given a few seconds to), after everything added before.
   @override
   Future<void> close() {
-    if (_over) return Future.value();
-    if (!_closing) {
-      _closing = true;
+    _line = rust.nodeStream(_line.mode, rust.NodeStreamEvent.close);
+    if (_line.over) return Future.value();
+    if (_line.close) {
       _closed = Completer<void>();
       _node._close(_id);
       // What had come is still there for whoever listens; nothing more is.

@@ -8,6 +8,7 @@ import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleSpaceLis
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
+import '../support/circle_records.dart';
 import '../support/circle_sample.dart';
 import '../support/space_call_harness.dart';
 
@@ -25,6 +26,29 @@ void main() {
   }
 
   List<String> names(Circle c, String? grouping) => [for (final s in c.spaces) if (s.section == grouping) s.name];
+
+  test('circle move destinations stop at the first or last row', () async {
+    final (circles, c) = await made();
+    for (final name in ['Top', 'Middle', 'Bottom']) {
+      await circles.addSpace(c(), name, kind: SpaceKind.text);
+      await circles.addGrouping(c(), name);
+      await circles.saveRole(c(), CircleRole.make(name));
+    }
+    final space = c().spaces.firstWhere((s) => s.name == 'Middle').seed;
+    final role = c().manifest.roles.firstWhere((r) => r.name == 'Middle').id;
+    for (final index in [-1, 1 << 32]) {
+      expect(await circles.moveSpace(c(), space, index), isTrue);
+      expect(await circles.moveGrouping(c(), 'Middle', index), isTrue);
+      expect(await circles.moveRole(c(), role, index), isTrue);
+      for (final order in [
+        c().spaces.map((s) => s.name),
+        c().groupings,
+        c().manifest.roles.map((r) => r.name),
+      ]) {
+        expect(index < 0 ? order.first : order.last, 'Middle');
+      }
+    }
+  });
 
   test('a grouping stands empty, keeps its place, and older manifests\' headings still count', () async {
     final (circles, c) = await made();
@@ -84,7 +108,7 @@ void main() {
   group('in the list', () {
     // The sample circle with an empty grouping after its two.
     final m = sampleCircle.manifest;
-    final circle = sampleCircle.copyWith(manifest: m.next(extra: m.withGroupings([...m.groupings, 'Events'])));
+    final circle = sampleCircle.copyWith(manifest: m.next(extra: {...m.extra, 'gp': [...m.groupings, 'Events']}));
     String seedOf(String name) => circle.spaces.firstWhere((s) => s.name == name).seed;
 
     Future<List<String>> drawList(WidgetTester tester, {bool canEdit = true}) async {

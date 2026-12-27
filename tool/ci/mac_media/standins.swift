@@ -1,4 +1,4 @@
-// What macos/Runner's and ios/Runner's files take from Flutter and from WebRTC, as far as tool/ci/mac_media.test.mjs
+// What macos/Runner's and apple's files take from Flutter and from WebRTC, as far as tool/ci/mac_media.test.mjs
 // goes: the app's own files are compiled as they are, against this in place of the frameworks.
 import AVFoundation
 

@@ -5,6 +5,7 @@
 library;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// One place: what stands in the list's place and the page open in the pane.
 @immutable
@@ -29,10 +30,10 @@ class NavPlace {
   static const workspacePrefix = 'workspace:';
 
   /// The workspace key in the list's place, or null.
-  String? get workspace => side.startsWith(workspacePrefix) ? side.substring(workspacePrefix.length) : null;
+  String? get workspace => core.windowDestination(side).workspace;
 
   /// The seed of the circle in the list's place, or null.
-  String? get circle => side.startsWith(circlePrefix) ? side.substring(circlePrefix.length) : null;
+  String? get circle => core.windowDestination(side).circle;
 
   /// Whether [other] is this place over again: the same list, and the same page or one of its kind with its key (a
   /// conversation opened twice is one place).
@@ -55,7 +56,7 @@ class NavHistory extends ChangeNotifier {
   static final ValueNotifier<NavHistory?> live = ValueNotifier<NavHistory?>(null);
 
   /// The most places kept: the oldest are forgotten past it.
-  static const most = 100;
+  static final most = core.windowPlaces();
 
   NavHistory({this.goBack, this.goForward, this.toggleSide, this.goTo});
   final void Function(NavPlace place)? goTo;
@@ -84,76 +85,50 @@ class NavHistory extends ChangeNotifier {
   }
 
   final List<NavPlace> _places = [];
-  int _at = -1;
+  core.WindowHistory _history = core.windowHistory();
 
   /// The places kept, oldest first, and which is shown (-1 before the first).
   List<NavPlace> get places => List.unmodifiable(_places);
-  int get at => _at;
-  NavPlace? get now => _at < 0 ? null : _places[_at];
+  int get at => _history.at;
+  NavPlace? get now => at < 0 ? null : _places[at];
 
   /// Whether something is open over the place shown (a page opened from a conversation, a drawer): Back closes it
   /// before it goes anywhere.
-  bool get over => _over;
-  bool _over = false;
+  bool get over => _history.over;
   set over(bool v) {
-    if (v == _over) return;
-    _over = v;
-    notifyListeners();
+    if (v != over) _change(core.WindowMove.overlay, overlay: v);
   }
 
-  bool get canBack => _over || _at > 0;
-  bool get canForward => !_over && _at < _places.length - 1;
+  bool get canBack => _history.back;
+  bool get canForward => _history.forward;
 
-  /// The frame shows [place] now, having been taken there by the person: it follows the one shown, and what was
-  /// ahead is forgotten. The place already shown is not written twice.
-  void visit(NavPlace place) {
-    if (_at >= 0 && _places[_at].same(place)) {
-      _places[_at] = place;
-      return;
-    }
-    _places.removeRange(_at + 1, _places.length);
-    _places.add(place);
-    if (_places.length > most) _places.removeRange(0, _places.length - most);
-    _at = _places.length - 1;
-    notifyListeners();
+  /// The pages themselves are Flutter handles. The core chooses which survive
+  /// a move and whether observers need a new snapshot.
+  bool _change(core.WindowMove action, {NavPlace? page, int by = 0, bool? overlay}) {
+    final change = core.windowMove(
+      count: _places.length, at: at, over: overlay ?? over, action: action, by: by,
+      same: page != null && (now?.same(page) ?? false),
+    );
+    if (change.replace) _places[at] = page!;
+    _places.removeRange(change.remove, change.end);
+    if (change.append) _places.add(page!);
+    _places.removeRange(0, change.trim);
+    _history = change.history;
+    if (change.notify) notifyListeners();
+    return change.notify;
   }
 
-  /// The place shown is [place] as the frame made it again after a step: kept in the old one's stead.
-  void settle(NavPlace place) {
-    if (_at >= 0) _places[_at] = place;
-  }
+  void visit(NavPlace place) => _change(core.WindowMove.visit, page: place);
+  void settle(NavPlace place) => _change(core.WindowMove.settle, page: place);
 
-  /// The closest destinations first. Picking one later rechecks that it
-  /// still belongs to this history.
   Iterable<NavPlace> nearby({required bool forward}) sync* {
-    if (_over || _at < 0) return;
-    final by = forward ? 1 : -1;
-    for (var n = 1; n <= 8; n++) {
-      final i = _at + by * n;
-      if (i < 0 || i >= _places.length) break;
+    for (final i in forward ? _history.after : _history.before) {
       yield _places[i];
     }
   }
 
-  /// Steps [by] places (-1 back, 1 forward) and gives the place to go to; null at either end.
-  NavPlace? step(int by) {
-    final to = _at + by;
-    if (to < 0 || to >= _places.length) return null;
-    _at = to;
-    notifyListeners();
-    return _places[to];
-  }
-
-  /// Forgets the place shown, which can no longer be gone to (its circle was left), staying beside it: the step that
-  /// found it tries the next.
-  void drop({required int by}) {
-    if (_at < 0) return;
-    _places.removeAt(_at);
-    // Going back, the next to try is the one before; going forward, the one that took its place.
-    if (by > 0) _at--;
-    _at = _at.clamp(-1, _places.length - 1);
-    notifyListeners();
-  }
+  NavPlace? step(int by) => _change(core.WindowMove.step, by: by) ? now : null;
+  void drop({required int by}) => _change(core.WindowMove.drop, by: by);
 }
 
 /// Tells [changed] whenever a page comes to or goes from the navigator it watches.

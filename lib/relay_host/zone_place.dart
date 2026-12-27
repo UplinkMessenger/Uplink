@@ -8,7 +8,7 @@
 /// by lib/relay_host/relay_host_io.dart, the one half that names the relay package.
 library;
 
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 
 import '../platform_info.dart';
@@ -17,41 +17,20 @@ import '../platform_info.dart';
 typedef ZonePlace = ({String city, double lat, double lon});
 
 /// The zone a link to the system's zone file names (`/var/db/timezone/zoneinfo/America/New_York`: `America/New_York`).
-String? zoneOfLink(String target) {
-  final i = target.indexOf('zoneinfo/');
-  if (i < 0) return null;
-  final zone = target.substring(i + 'zoneinfo/'.length);
-  return zone.isEmpty ? null : zone;
-}
+String? zoneOfLink(String target) => core.hostingZone(target);
 
-/// [zone]'s city and place in [table], a zone table's text; null where it isn't listed.
-ZonePlace? zonePlaceIn(String table, String zone) {
-  for (final line in const LineSplitter().convert(table)) {
-    if (line.startsWith('#')) continue;
-    final f = line.split('\t');
-    if (f.length < 3 || f[2].trim() != zone) continue;
-    final at = zoneCoordinates(f[1].trim());
-    if (at == null) return null;
-    return (city: zone.split('/').last.replaceAll('_', ' '), lat: at.lat, lon: at.lon);
-  }
-  return null;
-}
+ZonePlace? zonePlaceIn(String table, String zone) => core.hostingPlace(table, zone);
 
-/// A zone table's place, ISO 6709 as it writes it (`+404251-0740023`, `+3544+13941`): degrees and minutes, with
-/// seconds where given.
 ({double lat, double lon})? zoneCoordinates(String s) {
-  final m = RegExp(r'^([+-])(\d{2})(\d{2})(\d{2})?([+-])(\d{3})(\d{2})(\d{2})?$').firstMatch(s);
-  if (m == null) return null;
-  double part(String sign, String d, String mm, String? ss) => (sign == '-' ? -1 : 1) * (int.parse(d) + int.parse(mm) / 60 + int.parse(ss ?? '0') / 3600);
-  return (lat: part(m[1]!, m[2]!, m[3]!, m[4]), lon: part(m[5]!, m[6]!, m[7]!, m[8]));
+  final p = core.hostingCoordinates(s);
+  return p == null ? null : (lat: p.lat, lon: p.lon);
 }
 
 /// This device's zone's place; null where it can't be had.
 ZonePlace? thisDeviceZonePlace() {
   try {
-    var zone = PlatformInfo.environment['TZ']?.replaceFirst(':', '');
-    if (zone == null || !zone.contains('/')) {
-      zone = null;
+    var zone = core.hostingZoneEnv(PlatformInfo.environment['TZ']);
+    if (zone == null) {
       final link = Link('/etc/localtime');
       if (link.existsSync()) zone = zoneOfLink(link.targetSync());
       final named = File('/etc/timezone');

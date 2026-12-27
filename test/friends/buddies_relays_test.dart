@@ -40,7 +40,6 @@ void main() {
     await maya.buddies.decline(maya.buddies.requests.single);
     expect(maya.buddies.all, isEmpty);
     await until(() => alex.buddies.all.isEmpty, 'the no never reached Alex: ${alex.buddies.all.map((x) => x.state)}');
-    expect(await alex.buddies.askAgain(), 0);
   });
 
   test('two on two relays who ask each other at once are friends, once each', () async {

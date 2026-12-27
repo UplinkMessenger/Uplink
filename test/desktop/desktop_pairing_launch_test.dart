@@ -19,7 +19,6 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/unreadable.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 
 import '../support/list_harness.dart';
 
@@ -49,7 +48,6 @@ void main() {
       Sms.standalone = false;
       Sms.phoneTexts = false;
       CallRecorder.folderForTest = Directory('${root.path}/recordings');
-      SpaceHistory.instance.dirForTest = null;
       addTearDown(() {
         for (final boot in boots) {
           boot.desktop.calls.dispose();
@@ -78,7 +76,7 @@ void main() {
           await mine.load();
           await mine.invokeMethod('setPref', {'key': 'me_username', 'value': 'robin'});
           await mine.flushed();
-          mine.close();
+          await mine.chats.close();
         }
         await desktopMain(
           folder: root.path,
@@ -114,11 +112,11 @@ void main() {
       await settle(tester);
       if (profile == _Profile.companion) {
         expect(find.byKey(const ValueKey('tldr-edit')), findsOneWidget);
-        expect(find.byKey(const ValueKey('tldr-switch')), findsOneWidget);
+        expect(find.byKey(const ValueKey('tldr-switch')), findsNothing);
         final edit = tester.getRect(find.byKey(const ValueKey('tldr-edit')));
-        final toggle = tester.getRect(find.byKey(const ValueKey('tldr-switch')));
-        expect(edit.right, lessThanOrEqualTo(toggle.left));
-        expect(toggle.right, lessThanOrEqualTo(800));
+        final more = tester.getRect(find.byKey(const ValueKey('tldr-more')));
+        expect(edit.right, lessThanOrEqualTo(more.left));
+        expect(more.right, lessThanOrEqualTo(800));
       }
       if (profile == _Profile.locked) {
         expect(tester.widget<StoreUnreadableNotice>(find.byType(StoreUnreadableNotice)).keychain, isTrue);

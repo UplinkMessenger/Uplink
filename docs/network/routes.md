@@ -14,10 +14,10 @@ and were written so they need not). Here the interface is a **route**.
 | Part | Where | What |
 | --- | --- | --- |
 | A route | `packages/uplink_routes/lib/carrier.dart` (`Carrier`) | One way of getting bytes to another install: start, stop, "do you reach them", send, what arrived, and what it is like (how long a packet, does it cost money, does it wake a closed app) |
-| The switchboard | `lib/net/switchboard.dart` | Chooses a route for each thing sent, falls back, seals, opens, tells copies apart, answers |
-| The relay server's hub | `services/relay/lib/hub.dart`, `lib/net/hub_carrier.dart` | The route through a server: names, held packets, who is here, rooms |
+| The switchboard | `native/core/src/net/board.rs`, `lib/net/switchboard.dart` | Chooses a route for each thing sent, falls back, seals, opens, tells copies apart, answers |
+| The relay server's hub | `services/relay/lib/hub.dart`, `native/core/src/relays/link.rs`, `lib/net/hub_carrier.dart` | The route through a server: names, held packets, who is here, rooms |
 | The direct route | `lib/net/p2p/` (`P2pCarrier`, `P2p`, `DeviceCard`, `P2pNode`) | Straight between a person's own devices and their friends', with no server in between: the way through when the relay can't carry something ([OPEN_NETWORK.md](open-network.md), section 2) |
-| Checking the relay | `lib/net/ledger.dart` (`Ledger`, `LedgerCheck`), `lib/net/name_watch.dart` | What went to each friend and came from them, compared over direct links to find what the relay dropped or kept back; and friends' usernames asked of the relay again ([below](#checking-the-relay)) |
+| Checking the relay | `lib/net/ledger.dart` (`Ledger`, `LedgerCheck`), `native/core/src/people/name_watch.rs` | What went to each friend and came from them, compared over direct links to find what the relay dropped or kept back; and friends' usernames asked of the relay again ([below](#checking-the-relay)) |
 | The local network route | `packages/uplink_routes/lib/lan/` (`LanCarrier`, `LanBeacon`, `LanWords`, `LanSockets`) | Straight between devices on one Wi-Fi or wired network, with no server and no internet ([below](#the-local-network-route)) |
 | SMS | `lib/net/sms_carrier.dart`, `android/…/NetSms.kt` | The route through the phone network: data texts |
 | The phone's keys | `android/…/Net.kt`, `E2e.kt` | Who this phone is, who it can reach, a signature for a hub |
@@ -249,7 +249,7 @@ most twelve, asking each to meet, once a minute at most. With no direct link in 
 app is in use: up to five friends the relay says are here and not compared in a day, every hour on a computer and every
 six on a phone. Both bring a phone's node up as a send does; what is said on a link keeps nothing up.
 
-**The name watch** (`lib/net/name_watch.dart`, `NameWatch`). A friend added by username was found by asking the relay
+**The name watch** (`native/core/src/people/name_watch.rs`). A friend added by username was found by asking the relay
 who has the name. The account asks about each again once a day, at a time of its own through the day (when each friend
 was first seen is kept, so a phone that never runs a whole day still comes to each), and ten minutes on where the relay
 can't be reached. With several devices it is the days that are shared out, not the friends: of n devices forward
@@ -258,7 +258,7 @@ from one of each friend's own, so every device sees what the relay says of every
 them a day. What a device shows of a friend it asks again a day on, whatever its turn, so it goes once nobody holds the
 name; a device asks about a friend no sooner than a day after it last did.
 
-**Lookups made of the app's own accord** (`lib/me/lookup_budget.dart`, `LookupBudget`). The relay answers **an account**
+**Lookups made of the app's own accord** (`Lookups`, there too). The relay answers **an account**
 120 lookups an hour, counted for all its devices together (they sign in as one: `services/relay/lib/handles.dart`). The name
 watch's lookups and the friend requests' checks (`Buddies`: each request as it comes, and again) are held to one budget
 of thirty an hour for the whole account, shared out among its devices, and the rest are the person's: their adds and
@@ -321,12 +321,12 @@ in hex: a hub and a stranger learn no number from it.
 
 Two installs seal with a key made from their conversation key and used for nothing else
 (`HMAC(conversation key, "ghost-net pair" 01)`): AES-256-GCM, a random nonce, "ghost-net-v1" bound in. Kotlin makes
-it on the phone and hands it to Dart; `packages/uplink_crypto/lib/crypto.dart` makes the same in Dart for a computer and the tests
+it on the phone and hands it to Dart; `packages/crypto/lib/crypto.dart` makes the same in Dart for a computer and the tests
 (`NetCryptoTest.kt` and `test/net/net_test.dart` hold both to the same bytes from the same two key pairs).
 
 ## What crosses
 
-An **envelope** (`packages/uplink_crypto/lib/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
+An **envelope** (`packages/crypto/lib/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
 `typing`, `call`, `room`, `hello`, `ping`, `ack`), when, a body, and whether an answer is wanted. JSON, so a newer
 build can say more and an older one passes over what it does not know.
 
@@ -407,7 +407,7 @@ one; Settings › Network takes its address.
    only for a host in its own names, and from a key that has signed in with v2 it takes no v1 again (kept across
    restarts), so a v1 signature an app of this build gives anywhere else is worth nothing at its own relay. A hub that
    says nothing of v2 is signed v1, as ever; Android's background check (`HubPeek.kt`) signs as the app does. A name
-   looked up on another relay itself (`lib/net/relay_ask.dart`) signs in there under a key made for that one question,
+   looked up on another relay itself (`native/core/src/relays/visit.rs`) signs in there under a key made for that one question,
    with no device's name, and takes nothing it is handed.
 2. `[1][a number: 4 bytes][to: 16 bytes][packet]` goes to that name as `[1][from: 16 bytes][packet]`, answered
    `{"ack": number, "here": true}`; or is kept (200 packets or 1 MB a person, seven days, in memory, and on the relay's disk too where its keeper set

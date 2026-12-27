@@ -14,6 +14,7 @@ import 'package:ghost_messaging/ui/calls/voice_screen.dart' show CallBanner;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// Leaving a circle's call, or putting it away, lands back on the circle. The call's page
@@ -59,7 +60,7 @@ void main() {
     // Beside the list the call is the top of the space's own page (SpaceSplit), with nothing to put away: Leave alone.
     for (final how in [if (!wide) 'Back', 'Leave']) {
       testWidgets('on $name, ${how == 'Leave' ? 'leaving' : 'putting away'} a circle\'s call lands back on the circle', (tester) async {
-        Circles.instance.join(_circle);
+        await Circles.instance.join(_circle);
         final sheet = await loadSheet(tester);
         await pumpScreen(tester, sheet, const AppShell(), AppState(), size: size);
         final shell = AppShellState.live!;
@@ -116,7 +117,7 @@ void main() {
   // close once and leave the circle where it is.
   for (final how in ['Leave', 'Back']) {
     testWidgets('on a phone, a circle\'s call opened from its banner and ${how == 'Leave' ? 'left' : 'put away'} lands on the circle', (tester) async {
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState());
       final shell = AppShellState.live!;

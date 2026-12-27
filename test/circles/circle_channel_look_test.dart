@@ -10,6 +10,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// A circle's chat is a channel, as Slack and Discord draw one; a space of one's own or a group's keeps its bubbles.
 HangoutRoom _room({required bool circle}) {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:uplink_routes/carrier.dart';
@@ -39,6 +40,21 @@ class _Lossy implements HubLink {
 
   @override
   Future<void> close() => _link.close();
+}
+
+class _RefusingHub extends Fake implements HubCarrier {
+  final replies = StreamController<Map<String, dynamic>>.broadcast();
+  @override
+  final state = ValueNotifier(CarrierState.up);
+  @override
+  Stream<Map<String, dynamic>> get handles => replies.stream;
+  @override
+  Future<bool> alive({Duration? within, bool rooms = false}) async => true;
+  @override
+  bool sayHandles(Map<String, Object?> what) {
+    expect(replies.hasListener, isTrue);
+    return false;
+  }
 }
 
 void main() {
@@ -88,6 +104,18 @@ void main() {
     final answer = await relay.ask({'dir': 'acct-find', 'name': 'nobody'}, wait: const Duration(seconds: 3));
     expect(answer['none'], isTrue);
     expect(links, hasLength(2));
+  });
+
+  test('a failed send removes its listener immediately without waiting for a reply', () async {
+    final refused = _RefusingHub();
+    addTearDown(refused.state.dispose);
+    addTearDown(refused.replies.close);
+    final relay = HubAccountRelay(hub: () => refused);
+    await expectLater(
+      relay.ask({'dir': 'acct-find', 'name': 'nobody'}),
+      throwsA(isA<AccountError>().having((e) => e.message, 'message', "The relay server can't be reached right now.")),
+    );
+    expect(refused.replies.hasListener, isFalse);
   });
 
   test('a connection that answers is kept', () async {

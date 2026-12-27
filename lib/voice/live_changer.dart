@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_voice/phrase_cutter.dart';
 
 import 'channels.dart';
@@ -109,31 +109,38 @@ class LiveChanger extends ChangeNotifier {
     final want = _shouldRun();
     final way = _way();
     final effect = _effectNow();
-    if (want == _on && (!want || (way == _running && (way != CallVoiceWay.device || effect == _effect)))) return;
+    final plan = core.changerStart(
+      on: _on, want: want, device: way == CallVoiceWay.device, same: way == _running,
+      effect: effect.name, previous: _effect?.name,
+    );
+    if (plan == null) return;
     final generation = ++_generation;
     _tick?.cancel();
     _sending = false;
     _on = want;
     _running = way;
-    _effect = want && way == CallVoiceWay.device ? effect : null;
+    _effect = VoiceEffect.named(plan.effect);
     _cutter.reset();
     _waiting.clear();
     _problem = null;
     _behind = Duration.zero;
-    final phrases = want && way == CallVoiceWay.elevenlabs;
+    final phrases = plan.phrases;
     await setEffect(_effect?.name ?? 'none');
     if (generation != _generation) return;
     await setLive(phrases);
     if (generation != _generation) return;
     // ElevenLabs reads what was said ten times a second; an effect only looks each second that it should still be
     // on (the plugin removed, the call left).
-    _tick = !want
-        ? null
-        : phrases
-            ? Timer.periodic(const Duration(milliseconds: 100), (_) => unawaited(_read()))
-            : Timer.periodic(const Duration(seconds: 1), (_) {
-                if (!_shouldRun()) unawaited(follow());
-              });
+    _tick = null;
+    if (plan.interval case final interval?) {
+      _tick = Timer.periodic(Duration(milliseconds: interval), (_) {
+        if (phrases) {
+          unawaited(_read());
+        } else if (!_shouldRun()) {
+          unawaited(follow());
+        }
+      });
+    }
     notifyListeners();
   }
 
@@ -156,13 +163,8 @@ class LiveChanger extends ChangeNotifier {
       _cutter.reset();
       return;
     }
-    for (final phrase in _cutter.add(pcm)) {
-      _waiting.add(phrase);
-      // Behind by more than three phrases: the oldest is dropped, so the call stays near what is being said.
-      while (_waiting.length > 3) {
-        _waiting.removeAt(0);
-      }
-    }
+    _waiting.addAll(_cutter.add(pcm));
+    _waiting.removeRange(0, core.changerDiscard(_waiting.length));
     unawaited(_send());
   }
 
@@ -183,7 +185,9 @@ class LiveChanger extends ChangeNotifier {
           if (_muted()) continue;
           await feed(changed, VoiceChanger.liveRate);
           if (generation != _generation) return;
-          _behind = DateTime.now().difference(began) + Duration(milliseconds: phrase.length ~/ 2 * 1000 ~/ PhraseCutter.rate);
+          _behind = Duration(microseconds: core.changerDelay(
+            micros: DateTime.now().difference(began).inMicroseconds, bytes: phrase.length, rate: PhraseCutter.rate,
+          ));
           if (_problem != null) _problem = null;
         } on VoiceChangerProblem catch (e) {
           if (generation != _generation) return;
@@ -209,30 +213,5 @@ class LiveChanger extends ChangeNotifier {
   }
 
   /// [pcm] (16-bit little-endian mono at [rate]) as a WAV file's bytes.
-  static Uint8List wav(Uint8List pcm, int rate) {
-    final out = BytesBuilder(copy: false);
-    final h = ByteData(44);
-    void tag(int at, String s) {
-      for (var i = 0; i < 4; i++) {
-        h.setUint8(at + i, s.codeUnitAt(i));
-      }
-    }
-
-    tag(0, 'RIFF');
-    h.setUint32(4, 36 + pcm.length, Endian.little);
-    tag(8, 'WAVE');
-    tag(12, 'fmt ');
-    h.setUint32(16, 16, Endian.little);
-    h.setUint16(20, 1, Endian.little);
-    h.setUint16(22, 1, Endian.little);
-    h.setUint32(24, rate, Endian.little);
-    h.setUint32(28, rate * 2, Endian.little);
-    h.setUint16(32, 2, Endian.little);
-    h.setUint16(34, 16, Endian.little);
-    tag(36, 'data');
-    h.setUint32(40, pcm.length, Endian.little);
-    out.add(h.buffer.asUint8List());
-    out.add(pcm);
-    return out.takeBytes();
-  }
+  static Uint8List wav(Uint8List pcm, int rate) => core.changerWave(pcm, rate);
 }

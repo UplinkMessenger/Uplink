@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/export_chat.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
@@ -12,74 +13,95 @@ import 'package:ghost_messaging/chat/snooze.dart';
 /// backlog, #53, and exporting conversations in Warp's, #373).
 void main() {
   group('snooze', () {
+    late AppState app;
     late DateTime now;
     late List<String> told;
     setUp(() {
       now = DateTime(2026, 11, 22, 14, 0);
       told = [];
-      Snoozed.now = () => now;
+      app = AppState();
+      AppCore.clock = () => now;
       Snoozed.woke = (key, title) => told.add('$key $title');
       Snoozed.instance.reset();
     });
     tearDown(() {
       Snoozed.instance.reset();
-      Snoozed.now = DateTime.now;
+      AppCore.clock = DateTime.now;
       Snoozed.woke = (_, _) {};
     });
 
-    test('out of Messages until its time, then back at the top with a notification, until it is opened', () {
-      final app = AppState();
+    /// What is over by the clock comes back.
+    Future<void> due() => AppCore.of(app).running.settled;
+
+    test('out of Messages until its time, then back at the top with a notification, until it is opened', () async {
       Snoozed.instance.start(app);
       final key = Snoozed.text(42);
-      Snoozed.instance.snooze(key, now.add(const Duration(hours: 1)), title: 'Maya');
+      await Snoozed.instance.snooze(key, now.add(const Duration(hours: 1)), title: 'Maya');
       expect(Snoozed.instance.hides(key), isTrue);
       expect(Snoozed.instance.until(key), now.add(const Duration(hours: 1)));
 
       now = now.add(const Duration(minutes: 59));
-      Snoozed.instance.wakeDue();
+      await due();
       expect(told, isEmpty);
       expect(Snoozed.instance.hides(key), isTrue);
 
       now = now.add(const Duration(minutes: 2));
-      Snoozed.instance.wakeDue();
+      await due();
       expect(told, ['text:42 Maya']);
       expect(Snoozed.instance.hides(key), isFalse);
       expect(Snoozed.instance.woken(key), isTrue, reason: 'at the top until opened');
-      Snoozed.instance.wakeDue();
+      await due();
       expect(told.length, 1, reason: 'told once');
 
-      Snoozed.instance.opened(key);
+      await Snoozed.instance.opened(key);
       expect(Snoozed.instance.woken(key), isFalse);
     });
 
-    test('kept with the app\'s choices: a snooze that came due while closed ends when the app opens', () {
-      final app = AppState();
+    test('kept with the app\'s choices: a snooze that came due while closed ends when the app opens', () async {
       Snoozed.instance.start(app);
-      Snoozed.instance.snooze(Snoozed.text(7), now.add(const Duration(hours: 3)), title: 'Sam');
+      await Snoozed.instance.snooze(Snoozed.text(7), now.add(const Duration(hours: 3)), title: 'Sam');
       Snoozed.instance.reset();
       now = now.add(const Duration(hours: 4));
       Snoozed.instance.start(app);
+      await due();
       expect(told, ['text:7 Sam']);
       expect(Snoozed.instance.woken(Snoozed.text(7)), isTrue);
     });
 
-    test('unsnoozed: back at once, and nothing said', () {
-      Snoozed.instance.start(AppState());
-      Snoozed.instance.snooze(Snoozed.text(1), now.add(const Duration(days: 1)));
-      Snoozed.instance.unsnooze(Snoozed.text(1));
+    test('Undo can follow a snooze before the feed reports the new entry', () async {
+      final z = Snoozed.instance..start(app);
+      final chat = Snoozed.text(3), when = now.add(const Duration(minutes: 1));
+      await Future.wait([
+        z.snooze(chat, when),
+        z.snoozeMessage(chat, 'a', when),
+        z.unsnooze(chat),
+        z.unsnoozeMessage(chat, 'a'),
+      ]);
+      expect(z.hides(chat), isFalse);
+      expect(z.messageUntil(chat, 'a'), isNull);
+      now = when;
+      await due();
+      expect(told, isEmpty);
+      expect(z.remindersIn(chat), isEmpty);
+    });
+
+    test('unsnoozed: back at once, and nothing said', () async {
+      Snoozed.instance.start(app);
+      await Snoozed.instance.snooze(Snoozed.text(1), now.add(const Duration(days: 1)));
+      await Snoozed.instance.unsnooze(Snoozed.text(1));
       expect(Snoozed.instance.hides(Snoozed.text(1)), isFalse);
       expect(Snoozed.instance.woken(Snoozed.text(1)), isFalse);
     });
 
-    test('a space\'s chat is snoozed under a key of its own, beside a conversation\'s (GMFB-36)', () {
-      Snoozed.instance.start(AppState());
+    test('a space\'s chat is snoozed under a key of its own, beside a conversation\'s (GMFB-36)', () async {
+      Snoozed.instance.start(app);
       final space = Snoozed.space('room-1');
       expect(space, 'space:room-1');
-      Snoozed.instance.snooze(space, now.add(const Duration(hours: 1)), title: 'Weekend');
+      await Snoozed.instance.snooze(space, now.add(const Duration(hours: 1)), title: 'Weekend');
       expect(Snoozed.instance.hides(space), isTrue);
       expect(Snoozed.instance.hides(Snoozed.text(1)), isFalse);
       now = now.add(const Duration(hours: 2));
-      Snoozed.instance.wakeDue();
+      await due();
       expect(told, ['space:room-1 Weekend']);
       expect(Snoozed.instance.woken(space), isTrue);
     });
@@ -103,20 +125,20 @@ void main() {
       });
       tearDown(() => Snoozed.wokeMessage = (_, _, _, _) {});
 
-      test('back at its time with a notification, pinned in its conversation, which comes to the top of Messages', () {
-        Snoozed.instance.start(AppState());
+      test('back at its time with a notification, pinned in its conversation, which comes to the top of Messages', () async {
+        Snoozed.instance.start(app);
         final chat = Snoozed.text(42);
-        Snoozed.instance.snoozeMessage(chat, 'sms:7', now.add(const Duration(hours: 1)), title: 'Maya', words: 'Dinner at 8?');
+        await Snoozed.instance.snoozeMessage(chat, 'sms:7', now.add(const Duration(hours: 1)), title: 'Maya', words: 'Dinner at 8?');
         expect(Snoozed.instance.messageUntil(chat, 'sms:7'), now.add(const Duration(hours: 1)));
         expect(Snoozed.instance.hides(chat), isFalse, reason: 'the conversation stays in Messages');
         expect(Snoozed.instance.remindersIn(chat), isEmpty);
 
         now = now.add(const Duration(minutes: 30));
-        Snoozed.instance.wakeDue();
+        await due();
         expect(toldMessages, isEmpty);
 
         now = now.add(const Duration(minutes: 31));
-        Snoozed.instance.wakeDue();
+        await due();
         expect(toldMessages, ['text:42 sms:7 Maya Dinner at 8?']);
         expect(told, isEmpty, reason: 'a message\'s, not a conversation\'s');
         expect(Snoozed.instance.messageUntil(chat, 'sms:7'), isNull);
@@ -124,21 +146,21 @@ void main() {
         expect(Snoozed.instance.woken(chat), isTrue, reason: 'its conversation at the top of Messages');
         expect(Snoozed.instance.remindersIn(Snoozed.text(4)), isEmpty, reason: 'only in its own conversation');
 
-        Snoozed.instance.opened(chat);
+        await Snoozed.instance.opened(chat);
         expect(Snoozed.instance.remindersIn(chat).length, 1, reason: 'pinned until shown or put away, not only opened');
-        Snoozed.instance.dismiss(chat, 'sms:7');
+        await Snoozed.instance.dismiss(chat, 'sms:7');
         expect(Snoozed.instance.remindersIn(chat), isEmpty);
       });
 
-      test('kept on this device: one due while the app was closed is back as it opens; reminders stay', () {
-        final app = AppState();
+      test('kept on this device: one due while the app was closed is back as it opens; reminders stay', () async {
         Snoozed.instance.start(app);
         final chat = Snoozed.space('room-1');
-        Snoozed.instance.snoozeMessage(chat, 'm1', now.add(const Duration(hours: 3)), title: 'Weekend', words: 'Tickets');
-        Snoozed.instance.snoozeMessage(chat, 'm2', now.add(const Duration(days: 2)), title: 'Weekend', words: 'Later');
+        await Snoozed.instance.snoozeMessage(chat, 'm1', now.add(const Duration(hours: 3)), title: 'Weekend', words: 'Tickets');
+        await Snoozed.instance.snoozeMessage(chat, 'm2', now.add(const Duration(days: 2)), title: 'Weekend', words: 'Later');
         Snoozed.instance.reset();
         now = now.add(const Duration(hours: 4));
         Snoozed.instance.start(app);
+        await due();
         expect(toldMessages, ['space:room-1 m1 Weekend Tickets']);
         expect(Snoozed.instance.messageUntil(chat, 'm2'), isNotNull);
         Snoozed.instance.reset();
@@ -147,13 +169,13 @@ void main() {
         expect(toldMessages.length, 1);
       });
 
-      test('unsnoozed: nothing comes back', () {
-        Snoozed.instance.start(AppState());
+      test('unsnoozed: nothing comes back', () async {
+        Snoozed.instance.start(app);
         final chat = Snoozed.text(3);
-        Snoozed.instance.snoozeMessage(chat, 'a', now.add(const Duration(hours: 1)));
-        Snoozed.instance.unsnoozeMessage(chat, 'a');
+        await Snoozed.instance.snoozeMessage(chat, 'a', now.add(const Duration(hours: 1)));
+        await Snoozed.instance.unsnoozeMessage(chat, 'a');
         now = now.add(const Duration(hours: 2));
-        Snoozed.instance.wakeDue();
+        await due();
         expect(toldMessages, isEmpty);
         expect(Snoozed.instance.remindersIn(chat), isEmpty);
       });

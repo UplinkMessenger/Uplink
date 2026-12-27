@@ -21,7 +21,9 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/initial_replay.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 /// What a message in a circle's space draws again, in the app's own window (docs/reports/performance-audit-2.md, finding 2).
 
@@ -115,9 +117,9 @@ Future<({HangoutRoom room, List<HangoutRoom> people, Circle busy})> _window(Widg
   ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
   final hub = _Hub();
   final busy = _circle('7', 'Night Owls', ['General', 'Lounge', 'Games', 'Music', 'Pets']);
-  Circles.instance.join(busy);
-  Circles.instance.join(_circle('8', 'Book Club', ['General', 'Reads']));
-  Circles.instance.join(_circle('9', 'Runners', ['General']));
+  await Circles.instance.join(busy);
+  await Circles.instance.join(_circle('8', 'Book Club', ['General', 'Reads']));
+  await Circles.instance.join(_circle('9', 'Runners', ['General']));
   final me = NetKeys.generate();
   Voice.instance.testRoute = _Route(hub, me.id);
   final general = busy.channels.first;
@@ -160,13 +162,14 @@ Future<({HangoutRoom room, List<HangoutRoom> people, Circle busy})> _window(Widg
   return (room: room, people: people, busy: busy);
 }
 
-/// [what] done by someone else, and the frames after it.
-Future<void> _does(WidgetTester tester, void Function() what) async {
+/// [what] done by someone else, and the frames after it: half a second of them, so the next comes before Home has
+/// counted this one.
+Future<void> _does(WidgetTester tester, Future<void> Function() what) async {
   await tester.runAsync(() async {
-    what();
+    await what();
     await Future<void>.delayed(const Duration(milliseconds: 60));
   });
-  for (var f = 0; f < 12; f++) {
+  for (var f = 0; f < 10; f++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
 }
@@ -222,8 +225,8 @@ void main() {
       matching: find.byWidgetPredicate((w) => w is GlacierPressable && (w.semanticLabel?.contains(words) ?? false)),
     );
     late HangoutMessage said;
-    await _does(tester, () {
-      a.send('Who has the keys?');
+    await _does(tester, () async {
+      await a.send('Who has the keys?');
       said = a.messages.last;
     });
     expect(inChat('Who has the keys?'), findsOneWidget);
@@ -287,24 +290,25 @@ void main() {
     expect(onRail('60'), findsNothing);
     await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
     expect(onRail('61'), findsOneWidget);
-    await _does(tester, () => Circles.instance.markRead(w.busy));
+    await _does(tester, () async => Circles.instance.markRead(w.busy));
     expect(onRail('61'), findsNothing);
   });
 
   for (final inSheet in [true, false]) {
-    testWidgets('live excerpts update on new messages and edits (invite sheet: $inSheet)', (tester) async {
+    testWidgets(inSheet ? 'the invite sheet shows no excerpts' : 'live excerpts update on new messages and edits', (tester) async {
       final w = await _window(tester, inSpace: false);
       final preview = inSheet ? LiveChats(channel: w.busy.channels.first) : LiveChats(circleSeed: w.busy.seed);
       await pumpScreen(tester, await loadSheet(tester), ListView(children: [preview]),
           AppState(), size: const Size(900, 800), platform: 'desktop');
       await settle(tester);
       await _does(tester, () => w.people.first.send('One more'));
+      final shown = inSheet ? findsNothing : findsOneWidget;
       Finder excerpt(String words) => find.descendant(of: find.byType(LiveChatCard), matching: find.textContaining(words, findRichText: true));
-      expect(excerpt('One more'), findsOneWidget);
-      expect(excerpt('Message number 59'), findsOneWidget);
+      expect(excerpt('One more'), shown);
+      expect(excerpt('Message number 59'), shown);
       expect(excerpt('Message number 57'), findsNothing);
       await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
-      expect(excerpt('Last one'), findsOneWidget);
+      expect(excerpt('Last one'), shown);
       expect(excerpt('One more'), findsNothing);
     });
   }

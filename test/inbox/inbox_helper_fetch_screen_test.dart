@@ -54,13 +54,17 @@ class _Fetched extends InboxNetwork {
 }
 
 void main() {
+  // The core checks the pin before requesting a helper. Pin 400 zero bytes
+  // so a skipped download here really is a decision to wait for sign-in.
+  const digest = '7a12e561363385e9dfeeab326368731c030ed4b374e7f5897ac819159d2884c5';
+
   testWidgets('Telegram only offers sign-in when configured and never retries a download it did not start', (tester) async {
     ListPhone(const []).install();
     final root = (await tester.runAsync(() => Directory.systemTemp.createTemp('telegram-screen')))!;
     addTearDown(() => root.deleteSync(recursive: true));
     var downloads = 0;
     HelperStore.instance = HelperStore(
-      pins: const {'mac-arm64/tdjson': HelperPin(file: 'libtdjson.dylib', version: 'v', sha256: 'aa', bytes: 400)},
+      pins: const {'mac-arm64/tdjson': HelperPin(file: 'libtdjson.dylib', version: 'v', sha256: digest, bytes: 400)},
       root: root,
       platform: 'mac-arm64',
       fetch: (url, path, {most, required got, required stop}) async { downloads++; },
@@ -89,7 +93,7 @@ void main() {
     var asked = 0;
     late Completer<void> gate;
     HelperStore.instance = HelperStore(
-      pins: const {'mac-arm64/signal': HelperPin(file: 'signal-sidecar', version: 'v', sha256: 'aa', bytes: 400)},
+      pins: const {'mac-arm64/signal': HelperPin(file: 'signal-sidecar', version: 'v', sha256: digest, bytes: 400)},
       root: root,
       platform: 'mac-arm64',
       fetch: (url, path, {most, required got, required stop}) async {
@@ -113,6 +117,10 @@ void main() {
     final sheet = await loadSheet(tester);
     addInboxSettings();
     addTearDown(() => SettingsSources.remove(inboxSettingsSections));
+    await pumpScreen(tester, sheet, const SettingsSectionScreen('connections', key: ValueKey('connections')), app);
+    final row = find.byKey(const ValueKey('connection-signal'));
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('Setup needed')), findsNothing, reason: 'one that is off needs nothing yet');
     await pumpScreen(tester, sheet, const SettingsSectionScreen('inbox-signal'), app);
     expect(find.byKey(const ValueKey('helper-fetching')), findsNothing);
     expect(find.text('Not in this build'), findsNothing, reason: 'a helper this computer can fetch is not one the build lacks');

@@ -40,10 +40,10 @@ void main() {
 
   test('only so many are remembered', () {
     final app = AppState();
-    final emoji = [for (var i = 0; i < ReactionUsage.most + 5; i++) String.fromCharCode(0x1F600 + i)];
+    final emoji = [for (var i = 0; i < 45; i++) String.fromCharCode(0x1F600 + i)];
     for (final e in emoji) {
       ReactionUsage.note(app, e);
     }
-    expect(app.choice(ReactionUsage.key, '').split('\u001f').length, ReactionUsage.most);
+    expect(app.choice(ReactionUsage.key, '').split('\u001f').length, 40);
   });
 }

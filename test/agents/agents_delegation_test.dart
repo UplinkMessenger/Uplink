@@ -12,7 +12,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/settings/agents_pane.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
@@ -22,7 +22,9 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
+import '../support/space_store.dart';
 
 /// In-memory multi-peer relay bus so [HangoutRoom]s (agents and human peers)
 /// can exchange encrypted packets directly in unit and widget tests.
@@ -202,6 +204,12 @@ void main() {
       // JSON round-trip preserves validity.
       final parsed = AgentDelegation.fromJson(jsonDecode(encoded))!;
       expect(parsed, del);
+      expect(parsed.paper, del.paper);
+      expect(jsonDecode(del.paper), del.toJson());
+      final detached = del.toJson();
+      (detached['c']! as List).clear();
+      expect(del.toJson()['c'], [AgentDelegation.circleHandle(circleSeed)]);
+      expect(() => del.spaces.clear(), throwsUnsupportedError);
       expect(parsed.verify(at: 150000), isTrue);
 
       // H2: Tampering with agentName OR principalName invalidates signature!
@@ -250,13 +258,13 @@ void main() {
       final mgr = AgentsManager.forTest(secrets: MemoryFsStore());
       final strangerRev = await AgentRevocation.sign(signer: KeysSigner(stranger), agentId: agent.id, at: 4200);
       expect(strangerRev.verify(), isTrue);
-      expect(mgr.hearRevocation(strangerRev), isTrue);
+      expect(await mgr.hearRevocation(strangerRev), isTrue);
       // Stranger's revocation does NOT revoke principal's delegation!
       expect(mgr.isRevoked(agent.id, principalId: principal.id), isFalse);
       expect(mgr.isRevoked(agent.id, principalId: stranger.id), isTrue);
 
       final realRev = await AgentRevocation.sign(signer: KeysSigner(principal), agentId: agent.id, at: 5000);
-      expect(mgr.hearRevocation(realRev), isTrue);
+      expect(await mgr.hearRevocation(realRev), isTrue);
       expect(mgr.isRevoked(agent.id, principalId: principal.id), isTrue);
       expect(mgr.isRevoked(agent.id, principalId: principal.id, at: 4000), isFalse, reason: 'messages before revocation remain valid in history');
       expect(mgr.isRevoked(agent.id, principalId: principal.id, at: 5000), isTrue);
@@ -312,7 +320,7 @@ void main() {
       // 2. Human-only space: human writes; agent blocked both in gateway and on wire.
       final humanRoom = memberRooms[setup.human.seed]!;
       expect(humanRoom.mayWrite, isTrue);
-      expect(humanRoom.send('Hello humans!'), isTrue);
+      expect(await humanRoom.send('Hello humans!'), isTrue);
       final blocked = await mgr.sendAsAgent(agentA, spaceId: AgentDelegation.spaceHandle(setup.human.seed), text: 'nope');
       expect(blocked.message, isNull);
 
@@ -355,7 +363,7 @@ void main() {
 
       // 5. Revocation broadcasts `agrev` and blocks live posts immediately.
       expect(await mgr.revoke(agentA.id, signer: KeysSigner(ordinaryMember)), isTrue);
-      expect(mgr.byToken(agentA.token), isNull);
+      expect(await mgr.byToken(agentA.token), isNull);
       expect(mgr.accessibleSpaces(agentA), isEmpty);
     });
 
@@ -452,11 +460,11 @@ void main() {
       // Restart into a fresh AgentsManager sharing AppState + FsStore.
       final mgr2 = AgentsManager.forTest(secrets: secrets, now: () => now);
       await mgr2.start(app);
-      expect(mgr2.byToken(created.token)?.id, created.id);
+      expect((await mgr2.byToken(created.token))?.id, created.id);
 
       // Advance clock past expiry -> token invalid and removeRecord succeeds (deleting secrets).
       now = now.add(const Duration(hours: 2));
-      expect(mgr2.byToken(created.token), isNull);
+      expect(await mgr2.byToken(created.token), isNull);
       expect(await mgr2.removeRecord(created.id), isTrue);
       expect(mgr2.all, isEmpty);
       expect(await mgr2.keysFor(created.id), isNull);
@@ -599,10 +607,10 @@ void main() {
 
       // A full page of our own posts must not hide the next incoming message.
       final room = humanRooms[setup.mixed.seed]!;
-      room.messages = [
+      await room.holds([
         for (var i = 0; i < 3; i++) HangoutMessage(id: 'a$i', from: agent.id, name: agent.name, text: 'ours', at: 10),
         for (var i = 0; i < 201; i++) HangoutMessage(id: 'b${i.toString().padLeft(3, '0')}', from: owner.id, name: 'Marco', text: 'message $i', at: 10),
-      ];
+      ]);
       Future<Map> poll(int limit, {String? afterId}) async {
         final (status, response) = await ask2(
           'POST',
@@ -710,7 +718,7 @@ void main() {
           messageId: msgId,
           at: msgAt,
         );
-        final sent = agentRoom.sendWith(id: msgId, at: msgAt, text: 'Schema migration done', agent: bound);
+        final sent = await agentRoom.sendWith(id: msgId, at: msgAt, text: 'Schema migration done', agent: bound);
         expect(sent, isTrue);
         final until = DateTime.now().add(const Duration(seconds: 3));
         while ((room.messages.isEmpty || room.loadingHistory) && DateTime.now().isBefore(until)) {

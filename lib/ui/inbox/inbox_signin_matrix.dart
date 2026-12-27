@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../inbox/inbox.dart';
 import '../../inbox/matrix.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
@@ -46,7 +46,7 @@ class _MatrixSignInScreenState extends State<MatrixSignInScreen> {
   }
 
   void _signedIn() {
-    if (!mounted || widget.network.state != InboxState.ready) return;
+    if (!mounted || !core.loginWindow(widget.network.state.name, true).leave) return;
     _password.clear();
     toast(context, 'Signed in to Matrix as ${widget.network.userId ?? widget.network.account}');
   }
@@ -86,8 +86,8 @@ class _MatrixSignInScreenState extends State<MatrixSignInScreen> {
 
   /// With no server typed, a whole user id (@you:server) stands in for it.
   Future<void> _withPassword() async {
-    if (_user.text.trim().isEmpty || _password.text.isEmpty) return;
-    final server = _server.text.trim().isEmpty && _user.text.trim().startsWith('@') ? _user.text : _server.text;
+    final server = core.loginMatrix(server: _server.text, user: _user.text, hasPassword: _password.text.isNotEmpty);
+    if (server == null) return;
     await widget.network.signInWithPassword(server, _user.text, _password.text);
     if (await _goesOnPlain()) await widget.network.signInWithPassword(server, _user.text, _password.text, plain: true);
     _signedIn();
@@ -120,8 +120,9 @@ class _MatrixSignInScreenState extends State<MatrixSignInScreen> {
     return ListenableBuilder(
       listenable: n,
       builder: (context, _) {
-        final ready = n.state == InboxState.ready;
-        final busy = n.state == InboxState.signingIn;
+        final window = core.loginWindow(n.state.name, true);
+        final ready = window.leave;
+        final busy = window.waiting;
         return SignInWindow(
           network: n,
           title: ready ? 'Matrix' : 'Sign in to Matrix',

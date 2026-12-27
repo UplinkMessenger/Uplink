@@ -35,21 +35,24 @@ import 'package:http/testing.dart';
 
 import 'drop_map_test.dart' show TestLocation;
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 import '../support/plugin_modules.dart';
 
 class _Account extends Fake with ChangeNotifier implements Account {
   @override
   bool get signedIn => true;
+  int deviceReads = 0;
   @override
-  String get device => 'ab' * 16;
+  String get device {
+    deviceReads++;
+    return 'ab' * 16;
+  }
   @override
   String get address => 'demo';
 }
 
-class _Port extends Fake implements BuddiesPort {}
-
 class _Friends extends Buddies {
-  _Friends() : super(_Port()) {
+  _Friends() : super(ListedFriends()) {
     all = [maya];
   }
   final key = NetKeys.generate(), own = NetKeys.generate();
@@ -563,6 +566,13 @@ void main() {
           expect(find.byType(TransferPanel), findsNothing);
           expect(section, findsOneWidget);
         }
+        final permit = transfers.grant(false)!;
+        final account = Account.instance as _Account;
+        expect(permit(), isTrue);
+        Net.instance.id = friends.maya.id;
+        final reads = account.deviceReads;
+        expect(permit(), isFalse);
+        expect(account.deviceReads, reads, reason: 'an old grant must not create a device ID');
       } finally {
         await tester.pumpWidget(const SizedBox());
         transfers.dispose();

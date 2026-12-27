@@ -116,7 +116,7 @@ void main() {
       });
       debugPrint('${left.code} ↔ ${right.code}: audio and video received on both connections');
       for (final on in [true, false]) {
-        a.setMuted(on, quiet: true);
+        await a.setMuted(on, quiet: true);
         await _wait('remote mute = $on', () => b.members[a.route.me]?.muted == on);
       }
       await b.leave().timeout(const Duration(seconds: 10));

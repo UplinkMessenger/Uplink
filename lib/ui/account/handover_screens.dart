@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../account/account.dart';
 import '../../account/handover.dart';
@@ -86,7 +87,7 @@ class HandoverCodePanel extends StatefulWidget {
 }
 
 class _HandoverCodePanelState extends State<HandoverCodePanel> {
-  HandoverNewDevice? _end;
+  AccountTransfer? _end;
 
   @override
   void initState() {
@@ -106,13 +107,13 @@ class _HandoverCodePanelState extends State<HandoverCodePanel> {
   void _fresh() {
     _end?.onChange = null;
     _end?.close();
-    final end = _end = HandoverNewDevice(room: (widget.room ?? HubHandoverRoom.new)(), relay: widget.relay ?? Net.instance.hubUrl, onWords: widget.onWords, now: widget.now);
+    final end = _end = AccountTransfer(room: (widget.room ?? HubHandoverRoom.new)(), relay: widget.relay ?? Net.instance.hubUrl, onWords: widget.onWords, now: widget.now);
     var answered = false;
     end.onChange = () {
       if (!mounted || !identical(_end, end)) return;
-      if (end.phase == HandoverPhase.compare) answered = true;
+      if (end.phase == core.TransferPhase.compare) answered = true;
       // Nobody scanned it in time: a new one, so the screen can be left open while the phone is fetched.
-      if (end.phase == HandoverPhase.expired && !answered) {
+      if (end.phase == core.TransferPhase.expired && !answered) {
         _fresh();
         return;
       }
@@ -144,7 +145,7 @@ class _HandoverCodePanelState extends State<HandoverCodePanel> {
       children = [_Lead(icon: Lucide.triangleAlert, title: 'Not signed in', body: problem), again];
     } else {
       children = switch (end?.phase) {
-        HandoverPhase.waiting when code != null => [
+        core.TransferPhase.waiting when code != null => [
             const _Lead(
               icon: LucideMore.qrCode,
               title: 'Scan this with your phone',
@@ -152,19 +153,19 @@ class _HandoverCodePanelState extends State<HandoverCodePanel> {
             ),
             Center(child: QrView(key: const ValueKey('handover-qr'), data: code, size: 240, label: 'The sign-in code, as a QR code')),
           ],
-        HandoverPhase.compare => [
+        core.TransferPhase.compare => [
             const _Lead(icon: Lucide.shieldCheck, title: 'Does your phone show the same six digits?', body: 'If it does, say so on the phone. If it doesn\'t, say no there: someone may be in the middle.'),
             PairingCode(code: end?.digits ?? ''),
             const _Lead(icon: Lucide.hourglass, title: 'Waiting for your phone', body: 'It asks for its lock, then signs this device in.', busy: true),
           ],
-        HandoverPhase.done => [const _Lead(icon: Lucide.keyRound, title: 'Opening your account', body: 'Your phone handed it over. A moment.', busy: true)],
-        HandoverPhase.expired => [const _Lead(icon: Lucide.hourglass, title: 'That code ran out', body: 'A code is good for two minutes.'), again],
-        HandoverPhase.refused => [const _Lead(icon: Lucide.x, title: 'Your phone said no', body: 'Nothing was signed in.'), again],
-        HandoverPhase.failed => [
+        core.TransferPhase.done => [const _Lead(icon: Lucide.keyRound, title: 'Opening your account', body: 'Your phone handed it over. A moment.', busy: true)],
+        core.TransferPhase.expired => [const _Lead(icon: Lucide.hourglass, title: 'That code ran out', body: 'A code is good for two minutes.'), again],
+        core.TransferPhase.refused => [const _Lead(icon: Lucide.x, title: 'Your phone said no', body: 'Nothing was signed in.'), again],
+        core.TransferPhase.failed => [
             const _Lead(icon: Lucide.triangleAlert, title: 'That did not look right', body: 'More than one phone answered this code, or what came was changed on the way. Nothing was taken, and the code is good for nothing now.'),
             again,
           ],
-        HandoverPhase.unreachable => [const _Lead(icon: Lucide.triangleAlert, title: 'The relay server can\'t be reached', body: 'Check this device is online, then try again. Your username and password, or your recovery words, work here too.'), again],
+        core.TransferPhase.unreachable => [const _Lead(icon: Lucide.triangleAlert, title: 'The relay server can\'t be reached', body: 'Check this device is online, then try again. Your username and password, or your recovery words, work here too.'), again],
         _ => [const _Lead(icon: LucideMore.qrCode, title: 'Making a code', body: 'A moment.', busy: true)],
       };
     }
@@ -176,7 +177,7 @@ class _HandoverCodePanelState extends State<HandoverCodePanel> {
 
 /// What a pairing code for a computer starts with (android/.../DeskCrypto.kt): the camera reads those too, and one
 /// scanned here is said to belong in Settings › Computers.
-bool _isPairingCode(String text) => text.trim().startsWith('GHOSTPAIR1:') || text.trim().toLowerCase().startsWith('ghostmsg://pair/');
+bool _isPairingCode(String text) => core.accountScan(text) == 'pair';
 
 /// The phone's side: scan the new device's code, compare the six digits, pass this phone's own lock, and hand the
 /// account's recovery words to the new device, sealed to the key in its code.
@@ -210,7 +211,7 @@ class HandoverApproveScreen extends StatefulWidget implements UsagePage {
 }
 
 class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
-  HandoverPhone? _end;
+  AccountTransfer? _end;
 
   /// What is asked in the digits' place once the person said they match: nothing, the app's PIN, or the password.
   String _asking = '';
@@ -280,17 +281,16 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
       if (mounted) setState(() {});
       return;
     }
-    final code = HandoverCode.parse(text);
-    if (code == null) {
+    if (!core.transferValid(text)) {
       _problem = _isPairingCode(text) ? 'That code pairs a computer with this phone\'s texts. Scan it from Settings › Computers instead.' : 'That isn\'t a sign-in code from Uplink.';
       if (mounted) setState(() {});
       return;
     }
-    final end = _end = HandoverPhone(room: (widget.room ?? HubHandoverRoom.new)(), code: code, relay: widget.relay ?? Net.instance.hubUrl, now: widget.now);
+    final end = _end = AccountTransfer(room: (widget.room ?? HubHandoverRoom.new)(), scan: text, relay: widget.relay ?? Net.instance.hubUrl, now: widget.now);
     end.onChange = () {
       if (!mounted || !identical(_end, end)) return;
       // Keep a partially typed password only while its own code is active.
-      if (end.phase != HandoverPhase.compare && _password.text.isNotEmpty) _password.clear();
+      if (end.phase != core.TransferPhase.compare && _password.text.isNotEmpty) _password.clear();
       setState(() {});
     };
     unawaited(end.start());
@@ -298,7 +298,7 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
 
   // An OS prompt can outlive this screen or a cancelled scan. Its answer
   // belongs only to the code the owner was comparing when it opened.
-  bool _comparing(HandoverPhone? end) => mounted && identical(_end, end) && end?.phase == HandoverPhase.compare;
+  bool _comparing(AccountTransfer? end) => mounted && identical(_end, end) && end?.phase == core.TransferPhase.compare;
 
   /// "They match": the phone's lock, then the words.
   Future<void> _yes() async {
@@ -310,15 +310,20 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
     });
     try {
       final lock = _lock;
-      // The fingerprint or face: the app lock's where it is switched on there, the phone's where no app lock is set.
-      if ((lock.isSet ? lock.biometric : true) && await lock.askCanBiometric()) {
-        if (!_comparing(end)) return;
-        if (await lock.askBiometric('Sign in your new device')) {
-          await _hand(end);
-          return;
-        }
+      final available = await lock.askCanBiometric();
+      if (!_comparing(end)) return;
+      String prompt([bool? answer]) => core.lockPrompt(
+        replacing: false, hasPin: lock.isSet, biometric: lock.biometric,
+        available: available, answer: answer, noPassword: false,
+      );
+      var next = prompt();
+      if (next == 'biometric') next = prompt(await lock.askBiometric('Sign in your new device'));
+      if (!_comparing(end)) return;
+      if (next == 'continue') {
+        await _hand(end);
+      } else {
+        setState(() => _asking = next);
       }
-      if (_comparing(end)) setState(() => _asking = lock.isSet ? 'pin' : 'password');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -354,7 +359,7 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
       final words = await _account.revealWords(_password.text);
       if (!_comparing(end)) return;
       _password.clear();
-      _send(words);
+      await _send(words);
     } catch (e) {
       if (_comparing(end)) setState(() => _problem = e is AccountError ? e.message : 'That did not work.');
     } finally {
@@ -364,7 +369,7 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
 
   /// The lock was passed: the words kept on this phone go to the new device. Where none are kept here, the password
   /// opens them.
-  Future<void> _hand(HandoverPhone? end) async {
+  Future<void> _hand(AccountTransfer? end) async {
     if (!_comparing(end)) return;
     final List<String>? words;
     try {
@@ -378,14 +383,16 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
       setState(() => _asking = 'password');
       return;
     }
-    _send(words);
+    await _send(words);
   }
 
-  void _send(List<String> words) {
+  Future<void> _send(List<String> words) async {
     final end = _end;
     if (end == null || !mounted) return;
-    if (!end.approve(words)) {
-      setState(() => _problem = end.phase == HandoverPhase.expired ? null : 'That did not go. Show a new code on the new device and scan it again.');
+    final sent = await end.approve(words);
+    if (!mounted || !identical(_end, end)) return;
+    if (!sent) {
+      setState(() => _problem = end.phase == core.TransferPhase.expired ? null : 'That did not go. Show a new code on the new device and scan it again.');
       return;
     }
     setState(() => _asking = '');
@@ -407,20 +414,20 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
     if (end == null) {
       children = problem != null
           ? [_Lead(icon: Lucide.triangleAlert, title: 'That can\'t be used here', body: problem), scanAgain]
-          : [const _Lead(icon: LucideMore.qrCode, title: 'Scan the code on the new device', body: 'It is on its sign-in screen, under Phone.', busy: true)];
+          : [const _Lead(icon: LucideMore.qrCode, title: 'Scan the code on the new device', body: 'It is on its sign-in screen, under QR code.', busy: true)];
     } else {
       children = switch (end.phase) {
-        HandoverPhase.starting || HandoverPhase.waiting => [
+        core.TransferPhase.starting || core.TransferPhase.waiting => [
             const _Lead(icon: Lucide.laptop, title: 'Reaching the new device', body: 'Keep its sign-in screen open.', busy: true),
             PairButton(label: 'Cancel', icon: Lucide.x, quiet: true, onPressed: () => Navigator.of(context).maybePop()),
           ],
-        HandoverPhase.compare when _asking == 'pin' => [
+        core.TransferPhase.compare when _asking == 'pin' => [
             const _Lead(icon: Lucide.lock, title: 'Your PIN first', body: 'The one that unlocks Uplink on this phone.'),
             if (problem != null) Text(problem, style: TextStyle(color: t.danger)),
             PinPad(onSubmit: _pin, enabled: !_busy && _lock.wait <= Duration.zero, submitLabel: 'Sign it in', submitIcon: Lucide.check),
             PairButton(label: 'Cancel', icon: Lucide.x, quiet: true, onPressed: _no),
           ],
-        HandoverPhase.compare when _asking == 'password' => [
+        core.TransferPhase.compare when _asking == 'password' => [
             const _Lead(icon: Lucide.lock, title: 'Your password first', body: 'This phone has no lock to ask, so your account\'s password shows it is you.'),
             PaneSection(
               title: 'Your password',
@@ -434,7 +441,7 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
             PairButton(label: _busy ? 'Checking…' : 'Sign it in', icon: Lucide.check, onPressed: _busy ? null : _withPassword),
             PairButton(label: 'Cancel', icon: Lucide.x, quiet: true, onPressed: _no),
           ],
-        HandoverPhase.compare => [
+        core.TransferPhase.compare => [
             const _Lead(icon: Lucide.shieldCheck, title: 'Does the new device show the same six digits?', body: 'They are made from the key the two just agreed on. The same on both means nobody is in the middle.'),
             PairingCode(code: end.digits ?? ''),
             SettingsCallout(
@@ -445,18 +452,18 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
             PairButton(key: const ValueKey('handover-yes'), label: 'They match, sign it in', icon: Lucide.check, onPressed: _busy ? null : _yes),
             PairButton(key: const ValueKey('handover-no'), label: 'They don\'t match', icon: Lucide.x, quiet: true, onPressed: _no),
           ],
-        HandoverPhase.sent || HandoverPhase.done => [
+        core.TransferPhase.sent || core.TransferPhase.done => [
             _Lead(
               icon: Lucide.circleCheck,
-              title: end.phase == HandoverPhase.done ? 'Handed over' : 'Sent',
+              title: end.phase == core.TransferPhase.done ? 'Handed over' : 'Sent',
               body: 'The new device is signing in to your account. It is listed under Settings › Me › Signed in on these devices, where you can remove it.',
             ),
             done,
           ],
-        HandoverPhase.expired => [const _Lead(icon: Lucide.hourglass, title: 'That code ran out', body: 'A code is good for two minutes. Nothing was sent. The new device shows a new one.'), scanAgain],
-        HandoverPhase.refused => [const _Lead(icon: Lucide.x, title: 'Nothing was sent', body: 'The new device was not signed in. If the digits were different, show a new code on it and scan again.'), scanAgain, done],
-        HandoverPhase.failed => [const _Lead(icon: Lucide.triangleAlert, title: 'That code could not be used', body: 'Nothing was sent. Show a new code on the new device and scan it again.'), scanAgain],
-        HandoverPhase.unreachable => [
+        core.TransferPhase.expired => [const _Lead(icon: Lucide.hourglass, title: 'That code ran out', body: 'A code is good for two minutes. Nothing was sent. The new device shows a new one.'), scanAgain],
+        core.TransferPhase.refused => [const _Lead(icon: Lucide.x, title: 'Nothing was sent', body: 'The new device was not signed in. If the digits were different, show a new code on it and scan again.'), scanAgain, done],
+        core.TransferPhase.failed => [const _Lead(icon: Lucide.triangleAlert, title: 'That code could not be used', body: 'Nothing was sent. Show a new code on the new device and scan it again.'), scanAgain],
+        core.TransferPhase.unreachable => [
             _Lead(
               icon: Lucide.triangleAlert,
               title: end.otherRelay != null ? 'That device is on another relay' : 'The relay server can\'t be reached',

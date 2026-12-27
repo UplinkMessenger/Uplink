@@ -5,14 +5,15 @@
 /// as it reads those that come live, and what it would hold or block is not shown.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../automod/automod.dart';
 import '../../circles/circles.dart';
 import '../../discord_clone/app_side.dart';
 import '../../discord_clone/archive.dart';
@@ -135,7 +136,7 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
     unawaited(_more());
   }
 
-  bool get _hasMore => _index == null || _pages < widget.reader.chunksOf(widget.seed);
+  bool get _hasMore => core.copyArchiveMore(index: _index != null, pages: _pages, chunks: _index == null ? 0 : widget.reader.chunksOf(widget.seed));
 
   Future<void> _more() async {
     if (_loading) return;
@@ -147,20 +148,18 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
       _index = await widget.reader.index();
       if (!mounted) return;
       final got = await widget.reader.page(widget.seed, _pages);
-      final kept = <ArchivedMessage>[];
       if (!mounted) return;
-      for (final m in got.reversed) {
-        if (automodCheck(m.automodText, widget.rules).action == AutomodAction.allow) {
-          kept.add(m);
-        } else {
-          _hidden++;
-        }
-      }
+      final added = core.copyArchiveAdd(_shown.lastOrNull?.at, [
+        for (final m in got) (at: m.at, allow: automodCheck(m.automodText, widget.rules).action == AutomodAction.allow),
+      ]);
       setState(() {
         _pages++;
-        final overlap = _shown.isNotEmpty && kept.isNotEmpty && _shown.last.at < kept.first.at;
-        _shown.addAll(kept);
-        if (overlap) _shown.sort((a, b) => b.at.compareTo(a.at));
+        _hidden += added.hidden;
+        _shown.addAll(added.keep.map((i) => got[i]));
+        if (added.reorder) {
+          final sorted = core.copyArchiveOrder([for (final m in _shown) m.at]).map((i) => _shown[i]).toList();
+          _shown..clear()..addAll(sorted);
+        }
       });
     } catch (e) {
       if (mounted) setState(() => _error = e is UnsupportedError ? (e.message ?? '$e') : '$e');

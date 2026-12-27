@@ -1,5 +1,6 @@
 // The GitHub plugin's settings: its accounts, signing in with a code or a token, and signing out.
 // The row is added by lib/plugins/github.dart. The accounts are kept by lib/github/github.dart.
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -65,7 +66,8 @@ class _GitHubAccountsPageState extends State<GitHubAccountsPage> {
   Future<void> _run(Future<void> Function(bool Function()) run) async {
     if (_busy) return;
     final attempt = ++_attempt;
-    bool current() => mounted && attempt == _attempt && github.active && widget.active();
+    bool current() => core.workLoginCurrent(mounted: mounted, attempt: attempt, current: _attempt,
+        signedIn: mounted && github.active, active: mounted && widget.active());
     if (!current()) return;
     setState(() {
       _busy = true;
@@ -105,8 +107,10 @@ class _GitHubAccountsPageState extends State<GitHubAccountsPage> {
   }
 
   void _signIn({required bool browser}) => _run((current) async {
-    if (!browser && !_token.text.trim().startsWith('github_pat_')) throw GitHubProblem.refused;
-    final login = browser
+    final action = core.workLoginAction(service: 'github', browser: browser, input: browser ? '' : _token.text, busy: false, active: current());
+    if (action == 'stop') return;
+    if (action != 'browser' && action != 'connect') throw GitHubProblem.refused;
+    final login = action == 'browser'
         ? await github.signIn(
             current: current,
             showCode: (code) async {

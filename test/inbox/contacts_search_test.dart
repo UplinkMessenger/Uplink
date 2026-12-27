@@ -9,7 +9,6 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/contact_search.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
-import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/chat/compose.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable, TokenSheet;
@@ -158,20 +157,25 @@ void main() {
     expect(phone.threads, isEmpty);
   });
 
-  testWidgets('the mobile picker reveals an offscreen filter and can expand a search with no matches', (tester) async {
+  testWidgets('on a phone a network\'s heading reveals its offscreen filter, and a search with no matches can be expanded', (tester) async {
     await pumpScreen(tester, await loadSheet(tester), const ContactsScreen(), AppState(), size: const Size(350, 760));
-    await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Choose network'));
+    await tester.tap(find.byKey(const ValueKey('contacts-view-networks')));
     await settle(tester);
-    await tester.tap(find.text('Slack').last);
+    await tester.enterText(find.byType(EditableText), '@jo');
     await settle(tester);
-    expect(find.byKey(const ValueKey('contacts-source-slack')).hitTestable(), findsOneWidget);
+    final filter = find.byKey(const ValueKey('contacts-source-slack'));
+    expect(filter.hitTestable(), findsNothing);
+    await tester.tap(find.byWidgetPredicate((w) => w is GlacierPressable && w.semanticLabel == 'Search only Slack'));
+    await settle(tester);
+    expect(filter.hitTestable(), findsOneWidget);
+    telegram.queries.clear();
     await tester.enterText(find.byType(EditableText), 'jojotg');
     await settle(tester);
     expect(telegram.queries, isEmpty);
     await tester.tap(find.text('Search all networks'));
     await settle(tester);
     expect(telegram.queries, ['jojotg']);
-    expect(find.text('Jo Lane'), findsOneWidget);
+    expect(find.text('Jo Lane'), findsWidgets);
   });
 
   for (final screen in [const ContactsScreen(), const ComposeScreen()]) {

@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/net/official_relays.dart';
 
 import '../support/relay_net.dart';
 
@@ -38,11 +37,7 @@ void main() {
     // The reader's phone kept, by the near relay's address, a time from that relay's own copy of the room: later than
     // both, as one kept while it sat in a room nobody else was in.
     final kept = <String, String>{'hub_room_at|$nearUrl|$room': '${DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch}'};
-    late HubCarrier reader;
-    String keyOf(String r) => 'hub_room_at|${roomsKeptAt(nearUrl, reader.roomsAt)}|$r';
-    reader = HubCarrier(url: nearUrl, signer: KeysSigner(NetKeys.generate()), dial: near.dial)
-      ..recallJoinedAt = ((r) => int.tryParse(kept[keyOf(r)] ?? ''))
-      ..rememberJoinedAt = ((r, at) => kept[keyOf(r)] = '$at');
+    final reader = HubCarrier(url: nearUrl, signer: KeysSigner(NetKeys.generate()), dial: near.dial, kept: kept, keep: (name, value) => kept[name] = value);
     final heard = <int>[];
     final sub = reader.roomPackets.listen((p) => heard.add(p.bytes.last));
     await reader.start();
@@ -54,12 +49,5 @@ void main() {
     await sub.cancel();
     await reader.stop();
     await writer.stop();
-  });
-
-  test('where a relay says nothing of its rooms: the box for Uplink\'s relays, the relay itself for one of someone\'s own', () {
-    final ewr = officialRelays.firstWhere((r) => r.code == 'ewr').hub;
-    expect(roomsKeptAt(ewr, null), officialRelays.first.hub);
-    expect(roomsKeptAt(ewr, ewr), ewr, reason: 'its rooms here while its link to the box is down');
-    expect(roomsKeptAt('wss://relay.example.com/hub', null), 'wss://relay.example.com/hub');
   });
 }

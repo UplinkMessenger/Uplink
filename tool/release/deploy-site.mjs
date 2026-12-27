@@ -104,7 +104,7 @@ const OLD = 'ghost-sms.com';
 // we can use uplinkmessenger.com instead in the future"), its A record at Gandi pointed at the box that day and its www a
 // CNAME to it; the apps' links and addresses stay satellite.im's (lib/site.dart) until the name is moved over to.
 const ALSO = ['deepspaceshipping.co', 'uplinkmessenger.com'];
-// The one of them the other official relays are named under (<code>.deepspaceshipping.co, lib/net/official_relays.dart):
+// The one of them the other official relays are named under (<code>.deepspaceshipping.co, native/core/src/relays/choice.rs):
 // only its block answers for sea.<name> as well. Another name has no sea. record, and Caddy would keep asking for a
 // certificate it can't get.
 const RELAYS_NAME = 'deepspaceshipping.co';
@@ -740,7 +740,7 @@ if [ "$WITH_APP" = 1 ]; then
   WANT="$(mktemp)"
   printf '%s\\n' '${APP_WANTED.join('\n').replace(/'/g, "'\\''")}' > "$WANT"
   appcheck() {
-    for p in / /argon2id.js /no-such-file-here.js; do
+    for p in / /uplink_core.js /no-such-file-here.js; do
       h=$(curl -sS -D - -o /dev/null --max-time 10 --resolve "${APP_HOST}:443:127.0.0.1" "https://${APP_HOST}$p" | tr -d '\\r') || { echo "  $p: no answer"; return 1; }
       while IFS= read -r w; do printf '%s\\n' "$h" | grep -Fxiq -- "$w" || { echo "  $p lacks $w"; return 1; }; done < "$WANT"
       case "$p" in /no-such-file-here.js) ;; *) printf '%s\\n' "$h" | grep -Fxiq -- 'Cache-Control: ${HEADERS.cache.plain}' || { echo "  $p lacks Cache-Control: ${HEADERS.cache.plain}"; return 1; } ;; esac
@@ -756,7 +756,7 @@ if [ "$WITH_APP" = 1 ]; then
   }
   ok=0
   for i in $(seq 1 30); do if appcheck >/dev/null 2>&1; then ok=1; break; fi; sleep 4; done
-  if [ "$ok" = 1 ]; then echo "ok https://${APP_HOST} answers with every header on the list (/, a 404, /argon2id.js), and /${CLEAR_PATH} with its Clear-Site-Data header"; else appcheck || true; rm -f "$WANT"; restore "https://${APP_HOST} did not answer with every header on tool/web/headers.json's list, or /${CLEAR_PATH} without its Clear-Site-Data header"; fi
+  if [ "$ok" = 1 ]; then echo "ok https://${APP_HOST} answers with every header on the list (/, a 404, /uplink_core.js), and /${CLEAR_PATH} with its Clear-Site-Data header"; else appcheck || true; rm -f "$WANT"; restore "https://${APP_HOST} did not answer with every header on tool/web/headers.json's list, or /${CLEAR_PATH} without its Clear-Site-Data header"; fi
   rm -f "$WANT"
 fi
 echo "ok ${DOMAIN}'s blocks written and live"
@@ -841,7 +841,7 @@ if (withCaddy) {
 }
 if (ADMIN_BUILD) {
   // Uplink Admin as a visitor: its page and worker, under the app's headers.
-  for (const path of ['/app/admin/', '/app/admin/argon2id.js']) {
+  for (const path of ['/app/admin/', '/app/admin/uplink_core.js']) {
     const got = curl(['-sS', '-D', '-', '-o', '/dev/null', `https://${DOMAIN}${path}`]);
     const lines = got.stdout.split(/\r?\n/).map((l) => l.toLowerCase());
     const missing = APP_WANTED.filter((w) => !lines.includes(w.toLowerCase()));
@@ -850,7 +850,7 @@ if (ADMIN_BUILD) {
 }
 if (APP_BUILD || withCaddy) {
   // And from here, as a visitor: every header on the list, on the page, a 404 and the worker.
-  for (const path of ['/', '/argon2id.js', '/no-such-file-here.js']) {
+  for (const path of ['/', '/uplink_core.js', '/no-such-file-here.js']) {
     const got = curl(['-sS', '-D', '-', '-o', '/dev/null', `https://${APP_HOST}${path}`]);
     const lines = got.stdout.split(/\r?\n/).map((l) => l.toLowerCase());
     const missing = APP_WANTED.filter((w) => !lines.includes(w.toLowerCase()));

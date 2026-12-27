@@ -23,7 +23,7 @@ import 'inbox_account_helper_test.dart' as bridge show FakeHelper, msg, settle;
 import '../support/list_harness.dart';
 
 class _QuoteWorkspace extends AccountHelper {
-  _QuoteWorkspace(_DeliveryHelper helper, String folder) : super(slackService, link: () async => helper, folder: folder);
+  _QuoteWorkspace(_DeliveryHelper helper, String folder) : super(slackService, link: () async => helper.lines, folder: folder);
   @override
   bool get replyIsThread => false;
 }
@@ -102,7 +102,7 @@ void main() {
       'send' => {'id': 'sent-1'},
       _ => null,
     };
-    network = AccountHelper(slackService, link: () async => helper, folder: folder.path);
+    network = AccountHelper(slackService, link: () async => helper.lines, folder: folder.path);
     Inbox.instance = Inbox.of([network]);
     addTearDown(() => Inbox.instance = null);
     addTearDown(network.dispose);
@@ -508,7 +508,7 @@ void main() {
   test('Channel labels are links only for known channel entities in the rendered message', () {
     const channel = Mention(0, 8, 'n:channel:F');
     expect(Mention.checked([channel], '#finance', channelLinks: true), [channel]);
-    expect(Mention.listFromJson([channel.toJson()], '#finance'), isEmpty);
+    expect(Mention.checked([channel], '#finance'), isEmpty);
     expect(Mention.checked(const [Mention(0, 8, 'n:U1')], '#finance', channelLinks: true), isEmpty);
     expect(Mention.checked(const [Mention(0, 8, 'n:channel:')], '#finance', channelLinks: true), isEmpty);
   });
@@ -544,7 +544,7 @@ void main() {
       await bridge.settle();
     });
     await open(t, jump: true);
-    expect(find.text('This saved source is unavailable.'), findsOneWidget);
+    expect(find.text('This saved message is unavailable.'), findsOneWidget);
     expect(find.byType(InboxThreadScreen), findsNothing);
     expect(find.text('Meet here'), findsOneWidget);
     expect(requests('send'), isEmpty);

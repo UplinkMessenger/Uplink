@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// What a recorded voice and a pasted picture cost on a Mac, and a recorded voice on an iPhone, whose files are the
-// Mac's (the performance audit of 2026-12-21, batch "media"). The app's own Swift is compiled as it is, against
+// What a recorded voice and a pasted picture cost on a Mac, and a recorded voice on an iPhone, which shares
+// them (apple/; the performance audit of 2026-12-21, batch "media"). The app's own Swift is compiled as it is, against
 // mac_media/standins.swift in place of Flutter and WebRTC, and run by mac_media/voice.swift and mac_media/paste.swift.
 const app = fileURLToPath(new URL('../../', import.meta.url));
 const programs = fileURLToPath(new URL('./mac_media/', import.meta.url));
-const runner = file => join(app, 'macos/Runner', file);
+const shared = ['Scribe.swift', 'CallRecorder.swift'].map(file => join(app, 'apple', file));
 const sdk = name => process.platform === 'darwin' && spawnSync('xcrun', ['--sdk', name, '--find', 'swiftc']).status === 0;
 const skip = sdk('macosx') ? false : 'needs a Mac with Xcode';
 
@@ -45,7 +45,7 @@ function program(name, ...files) {
 }
 
 test('a recording\'s voice opened, and the time someone missed of one', { skip }, () => {
-  const voice = program('voice', runner('Scribe.swift'), runner('CallRecorder.swift'));
+  const voice = program('voice', ...shared);
   const folder = join(dir, 'voices');
   mkdirSync(folder);
   voice('make', '12', folder);
@@ -59,7 +59,7 @@ test('a recording\'s voice opened, and the time someone missed of one', { skip }
 
 test('a picture pasted', { skip }, () => {
   // Its own section of the file, with the file's own imports: the rest of it needs the rest of the app.
-  const file = readFileSync(runner('DeskChannels.swift'), 'utf8');
+  const file = readFileSync(join(app, 'macos/Runner/DeskChannels.swift'), 'utf8');
   const section = file.split('  // MARK: Choosing pictures\n')[1].split('\n  // MARK: ')[0];
   const part = join(dir, 'DeskChannels.swift');
   writeFileSync(part, file.match(/^import .+$/gm).join('\n') + '\n\nfinal class DeskChannels {\n' + section + '\n}\n');
@@ -68,14 +68,8 @@ test('a picture pasted', { skip }, () => {
   program('paste', part)(folder);
 });
 
-test('the iPhone reads and records a voice as the Mac does', () => {
-  for (const file of ['Scribe.swift', 'CallRecorder.swift']) {
-    assert.equal(readFileSync(join(app, 'ios/Runner', file), 'utf8'), readFileSync(runner(file), 'utf8'), file);
-  }
-});
-
-test('and those files are ones an iPhone can be built with', { skip: sdk('iphoneos') ? false : 'needs a Mac with the iPhone\'s SDK' }, () => {
+test('the files that read and record a voice are ones an iPhone can be built with', { skip: sdk('iphoneos') ? false : 'needs a Mac with the iPhone\'s SDK' }, () => {
   const target = ['-sdk', run('xcrun', ['--sdk', 'iphoneos', '--show-sdk-path']).trim(), '-target', 'arm64-apple-ios16.0'];
   const folder = modules(join(dir, 'iphone'), 'Flutter', ...target);
-  swiftc(...target, '-typecheck', '-I', folder, ...['Scribe.swift', 'CallRecorder.swift'].map(file => join(app, 'ios/Runner', file)));
+  swiftc(...target, '-typecheck', '-I', folder, ...shared);
 });

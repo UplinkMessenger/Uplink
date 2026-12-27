@@ -231,10 +231,12 @@ void main() {
   test('what is not a place or a group is passed over, and a space takes no more groups than it holds', () async {
     final a = await come('a', const Offset2(300, 300));
     final b = await come('b', const Offset2(320, 300));
-    sessions['b']!.sayPlace({'t': 'os', 'x': 'left', 'y': double.nan});
+    expect(() => sessions['b']!.sayPlace({'t': 'os', 'x': 'left', 'y': double.nan}), returnsNormally);
     // Once b's own last word about its place is in.
     await _until(() => a.placeOf('b').at == const Offset2(320, 300));
+    expect(() => sessions['b']!.sayPlace({'t': 'os', 'x': 12, 'y': double.infinity}), returnsNormally);
     await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(a.placeOf('b').at, const Offset2(320, 300));
     sessions['b']!.sayPlace({'t': 'os', 'x': 99999, 'y': -5});
     await _until(() => a.placeOf('b').at == const Offset2(OpenWorld.width, 0), 'held to the floor');
     sessions['b']!.sayPlace({'t': 'osg', 'g': [{'i': '', 'n': 'x'}, 'nonsense', {'i': 'ok', 'n': 'N' * 200, 'x': 10, 'y': 10, 'at': 5}]});

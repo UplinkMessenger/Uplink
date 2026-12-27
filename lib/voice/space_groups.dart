@@ -1,14 +1,11 @@
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import 'package:uplink_crypto/crypto.dart';
 
-/// Groups of spaces in the Spaces tab, named by the person: each a heading the spaces under it can be folded away
-/// beneath. Spaces in no group stand at the top, as before. A linked Discord server is a group of its own
-/// (lib/voice/discord.dart),
-/// not one of these.
+/// A named, collapsible group in the Spaces tab. Ungrouped spaces come first.
+/// A linked Discord server forms its own group.
 ///
 /// Kept with the device's choices (`space_groups`): the groups in order, which space is in which (by its seed), and which
 /// are folded. The account's devices have the same groups with the same spaces in them (lib/account/shared_parts.dart);
@@ -29,6 +26,7 @@ class SpaceGroups extends ChangeNotifier {
 
   AppState? _app;
   List<SpaceGroup> _groups = const [];
+
   /// Which group each space is in: a space's seed to its group's id.
   final Map<String, String> _of = {};
   final Set<String> _folded = {};
@@ -44,97 +42,58 @@ class SpaceGroups extends ChangeNotifier {
 
   /// Takes the groups as the account's other devices have them (lib/account/shared_parts.dart); what is folded here
   /// stays folded.
-  void take(List<SpaceGroup> groups, Map<String, String> of) {
-    final ids = {for (final g in groups) g.id};
-    final filed = {for (final e in of.entries) if (ids.contains(e.value)) e.key: e.value};
-    final same = groups.length == _groups.length && [for (var i = 0; i < groups.length; i++) groups[i].id == _groups[i].id && groups[i].name == _groups[i].name].every((x) => x);
-    if (same && mapEquals(filed, _of)) return;
-    _groups = List.of(groups);
+  String _kept = '';
+
+  /// Apply each edit immediately. A drag may use a newly created group's id in the same frame.
+  String? _edit(String action, {String id = '', String name = '', String? folder, List<SpaceGroup> groups = const [], Map<String, String> of = const {}}) {
+    final next = rust.spaceFolders(
+      kept: _kept,
+      action: action,
+      id: id,
+      name: name,
+      folder: folder,
+      groups: [for (final g in groups) (id: g.id, name: g.name)],
+      filed: [for (final e in of.entries) (seed: e.key, folder: e.value)],
+    );
+    if (action != 'begin' && next.kept == _kept) return next.created;
+    _kept = next.kept;
+    if (action == 'begin') unread = next.unread;
+    _groups = [for (final g in next.groups) SpaceGroup(g.id, g.name)];
     _of
       ..clear()
-      ..addAll(filed);
-    _keep();
+      ..addEntries(next.filed.map((e) => MapEntry(e.seed, e.folder)));
+    _folded
+      ..clear()
+      ..addAll(next.folded);
+    if (action != 'begin') _app?.set('space_groups', _kept);
+    notifyListeners();
+    return next.created;
   }
 
-  /// Loads what was kept in [app]'s choices; a space filed under a group that is gone is left in none. Only the first
-  /// call does anything.
+  void take(List<SpaceGroup> groups, Map<String, String> of) => _edit('take', groups: groups, of: of);
   void start(AppState app) {
     if (_app != null) return;
     _app = app;
-    try {
-      final j = jsonDecode(app.choice('space_groups', '{}')) as Map;
-      _groups = [
-        for (final g in (j['groups'] as List? ?? const []))
-          if (g is Map && g['id'] is String && g['n'] is String) SpaceGroup(g['id'] as String, g['n'] as String),
-      ];
-      final ids = {for (final g in _groups) g.id};
-      for (final e in ((j['of'] as Map?) ?? const {}).entries) {
-        if (ids.contains(e.value)) _of['${e.key}'] = '${e.value}';
-      }
-      _folded.addAll([for (final f in (j['folded'] as List? ?? const [])) '$f']);
-    } catch (_) {
-      unread = true;
-    }
-    notifyListeners();
+    _kept = app.choice('space_groups', '{}');
+    _edit('begin');
   }
 
   @visibleForTesting
   void reset() {
     _app = null;
     unread = false;
+    _kept = '';
     _groups = const [];
     _of.clear();
     _folded.clear();
   }
 
-  void _keep() {
-    _app?.set('space_groups', jsonEncode({'groups': [for (final g in _groups) g.toJson()], 'of': _of, 'folded': _folded.toList()}));
-    notifyListeners();
-  }
-
-  /// The group [seed]'s space is in, or null.
   String? groupOf(String seed) => _of[seed];
-
   SpaceGroup? byId(String id) => _groups.where((g) => g.id == id).firstOrNull;
-
-  /// A new group named [name]; its id.
-  String make(String name) {
-    final id = NetCrypto.hex(NetCrypto.randomBytes(6));
-    _groups = [..._groups, SpaceGroup(id, name.trim().isEmpty ? 'Group' : name.trim())];
-    _keep();
-    return id;
-  }
-
-  void rename(String id, String name) {
-    if (name.trim().isEmpty) return;
-    _groups = [for (final g in _groups) g.id == id ? SpaceGroup(id, name.trim()) : g];
-    _keep();
-  }
-
-  /// Takes the group away; its spaces go back to the top.
-  void delete(String id) {
-    _groups = [for (final g in _groups) if (g.id != id) g];
-    _of.removeWhere((_, g) => g == id);
-    _folded.remove(id);
-    _keep();
-  }
-
-  /// Puts [seed]'s space in [groupId], or in no group.
-  void move(String seed, String? groupId) {
-    if (groupId == null || byId(groupId) == null) {
-      _of.remove(seed);
-    } else {
-      _of[seed] = groupId;
-    }
-    _keep();
-  }
-
-  /// Whether the group with [id] (one of these, or a Discord server's `discord:<guild>`) is folded away.
+  String make(String name) => _edit('make', name: name)!;
+  void rename(String id, String name) => _edit('rename', id: id, name: name);
+  void delete(String id) => _edit('delete', id: id);
+  void move(String seed, String? groupId) => _edit('file', id: seed, folder: groupId);
   bool folded(String id) => _folded.contains(id);
-
-  /// Folds the group with [id] away, or opens it again.
-  void fold(String id, bool on) {
-    on ? _folded.add(id) : _folded.remove(id);
-    _keep();
-  }
+  void fold(String id, bool on) => _edit(on ? 'fold' : 'unfold', id: id);
 }

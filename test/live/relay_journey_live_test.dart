@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:uplink_core/uplink_core.dart' show OwnHow;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
@@ -96,7 +97,7 @@ class _CallPort implements FriendCallsPort {
       network.run(() async => (await device.board.send(peer, envelope, urgent: urgent)).sent);
   @override
   Future<void> sendMine(Envelope envelope) async {
-    await device.port.sendMine(envelope, hubOnly: true, room: 'kept');
+    if (device.mine case final key?) await device.board.sendToOwn(envelope, key: key, hubOnly: true, room: OwnHow.kept);
   }
 }
 
@@ -134,7 +135,7 @@ Future<void> _ringAndDecline(WidgetTester tester, LiveFriend a, LiveFriend b) as
     _step(JourneyStep.ringCard);
     Buddies.instance = b.buddies;
     FriendCalls.instance = callee;
-    expect(callee.received(incoming.single, mine: false), isTrue);
+    expect(await callee.received(incoming.single, mine: false), isTrue);
     expect(voice.ringing?.callId, caller.ringingOut);
     expect(voice.ringing?.channel.room, joined!.room);
     debugPrint('${b.relay.code}: incoming call received');
@@ -145,16 +146,18 @@ Future<void> _ringAndDecline(WidgetTester tester, LiveFriend a, LiveFriend b) as
     await waitForUi(tester, 'decline returned to caller', () => replies.isNotEmpty && find.text('Video call').evaluate().isEmpty);
     expect(voice.ringing, isNull);
     Buddies.instance = a.buddies;
-    expect(caller.received(replies.single, mine: false), isTrue);
+    expect(await tester.runAsync(() => caller.received(replies.single, mine: false)), isTrue);
     expect(caller.ringingOut, isNull);
     expect(caller.ended.value, endsWith(' declined'));
     debugPrint('${a.relay.code}: decline received');
   } finally {
-    if (joined != null) caller.left(joined!);
     if (voice.ringing case final ring?) voice.clearRing(ring);
     FriendCalls.instance = saved;
     Buddies.instance = null;
     await tester.runAsync(() async {
+      if (joined != null) await caller.left(joined!);
+      await caller.close();
+      await callee.close();
       await sa.cancel();
       await sb.cancel();
     });

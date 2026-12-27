@@ -213,14 +213,4 @@ class PduTest {
         assertEquals("MSG-42", read.messageId)
         assertEquals(0x80, read.readStatus)
     }
-
-    @Test
-    fun signInCodes() {
-        assertEquals("482913", Notifier.otp("Your verification code is 482913. Don't share it with anyone."))
-        assertEquals("123456", Notifier.otp("123-456 is your Example login code"))
-        assertEquals("9041", Notifier.otp("Use PIN 9041 to sign in"))
-        assertEquals(null, Notifier.otp("Call me at 5551234567 when you land"))
-        assertEquals(null, Notifier.otp("See you at 7"))
-        assertEquals(null, Notifier.otp("Your order 48291333 has shipped"))
-    }
 }

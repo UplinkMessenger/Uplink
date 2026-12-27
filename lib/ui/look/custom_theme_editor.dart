@@ -5,8 +5,9 @@
 /// taken in from one (lib/appearance/look_file.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
-import 'dart:convert' show utf8;
+import 'dart:typed_data' show Uint8List;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -96,7 +97,7 @@ Future<void> pasteTheme(BuildContext context, AppState app) async {
 /// Whether looks can be saved to files and taken in from them here: a computer's app and the Android phone's, which
 /// save and choose files (lib/files/file_platform.dart). Not a browser's tab, which keeps no file of its own to hand
 /// to Save, nor an iPhone's, which has no Save yet.
-bool get lookFilesHere => !kIsWeb && FilePlatform.canSave && FilePlatform.canPick;
+bool get lookFilesHere => core.screenLookFiles(web: kIsWeb, save: FilePlatform.canSave, pick: FilePlatform.canPick);
 
 /// Saves [theme] to a .uplinklook where the person says, with the custom CSS in use if there is any ([CustomCss.used]).
 Future<void> exportLook(BuildContext context, AppState app, CustomTheme theme) async {
@@ -133,8 +134,7 @@ Future<String?> readLookText(String path) async {
   await for (final piece in File(path).openRead(0, LookFile.mostBytes + 1)) {
     bytes.addAll(piece);
   }
-  if (bytes.length > LookFile.mostBytes) return null;
-  return utf8.decode(bytes, allowMalformed: true);
+  return core.screenLookText(Uint8List.fromList(bytes), LookFile.mostBytes);
 }
 
 /// The picker can return more than one copy even when asked for one. Read
@@ -143,7 +143,9 @@ Future<String?> readPickedLook(List<PickedFile> picked) async {
   try {
     return await readLookText(picked.first.path);
   } finally {
-    for (final copy in picked.where((p) => p.owned)) {
+    final rows = core.screenCircleRows([for (final p in picked) p.owned], true);
+    for (final i in rows) {
+      final copy = picked[i];
       try {
         await File(copy.path).delete();
       } on FileSystemException {
@@ -192,7 +194,7 @@ Future<void> takeLookFile(BuildContext context, AppState app, String text) async
   Future<void> open(String? css) => push<void>(context, (_) => CustomThemeEditor(app: app, start: look.theme, pasted: true, css: css));
   final css = look.css;
   if (css == null) return open(null);
-  final mine = CustomCss.text(app).trim().isNotEmpty;
+  final mine = core.spaceNonempty(CustomCss.text(app)) != null;
   await showChoices(context, title: '${look.theme.name} comes with custom CSS', choices: [
     Choice('Use its CSS too', Lucide.braces, () => unawaited(open(css)), hint: mine ? 'It takes the place of your own custom CSS.' : 'Its styles go over the look, as in Custom CSS.'),
     Choice('Only its colours and font', Lucide.palette, () => unawaited(open(null)), hint: mine ? 'Your own custom CSS stays as it is.' : null),
@@ -271,10 +273,9 @@ class _CustomThemeEditorState extends State<CustomThemeEditor> {
 
   /// Sets one colour from the mixer's "#RRGGBB"; anything else is left alone. Always opaque.
   void _set(_Part p, String text) {
-    final h = text.replaceFirst('#', '');
-    final v = int.tryParse(h, radix: 16);
-    if (h.length != 6 || v == null) return;
-    final c = Color(0xFF000000 | v);
+    final tint = core.screenTint(text);
+    if (tint == null) return;
+    final c = Color(tint);
     setState(() => _theme = switch (p) {
           _Part.paper => _theme!.copyWith(paper: c),
           _Part.surface => _theme!.copyWith(surface: c),
@@ -286,7 +287,7 @@ class _CustomThemeEditorState extends State<CustomThemeEditor> {
   /// Keeps the look (in [CustomThemeEditor.replacing]'s place when editing) and goes back. Nothing while the look has
   /// a problem.
   void _save() {
-    final theme = _theme!.copyWith(name: _name.text.trim());
+    final theme = _theme!.copyWith(name: core.screenForm(text: _name.text, busy: false, allowEmpty: true)!);
     if (theme.problem != null) return;
     CustomTheme.save(widget.app, theme, replacing: widget.replacing);
     final css = widget.css;
@@ -410,14 +411,14 @@ class _CustomThemeEditorState extends State<CustomThemeEditor> {
                 disabledReason: problem,
                 onPress: _save,
               ),
-              if (problem == null) SettingRow(icon: _icon(Lucide.share2), label: 'Copy its code to share', onPress: () => shareTheme(context, theme.copyWith(name: _name.text.trim()))),
+              if (problem == null) SettingRow(icon: _icon(Lucide.share2), label: 'Copy its code to share', onPress: () => shareTheme(context, theme.copyWith(name: core.screenForm(text: _name.text, busy: false, allowEmpty: true)!))),
               if (problem == null && lookFilesHere)
                 SettingRow(
                   key: const ValueKey('custom-theme-export'),
                   icon: _icon(Lucide.hardDriveDownload),
                   label: 'Save it to a file',
                   hint: Text(CustomCss.used(widget.app).trim().isEmpty ? 'A .uplinklook anyone can open in Appearance' : 'A .uplinklook, with your custom CSS'),
-                  onPress: () => unawaited(exportLook(context, widget.app, theme.copyWith(name: _name.text.trim()))),
+                  onPress: () => unawaited(exportLook(context, widget.app, theme.copyWith(name: core.screenForm(text: _name.text, busy: false, allowEmpty: true)!))),
                 ),
               if (editing)
                 SettingRow(

@@ -1,0 +1,81 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/scheduled.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  if (const String.fromEnvironment('UPLINK_0166_STAGE') != 'receive') return;
+
+  test('0.16.6 reads a newer message and can reopen its own saved copy', () async {
+    for (final channel in ['ghost_desktop/system', 'ghost_messaging/sms']) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(channel), (_) async => null);
+    }
+    final source = Directory('build/upgrade_v0166/messages');
+    final expected = jsonDecode(File('${source.path}/observed.json').readAsStringSync()) as Map;
+    final dir = source.createTempSync('read-');
+    final original = Sms.calls, standalone = Sms.standalone, sender = Scheduled.sender;
+    final sent = <String>[];
+    addTearDown(() {
+      Scheduled.instance.reset();
+      Scheduled.sender = sender;
+      Sms.calls = original;
+      Sms.standalone = standalone;
+      dir.deleteSync(recursive: true);
+    });
+    for (final name in ['standalone.json', 'standalone.json.history', 'identity.key']) {
+      File('${source.path}/maya/$name').copySync('${dir.path}/$name');
+    }
+    Sms.standalone = true;
+    Scheduled.sender = (message) async {
+      sent.add(message.id);
+      return false;
+    };
+    for (var i = 0; i < 2; i++) {
+      final calls = StandaloneCalls(dir, keychain: false);
+      Sms.calls = calls;
+      try {
+        await calls.load();
+        expect(await calls.invokeMethod<Map>('netIdentity'), expected['identity']);
+        expect(jsonDecode((await calls.invokeMethod<String>('buddiesKept'))!), expected['contacts']);
+        expect(calls.chats.readMarks(), expected['marks']);
+        expect(calls.chats.threads, hasLength((expected['threads'] as List).length));
+        for (final before in expected['threads'] as List) {
+          final thread = calls.chats.threads[before['id']]!;
+          expect(thread.address, before['address']);
+          expect(thread.draft, before['draft']);
+          expect(thread.pinned, before['pinned']);
+          expect(thread.muted, before['muted']);
+          expect(thread.archived, before['archived']);
+          expect(thread.unread, before['unread']);
+          final rows = calls.chats.messages(thread.id, 0);
+          if (thread.address == '@ben') {
+            expect(rows.first['body'], 'See you by the lake 🛶');
+            expect(rows.first['date'], 1761000000040);
+            expect(thread.rows.last.mid, 'from-today');
+            expect(rows.skip(1).toList(), before['messages']);
+          } else {
+            expect(rows, before['messages']);
+          }
+        }
+        final app = AppState();
+        await app.load();
+        Scheduled.instance.start(app);
+        expect([for (final m in Scheduled.instance.all) m.toJson()], expected['scheduled']);
+        expect(sent, isEmpty);
+        expect(jsonDecode(app.choice('groups_owed', '[]')), expected['owed']);
+        await Sms.instance.prefsWritten();
+        await calls.flushed();
+        expect(File('${dir.path}/standalone.json.history').existsSync(), isFalse);
+      } finally {
+        Scheduled.instance.reset();
+        calls.close();
+      }
+    }
+  });
+}

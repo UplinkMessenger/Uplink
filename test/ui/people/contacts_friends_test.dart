@@ -17,7 +17,7 @@ import '../../support/fake_friends.dart';
 /// and first in All.
 void main() {
   group('the list (people.dart)', () {
-    final people = gather(
+    List<Someone> people(String whom) => gather(
       [
         const PhoneContact(address: '+15550000001', name: 'Maya Chen'),
         const PhoneContact(address: '+15550000002', name: 'Theo Park', friend: true),
@@ -25,16 +25,18 @@ void main() {
         const PhoneContact(address: '+15550000004', name: 'Sam Rivera', friend: true),
       ],
       [const InboxContact(network: 'telegram', id: '9', name: 'Jo Park')],
+      whom: whom,
     );
+    List<String> names(String whom) => [for (final it in people(whom)) it.name];
 
     test('Friends narrows to the friends alone', () {
-      expect(narrowed(people, 'friends').map((s) => s.name), ['Theo Park', 'Sam Rivera']);
-      expect(narrowed(people, 'all'), hasLength(5), reason: 'All is still everyone');
+      expect(names('friends'), ['Sam Rivera', 'Theo Park']);
+      expect(names('all'), hasLength(5), reason: 'All is still everyone');
     });
 
     test('friends come first, by name; the rest keep the order they came in', () {
-      expect(friendsFirst(people).map((s) => s.name), ['Sam Rivera', 'Theo Park', 'Maya Chen', 'Mom', 'Jo Park']);
-      expect(friendsFirst(narrowed(people, 'telegram')).map((s) => s.name), ['Jo Park'], reason: 'nobody to put first');
+      expect(names('all'), ['Sam Rivera', 'Theo Park', 'Maya Chen', 'Mom', 'Jo Park']);
+      expect(names('telegram'), ['Jo Park'], reason: 'nobody to put first');
     });
   });
 
@@ -46,7 +48,7 @@ void main() {
       Friends.instance = Friends(FakePort('+15551239999')
         ..stand('+15551230002', friend: 'yes')
         ..stand('+15551230003', friend: 'yes'));
-      await Friends.instance.refresh();
+      await Friends.instance.start();
       await _show(tester);
 
       expect(find.text('Friends'), findsOneWidget, reason: 'the chip');
@@ -73,7 +75,7 @@ void main() {
 
     testWidgets('with no friends and no network linked there is nothing to filter by', (tester) async {
       Friends.instance = Friends(FakePort('+15551239999'));
-      await Friends.instance.refresh();
+      await Friends.instance.start();
       await _show(tester);
       expect(find.text('Friends'), findsNothing);
       expect(find.text('All'), findsNothing);

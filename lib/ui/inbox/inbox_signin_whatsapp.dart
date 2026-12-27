@@ -3,10 +3,10 @@ import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../inbox/inbox.dart';
 import '../../inbox/whatsapp.dart';
 import '../../app/keep_running.dart';
 import '../../kit/semantic_colors.dart';
@@ -47,11 +47,20 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
   /// The warning agreed to: only then is WhatsApp asked for a code.
   bool _agreed = false;
 
-  final bool _onPhone = NativeClient.current == NativeClient.android;
+  final bool _onPhone = core.loginDevice(NativeClient.current.name, null).phone;
 
   /// Linking by phone number rather than the QR code.
   late bool _byNumber = _onPhone;
   bool _asking = false;
+
+  core.LoginPairing get _pairing => core.loginPairing(
+    phone: _onPhone,
+    byNumber: _byNumber,
+    drawn: false,
+    qr: widget.network.qr != null,
+    code: widget.network.pairCode != null,
+    available: _code.available,
+  );
 
   @override
   void initState() {
@@ -62,7 +71,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
   void _agree() {
     setState(() => _agreed = true);
     // By number, WhatsApp is asked once there is one.
-    if (!_byNumber) widget.network.begin();
+    if (_pairing.begin) widget.network.begin();
     if (!_onPhone) return;
     // The code is typed or scanned in WhatsApp, in front of Uplink: Uplink stays connected behind it.
     KeepRunning.instance?.signingIn(widget.network.name);
@@ -72,21 +81,24 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
   /// This phone's number to start from, where Android gives it with its country code.
   Future<void> _ownNumber() async {
     final number = await Sms.instance.ownNumber().catchError((_) => null);
-    if (mounted && _phone.text.isEmpty && number != null && number.startsWith('+')) _phone.text = number;
+    if (!mounted) return;
+    final suggested = core.loginNumber(_phone.text, number);
+    if (suggested != null) _phone.text = suggested;
   }
 
   /// Copies the eight-letter code and opens WhatsApp, at its linked devices where it takes that address.
   Future<void> _toWhatsApp(String code) async {
-    await Clipboard.setData(ClipboardData(text: code.replaceAll('-', ''))).catchError((_) {});
-    for (final app in const ['com.whatsapp', 'com.whatsapp.w4b']) {
-      if (await Sms.instance.openApp(app, at: 'https://wa.me/settings/linked_devices').catchError((_) => false)) return;
+    final launch = core.loginWhatsapp(code);
+    await Clipboard.setData(ClipboardData(text: launch.clipboard)).catchError((_) {});
+    for (final app in launch.apps) {
+      if (await Sms.instance.openApp(app, at: launch.link).catchError((_) => false)) return;
     }
     if (mounted) toast(context, 'WhatsApp could not be opened. The code is copied.'.t);
   }
 
   void _byQr() {
     setState(() => _byNumber = false);
-    if (widget.network.qr == null) widget.network.begin();
+    if (_pairing.draw) widget.network.begin();
   }
 
   /// Shows the QR code on another screen: opens the pair room once, puts the code in it and shares the room's link.
@@ -104,7 +116,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
 
   /// The network changed: a new code goes to the pair room too, and once linked the room is told and the screen leaves.
   void _changed() {
-    if (widget.network.state != InboxState.ready) return _code.refresh();
+    if (!core.loginWindow(widget.network.state.name, true).leave) return _code.refresh();
     _code.close(linked: true);
     if (!mounted) return;
     // Once: the chats that come with it are changes too.
@@ -124,9 +136,9 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
 
   /// Linking by phone number. On a phone the code, once it is there, comes first with what to do with it: the rest may be
   /// below the edge of a small screen.
-  Widget _numbered(Tokens t, WhatsApp n, Widget? error) {
+  Widget _numbered(Tokens t, WhatsApp n, Widget? error, core.LoginPairing pairing) {
     final code = n.pairCode;
-    final first = _onPhone && code != null;
+    final first = pairing.codeFirst;
     final number = <Widget>[
       SettingRowBox(
         child: GlacierInput(controller: _phone, type: GlacierInputType.tel, placeholder: '+1 555 010 0199'.t, ariaLabel: 'Your WhatsApp number', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _pair()),
@@ -161,7 +173,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
             icon: _icon(Lucide.externalLink),
             label: 'Copy it and open WhatsApp',
             hint: const Tr('There: Linked devices › Link a device › Link with phone number instead. Or press the notification WhatsApp sends. The code works for about two and a half minutes.'),
-            onPress: () => unawaited(_toWhatsApp(code)),
+            onPress: () => unawaited(_toWhatsApp(code!)),
           )
         else if (code != null)
           SettingRow(
@@ -186,6 +198,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
       listenable: Listenable.merge([n, _code.computer]),
       builder: (context, _) {
         final error = n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger));
+        final pairing = _pairing;
         final sections = <Widget>[
           if (!_agreed) const NetworkWarning(more: whatsAppWarning),
           if (!_agreed) SizedBox(height: t.space(3)),
@@ -207,7 +220,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
                   SettingRow(icon: _icon(Lucide.laptop), label: 'The code is on your computer', hint: computer.isEmpty ? null : Text(computer))
                 else
                   ?_code.computerRow(context, n.name),
-                if (n.qr != null && _code.available)
+                if (pairing.share)
                   SettingRow(
                     icon: _icon(Lucide.share2),
                     label: 'Show it on another screen',
@@ -221,7 +234,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
               ],
             )
           else
-            _numbered(t, n, error),
+            _numbered(t, n, error, pairing),
         ];
         return SignInWindow(
           network: n,

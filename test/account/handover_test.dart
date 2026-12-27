@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/account_crypto.dart';
-import 'package:ghost_messaging/account/handover.dart';
+import 'old_handover.dart';
 import 'package:ghost_messaging/account/handover_hub.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';

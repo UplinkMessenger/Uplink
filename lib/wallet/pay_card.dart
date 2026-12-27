@@ -1,127 +1,74 @@
-/// What the Wallet plugin says in a conversation with a friend, as words. A message between friends is words and
-/// nothing else, kept and copied to one's other devices as words (lib/friends/file_card.dart,
-/// lib/souls/souls_send.dart), so each of these is words
-/// too: a first line anyone can read, in a build with no Wallet plugin or from before it, and a last line for the app.
-///
-/// - [WalletAsk]: "What's your wallet address?" A friend with the plugin answers it with a press.
-/// - [WalletAddress]: "My wallet address is 0x…", and which chains it is good on. This is how a friend's address is
-///   learned: from the friend, in the sealed conversation with them, never typed and never looked up anywhere.
-/// - [WalletPayment]: "I sent you 0.05 MON on Monad.", with the transfer's hash. Anyone can write those words, so
-///   a card says coins were sent only once the chain itself shows that transfer (lib/wallet/payments.dart).
-///
-/// A card is the whole of a message or it is no card: words with one of these lines somewhere in them are words.
+/// What the wallet says in a chat with a friend, as words: they can be read by anyone, and their last line is for the app
+/// (native/core/src/money/cards.rs reads and writes them). A card is the whole of a message or it is none.
 library;
 
-import 'dart:convert';
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'chains.dart';
 
-/// The longest note that goes with a payment, as souls' is.
-const walletNoteMost = 80;
+/// The longest note that goes with a payment.
+final walletNoteMost = core.walletNoteLimit();
 
-final _marker = RegExp(r'\n(?:Wallet payment|Wallet address|Wallet ask|Wallet request): [^\n]*\s*$');
+/// [text] as a list's preview shows it: a card without the line that is for the app. Any other words come back as they are.
+String walletPreview(String text) => core.cardLine(text);
 
-/// [text] as a list's preview shows it: one of these cards without its last line, which is for the app and not for
-/// reading. Any other words come back as they are.
-String walletPreview(String text) {
-  if (!text.startsWith('I sent you ') && !text.startsWith('My wallet address is ') && !text.startsWith(WalletAsk.line) && !text.startsWith(WalletRequest.opening)) return text;
-  return text.replaceFirst(_marker, '');
-}
+/// Whether [body] may be one of these cards, by how it starts: asked before any of them is read.
+bool walletCardLike(String body) => core.likeCard(body);
 
-/// Whether [body] may be one of these cards, by how it starts: asked before any of them is parsed.
-bool walletCardLike(String body) {
-  final t = body.trimLeft();
-  return t.startsWith('I sent you ') || t.startsWith('My wallet address is ') || t.startsWith(WalletAsk.line) || t.startsWith(WalletRequest.opening);
-}
+sealed class WalletCard {
+  const WalletCard();
+  String get words;
 
-Map? _json(String line, String mark) {
-  if (!line.startsWith(mark)) return null;
-  try {
-    final j = jsonDecode(line.substring(mark.length));
-    return j is Map ? j : null;
-  } catch (_) {
-    return null;
+  /// [body] as one of these cards; null for every other message.
+  static WalletCard? of(String body) {
+    final it = core.readCard(body);
+    if (it == null) return null;
+    switch (it.kind) {
+      case core.CardKind.ask:
+        return const WalletAsk();
+      case core.CardKind.address:
+        return WalletAddress(address: it.address, chains: it.chains);
+      case core.CardKind.payment || core.CardKind.request:
+        final asset = WalletAsset.ofId(it.coin)!, value = BigInt.parse(it.amount);
+        if (it.kind == core.CardKind.request) return WalletRequest(asset: asset, value: value, to: it.address, id: it.request, note: it.note);
+        return WalletPayment(asset: asset, value: value, to: it.address, tx: it.hash, note: it.note, request: it.request.isEmpty ? null : it.request, words: body, claim: it.claim);
+    }
   }
+
+  static String _write(core.CardKind kind, {String address = '', List<int> chains = const [], WalletAsset? asset, BigInt? value, String note = '', String request = ''}) =>
+      core.writeCard((kind: kind, address: address, chains: chains, coin: asset?.id ?? '', amount: '${value ?? ''}', note: note, hash: '', request: request, claim: ''))!;
 }
 
 /// Asking a friend for their wallet address.
-@immutable
-class WalletAsk {
+class WalletAsk extends WalletCard {
   const WalletAsk();
-
-  static const line = 'What\'s your wallet address? I\'d like to send you some coins.';
-  static const _mark = 'Wallet ask: 1';
-
-  String get words => '$line\n$_mark';
-
-  static WalletAsk? of(String body) => body.trim() == '$line\n$_mark' ? const WalletAsk() : null;
+  @override
+  String get words => WalletCard._write(core.CardKind.ask);
 }
 
-/// A wallet address someone shared, and the chains it is theirs on: Monad.
-///
-/// Builds before 2026-12-10 also offered Ethereum, Base and Solana, and their cards may name those chains and carry a
-/// Solana address ("s"). Such a card is still read: the chains this build doesn't send on, and the Solana address, are
-/// left out, and a card that names none of this build's chains is words.
+/// A wallet address someone shared, and the numbers of the chains that it is theirs on.
 @immutable
-class WalletAddress {
+class WalletAddress extends WalletCard {
   const WalletAddress({required this.address, required this.chains});
-
-  /// One address on one chain.
-  factory WalletAddress.on(WalletChain chain, String address) => WalletAddress(address: address, chains: [chain.id]);
-
-  /// The address, checksummed.
   final String address;
-
-  /// The chains it is theirs on, by number, in the order [WalletChain.known] has them: at least one. An address made
-  /// by a contract can be someone's on one chain and nobody's on another, so coins are only ever sent to an address on
-  /// a chain its owner named.
   final List<int> chains;
 
-  static const _mark = 'Wallet address: ';
-
-  /// Every address it shares: what is kept as this account's own.
-  List<String> get addresses => [address];
-
-  /// The address as it is shown.
-  String get shown => address;
+  bool goodOn(WalletChain chain) => addressOn(chain) != null;
 
   /// The address to send to on [chain]; null where it isn't theirs there.
-  String? addressOn(WalletChain chain) => goodOn(chain) ? address : null;
+  String? addressOn(WalletChain chain) => core.walletCardAddress(address: address, chains: chains, chain: chain.id);
 
-  String get words => 'My wallet address is $address.\n$_mark${jsonEncode({'a': address, 'c': chains})}';
+  @override
+  String get words => WalletCard._write(core.CardKind.address, address: address, chains: chains);
 
-  /// The chains as words: "Monad".
-  String get chainWords => _andList([for (final c in chains) WalletChain.of(c)!.name]);
+  List<core.WalletReceiving> get _on => core.walletReceiving(chains);
 
-  /// What it receives, network by network: "MON and USDC on Monad".
-  String get receiveWords => [
-        for (final c in chains)
-          '${[for (final a in WalletAsset.known) if (a.chain.id == c) a.symbol].join(' and ')} on ${WalletChain.of(c)!.name}',
-      ].join(' · ');
+  /// "Monad", "Monad and Monad testnet".
+  String get chainWords => _on.map((it) => it.name).join(' and ');
 
-  bool goodOn(WalletChain chain) => chains.contains(chain.id);
-
-  static final _chainId = RegExp(r'^[1-9][0-9]{0,8}$');
-
-  static WalletAddress? of(String body) {
-    final lines = body.trim().split('\n');
-    if (lines.length != 2) return null;
-    final j = _json(lines[1], _mark);
-    final a = j?['a'], c = j?['c'], sol = j?['s'];
-    if (j == null || c is! List || c.isEmpty || c.length > 16 || c.any((x) => x is! int || !_chainId.hasMatch('$x')) || c.toSet().length != c.length) return null;
-    if (j.length != 1 + (j.containsKey('a') ? 1 : 0) + (j.containsKey('s') ? 1 : 0) || a is! String || (sol != null && (sol is! String || sol.isEmpty))) return null;
-    final address = EthAddress.tidy(a);
-    if (address == null || address != a || EthAddress.same(address, EthAddress.zero)) return null;
-    // The first line as the build that wrote the card wrote it: with a Solana address, an older build named it too.
-    if (lines[0] != (sol is String ? 'My wallet address is $address, and $sol on Solana.' : 'My wallet address is $address.')) return null;
-    // Only the chains this build sends on; a card from an older build that named none of them is words.
-    final chains = [for (final chain in WalletChain.known) if (c.contains(chain.id)) chain.id];
-    if (chains.isEmpty) return null;
-    return WalletAddress(address: address, chains: chains);
-  }
+  /// What it receives on each: "MON and USDC on Monad".
+  String get receiveWords => [for (final chain in _on) '${chain.symbols.join(' and ')} on ${chain.name}'].join(' · ');
 
   @override
   bool operator ==(Object other) => other is WalletAddress && other.address == address && listEquals(other.chains, chains);
@@ -129,132 +76,52 @@ class WalletAddress {
   int get hashCode => Object.hash(address, Object.hashAll(chains));
 }
 
-/// Coins sent to a friend: what ([asset]: a chain's own coin, or USDC on it), how many, to which address, the
-/// transfer's hash, and a note ('' for none).
-@immutable
-class WalletPayment {
-  WalletPayment({required this.chain, required this.value, required this.to, required this.tx, this.note = '', WalletAsset? asset, this.request})
-      : asset = asset ?? WalletAsset.nativeOf(chain),
-        assert(asset == null || asset.chain == chain);
-  final WalletChain chain;
-
-  /// What was sent; the chain's own coin unless it says otherwise.
+/// Coins that someone says they sent.
+class WalletPayment extends WalletCard {
+  const WalletPayment({required this.asset, required this.value, required this.to, required this.tx, this.note = '', this.request, required this.words, required this.claim});
   final WalletAsset asset;
-
-  /// The request it pays ([WalletRequest.id]), where it pays one.
-  final String? request;
-
-  /// How many, in the smallest unit: more than none.
   final BigInt value;
-
-  /// The address they went to, checksummed.
   final String to;
 
-  /// The transfer's hash: "0x" and 64 hex digits, in lower case.
+  /// The transfer's hash.
   final String tx;
   final String note;
 
-  static const _mark = 'Wallet payment: ';
-  static final _first = RegExp(r'^I sent you ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z][A-Za-z ]{1,19})\.$');
-  static final _digits = RegExp(r'^[1-9][0-9]{0,40}$');
+  /// The request it pays ([WalletRequest.id]), where it pays one.
+  final String? request;
+  @override
+  final String words;
 
-  /// A note as it is sent: one line, its ends trimmed, [walletNoteMost] characters at most.
-  static String tidyNote(String note) {
-    final one = note.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return one.length > walletNoteMost ? one.substring(0, walletNoteMost).trim() : one;
-  }
+  /// What it claims: two cards that say the same of the same transfer are one claim.
+  final String claim;
 
-  /// "0.05 MON", "25 USDC".
-  String get amount => '${coinsWords(value, places: asset.places)} ${asset.symbol}';
+  WalletChain get chain => asset.chain;
 
-  /// "0.05 MON on Monad", "25 USDC on Monad": the amount with its network, as it is shown everywhere.
+  /// "0.05 MON on Monad".
   String get label => asset.amount(value);
 
-  String get words => 'I sent you $label.\n${note.isEmpty ? '' : '${tidyNote(note)}\n'}$_mark${jsonEncode({'c': chain.id, if (request != null) 'r': request, if (!asset.native) 't': asset.contract, 'to': to, 'tx': tx, 'v': '$value'})}';
-
-  /// What this card claims, as one line: two cards that say the same of the same transfer are one claim.
-  String get claim => '${chain.id}:${asset.native ? '' : asset.contract!.toLowerCase()}:$tx:${to.toLowerCase()}:$value';
-
-  static WalletPayment? of(String body) {
-    final lines = body.trim().split('\n');
-    if (lines.length != 2 && lines.length != 3) return null;
-    final j = _json(lines.last, _mark);
-    final c = j?['c'], t = j?['t'], r = j?['r'], to = j?['to'], tx = j?['tx'], v = j?['v'];
-    if (j != null && j.containsKey('r') && (r is! String || !WalletRequest.goodId(r))) return null;
-    if (j == null || j.length != 4 + (j.containsKey('t') ? 1 : 0) + (j.containsKey('r') ? 1 : 0) || c is! int || to is! String || tx is! String || v is! String || !_digits.hasMatch(v)) return null;
-    final chain = WalletChain.of(c);
-    final address = chain?.tidyAddress(to);
-    if (chain == null || address == null || address != to || chain.tidyTx(tx) != tx) return null;
-    // A token is one this build sends on that chain, named by its contract exactly as the app names it.
-    final asset = t == null ? WalletAsset.nativeOf(chain) : (t is String ? WalletAsset.token(c, t) : null);
-    if (asset == null || (t != null && t != asset.contract)) return null;
-    final value = BigInt.parse(v);
-    // The line a person reads must say what the line for the app says: the same coins on the same chain.
-    final m = _first.firstMatch(lines.first);
-    if (m == null || m.group(2) != asset.symbol || m.group(3) != chain.name || parseCoins(m.group(1)!, places: asset.places) != value) return null;
-    final note = lines.length == 3 ? lines[1] : '';
-    if (note.length > walletNoteMost || note != tidyNote(note) || (lines.length == 3 && note.isEmpty)) return null;
-    return WalletPayment(chain: chain, value: value, to: address, tx: tx, note: note, asset: asset, request: r is String ? r : null);
-  }
+  /// A note as it is sent: in one line, and no longer than [walletNoteMost].
+  static String tidyNote(String note) => core.cardNote(note);
 }
 
-/// Asking a friend to send an amount: what, how
-/// much, and where to send it, which is the asker's own address on that network, from their connected wallet. A press
-/// on it in the friend's app opens the send page with all of that filled in; the payment that comes back names the
-/// request ([WalletPayment.request]), and the request's card then says it was paid.
-@immutable
-class WalletRequest {
+/// Asking a friend to send an amount to one's own address. The payment that answers it names it.
+class WalletRequest extends WalletCard {
   const WalletRequest({required this.asset, required this.value, required this.to, required this.id, this.note = ''});
   final WalletAsset asset;
-
-  /// How much, in the asset's smallest unit: more than none.
   final BigInt value;
-
-  /// Where to send it: the asker's address on [asset]'s network, checksummed.
   final String to;
 
-  /// The request's name, 16 hex digits made up afresh: what the payment names.
+  /// 16 hex digits, made up afresh.
   final String id;
   final String note;
 
-  static const opening = 'I\'m asking for ';
-  static const _mark = 'Wallet request: ';
-  static final _first = RegExp(r"^I'm asking for ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z][A-Za-z ]{1,19})\.$");
-  static final _id = RegExp(r'^[0-9a-f]{16}$');
-  static final _digits = RegExp(r'^[1-9][0-9]{0,40}$');
-
-  static bool goodId(String id) => _id.hasMatch(id);
-
-  /// A fresh name for a request.
-  static String newId([math.Random? random]) {
-    final r = random ?? math.Random.secure();
-    return [for (var i = 0; i < 8; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
-  }
+  static String newId() => core.walletRequestId();
 
   /// "25 USDC on Monad".
   String get label => asset.amount(value);
+  @override
+  String get words => WalletCard._write(core.CardKind.request, address: to, asset: asset, value: value, note: note, request: id);
 
-  String get words => '$opening$label.\n${note.isEmpty ? '' : '${WalletPayment.tidyNote(note)}\n'}$_mark${jsonEncode({'c': asset.chain.id, 'id': id, if (!asset.native) 't': asset.contract, 'to': to, 'v': '$value'})}';
-
-  static WalletRequest? of(String body) {
-    final lines = body.trim().split('\n');
-    if (lines.length != 2 && lines.length != 3) return null;
-    final j = _json(lines.last, _mark);
-    final c = j?['c'], id = j?['id'], t = j?['t'], to = j?['to'], v = j?['v'];
-    if (j == null || j.length != (j.containsKey('t') ? 5 : 4) || c is! int || id is! String || !_id.hasMatch(id) || to is! String || v is! String || !_digits.hasMatch(v)) return null;
-    final chain = WalletChain.of(c);
-    final address = chain?.tidyAddress(to);
-    if (chain == null || address == null || address != to || !chain.spendable(address)) return null;
-    final asset = t == null ? WalletAsset.nativeOf(chain) : (t is String ? WalletAsset.token(c, t) : null);
-    if (asset == null || (t != null && t != asset.contract)) return null;
-    final value = BigInt.parse(v);
-    final m = _first.firstMatch(lines.first);
-    if (m == null || m.group(2) != asset.symbol || m.group(3) != chain.name || parseCoins(m.group(1)!, places: asset.places) != value) return null;
-    final note = lines.length == 3 ? lines[1] : '';
-    if (note.length > walletNoteMost || note != WalletPayment.tidyNote(note) || (lines.length == 3 && note.isEmpty)) return null;
-    return WalletRequest(asset: asset, value: value, to: address, id: id, note: note);
-  }
+  /// Whether [body] is a payment for just this.
+  bool isPaidBy(String body) => core.paysRequest(words, body);
 }
-
-/// "Monad", "Monad and Monad testnet": words joined as a sentence joins them.
-String _andList(List<String> words) => words.length <= 2 ? words.join(' and ') : '${words.sublist(0, words.length - 1).join(', ')} and ${words.last}';

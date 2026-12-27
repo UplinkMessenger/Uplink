@@ -10,10 +10,28 @@ library;
 
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 export 'files_http_io.dart' if (dart.library.js_interop) 'files_http_web.dart';
 
 /// An answer from the relay: its status, and its body as it comes.
 typedef FilesAnswer = ({int status, Stream<List<int>> body});
+
+/// A relay may ask us to wait before trying again. Keep that delay with the response it belongs to.
+class FilesWait extends StreamView<List<int>> {
+  FilesWait(super.stream, this.seconds);
+  final int seconds;
+
+  static Stream<List<int>> withHeader(Stream<List<int>> body, String? header) {
+    final seconds = core.filesRetryAfter(header);
+    return seconds == null ? body : FilesWait(body, seconds);
+  }
+
+  static int? of(FilesAnswer answer) => switch (answer.body) {
+    FilesWait(:final seconds) => seconds,
+    _ => null,
+  };
+}
 
 /// What [FilesApi] asks of HTTP: [send] a request and hand back the answer once its status is known, the body still
 /// to read. Every way of not reaching the relay comes out as a FilesError of status 0.
@@ -27,5 +45,6 @@ abstract class FilesHttp {
 
 /// A silent response is retried through the ordinary offline path.
 /// Allow extra time before headers when sending a large request body.
-const filesIdle = Duration(seconds: 45);
-Duration filesHeaderWait(int bytes, Duration idle) => idle + Duration(seconds: bytes ~/ 16384);
+final filesPace = core.filesPace();
+final filesIdle = Duration(milliseconds: filesPace.idle);
+Duration filesHeaderWait(int bytes, Duration idle) => idle + Duration(milliseconds: core.filesHeaderExtra(bytes));

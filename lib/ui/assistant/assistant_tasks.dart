@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -41,8 +42,6 @@ enum UplinkStarter {
     sdk => "I'd like to use the Uplink SDK to".t,
   };
 
-  static String get hint => 'Includes repository locations, build steps and pull request guidance.'.t;
-
   static void choose(BuildContext chip, ValueChanged<UplinkStarter> start) {
     final box = chip.tokens.desktopMenus ? null : chip.findRenderObject();
     final rtl = Directionality.of(chip) == TextDirection.rtl;
@@ -51,7 +50,7 @@ enum UplinkStarter {
       chip,
       anchor: RightClick.inOverlay(chip, at),
       anchorRight: !rtl,
-      title: hint,
+      title: 'Uplink prompts'.t,
       choices: [for (final starter in values) Choice(starter.label, starter.icon, () => start(starter))],
     );
   }
@@ -80,7 +79,9 @@ enum TaskLayout {
     terminal => 'Compact log with commands and costs'.t,
   };
 
-  static TaskLayout of(ClaudeNetwork n) => values.where((l) => l.name == n.layout).firstOrNull ?? focus;
+  static TaskLayout of(ClaudeNetwork n) => values.byName(
+    core.assistantArrange(items: const [], layout: n.layout, filter: 'all', total: 0, archived: false).layout,
+  );
   static void choose(BuildContext context, ClaudeNetwork n) => showChoices(
     context,
     title: 'Task layout'.t,
@@ -91,26 +92,27 @@ enum TaskLayout {
 /// Both plugins use the normal inbox composer and thread panel. Only the list
 /// of roots is laid out here. All views act on the same underlying task.
 class AssistantTasks extends StatelessWidget {
-  const AssistantTasks({super.key, required this.network, required this.threads, required this.open, required this.menu, required this.start, this.selected});
+  const AssistantTasks({super.key, required this.network, required this.threads, required this.open, required this.menu, this.selected});
   final ClaudeNetwork network;
   final InboxThreads threads;
   final void Function(InboxMessage) open, menu;
-  final ValueChanged<UplinkStarter> start;
   final String? selected;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final layout = TaskLayout.of(network);
-    final filter = network.filterIn(network.id);
-    final tasks = threads.timeline.reversed.toList();
-    DateTime updated(InboxMessage m) {
-      final last = threads.repliesOf(m.id).lastOrNull?.date ?? m.date;
-      final at = network.dm.stateOf(m.id).at;
-      return at > last.millisecondsSinceEpoch ? DateTime.fromMillisecondsSinceEpoch(at) : last;
-    }
-
-    if (layout == TaskLayout.timeline) tasks.sort((a, b) => updated(b).compareTo(updated(a)));
+    final timeline = threads.timeline.toList();
+    final stats = network.dm.stats;
+    final plan = core.assistantArrange(items: [
+      for (final m in timeline)
+        (status: core.TaskStatus.values[network.dm.stateOf(m.id).status.index],
+          at: network.dm.stateOf(m.id).at, latest: (threads.repliesOf(m.id).lastOrNull?.date ?? m.date).millisecondsSinceEpoch),
+    ], layout: network.layout, filter: network.filterIn(network.id), total: stats?.total ?? 0, archived: stats?.archived ?? false);
+    final layout = TaskLayout.values.byName(plan.layout);
+    final filter = plan.filter;
+    final tasks = [for (final i in plan.order) timeline[i]];
+    final times = {for (final (i, m) in timeline.indexed) m.id: plan.updated[i]};
+    DateTime updated(InboxMessage m) => DateTime.fromMillisecondsSinceEpoch(times[m.id]!);
     final terminal = layout == TaskLayout.terminal;
     final key = ValueKey((network.id, layout, filter));
     final ink = t.color('app-ink');
@@ -167,7 +169,7 @@ class AssistantTasks extends StatelessWidget {
                     style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.5),
                   ),
                 ),
-                if (!network.assistant.isLocal && !network.dm.ready && ClaudeNetwork.canRun)
+                if (core.screenAssistantSettings(local: network.assistant.isLocal, ready: network.dm.ready, run: ClaudeNetwork.canRun))
                   GlacierPressable(
                     onPressed: () => push<void>(context, (_) => SettingsSectionScreen(network.id)),
                     builder: (_, state) => Padding(
@@ -178,58 +180,19 @@ class AssistantTasks extends StatelessWidget {
                       ),
                     ),
                   ),
-                const SizedBox(height: 20),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 408),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final starter in UplinkStarter.values)
-                        GlacierPressable(
-                          key: ValueKey('starter-${starter.name}'),
-                          semanticLabel: starter.label,
-                          onPressed: () => start(starter),
-                          builder: (_, state) => Container(
-                            margin: const EdgeInsets.symmetric(vertical: 3),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            constraints: const BoxConstraints(minHeight: 48),
-                            decoration: BoxDecoration(
-                              color: t.color(state.focused || state.pressed ? 'app-paper-3' : 'app-paper-2'),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                AppIcon(starter.icon, size: 18, color: accent),
-                                const SizedBox(width: 12),
-                                Expanded(child: Text('${starter.opening}…', style: pageText(t, 14, weight: 'medium', height: 1.35))),
-                                const SizedBox(width: 8),
-                                AppIcon(Lucide.arrowRight, size: 15, color: t.color('app-ink-3')),
-                              ],
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 8),
-                      Text(UplinkStarter.hint, textAlign: TextAlign.center, style: pageText(t, 12, color: t.color('app-ink-2'), height: 1.4)),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
         );
       }
       if (layout == TaskLayout.board) {
-        final groups = <String, List<InboxMessage>>{'Needs you'.t: [], 'Working'.t: [], 'Done'.t: []};
-        for (final m in tasks) {
-          final state = network.dm.stateOf(m.id).status;
-          groups[state == ClaudeTaskStatus.asking
-                  ? 'Needs you'.t
-                  : state.open
-                  ? 'Working'.t
-                  : 'Done'.t]!
-              .add(m);
-        }
-        final lanes = groups.entries.where((e) => e.value.isNotEmpty).toList();
+        final labels = ['Needs you'.t, 'Working'.t, 'Done'.t];
+        final groups = <String, List<InboxMessage>>{
+          for (final (i, lane) in plan.lanes.indexed) labels[i]: [for (final index in lane) timeline[index]],
+        };
+        final entries = groups.entries.toList();
+        final rows = core.screenCircleRows([for (final e in entries) e.value.isNotEmpty], true);
+        final lanes = [for (final i in rows) entries[i]];
         return LayoutBuilder(
           builder: (context, bounds) {
             final wide = bounds.maxWidth >= 760 && lanes.length > 1;
@@ -290,18 +253,7 @@ class AssistantTasks extends StatelessWidget {
           },
         );
       }
-      // Pin one actionable task. The remaining inbox stays newest first,
-      // including when a question is answered or the current task finishes.
-      InboxMessage? featured;
-      if (layout == TaskLayout.focus && filter != 'archived') {
-        InboxMessage? firstWith(ClaudeTaskStatus status) => tasks.where((m) => network.dm.stateOf(m.id).status == status).firstOrNull;
-        featured = firstWith(ClaudeTaskStatus.asking) ?? firstWith(ClaudeTaskStatus.running) ?? firstWith(ClaudeTaskStatus.waiting);
-        if (featured != null && featured != tasks.first) {
-          tasks
-            ..remove(featured)
-            ..insert(0, featured);
-        }
-      }
+      final featured = plan.featured == null ? null : timeline[plan.featured!];
       return ListView.builder(
         padding: EdgeInsets.symmetric(horizontal: layout == TaskLayout.timeline ? 16 : 0, vertical: terminal ? 0 : 10),
         itemCount: tasks.length,
@@ -353,7 +305,8 @@ class AssistantTasks extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        // Over a handful of tasks there is nothing to narrow, unless some of them are put away.
+        if (plan.showFilters) Container(
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: rule)),
           ),
@@ -363,7 +316,8 @@ class AssistantTasks extends StatelessWidget {
             child: Row(
               children: [
                 for (final f in network.filtersIn(network.id))
-                  GlacierPressable(
+                  // The board's lanes are the rest of them.
+                  if (layout != TaskLayout.board || f.id == 'all' || f.id == 'archived' || f.id == filter) GlacierPressable(
                     key: ValueKey('filter-${f.id}'),
                     selected: f.id == filter,
                     onPressed: () => network.setFilterIn(network.id, f.id),
@@ -492,13 +446,13 @@ class _Task extends StatelessWidget {
     final subtle = terminal ? const Color(0xFF99ADB9) : t.color('app-ink-3');
     final color = _tone(t, status, terminal: terminal);
     final edge = ink.withValues(alpha: .11);
-    final prompt = message.text.trim().isEmpty ? message.media.firstOrNull?.name ?? 'Attachment'.t : message.text.trim();
     final last = replies.lastOrNull;
-    final preview = status == ClaudeTaskStatus.running && state.doing.isNotEmpty
-        ? state.doing
-        : last?.text.trim().isNotEmpty == true
-        ? last!.text.trim()
-        : last?.media.firstOrNull?.name ?? '';
+    final words = core.screenTaskText(
+      prompt: message.text, file: message.media.firstOrNull?.name, running: status == ClaudeTaskStatus.running,
+      doing: state.doing, reply: last?.text, media: last?.media.firstOrNull?.name,
+    );
+    final prompt = words.prompt ?? 'Attachment'.t;
+    final preview = words.preview;
     final title = card?.title ?? message.sender;
     TextStyle style(double size, {Color? fg, bool bold = false, double tracking = 0}) =>
         pageText(t, size, weight: bold ? 'semibold' : 'regular', color: fg ?? ink, height: 1.35, tracking: tracking, mono: terminal);

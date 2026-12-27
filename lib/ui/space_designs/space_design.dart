@@ -6,12 +6,14 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../friends/buddies.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../sms.dart';
 import 'package:uplink_voice/call_sound.dart';
 import '../../voice/call_wait.dart';
@@ -168,8 +170,6 @@ class SpaceCall {
     this.chatBuilder,
     this.extras = const [],
     this.chatBelow = false,
-    this.chatShown = true,
-    this.onChatBelow,
     this.listening,
     this.hands = 0,
     this.rung,
@@ -179,16 +179,16 @@ class SpaceCall {
   /// many listen, with a listener count"): Raise hand for a listener, and, for whoever manages the space, making it a
   /// stage or ending one, with how many are listening.
   static List<SpaceExtra> stageExtras(VoiceSession s, HangoutRoom? room) {
-    if (room == null || !s.channel.hasVoice) return const [];
+    if (room == null) return const [];
+    final actions = core.pageCallStage(voice: s.channel.hasVoice, stage: room.stage, locked: s.locked, manage: room.canManage);
     final (:listening, :hands) = stageCount(s, room);
     return [
-      if (room.stage && s.locked)
-        SpaceExtra(label: s.hand ? 'Lower your hand' : 'Raise your hand', icon: LucideMore.hand, builtIn: true, run: (_) => s.raiseHand(!s.hand)),
-      if (room.canManage)
+      if (actions.hand)
+        SpaceExtra(label: s.hand ? 'Lower your hand' : 'Raise your hand', icon: LucideMore.hand, run: (_) => s.raiseHand(!s.hand)),
+      if (actions.manage)
         SpaceExtra(
           label: room.stage ? 'End the stage · $listening listening${hands > 0 ? ' · $hands ✋' : ''}' : 'Make it a stage',
           icon: Lucide.megaphone,
-          builtIn: true,
           run: (context) async {
             final ok = await room.setStage(!room.stage);
             if (context.mounted) {
@@ -203,20 +203,17 @@ class SpaceCall {
   final FriendRung? rung;
 
   /// How many in [s] listen on [room]'s stage, this device among them, and how many of them have a hand raised.
-  static ({int listening, int hands}) stageCount(VoiceSession s, HangoutRoom room) => (
-        listening: [if (room.listens(room.me)) room.me, for (final id in s.members.keys) if (room.listens(id)) id].length,
-        hands: (s.hand ? 1 : 0) + s.members.values.where((m) => m.hand).length,
-      );
+  static ({int listening, int hands}) stageCount(VoiceSession s, HangoutRoom room) => core.screenStageCount([
+    (listening: room.listens(room.me), hand: s.hand),
+    for (final member in s.members.values) (listening: room.listens(member.id), hand: member.hand),
+  ]);
 
-  /// What a stage says of itself to everyone in it (GMFB-29: "some people speak, many listen, with a listener count"):
-  /// "Stage · 12 listening", and to whoever manages it how many hands are raised. Until now only the manager was told
-  /// the count, in a menu's row.
   static String stageLine(int listening, {int hands = 0}) =>
       'Stage · $listening listening${hands > 0 ? ' · $hands ${hands == 1 ? 'hand' : 'hands'} raised' : ''}';
 
   /// Whether this device may invite people into [channel]'s call: never a group's (its members' alone, and it has no
   /// [room]), and in a space with roles only where this device's role may invite.
-  static bool mayInvite(VoiceChannel channel, HangoutRoom? room) => channel.group == null && (room == null || room.can(Perm.invite));
+  static bool mayInvite(VoiceChannel channel, HangoutRoom? room) => core.pageCanInvite(channel.group != null, room?.can(Perm.invite));
 
   /// The music played to the call, as one of those in it; null while nothing plays.
   static SpacePerson? musicPerson() {
@@ -231,7 +228,7 @@ class SpaceCall {
   static int reads = 0;
 
   /// The call [Voice] is in, as it stands now; null when there is none. [minimize] puts the page away.
-  static SpaceCall? live({VoidCallback? minimize, bool chatBelow = false, bool chatShown = true, VoidCallback? onChatBelow}) {
+  static SpaceCall? live({VoidCallback? minimize, bool chatBelow = false}) {
     final v = Voice.instance;
     final s = v.session;
     if (s == null) return null;
@@ -264,7 +261,7 @@ class SpaceCall {
           id: m.id,
           // A hand raised to speak on a stage, before the name, wherever the name is drawn (GMFB-29).
           name: m.hand ? '✋ ${v.nameOf(m.id)}' : v.nameOf(m.id),
-          muted: m.muted || (room != null && !room.heard(m.id)) || v.silenced(m.id),
+          muted: core.pageCallMuted(muted: m.muted, heard: room?.heard(m.id), silenced: v.silenced(m.id)),
           mutedForAll: room?.mutedForAll(m.id) ?? false,
           mutedForMe: v.silenced(m.id),
           guest: m.guest,
@@ -278,7 +275,11 @@ class SpaceCall {
         ),
       ?musicPerson(),
     ];
-    final stage = room != null && room.stage && s.channel.hasVoice ? stageCount(s, room) : null;
+    final tools = core.pageCallTools(
+      stage: room?.stage ?? false, voice: s.channel.hasVoice, locked: s.locked, muted: room?.mutedForAll(meId),
+      video: s.video, screen: s.screen, camera: RtcMedia.choosesCamera,
+    );
+    final stage = tools.stage ? stageCount(s, room!) : null;
     return SpaceCall(
       channel: s.channel,
       people: people,
@@ -290,8 +291,6 @@ class SpaceCall {
       // ([wait]). And what no call says: its plugins, and the name of a friend who said none here (Voice.nameOf).
       changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance, FriendCalls.instance.rung]),
       chatBelow: chatBelow,
-      chatShown: chatShown,
-      onChatBelow: onChatBelow,
       listening: stage?.listening,
       // Hands are raised to whoever can bring people up to speak.
       hands: stage != null && room!.canManage ? stage.hands : 0,
@@ -302,12 +301,12 @@ class SpaceCall {
       video: s.video,
       micLocked: s.locked,
       micLockedWhy: s.locked ? room?.micLockedWhy : null,
-      micLockedByRole: s.locked && room != null && !room.mutedForAll(meId),
+      micLockedByRole: tools.micByRole,
       videoLocked: s.videoLocked,
       screen: s.screen,
       onScreen: canOfferScreenShare(s) ? (context) => unawaited(toggleScreenShare(context, s)) : null,
       onFlip: s.canFlipCamera ? () => unawaited(s.flipCamera()) : null,
-      onCamera: s.video && !s.screen && RtcMedia.choosesCamera ? (context) => unawaited(showCameraChoices(context)) : null,
+      onCamera: tools.camera ? (context) => unawaited(showCameraChoices(context)) : null,
       since: s.since,
       wait: CallWaitBuilder.now(v),
       coming: CallWaitBuilder.coming(v),
@@ -328,9 +327,9 @@ class SpaceCall {
       chatBuilder: room == null ? null : ({double bottom = 0}) => HangoutChat(room: room, bottom: bottom),
       // Sharing the screen, first in the call's menu (GMFB-27), where this device can.
       extras: [
-        if (canOfferScreenShare(s)) SpaceExtra(label: screenShareLabel(s), icon: LucideMore.screenShare, builtIn: true, run: (context) => unawaited(toggleScreenShare(context, s))),
+        if (canOfferScreenShare(s)) SpaceExtra(label: screenShareLabel(s), icon: LucideMore.screenShare, hint: s.screen ? null : 'A screen or a window, to everyone here'.t, run: (context) => unawaited(toggleScreenShare(context, s))),
         // Away from the call with its picture floating over the app (GMFB-64), where there is a picture to float.
-        if (CallPictures.anyIn(s)) SpaceExtra(label: FloatWords.popOut, icon: LucideMore.pictureInPicture, builtIn: true, hint: 'Keep the picture over the app', run: popOutCall),
+        if (CallPictures.anyIn(s)) SpaceExtra(label: FloatWords.popOut, icon: LucideMore.pictureInPicture, hint: 'Keep the picture over the app', run: popOutCall),
         ...stageExtras(s, room),
         ...CallPlugins.extras(),
         // In a browser, what its call leaves out, said where the call's choices are.
@@ -338,7 +337,6 @@ class SpaceCall {
           SpaceExtra(
             label: 'In a browser',
             icon: Lucide.info,
-            builtIn: true,
             run: (context) => showChoices(context, title: 'In a browser', header: const Text(callsInBrowser), choices: [
               Choice('Voice and video settings', LucideMore.headphones, () => push(context, (_) => const SettingsSectionScreen('voice'))),
             ]),
@@ -418,45 +416,30 @@ class SpaceCall {
   /// out its own Chat button and its chat panel.
   final bool chatBelow;
 
-  /// Under the call ([chatBelow]): whether that chat is shown now, and what puts it away and brings it back. The
-  /// call's own Chat button does that there, in place of opening a panel of its own. Null: nothing to put away, and
-  /// no button.
-  final bool chatShown;
-  final VoidCallback? onChatBelow;
-
   /// While the space is a stage (GMFB-29): how many in the call listen, shown to everyone under the space's name
   /// ([stageLine]); null where it is not a stage. [hands]: how many hands are raised, known here only to whoever
   /// manages the stage (0 for everyone else).
   final int? listening;
   final int hands;
 
-  /// Whether the call draws its Chat button: always on its own page, and under the split where the chat there can be
-  /// put away.
-  bool get hasChatButton => !chatBelow || onChatBelow != null;
-
   /// The level at which someone counts as talking (RippleAvatar.talking).
   static const talking = RippleAvatar.talking;
 
   SpacePerson get me => people.first;
-  List<SpacePerson> get others => [for (final p in people.skip(1)) if (!p.music) p];
-  List<SpacePerson> get withVideo => [for (final p in people) if (p.video) p];
+  late final _list = core.pageCallList([for (final p in people) (music: p.music, video: p.video)]);
+  List<SpacePerson> get others => [for (final i in _list.others) people[i]];
+  List<SpacePerson> get withVideo => [for (final i in _list.videos) people[i]];
 
   /// How many people are in it: the music is not one.
-  int get count => people.where((p) => !p.music).length;
+  int get count => _list.count;
 
   /// Who is loudest now, if anyone is talking (not muted): the "active speaker".
   SpacePerson? loudest(Map<String, double> now) {
-    SpacePerson? best;
-    var most = talking;
-    for (final p in people) {
-      final l = now[p.id] ?? 0;
-      // The music is loud all the time and is nobody speaking.
-      if (!p.music && !p.muted && l > most) {
-        best = p;
-        most = l;
-      }
-    }
-    return best;
+    final index = core.screenLoudest([
+      for (final p in people)
+        (id: p.id, me: p.me, screen: p.screen, muted: p.music || p.muted, order: 0, level: now[p.id] ?? 0.0),
+    ], talking);
+    return index == null ? null : people[index];
   }
 
   /// Whether [p] counts as talking at the levels [now]: not muted and louder than [talking].
@@ -466,11 +449,7 @@ class SpaceCall {
   Widget chat({double bottom = 0}) => chatBuilder?.call(bottom: bottom) ?? const _NoChat();
 
   /// How long this device has been in the call, as a clock: 4:05, 1:02:09.
-  String clock(DateTime now) {
-    final d = now.difference(since ?? now);
-    final m = d.inMinutes, s = d.inSeconds % 60;
-    return m >= 60 ? '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}' : '$m:${s.toString().padLeft(2, '0')}';
-  }
+  String clock(DateTime now) => core.spokenTime(now.difference(since ?? now).inMilliseconds);
 }
 
 /// [child], which says that nobody else is in the call ("Waiting for others to join"), only once the call is through:
@@ -549,7 +528,7 @@ abstract final class SpaceWords {
   static String mute(SpaceCall c) => c.muted ? 'Unmute' : 'Mute';
   static String video(SpaceCall c) => c.video ? 'Stop video' : 'Video';
   static String deafen(SpaceCall c) => c.deafened ? 'Undeafen' : 'Deafen';
-  static const leave = 'Leave', chat = 'Chat', invite = 'Invite', settings = 'Settings', devices = 'Devices', flip = 'Flip camera';
+  static const leave = 'Leave', chat = 'Chat', invite = 'Invite', settings = 'Settings', devices = 'Devices';
 
   /// The mark on someone who isn't heard, and its words (GMFB-49), so anyone can tell which mute it is: a lock where a
   /// moderator muted them for everyone, a crossed speaker where only this device stopped hearing them, the crossed
@@ -557,17 +536,12 @@ abstract final class SpaceWords {
   static LucideIcon mutedIcon(SpacePerson p) => p.mutedForAll ? Lucide.lock : (p.mutedForMe ? LucideMore.volumeX : LucideMore.micOff);
   static String mutedWords(SpacePerson p) => p.mutedForAll ? 'muted for everyone' : (p.mutedForMe ? 'muted for you' : 'muted');
   static LucideIcon videoIcon(SpaceCall c) => c.video ? Lucide.video : LucideMore.videoOff;
-  static const LucideIcon flipIcon = Lucide.refreshCw;
   static LucideIcon deafenIcon(SpaceCall c) => c.deafened ? LucideMore.headphoneOff : LucideMore.headphones;
 }
 
 /// A space's call as a page: built again from the call as it changes, and closed when the call ends.
 class SpaceCallPage extends StatefulWidget implements UsagePage {
-  const SpaceCallPage({super.key, this.inline = false, this.chatBelow = false, this.chatShown = true, this.onChatBelow});
-
-  /// With [chatBelow]: whether the chat under the call is shown, and what shows and hides it ([SpaceCall.onChatBelow]).
-  final bool chatShown;
-  final VoidCallback? onChatBelow;
+  const SpaceCallPage({super.key, this.inline = false, this.chatBelow = false});
 
   /// Drawn as the top of a computer's pane with the space's chat under it (SpaceSplit): no Chat button or chat panel
   /// of its own, and nothing to put away to (the pane is the space's own page). Always [inline] too.
@@ -621,16 +595,18 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
     _again = null;
     final v = Voice.instance, s = v.session;
     if (s == null) {
-      _again = Timer(const Duration(seconds: 1), () {
+      _again = Timer(Duration(milliseconds: core.pageCallRecheck()), () {
         setState(() {});
         _changed();
       });
       return;
     }
     final since = s.since;
-    if (since == null || !s.joined || (v.media?.micLive.value ?? true)) return;
-    final left = CallWait.micPatience - DateTime.now().difference(since);
-    if (left > Duration.zero) _again = Timer(left + const Duration(milliseconds: 50), _changed);
+    final next = core.routeMicDelay(
+      waiting: true, joined: s.joined, live: v.media?.micLive.value ?? true,
+      elapsed: since == null ? null : DateTime.now().difference(since).inMicroseconds,
+    );
+    if (next != null) _again = Timer(Duration(microseconds: next), _changed);
   }
 
   CircleManifest? get _circleNow {
@@ -681,14 +657,14 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
   /// The page, which is the call's: nothing floats over it while it is on the screen (GMFB-64).
   Widget _build(BuildContext context) {
     final minimize = widget.chatBelow ? null : _close;
-    final call = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow, chatShown: widget.chatShown, onChatBelow: widget.onChatBelow);
+    final call = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow);
     if (call == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: call.changes,
       builder: (context, _) {
         final current = Voice.instance.session;
         final studio = current != null && ((CallRecorder.supported && CallPlugins.recordingEnabled(current.channel)) || current.recording != null || CallRecorder.instance.finishing);
-        final now = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow || studio, chatShown: widget.chatShown, onChatBelow: widget.onChatBelow) ?? call;
+        final now = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow || studio) ?? call;
         // What the plugins put over the call (Slots.callBanner): a line everyone must see.
         final session = Voice.instance.session;
         // Someone else's shared screen, large over the call until put away (GMFB-27); or whoever this device pinned
@@ -742,11 +718,14 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
 /// open space's (its floor is its page: OpenSpaces.isCall), or where the app's shell draws the call itself.
 bool openSpaceCall(BuildContext context) {
   final s = Voice.instance.session;
-  if (s == null || !s.channel.hangout || OpenSpaces.isCall(s)) return false;
   // On a narrow phone the call's page is the page itself (inlineSpaceCall), so there is nothing to push over it; in a
   // wide window it is the top of the space's own page in the pane, its chat under it, the list beside it left as it
   // is (SpaceSplit).
-  if (AppShell.maybeOf(context) != null) return false;
+  if (!core.pageCallVisible(
+    session: s != null, hangout: s?.channel.hangout ?? false, floor: s != null && OpenSpaces.isCall(s), beside: AppShell.maybeOf(context) != null,
+  )) {
+    return false;
+  }
   Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
     settings: const RouteSettings(name: 'space-call'),
     transitionDuration: const Duration(milliseconds: 280),
@@ -765,7 +744,11 @@ bool openSpaceCall(BuildContext context) {
 /// the call: a call that is not a space's, an open space's
 /// floor, and beside a list, where the space's own page holds it over its chat.
 Widget? inlineSpaceCall(BuildContext context, VoiceSession? s) {
-  if (s == null || !s.channel.hangout || OpenSpaces.isCall(s) || AppShell.wideOf(context)) return null;
+  if (s == null || !core.pageCallVisible(
+    session: true, hangout: s.channel.hangout, floor: OpenSpaces.isCall(s), beside: AppShell.wideOf(context),
+  )) {
+    return null;
+  }
   return SpaceCallPage(key: ValueKey('inline-call-${s.channel.room}'), inline: true);
 }
 

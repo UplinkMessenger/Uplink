@@ -3,9 +3,8 @@
 /// label must never become a quotation in a generated summary.
 library;
 
-import 'dart:convert';
-
 import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../chat/effects.dart' show SentWith, sentWith;
@@ -18,20 +17,11 @@ import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 
 abstract final class ChatMapData {
-  static String inboxKey(String network, String chat) => 'inbox:$network:$chat';
-  static String threadKey(String parent, String root) => 'thread:${jsonEncode([parent, root])}';
+  static String inboxKey(String network, String chat) => core.chatMapInboxKey(network, chat);
+  static String threadKey(String parent, String root) => core.chatMapThreadKey(parent, root);
 
-  static Set<String> bookmarks(AppState? app, String chat) {
-    final value = app?.choice('map_bookmarks_$chat', '') ?? '';
-    if (value.isEmpty) return {};
-    try {
-      final decoded = jsonDecode(value);
-      if (decoded is List) return decoded.whereType<String>().toSet();
-    } on FormatException {
-      // Treat malformed preferences as an empty list.
-    }
-    return {};
-  }
+  static Set<String> bookmarks(AppState? app, String chat) =>
+      core.chatMapBookmarks(app?.choice(core.chatMapBookmarkKey(chat), '') ?? '').toSet();
 
   static RailMark inbox(InboxMessage m, InboxNetwork network, String title) => RailMark(
     id: m.id,
@@ -51,13 +41,9 @@ abstract final class ChatMapData {
 
   /// Everyone blocked, by id, as [Buddies.isBlocked] answers for each: where two friends are kept under one id, the
   /// first is the one that counts ([Buddies.byId]). One walk of the friends for a whole chat's marks ([space]).
-  static Set<String> blockedIds() {
-    final seen = <String>{}, blocked = <String>{};
-    for (final b in Buddies.instance.all) {
-      if (seen.add(b.id) && b.state == 'blocked') blocked.add(b.id);
-    }
-    return blocked;
-  }
+  static Set<String> blockedIds() => core.chatMapBlocked([
+    for (final b in Buddies.instance.all) (id: b.id, state: b.state),
+  ]).toSet();
 
   /// [blocked]: [blockedIds], from whoever makes a whole chat's marks at once; with none, the friends are asked for
   /// this one writer.
@@ -70,7 +56,7 @@ abstract final class ChatMapData {
       mine: m.from == me,
       name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
       text: m.text,
-      attachment: m.text.isEmpty ? m.what : '',
+      attachment: m.text.isEmpty ? m.summary : '',
       summarize: m.from == me || !(blocked?.contains(m.from) ?? Buddies.instance.isBlocked(m.from)),
     );
   }
@@ -81,21 +67,21 @@ abstract final class ChatMapData {
   /// and for all its marks whenever a message comes.
   static SentWith said(Message m) => _said[m] ??= sentWith(m.body);
 
-  static bool isNotice(Message m) => const {'key', 'background', 'group', 'call', 'device', 'moved', 'contested'}.contains(m.notice);
+  static bool isNotice(Message m) => core.chatMapNotice(m.notice);
 
   /// [blocked]: whether whoever sent it is blocked, where the caller has asked ([Buddies.isBlockedAddress]).
   static RailMark text(Message m, String sender, {bool? blocked}) {
     final words = said(m).text, preview = FileCard.preview(words);
-    final file = preview != words;
+    final file = preview != words, quiet = isNotice(m);
     return RailMark(
       id: m.key,
       at: m.date.millisecondsSinceEpoch,
       who: m.outgoing ? 'me' : m.address,
       mine: m.outgoing,
       name: m.outgoing ? 'You' : sender,
-      text: isNotice(m) || file ? '' : words,
+      text: quiet || file ? '' : words,
       attachment: file ? preview : m.attachments.firstOrNull?.name ?? '',
-      quiet: isNotice(m),
+      quiet: quiet,
       summarize: m.notice == null && (m.outgoing || !(blocked ?? Buddies.instance.isBlockedAddress(m.address))),
     );
   }

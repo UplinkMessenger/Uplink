@@ -3,6 +3,7 @@ import '../../app/native_client.dart';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -28,43 +29,34 @@ import '../../site.dart';
 /// computer alone: it is for a computer's browser.
 const _extensionPage = '$siteUrl/docs/browser-extension/';
 
-/// The services the Uplink keys extension (messaging/extension) captures — the ones it's worth suggesting on this
-/// screen. Google Messages has its own guide; LinkedIn is no longer in the extension.
-const _extensionServices = {'messenger', 'instagram', 'discord', 'twitter', 'slack'};
-
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
-bool get _onComputer => switch (NativeClient.current) {
-  NativeClient.iphone || NativeClient.android => false,
-  NativeClient.desktop || NativeClient.browser || NativeClient.other => true,
-};
+core.LoginOffer _offer(AccountHelper n) {
+  final s = n.service;
+  return core.loginOffer((
+    service: s.id,
+    client: NativeClient.current.name,
+    supportsCode: s.byCode,
+    hasApp: s.androidApp != null,
+    hasPage: s.page != null,
+    pages: SignInPage.here,
+    ready: n.state == InboxState.ready,
+    ownSession: n.ownSession,
+    workspaces: s.workspaces,
+    passcode: s.passcode,
+  ));
+}
 
-/// Whether [s] is signed in to with a code here: scanned from a computer's screen, or handed to the service's own app on
-/// the same Android phone.
-bool _codeHere(HelperService s) => s.byCode && (_onComputer || NativeClient.current == NativeClient.android && s.androidApp != null);
-
-/// Whether [s]'s own sign-in page can be shown in this app.
-bool _pageHere(HelperService s) => s.page != null && SignInPage.here;
-
-/// How a network is signed in to, the first of them that this app can do: a code to scan, the service's own page in the
-/// app, or a browser's sign-in, copied.
-enum _Way {
-  code,
-  page,
-  browser;
-
-  static _Way of(HelperService s) => _codeHere(s) ? code : (_pageHere(s) ? page : browser);
-
+extension on core.LoginWay {
   String warning(HelperService s) => switch (this) {
-    code => s.codeWarning,
-    page => s.pageWarning,
-    browser => s.warning,
+    core.LoginWay.code => s.codeWarning,
+    core.LoginWay.page => s.pageWarning,
+    core.LoginWay.browser => s.warning,
   };
 }
 
-/// The warning in Settings: of the session [n] has, or of the one it would be given here.
-String helperWarning(AccountHelper n) =>
-    (n.state != InboxState.ready ? _Way.of(n.service) : (n.ownSession ? _Way.code : _Way.browser)).warning(n.service);
+/// The warning in Settings for the session held or the one offered here.
+String helperWarning(AccountHelper n) => _offer(n).warning.warning(n.service);
 
 /// Signing in to a network that has an account helper: Messenger, Instagram, Discord, X or Slack (Discord, X and
 /// Slack came on 2026-11-21, and LinkedIn,
@@ -94,6 +86,11 @@ class HelperSignInScreen extends StatefulWidget {
 }
 
 class _HelperSignInScreenState extends State<HelperSignInScreen> {
+  late final _setup = _offer(_n);
+  bool get _onComputer => _setup.computer;
+  bool get _fromComputer => _setup.fromComputer;
+  bool get _waits => _setup.waits;
+
   final _pasted = TextEditingController();
   final _passcode = TextEditingController();
 
@@ -114,20 +111,12 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
       _n.addListener(_came);
       unawaited(CurlSync.instance.pull());
     }
-    if (_extensionServices.contains(_s.id)) _look();
+    if (_setup.extensionAvailable) _look();
   }
 
   void _look() => (widget.synced ?? () => CurlSync.instance.entryOf(_s.id))().then((e) {
         if (mounted) setState(() => e == null ? _finishing = false : _synced = e);
       }).catchError((_) {});
-
-  /// On an Android phone, a sign-in made on the person's computer is what signs this one in. Not Discord's: the session
-  /// its code makes stays on the computer, and a phone has a way of its own ([_codeHere]).
-  late final bool _fromComputer = NativeClient.current == NativeClient.android && !_s.byCode;
-
-  /// And this waits for it: not where it is signed in already and another workspace is to be added, which comes by itself
-  /// as well.
-  late final bool _waits = _fromComputer && _n.state != InboxState.ready;
 
   /// On a phone: the person has no Uplink on a computer, so the steps are shown.
   bool _alone = false;
@@ -135,8 +124,9 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   /// It came while this waited for it: signed in, or only the passcode is missing (X's).
   void _came() {
     if (!mounted) return;
-    if (_n.state == InboxState.ready) return _leave();
-    if (!_n.waitsForPasscode || _finishing) return;
+    final arrival = core.loginIncoming(ready: _n.state == InboxState.ready, passcode: _n.waitsForPasscode, finishing: _finishing);
+    if (arrival == core.LoginArrival.leave) return _leave();
+    if (arrival != core.LoginArrival.passcode) return;
     setState(() => _agreed = _finishing = true);
     _look();
   }
@@ -146,7 +136,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   bool _opened = false;
 
   /// The way in hand: the first one there is here, until the person takes another.
-  late _Way _by = _Way.of(_s);
+  late core.LoginWay _by = _setup.method;
 
   /// What the service's own page ended with, until it is signed in with.
   PageSignIn? _got;
@@ -155,24 +145,24 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   bool _tried = false;
 
   /// As it was opened: the window closes with the title it had, not with that of the next sign-in.
-  late final String _title = _s.workspaces && _n.state == InboxState.ready ? 'Add a ${_s.name} workspace' : 'Sign in to ${_s.name}';
+  late final String _title = _setup.addWorkspace ? 'Add a ${_s.name} workspace' : 'Sign in to ${_s.name}';
 
-  void _agree() {
-    if (_n.state == InboxState.ready && _s.byCode) return _leave(); // meanwhile, by a sign-in that came synced
-    setState(() => _agreed = true);
-    if (_by == _Way.code) unawaited(_n.beginCode());
-  }
+  void _agree() => _way(_by, agree: true);
 
-  /// From the code or the page to the browser's steps, or back. The page is a new one each time.
-  void _way(_Way by) {
-    if (_n.state == InboxState.ready && _s.byCode) return _leave(); // as above
-    if (_by == _Way.code && by != _Way.code) _n.endCode();
+  void _way(core.LoginWay by, {bool agree = false}) {
+    final choice = core.loginChoose(ready: _n.state == InboxState.ready, supportsCode: _s.byCode, previous: _by, next: by);
+    if (choice.leave) return _leave();
+    if (choice.stop) _n.endCode();
     setState(() {
-      _by = by;
-      _got = null;
-      _tried = false;
+      if (agree) {
+        _agreed = true;
+      } else {
+        _by = by;
+        _got = null;
+        _tried = false;
+      }
     });
-    if (by == _Way.code) unawaited(_n.beginCode());
+    if (choice.begin) unawaited(_n.beginCode());
   }
 
   /// The page has the sign-in: signed in with at once, or once the passcode it asks for beside is typed (X's).
@@ -181,7 +171,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     if (!_s.passcode) unawaited(_signInFromPage());
   }
 
-  bool get _canFinish => _got != null && !_n.signingIn && (!_s.passcode || _passcodeWhole);
+  bool get _canFinish => _form.finish;
 
   Future<void> _signInFromPage() async {
     final got = _got;
@@ -198,7 +188,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
 
   /// Signed in with the code: said, and the screen leaves.
   void _codeDone() {
-    if (!mounted || !_agreed || _by != _Way.code || _n.state != InboxState.ready) return;
+    if (!mounted || !_form.leave) return;
     _n.removeListener(_codeDone);
     _leave();
   }
@@ -220,7 +210,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     if (_s.byCode) {
       _n.removeListener(_codeDone);
       // Not while the tree is being taken down: others listen to the network too.
-      if (_by == _Way.code) scheduleMicrotask(_n.endCode);
+      if (_by == core.LoginWay.code) scheduleMicrotask(_n.endCode);
     }
     _pasted.dispose();
     _passcode.dispose();
@@ -239,11 +229,29 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     }
   }
 
-  bool get _passcodeWhole => RegExp(r'^[0-9]{4}$').hasMatch(_passcode.text.trim());
+  // Report only transitions in field validity. Rebuilds and repeated keystrokes
+  // inside the same state reuse the latest decision.
+  late final RegExp? _pattern = _setup.passcodePattern == null ? null : RegExp(_setup.passcodePattern!);
+  bool get _passcodeWhole => _pattern?.hasMatch(_passcode.text.trim()) ?? true;
 
-  // Keyboard submission and the two buttons must check the same fields.
-  bool _canSignIn({bool synced = false}) =>
-      !_n.signingIn && (synced ? _synced != null : _pasted.text.trim().isNotEmpty) && (!_s.passcode || _passcodeWhole);
+  core.LoginFields? _previous;
+  late core.LoginForm _decision;
+
+  core.LoginForm get _form {
+    final fields = (
+      busy: _n.signingIn, complete: _passcodeWhole, got: _got != null,
+      pasted: _pasted.text.trim().isNotEmpty, synced: _synced != null,
+      ready: _n.state == InboxState.ready, workspaces: _s.workspaces, agreed: _agreed, method: _by,
+      alone: _alone, fromComputer: _fromComputer, computer: _onComputer, extensionAvailable: _setup.extensionAvailable,
+    );
+    if (_previous != fields) {
+      _decision = core.loginForm(fields);
+      _previous = fields;
+    }
+    return _decision;
+  }
+
+  bool _canSignIn({bool synced = false}) => synced ? _form.useSynced : _form.paste;
 
   /// Signs in with what was pasted, or ([synced]) with the sign-in the account keeps. Only a pasted one is shared on to
   /// the account's other devices: the other came from there.
@@ -267,15 +275,15 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
         return SignInWindow(
           network: _n,
           title: _title,
-          page: _agreed && _by == _Way.page && _got == null
-              ? SignInPageView(name: _s.name, page: _s.page!, needed: _s.needed, taken: _s.taken, onSignedIn: _fromPage, onOtherWay: () => _way(_Way.browser))
+          page: _form.page
+              ? SignInPageView(name: _s.name, page: _s.page!, needed: _s.needed, taken: _s.taken, onSignedIn: _fromPage, onOtherWay: () => _way(core.LoginWay.browser))
               : null,
           children: !_agreed
               ? _warning(t)
               : switch (_by) {
-                  _Way.code => [CodeSignInSteps(network: _n, onOtherWay: () => _way(_Way.browser))],
-                  _Way.page => _finish(t),
-                  _Way.browser => _steps(t),
+                  core.LoginWay.code => [CodeSignInSteps(network: _n, onOtherWay: () => _way(core.LoginWay.browser))],
+                  core.LoginWay.page => _finish(t),
+                  core.LoginWay.browser => _steps(t),
                 },
         );
       },
@@ -333,8 +341,8 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
                 ]),
               ),
             ),
-            SettingRow(key: const ValueKey('page-again'), icon: _icon(Lucide.rotateCcw), label: 'Sign in on the page again', onPress: () => _way(_Way.page)),
-            SettingRow(key: const ValueKey('page-other-way'), icon: _icon(Lucide.globe), label: 'Use my browser instead', onPress: () => _way(_Way.browser)),
+            SettingRow(key: const ValueKey('page-again'), icon: _icon(Lucide.rotateCcw), label: 'Sign in on the page again', onPress: () => _way(core.LoginWay.page)),
+            SettingRow(key: const ValueKey('page-other-way'), icon: _icon(Lucide.globe), label: 'Use my browser instead', onPress: () => _way(core.LoginWay.browser)),
           ],
         ),
         SizedBox(height: t.space(4)),
@@ -460,7 +468,8 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     final pasting = _opened || _pasted.text.isNotEmpty;
     final busy = _n.signingIn;
     // Adding a workspace beside those signed in (lib/inbox/workspaces.dart), its failure is said while the rest stay in.
-    final error = _n.state == InboxState.ready && !(_s.workspaces && _n.error != null) ? null : _n.error;
+    final form = _form;
+    final error = form.error ? _n.error : null;
     Widget passcodeField() => Padding(
           padding: EdgeInsets.only(bottom: t.space(3)),
           child: GlacierInput(
@@ -483,15 +492,15 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
           ]),
         );
     return [
-      if (_codeHere(_s))
+      if (_setup.code)
         Padding(
           padding: EdgeInsets.only(bottom: t.space(4)),
-          child: Align(alignment: AlignmentDirectional.centerStart, child: button(_onComputer ? 'Scan a code instead' : 'Approve it in {name} instead'.tf({'name': _s.name}), () => _way(_Way.code), key: const ValueKey('helper-by-code'))),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: button(_onComputer ? 'Scan a code instead' : 'Approve it in {name} instead'.tf({'name': _s.name}), () => _way(core.LoginWay.code), key: const ValueKey('helper-by-code'))),
         ),
-      if (_pageHere(_s))
+      if (_setup.page)
         Padding(
           padding: EdgeInsets.only(bottom: t.space(4)),
-          child: Align(alignment: AlignmentDirectional.centerStart, child: button('Sign in on {name}\'s page here instead'.tf({'name': _s.name}), () => _way(_Way.page), key: const ValueKey('helper-by-page'))),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: button('Sign in on {name}\'s page here instead'.tf({'name': _s.name}), () => _way(core.LoginWay.page), key: const ValueKey('helper-by-page'))),
         ),
       // The sign-in the account keeps: one press (X: and its passcode).
       if (_synced != null)
@@ -506,8 +515,8 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
       if (_finishing) ...[
         if (_synced != null) Align(alignment: AlignmentDirectional.centerStart, child: button('Sign in another way'.t, () => setState(() => _finishing = false), key: const ValueKey('helper-another-way'))),
       ] else ...[
-      if (_fromComputer && !_alone) ..._onTheComputer() else ...[
-      if (_onComputer && _extensionServices.contains(_s.id) && _synced == null) extensionSuggestion(),
+      if (form.wait) ..._onTheComputer() else ...[
+      if (form.suggest) extensionSuggestion(),
       if (!_onComputer)
         text('This needs a computer\'s browser (its developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (a note or an email to yourself) and paste it in step 3. Or sign in to ${_s.name} from Uplink on the computer itself.'),
       card(1, 'Sign in to ${_s.name} in a private window', [

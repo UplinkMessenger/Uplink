@@ -1,15 +1,20 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show Logged;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
+import 'package:ghost_messaging/app_core.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
-import 'package:ghost_messaging/net/ledger.dart';
+import 'release/ledger.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
-import 'package:ghost_messaging/net/p2p/p2p.dart';
+import 'release/p2p.dart';
+import 'package:ghost_messaging/net/p2p/p2p.dart' show DirectNode;
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_relay/hub.dart';
@@ -118,7 +123,7 @@ class Account {
 }
 
 /// One device of an account: what it keeps (secrets and choices, as the app's stores), its node, its routes.
-class Install implements PeerBook {
+class Install implements PeerBook, SendLog {
   Install._(this.world, this.account, this.policy, this.network, this.also, {String? device}) : device = device ?? NetCrypto.hex(NetCrypto.randomBytes(16));
 
   /// [was]'s app deleted and put back on the same device: the same account and device name, nothing kept (a test puts
@@ -154,14 +159,23 @@ class Install implements PeerBook {
   int signs = 0;
 
   /// Its friends: whom the direct route links with.
-  final Set<Account> friends = {};
+  late final Set<Account> friends = _Accounts(_know);
 
   /// People a key is held for and the routes reach, who are not friends: someone who has only asked, a member of a
   /// group this install is in.
-  final Set<Account> known = {};
+  late final Set<Account> known = _Accounts(_know);
 
   /// Whether an account is signed in here: its own other devices are then reached through its own name.
-  bool signedIn = true;
+  bool get signedIn => _signedIn;
+  bool _signedIn = true;
+  set signedIn(bool on) {
+    _signedIn = on;
+    _know();
+  }
+
+  void _know() {
+    if (running) board.know();
+  }
 
   /// Set before a start, the app starts with Direct switched off in Settings › Routes.
   bool startOff = false;
@@ -195,7 +209,7 @@ class Install implements PeerBook {
   /// What this install heard about the direct network (`p2p` envelopes), as "card from sam", and the words of the
   /// texts it got.
   List<String> get heard => [for (final r in got) if (r.envelope.kind == P2p.kind) '${r.envelope.body['t']} from ${_nameOf(r.peer.id)}'];
-  List<String> get texts => [for (final r in got) if (r.envelope.kind == 'text') '${r.envelope.body['t']}'];
+  List<String> get texts => [for (final r in got) if (r.envelope.kind == 'words') '${r.envelope.body['t']}'];
 
   String _nameOf(String id) => id == account.id ? account.name : [...friends, ...known].where((a) => a.id == id).firstOrNull?.name ?? id.substring(0, 6);
 
@@ -216,13 +230,18 @@ class Install implements PeerBook {
     return null;
   }
 
+  @override
+  Iterable<Peer> get people => {...friends, ...known}.map(to);
+
   /// The app opens: its node made (not started), its routes set up and started, and what the direct network keeps
   /// read.
   Future<void> start() async {
     node = world.mesh.node(network: network)
       ..failStarts = startFails
       ..hangs = coreHangs;
+    final core = AppCore(now: world.clock.now, timer: world.clock.timer);
     hub = HubCarrier(
+      core: core,
       url: world.memory.url,
       signer: KeysSigner(account.keys),
       retry: const Duration(hours: 1),
@@ -246,12 +265,12 @@ class Install implements PeerBook {
       now: world.clock.now,
       timer: world.clock.timer,
     );
-    board = Switchboard(me: account.id, peers: this, carriers: [hub, p2p.carrier, ...also], now: world.clock.now, timer: world.clock.timer);
+    board = Switchboard(me: account.id, peers: this, carriers: [hub, p2p.carrier, ...also], device: device);
     if (startOff) board.off.add(p2p.carrier.id);
     _sub = board.received.listen(got.add);
+    board.log = this;
     if (keepsLedger) {
       final l = ledger = Ledger(store: plain, me: account.id, device: device, isFriend: (id) => friends.any((f) => f.id == id), now: world.clock.now, timer: world.clock.timer);
-      board.log = l;
       await l.load();
       check = LedgerCheck(ledger: l, board: board, p2p: p2p, relay: () => hub, now: world.clock.now, timer: world.clock.timer)
         ..holders.add((peer, id) => outbox[id])
@@ -290,6 +309,8 @@ class Install implements PeerBook {
     await board.stop();
     await p2p.shutdown();
     await board.dispose();
+    await hub.dispose();
+    await hub.core.running.end();
     await world.settle();
   }
 
@@ -305,24 +326,48 @@ class Install implements PeerBook {
   /// Sends [words] to [to] as a friend's text, by [only] those routes where given. Held in [outbox] until it is
   /// answered, as Friends holds what it sent.
   Future<Delivery> text(Account to, String words, {Set<String>? only, bool urgent = false}) async {
-    final e = Envelope(kind: 'text', body: {'t': words}, at: world.clock.ms);
+    final e = Envelope(kind: 'words', body: {'t': words}, at: world.clock.ms);
     outbox[e.id] = e;
-    late final StreamSubscription<String> answered;
-    answered = board.acked.listen((id) {
-      if (id != e.id) return;
-      outbox.remove(id);
-      unawaited(answered.cancel());
-    });
     final d = await board.send(this.to(to), e, only: only, urgent: urgent);
-    if (d.acked) {
-      outbox.remove(e.id);
-      unawaited(answered.cancel());
-    }
+    if (d.acked) outbox.remove(e.id);
     return d;
   }
 
   @override
+  void logged(Logged what, {required String who, required String id, required String route}) {
+    if (what == Logged.answered) outbox.remove(id);
+    ledger?.logged(what, who: who, id: id, route: route);
+  }
+
+  @override
   String toString() => '${account.name}\'s ${policy.stayUp ? 'computer' : 'phone'}';
+}
+
+/// Accounts, telling of each change as the app's lists do.
+class _Accounts extends SetBase<Account> {
+  _Accounts(this._changed);
+  final void Function() _changed;
+  final _all = <Account>{};
+
+  @override
+  bool add(Account value) => _tell(_all.add(value));
+  @override
+  bool remove(Object? value) => _tell(_all.remove(value));
+  bool _tell(bool changed) {
+    if (changed) _changed();
+    return changed;
+  }
+
+  @override
+  bool contains(Object? element) => _all.contains(element);
+  @override
+  Account? lookup(Object? element) => _all.lookup(element);
+  @override
+  Iterator<Account> get iterator => _all.iterator;
+  @override
+  int get length => _all.length;
+  @override
+  Set<Account> toSet() => {..._all};
 }
 
 /// The account's key as this install's keystore holds it: asked each time, and able to refuse.
@@ -509,4 +554,68 @@ class HandEnd {
   static bool _same(List<int> a, List<int> b) => a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
 
   Future<void> add(Uint8List frame) => stream.add(frame);
+}
+
+/// A second installation on the same in-memory hub and mesh, using the running core's route.
+class CoreInstall implements PeerBook {
+  CoreInstall(this.world, this.account);
+  final World world;
+  final Account account;
+  final device = NetCrypto.hex(NetCrypto.randomBytes(16));
+  final secrets = MemoryFsStore(), plain = MemoryFsStore();
+  late final AppCore core = AppCore(now: world.clock.now, timer: world.clock.timer);
+  late final HubCarrier hub;
+  late final Switchboard board;
+  late final DirectNode direct;
+  Peer get mine => Peer(id: account.id, key: account.mineKey);
+  @override
+  Peer? byId(String id) => id == account.id ? mine : _peers[id];
+  @override
+  Iterable<Peer> get people => _peers.values;
+  final _peers = <String, Peer>{};
+  final got = <Received>[];
+  StreamSubscription<Received>? _received;
+
+  Peer add(Account other) => _peers[other.id] = Peer(
+    id: other.id,
+    key: NetCrypto.netKey(NetCrypto.conversationKey(account.keys, other.keys.public)!),
+    address: '@${other.name}',
+    name: other.name,
+  );
+
+  Future<void> contacts() async {
+    board.know();
+    await core.running.networkContacts('[]', [for (final p in people) (id: p.id, state: 'on', friend: 'yes')]);
+    hub.watch(_peers.keys);
+  }
+
+  Future<void> start() async {
+    final signer = KeysSigner(account.keys);
+    hub = HubCarrier(
+      core: core,
+      url: world.memory.url,
+      signer: signer,
+      retry: const Duration(hours: 1),
+      now: world.clock.now,
+      dial: (url) async => _DeviceLink(await world.memory.dial(url), device),
+    );
+    direct = DirectNode(node: world.mesh.node(), signer: signer, device: device, secrets: secrets, plain: plain, computer: true);
+    board = Switchboard(me: account.id, peers: this, carriers: [hub, direct.carrier], device: device, secrets: secrets, core: core);
+    _received = board.received.listen(got.add);
+    await contacts();
+    direct.attach(board);
+    await board.start();
+    await world.settle();
+    await direct.tryLoad();
+    await world.settle();
+  }
+
+  Future<void> stop() async {
+    await board.stop();
+    await direct.shutdown();
+    await _received?.cancel();
+    await board.dispose();
+    await hub.dispose();
+    await core.end();
+  }
 }

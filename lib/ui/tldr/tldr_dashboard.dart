@@ -1,8 +1,7 @@
 import 'dart:async';
-import 'dart:convert' show jsonEncode, utf8;
-import 'package:crypto/crypto.dart' show sha256;
+import 'dart:convert' show jsonDecode, jsonEncode;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../app_lock/app_lock.dart' show AppLock;
-import '../../tldr/chat_plan.dart';
 import '../chat/conversations.dart' show ConversationsScreen;
 import 'dart:io' show File;
 import 'dart:math' as math;
@@ -18,7 +17,7 @@ import 'package:glacier/glacier.dart';
 import '../../ai/qwen.dart';
 import '../../ai/summary_pacer.dart';
 import '../../ai/summary_sync.dart';
-import '../../ai/tldr_cache.dart';
+import '../../app_core.dart' show AppCore;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show lookCorner;
@@ -76,6 +75,7 @@ import '../workspace/discord_voice_rows.dart' show joinDiscordVoice;
 
 part 'home_widgets.dart';
 part 'tldr_week_view.dart';
+part 'tldr_projection.dart';
 part 'tldr_editor.dart';
 part 'tldr_sources.dart';
 part 'tldr_widgets.dart';
@@ -86,6 +86,17 @@ part 'tldr_visuals.dart';
 part 'tldr_plots.dart';
 part 'tldr_moments.dart';
 part 'tldr_front_page.dart';
+
+TldrSlot? _tileSlot(TldrLayout layout, TldrWidget id) {
+  final i = core.pageItem([for (final slot in layout.slots) slot.id.name], id.name);
+  return i == null ? null : layout.slots[i];
+}
+
+List<T> _tileRows<T>(Iterable<T> input, bool Function(T) matches) {
+  final rows = input.toList(growable: false);
+  final indexes = core.windowIndexes([for (final row in rows) matches(row)]);
+  return [for (final i in indexes) rows[i]];
+}
 
 /// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
@@ -104,11 +115,10 @@ class TldrPane extends StatelessWidget {
   }
 }
 
-/// "Enable TL;DR Dashboard", under the logo's words and at the dashboard's top. [ink]: its words' colour where the
-/// page has its own (Dial-Up's window ink).
+/// "Enable TL;DR Dashboard", under the logo's words. [ink]: its words' colour where the page has its own (Dial-Up's
+/// window ink).
 class TldrSwitch extends StatelessWidget {
-  const TldrSwitch({super.key, this.ink, this.compact = false});
-  final bool compact;
+  const TldrSwitch({super.key, this.ink});
   final Color? ink;
 
   @override
@@ -120,9 +130,9 @@ class TldrSwitch extends StatelessWidget {
       key: const ValueKey('tldr-switch'),
       checked: tldrChosen(app),
       onCheckedChange: (on) => app.setFlag(tldrChoice, on),
-      size: compact ? GlacierSwitchSize.sm : GlacierSwitchSize.md,
+      size: GlacierSwitchSize.md,
       ariaLabel: 'Enable TL;DR Dashboard'.t,
-      label: compact ? null : Tr('Enable TL;DR Dashboard', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink ?? t.color('app-ink-2'))),
+      label: Tr('Enable TL;DR Dashboard', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink ?? t.color('app-ink-2'))),
     );
   }
 }
@@ -157,13 +167,16 @@ class _TldrDashboardState extends State<TldrDashboard> {
   // filters, selection, drafts and scroll position in place.
   void _progress() {
     final week = _week;
-    final needsScan = week == null || (!week.running && week.until.isBefore((widget.clock ?? DateTime.now)().subtract(const Duration(days: 1))));
+    final needsScan = core.tileWeekly(
+      running: week?.running ?? false,
+      until: week?.until.microsecondsSinceEpoch,
+      now: (widget.clock ?? DateTime.now)().microsecondsSinceEpoch,
+    );
     // Checking background work must never start an unrelated weekly scan.
     showChoices(context, title: 'Summary progress'.t, header: _SummaryStatus(day: _day, week: week), choices: [
       Choice(needsScan ? 'Start weekly catch-up'.t : 'Weekly catch-up'.t, Lucide.calendarDays, () {
         if (mounted) unawaited(_showWeek(scan: needsScan));
       }),
-      Choice('Close'.t, Lucide.x, () {}),
     ]);
   }
 
@@ -174,7 +187,14 @@ class _TldrDashboardState extends State<TldrDashboard> {
     if (scan) {
       unawaited(week.scan());
     }
-    final card = await showGeneralDialog<TldrCard>(
+    // Its filter is a sheet on a phone, which stands over a page and not over another panel.
+    final shown = !context.tokens.desktopMenus
+        ? push<TldrCard>(context, (page) => ColoredBox(
+            key: const ValueKey('week-inspector'),
+            color: page.tokens.color('glacier-bg'),
+            child: SafeArea(child: _WeekView(week: week, page: true, back: () => Navigator.of(page).pop(), open: (card) => Navigator.of(page).pop(card))),
+          ))
+        : showGeneralDialog<TldrCard>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Close'.t,
@@ -196,13 +216,23 @@ class _TldrDashboardState extends State<TldrDashboard> {
         ));
       },
     );
+    final card = await shown;
     if (mounted && card != null) openTldrCard(context, card);
   }
 
-  TldrKind? _source;
-  bool _unreadOnly = false;
+  core.DashboardSelection _selection = (source: null, unreadOnly: false, picked: null, missed: false, browseMentions: false);
+  TldrKind? get _source => _selection.source == null ? null : TldrKind.values.byName(_selection.source!);
+  bool get _unreadOnly => _selection.unreadOnly;
   bool _marking = false;
-  ({String key, bool missed})? _picked;
+
+  void _select(core.TileAction action, {TldrKind? source, TldrCard? card, bool? missed, bool unread = false, TldrLayout? layout}) {
+    _selection = core.tileSelect(
+      action: action, selection: _selection, source: source?.name ?? card?.kind.name,
+      picked: card?.key, missed: missed ?? card?.missed, unread: unread,
+      parts: [if (layout != null) for (final slot in layout.slots) slot.id.name],
+    );
+  }
+
   final _spotlight = GlobalKey();
 
   /// A message to read has been on it since it opened, so nothing left is news.
@@ -210,45 +240,44 @@ class _TldrDashboardState extends State<TldrDashboard> {
   final _editorFocus = FocusNode(skipTraversal: true);
   final _drafts = <String, String>{};
   TldrLayout? _editing;
-  final _undo = <TldrLayout>[];
+  late core.DashboardEditor _editor;
   String? _added;
-  bool _browseMentions = false;
   String? _saved;
   TldrLayout _layout = TldrLayout.daily;
+  final _projections = _ProjectionCache();
 
   String get _preference => widget.scope == null ? TldrLayout.preference : '${TldrLayout.preference}:${widget.scope!.key}';
   TldrLayout get _defaultLayout => widget.scope?.hasDms == false ? TldrLayout.community : TldrLayout.daily;
 
-  bool _available(TldrWidget id) => switch (id) {
-    TldrWidget.circles || TldrWidget.handoffs || TldrWidget.planChanges => widget.scope == null,
-    // A layout saved on a different platform must remain editable here.
-    TldrWidget.callRewind => widget.scope?.network == null,
-    TldrWidget.dms || TldrWidget.chats => widget.scope?.hasDms ?? true,
-    _ => true,
-  };
+  core.DashboardEditor _apply(core.DashboardAction action, {String key = '', String options = '', String? saved}) =>
+      core.dashboardEdit(
+        scope: (key: widget.scope?.key, network: widget.scope?.network != null, dms: widget.scope?.hasDms ?? true),
+        kept: saved ?? _layout.encode(),
+        previous: action == core.DashboardAction.load ? null : _editor,
+        change: (action: action, key: key, x: 0, y: 0, narrowest: 3, options: options),
+      );
 
-  Iterable<TldrWidget> get _choices => TldrWidget.values.where(_available);
+  List<TldrWidget> get _choices => _editor.choices.map(TldrWidget.values.byName).toList();
+
+  void _updateEditor(core.DashboardEditor next) {
+    setState(() {
+      _editor = next;
+      _editing = next.editing == null ? null : TldrLayout.decode(next.editing!);
+      _added = next.reveal;
+    });
+  }
 
   void _change(TldrLayout next, {String? reveal}) {
-    if (_editing == null || listEquals(_editing!.slots, next.slots)) return;
-    setState(() {
-      if (_undo.length == 50) _undo.removeAt(0);
-      _undo.add(_editing!);
-      _editing = next;
-      _added = reveal;
-    });
+    if (_editing == null) return;
+    _updateEditor(_apply(core.DashboardAction.preview, key: reveal ?? '', options: next.encode()));
   }
 
   void _undoChange() {
-    if (_undo.isEmpty) return;
-    setState(() {
-      _editing = _undo.removeLast();
-      _added = null;
-    });
+    if (_editing != null) _updateEditor(_apply(core.DashboardAction.undo));
   }
 
   void _edit() {
-    setState(() => _editing = _layout);
+    _updateEditor(_apply(core.DashboardAction.edit));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _editing != null && ModalRoute.isCurrentOf(context) != false) _editorFocus.requestFocus();
     });
@@ -256,27 +285,21 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
   void _finish({bool save = false}) {
     if (_editing == null) return;
-    if (save) {
-      _layout = _editing!;
-      _saved = _layout.encode();
-      AppState.of(context).set(_preference, _saved!);
-      if (!_layout.has(TldrWidget.unread)) _source = null;
-      if (!_layout.has(TldrWidget.mentions)) _unreadOnly = false;
+    final next = _apply(save ? core.DashboardAction.save : core.DashboardAction.cancel);
+    if (next.write case final value?) {
+      _layout = TldrLayout.decode(value);
+      _saved = value;
+      AppState.of(context).set(next.preference, value);
+      _select(core.TileAction.layout, layout: _layout);
     }
-    setState(() {
-      _editing = null;
-      _added = null;
-      _undo.clear();
-    });
+    _updateEditor(next);
   }
 
   void _add() {
     final layout = _editing!;
-    showMembersDrawer(context, title: 'Add widget'.t, list: (_) => _WidgetPicker(_choices.where(layout.canAdd).toList(), (id) {
+    showMembersDrawer(context, title: 'Add widget'.t, list: (_) => _WidgetPicker(_choices, (id) {
       if (!mounted || _editing != layout) return;
-      final next = layout.add(id, another: true);
-      final added = next.slots.firstWhere((s) => !layout.slots.any((old) => old.key == s.key));
-      _change(next, reveal: added.key);
+      _updateEditor(_apply(core.DashboardAction.add, key: id.name));
     }));
   }
 
@@ -285,7 +308,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
     final layout = _editing!;
     showMembersDrawer(context, title: 'Widget settings'.t, subtitle: slot.id.label,
       list: (_) => _WidgetSettings(slot: slot, day: _day!, apply: (options) {
-        if (mounted && _editing == layout) _change(layout.configure(slot.key, options));
+        if (mounted && _editing == layout) _updateEditor(_apply(core.DashboardAction.configure, key: slot.key, options: jsonEncode(options)));
       }));
   }
 
@@ -295,8 +318,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
     final app = AppState.of(context);
     final raw = app.choice(_preference, '');
     if (_saved != raw) {
-      final layout = TldrLayout.decode(raw, fallback: _defaultLayout);
-      _layout = layout.slots.every((s) => _available(s.id)) ? layout : _defaultLayout;
+      final next = _apply(core.DashboardAction.load, saved: raw);
+      _layout = TldrLayout.decode(next.saved, fallback: _defaultLayout);
+      if (_editing == null) _editor = next;
       _saved = raw;
     }
     if (_day == null) {
@@ -324,12 +348,12 @@ class _TldrDashboardState extends State<TldrDashboard> {
   }
 
   void _pick(TldrCard card, {bool reveal = false}) {
-    final brief = _layout.slots.where((s)=>s.id==TldrWidget.brief).firstOrNull;
+    final brief = _tileSlot(_layout, TldrWidget.brief);
     if (brief==null || !DashboardFilter(brief.options, _day!.now).accepts(card)) {
-      openTldrCard(context, card, write: _drafts.remove(card.replyKey)?.trim());
+      openTldrCard(context, card, write: core.tileTrim(_drafts.remove(card.replyKey)));
       return;
     }
-    setState(() => _picked = (key: card.key, missed: card.missed));
+    setState(() => _select(core.TileAction.pick, card: card));
     if (reveal) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final target = _spotlight.currentContext;
@@ -340,20 +364,21 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
   Future<void> _mark(List<TldrCard> cards, TldrCard? selected, List<TldrCard> unread) async {
     if (_marking) return;
-    final picked = _picked;
-    final source = _source;
+    final start = _selection;
     setState(() => _marking = true);
     final ok = await _day!.markRead(cards);
     if (!mounted) return;
     setState(() {
       _marking = false;
-      if (_source != source || _picked != picked || !cards.contains(selected)) return;
-      if (ok && cards.length == 1 && unread.length > 1) {
-        final next = unread[(unread.indexOf(cards.single) + 1) % unread.length];
-        _picked = (key: next.key, missed: true);
-      } else {
-        _picked = null;
-      }
+      final result = core.tileMark(
+        sameSource: _selection.source == start.source,
+        samePick: (_selection.picked, _selection.missed) == (start.picked, start.missed),
+        selected: cards.contains(selected), ok: ok,
+        marked: cards.length, unread: unread.length, position: cards.isEmpty ? -1 : unread.indexOf(cards.first),
+      );
+      if (!result.apply) return;
+      final next = result.next;
+      _select(core.TileAction.pick, card: next == null ? null : unread[next], missed: true);
     });
     if (!ok) toast(context, 'Couldn’t mark all selected conversations as read.'.t, tone: GlacierToastTone.danger);
   }
@@ -376,9 +401,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
               child: Center(child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1200),
                 child: _EditBar(
-                  add: _choices.any(_editing!.canAdd) ? _add : null,
-                  undo: _undo.isEmpty ? null : _undoChange,
-                  reset: () => _change(_defaultLayout),
+                  add: _choices.isNotEmpty ? _add : null,
+                  undo: _editor.undo.isEmpty ? null : _undoChange,
+                  reset: () => _updateEditor(_apply(core.DashboardAction.reset)),
                   cancel: _finish,
                   save: () => _finish(save: true),
                 ),
@@ -399,7 +424,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       final layout = _editing ?? _layout;
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         if (!editing) ...[
-                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _progress, standalone: widget.standalone),
+                          _Head(day: day, edit: _edit, week: _week, showWeek: _progress, standalone: widget.standalone),
                           if (widget.scope == null) ...[const FollowedTopicStrip(), const SearchDigestStrip()],
                           const SizedBox(height: 16),
                         ],
@@ -453,24 +478,17 @@ class _TldrDashboardState extends State<TldrDashboard> {
     );
   }
 
-  void _selectSource(TldrKind? value) => setState(() {
-    _source = value;
-    _picked = null;
-    _browseMentions = true;
-  });
+  void _selectSource(TldrKind? value) => setState(() => _select(core.TileAction.source, source: value));
 
   void _pickConversation(TldrCard card) {
-    setState(() {
-      if (_source != card.kind) _source = null;
-      if (!card.missed) _unreadOnly = false;
-    });
+    setState(() => _select(core.TileAction.conversation, card: card));
     _pick(card, reveal: true);
   }
 
   Widget _panels(BuildContext context, List<TldrCard> cards, TldrLayout layout) {
     final t = context.tokens;
     final day = _day!;
-    day.clockSensitive = layout.slots.any((s) => s.options.hours > 0 || s.id == TldrWidget.activity || s.id == TldrWidget.topicTides);
+    day.clockSensitive = core.panelClock([for (final s in layout.slots) (id: s.id.name, hours: s.options.hours)]);
     if (layout.slots.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 40),
@@ -481,27 +499,29 @@ class _TldrDashboardState extends State<TldrDashboard> {
       );
     }
     List<TldrCard> filtered(TldrWidget id) {
-      final options = layout.slots.where((s) => s.id == id).firstOrNull?.options;
+      final options = _tileSlot(layout, id)?.options;
       if (options == null) return cards;
-      return cards.where(DashboardFilter(options, day.now).accepts).toList();
+      return _tileRows(cards, DashboardFilter(options, day.now).accepts);
     }
-    final scope = filtered(TldrWidget.brief).where((c) => _source == null || c.kind == _source).toList();
-    final unread = scope.where((c) => c.missed).toList();
-    final visible = _unreadOnly ? unread : scope;
-    // Keep the preview anchored across arrivals and summary updates.
-    final selected = visible.where((c) => c.key == _picked?.key && c.missed == _picked?.missed).firstOrNull ?? unread.firstOrNull;
+    final index = {for (final c in cards) c.key: c};
+    List<TldrCard> ofKeys(List<String> keys) => [for (final k in keys) ?index[k]];
+    final view = core.dashboardThreads(
+      day: jsonEncode([for (final c in cards) {
+        'source': c.sourceId, 'thread': c.key, 'network': c.networkId, 'kind': c.kind.name,
+        'last': c.last.millisecondsSinceEpoch, 'unread': c.unread, 'mentioned': c.mentioned,
+      }]),
+      layout: layout.encode(),
+      selection: _selection,
+      now: day.now.millisecondsSinceEpoch,
+    )!;
+    final scope = ofKeys(view.all);
+    final unread = ofKeys(view.unread);
+    final visible = ofKeys(view.visible);
+    final selected = index[view.selected];
     if (_editing == null && layout.has(TldrWidget.brief) && TickerMode.valuesOf(context).enabled) day.focusReplies(selected);
-    final queue = selected?.missed == false ? scope.where((c) => !c.missed).toList() : unread;
+    final queue = ofKeys(view.queue);
     void mark(List<TldrCard> items) => unawaited(_mark(items, selected, unread));
-    void browse() => setState(() {
-      _unreadOnly = false;
-      if (_source != null) {
-        _source = null;
-        _picked = null;
-      } else if (scope.isNotEmpty) {
-        _picked = (key: scope.first.key, missed: scope.first.missed);
-      }
-    });
+    void browse() => setState(() => _select(core.TileAction.browse, card: scope.firstOrNull));
     Widget brief(TldrSlot slot) {
       final quiet = cards.isEmpty
           ? _Empty(day: day)
@@ -531,7 +551,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                     if (value == null) {
                       _drafts.remove(selected.replyKey);
                     } else {
-                      _picked = (key: selected.key, missed: selected.missed);
+                      _select(core.TileAction.pick, card: selected);
                       _drafts[selected.replyKey] = value;
                     }
                   }),
@@ -541,20 +561,19 @@ class _TldrDashboardState extends State<TldrDashboard> {
     }
 
     Widget inbox() {
-      final scope = filtered(TldrWidget.mentions).where((c) => _source == null || c.kind == _source).toList();
-      final unread = scope.where((c) => c.missed).toList();
-      final visible = _unreadOnly ? unread : scope;
-      final mentions = scope.where((c) => c.mentioned && c.missed).toList();
-      final onlyMentions = mentions.isNotEmpty && !_browseMentions;
-      final list = onlyMentions ? mentions : visible;
+      final scope = ofKeys(view.inboxAll);
+      final unread = ofKeys(view.inboxUnread);
+      final onlyMentions = view.onlyMentions;
+      final list = ofKeys(view.inbox);
       return _Panel(
         id: TldrWidget.mentions,
-        count: mentions.length,
-        trailing: mentions.isEmpty ? null : (compact) => _Action(
+        title: onlyMentions ? null : 'All threads'.t,
+        count: onlyMentions ? view.mentions : null,
+        trailing: view.mentions == 0 ? null : (compact) => _Action(
           iconOnly: compact,
           icon: onlyMentions ? Lucide.messageSquare : Lucide.atSign,
           words: onlyMentions ? 'All threads'.t : 'Mentions'.t,
-          onPressed: () => setState(() => _browseMentions = !_browseMentions),
+          onPressed: () => setState(() => _select(core.TileAction.mentions)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (!onlyMentions && scope.isNotEmpty)
@@ -562,10 +581,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: _Filters(
                 all: scope.length, unread: unread.length, unreadOnly: _unreadOnly,
-                onChanged: (value) => setState(() {
-                  _unreadOnly = value;
-                  if (value && selected?.missed == false) _picked = null;
-                }),
+                onChanged: (value) => setState(() => _select(core.TileAction.filter, unread: value, card: selected)),
                 onMark: _marking ? null : () => mark(unread),
               ),
             ),
@@ -575,18 +591,17 @@ class _TldrDashboardState extends State<TldrDashboard> {
             : _Threads(
                 key: ValueKey('tldr-inbox-$_source-$_unreadOnly-$onlyMentions'),
                 rows: [
-                  for (final (i, c) in list.indexed)
+                  for (final c in list)
                     TldrCardView(
                       key: ValueKey(c.key),
                       card: c,
-                      index: i,
                       selected: layout.has(TldrWidget.brief) && c == selected,
                       showMention: onlyMentions,
                       summary: onlyMentions ? null : day.summaryOf(c),
                       draft: _drafts[c.replyKey],
                       onPick: () => _pick(c, reveal: true),
                       onContinue: () {
-                        openTldrCard(context, c, write: _drafts[c.replyKey]?.trim());
+                        openTldrCard(context, c, write: core.tileTrim(_drafts[c.replyKey]));
                         setState(() => _drafts.remove(c.replyKey));
                       },
                       onMark: _marking ? null : () => mark([c]),
@@ -596,6 +611,13 @@ class _TldrDashboardState extends State<TldrDashboard> {
         ]),
       );
     }
+
+    late final panels = _projections.read(day.cards, layout, day.now);
+    Widget projected(TldrSlot slot, Widget Function(_PanelRows rows) show) => FutureBuilder<_PanelRows>(
+      key: ValueKey((panels, slot.key)),
+      future: panels,
+      builder: (context, result) => result.hasData ? show(result.requireData) : const Bone(height: double.infinity),
+    );
 
     Widget content(TldrSlot slot) {
       final id = slot.id;
@@ -625,32 +647,32 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.handoffs => ListenableBuilder(listenable: ChatLinks.instance, builder: (context, _) => _handoffs(context, items)),
         TldrWidget.buriedMentions => Builder(builder: (context) => _buriedMentions(context, items)),
         TldrWidget.contextZoom => Builder(builder: (context) => _contextZoom(context, items)),
-        TldrWidget.linkEchoes => Builder(builder: (context) => _linkEchoes(context, items)),
-        TldrWidget.replyBranches => Builder(builder: (context) => _replyBranches(context, items)),
-        TldrWidget.topicTides => Builder(builder: (context) => _topicTides(context, items, day.now)),
+        TldrWidget.linkEchoes => projected(slot, (rows) => _linkEchoes(context, rows.links(slot))),
+        TldrWidget.replyBranches => projected(slot, (rows) => _replyBranches(context, rows.trees(slot))),
+        TldrWidget.topicTides => projected(slot, (rows) => _topicTides(context, rows.tides(slot), day.now)),
         TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),
         TldrWidget.drafts => _Drafts(
-          day.conversations.where(filter.accepts).toList(),
+          _tileRows(day.conversations, filter.accepts),
           _drafts,
           (key) => setState(() => _drafts.remove(key)),
           options,
         ),
-        TldrWidget.needsReply => _Panel(
+        TldrWidget.needsReply => projected(slot, (rows) => _Panel(
           id: id,
-          child: _Messages(needsReply(items), options, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
-        ),
-        TldrWidget.feed => _Panel(
+          child: _Messages(rows.messages(slot), options, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
+        )),
+        TldrWidget.feed => projected(slot, (rows) => _Panel(
           id: id,
-          child: _Messages(items, options, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
-        ),
-        TldrWidget.trending => _Panel(id: id, child: _Topics(_topicCache[items] ??= dashboardTopics(items), options)),
-        TldrWidget.followUps => _FollowUps(items.where((m) => m.event.id != null).toList(), options, day),
+          child: _Messages(rows.messages(slot), options, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
+        )),
+        TldrWidget.trending => projected(slot, (rows) => _Panel(id: id, child: _Topics(rows.topics(slot), options))),
+        TldrWidget.followUps => projected(slot, (rows) => _FollowUps(rows.messages(slot), options, day)),
         TldrWidget.activity => _Panel(id: id, child: _Pulse(items, day.now, options)),
         TldrWidget.decisions => _Panel(
           id: id,
-          child: Builder(builder: (context) => _Decisions(day.app, items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
+          child: Builder(builder: (context) => _Decisions(items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
         ),
-        TldrWidget.media => _Media(items, options),
+        TldrWidget.media => projected(slot, (rows) => _Media(rows.messages(slot), options)),
         TldrWidget.frontPage => _FrontPage(cards: filtered(id), day: day, options: options, still: editing),
       };
     }
@@ -665,7 +687,10 @@ class _TldrDashboardState extends State<TldrDashboard> {
           onChanged: _editing == null ? null : _change,
           reveal: _added,
         ),
-        if (_editing == null && visible.isNotEmpty && (layout.has(TldrWidget.brief) || layout.has(TldrWidget.mentions)))
+        if (core.tileSummary(
+          editing: _editing != null, visible: [for (final c in visible) day.summaryOf(c) != null],
+          brief: layout.has(TldrWidget.brief), mentions: layout.has(TldrWidget.mentions),
+        ))
           Padding(
             padding: EdgeInsetsDirectional.only(start: t.space(1), top: t.space(3)),
             child: Row(
@@ -674,9 +699,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                 SizedBox(width: t.space(1)),
                 Flexible(
                   child: Text(
-                    !visible.any((c) => day.summaryOf(c) != null)
-                        ? 'Showing the latest messages'.t
-                        : SummarySync.instance.sending || SummarySync.instance.hasReceived
+                    SummarySync.instance.sending || SummarySync.instance.hasReceived
                         ? 'Summaries from your devices'.t
                         : 'Summaries stay on this device'.t,
                     style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
@@ -707,8 +730,9 @@ Color _accent(Tokens t, TldrKind kind) => switch (kind) {
 };
 
 // A connected account may supply a count for messages it has not downloaded yet.
-int _total(List<TldrCard> cards) => cards.fold(0, (n, c) => n + math.max(c.count, c.unread));
-int _missed(List<TldrCard> cards) => cards.fold(0, (n, c) => n + c.unread);
+List<core.PanelCard> _panelCards(List<TldrCard> cards) => [
+  for (final c in cards) (kind: c.kind.name, count: c.count, unread: c.unread, missed: c.missed, last: c.last.microsecondsSinceEpoch),
+];
 String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
 
 // A new message changes the contents of both panes. Keep the scrolling,
@@ -741,10 +765,10 @@ class _Threads extends StatefulWidget {
 }
 
 class _ThreadsState extends State<_Threads> {
-  /// The threads at the top that are read, and were not, or were not here, in the list before: their ticks are drawn in.
-  /// One made again as it is scrolled back to has had its own.
+  /// The threads read since the list before: their ticks are drawn in. One made again as it is scrolled back to has had
+  /// its own.
   final _ticked = <String>{};
-  Set<String> _read = const {};
+  Set<String> _missed = const {};
 
   @override
   void initState() {
@@ -759,9 +783,11 @@ class _ThreadsState extends State<_Threads> {
   }
 
   void _look() {
-    final before = _read;
-    _read = {for (final row in widget.rows) if (!row.card.missed) row.card.key};
-    _ticked.addAll(widget.rows.take(2).map((row) => row.card.key).where((key) => _read.contains(key) && !before.contains(key)));
+    final changes = core.tileTicks(_missed.toList(), [
+      for (final row in widget.rows) (key: row.card.key, missed: row.card.missed),
+    ]);
+    _missed = changes.missed.toSet();
+    _ticked.addAll(changes.ticked);
     if (_ticked.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _ticked.clear());
   }
 
@@ -816,11 +842,11 @@ class _ThreadList extends StatelessWidget {
 }
 
 class _Head extends StatelessWidget {
-  const _Head({required this.day, required this.loading, required this.edit, required this.week, required this.showWeek, required this.standalone});
+  const _Head({required this.day, required this.edit, required this.week, required this.showWeek, required this.standalone});
   final TldrDay day;
   final TldrWeek? week;
   final VoidCallback edit, showWeek;
-  final bool loading, standalone;
+  final bool standalone;
 
   @override
   Widget build(BuildContext context) {
@@ -828,14 +854,7 @@ class _Head extends StatelessWidget {
     final scope = day.scope;
     final cards = day.cards;
     final title = Semantics(header: true, child: Text('TL;DR', style: pageText(t, t.lenOf('1.875rem'), weight: 'bold', tracking: -1.4, color: t.color('app-ink'), height: 1.15)));
-    final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
-    final details = Text.rich(TextSpan(style: style, children: [
-      TextSpan(text: 'The last 24 hours'.t),
-      if (!loading) ...[
-        TextSpan(text: '  ·  ${_messages(_total(cards))}  ·  '),
-        TextSpan(text: '{n} missed'.tf({'n': _missed(cards)}), style: style.copyWith(color: _accent(t, TldrKind.circle), fontWeight: FontWeight.w600)),
-      ],
-    ]));
+    final details = Text('The last 24 hours'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')));
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 920 && scope == null;
       final editAction = _Action(key: const ValueKey('tldr-edit'), icon: Lucide.pencilLine, words: 'Edit layout'.t,
@@ -863,27 +882,24 @@ class _Head extends StatelessWidget {
           if (scope != null && day.sources.isNotEmpty) ...[
             _Action(key: const ValueKey('tldr-sources'), icon: Lucide.listFilter, words: 'Sources'.t,
               iconOnly: box.maxWidth < 540,
-              color: day.sources.every(day.shown) ? null : _accent(t, TldrKind.circle),
+              color: core.tileSources(day.sources.map(day.shown).toList()).all ? null : _accent(t, TldrKind.circle),
               onPressed: () => showMembersDrawer(context, title: 'Include in TL;DR'.t, subtitle: scope.name,
                   list: (_) => _Sources(day: day))),
             if (box.maxWidth >= 540) SizedBox(width: t.space(3)),
           ],
           // In the compact dashboard the edit label takes the room left by
-          // the title and switch. A long translation can then ellipsize.
+          // the title and menu. A long translation can then ellipsize.
           if (scope == null && !wide)
             Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: editAction))
           else
             editAction,
-          // A community's dashboard is removed here too, as Home's has its switch.
-          if (scope != null)
-            IconTap(key: const ValueKey('tldr-more'), icon: Lucide.ellipsis, label: 'More', size: 18, box: 40,
-                color: t.color('app-ink-2'), onPressed: () => showDashboardMenu(context, scope)),
-          if (scope == null && !standalone) SizedBox(width: t.space(3)),
-          if (scope == null && !standalone && box.maxWidth >= 475) ...[
-            ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .28), child: Tr('Dashboard', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),
-            SizedBox(width: t.space(2)),
-          ],
-          if (scope == null && !standalone) const TldrSwitch(compact: true),
+          if (scope != null || !standalone)
+            IconTap(key: const ValueKey('tldr-more'), icon: Lucide.ellipsis, label: 'More', size: 18, box: 36,
+                color: t.color('app-ink-2'), onPressed: () => scope != null
+                    ? showDashboardMenu(context, scope)
+                    : showChoices(context, title: 'TL;DR', choices: [
+                        Choice('Remove TL;DR dashboard', Lucide.layoutGrid, () => day.app.setFlag(tldrChoice, false), hint: 'Your layout will be kept.'),
+                      ])),
           if (wide) ...[
             SizedBox(width: t.space(3)),
             actions,
@@ -956,12 +972,17 @@ void _cardMenu(BuildContext context, TldrCard card, VoidCallback? mark, VoidCall
   // What is chosen goes by the dashboard: the thread may be read on another device meanwhile, and be too far down the
   // list to be there still ([_Threads]).
   final page = context.findAncestorStateOfType<_TldrDashboardState>()?.context ?? context;
+  final events = card.messages.toList();
+  final followUp = core.tileReminder(
+    [for (final m in events) m.id != null],
+    [for (final m in events) m.line == card.replyLines.lastOrNull],
+  );
   showChoices(
     context,
     choices: [
       Choice('Open thread', Lucide.messageSquare, () => openTldrCard(page, card)),
-      if (card.messages.where((m) => m.id != null && m.line == card.replyLines.lastOrNull).lastOrNull case final event?)
-        Choice('Follow up', Lucide.bell, () => _remind(page, (card: card, event: event))),
+      if (followUp != null)
+        Choice('Follow up', Lucide.bell, () => _remind(page, (card: card, event: events[followUp]))),
       if (resume != null) Choice('Continue draft', Lucide.penLine, resume),
       if (card.missed && mark != null) Choice('Mark as read', Lucide.checkCheck, mark),
     ],
@@ -1076,8 +1097,7 @@ class _Feature extends StatelessWidget {
     final secondary = t.color('app-ink-2');
     void open([String? submitted]) {
       // The keyboard can submit the last edit before onDraft has rebuilt this card.
-      final words = (submitted ?? draft)?.trim();
-      openTldrCard(context, c, write: words == null || words.isEmpty ? null : words);
+      openTldrCard(context, c, write: core.spaceNonempty(submitted ?? draft ?? ''));
       if (draft != null) onDraft(null);
     }
 
@@ -1087,12 +1107,12 @@ class _Feature extends StatelessWidget {
         key: ValueKey(delta < 0 ? 'tldr-previous' : 'tldr-next'),
         icon: (delta < 0) != rtl ? Lucide.chevronLeft : Lucide.chevronRight,
         label: delta < 0 ? 'Previous'.t : 'Next'.t, size: 17, box: 36, color: ink,
-        onPressed: () => onPick?.call(queue[(index + delta) % queue.length]),
+        onPressed: () => onPick?.call(queue[core.tileStep(position: index, delta: delta, count: queue.length)]),
       ),
     ));
 
     return MenuTarget(
-      open: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? open : null),
+      open: () => _cardMenu(context, c, onMark, core.spaceNonempty(draft ?? '') != null ? open : null),
       child: LayoutBuilder(builder: (context, box) {
         final accent = style.options.tone == WidgetTone.auto ? _accent(t, c.kind) : style.options.ink(t);
         final side = (box.maxWidth * .05).clamp(12.0, 24.0);
@@ -1106,62 +1126,67 @@ class _Feature extends StatelessWidget {
                 const SizedBox(width: 7),
                 Expanded(child: Text(c.missed || style.options.title.isNotEmpty ? style.title : 'Already read'.t, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: pageText(t, t.fontSize('sm') + 1, color: ink, weight: 'semibold'))),
-                if (!compact && queue.length > 1 && queue.length <= 5)
-                  for (var i = 0; i < queue.length; i++)
-                    Container(width: 13, height: 4, margin: EdgeInsetsDirectional.only(end: i == queue.length - 1 ? 9 : 4),
-                      decoration: BoxDecoration(color: i == index ? accent : ink.withValues(alpha: .16),
-                        borderRadius: BorderRadius.circular(4))),
                 if (!small || queue.length > 1)
                   ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .36), child:
                     Semantics(label: c.missed ? 'Reply queue'.t : 'Read'.t, child:
                       Text('{n} of {total}'.tf({'n': index + 1, 'total': queue.length}), textAlign: TextAlign.end,
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: secondary)))),
               ]),
-              const SizedBox(height: 6),
-              Expanded(child: Padding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), child: Align(alignment: AlignmentDirectional.centerStart,
+              const SizedBox(height: 2),
+              Expanded(child: Align(alignment: AlignmentDirectional.centerStart,
                 child: _PanelScroll(contents: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Row(children: [
-                    _Face(card: c, size: 26),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text.rich(TextSpan(children: [
-                      TextSpan(text: ownWords(c.title), style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-                      if (author.isNotEmpty) TextSpan(text: '  ${ownWords(author)}', style: pageText(t, t.fontSize('xs'), color: secondary)),
-                    ]), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    if (!compact) Text(listWhen(newest.at), style: pageText(t, t.fontSize('xs'), color: secondary)),
-                  ]),
-                  const SizedBox(height: 9),
-                  Text('“${ownWords(newest.text)}”', maxLines: box.maxHeight < 330 ? 2 : 3, overflow: TextOverflow.ellipsis,
-                      style: pageText(t, t.lenOf(compact ? '1.25rem' : '1.625rem'), weight: 'semibold', color: ink, height: 1.16, tracking: -.65)),
-                  if (detail != null) ...[
-                    const SizedBox(height: 6),
-                    Text(ownWords(detail), maxLines: box.maxHeight < 330 ? 2 : 3, overflow: TextOverflow.ellipsis,
-                        style: pageText(t, t.fontSize('sm'), color: secondary, height: 1.35)),
-                  ],
-                  const SizedBox(height: 12),
-                  if (draft != null)
-                    _Draft(key: ValueKey(c.replyKey), words: draft!, onChanged: onDraft, onContinue: open, ink: ink)
-                  else
-                    Wrap(key: ValueKey('tldr-replies-${c.key}'), spacing: 6, runSpacing: 6, children: [
-                      if (choices.isEmpty)
-                        _Pill(words: 'Write a reply'.t, ink: ink, primary: true, onPressed: () => onDraft('')),
-                      for (final (i, words) in choices.indexed)
-                        _Pill(words: words, ink: ink, primary: i == 0, label: 'Reply: {words}'.tf({'words': words}), onPressed: () => onDraft(words)),
-                    ]),
+                  GlacierPressable(
+                    key: const ValueKey('tldr-open'),
+                    onPressed: open,
+                    semanticLabel: 'Open thread'.t,
+                    builder: (context, state) => Container(
+                      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 4),
+                      decoration: BoxDecoration(
+                        color: state.pressed || state.focused ? ink.withValues(alpha: .10) : null,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Row(children: [
+                          _Face(card: c, size: 26),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text.rich(TextSpan(children: [
+                            TextSpan(text: ownWords(c.title), style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                            if (author.isNotEmpty) TextSpan(text: '  ${ownWords(author)}', style: pageText(t, t.fontSize('xs'), color: secondary)),
+                          ]), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          if (!compact) Text(listWhen(newest.at), style: pageText(t, t.fontSize('xs'), color: secondary)),
+                          const SizedBox(width: 4),
+                          AppIcon(rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 15, wash: false, color: secondary),
+                        ]),
+                        const SizedBox(height: 9),
+                        Text('“${ownWords(newest.text)}”', maxLines: box.maxHeight < 330 ? 2 : 3, overflow: TextOverflow.ellipsis,
+                            style: pageText(t, t.lenOf(compact ? '1.25rem' : '1.625rem'), weight: 'semibold', color: ink, height: 1.16, tracking: -.65)),
+                        if (detail != null) ...[
+                          const SizedBox(height: 6),
+                          Text(ownWords(detail), maxLines: box.maxHeight < 330 ? 2 : 3, overflow: TextOverflow.ellipsis,
+                              style: pageText(t, t.fontSize('sm'), color: secondary, height: 1.35)),
+                        ],
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Padding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), child: draft != null
+                    ? _Draft(key: ValueKey(c.replyKey), words: draft!, onChanged: onDraft, onContinue: open, ink: ink)
+                    : Wrap(key: ValueKey('tldr-replies-${c.key}'), spacing: 6, runSpacing: 6, children: [
+                        if (choices.isEmpty)
+                          _Pill(words: 'Write a reply'.t, ink: ink, primary: true, onPressed: () => onDraft('')),
+                        for (final (i, words) in choices.indexed)
+                          _Pill(words: words, ink: ink, primary: i == 0, label: 'Reply: {words}'.tf({'words': words}), onPressed: () => onDraft(words)),
+                      ])),
                 ])),
-              ))),
+              )),
               const SizedBox(height: 10),
               Padding(
                 padding: EdgeInsetsDirectional.only(end: t.space(2)),
                 child: Row(children: [
-                Expanded(child: Row(children: [
-                  Flexible(child: _Action(key: const ValueKey('tldr-open'), icon: Lucide.messageSquare, words: 'Open thread'.t,
-                    color: ink, iconOnly: small, onPressed: open)),
-                  if (c.missed) ...[
-                    if (!small) const SizedBox(width: 12),
-                    Flexible(flex: compact ? 0 : 1, child: _Action(key: const ValueKey('tldr-mark'), icon: Lucide.checkCheck, words: 'Mark read'.t,
-                      color: secondary, iconOnly: compact, onPressed: onMark)),
-                  ],
-                ])),
+                Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: c.missed
+                  ? _Action(key: const ValueKey('tldr-mark'), icon: Lucide.checkCheck, words: 'Mark read'.t,
+                      color: secondary, iconOnly: compact, onPressed: onMark)
+                  : const SizedBox(height: 36))),
                 // Keep the resize grip clear of the preview controls in edit mode.
                 if (onPick == null)
                   const SizedBox(width: 40)
@@ -1191,11 +1216,11 @@ class _Draft extends StatelessWidget {
         defaultValue: words, autoFocus: true,
         placeholder: 'Write a reply'.t, ariaLabel: 'Write a reply'.t,
         onChange: onChanged,
-        onSubmitted: (value) { if (value.trim().isNotEmpty) onContinue(value); },
+        onSubmitted: (value) { if (core.spaceNonempty(value) != null) onContinue(value); },
       )),
       IconTap(icon: Lucide.x, size: 17, box: 36, color: ink, label: 'Discard draft', onPressed: () => onChanged(null)),
       IconTap(key: const ValueKey('tldr-continue'), icon: rtl ? Lucide.arrowLeft : Lucide.arrowRight, size: 18, box: 36, color: ink,
-          label: 'Continue in thread', onPressed: words.trim().isEmpty ? null : () => onContinue(words)),
+          label: 'Continue in thread', onPressed: core.spaceNonempty(words) == null ? null : () => onContinue(words)),
     ]);
   }
 }
@@ -1231,7 +1256,7 @@ class _FiltersState extends State<_Filters> {
           value: widget.unreadOnly ? 'unread' : 'all',
           onValueChange: (value) => widget.onChanged(value == 'unread'),
           options: [
-            GlacierSegmentedOption(value: 'all', label: Text('${'All threads'.t}  $all', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            GlacierSegmentedOption(value: 'all', label: Text('${'All'.t}  $all', maxLines: 1, overflow: TextOverflow.ellipsis)),
             GlacierSegmentedOption(value: 'unread', label: Text.rich(TextSpan(children: [
               TextSpan(text: '${'Unread'.t}  '),
               TextSpan(text: '$unread', style: TextStyle(color: _accent(t, TldrKind.circle))),
@@ -1253,10 +1278,9 @@ class _FiltersState extends State<_Filters> {
 /// A compact thread preview. Selecting the row changes the spotlight without opening the thread.
 class TldrCardView extends StatelessWidget {
   const TldrCardView({super.key, required this.card, required this.selected, required this.onPick, required this.onMark,
-    this.summary, this.draft, this.onContinue, this.index = 0, this.showMention = false});
+    this.summary, this.draft, this.onContinue, this.showMention = false});
   final bool showMention;
   final VoidCallback? onContinue;
-  final int index;
   final TldrCard card;
   final String? summary, draft;
   final bool selected;
@@ -1296,7 +1320,7 @@ class TldrCardView extends StatelessWidget {
       child: GlacierPressable(
         key: ValueKey('tldr-card-${c.key}'),
         onPressed: onPick, selected: selected, semanticLabel: label,
-        onLongPress: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? onContinue : null),
+        onLongPress: () => _cardMenu(context, c, onMark, core.spaceNonempty(draft ?? '') != null ? onContinue : null),
         builder: (context, state) => HoverShape.none(child: Builder(builder: (context) => Container(
           // The ring is the row's own: not while the focus is on the button in it.
           foregroundDecoration: state.focused && Focus.of(context).hasPrimaryFocus ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
@@ -1337,13 +1361,9 @@ class TldrCardView extends StatelessWidget {
             if (c.missed)
               _MarkThread(id: c.key, onMark: onMark)
             else
-              SizedBox.square(
-                dimension: t.lenOf('2.75rem'),
-                child: Center(
-                  child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm))
-                      .controlMotion(context, ControlEffect.markRead, value: c.key, order: index,
-                          onInsert: index < 2 && (context.getInheritedWidgetOfExactType<_ThreadRows>()?.ticked.contains(c.key) ?? true)),
-                ),
+              _ReadMark(
+                key: ValueKey('tldr-read-${c.key}'),
+                fresh: context.getInheritedWidgetOfExactType<_ThreadRows>()?.ticked.contains(c.key) ?? false,
               ),
           ]),
         ))),
@@ -1371,6 +1391,41 @@ class _MarkThreadState extends State<_MarkThread> {
       key: ValueKey('tldr-mark-${widget.id}'), icon: Lucide.circleCheck, label: 'Mark as read'.t, size: 17,
       color: context.tokens.color('app-ink-3'), onPressed: widget.onMark == null ? null : () => widget.onMark?.call(),
     ),
+  );
+}
+
+/// The room of [_MarkThread] once the thread is read. One read just now ([fresh]) answers with a tick, which goes again.
+class _ReadMark extends StatefulWidget {
+  const _ReadMark({super.key, required this.fresh});
+  final bool fresh;
+
+  @override
+  State<_ReadMark> createState() => _ReadMarkState();
+}
+
+class _ReadMarkState extends State<_ReadMark> {
+  late bool _tick = widget.fresh;
+  Timer? _over;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_tick) _over = Timer(const Duration(seconds: 2), () => setState(() => _tick = false));
+  }
+
+  @override
+  void dispose() {
+    _over?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: context.tokens.lenOf('2.75rem'),
+    child: _tick
+        ? Center(child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(context.tokens, TldrKind.dm))
+            .controlMotion(context, ControlEffect.markRead))
+        : null,
   );
 }
 
@@ -1477,7 +1532,7 @@ class _Empty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final excluded = day.sources.isNotEmpty && !day.sources.any(day.shown);
+    final excluded = core.tileSources(day.sources.map(day.shown).toList()).excluded;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: t.space(4)),
       child: Center(child: SingleChildScrollView(primary: false, child: Column(children: [
@@ -1612,19 +1667,21 @@ class _SummaryProgress extends StatelessWidget {
         // its content changes so keyboard focus stays on the same control.
         final thinking = visible ? day.thinking : null;
         final scan = week;
-        final action = 'View summary progress'.t;
         String? words, count;
         double share = 0;
         final activity = SummaryPacer.instance.activity.value;
         final task = visible ? activity.task : null;
         if (task != null) words = _summaryStatus(activity);
-        if (task == ProfileTask.prefetch || task == ProfileTask.map || task == ProfileTask.unread || task == ProfileTask.manual || task == ProfileTask.trial) {
+        final source = core.tileSummarySource(
+          task: task?.name, thinking: thinking != null, visible: visible, running: scan?.running ?? false,
+        );
+        if (source == 'task') {
           count = _taskName(task);
-        } else if (thinking != null && task != ProfileTask.week) {
+        } else if (source == 'day' && thinking != null) {
           words ??= 'Daily brief'.t;
           count = '{n} of {total}'.tf({'n': thinking.done + 1, 'total': thinking.of});
           share = thinking.done / thinking.of;
-        } else if (visible && scan != null && scan.running) {
+        } else if (source == 'week' && scan != null) {
           words ??= 'Weekly catch-up'.t;
           final total = scan.collecting ? 0 : scan.total;
           if (total > 0) {
@@ -1634,6 +1691,7 @@ class _SummaryProgress extends StatelessWidget {
           }
         }
         final label = words;
+        final action = label == null ? 'Weekly catch-up'.t : 'View summary progress'.t;
         Widget face(BuildContext context, PressState state) {
           final ink = _accent(context.tokens, TldrKind.circle);
           if (label == null) return _actionLabel(context, state, Lucide.brain, action, ink);

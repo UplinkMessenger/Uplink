@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -7,13 +8,13 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../circles/circles.dart';
-import '../../circles/paid_circle.dart' show PaidAccess, PaidPosts;
 import '../../art/app_icon.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
 import '../../voice/channels.dart';
+import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/open_space.dart';
 import '../../voice/voice.dart';
 import '../../wallet/wallet.dart';
@@ -124,7 +125,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
 
   /// What the view is drawn from: the floor, who is in the call, the bubbles, and the circle, whose roles and rules say
   /// whether this device may write from here; and where a post costs, what it is paid with.
-  Listenable _drawnFrom() => Listenable.merge([widget.floor, widget.session, _bubbles, Circles.instance, Wallet.instance, PaidAccess.instance, PaidPosts.instance.balanceChanges]);
+  Listenable _drawnFrom() => Listenable.merge([widget.floor, widget.session, _bubbles, Circles.instance, Wallet.instance, Circles.instance.paid.balances]);
 
   /// Where a post costs, whether there is enough for one is looked at again each minute, as by the chat's own composer
   /// (lib/ui/circles/circle_pass_ui.dart): a chain that didn't answer is asked again, whether or not anyone walks.
@@ -132,6 +133,21 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
 
   /// What is being written to the space's chat from the floor.
   final TextEditingController _saying = TextEditingController();
+  int _submission = 0;
+
+  Future<void> _submit(HangoutRoom room, String words) async {
+    final request = ++_submission;
+    _saying.clear();
+    var sent = false;
+    try {
+      sent = await room.sendWith(text: words);
+    } finally {
+      if (mounted && core.pageFloorRestore(sent: sent, empty: _saying.text.isEmpty, submitted: request, current: _submission)) {
+        _saying.text = words;
+      }
+    }
+  }
+
   final FocusNode _sayFocus = FocusNode(debugLabel: 'open space chat box');
 
   /// This device has walked since the floor opened: the words saying how are no longer needed and fade away.
@@ -151,7 +167,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
     _focus.addListener(_focusChanged);
     widget.floor.addListener(_wake);
     _wake();
-    _payLook = Timer.periodic(const Duration(minutes: 1), (_) {
+    _payLook = Timer.periodic(Duration(milliseconds: core.pageFloorRefresh()), (_) {
       final me = Circles.instance.signer?.id;
       if (me != null && Circles.instance.billsIn(widget.session.channel, me) != null) setState(() {});
     });
@@ -160,14 +176,16 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
   @override
   void didUpdateWidget(OpenSpaceView old) {
     super.didUpdateWidget(old);
+    if (!identical(old.session, widget.session) || !identical(old.floor, widget.floor)) {
+      core.PageDraftPlace place(VoiceSession s) => (room: s.channel.chatRoom, actor: s.route.me, thread: null);
+      if (core.pageDraftChange(place(old.session), place(widget.session))) {
+        _submission++;
+        _saying.clear();
+      }
+    }
     if (identical(old.floor, widget.floor)) return;
     old.floor.removeListener(_wake);
     _stopKeys(old.floor);
-    // A replacement floor may belong to a different call or account. A
-    // private draft must never follow the view into another conversation.
-    if (old.session.channel.chatRoom != widget.session.channel.chatRoom || old.session.route.me != widget.session.route.me) {
-      _saying.clear();
-    }
     _walked = false;
     widget.floor.addListener(_wake);
     _bubbles.dispose();
@@ -291,7 +309,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
   /// New group pressed: a few ready names, or one of your own; made round where this device stands.
   void _newGroup() {
     final floor = widget.floor;
-    if (floor.groups.length >= OpenWorld.mostGroups) {
+    if (!core.floorCanAddGroup(floor.groups.length)) {
       toast(context, 'This space has all the groups it can hold.');
       return;
     }
@@ -393,7 +411,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                     );
                   }(),
                 // Everyone, this device last so it is on top.
-                for (final id in [...people.where((id) => id != OpenSpace.meId), OpenSpace.meId])
+                for (final id in core.floorPeopleOrder(people.toList(), OpenSpace.meId))
                   () {
                     final mine = id == OpenSpace.meId;
                     final place = floor.placeOf(id);
@@ -495,12 +513,12 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                       listenable: _saying,
                       builder: (context, _) {
                         void say() {
-                          final words = _saying.text.trim();
-                          if (words.isEmpty) return;
-                          if (room.sendWith(text: words)) _saying.clear();
+                          final words = core.spaceNonempty(_saying.text);
+                          if (words == null) return;
+                          unawaited(_submit(room, words));
                         }
 
-                        final has = _saying.text.trim().isNotEmpty;
+                        final has = core.spaceNonempty(_saying.text) != null;
                         final buttons = composerButtons(t, hasSomething: has, onAttach: null, onSticker: null, onRecord: null, onSend: has ? say : null);
                         return ComposerBox(asksFeedback: true, draft: (_saying, _sayFocus),
                           key: const ValueKey('open-say'),
@@ -796,8 +814,7 @@ class _NameGroupPageState extends State<_NameGroupPage> {
   }
 
   void _done() {
-    final words = _name.text.trim();
-    Navigator.of(context).pop(words.isEmpty ? null : words);
+    Navigator.of(context).pop(core.spaceNonempty(_name.text));
   }
 
   @override

@@ -15,12 +15,11 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/account/app_lock_ui.dart';
 import 'package:ghost_messaging/ui/shell/window_chrome.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
-import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
+import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel, VoiceSession;
 
 import '../../app_lock/app_lock_test.dart' show FakeDevice, MemoryStore;
-import '../../voice/spotify_music_test.dart' show Device;
 import '../../support/list_harness.dart';
-import '../../support/spotify_stand_ins.dart' show FakeHub;
+import '../../support/spotify_stand_ins.dart' show FakeHub, FakeMedia, FakeRoute;
 
 class _Account extends Fake implements Account {
   final requests = <bool>[];
@@ -87,21 +86,24 @@ class _Prompt extends AppLock {
 
 void main() {
   late _Settings settings;
-  late AppLock lock;
-  setUp(() async {
+  setUp(() {
     settings = _Settings();
-    lock = AppLock(
+    ListPhone([]).install();
+  });
+
+  // Create the core, its watch and its serialized writes on the widget test's clock.
+  Future<AppLock> loadLock() async {
+    final lock = AppLock(
       store: settings,
       platform: FakeDevice(can: true, gives: true),
       timers: false,
-      hasher: PinHash.here,
       memoryKiB: 16,
       passes: 1,
     );
+    addTearDown(lock.dispose);
     await lock.load();
-    ListPhone([]).install();
-  });
-  tearDown(() => lock.dispose());
+    return lock;
+  }
 
   Future<void> mount(WidgetTester t, Widget page) async {
     await pumpScreen(t, await loadSheet(t), page, AppState(), size: const Size(480, 1300));
@@ -128,23 +130,29 @@ void main() {
   });
 
   testWidgets('hanging up from the lock screen leaves the app locked', (t) async {
-    final device = Device(FakeHub(), VoiceChannel.make('Studio'), 'local');
-    await t.runAsync(device.join);
+    final session = VoiceSession(channel: VoiceChannel.make('Studio'), route: FakeRoute(FakeHub(), 'local'), media: FakeMedia(), name: 'local');
     final voice = Voice.instance;
-    voice.session = device.session;
-    addTearDown(() async {
+    // Keep the call's room and media startup on the same clock as the other voice fixtures.
+    try {
+      await t.runAsync(() => session.join());
+      expect(session.joined, isTrue);
+      voice.session = session;
+      final lock = await loadLock();
+      await lock.setPin('4821');
+      await lock.lockNow();
+      await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
+      await press(t, 'lock-call-leave');
+      expect(voice.session, isNull);
+      expect(session.joined, isFalse);
+      expect(find.byKey(const ValueKey('lock-call-leave')), findsNothing);
+      expect(lock.locked, isTrue);
+      expect(find.byType(AppLockScreen), findsOneWidget);
+      await close(t);
+    } finally {
+      // The Hang up button starts this future on the widget clock. Await it while that clock still runs.
       voice.session = null;
-      await device.leave();
-    });
-    await lock.setPin('4821');
-    lock.lockNow();
-    await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
-    await press(t, 'lock-call-leave');
-    expect(voice.session, isNull);
-    expect(find.byKey(const ValueKey('lock-call-leave')), findsNothing);
-    expect(lock.locked, isTrue);
-    expect(find.byType(AppLockScreen), findsOneWidget);
-    await close(t);
+      await session.leave();
+    }
   });
 
 
@@ -156,8 +164,9 @@ void main() {
     });
     MacChrome.stripEnabled = true;
     MacChrome.windowsButtons = true;
+    final lock = await loadLock();
     await lock.setPin('4821');
-    lock.lockNow();
+    await lock.lockNow();
     await mount(t, AppLockGate(lock: lock, dragStrip: true, child: const Text('Home')));
     expect(find.byType(WindowsCaptionButtons), findsOneWidget);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
@@ -237,6 +246,7 @@ void main() {
   });
 
   testWidgets('a failed device write resets PIN setup to the first step', (t) async {
+    final lock = await loadLock();
     settings.writable = false;
     await mount(t, PinSetScreen(lock: lock, mode: PinSetMode.set));
     Future<void> submit() async {
@@ -269,6 +279,7 @@ void main() {
         }
         return null;
       });
+      final lock = await loadLock();
       await mount(t, AuthenticatorSetupScreen(lock: lock, who: 'Test device'));
       await press(t, 'lock-code-copy');
       expect(calls, 1);
@@ -288,8 +299,9 @@ void main() {
         Sms.standalone = old;
         Account.instance = null;
       });
+      final lock = await loadLock();
       await lock.setPin('4821');
-      lock.lockNow();
+      await lock.lockNow();
       await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
       await press(t, 'lock-forgot');
       await press(t, 'lock-forgot-delete');
@@ -322,6 +334,7 @@ void main() {
     testWidgets('unwritable preferences leave the saved and displayed lock settings intact (biometrics $biometric)', (
       t,
     ) async {
+      final lock = await loadLock();
       await lock.setPin('4821');
       final previous = (lock.after, lock.biometric, settings.value);
       settings.writable = false;

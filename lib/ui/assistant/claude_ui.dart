@@ -2,6 +2,7 @@
 /// in Circle settings › Plugins, and the page its Anthropic key is given on.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -18,7 +19,6 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../plugins/notion.dart' show NotionCircle, NotionPlugin;
-import '../../voice/voice.dart' show SpaceKind;
 import '../common/boned.dart';
 import '../common/common.dart';
 import '../common/assistant_badge.dart';
@@ -93,8 +93,13 @@ class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
     final c = Circles.instance.bySeed(circle.seed) ?? circle;
     final me = Circles.instance.signer?.id;
     final answerer = AssistantCircle(assistant).hostOf(c);
-    final device = AssistantCircle(assistant).deviceOf(c);
-    final here = answerer != null && answerer == me && (device == null || device == ClaudeHost.of(assistant).deviceNow) && key != null;
+    final here = core.circleMayAnswer(
+      config: AssistantCircle(assistant).reader(c), me: me, device: ClaudeHost.of(assistant).deviceNow, agents: true, key: key != null,
+    );
+    final access = core.screenAssistantAccess((
+      read: _read, answerer: answerer, me: me, edit: edit, web: PlatformInfo.isWeb,
+      here: here, computer: ClaudeFixer.canHere, owner: c.manifest.ownerId,
+    ));
     final where = AssistantCircle(assistant).hostNameOf(c);
     final model = AssistantCircle(assistant).modelOf(c);
     final everyone = c.manifest.everyone.contains(AssistantCircle(assistant).permission);
@@ -113,8 +118,8 @@ class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
               : answerer != null
                   ? 'Kept on ${where.isEmpty ? 'the answering device' : where}. Give a key here to answer from this device instead.'
                   : 'From ${assistant.console} › API keys'),
-          value: !_read && answerer == me && answerer != null ? const BonedText('Ends in abcd', label: null) : Text(here ? 'Ends in ${ClaudeHost.endOf(key)}' : (answerer != null ? 'Elsewhere' : (edit ? 'Add' : 'None'))),
-          onPress: edit && !PlatformInfo.isWeb ? () => push<void>(context, (_) => ClaudeKeyScreen(seed: c.seed, assistant: assistant)) : null,
+          value: access.read ? const BonedText('Ends in abcd', label: null) : Text(here ? 'Ends in ${ClaudeHost.endOf(key!)}' : (answerer != null ? 'Elsewhere' : (edit ? 'Add' : 'None'))),
+          onPress: access.edit ? () => push<void>(context, (_) => ClaudeKeyScreen(seed: c.seed, assistant: assistant)) : null,
         ),
         if (answerer != null) ...[
           SettingRow(
@@ -160,7 +165,7 @@ class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
             ),
           ),
           // Fixing Uplink from the chat, on the computer that answers (lib/circles/claude_fix.dart).
-          if (here && ClaudeFixer.canHere && c.manifest.ownerId == me)
+          if (access.fixes)
             SettingRow(
               key: ValueKey('circle-${assistant.name}-fixes'),
               icon: AppIcon(Lucide.gitBranch, size: 18),
@@ -217,8 +222,8 @@ class _ClaudeKeyScreenState extends State<ClaudeKeyScreen> {
 
   Future<void> _save() async {
     final c = Circles.instance.bySeed(widget.seed);
-    final key = _key.text.trim();
-    if (_busy || key.isEmpty || c == null) return;
+    final key = core.circleSecret(_key.text) ?? '';
+    if (!core.screenAssistantSave(busy: _busy, forgetting: false, typed: key.isNotEmpty) || c == null) return;
     if (!assistant.accepts(key)) {
       setState(() => _problem = assistant.isCodex ? 'Use an OpenAI API key from platform.openai.com/api-keys.' : 'That doesn\'t look like an Anthropic API key. One starts with sk-ant-; copy it from console.anthropic.com › API keys.');
       return;
@@ -283,7 +288,7 @@ class _ClaudeKeyScreenState extends State<ClaudeKeyScreen> {
                 key: ValueKey('${assistant.name}-key-save'),
                 icon: AppIcon(Lucide.check, size: 18),
                 label: _busy ? 'Asking ${assistant.company}…' : 'Answer from this device',
-                disabled: _busy || _key.text.trim().isEmpty,
+                disabled: !core.screenAssistantSave(busy: _busy, forgetting: false, typed: core.circleSecret(_key.text) != null),
                 onPress: _save,
               ),
             ],
@@ -373,7 +378,7 @@ class _ClaudeBoardScreenState extends State<ClaudeBoardScreen> {
                 key: ValueKey('${assistant.name}-board-save'),
                 icon: AppIcon(Lucide.check, size: 18),
                 label: 'Use this board',
-                disabled: _link.text.trim().isEmpty,
+                disabled: core.spaceNonempty(_link.text) == null,
                 onPress: _save,
               ),
               if (had)
@@ -420,6 +425,11 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+
+  void _load() {
+    if (_s != null) setState(() => _s = null);
     ClaudeFixer.of(assistant).setupFor(widget.seed).then((s) {
       if (!mounted) return;
       setState(() => _s = s);
@@ -440,10 +450,10 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
 
   Future<void> _saveRepo() async {
     if (_s == null) return;
-    final path = _repo.text.trim();
+    final path = core.screenForm(text: _repo.text, busy: false, allowEmpty: true)!;
     final why = await ClaudeFixer.of(assistant).checkRepo(path);
     // The folder or other settings may have changed while checking the checkout.
-    if (!mounted || _repo.text.trim() != path) return;
+    if (!mounted || _s?.available != true || core.screenForm(text: _repo.text, busy: false, allowEmpty: true)! != path) return;
     setState(() => _problem = why);
     if (why == null) {
       await _keep(_s!.copyWith(repo: path));
@@ -457,10 +467,14 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = Circles.instance.bySeed(widget.seed);
-    final s = _s ?? ClaudeFixSetup(on: !assistant.isCodex);
+    final s = _s ?? ClaudeFixSetup(on: core.circleFixSettings(assistant.who, '').on);
     final pad = EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom);
-    final spaces = c == null ? const <CircleSpace>[] : [for (final x in c.spaces) if (x.kind == SpaceKind.text) x];
-    final space = spaces.where((x) => x.seed == s.space).firstOrNull;
+    final rooms = c?.spaces ?? const <CircleSpace>[];
+    final page = core.screenFixPage(
+      rooms: [for (final x in rooms) (seed: x.seed, kind: x.kind.name)], selected: s.space, allowed: s.allowed, asked: s.asked.keys.toList(),
+    );
+    final spaces = [for (final i in page.spaces) rooms[i]];
+    final space = page.current == null ? null : rooms[page.current!];
     return GhostPage(
       title: 'Fixes from chat',
       loadingLabel: c != null && _s == null ? 'Loading settings…' : null,
@@ -468,7 +482,11 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
           ? const SizedBox.shrink()
           : SettingsPaneScope(
               finder: SettingsFinder(),
-              child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [
+              child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: !s.available ? [
+                PaneSection(title: 'Unavailable', children: [
+                  SettingRow(icon: const AppIcon(Lucide.refreshCw, size: 18), label: 'Try again', onPress: _load),
+                ]),
+              ] : [
                 SettingsCallout(
                   icon: AppIcon(Lucide.info, size: 18),
                   child: Text(assistant.isCodex
@@ -504,13 +522,13 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
                   ),
                 ]),
                 // Your own other devices, allowed by hand: whoever asked and was refused is offered here.
-                if (s.allowed.isNotEmpty || s.asked.keys.any((id) => !s.allowed.contains(id))) ...[
+                if (page.devices.isNotEmpty) ...[
                   SizedBox(height: t.space(5)),
                   PaneSection(
                     title: 'Devices that can ask',
                     description: assistant.isCodex ? const Tr('Only allow devices you own. Codex runs commands on this computer.') : const Tr('Besides this computer and the circle\'s owner. Allow only your own devices: what Claude does here runs on this computer.'),
                     children: [
-                      for (final id in {...s.allowed, ...s.asked.keys})
+                      for (final id in page.devices)
                         SettingRow(
                           key: ValueKey('${assistant.name}-fix-device-$id'),
                           icon: AppIcon(Lucide.users, size: 18),
@@ -553,7 +571,7 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
                       key: ValueKey('${assistant.name}-fix-repo-save'),
                       icon: AppIcon(Lucide.check, size: 18),
                       label: 'Use this folder',
-                      disabled: _repo.text.trim().isEmpty || _repo.text.trim() == s.repo,
+                      disabled: !core.screenFixFolder(_repo.text, s.repo),
                       onPress: _saveRepo,
                     ),
                   ],

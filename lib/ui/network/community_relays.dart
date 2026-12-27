@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
@@ -34,7 +35,7 @@ class CommunityRelaysScreen extends StatefulWidget {
 class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
   late final RelayRewards _rewards = widget.rewards ?? RelayRewards();
   final _hub = TextEditingController();
-  RewardRules _rules = const RewardRules();
+  RewardRules _rules = rewardDefaults();
   List<RewardedRelay>? _relays;
   String? _why;
   bool _claiming = false;
@@ -72,7 +73,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
     if (_claiming) return;
     final signer = _signer;
     if (signer == null) return toast(context, 'Sign in first.'.t);
-    if (_hub.text.trim().isEmpty) return toast(context, 'Your relay\'s address first, like wss://relay.example.com/hub.'.t);
+    if (core.routePhrase(_hub.text) == null) return toast(context, 'Your relay\'s address first, like wss://relay.example.com/hub.'.t);
     final address = _hub.text;
     setState(() => _claiming = true);
     try {
@@ -115,7 +116,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
                 'most': '${r.most}',
               })),
               footer: Text([
-                'What a relay carried is counted by Uplink\'s relay itself, from the messages it passes to it and takes from it. A relay sees which installs talk and when, never what they say.'.t,
+                'What a relay carried is counted by Uplink\'s relay itself, from the messages it passes to it and takes from it. A relay sees which devices talk and when, never what they say.'.t,
                 // Relay proofs (docs/payments/relay-proofs.md): no relay is paid on one relay's word.
                 if (r.proofs) 'Paid only where at least {n} of Uplink\'s relays saw it up, each signing what it saw. Each day\'s count goes on Monad, for anyone to check.'.tf({'n': '${r.quorum ?? 2}'}),
               ].join(' ')),
@@ -132,7 +133,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
                   onPress: () => copyWithFeedback(context, lines, 'Copied.'.t),
                 ),
                 SettingRowBox(child: GlacierInput(key: const ValueKey('reward-hub'), controller: _hub, ariaLabel: 'Your relay\'s address'.t, placeholder: 'wss://relay.example.com/hub', size: GlacierFieldSize.md, onSubmitted: (_) => _claim())),
-                SettingRow(key: const ValueKey('reward-claim'), icon: icon(Lucide.circleCheck), label: 'Claim my relay', disabled: _claiming || id.isEmpty, onPress: _claim),
+                SettingRow(key: const ValueKey('reward-claim'), icon: icon(Lucide.circleCheck), label: 'Claim my relay', disabled: core.inspectionClaiming(_claiming, id), onPress: _claim),
               ],
             ),
             PaneSection(

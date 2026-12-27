@@ -13,6 +13,8 @@ import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/unreadable.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 
+import '../support/unreadable_store.dart';
+
 /// Both the optional companion-pairing check and the standalone profile
 /// root live in this fixture. Never read an installed client's profile.
 final class _ApplicationSupport extends IOOverrides {
@@ -32,11 +34,10 @@ final class _ApplicationSupport extends IOOverrides {
 }
 
 void main() {
-  testWidgets('the iPhone entry point stops on unreadable message history before starting services', (tester) async {
+  testWidgets('the iPhone entry point stops on conversations it cannot open before starting services', (tester) async {
     final root = Directory.systemTemp.createTempSync('iphone-launch-');
     final support = _ApplicationSupport(root);
-    const kept = '{"history":1,"prefs":{"me_username":"local"}}';
-    final store = File('${root.path}/standalone.json')..writeAsStringSync(kept);
+    final store = UnreadableStore(root);
     final originalPlatform = NativeClient.overrideForTest;
     final previousFiles = IOOverrides.current;
     final previousHttp = HttpOverrides.current;
@@ -71,8 +72,7 @@ void main() {
     expect(tester.widget<StoreUnreadableNotice>(find.byType(StoreUnreadableNotice)).device, 'iPhone');
     expect(find.byType(client.GhostMessagingApp), findsNothing);
     expect(Sms.calls, same(calls));
-    expect(store.readAsStringSync(), kept);
-    expect(File('${root.path}/identity.key').existsSync(), isFalse);
+    store.expectUntouched();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });

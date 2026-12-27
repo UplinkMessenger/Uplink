@@ -27,7 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/feedback/feedback_api.dart';
 import 'package:ghost_messaging/friends/add_link.dart';
-import 'package:ghost_messaging/friends/buddies.dart' show Buddies, BuddiesAcross, BuddiesPort;
+import 'package:ghost_messaging/friends/buddies.dart' show Buddies;
 import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart' show numberHash;
 import 'package:ghost_messaging/me/me.dart';
@@ -39,13 +39,15 @@ import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
-import 'package:ghost_messaging/net/relay_choice.dart' show relayHostForLinks;
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:image/image.dart' as img;
+import 'package:uplink_core/uplink_core.dart';
 
+import '../support/listed_friends.dart';
+import '../support/relay_words.dart';
 import 'live_kit.dart';
 
 // --- this file's own helpers ---------------------------------------------------------------------------------------
@@ -62,15 +64,21 @@ const _fictional = '+15550100199';
 /// connection of the same identity and device with a newer one (services/relay/lib/hub.dart, 4409), so two devices of one
 /// identity in this one process each need their own name (HubCarrier.device is one for the whole process).
 class _DeviceLink implements HubLink, HubLinkEnd {
-  _DeviceLink(this._link, this._device);
+  _DeviceLink(this._link, this._device, this._heard);
   final HubLink _link;
   final String _device;
+
+  /// Told what the relay says of where accounts live.
+  final void Function(Map<String, dynamic> said) _heard;
 
   @override
   int? get closeCode => switch (_link) { final HubLinkEnd end => end.closeCode, _ => null };
 
   @override
-  Stream<Object> get said => _link.said;
+  Stream<Object> get said => _link.said.map((it) {
+        if (it is String && it.contains('"home')) _heard(jsonDecode(it) as Map<String, dynamic>);
+        return it;
+      });
 
   @override
   void say(Object message) {
@@ -88,7 +96,10 @@ class _DeviceLink implements HubLink, HubLinkEnd {
 
 /// One device of a test identity on one relay: its hub connection, and where asked the app's own Me and Homes on it.
 class _Dev {
-  _Dev._(this.relay, this.keys, this.hub, this.device);
+  _Dev._(this.relay, this.keys, this.hub, this.device, this.homesSaid);
+
+  /// What the relay says of where accounts live.
+  final Stream<Map<String, dynamic>> homesSaid;
   final OfficialRelay relay;
   final NetKeys keys;
   final HubCarrier hub;
@@ -118,14 +129,15 @@ class _Dev {
 Future<_Dev> _up(OfficialRelay on, {NetKeys? keys, String? device, bool me = false, bool homes = false, bool keep = false, Duration within = const Duration(seconds: 20)}) async {
   final k = keys ?? NetKeys.generate();
   final name = device ?? 'e2e-${_random.nextInt(1 << 30).toRadixString(36)}';
-  final hub = HubCarrier(url: on.hub, signer: KeysSigner(k), dial: (url) async => _DeviceLink(await dialHub(url), name));
-  final d = _Dev._(on, k, hub, name);
+  final said = StreamController<Map<String, dynamic>>.broadcast();
+  final hub = HubCarrier(url: on.hub, signer: KeysSigner(k), dial: (url) async => _DeviceLink(await dialHub(url), name, said.add));
+  final d = _Dev._(on, k, hub, name, said.stream);
   if (!keep) addTearDown(d.stop);
   Completer<Map<String, dynamic>>? ownRecord;
   if (homes) {
-    final h = d._homes = Homes(signer: KeysSigner(k), read: (key) => d.choices[key] ?? '', write: (key, v) => d.choices[key] = v);
+    final h = d._homes = Homes(signer: KeysSigner(k), read: (key) => d.choices[key] ?? '', write: (key, v) => d.choices[key] = v, core: hub.core);
     ownRecord = Completer();
-    hub.homes.listen((m) {
+    d.homesSaid.listen((m) {
       if (m['dir'] == 'home' && m['a'] == k.id && !ownRecord!.isCompleted) ownRecord.complete(m);
     });
     h.attach(hub);
@@ -273,7 +285,7 @@ class _Mover {
 
   Future<void> on(OfficialRelay r) async {
     await hub?.stop();
-    final next = hub = HubCarrier(url: r.hub, signer: KeysSigner(keys), dial: (url) async => _DeviceLink(await dialHub(url), device));
+    final next = hub = HubCarrier(url: r.hub, signer: KeysSigner(keys), dial: (url) async => _DeviceLink(await dialHub(url), device, (_) {}));
     unawaited(next.start());
     await until(() => next.state.value == CarrierState.up, () => '${r.code}: ${next.problem}', within: const Duration(seconds: 20));
     if (!_started) {
@@ -289,51 +301,20 @@ class _Mover {
   Future<void> stop() async => hub?.stop();
 }
 
-/// Buddies' port with nothing sent: a friend request "sent" is only counted. What Buddies.add finds is the app's own
-/// lookup over [homes] (and [dir] where it asks plainly), as on a phone.
-class _QuietPort implements BuddiesPort, BuddiesAcross {
-  _QuietPort(this.keys, this.homes, this.dir);
-  final NetKeys keys;
+/// Friends by username in the core of [dev], which has no switchboard, so nothing is sent: what is found of a name is the
+/// app's own lookup, as on a phone.
+class _Asks extends ListedFriends {
+  _Asks(this.dev) : super(const [], 'e2e_asker', dev.id);
+  final _Dev dev;
   @override
-  final Homes? homes;
-  final Me dir;
-  int sent = 0;
-  String _list = '[]';
-  final Map<String, String> _choices = {};
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => 'e2e_asker';
-  @override
-  String get displayName => 'E2E test';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) => dir.whois(username);
-  @override
-  Future<void> keep(String json) async => _list = json;
-  @override
-  Future<String> kept() async => _list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent++;
-    return true;
-  }
+  Future<({String id, String key})?> whois(String username) => dev.me.whois(username);
+}
 
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-  @override
-  Listenable get homesChanged => ChangeNotifier();
-  @override
-  bool passedOn(String id) => true;
-  @override
-  String? refusedWhy(String id) => null;
-  @override
-  String recall(String key) => _choices[key] ?? '';
-  @override
-  void remember(String key, String value) => _choices[key] = value;
+Future<Buddies> _friendsOf(_Dev dev) async {
+  final it = Buddies(_Asks(dev), seat: dev.hub.core);
+  await it.start();
+  addTearDown(it.dispose);
+  return it;
 }
 
 void main() {
@@ -484,26 +465,24 @@ void main() {
       final sydney = HomeRecord.check(rec.toJson(), forId: a.id)!;
       expect(sydney.h, [relay('syd').hub], reason: 'the record names Sydney as Sydney names itself');
       // Sydney keeps it, and says it back to its own holder (and to nobody else).
-      final back = await _ask(a.hub, {'dir': 'home?', 'a': a.id}, on: a.hub.homes);
+      final back = await _ask(a.hub, {'dir': 'home?', 'a': a.id}, on: a.homesSaid);
       expect(back['rec'], isA<Map>(), reason: 'Sydney holds no record of this account: $back');
       expect(HomeRecord.check(back['rec'], forId: a.id, forKey: a.key)?.n, rec.n);
       await a.me.claimUsername(name);
 
-      final b = await _up(relay('fra'), homes: true);
-      expect(b.homes.onOfficial, isTrue);
-      expect(b.homes.directoryHost, backendHost, reason: 'a plain username is asked of the box from another official relay');
+      final b = await _up(relay('fra'), me: true, homes: true);
       expect(b.hub.relay?.fed, isTrue, reason: 'Frankfurt says it talks to other relays');
-      final stranger = await _ask(b.hub, {'dir': 'home?', 'a': a.id}, on: b.hub.homes);
+      final stranger = await _ask(b.hub, {'dir': 'home?', 'a': a.id}, on: b.homesSaid);
       expect(stranger['none'], isTrue, reason: 'nobody is told another\'s record by asking for it');
 
-      final found = await timed('Homes.whois from Frankfurt', () => b.homes.whois(name, backendHost));
-      expect(found, isNotNull, reason: 'Frankfurt found nobody by @$name');
-      expect([found!.id, found.key, found.here], [a.id, a.key, false]);
-      expect(Buddies.keyMatches((id: found.id, key: found.key), a.id), isTrue);
-      expect(found.home?.h, [relay('syd').hub], reason: 'the box tells where @$name lives with the name, as a linked relay is told it');
-      expect(await b.homes.whois(_testName(), backendHost), isNull, reason: 'a name nobody has');
+      final friends = await _friendsOf(b);
+      final found = await timed('found from Frankfurt', () => friends.add(name));
+      expect([found.id, found.key], [a.id, a.key]);
+      expect(NetCrypto.idOf(base64Decode(found.key)), a.id);
+      expect(HomeRecord.check(found.home)?.h, [relay('syd').hub], reason: 'the box tells where @$name lives with the name, as a linked relay is told it');
+      await expectLater(friends.add(_testName()), throwsA(isA<MeError>().having((e) => e.message, 'message', startsWith('Nobody has the username'))));
       // A name on a relay that is no relay is never dialled.
-      await expectLater(b.homes.whois(name, '127.0.0.1'), throwsA(isA<HomeError>()));
+      await expectLater(friends.add('$name@127.0.0.1'), throwsA(isA<MeError>()));
     }, skip: unlessLive, timeout: long);
 
     // Uplink's relays are one directory, and the box goes by several names: its own
@@ -524,8 +503,7 @@ void main() {
       for (final on in [box, relay('fra')]) {
         final b = await _up(on, me: true, homes: true);
         for (final host in [backendHost, 'sea.$backendHost', siteHost, 'gogho.st', 'syd.$backendHost']) {
-          final buddies = Buddies(_QuietPort(b.keys, b.homes, b.me));
-          await buddies.start();
+          final buddies = await _friendsOf(b);
           try {
             final got = await buddies.add('$name@$host');
             if (got.id != a.id) problems.add('from ${on.code}, $name@$host is ${got.id}, not the claimer');
@@ -533,21 +511,16 @@ void main() {
           } on MeError catch (e) {
             problems.add('from ${on.code}, $name@$host: "$e"');
             print('from ${on.code}: $name@$host refused: $e');
-          } finally {
-            buddies.dispose();
           }
         }
         // A name nobody has, written the way the add-me page writes its second try: nobody, not a refusal.
-        final buddies = Buddies(_QuietPort(b.keys, b.homes, b.me));
-        await buddies.start();
+        final buddies = await _friendsOf(b);
         final nobody = _testName();
         try {
           await buddies.add('$nobody@$siteHost');
           problems.add('from ${on.code}, $nobody@$siteHost was found');
         } on MeError catch (e) {
           if (!e.message.startsWith('Nobody has the username')) problems.add('from ${on.code}, nobody\'s $nobody@$siteHost: "$e"');
-        } finally {
-          buddies.dispose();
         }
         await b.stop();
       }
@@ -640,7 +613,7 @@ void main() {
 
     test('the box over HTTP: no Stardust for a fresh identity, no receipt for a sending that never was', () async {
       final keys = NetKeys.generate();
-      final souls = await timed('POST /stardust/souls', () => StardustBridgeApi(hubUrl: sharedHubFor(relay('syd').hub), signer: KeysSigner(keys)).souls());
+      final souls = await timed('POST /stardust/souls', () => StardustV2(api: StardustBridgeApi(hubUrl: sharedHubFor(relay('syd').hub), signer: KeysSigner(keys))).account());
       expect([souls['n'], souls['special']], [0, isEmpty], reason: '$souls');
       final receipt = await timed('POST /souls/receipt', () => SoulsApi(hubUrl: sharedHubFor(relay('fra').hub), signer: KeysSigner(keys)).receipt(SoulsCard.newId()));
       expect(receipt, isNull);
@@ -653,17 +626,14 @@ void main() {
       final a = await _up(relay('syd'), me: true);
       _releaseAtEnd(a.keys);
       await a.me.claimUsername(name);
-      expect(relayHostForLinks(relay('syd').hub), isNull, reason: 'an official relay is never named in a link');
-      final link = addMeLink(name, id: a.id, relay: relayHostForLinks(relay('syd').hub));
+      expect(relayForLinks(relay('syd').hub), isNull, reason: 'an official relay is never named in a link');
+      final link = addMeLink(name, id: a.id, relay: relayForLinks(relay('syd').hub));
       expect(link, '$siteUrl/add/$name#${a.id}');
       expect([addLinkUsername(link), addLinkKey(link), addLinkRelay(link)], [name, a.id, null]);
 
-      final b = await _up(relay('lhr'), homes: true);
-      final found = await timed('resolved from London', () => b.homes.whois(addLinkUsername(link)!, b.homes.directoryHost ?? backendHost));
-      expect(found, isNotNull);
-      expect(Buddies.keyMatches((id: found!.id, key: found.key), addLinkKey(link)!), isTrue, reason: 'the relay gave @$name to the key the link names');
-      // A link whose key is someone else's: the same answer doesn't match it.
-      expect(Buddies.keyMatches((id: found.id, key: found.key), NetKeys.generate().id), isFalse);
+      final b = await _up(relay('lhr'), me: true, homes: true), friends = await _friendsOf(b);
+      final found = await timed('resolved from London', () => friends.add(addLinkUsername(link)!, keyPrefix: addLinkKey(link)));
+      expect([found.id, NetCrypto.idOf(base64Decode(found.key))], [addLinkKey(link), addLinkKey(link)], reason: 'the relay gave @$name to the key the link names');
       expect(await _status(Uri.parse('$siteUrl/add/$name')), 200, reason: 'the add-me page for someone without the app');
     }, skip: unlessLive, timeout: long);
 
@@ -681,7 +651,7 @@ void main() {
       for (final host in [siteHost, backendHost]) {
         final got = await _getJson(host, '/word/${inviteWordHash(word)}');
         expect(got.status, 200, reason: 'GET https://$host/word/…');
-        expect(openInviteWord(word, (got.body! as Map)['b'] as String), link);
+        expect(await openInviteWord(word, (got.body! as Map)['b'] as String), link);
       }
       await mine.drop(word);
       for (final r in _some.take(3)) {
@@ -737,10 +707,10 @@ void main() {
   group('me', () {
     test('the watch list and "tell friends I\'m here" are kept by the relay, and forgotten with everything else', () async {
       final a = await _up(relay('sgp'), me: true);
-      expect(a.me.addWatch('discord', ['e2e_watch_${_testName().substring(4)}']), 1);
+      expect(await a.me.addWatch('discord', ['e2e_watch_${_testName().substring(4)}']), 1);
       final watching = await a.hub.handles.firstWhere((m) => m['dir'] == 'watching').timeout(const Duration(seconds: 20));
       expect(watching['n'], 1);
-      a.me.setListed(true);
+      await a.me.setListed(true);
       await until(() => a.me.listed, () => 'never listed');
       final hello = await _ask(a.hub, {'dir': 'hello'});
       expect([hello['watching'], hello['listed']], [1, true], reason: '$hello');

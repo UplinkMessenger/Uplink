@@ -1,22 +1,15 @@
-// The Mac's DeskVideo.swift (macos/Runner), for the iPhone: the same preview, played in iOS's own player.
+// The Mac's DeskVideo.swift (macos/Runner), for the iPhone: the same preview.
 import AVFoundation
-import AVKit
 import Flutter
 import UIKit
 
 /// A video in a message, on the iPhone: a picture of where it starts and how long it runs, for the conversation to
-/// draw, and iOS's own player with its controls, shown over the app, to play it.
+/// draw.
 ///
 /// The app hands the video's bytes here. AVFoundation reads a file, so the bytes are written to this app's own
-/// folder in the temporary directory for as long as they are needed and no longer: until the picture is made, or
-/// until the player is put away. The folder is removed as the app opens (AppDelegate), so nothing of a video stays
-/// from an earlier run.
-final class DeskVideo: NSObject, AVPlayerViewControllerDelegate {
-  static let shared = DeskVideo()
-
-  /// The file the player now open is playing; nil with none open.
-  private var playing: URL?
-
+/// folder in the temporary directory until the picture is made. The folder is removed as the app opens (AppDelegate),
+/// so nothing of a video stays from an earlier run.
+enum DeskVideo {
   /// Every run's folders are in here; this run's is named by its process, so two copies of the app open at once
   /// never touch each other's.
   private static var folders: URL {
@@ -86,44 +79,11 @@ final class DeskVideo: NSObject, AVPlayerViewControllerDelegate {
     return ["picture": FlutterStandardTypedData(bytes: jpeg), "millis": millis, "width": image.width, "height": image.height, "videoWidth": Int(own.width), "videoHeight": Int(own.height)]
   }
 
-  /// Shows iOS's player over the app and plays the video. Nil when it is playing, or why it is not.
-  func play(data: Data, id: Int, ext: String, title: String) -> String? {
-    guard let file = try? DeskVideo.write(data, id: id, ext: ext) else { return "the video could not be made ready to play" }
-    let asset = AVURLAsset(url: file)
-    guard asset.isPlayable else {
-      try? FileManager.default.removeItem(at: file)
-      return "this iPhone can’t play this kind of video"
-    }
-    guard let top = DeskVideo.topController() else {
-      try? FileManager.default.removeItem(at: file)
-      return "there is nowhere to show it"
-    }
-    // iOS's own player, over the app, as Photos plays a video.
-    closeAll()
-    let player = AVPlayerViewController()
-    player.player = AVPlayer(url: file)
-    player.title = title
-    player.delegate = self
-    playing = file
-    top.present(player, animated: true) { player.player?.play() }
-    return nil
-  }
-
-  /// The screen in front: the key window's, or whatever is presented over it. Pickers and the player are shown from it.
+  /// The screen in front: the key window's, or whatever is presented over it. Pickers are shown from it.
   static func topController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     var top = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
     while let shown = top?.presentedViewController { top = shown }
     return top
-  }
-
-  func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
-    closeAll()
-  }
-
-  /// The file of what was played goes once it is put away.
-  func closeAll() {
-    if let file = playing { try? FileManager.default.removeItem(at: file) }
-    playing = nil
   }
 }

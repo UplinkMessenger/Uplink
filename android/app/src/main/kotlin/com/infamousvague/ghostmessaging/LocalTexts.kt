@@ -1,5 +1,9 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.content.Context
 import java.util.Base64
 import javax.crypto.Cipher
@@ -23,7 +27,6 @@ internal class LocalTexts(
     companion object {
         // Phone, desktop link and widget use separate Store instances in the same process.
         private val lock = Any()
-        private val legacyEdit = Regex("(sms|mms):([0-9]+)")
         private val deviceKey by lazy { AccountVault.wrapKey("uplink_local_texts_v1") }
 
         fun onPhone(context: Context, threadOf: (String, Long) -> Long?): LocalTexts {
@@ -65,52 +68,41 @@ internal class LocalTexts(
      * until its conversation can be confirmed. An absent row has no original to display. */
     private fun migrateEdits(reconcile: Boolean = false) {
         val rows = edits.all()
-        val changes = mutableMapOf<String, String?>()
-        for ((id, stored) in rows) {
-            if (id.startsWith("v1:")) {
-                // An interrupted delete or another default SMS app may have removed the row since
-                // the last launch. A hidden conversation with a live provider row keeps its history.
-                if (reconcile) {
-                    val parts = id.split(':')
-                    if (parts.size != 4) continue
-                    val number = parts[3].toLongOrNull() ?: continue
-                    val owner = try { threadOf(parts[2], number) } catch (_: Exception) { continue }
-                    if (owner == null || owner.toString() != parts[1]) changes[id] = null
-                }
-                continue
+        val names = rows.keys.toList()
+        val owners = Core.ask("sms_lookups") { texts(names); flag(reconcile) }
+            .list { Triple(text(), text(), long) }
+            .map { (name, kind, id) ->
+                try { Triple(name, true, threadOf(kind, id)) }
+                catch (_: Exception) { Triple(name, false, null) }
             }
-            val ref = id.removePrefix("pending:")
-            val match = legacyEdit.matchEntire(ref)
-            val number = match?.groupValues?.get(2)?.toLongOrNull()
-            changes[id] = null
-            if (number == null || stored !is String) continue
-            val thread = try {
-                threadOf(match.groupValues[1], number) ?: continue
-            } catch (_: Exception) {
-                if (id == ref) changes["pending:$ref"] = seal("pending:$ref", stored)
-                else changes.remove(id)
-                continue
+        val plan = Core.ask("sms_move_edits") {
+            texts(names)
+            list(owners) { (name, available, owner) ->
+                text(name)
+                flag(available)
+                optional(owner) { i64(it) }
             }
-            val dest = "v1:$thread:$ref"
-            if (dest in rows) continue
-            val words = if (id == ref) stored else read(id, stored)
-            if (words == null) changes.remove(id) else changes[dest] = seal(dest, words)
         }
-        if (changes.isNotEmpty()) edits.commit(changes)
+        commitMoves(edits, rows, plan)
     }
 
     private fun migrateDrafts() {
         val rows = drafts.all()
+        val plan = Core.ask("sms_move_drafts") { texts(rows.keys.toList()) }
+        commitMoves(drafts, rows, plan)
+    }
+
+    private fun commitMoves(file: Records, rows: Map<String, *>, plan: java.nio.ByteBuffer) {
         val changes = mutableMapOf<String, String?>()
-        for ((id, value) in rows) {
-            if (id.startsWith("v1:")) continue
-            changes[id] = null
-            val dest = "v1:$id"
-            if (id.toLongOrNull() != null && value is String && value.isNotBlank() && dest !in rows) {
-                changes[dest] = seal(dest, value)
+        for ((name, dest, sealed) in plan.list { Triple(text(), optional { text() }, flag()) }) {
+            val value = rows[name] as? String
+            if (dest != null && value != null) {
+                val words = if (sealed) read(name, value) ?: continue else value
+                if (file !== drafts || Core.ask("sms_keep_draft") { text(words) }.flag()) changes[dest] = seal(dest, words)
             }
+            changes[name] = null
         }
-        if (changes.isNotEmpty()) drafts.commit(changes)
+        if (changes.isNotEmpty()) file.commit(changes)
     }
 
     fun migrate() = synchronized(lock) {
@@ -118,44 +110,66 @@ internal class LocalTexts(
         migrateEdits(reconcile = true)
     }
 
+    private fun entries(rows: Map<String, *>, threads: Set<Long>?): Map<String, String> =
+        Core.ask("sms_entries") {
+            texts(rows.keys.toList())
+            optional(threads) { longs(it) }
+        }.list { text() to text() }.mapNotNull { (name, row) ->
+            read(name, rows[name])?.let { row to it }
+        }.toMap()
+
     fun originals(threads: Set<Long>): Map<String, String> = synchronized(lock) {
         migrateEdits()
-        edits.all().mapNotNull { (id, stored) ->
-            if (!id.startsWith("v1:")) return@mapNotNull null
-            val rest = id.removePrefix("v1:")
-            if (rest.substringBefore(':').toLongOrNull() !in threads) return@mapNotNull null
-            read(id, stored)?.let { rest.substringAfter(':') to it }
-        }.toMap()
+        entries(edits.all(), threads)
     }
 
     fun drafts(): Map<String, String> = synchronized(lock) {
         migrateDrafts()
-        drafts.all().mapNotNull { (id, stored) ->
-            read(id, stored)?.let { id.removePrefix("v1:") to it }
-        }.toMap()
+        entries(drafts.all(), null)
     }
+
+    private fun draftPlan(thread: Long, words: String = "") =
+        Core.ask("sms_draft") { i64(thread); text(words) }.run { Triple(text(), text(), flag()) }
 
     fun draft(thread: Long): String? = synchronized(lock) {
         migrateDrafts()
-        val id = "v1:$thread"
+        val id = draftPlan(thread).second
         drafts.all()[id]?.let { read(id, it) }
     }
 
     /** Whether a draft is kept for [thread], one that cannot be read just now too. */
     fun hasDraft(thread: Long): Boolean = synchronized(lock) {
-        drafts.all().let { thread.toString() in it || "v1:$thread" in it }
+        val (old, id) = draftPlan(thread)
+        drafts.all().let { old in it || id in it }
     }
 
     fun setDraft(thread: Long, text: String) = synchronized(lock) {
-        val id = "v1:$thread"
-        drafts.commit(mapOf(thread.toString() to null, id to if (text.isBlank()) null else seal(id, text)))
+        val (old, id, keep) = draftPlan(thread, text)
+        drafts.commit(mapOf(old to null, id to if (keep) seal(id, text) else null))
+    }
+
+    /** Keep a failed notification reply under the same lock as other draft writers.
+     * An absent draft can be created. An unreadable one must stay untouched. */
+    fun keepFailedReply(thread: Long, words: String): Boolean = synchronized(lock) {
+        val (old, id) = draftPlan(thread)
+        val rows = drafts.all()
+        val previous = when {
+            id in rows -> read(id, rows[id]) ?: return@synchronized false
+            old in rows -> rows[old] as? String ?: return@synchronized false
+            else -> ""
+        }
+        setDraft(thread, PhoneActions.replyDraft(previous, words))
+        true
     }
 
     /** Commit the original before replacing the provider row. Undo a newly saved copy if the edit fails. */
     fun edit(thread: Long, ref: String, original: String, update: () -> Boolean) = synchronized(lock) {
         migrateEdits()
-        val id = "v1:$thread:$ref"
-        val first = id !in edits.all()
+        val (id, first) = Core.ask("sms_edit") {
+            i64(thread)
+            text(ref)
+            texts(edits.all().keys.toList())
+        }.run { text() to flag() }
         if (first) edits.commit(mapOf(id to seal(id, original)))
         try {
             check(update()) { "Android did not save the edit" }
@@ -170,14 +184,22 @@ internal class LocalTexts(
         // Resolve old row IDs while the provider still knows their conversation.
         migrateEdits()
         check(deleteAndConfirm()) { "Android did not confirm deleting the conversation" }
-        val remove = edits.all().keys.filter { it.startsWith("v1:$thread:") }
-        if (remove.isNotEmpty()) edits.commit(remove.associateWith { null })
+        forget(thread, null)
         setDraft(thread, "")
     }
 
     fun deleteMessage(ref: String, deleteAndConfirm: () -> Boolean) = synchronized(lock) {
         check(deleteAndConfirm()) { "Android did not confirm deleting the message" }
-        val remove = edits.all().keys.filter { it == ref || it.endsWith(":$ref") }
+        forget(null, ref)
+    }
+
+    private fun forget(thread: Long?, ref: String?) {
+        val remove = Core.ask("sms_forget") {
+            texts(edits.all().keys.toList())
+            optional(thread) { i64(it) }
+            optional(ref) { text(it) }
+            flag(true)
+        }.list { text() }
         if (remove.isNotEmpty()) edits.commit(remove.associateWith { null })
     }
 }

@@ -14,14 +14,26 @@ import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/notion/notion.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/space_store.dart';
+import '../support/circle_records.dart';
 
 /// Claude in a circle (lib/circles/claude.dart).
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
+
+class _SettingsStore extends MemoryFsStore {
+  bool ready = true;
+
+  @override
+  Future<String?> read(String name) async {
+    if (!ready) throw const FileSystemException('settings unavailable');
+    return super.read(name);
+  }
+}
 
 class _Route implements VoiceRoute {
   _Route(this.me);
@@ -87,14 +99,16 @@ void main() {
     m = await _sign(m, owner);
     Circles.instance.signerOverride = KeysSigner(as ?? owner);
     final c = Circle(seed: 'c7' * 32, owner: m.owner, manifest: m);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     return Circles.instance.bySeed(c.seed)!;
   }
 
-  HangoutRoom roomOf(Circle c, NetKeys as, List<HangoutMessage> had) {
+  Future<HangoutRoom> roomOf(Circle c, NetKeys as, List<HangoutMessage> had) async {
     final channel = c.channelOf(general);
     final store = MemoryHangoutStore()..keepMessages(channel.chatRoom, had);
-    return HangoutRoom(channel: channel, route: _Route(as.id), name: 'Ava', signer: KeysSigner(as), store: store);
+    final room = HangoutRoom(channel: channel, route: _Route(as.id), name: 'Ava', signer: KeysSigner(as), store: store);
+    await pumpEventQueue();
+    return room;
   }
 
   int now() => DateTime.now().millisecondsSinceEpoch;
@@ -114,24 +128,7 @@ void main() {
     return (host: host, asked: asked);
   }
 
-  Future<void> settle() async {
-    for (var i = 0; i < 5; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
-  }
-
-  test('same-tick local sends preserve their order without copying a distant future date', () async {
-    final c = await circle();
-    final tick = now();
-    final room = roomOf(c, owner, [])..debugMessageClock = () => tick;
-    expect(room.sendWith(text: 'first', id: 'f' * 16), isTrue);
-    expect(room.sendWith(text: 'second', id: '0' * 16), isTrue);
-    expect(room.messages.map((m) => m.text), ['first', 'second']);
-    expect(room.messages.map((m) => m.at), [tick, tick + 1]);
-    final ahead = roomOf(c, owner, [said('other', at: tick + 60000)])..debugMessageClock = () => tick;
-    expect(ahead.send('local'), isTrue);
-    expect(ahead.messages.singleWhere((m) => m.text == 'local').at, tick);
-  });
+  Future<void> settle() => pumpEventQueue(times: 60);
 
   const openKey = 'sk-proj-fake-abcdefghijklmnopqrstuvwxyz';
   test('Codex and Claude answer independently in the same circle', () async {
@@ -156,7 +153,7 @@ void main() {
     expect(jsonEncode(current.manifest.toJson()), isNot(contains(openKey)));
     final q = said('@Codex what is 2+2?');
     final other = said('@Claude two plus two?');
-    final room = roomOf(current, owner, [other, q]);
+    final room = await roomOf(current, owner, [other, q]);
     expect(host.config.asks(said('Codex', mentions: const [Mention(0, 5, 'codex')])), isTrue);
     expect(ClaudeCircle.asks(q), isFalse);
     host.heard(room, [other, q, q]);
@@ -191,14 +188,14 @@ void main() {
     final current = Circles.instance.bySeed(c.seed)!;
     expect((await fixer.setupFor(c.seed)).on, isFalse);
     final q = said('@codex Help', id: 'ffffffffffffffff');
-    final room = roomOf(current, owner, [q])..debugMessageClock = () => q.at;
+    final room = await roomOf(current, owner, [q]);
     host.heard(room, [q]);
     await settle();
     expect(room.messages.last.text, contains('Ask Codex'));
-    expect(room.messages.last.at, q.at + 1);
+    expect(room.messages.last.at, greaterThan(q.at));
     expect(room.messages.last.reply?.id, q.id);
     final fix = said('@Codex fix the buttons', from: owner.id);
-    final fixes = roomOf(current, owner, [fix]);
+    final fixes = await roomOf(current, owner, [fix]);
     host.heard(fixes, [fix]);
     await settle();
     expect(fixes.messages.map((m) => m.text), contains(contains('Fixes from chat are off')));
@@ -208,8 +205,8 @@ void main() {
   test('a question to @Claude goes from the answering device to Anthropic with the chat before it, and the answer comes back as Claude\'s reply', () async {
     final c = await circle(host: owner.id);
     final before = said('anyone know what 2+2 is?', name: 'Jo', at: now() - 1000);
-    final q = said('@Claude what is 2+2?', mentions: const [Mention(0, 7, claudeMentionId)]);
-    final room = roomOf(c, owner, [before, q]);
+    final q = said('@Claude what is 2+2?', mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
+    final room = await roomOf(c, owner, [before, q]);
     final h = hostWith(answer: '2 + 2 is **4**.');
     h.host.heard(room, [q]);
     await settle();
@@ -241,7 +238,7 @@ void main() {
 
     final c = await circle(host: owner.id);
     final old = said('@claude still there?', at: now() - const Duration(minutes: 6).inMilliseconds);
-    final room = roomOf(c, owner, [old]);
+    final room = await roomOf(c, owner, [old]);
     final h = hostWith();
     h.host.heard(room, [old]);
     await settle();
@@ -251,7 +248,7 @@ void main() {
     await Circles.instance.clear();
     final mc = await circle(host: owner.id, as: member);
     final q = said('@claude hello');
-    final mine = roomOf(mc, member, [q]);
+    final mine = await roomOf(mc, member, [q]);
     final m = hostWith();
     m.host.heard(mine, [q]);
     await settle();
@@ -262,7 +259,7 @@ void main() {
   test('without Ask Claude, or past the hour\'s questions, Claude says so and Anthropic is not asked', () async {
     final c = await circle(host: owner.id, everyone: {CirclePerm.write, CirclePerm.voice});
     final q = said('@claude hi');
-    final room = roomOf(c, owner, [q]);
+    final room = await roomOf(c, owner, [q]);
     final h = hostWith();
     h.host.heard(room, [q]);
     await settle();
@@ -276,7 +273,7 @@ void main() {
 
     await Circles.instance.clear();
     final open = await circle(host: owner.id);
-    final r2 = roomOf(open, owner, const []);
+    final r2 = await roomOf(open, owner, const []);
     final h2 = hostWith();
     for (var i = 0; i <= ClaudeHost.perHour; i++) {
       h2.host.heard(r2, [said('@claude question $i')]);
@@ -288,7 +285,7 @@ void main() {
 
   test('a refusal, a refused key and a long answer: each said in the chat', () async {
     final c = await circle(host: owner.id);
-    final room = roomOf(c, owner, const []);
+    final room = await roomOf(c, owner, const []);
     final refused = hostWith(body: {'stop_reason': 'refusal', 'content': []});
     refused.host.heard(room, [said('@claude something')]);
     await settle();
@@ -344,14 +341,13 @@ void main() {
   });
 
   test('Ask Claude is everyone\'s by default, a role\'s to give, and a space\'s to take away', () async {
-    expect(CirclePerm.everyoneDefault, contains(CirclePerm.claude));
-    expect(CirclePerm.of('a'), CirclePerm.claude);
+    expect(CircleManifest(owner: '', name: 'Book club').everyone, contains(CirclePerm.claude));
     expect(CirclePerm.inSpace(SpaceKind.text), contains(CirclePerm.claude));
   });
   test('Claude answers in a thread: one started on a question asked in the chat, the thread a question was asked in', () async {
     final c = await circle(host: owner.id);
-    final q = said('@Claude tell me a long story', mentions: const [Mention(0, 7, claudeMentionId)]);
-    final room = roomOf(c, owner, [q]);
+    final q = said('@Claude tell me a long story', mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
+    final room = await roomOf(c, owner, [q]);
     final h = hostWith(answer: '${'word ' * 1200}\n\n${'more ' * 1200}');
     h.host.heard(room, [q]);
     await settle();
@@ -359,8 +355,8 @@ void main() {
     expect(parts.length, greaterThan(1), reason: 'a long answer comes in pieces');
     expect(parts.map((m) => m.thread).toSet(), {q.id}, reason: 'every piece in the question\'s thread, none in the chat');
     // Asked in a thread, answered in that thread.
-    final threaded = HangoutMessage(id: 'tq', from: member.id, name: 'Maya', text: '@Claude and then?', at: now(), mentions: const [Mention(0, 7, claudeMentionId)], thread: 'root');
-    final room2 = roomOf(c, owner, [threaded]);
+    final threaded = HangoutMessage(id: 'tq', from: member.id, name: 'Maya', text: '@Claude and then?', at: now(), mentions: const [Mention(0, 7, ClaudeCircle.pluginId)], thread: 'root');
+    final room2 = await roomOf(c, owner, [threaded]);
     final h2 = hostWith(answer: 'The end.');
     h2.host.heard(room2, [threaded]);
     await settle();
@@ -373,7 +369,7 @@ void main() {
     final had = [for (var i = 0; i < 120; i++) said('message $i', id: 'm$i', name: i.isEven ? 'Jo' : 'Kim', at: t0 + i * 60000)];
     final other = HangoutMessage(id: 'o', from: member.id, name: 'Kim', text: 'in another thread', at: t0 + 121 * 60000, thread: 'm3');
     final q = said('@claude what did Jo say first?', at: now());
-    final room = roomOf(c, owner, [...had, other, q]);
+    final room = await roomOf(c, owner, [...had, other, q]);
     final lines = ClaudeHost.historyFor(room, q);
     expect(lines, hasLength(120), reason: 'not only the last 40');
     expect(lines.first, '[2026-12-01 09:00] Jo: message 0');
@@ -384,11 +380,11 @@ void main() {
     // Claude's earlier answers, in their questions' threads, go with a question asked in the chat.
     final earlier = said('@claude who won?', id: 'eq', at: t0 + 122 * 60000);
     final answered = HangoutMessage(id: 'ea', from: owner.id, name: claudeName, text: 'Jo won.', at: t0 + 123 * 60000, thread: 'eq');
-    final withAnswer = roomOf(c, owner, [...had, other, earlier, answered, q]);
+    final withAnswer = await roomOf(c, owner, [...had, other, earlier, answered, q]);
     expect(ClaudeHost.historyFor(withAnswer, q), contains(endsWith('(in the thread): Jo won.')));
     expect(ClaudeHost.historyFor(withAnswer, q).where((l) => l.contains('another thread')), isEmpty);
     // Kept to a size: the newest kept where it is long.
-    final long = roomOf(c, owner, [for (var i = 0; i < 200; i++) said('x' * 1500, id: 'l$i', at: t0 + i), q]);
+    final long = await roomOf(c, owner, [for (var i = 0; i < 200; i++) said('x' * 1500, id: 'l$i', at: t0 + i), q]);
     expect(ClaudeHost.historyFor(long, q).join('\n').length, lessThanOrEqualTo(ClaudeHost.historyMost + 200));
   });
 
@@ -418,7 +414,7 @@ void main() {
       };
     });
     final q = said('@claude please report that my voice drops when Wi-Fi changes');
-    final room = roomOf(c, owner, [q]);
+    final room = await roomOf(c, owner, [q]);
     var round = 0;
     final asked = <Map>[];
     final host = ClaudeHost.forTest(
@@ -460,7 +456,7 @@ void main() {
     final claudeKeys = NetKeys.generate();
     final claudeRoom = HangoutRoom(channel: c.channelOf(general), route: _Route(claudeKeys.id), name: claudeName, signer: KeysSigner(claudeKeys), store: MemoryHangoutStore());
     final q = said('@claude what time is it in Tokyo?');
-    final room = roomOf(c, owner, [q]);
+    final room = await roomOf(c, owner, [q]);
     final h = hostWith(answer: 'About 3 in the morning.');
     h.host.speaker = _Speaker(claudeKeys.id, claudeRoom);
     h.host.heard(room, [q]);
@@ -492,7 +488,7 @@ void main() {
     await there.host.secrets.write('claude_device', 'bbbb2222');
     expect(await here.host.isAnswerer(named), isTrue);
     expect(await there.host.isAnswerer(named), isFalse);
-    final roomHere = roomOf(named, owner, [q]), roomThere = roomOf(named, owner, [q]);
+    final roomHere = await roomOf(named, owner, [q]), roomThere = await roomOf(named, owner, [q]);
     here.host.heard(roomHere, [q]);
     there.host.heard(roomThere, [q]);
     await settle();
@@ -516,7 +512,7 @@ void main() {
     final claudeKeys = NetKeys.generate();
     final claudeRoom = HangoutRoom(channel: c.channelOf(general), route: _Route(claudeKeys.id), name: claudeName, signer: KeysSigner(claudeKeys), store: MemoryHangoutStore(), bare: true);
     final q = said('@claude fix the dock badge', from: owner.id);
-    final room = roomOf(c, owner, [q]);
+    final room = await roomOf(c, owner, [q]);
     final h = hostWith();
     h.host.speaker = _Speaker(claudeKeys.id, claudeRoom);
     await h.host.say(room, c, q, 'On it.');
@@ -538,11 +534,11 @@ void main() {
     late Completer<ClaudeRunResult> claudeDone;
     var killed = 0;
 
-    ClaudeFixer fixer({String space = '', bool on = true, Assistant assistant = Assistant.claude}) {
+    ClaudeFixer fixer({String space = '', bool on = true, Assistant assistant = Assistant.claude, MemoryFsStore? settings, Completer<void>? started}) {
       ran = [];
       killed = 0;
       claudeDone = Completer();
-      final store = MemoryFsStore()..kept['${assistant.name}_fix_${'c7' * 32}'] = jsonEncode(ClaudeFixSetup(on: on, repo: '/code/uplink', space: space.isEmpty ? general.seed : space, budget: 25).toJson());
+      final store = (settings ?? MemoryFsStore())..kept['${assistant.name}_fix_${'c7' * 32}'] = jsonEncode(ClaudeFixSetup(on: on, repo: '/code/uplink', space: space.isEmpty ? general.seed : space, budget: 25).toJson());
       return ClaudeFixer.forTest(
         store: store,
         assistant: assistant,
@@ -555,6 +551,7 @@ void main() {
           if (exe == 'git' && args.contains('log')) return (done: Future.value((code: 0, out: 'f00d1e Space chat keeps its place on a Wi-Fi change\n', err: '')), kill: () {});
           if (exe == 'git' && args.contains('--shortstat')) return (done: Future.value((code: 0, out: ' 2 files changed, 30 insertions(+), 4 deletions(-)\n', err: '')), kill: () {});
           if (exe == 'git') return (done: Future.value((code: 0, out: '', err: '')), kill: () {});
+          started?.complete();
           return (
             done: claudeDone.future,
             kill: () {
@@ -573,6 +570,80 @@ void main() {
     }
 
     List<String> claudeSaid(HangoutRoom room) => [for (final m in room.messages) if (m.name == claudeName) m.text];
+
+    test('reading chat settings again restores the chosen space', () async {
+      final c = await circle(host: owner.id);
+      final room = await roomOf(c, owner, []);
+      final store = _SettingsStore();
+      final f = ClaudeFixer.forTest(store: store, run: (_, _, _, {env}) => throw StateError('unexpected command'));
+      final key = 'claude_fix_${c.seed}';
+      final saved = jsonEncode(ClaudeFixSetup(on: false, space: general.seed, repo: '/code/uplink', budget: 25).toJson());
+      store.kept[key] = saved;
+      expect((await f.setupFor(c.seed)).space, general.seed);
+      store.ready = false;
+      final responses = <String>[];
+      for (final id in [owner.id, member.id]) {
+        final stop = said('@claude stop', from: id);
+        expect(await f.take(room, c, stop, me: owner.id, say: (words) async => responses.add(words)), isTrue);
+      }
+      expect(responses, hasLength(2));
+      expect(responses, everyElement(startsWith('Fixes from chat are off')));
+      expect(store.kept[key], saved);
+      store.ready = true;
+      expect((await f.setupFor(c.seed)).toJson(), jsonDecode(saved));
+    });
+
+    for (final role in ['owner', 'host']) {
+      test('the $role can stop an active fix', () async {
+        final c = await circle(host: member.id, as: member);
+        final first = said('@claude fix the dock', id: 'd0d0d0d0', from: owner.id);
+        final room = await roomOf(c, member, [first]);
+        final store = _SettingsStore();
+        final started = Completer<void>();
+        final f = fixer(settings: store, started: started)..keyOf = (_) async => null;
+        final responses = <String>[];
+        Future<void> take(HangoutMessage m) async {
+          expect(await f.take(room, c, m, me: member.id, say: (words) async => responses.add(words)), isTrue);
+        }
+
+        try {
+          await take(first);
+          await started.future.timeout(const Duration(seconds: 5));
+          final saved = store.kept['claude_fix_${c.seed}'];
+          expect(saved, isNotNull);
+          store.ready = false;
+          await take(said('@claude stop', from: NetKeys.generate().id));
+          expect(killed, 0);
+          expect(f.working, isNotNull);
+          await take(said('@claude stop', from: role == 'owner' ? owner.id : member.id));
+          expect(killed, 1);
+          expect(responses, contains(startsWith('Stopping.')));
+          expect(store.kept['claude_fix_${c.seed}'], saved);
+        } finally {
+          if (!claudeDone.isCompleted) claudeDone.complete((code: 0, out: '', err: ''));
+          await pump();
+        }
+        expect(f.working, isNull);
+      });
+    }
+
+    test('reading chat settings again keeps the earlier device choices', () async {
+      for (final assistant in [Assistant.claude, Assistant.codex]) {
+        final seed = 'c7' * 32;
+        final key = '${assistant.name}_fix_$seed';
+        final saved = jsonEncode(ClaudeFixSetup(space: general.seed, allowed: [owner.id]).toJson());
+        final store = _SettingsStore()..kept[key] = saved;
+        final f = ClaudeFixer.forTest(store: store, assistant: assistant, run: (_, _, _, {env}) => throw StateError('unexpected command'));
+        store.ready = false;
+        final unavailable = await f.setupFor(seed);
+        await f.allow(seed, member.id);
+        await f.keep(seed, unavailable.copyWith(budget: 25));
+        expect(unavailable.on, isFalse);
+        expect(store.kept[key], saved);
+        store.ready = true;
+        expect((await f.setupFor(seed)).toJson(), jsonDecode(saved));
+      }
+    });
 
     test('opted-in @Codex fix uses the circle key, its own branch and only the circle tools', () async {
       final c = await circle();
@@ -595,7 +666,7 @@ void main() {
       )..fixer = fixer(assistant: Assistant.codex);
       await host.setUp(c, openKey);
       final q = said('@Codex fix the button', id: 'a1b2c3d4', from: owner.id);
-      final room = roomOf(Circles.instance.bySeed(c.seed)!, owner, [q]);
+      final room = await roomOf(Circles.instance.bySeed(c.seed)!, owner, [q]);
       host.heard(room, [q]);
       await pump();
       expect(calls, hasLength(2));
@@ -613,7 +684,7 @@ void main() {
       final c = await circle(host: owner.id);
       final report = said('the space chat jumps to the top when Wi-Fi changes', id: 'r1', name: 'Kim');
       final q = HangoutMessage(id: 'a1b2c3d4', from: owner.id, name: 'Ava', text: '@claude fix this, please', at: now(), reply: SpaceReply.of(report));
-      final room = roomOf(c, owner, [report, q]);
+      final room = await roomOf(c, owner, [report, q]);
       final h = hostWith()..host.fixer = fixer();
       h.host.heard(room, [q]);
       await pump();
@@ -646,7 +717,7 @@ void main() {
     test('anyone but the owner is told no, offered to be allowed, and nothing runs; allowed, they can ask; in another space, or switched off, Claude says so', () async {
       final c = await circle(host: owner.id);
       final q = said('@claude fix the login screen');
-      final room = roomOf(c, owner, [q]);
+      final room = await roomOf(c, owner, [q]);
       final f = fixer();
       final h = hostWith()..host.fixer = f;
       h.host.heard(room, [q]);
@@ -665,7 +736,7 @@ void main() {
 
       for (final (f2, says) in [(fixer(space: 'e9' * 32), 'I take fixes in another space only.'), (fixer(on: false), 'Fixes from chat are off on Ava\'s Mac. Its owner can turn them on there, in Circle settings › Plugins › Claude › Fixes from chat.')]) {
         final other = said('@claude fix the login screen', from: owner.id);
-        final r2 = roomOf(c, owner, [other]);
+        final r2 = await roomOf(c, owner, [other]);
         final h2 = hostWith(answer: 'Here is how I would approach it.')..host.fixer = f2;
         h2.host.heard(r2, [other]);
         await pump();
@@ -694,7 +765,7 @@ void main() {
           },
         )..readFile = (path) async => found && path.endsWith('/Development/Apps/Uplink/pubspec.yaml') ? 'name: ghost_messaging\n' : null;
         final q = said('@claude fix the badge', id: 'c0ffee00', from: owner.id);
-        final room = roomOf(c, owner, [q]);
+        final room = await roomOf(c, owner, [q]);
         final h = hostWith()..host.fixer = f;
         h.host.heard(room, [q]);
         await pump();
@@ -718,7 +789,7 @@ void main() {
     test('answering from a phone, Claude says it can only change code from a computer', () async {
       final c = await circle(host: owner.id);
       final q = said('@claude fix the badge', from: owner.id);
-      final room = roomOf(c, owner, [q]);
+      final room = await roomOf(c, owner, [q]);
       final h = hostWith()..host.fixer = (fixer()..computer = false);
       h.host.heard(room, [q]);
       await pump();
@@ -736,7 +807,7 @@ void main() {
     test('one fix at a time; "@Claude stop" stops the one under way', () async {
       final c = await circle(host: owner.id);
       final first = said('@claude fix the crash on start', id: 'f1f1f1f1', from: owner.id);
-      final room = roomOf(c, owner, [first]);
+      final room = await roomOf(c, owner, [first]);
       final h = hostWith()..host.fixer = fixer();
       h.host.heard(room, [first]);
       await pump();
@@ -760,7 +831,7 @@ void main() {
       final setup = jsonEncode(ClaudeFixSetup(on: true, repo: '/code/uplink', space: general.seed).toJson());
       Future<(List<Map<String, String>?>, Iterable<String>)> ask(Map<String, Object?> Function(Map<String, String>? env) answer, {String? withKey}) async {
         final q = said('@claude fix the dock badge', id: 'd0d0d0d0', from: owner.id);
-        final room = roomOf(c, owner, [q]);
+        final room = await roomOf(c, owner, [q]);
         final envs = <Map<String, String>?>[];
         final f = ClaudeFixer.forTest(
           store: MemoryFsStore()..kept['claude_fix_${c.seed}'] = setup,
@@ -801,7 +872,7 @@ void main() {
     test('where Claude Code isn\'t signed in on the computer, it runs paid with the circle\'s key', () async {
       final c = await circle(host: owner.id);
       final q = said('@claude fix the badge colour', id: 'b0b0b0b0', from: owner.id);
-      final room = roomOf(c, owner, [q]);
+      final room = await roomOf(c, owner, [q]);
       final claudeEnvs = <Map<String, String>?>[];
       final f = ClaudeFixer.forTest(
         store: MemoryFsStore()..kept['claude_fix_${c.seed}'] = jsonEncode(ClaudeFixSetup(on: true, repo: '/code/uplink', space: general.seed).toJson()),
@@ -840,7 +911,7 @@ void main() {
       const dir = '/code/uplink/.claude/worktrees/claude-fix-d00dfe';
       final f = fixer()..readFile = (path) async => path == '$dir/.gitmodules' ? '[submodule "packages/glacier"]\n\tpath = packages/glacier\n' : 'name: ghost_messaging\n';
       final q = said('@claude fix the badge', id: 'd00dfeed', from: owner.id);
-      final room = roomOf(c, owner, [q]);
+      final room = await roomOf(c, owner, [q]);
       hostWith()
         ..host.fixer = f
         ..host.heard(room, [q]);
@@ -942,7 +1013,7 @@ void main() {
         },
       );
       final q = said('@claude release', from: owner.id);
-      final room = roomOf(c, owner, [q]);
+      final room = await roomOf(c, owner, [q]);
       final h = hostWith()..host.fixer = rel;
       h.host.heard(room, [q]);
       await pump();
@@ -980,7 +1051,7 @@ void main() {
       final c = await circle(host: owner.id);
       final h = hostWith()..host.fixer = fixer();
       final q = said('@claude land', from: owner.id);
-      final room = roomOf(c, owner, [q]);
+      final room = await roomOf(c, owner, [q]);
       h.host.heard(room, [q]);
       await pump();
       expect(h.asked, isEmpty);

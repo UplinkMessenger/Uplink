@@ -13,6 +13,8 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
+import 'dart:convert';
 
 /// A circle's chat with one of everything in it, the same at every run: drawn before and after the flat line was shared
 /// with the groups on other networks (lib/ui/chat/flat_line.dart), and its pictures (build/flat-groups/circle-*) are the same
@@ -37,11 +39,26 @@ HangoutRoom _room() {
       HangoutMessage(id: '9', from: 'me', name: 'Me', text: '', at: at + 241 * min, sticker: 'mischief-14'),
       HangoutMessage(id: '10', from: 'maya', name: 'Maya Chen', text: 'Lunch?', at: at + 252 * min, poll: const PollSpec(options: ['Tacos', 'Soup'])),
     ]);
-  final r = HangoutRoom(channel: channel, route: _NoRoute('me'), name: 'Me', signer: KeysSigner(keys), store: store);
-  for (final (i, (msg, who, emoji)) in const [('1', 'kevin', '👍'), ('1', 'me', '👍'), ('1', 'kevin', '🎉'), ('9', 'maya', '😂')].indexed) {
-    r.reactions.take(msg, who, emoji, on: true, at: at + i);
-  }
-  return r;
+  store.keepVotes(
+    '${channel.chatRoom}:r',
+    jsonEncode({
+      '1': {
+        'kevin': {
+          '👍': [1, at],
+          '🎉': [1, at + 2],
+        },
+        'me': {
+          '👍': [1, at + 1],
+        },
+      },
+      '9': {
+        'maya': {
+          '😂': [1, at + 3],
+        },
+      },
+    }),
+  );
+  return HangoutRoom(channel: channel, route: _NoRoute('me'), name: 'Me', signer: KeysSigner(keys), store: store);
 }
 
 void main() {

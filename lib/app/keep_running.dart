@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 
@@ -80,17 +80,9 @@ class KeepRunning {
   }
 
   void _say() {
-    final names = [..._networks, if (!_networks.contains(_signingIn)) ?_signingIn];
-    // In another order they are the same reasons.
-    if (setEquals(names.toSet(), _saidNetworks?.toSet()) && _calls == _saidCalls) return;
-    // Nothing kept for, and nothing ever was: nothing to stop.
-    if (_saidNetworks == null && names.isEmpty && !_calls) {
-      _saidNetworks = const [];
-      _saidCalls = false;
-      return;
-    }
-    _saidNetworks = names;
-    _saidCalls = _calls;
-    keep(names, calls: _calls);
+    final next = core.stayRunning(networks: _networks, signing: _signingIn, calls: _calls, before: _saidNetworks, rang: _saidCalls ?? false);
+    _saidNetworks = next.names;
+    _saidCalls = next.calls;
+    if (next.tell) keep(next.names, calls: next.calls);
   }
 }

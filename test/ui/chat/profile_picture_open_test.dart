@@ -11,7 +11,6 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/chat/chat_settings.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
@@ -23,36 +22,13 @@ import 'package:glacier/glacier.dart' show GlacierContext;
 import 'package:image/image.dart' as img;
 
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
 
 /// A press on someone's picture opens their profile, with what they are doing, and a press on the picture there shows it
 /// large (GMFB-170, @davidb, 0.13.59 in a browser: "When clicking on a users profile picture, would be nice to view their
 /// activity and expand their profile picture. (i.e. how discord does.)").
 /// Pictures: build/profile-picture/*.png (--update-goldens).
-
-/// Friends kept nowhere and reached by nothing: the test says who they are.
-class _NoBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 /// A network that says something of its people, with a chat with one person and a group.
 class _Net extends InboxNetwork {
@@ -114,7 +90,7 @@ void main() {
   late SpaceHarness h;
 
   Buddy someone({String state = 'yes', bool pictured = true}) => Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.publicKey), name: 'Maya Chen', state: state, status: 'Back at four', picture: pictured ? picture : '');
-  void friends(List<Buddy> all) => Buddies.instance = Buddies(_NoBuddies())..all = all;
+  void friends(List<Buddy> all) => Buddies.instance = Buddies(ListedFriends())..all = all;
 
   setUp(() {
     ListPhone(const []).install();

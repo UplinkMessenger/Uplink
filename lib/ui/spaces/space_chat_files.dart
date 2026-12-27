@@ -19,6 +19,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../chat/media_menu.dart';
 import '../motion/motion.dart';
 
@@ -27,6 +28,7 @@ import '../../appearance/backgrounds.dart';
 import '../../files/files_store.dart';
 import '../../kit/picture_decode.dart' show fittedPicture;
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../chat/stickers.dart';
 import '../../voice/hangout.dart';
@@ -46,7 +48,7 @@ import '../calls/voice.dart' show voiceClock, voiceWidth;
 import '../calls/voice_strands.dart';
 
 /// A picture no bigger than this comes down by itself as it is drawn; a bigger one waits for a tap.
-const autoFetchMost = 12 << 20;
+final autoFetchMost = core.filesTextLimits().pictures;
 
 /// Whether [f] is a picture the app draws itself: not an SVG, and a HEIC only where this device reads one (an Android
 /// phone, an iPhone, a Mac: [FileKind.drawsAsPicture]). It was never a HEIC, so one was a file's chip in every chat and
@@ -79,18 +81,16 @@ class SpaceChatFiles extends StatelessWidget {
     final t = context.tokens;
     final s = store ?? FilesStore.instance;
     // Generated stickers travel as regular sealed pictures for older clients.
-    if (message.files.length == 1 && message.text.isEmpty) {
-      final f = message.files.single;
-      final match = RegExp(r'^ghost-sticker-mcp-(reaction|sticker)-[a-f0-9]{24}\.png$').firstMatch(f.name);
-      if (match != null && drawsPicture(f)) {
-        final side = math.min(maxWidth, t.lenOf(match[1] == 'reaction' ? '4rem' : '9rem'));
-        return _Picture(channel: channel, file: f, store: s, width: side, height: side, radius: BorderRadius.zero, fit: BoxFit.contain);
-      }
+    final parts = core.spaceFileParts(empty: message.text.isEmpty, files: [
+      for (final f in message.files) (name: f.name, picture: drawsPicture(f), video: f.kind == FileKind.video, waiting: null, error: null),
+    ]);
+    if (parts.sticker case final kind?) {
+      final side = math.min(maxWidth, t.lenOf(kind == 'reaction' ? '4rem' : '9rem'));
+      return _Picture(channel: channel, file: message.files.single, store: s, width: side, height: side, radius: BorderRadius.zero, fit: BoxFit.contain);
     }
-    final pictures = <SpaceFile>[], videos = <SpaceFile>[], others = <SpaceFile>[];
-    for (final f in message.files) {
-      (drawsPicture(f) ? pictures : f.kind == FileKind.video ? videos : others).add(f);
-    }
+    final pictures = [for (final i in parts.photos) message.files[i]];
+    final videos = [for (final i in parts.clips) message.files[i]];
+    final others = [for (final i in parts.others) message.files[i]];
     final gap = t.space(1);
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
     final width = math.min(maxWidth, t.lenOf('17rem'));
@@ -151,7 +151,10 @@ class SpaceFilesNotHere extends StatelessWidget {
     final t = context.tokens;
     final width = math.min(maxWidth, t.lenOf('17rem'));
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
-    final pictures = message.files.where((f) => drawsPicture(f) && f.thumb != null).toList();
+    final rows = core.filesBrowserPictures(
+      [for (final f in message.files) (name: f.name, mime: f.mime, thumb: f.thumb != null)], readsHeic(),
+    );
+    final pictures = [for (final i in rows) message.files[i]];
     return Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (pictures.isNotEmpty)
         PhotoStack(key: ValueKey(message.id), maxWidth: maxWidth, photos: [
@@ -246,7 +249,7 @@ class _PictureState extends State<_Picture> {
     final f = widget.file;
     if (!drawsPicture(f) || Boned.within(context)) return;
     _path = widget.store.cached(f);
-    if (_path != null || f.size > autoFetchMost) return;
+    if (!core.spaceAutoFetch(_path != null, f.size)) return;
     // Brought down once and kept (FilesStore's cache): every later drawing has it from the disk. Out of reach, the small
     // picture stands, and a tap tries again in the preview.
     _coming = true;
@@ -431,17 +434,20 @@ class SpaceOutgoing extends StatelessWidget {
     final gap = t.space(1);
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
     final width = math.min(maxWidth, t.lenOf('17rem'));
-    final pictures = o.files.where((f) => f.kind == FileKind.image).toList();
-    final videos = o.files.where((f) => f.kind == FileKind.video).toList();
-    final others = o.files.where((f) => f.kind != FileKind.image && f.kind != FileKind.video);
+    final parts = core.spaceFileParts(empty: o.text.isEmpty, error: o.error, files: [
+      for (final f in o.files) (name: f.name, picture: f.kind == FileKind.image, video: f.kind == FileKind.video, waiting: f.waiting, error: f.error),
+    ]);
+    final pictures = [for (final i in parts.photos) o.files[i]];
+    final videos = [for (final i in parts.clips) o.files[i]];
+    final others = [for (final i in parts.others) o.files[i]];
     final videoWidth = videos.length == 1 ? width : (width - gap) / 2;
-    final waiting = o.files.map((f) => f.waiting).whereType<String>().firstOrNull;
-    final why = o.error ?? o.files.map((f) => f.error).whereType<String>().firstOrNull;
+    final waiting = parts.waiting, why = parts.error;
     final pct = (o.progress * 100).round();
-    return MenuTarget(open: !o.failed && o.text.isEmpty ? null : () => showChoices(context, choices: [
-      if (o.text.isNotEmpty) copyChoice('Copy', o.text),
-      if (o.failed && o.retryable) Choice('Try again', Lucide.rotateCw, onRetry),
-      if (o.failed) Choice('Don’t send', Lucide.x, onDiscard, danger: true),
+    final actions = core.pageUpload(failed: o.failed, retryable: o.retryable, empty: o.text.isEmpty);
+    return MenuTarget(open: !actions.menu ? null : () => showChoices(context, choices: [
+      if (actions.copy) copyChoice('Copy', o.text),
+      if (actions.retry) Choice('Try again', Lucide.rotateCw, onRetry),
+      if (actions.discard) Choice('Don’t send', Lucide.x, onDiscard, danger: true),
     ]), child: Opacity(
       opacity: o.failed ? 1 : 0.85,
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
@@ -512,11 +518,11 @@ class SpaceOutgoing extends StatelessWidget {
           child: o.failed
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   Flexible(child: Text('Not sent: ${why ?? 'it stopped'}', maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: pageText(t, t.fontSize('xs'), color: t.danger))),
-                  if (o.retryable) ...[SizedBox(width: t.space(1)), _Link(label: 'Try again', onPressed: onRetry, key: const ValueKey('space-outgoing-retry'))],
+                  if (actions.retry) ...[SizedBox(width: t.space(1)), _Link(label: 'Try again', onPressed: onRetry, key: const ValueKey('space-outgoing-retry'))],
                   SizedBox(width: t.space(1)),
                   _Link(label: 'Don\'t send', onPressed: onDiscard),
                 ])
-              : Text(waiting != null ? 'Waiting: $waiting' : (pct == 0 ? 'Sending…' : 'Sending · $pct%'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+              : Text(waiting != null ? 'Waiting: $waiting' : 'Sending…'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         ),
       ]),
     ));

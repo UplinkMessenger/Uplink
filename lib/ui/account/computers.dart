@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
-import '../../account/handover.dart' show HandoverCode;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
@@ -41,14 +41,10 @@ const connectionModes = [
 ];
 
 /// A mode's name by its id; the first mode's for an id that is not known.
-String connectionLabel(String mode) => connectionModes.firstWhere((m) => m.id == mode, orElse: () => connectionModes.first).label;
+String connectionLabel(String mode) => connectionModes[core.accountModeIndex([for (final m in connectionModes) m.id], mode)].label;
 
 /// A relay's address as a person reads it: its host, without the scheme or the path.
-String relayHost(String relay) {
-  final uri = Uri.tryParse(relay.trim());
-  if (uri == null || uri.host.isEmpty) return relay.trim();
-  return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
-}
+String relayHost(String relay) => core.accountRelayLabel(relay, true);
 
 /// The three ways to connect, one of them chosen. With no [relay] to use, the two that need one are not offered.
 class ConnectionChoice extends StatelessWidget {
@@ -61,7 +57,8 @@ class ConnectionChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final none = relay.trim().isEmpty;
+    final modes = core.entryPair(phase: '', offered: false, accepted: false, relay: relay).modes;
+    final none = modes.length == 1;
     return PaneSection(
       title: title,
       footer: footer ??
@@ -74,8 +71,8 @@ class ConnectionChoice extends StatelessWidget {
             icon: AppIcon(m.icon, size: 18),
             label: m.label,
             hint: Text(m.hint),
-            disabledReason: none && m.id != 'local' ? 'There is no relay to use.' : null,
-            control: Pick(checked: value == m.id, label: 'Use ${m.label.toLowerCase()}', onPress: () => onChanged(m.id), disabled: none && m.id != 'local'),
+            disabledReason: !modes.contains(m.id) ? 'There is no relay to use.' : null,
+            control: Pick(checked: value == m.id, label: 'Use ${m.label.toLowerCase()}', onPress: () => onChanged(m.id), disabled: !modes.contains(m.id)),
           ),
       ],
     );
@@ -85,10 +82,10 @@ class ConnectionChoice extends StatelessWidget {
 /// How long ago in words: minutes, then hours, and from a day on the date as the list of conversations writes it.
 String _ago(DateTime? when) {
   if (when == null) return 'never';
-  final d = DateTime.now().difference(when);
-  if (d.inMinutes < 2) return 'just now';
-  if (d.inMinutes < 60) return '${d.inMinutes} minutes ago';
-  if (d.inHours < 24) return d.inHours == 1 ? 'an hour ago' : '${d.inHours} hours ago';
+  final d = core.accountDeviceAge(when.millisecondsSinceEpoch, DateTime.now().millisecondsSinceEpoch);
+  if (d.recent) return 'just now';
+  if (d.minutes case final n?) return '$n minutes ago';
+  if (d.hours case final h?) return h == 1 ? 'an hour ago' : '$h hours ago';
   return listWhen(when);
 }
 
@@ -105,9 +102,10 @@ List<Widget> computersPane(BuildContext context, SettingsModel m) {
 
   // A paired computer's menu: how it connects (the relay's ways only where it was paired with a relay), and the rest.
   void manage(Computer c) {
+    final available = core.entryPair(phase: '', offered: false, accepted: false, relay: c.relay).modes;
     showChoices(context, title: '${c.name}\n${computerLine(c)} · paired ${c.since == null ? '' : listWhen(c.since!)}', choices: [
       for (final mode in connectionModes)
-        if (mode.id == 'local' || c.relay.isNotEmpty)
+        if (available.contains(mode.id))
           Choice('${mode.label}${c.mode == mode.id ? '  ✓' : ''}', mode.icon, () async {
             try {
               await Sms.instance.setComputerMode(c.id, mode.id);
@@ -236,7 +234,8 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
     super.initState();
     _changes = Sms.instance.computersChanged.stream.listen((_) => _read());
     // A code that runs out is noticed when asked about: asked now and then while the page waits.
-    _tick = Timer.periodic(const Duration(seconds: 5), (_) => _read());
+    final page = core.entryPair(phase: _state.phase, offered: widget.offered != null, accepted: _accepted, relay: '');
+    _tick = Timer.periodic(Duration(milliseconds: page.poll), (_) => _read());
     _read();
     final offered = widget.offered;
     if (offered != null) {
@@ -259,8 +258,9 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
     _tick?.cancel();
     _code.dispose();
     // Left before it was finished: the pairing is dropped, so a code scanned and walked away from does nothing.
-    if (_state.phase == 'waiting' || _state.phase == 'code') Sms.instance.cancelPairing();
-    if (_state.phase == 'done' || _state.phase == 'failed') Sms.instance.pairingShown();
+    final page = core.entryPair(phase: _state.phase, offered: widget.offered != null, accepted: _accepted, relay: '');
+    if (page.cancel) Sms.instance.cancelPairing();
+    if (page.shown) Sms.instance.pairingShown();
     super.dispose();
   }
 
@@ -301,7 +301,7 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
     if (text == null) return;
     // The same camera reads a new device's sign-in code (GMFB-45): that one goes to its own screen, where it is
     // compared and asked about, and nothing is paired.
-    if (HandoverCode.isOne(text)) {
+    if (core.accountScan(text) == 'signin') {
       Navigator.of(context).pushReplacement(PageRouteBuilder<void>(pageBuilder: (_, _, _) => HandoverApproveScreen(code: text)));
       return;
     }
@@ -312,7 +312,7 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text?.trim() ?? '';
-    if (text.startsWith('GHOSTPAIR1:') || text.toLowerCase().startsWith('ghostmsg://pair/')) {
+    if (core.accountScan(text) == 'pair') {
       _code.text = text;
       _begin(text);
     } else if (mounted) {
@@ -346,12 +346,14 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final s = _state;
-    final children = switch (s.phase) {
+    final page = core.entryPair(phase: s.phase, offered: widget.offered != null, accepted: _accepted, relay: '');
+    final children = switch (page.page) {
       'waiting' => _waiting(t, s),
       'code' => _compare(t, s),
       'done' => _done(t, s),
       'failed' => _failed(t, s),
-      _ => widget.offered != null && !_accepted ? _asked(t) : _start(t),
+      'ask' => _asked(t),
+      _ => _start(t),
     };
     return GhostPage(
       title: 'Pair a computer',

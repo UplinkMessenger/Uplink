@@ -2,9 +2,12 @@ part of 'tldr_dashboard.dart';
 
 /// The editor covers exactly the heading, leaving the content in place.
 class _Panel extends StatelessWidget {
-  const _Panel({required this.id, required this.child, this.count, this.trailing});
+  const _Panel({required this.id, required this.child, this.title, this.count, this.trailing});
   final TldrWidget id;
   final Widget child;
+
+  /// What the widget holds just now, where that is not what it is named for. A name the person gave it stays.
+  final String? title;
   final int? count;
   final Widget Function(bool compact)? trailing;
 
@@ -13,18 +16,19 @@ class _Panel extends StatelessWidget {
     final t = context.tokens;
     final slot = _WidgetStyle.of(context);
     final ink = t.color('app-ink');
+    final title = slot.options.title.isEmpty ? this.title ?? slot.title : slot.title;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       DrawnFor(
-        of: [t, slot.title, slot.options, id, count, trailing],
+        of: [t, title, slot.options, id, count, trailing],
         builder: (_) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 0),
           child: SizedBox(height: 44, child: LayoutBuilder(builder: (context, box) => Row(children: [
             AppIcon(id.icon, size: 18, wash: false, color: slot.options.tone == WidgetTone.auto ? t.color('app-ink-3') : slot.options.ink(t)),
             const SizedBox(width: 7),
             Expanded(child: Row(children: [
-              Flexible(child: Semantics(header: true, child: Text(slot.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+              Flexible(child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: pageText(t, t.fontSize('sm') + 1, weight: 'semibold', color: ink, tracking: -.3)))),
-              if (count != null) ...[
+              if (count case final count? when count > 0) ...[
                 const SizedBox(width: 7),
                 Text('$count', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _accent(t, TldrKind.circle))),
               ],
@@ -72,10 +76,10 @@ class _Metrics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final totals = [for (final kind in TldrKind.values) cards.where((c) => c.kind == kind).toList()];
-    final counts = totals.map(_missed).toList();
+    final totals = core.panelTotals([for (final kind in TldrKind.values) kind.name], _panelCards(cards));
+    final counts = totals.missed;
     final colors = [for (final kind in TldrKind.values) _accent(t, kind)];
-    final sum = _missed(cards);
+    final sum = totals.sum;
     final muted = t.color('app-ink-3');
     return _Panel(id: TldrWidget.unread, child: LayoutBuilder(builder: (context, box) {
       final size = math.min(math.min(box.maxWidth * .40, box.maxHeight - 20), 150.0);
@@ -84,7 +88,7 @@ class _Metrics extends StatelessWidget {
         child: Row(children: [
           if (size >= 76) ...[
             CustomPaint(
-              painter: _UnreadRing(colors, counts, t.color('app-ink').withValues(alpha: .12)),
+              painter: _UnreadRing(colors, counts, sum, t.color('app-ink').withValues(alpha: .12)),
               child: SizedBox.square(dimension: size, child: Center(child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -102,7 +106,7 @@ class _Metrics extends StatelessWidget {
               TldrKind.chat,
             ])
               Flexible(child: _Metric(
-                kind: kind, count: _total(totals[kind.index]), missed: counts[kind.index], active: source == kind,
+                kind: kind, count: totals.total[kind.index], missed: counts[kind.index], active: source == kind,
                 scope: scope, onChanged: onChanged,
               )),
           ])),
@@ -163,7 +167,8 @@ class _Metric extends StatelessWidget {
 }
 
 class _UnreadRing extends CustomPainter {
-  const _UnreadRing(this.colors, this.counts, this.track);
+  const _UnreadRing(this.colors, this.counts, this.sum, this.track);
+  final int sum;
   final List<Color> colors;
   final List<int> counts;
   final Color track;
@@ -172,7 +177,6 @@ class _UnreadRing extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final brush = Paint()..style = PaintingStyle.stroke..strokeWidth = size.width * .09;
     final rect = (Offset.zero & size).deflate(brush.strokeWidth / 2);
-    final sum = counts.fold(0, (n, c) => n + c);
     if (sum == 0) {
       canvas.drawOval(rect, brush..color = track);
       return;
@@ -187,7 +191,7 @@ class _UnreadRing extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_UnreadRing old) => track != old.track || !listEquals(counts, old.counts) || !listEquals(colors, old.colors);
+  bool shouldRepaint(_UnreadRing old) => sum != old.sum || track != old.track || !listEquals(counts, old.counts) || !listEquals(colors, old.colors);
 }
 
 class _ConversationList extends StatelessWidget {
@@ -198,14 +202,7 @@ class _ConversationList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = cards.where((c) => switch (id) {
-      TldrWidget.dms => c.kind == TldrKind.dm,
-      TldrWidget.circles => c.kind == TldrKind.circle,
-      TldrWidget.chats => c.kind == TldrKind.chat,
-      TldrWidget.missed => c.missed,
-      _ => true,
-    }).toList();
-    if (id != TldrWidget.missed) list.sort((a, b) => b.last.compareTo(a.last));
+    final list = [for (final i in core.panelCards(id.name, _panelCards(cards))) cards[i]];
     // A room update doesn't change the direct messages beside it. Retain
     // their rows and focus while the visible immutable cards are unchanged.
     return DrawnFor(of: [id, onPick, Words.instance.language, ...list], builder: (context) => _panel(context, list));
@@ -265,9 +262,12 @@ class _Upcoming extends StatelessWidget {
     final t = context.tokens;
     return ListenableBuilder(listenable: Scheduled.instance, builder: (context, _) {
       final options = _WidgetStyle.of(context).options;
-      final messages = Scheduled.instance.all.where(day.includes).where((m) =>
-        (options.sources.isEmpty || options.sources.contains(_scheduleSource(m))) &&
-        (options.hours == 0 || !m.when.isAfter(day.now.add(Duration(hours:options.hours))))).toList();
+      final scheduled = Scheduled.instance.all.toList();
+      final visible = core.panelDeliveries(
+        rows: [for (final m in scheduled) (included: day.includes(m), source: _scheduleSource(m), time: m.when.microsecondsSinceEpoch)],
+        sources: options.sources.toList(), hours: options.hours, now: day.now.microsecondsSinceEpoch,
+      );
+      final messages = [for (final i in visible) scheduled[i]];
       if (messages.isEmpty) {
         final words = 'No scheduled messages'.t;
         return DrawnFor(
@@ -290,18 +290,13 @@ class _Upcoming extends StatelessWidget {
                 builder: (context, state) => Container(
                   color: state.pressed || state.focused ? t.color('app-paper-3') : null,
                   padding: EdgeInsets.symmetric(horizontal: 6, vertical: options.spacing + 2),
-                  child: Container(
-                    padding: const EdgeInsetsDirectional.only(start: 10),
-                    decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(width: 3,
-                        color: message.stuck ? t.danger : _accent(t, TldrKind.values[i % 3])))),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(when, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                      const SizedBox(height: 3),
-                      Text(ownWords(title), maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
-                    ]),
-                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(when, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: pageText(t, t.fontSize('xs'), color: message.stuck ? t.danger : t.color('app-ink-3'))),
+                    const SizedBox(height: 3),
+                    Text(ownWords(title), maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
+                  ]),
                 ),
               );
             },

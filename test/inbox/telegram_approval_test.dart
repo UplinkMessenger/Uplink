@@ -9,7 +9,8 @@ import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/telegram_approval.dart';
 import 'package:ghost_messaging/plugins/plugin_sync.dart';
 
-import '../plugins/plugin_sync_test.dart' show FakeDevice, FakeRelay;
+import '../support/plugin_device.dart';
+import '../support/shared_record.dart';
 import 'inbox_telegram_test.dart' show FakeTd;
 
 /// The account's own room: what one device sends, the others that are there hear.
@@ -27,7 +28,7 @@ class _Device implements TelegramApprovalPort {
           'loadChats' => {'@type': 'error', 'code': 404},
           _ => {'@type': 'ok'},
         };
-    telegram = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-$name', transport: () async => td);
+    telegram = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-$name', link: () async => td.lines);
     approval = TelegramApproval(telegram, this, me: name);
     room.devices.add(this);
   }
@@ -132,25 +133,32 @@ void main() {
     });
   });
 
-  test('signed in to here once since it was last switched on anywhere: until it is switched on, or signed in to, anew', () {
-    final host = FakeDevice(FakeRelay(Uint8List(32))), app = AppState(), was = PluginSync.instance;
+  test('signed in to here once since it was last switched on anywhere: until it is switched on, or signed in to, anew', () async {
+    final was = PluginSync.instance, sync = PluginDevice(FakeRecord())..open(), app = AppState();
     addTearDown(() => PluginSync.instance = was);
-    final sync = PluginSync.instance = PluginSync(host: host);
-    final port = AppTelegramApprovalPort(app, Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-port', transport: () async => FakeTd()));
-    sync.switched('nettelegram', true);
+    PluginSync.instance = sync;
+    final port = AppTelegramApprovalPort(app, Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-port', link: () async => FakeTd().lines));
+    Future<void> switched(bool on) {
+      sync.switched('nettelegram', on);
+      return pumpEventQueue();
+    }
+
+    await switched(true);
     expect(port.wasIn, isFalse);
     port.nowIn();
+    await pumpEventQueue();
     expect(port.wasIn, isTrue);
-    sync.switched('nettelegram', false);
+    await switched(false);
     expect(port.wasIn, isTrue);
-    sync.switched('nettelegram', true);
+    await switched(true);
     expect(port.wasIn, isFalse);
 
     // Signed in to here by a build that noted no time: that counts for all there was until now.
     app.set('tg_in_on', '');
     expect(port.wasIn, isTrue);
+    await pumpEventQueue();
     expect(port.wasIn, isTrue);
-    sync.switched('nettelegram', true);
+    await switched(true);
     expect(port.wasIn, isFalse);
   });
 

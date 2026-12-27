@@ -1,19 +1,8 @@
 import 'package:meta/meta.dart';
+import 'package:uplink_core/uplink_core.dart' show linkedMediaKind, LinkedView, linkedMatches;
 
 /// Where a network stands.
-enum InboxState {
-  /// This build cannot run it (Telegram without its app id, or without its library on this computer).
-  unavailable,
-
-  /// Not signed in.
-  signedOut,
-
-  /// Partway through signing in: [InboxNetwork.step] says what it waits for.
-  signingIn,
-
-  /// Signed in, and its chats arriving.
-  ready,
-}
+typedef InboxState = LinkedView;
 
 /// What a sign-in waits for next.
 /// [elsewhere]: waiting for another device signed in to the account to approve this one (Telegram's login link).
@@ -38,6 +27,7 @@ class InboxChat {
     this.cold = false,
     this.flag,
     this.muted = false,
+    this.listed = true,
   });
 
   /// [InboxNetwork.id] of the network it is on.
@@ -75,6 +65,9 @@ class InboxChat {
   /// Muted on the network itself (Telegram's own mute): no notification from Uplink either (lib/inbox/alerts.dart).
   final bool muted;
 
+  /// Whether the network lists the conversation, even when opened directly.
+  final bool listed;
+
   /// With what a new message or a read changes; the rest (pinned, muted, the stranger marks) as it is.
   InboxChat copyWith({String? title, DateTime? date, String? snippet, int? unread, String? avatar, bool? lastFromMe}) => InboxChat(
     network: network,
@@ -92,6 +85,7 @@ class InboxChat {
     cold: cold,
     flag: flag,
     muted: muted,
+    listed: listed,
   );
 }
 
@@ -118,13 +112,7 @@ class InboxMedia {
   final String kind;
 
   /// The kind a file of [mime] is shown as; [sticker] where the network said it is one.
-  static String kindOf(String mime, {bool sticker = false}) => mime.startsWith('image/')
-      ? (sticker ? 'sticker' : 'photo')
-      : mime.startsWith('video/')
-      ? 'video'
-      : mime.startsWith('audio/')
-      ? 'audio'
-      : 'file';
+  static String kindOf(String mime, {bool sticker = false}) => linkedMediaKind(mime, sticker).name;
   final int fileId;
   final String? mime;
   final String? path;
@@ -258,8 +246,16 @@ class InboxMessage {
     this.cards = const [],
     this.cardsOnly = false,
     this.via,
+    this.stays = false,
+    this.unsends = false,
   });
   final String id;
+
+  /// Whether it stays where it is, as far as its network says: nobody set it to go by itself.
+  final bool stays;
+
+  /// Whether the account can take it back for everyone.
+  final bool unsends;
 
   /// Stable identity of an optimistic row while its network ID changes.
   final String? localId;
@@ -327,8 +323,9 @@ class InboxMessage {
 }
 
 /// One of an app's cards under a message ([InboxMessage.cards]), as Slack's attachments and Block Kit lay one out:
-/// a colour down its edge, a line above it, who it is from, a title (a link where [link] is given), words, labelled
-/// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address.
+/// the app's colour, a line above it, who it is from, a title (a link where [link] is given), words, labelled
+/// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address: a web page's
+/// alone, of what a helper gives. What only this app may do is never read from one.
 @immutable
 class InboxCard {
   const InboxCard({
@@ -346,66 +343,14 @@ class InboxCard {
     this.buttons = const [],
   });
 
-  /// As a helper gives one: `{"color": "#rrggbb", "pretext", "author", "title", "link", "text", "fields": [{"title",
-  /// "value", "short"}], "footer", "ts" (ms), "buttons": [{"text", "url"}]}`.
-  factory InboxCard.of(Map m) {
-    final hex = '${m['color'] ?? ''}'.replaceFirst('#', '');
-    final rgb = hex.length == 6 ? int.tryParse(hex, radix: 16) : null;
-    final ts = (m['ts'] as num?)?.toInt();
-    String s(String k) => '${m[k] ?? ''}'.trim();
-    return InboxCard(
-      color: rgb == null ? null : 0xFF000000 | rgb,
-      pretext: s('pretext'),
-      author: s('author'),
-      title: s('title'),
-      link: _web(s('link')),
-      source: _web(s('source')),
-      images: [
-        if (m['images'] case final List images)
-          for (final image in images)
-            if (image is Map)
-              if (_web(image['url']) case final url?) (url: url, alt: '${image['alt'] ?? ''}'.trim()),
-      ],
-      text: s('text'),
-      fields: [
-        for (final f in (m['fields'] as List? ?? const []))
-          if (f is Map) InboxCardField('${f['title'] ?? ''}'.trim(), '${f['value'] ?? ''}'.trim(), short: f['short'] == true),
-      ],
-      footer: s('footer'),
-      date: ts == null || ts <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ts),
-      buttons: [
-        for (final b in (m['buttons'] as List? ?? const []))
-          if (b is Map)
-            if (_web(b['url']) case final url?) (text: '${b['text'] ?? url}', url: url),
-      ],
-    );
-  }
-
   /// 0xAARRGGBB, where the app gave one.
   final int? color;
   final String pretext, author, title, text, footer;
   final String? link, source;
   final List<({String url, String alt})> images;
-
-  // Helper-supplied buttons may open web pages only. Local app actions are
-  // created directly by the app and never decoded from a bridge.
-  static String? _web(Object? value) {
-    if (value is! String) return null;
-    final uri = Uri.tryParse(value.trim());
-    return uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty && uri.userInfo.isEmpty
-        ? value.trim()
-        : null;
-  }
-
   final List<InboxCardField> fields;
   final DateTime? date;
   final List<({String text, String url})> buttons;
-
-  /// Every card in [list], a helper's `cards`.
-  static List<InboxCard> listOf(Object? list) => [
-    for (final c in (list as List? ?? const []))
-      if (c is Map) InboxCard.of(c),
-  ];
 }
 
 /// One labelled value on an [InboxCard].
@@ -463,24 +408,9 @@ class LookupPermission implements Exception {
   final String message;
 }
 
-/// One complete international number, never a prefix or a list.
-String? lookupNumber(String query) {
-  final phone = query.trim().replaceAll(RegExp(r'[\s().-]'), '');
-  return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(phone) ? phone : null;
-}
-
 /// Whether [c] answers [query]: by name, by handle (with its '@' or without), or by three or more digits of a number.
 /// Nobody answers nothing.
-bool contactAnswers(InboxContact c, String query) {
-  final q = query.trim().toLowerCase();
-  if (q.isEmpty) return false;
-  if (c.name.toLowerCase().contains(q)) return true;
-  final h = c.handle?.toLowerCase();
-  final bare = q.startsWith('@') ? q.substring(1) : q;
-  if (h != null && bare.isNotEmpty && h.contains(bare)) return true;
-  final digits = q.replaceAll(RegExp(r'\D'), '');
-  return digits.length >= 3 && (c.number ?? '').replaceAll(RegExp(r'\D'), '').contains(digits);
-}
+bool contactAnswers(InboxContact c, String query) => linkedMatches(name: c.name, handle: c.handle, number: c.number, query: query);
 
 /// A code to type on Microsoft's page ([page]) to sign in, good until [until].
 class TeamsCode {
@@ -488,26 +418,6 @@ class TeamsCode {
   final String user;
   final String page;
   final DateTime until;
-}
-
-bool sameInboxChats(List<InboxChat> a, List<InboxChat> b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    final x = a[i], y = b[i];
-    if (x.id != y.id ||
-        x.title != y.title ||
-        x.snippet != y.snippet ||
-        x.unread != y.unread ||
-        x.date != y.date ||
-        x.avatar != y.avatar ||
-        x.lastFromMe != y.lastFromMe ||
-        x.group != y.group ||
-        x.pinned != y.pinned ||
-        x.muted != y.muted) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /// Whether [a] and [b] say the same in every field, drawn or not: most networks make a chat's messages anew at each
@@ -540,6 +450,8 @@ bool sameInboxMessage(InboxMessage a, InboxMessage b) =>
         a.replyText == b.replyText &&
         a.replySender == b.replySender &&
         a.cardsOnly == b.cardsOnly &&
+        a.stays == b.stays &&
+        a.unsends == b.unsends &&
         _each(a.replyUsers, b.replyUsers, _equal) &&
         _each(a.versions, b.versions, _equal) &&
         _each(a.mentions, b.mentions, _equal) &&

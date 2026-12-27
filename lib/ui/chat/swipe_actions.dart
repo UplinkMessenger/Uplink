@@ -23,7 +23,7 @@ class SwipeActions extends StatefulWidget {
     required this.child,
     required this.onArchive,
     required this.onDelete,
-    required this.onPin,
+    this.onPin,
     this.archiveLabel = 'Archive',
     this.archiveIcon = Lucide.archive,
     this.pinLabel = 'Pin',
@@ -35,7 +35,9 @@ class SwipeActions extends StatefulWidget {
   final Widget child;
   final VoidCallback onArchive;
   final VoidCallback onDelete;
-  final VoidCallback onPin;
+
+  /// Null for a row that can't be pinned: it is not dragged to the right.
+  final VoidCallback? onPin;
 
   /// What the first detent says and shows: "Unarchive" on the archive's own page.
   final String archiveLabel;
@@ -95,7 +97,7 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
   /// The finger moved: the row follows it, and crossing into another stage is felt.
   void _drag(DragUpdateDetails d) {
     // To the left as far as the row is wide; to the right only a little past Pin, with the pull going slack.
-    _pulled = (_pulled + (d.primaryDelta ?? 0)).clamp(-_width, SwipeActions.pinAt * 3);
+    _pulled = (_pulled + (d.primaryDelta ?? 0)).clamp(-_width, widget.onPin == null ? 0.0 : SwipeActions.pinAt * 3);
     final next = _pulled <= SwipeActions.pinAt ? _pulled : SwipeActions.pinAt + (_pulled - SwipeActions.pinAt) * 0.45;
     final stage = SwipeActions.stageFor(next, _width);
     if (stage != _stage) {
@@ -128,7 +130,7 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
       case SwipeStage.delete:
         widget.onDelete();
       case SwipeStage.pin:
-        widget.onPin();
+        widget.onPin?.call();
       case SwipeStage.none:
         break;
     }

@@ -5,6 +5,7 @@
 /// files, reactions and edits; what is written in its box goes into the thread on the network itself.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../topics/chat_map_data.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/alerts.dart';
@@ -20,6 +21,7 @@ import '../../inbox/inbox.dart';
 import '../../inbox/threads.dart';
 import '../common/common.dart';
 import '../chat/composer_box.dart' show KeyboardFoot;
+import '../chat/skeleton.dart' show SkeletonChat;
 import 'inbox_ui.dart';
 import '../chat/thread_aside.dart';
 import '../calls/watched.dart' show DrawnFor;
@@ -149,6 +151,10 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     _ => _n.shownMessages(widget.chatId),
   };
 
+  List<core.PanelThread> _records(List<InboxMessage> all) => [
+    for (final m in all) (id: m.id, thread: m.thread, time: m.date.microsecondsSinceEpoch, mine: m.mine),
+  ];
+
   /// The thread's replies, oldest first: those the chat keeps under the message ([InboxThreads]), or, where the
   /// message itself is not held (the thread was opened from one of its replies), every message that names it.
   ///
@@ -160,10 +166,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     if (_found case final had? when had.root == root && listEquals(had.among, all)) return had.replies;
     var replies = InboxThreads.of(all).repliesOf(root);
     if (replies.isEmpty) {
-      replies = [
-        for (final m in all)
-          if (m.thread == root) m,
-      ]..sort((a, b) => a.date.compareTo(b.date));
+      replies = [for (final i in core.panelThreadFallback(root, _records(all))) all[i]];
     }
     _found = (root: root, among: List.of(all, growable: false), replies: replies);
     return replies;
@@ -172,25 +175,34 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
   ({String root, List<InboxMessage> among, List<InboxMessage> replies})? _found;
 
   final _composer = GlobalKey<InboxComposerState>();
-  bool _loading = false, _failed = false;
+
+  /// Slack is asked for a thread's replies as it opens, so they are on their way from the first frame.
+  late bool _loading = _asks;
+  bool _failed = false;
   bool _showLater = false;
   String _cursor = '', _read = '';
   String get _key => '${_n.id}:${widget.chatId}:${widget.root.id}';
 
-  List<InboxMessage> _shown(List<InboxMessage> all) {
-    if (_showLater || widget.target == null || widget.target == widget.root.id) return all;
-    final index = all.indexWhere((m) => m.id == widget.target);
-    return index < 0 ? all : all.take(index + 1).toList();
-  }
+  core.PanelWindow _window(List<InboxMessage> all) => core.panelWindow(
+    root: widget.root.id, target: widget.target, later: _showLater, read: _read, messages: _records(all),
+  );
 
   void _showMore() {
     setState(() => _showLater = true);
     WidgetsBinding.instance.addPostFrameCallback((_) => _visible());
   }
 
-  Future<void> _fetch() async {
+  bool get _asks => _n is AccountHelper && _queryThread(first: true) != null;
+
+  String? _queryThread({required bool first}) => core.panelThreadQuery(
+    service: _n.id, loading: first ? false : _loading, first: first, root: widget.root.id, target: widget.target,
+  );
+
+  Future<void> _fetch({bool first = false}) async {
     final n = _n;
-    if (n is! AccountHelper || n.id != 'slack' || _loading) return;
+    if (n is! AccountHelper) return;
+    final around = _queryThread(first: first);
+    if (around == null) return;
     setState(() {
       _loading = true;
       _failed = false;
@@ -200,7 +212,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
         widget.chatId,
         widget.root.id,
         cursor: _cursor,
-        around: widget.target != null && widget.target != widget.root.id ? widget.target! : '',
+        around: around,
       );
     } catch (_) {
       _failed = true;
@@ -211,19 +223,15 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
 
   void _visible() {
     final n = _n;
-    if (!mounted ||
-        n is! AccountHelper ||
-        n.id != 'slack' ||
-        !AppSeen.inFront ||
-        !ThreadList.atFoot(_scroll) ||
-        InboxAlerts.showingThread != _key) {
+    if (!mounted || n is! AccountHelper) return;
+    if (!core.panelThreadRead(
+      service: n.id, foreground: AppSeen.inFront, foot: ThreadList.atFoot(_scroll), showing: InboxAlerts.showingThread == _key,
+    )) {
       return;
     }
-    final shown = _shown(_replies());
-    if (!_showLater && widget.target != null && widget.target != widget.root.id && shown.lastOrNull?.id != widget.target) return;
-    final last = shown.where((m) => !m.mine).lastOrNull;
-    if (last == null || last.id == _read || _read.compareTo(last.id) >= 0) return;
-    _read = last.id;
+    final read = _window(_replies()).read;
+    if (read == null) return;
+    _read = read;
     n.readThread(widget.chatId, widget.root.id, _read);
   }
 
@@ -232,12 +240,14 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     InboxAlerts.showingThread = _key;
-    _had = _replies().length;
+    final replies = _replies();
+    prepareInboxWords(_n, [widget.root, ...replies]);
+    _had = replies.length;
     _scroll.addListener(_visible);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _visible();
-        _fetch();
+        _fetch(first: true);
       }
     });
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
@@ -261,6 +271,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
   /// A reply came: the list goes to its foot where it was there already, or where the reply is this account's own.
   void _changed() {
     final replies = _replies();
+    prepareInboxWords(_n, [widget.root, ...replies]);
     final more = replies.length > _had;
     final mine = more && replies.last.mine;
     // Opening at an older reply normally hides later ones. A new local send
@@ -278,7 +289,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     _n,
     widget.chatId,
     m,
-    onEdit: m.mine && _n.canEdit(widget.chatId, m) && workspaceCanWrite(_n, widget.chatId) ? () => _composer.currentState?.edit(m) : null,
+    onEdit: () => _composer.currentState?.edit(m),
     // In the thread a reply is what its box sends: no line for it here.
     onDelete: (forEveryone) => deleteInboxMessage(context, _n, widget.chatId, m.id, forEveryone: forEveryone),
   );
@@ -293,12 +304,11 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
         // The message as the network holds it now (edited since, reacted to), or as the thread was opened.
         final root = all.where((m) => m.id == widget.root.id).firstOrNull ?? widget.root;
         final full = _replies(all);
-        final replies = _shown(full);
+        final replies = full.take(_window(full).count).toList();
         final deleted = _n is AccountHelper && (_n as AccountHelper).messageDeleted(widget.chatId, widget.root.id);
         final myId =
             (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ??
-            all.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ??
-            '';
+            core.panelSelf([for (final m in all) (id: m.senderId, mine: m.mine)]);
         // With one person, the one the network gives no name is the chat's.
         final chat = _n.chatById(widget.chatId);
         final unnamed = chat == null || chat.group ? null : chat.title;
@@ -316,7 +326,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
                 of: [
                   _n,
                   widget.chatId,
-                  InboxSaid(m),
+                  InboxSaid(m, _n.stampFor(widget.chatId)),
                   first,
                   myId,
                   unnamed,
@@ -366,6 +376,24 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
                           who(replies[i - 1]) != who(m) ||
                           m.date.difference(replies[i - 1].date).inMinutes >= 5,
                     ),
+                  // Those it is said to have, where none is held yet.
+                  if (_loading && replies.isEmpty && root.replyCount > 0)
+                    SkeletonChat(
+                      label: 'Loading replies…',
+                      shrink: true,
+                      most: root.replyCount.clamp(1, 3),
+                      row: (context, b) => InboxLine(
+                        network: _n,
+                        chatId: widget.chatId,
+                        message: InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name),
+                        first: b.first,
+                        myId: '',
+                        inThread: true,
+                        onMenu: () {},
+                        onReact: (_) {},
+                        onEditedTap: () {},
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -373,13 +401,11 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
               Center(
                 child: WorkspaceButton(small: true, onPressed: _showMore, child: const Text('Show newer replies')),
               ),
-            if (_loading)
-              const Center(child: Text('Loading replies…'))
-            else if (_failed || _cursor.isNotEmpty)
+            if (_failed || _cursor.isNotEmpty)
               Center(
                 child: WorkspaceButton(
                   small: true,
-                  onPressed: _fetch,
+                  onPressed: _loading ? null : _fetch,
                   child: Text(_failed ? 'Could not load replies · Retry' : 'Load more replies'),
                 ),
               ),

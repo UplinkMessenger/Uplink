@@ -70,10 +70,8 @@ object IncomingCall {
 
     /** Over the lock screen and the screen turned on while a call rings ([on]), as a phone's call screen is. */
     fun overLock(activity: Activity, on: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            activity.setShowWhenLocked(on)
-            activity.setTurnScreenOn(on)
-        }
+        activity.setShowWhenLocked(on)
+        activity.setTurnScreenOn(on)
     }
 
     /** Decline, pressed on the notification: it goes, and the app is told, without its screen being opened. */

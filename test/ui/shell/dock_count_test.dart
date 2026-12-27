@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -9,11 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/vouch_world.dart';
 
 /// The Mac's dock said 2: two archived texts nobody had read. Beside the rail, which has no
 /// Archive ring, nothing showed them but the Archived row under the last conversation of Messages, and Mark all read
@@ -25,37 +24,6 @@ Future<void> _fonts() async {
 }
 
 Finder _key(String k) => find.byKey(ValueKey(k));
-
-/// Friends by username with nobody to reach: the list kept here, a directory that knows each one asking, and the
-/// greetings in the clear a request comes in as.
-class _Port implements BuddiesPort {
-  _Port(this.list);
-
-  String list;
-  final Map<String, ({String id, String key})> directory = {};
-  final hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-
-  @override
-  Future<({String id, String key})> me() async => (id: 'a' * 32, key: 'me');
-  @override
-  String? get username => 'riley';
-  @override
-  String get displayName => 'Riley';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => directory[username];
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
-}
 
 void main() {
   group('friend requests', _requestsMain);
@@ -87,15 +55,13 @@ void _requestsMain() {
 
   for (final style in [NavStyle.rail, NavStyle.dock]) {
     testWidgets('a friend request waiting is on the Contacts ring and the dock, as it comes and goes (${style.name})', (tester) async {
-      final sam = NetKeys.generate(), theo = NetKeys.generate();
+      final sam = NetKeys.generate(), world = VouchWorld(), theo = VouchPort(world, 'theo');
       // One request asked of this person, kept from before, and one this person sent, which waits on someone else.
-      final port = _Port(jsonEncode([
+      final port = VouchPort(world, 'riley')..list = jsonEncode([
         Buddy(username: 'sam', id: sam.id, key: base64Encode(sam.public), name: 'Sam', state: 'invited', at: 1).toJson(),
-        Buddy(username: 'jo', id: 'b' * 32, key: 'jo', name: 'Jo', state: 'asked', at: 2).toJson(),
-      ]));
-      final b = Buddies(port);
-      Buddies.instance = b;
-      await tester.runAsync(b.start);
+        Buddy(username: 'jo', id: 'b' * 32, key: base64Encode(NetKeys.generate().public), name: 'Jo', state: 'asked', at: 2).toJson(),
+      ]);
+      final b = Buddies.instance = (await tester.runAsync(port.start))!;
 
       final sheet = await loadSheet(tester);
       final app = AppState()..set(NavStyle.pref, style.name);
@@ -111,9 +77,8 @@ void _requestsMain() {
       if (Platform.isMacOS) expect(docked.last, 1);
 
       // A request comes: on the ring and the dock at once.
-      port.directory['theo'] = (id: theo.id, key: base64Encode(theo.public));
       await tester.runAsync(() async {
-        port.hellos.add((from: theo.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': base64Encode(theo.public), 'u': 'theo', 'n': 'Theo'})));
+        await (await theo.start()).add('riley');
         for (var i = 0; i < 50 && b.waiting < 2; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }

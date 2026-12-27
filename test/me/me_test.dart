@@ -155,7 +155,7 @@ void main() {
     // The number verified turns "Tell friends I'm here" on by itself.
     expect(maya.me.listed, isTrue);
 
-    maya.me.setListed(true);
+    await maya.me.setListed(true);
     await _tick(120);
     expect(told.where((m) => m['dir'] == 'joined'), isEmpty);
     await sub.cancel();
@@ -208,7 +208,7 @@ void main() {
 
     // "Tell friends I'm here" from the computer is the phone's.
     final was = phone.me.listed;
-    again.setListed(!was);
+    await again.setListed(!was);
     expect(again.listed, !was, reason: 'the switch moves at once');
     await _until(() => phone.me.listed == !was);
     final third = Me.forTest();
@@ -218,7 +218,7 @@ void main() {
     final refused = Me.forTest();
     await refused.followPhone(ask);
     refused.asking = (_) async => throw MeError('The phone does not do that for a computer.');
-    refused.setListed(was);
+    await refused.setListed(was);
     await _until(() => refused.listed == !was);
     expect(refused.phoneSaid, contains('does not do that'));
     await phone.hub.stop();
@@ -246,7 +246,7 @@ void main() {
     await _until(() => maya.me.ready);
 
     // Bob watches for two people. Nobody is here yet.
-    expect(bob.me.addWatch('github', ['@Maya', 'jordan', 'not a handle!', 'maya']), 2);
+    expect(await bob.me.addWatch('github', ['@Maya', 'jordan', 'not a handle!', 'maya']), 2);
     await _tick(80);
     expect(bob.me.joined, isEmpty);
 
@@ -257,7 +257,7 @@ void main() {
     expect(maya.me.links, isEmpty);
     bios['maya'] = 'On Uplink. $code';
     // Maya has switched "Tell friends I'm here" off herself: linking does not undo that.
-    maya.me.setListed(false);
+    await maya.me.setListed(false);
     await maya.me.check('github', 'maya');
     expect(maya.me.links, {'github': 'maya'});
     expect(maya.me.listed, isFalse);
@@ -267,12 +267,12 @@ void main() {
     expect(bob.me.joined, isEmpty);
 
     // Listed: Bob hears, and it is new until he looks.
-    maya.me.setListed(true);
+    await maya.me.setListed(true);
     await _until(() => bob.me.joined.isNotEmpty);
     expect(bob.me.joined.single.handle, 'maya');
     expect(bob.me.joined.single.network, 'github');
     expect(bob.me.unseen, 1);
-    bob.me.markSeen();
+    await bob.me.markSeen();
     expect(bob.me.unseen, 0);
 
     // What the server kept names neither of them.
@@ -293,7 +293,7 @@ void main() {
     await maya.me.unlink('github');
     final carol = _Install(url());
     await carol.open();
-    carol.me.addWatch('github', ['maya']);
+    await carol.me.addWatch('github', ['maya']);
     await _tick(120);
     expect(carol.me.joined, isEmpty);
     for (final i in [maya, bob, carol]) {
@@ -304,7 +304,7 @@ void main() {
   test('someone who was away is told when their app next opens', () async {
     final maya = _Install(url()), bob = _Install(url());
     await bob.open();
-    bob.me.addWatch('github', ['maya']);
+    await bob.me.addWatch('github', ['maya']);
     await _tick(80);
     await bob.hub.stop();
 
@@ -312,7 +312,7 @@ void main() {
     final code = await maya.me.proofCode('github', 'maya');
     bios['maya'] = code;
     await maya.me.check('github', 'maya');
-    maya.me.setListed(true);
+    await maya.me.setListed(true);
     await _tick(100);
 
     final later = HubCarrier(url: url(), signer: bob.hub.signer);
@@ -358,7 +358,7 @@ void main() {
     final handles = relay.hub!.handles!;
     await _until(() => handles.watched == 2);
 
-    maya.me.removeWatch(const Watched('github', 'sam'));
+    await maya.me.removeWatch(const Watched('github', 'sam'));
     await _until(() => handles.watched == 1);
 
     await maya.me.forgetEverything();

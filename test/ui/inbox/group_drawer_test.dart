@@ -1,13 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
-import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/ui/inbox/group_drawer.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../inbox/inbox_signal_test.dart' as signal show FakeHelper, settle;
 import '../../support/list_harness.dart';
 
 /// A group's drawer (lib/ui/inbox/group_drawer.dart): what Signal's helper and Telegram say of a group, and the
@@ -97,7 +99,7 @@ GroupDetails _crew({bool admin = true}) => GroupDetails(
 
 void main() {
   group('what each network says of a group', () {
-    test('Signal: names, roles, rules and what you may do as a member or an admin', () {
+    testWidgets('Signal: names, roles, rules and what you may do as a member or an admin', (tester) => tester.runAsync(() async {
       final m = {
         'id': 'g1',
         'title': 'Weekend crew',
@@ -116,44 +118,33 @@ void main() {
         'announcements_only': false,
         'invite_link': 'https://signal.group/#x',
       };
-      final g = signalGroupDetails(m, names: {'a2': 'Sam Rivera'});
+      final dir = Directory.systemTemp.createTempSync('signal-group');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final helper = signal.FakeHelper()..linked = true;
+      var said = m;
+      helper.answer = (r) => switch (r['op']) {
+        'group_info' => said,
+        'groups' => [{'id': 'g1', 'title': 'Weekend crew'}],
+        'contacts' => [{'aci': 'a2', 'name': 'Sam Rivera'}],
+        _ => null,
+      };
+      final s = Signal(link: () async => helper.lines, folder: dir.path);
+      addTearDown(s.dispose);
+      await s.start(AppState());
+      await signal.settle();
+      helper.event({'ev': 'message', 'chat': 'g1', 'group': true, 'from': 'a1', 'mine': false, 'ts': 5, 'text': 'hi', 'media': const []});
+      await signal.settle();
+      final g = (await s.groupDetails('g1'))!;
       expect(g.title, 'Weekend crew');
       expect(g.timer, 3600);
       expect(g.people.map((p) => p.name), ['Matt', '+15550001111', 'Sam Rivera'], reason: 'a profile name, else the app\'s name for them, else their number');
       expect(g.people[1].admin, isTrue);
       expect((g.editInfoAdminsOnly, g.addPeopleAdminsOnly), (true, false));
       expect((g.canEditInfo, g.canAddPeople, g.canRemovePeople, g.canSetAdmins), (false, true, false, false), reason: 'a member, where only admins edit');
-      final asAdmin = signalGroupDetails({...m, 'admin': true});
+      said = {...m, 'admin': true};
+      final asAdmin = (await s.groupDetails('g1'))!;
       expect((asAdmin.canEditInfo, asAdmin.canRemovePeople, asAdmin.canSetAdmins, asAdmin.canChangeRules), (true, true, true, true));
-    });
-
-    test('Telegram: the owner may do everything, an admin what their rights say, a member what the group allows', () {
-      final chat = {
-        'title': 'Book club',
-        'message_auto_delete_time': 86400,
-        'permissions': {'can_send_basic_messages': true, 'can_change_info': false, 'can_invite_users': true},
-      };
-      final people = [
-        {'id': '1', 'name': 'Matt', 'number': '15550000000', 'status': 'chatMemberStatusCreator', 'me': true},
-        {'id': '2', 'name': 'Ana', 'number': '', 'status': 'chatMemberStatusAdministrator', 'me': false},
-        {'id': '3', 'name': 'Ben', 'number': '', 'status': 'chatMemberStatusMember', 'me': false},
-      ];
-      final owner = telegramGroupDetails(chat: chat, mine: {'@type': 'chatMemberStatusCreator'}, people: people);
-      expect((owner.timer, owner.canEditInfo, owner.canSetAdmins, owner.canRemovePeople), (86400, true, true, true));
-      expect(owner.people.first.owner, isTrue);
-      expect(owner.people.first.number, '+15550000000');
-      expect(owner.editInfoAdminsOnly, isTrue);
-      final admin = telegramGroupDetails(chat: chat, mine: {'@type': 'chatMemberStatusAdministrator', 'rights': {'can_change_info': true, 'can_restrict_members': true}}, people: people);
-      expect((admin.canEditInfo, admin.canRemovePeople, admin.canSetAdmins), (true, true, false));
-      final member = telegramGroupDetails(chat: chat, mine: {'@type': 'chatMemberStatusMember'}, people: people);
-      expect((member.canEditInfo, member.canAddPeople, member.canRemovePeople), (false, true, false));
-    });
-
-    test('Telegram\'s rules: only admins write turns every way of sending off; the others one permission each', () {
-      final p = telegramPermissions({'can_send_basic_messages': true, 'can_send_photos': true, 'can_change_info': true, 'can_invite_users': true}, announcementsOnly: true, editInfoAdminsOnly: true);
-      expect(p['@type'], 'chatPermissions');
-      expect((p['can_send_basic_messages'], p['can_send_photos'], p['can_change_info'], p['can_invite_users']), (false, false, false, true));
-    });
+    }));
   });
 
   testWidgets('a long press on the group\'s name opens its drawer; a change made there is made on the network', (tester) async {
@@ -207,14 +198,19 @@ void main() {
     await settle(tester);
     expect(net.changes.last.announcementsOnly, isTrue);
 
-    // Leaving, asked first: the drawer closes.
+    // Leaving, asked first in its own row, which can be put back: the drawer closes.
     await tester.pump(const Duration(seconds: 6));
     await tester.ensureVisible(find.text('Leave the group'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Leave the group'));
     await settle(tester);
-    await tester.pump(const Duration(seconds: 6));
-    await tester.tap(find.text('Leave the group').last);
+    expect(find.textContaining('would have to add you back'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('group-leave')), findsNothing);
+    await tester.tap(find.text('Leave the group'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('group-leave')));
     await settle(tester);
     expect(net.changes.last.leave, isTrue);
     expect(find.byType(GroupDrawer), findsNothing);

@@ -20,122 +20,112 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-
+import 'package:uplink_core/uplink_core.dart';
 import 'package:uplink_crypto/aside.dart';
-import 'official_relays.dart';
+import 'official_relays.dart' show RelayAnswer;
 import 'tunnel/tunnel.dart' show Tunnel;
 
-Future<({int ms, Map<String, Object?>? mesh})?> askRelay(OfficialRelay relay) async => (await askRelays([relay])).single;
-
-typedef _Sample = (int, String?)?;
-
-RelayAnswer? _answer(_Sample r) => r == null ? null : (ms: r.$1, mesh: r.$2 == null ? null : OfficialRelays.meshFrom(r.$2!));
-
-// Only the URLs and send port cross into the measuring isolate.
-Future<List<_Sample>> _direct(List<Uri> urls, SendPort? port, int current) => runAside(() async {
-  final selection = Completer<Set<int>>();
-  final costs = <int,int>{};
-  var outstanding = urls.length;
-  Timer? deadline;
-  void choose() {
-    if (selection.isCompleted) return;
-    deadline?.cancel();
-    final best = costs.keys.toList()..sort((a,b) => costs[a]!.compareTo(costs[b]!));
-    selection.complete({current, ...best.where((i) => i != current).take(2)});
+/// Asks them all, over connections of an isolate's own. The places in [urls] of those worth more samples are chosen there,
+/// by how far each is with its way on to the first of Uplink's relays: the one in use and the two nearest.
+Future<List<RelayAnswer?>> _direct(List<Uri> urls, SendPort port, int current) => runAside(() async {
+  final sampling = relaySampling(urls.length, false);
+  final chosen = Completer<List<int>>();
+  final votes = <RelayVote>[];
+  void choose({bool expired = false}) {
+    if (chosen.isCompleted) return;
+    final picks = relayChoicesDue(count: urls.length, current: current, votes: votes, expired: expired);
+    if (picks != null) chosen.complete(picks);
   }
-  // A stalled host cannot keep the other sockets open indefinitely.
-  deadline = Timer(const Duration(milliseconds: 1500), choose);
+
+  // The isolate has its own socket clock. The core sets the deadline.
+  final timer = Timer(Duration(milliseconds: sampling.chooseAfter), () => choose(expired: true));
   return Future.wait(urls.indexed.map((entry) async {
-    final (i,url) = entry;
-    var reported = false;
-    final result = await askMeshDirect(url, refine: urls.length == 1 ? null : (ms, body) async {
-      final mesh = OfficialRelays.meshFrom(body);
-      final home = OfficialRelays.linksFrom(mesh)[homeCode];
-      if (url.host == officialRelays.first.host || home?.up == true) {
-        costs[i] = ms + (home?.ms ?? 0);
-      }
-      reported = true;
-      if (--outstanding == 0) choose();
-      return (await selection.future).contains(i);
+    final (i, url) = entry;
+    final answer = await askMeshDirect(url, samples: sampling.count, refine: !sampling.refine ? null : (ms, mesh) async {
+      votes.add((index: i, cost: relayProbeCost(url: url.toString(), ms: ms, mesh: mesh)));
+      choose();
+      return (await chosen.future).contains(i);
     });
-    if (!reported && --outstanding == 0) choose();
-    port?.send((i, result));
-    return result;
-  }));
+    votes.add((index: i, cost: null));
+    choose();
+    port.send((i, answer));
+    return answer;
+  })).whenComplete(timer.cancel);
 });
 
-/// Ask in parallel. The resulting list is in request order, with null for
-/// each relay that did not answer. [onAnswer] can publish samples early.
-Future<List<RelayAnswer?>> askRelays(List<OfficialRelay> relays, {OfficialRelay? current, void Function(int, RelayAnswer?)? onAnswer}) async {
-  final urls = [for (final r in relays) r.meshUrl];
+/// Asks relays at [urls] in parallel, the one at the place [current] being the one in use; [onAnswer] is given what each
+/// said, null for one that did not answer, as it comes.
+Future<void> askRelays(List<Uri> urls, {required int current, required void Function(int, RelayAnswer?) onAnswer}) async {
   if (Tunnel.instance.on) {
-    return Future.wait(urls.indexed.map((entry) async {
-      final result = _answer(await _askThroughTunnel(entry.$2, relays.length == 1 ? 4 : 1));
-      onAnswer?.call(entry.$1, result);
-      return result;
-    }));
+    final sampling = relaySampling(urls.length, true);
+    await Future.wait(urls.indexed.map((entry) async => onAnswer(entry.$1, await _askThroughTunnel(entry.$2, sampling.count))));
+    return;
   }
-  final port = onAnswer != null && urls.length > 1 ? ReceivePort() : null;
-  final answers = List<RelayAnswer?>.filled(urls.length, null);
-  final received = <int>{};
-  port?.listen((message) {
-    final (index, sample) = message as (int, _Sample);
-    received.add(index);
-    onAnswer!(index, answers[index] = _answer(sample));
+  final port = ReceivePort(), waiting = {for (var i = 0; i < urls.length; i++) i};
+  void take(int i, RelayAnswer? answer) {
+    if (waiting.remove(i)) onAnswer(i, answer);
+  }
+
+  port.listen((said) {
+    final (i, answer) = said as (int, RelayAnswer?);
+    take(i, answer);
   });
   try {
-    final results = await _direct(urls, port?.sendPort, current == null ? -1 : relays.indexOf(current));
-    for (final (i, sample) in results.indexed) {
-      if (!received.contains(i)) answers[i] = _answer(sample);
+    for (final (i, answer) in (await _direct(urls, port.sendPort, current)).indexed) {
+      take(i, answer);
     }
-    return answers;
   } finally {
-    port?.close();
+    port.close();
   }
 }
 
-/// How long a relay is given to be connected to (TCP, then TLS, each), and to answer everything asked of it.
-const _connectWithin = Duration(seconds: 5), _allWithin = Duration(seconds: 7);
+/// The socket owns the reply bodies. Rust chooses each read and which timing and body to keep.
+Future<RelayAnswer?> _sample(
+  Future<(int, int, String)> Function() read,
+  int count, [
+  Future<bool> Function(int, String)? refine,
+]) async {
+  final replies = <RelaySample>[], bodies = <String>[];
+  bool? chosen;
+  var broken = false;
+  while (true) {
+    final next = relaySampleNext(samples: replies, count: count, refine: refine != null, chosen: chosen, broken: broken);
+    switch (next.action) {
+      case RelaySampleAction.read:
+        try {
+          final (ms, status, body) = await read();
+          replies.add((ms: ms, status: status));
+          bodies.add(body);
+        } catch (_) {
+          broken = true;
+        }
+      case RelaySampleAction.refine:
+        chosen = await refine!(next.ms, bodies[next.body!]);
+      case RelaySampleAction.finish:
+        return next.body == null ? null : (ms: next.ms, mesh: bodies[next.body!]);
+    }
+  }
+}
 
-/// The most a relay's answer may be: `/mesh` is a few kilobytes.
-const _most = 1 << 20;
+final _limits = meshLimits();
 
 /// `/mesh` at [url] asked four times over one connection held here: the least time to an answer's first line, and the
 /// last answer that was a 200. Null where it could not be reached, or said nothing that is HTTP, in time. The socket
 /// is closed before this returns, whatever happened.
 @visibleForTesting
-Future<(int, String?)?> askMeshDirect(Uri url, {int samples = 4, Future<bool> Function(int ms, String body)? refine, Duration connectWithin = _connectWithin, Duration allWithin = _allWithin}) async {
-  final secure = url.scheme == 'https';
+Future<RelayAnswer?> askMeshDirect(Uri url, {int? samples, Future<bool> Function(int ms, String body)? refine, Duration? connectWithin, Duration? allWithin}) async {
+  final target = meshGet(scheme: url.scheme, host: url.host, port: url.hasPort ? url.port : null, path: url.path, query: url.hasQuery ? url.query : null);
+  final connect = connectWithin ?? Duration(milliseconds: _limits.connect);
   RawSocket? tcp;
   _Wire? wire;
   try {
-    final sock = tcp = await RawSocket.connect(url.host, url.hasPort ? url.port : (secure ? 443 : 80), timeout: connectWithin);
-    final over = secure ? await RawSecureSocket.secure(sock, host: url.host).timeout(connectWithin) : sock;
+    final sock = tcp = await RawSocket.connect(url.host, target.port, timeout: connect);
+    final over = target.secure ? await RawSecureSocket.secure(sock, host: url.host).timeout(connect) : sock;
     final w = wire = _Wire(over);
-    return await () async {
-      final first = await w.get(url);
-      var best = first.$2 == 200 ? first.$1 : 0x7fffffff;
-      var said = first.$2 == 200 ? first.$3 : null;
-      if (refine != null) {
-        if (said == null) return null;
-        if (!await refine(best, said)) return (best, said);
-      }
-      for (var i = 1; i < samples; i++) {
-        final (int, int, String) response;
-        try {
-          response = await w.get(url);
-        } catch (_) {
-          if (refine != null && said != null) break;
-          rethrow;
-        }
-        final (took, status, body) = response;
-        if (status == 200 && took < best) best = took;
-        if (status == 200) said = body;
-      }
-      return said == null ? null : (best, said);
-    }().timeout(allWithin);
+    return await _sample(() => w.get(target.request), samples ?? relaySampling(1, false).count, refine).timeout(allWithin ?? Duration(milliseconds: _limits.all));
   } catch (_) {
     return null;
   } finally {
@@ -169,7 +159,7 @@ class _Wire {
       final got = _socket.read();
       if (got == null || got.isEmpty) return;
       _held.addAll(got);
-      if (_held.length > _most) return _end();
+      if (_held.length > _limits.most) return _end();
       _wake();
     } else if (e == RawSocketEvent.write) {
       _send();
@@ -202,80 +192,27 @@ class _Wire {
     return (_waiting ??= Completer<void>()).future;
   }
 
-  /// The line that ends at the first CRLF, taken off what is held.
-  Future<String> _line() async {
-    while (true) {
-      for (var i = 0; i + 1 < _held.length; i++) {
-        if (_held[i] == 13 && _held[i + 1] == 10) {
-          final line = latin1.decode(_held.sublist(0, i));
-          _held.removeRange(0, i + 2);
-          return line;
-        }
-      }
-      await _more();
-    }
-  }
-
-  Future<List<int>> _bytes(int n) async {
-    if (n < 0 || n > _most) throw const FormatException('too long an answer');
-    while (_held.length < n) {
-      await _more();
-    }
-    final out = _held.sublist(0, n);
-    _held.removeRange(0, n);
-    return out;
-  }
-
-  /// One GET of [url]: the milliseconds to its answer's first line, its status and its body.
-  Future<(int, int, String)> get(Uri url) async {
-    final path = url.path.isEmpty ? '/' : url.path;
-    _unsent = latin1.encode('GET $path${url.hasQuery ? '?${url.query}' : ''} HTTP/1.1\r\nHost: ${url.host}${url.hasPort ? ':${url.port}' : ''}\r\nUser-Agent: Uplink\r\nAccept: application/json\r\n\r\n');
+  /// The socket keeps unread bytes, including the start of the next reply.
+  Future<(int, int, String)> get(Uint8List request) async {
+    _unsent = request;
     final watch = Stopwatch()..start();
     _send();
-    final first = (await _line()).split(' ');
-    final took = watch.elapsedMilliseconds;
-    final status = first.length > 1 && first[0].startsWith('HTTP/1.') ? int.tryParse(first[1]) : null;
-    if (status == null) throw const FormatException('not an answer in HTTP');
-    int? length;
-    var chunked = false, toEnd = false;
+    final body = BytesBuilder(copy: false);
+    MeshState? state;
+    int? took;
     while (true) {
-      final h = await _line();
-      if (h.isEmpty) break;
-      final colon = h.indexOf(':');
-      if (colon < 0) continue;
-      final name = h.substring(0, colon).trim().toLowerCase(), value = h.substring(colon + 1).trim().toLowerCase();
-      if (name == 'content-length') length = int.tryParse(value);
-      if (name == 'transfer-encoding' && value.contains('chunked')) chunked = true;
-      if (name == 'connection' && value.contains('close')) toEnd = true;
-    }
-    final body = <int>[];
-    if (status == 204 || status == 304 || status ~/ 100 == 1) {
-      // No body follows these.
-    } else if (chunked) {
-      while (true) {
-        final size = int.tryParse((await _line()).split(';').first.trim(), radix: 16);
-        if (size == null) throw const FormatException('a chunk with no length');
-        if (size == 0) {
-          while ((await _line()).isNotEmpty) {}
-          break;
-        }
-        body.addAll(await _bytes(size));
-        if (body.length > _most) throw const FormatException('too long an answer');
-        await _line();
+      final read = meshRead(state: state, bytes: Uint8List.fromList(_held), ended: _ended);
+      if (read == null) throw const FormatException('invalid relay response');
+      state = read.next;
+      if (state.status != null) took ??= watch.elapsedMilliseconds;
+      _held.removeRange(0, read.used);
+      body.add(read.body);
+      if (state.part == .done) {
+        if (state.close) _ended = true;
+        return (took!, state.status!, utf8.decode(body.takeBytes(), allowMalformed: true));
       }
-    } else if (length != null) {
-      body.addAll(await _bytes(length));
-    } else {
-      // Neither said: the body is everything until the relay closes, and nothing can be asked after it.
-      while (!_ended) {
-        await _more().catchError((Object _) {});
-      }
-      body.addAll(_held);
-      _held.clear();
-      toEnd = true;
+      await _more();
     }
-    if (toEnd) _ended = true;
-    return (took, status, utf8.decode(body, allowMalformed: true));
   }
 
   void close() {
@@ -290,12 +227,12 @@ class _Wire {
 
 /// The same asking through the tunnel, by the HttpClient the app's overrides make (the tunnel's own connection, to the
 /// proxy on this device).
-Future<(int, String?)?> _askThroughTunnel(Uri url, int samples) async {
+Future<RelayAnswer?> _askThroughTunnel(Uri url, int samples) async {
   final client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 5)
-    ..idleTimeout = const Duration(seconds: 10)
-    ..maxConnectionsPerHost = 1
-    ..userAgent = 'Uplink';
+    ..connectionTimeout = Duration(milliseconds: _limits.connect)
+    ..idleTimeout = Duration(milliseconds: _limits.idle)
+    ..maxConnectionsPerHost = _limits.connections
+    ..userAgent = _limits.agent;
   try {
     Future<(int, int, String)> get() async {
       final req = await client.getUrl(url);
@@ -306,15 +243,7 @@ Future<(int, String?)?> _askThroughTunnel(Uri url, int samples) async {
       return (took, res.statusCode, body);
     }
 
-    final first = await get();
-    var best = first.$2 == 200 ? first.$1 : 0x7fffffff;
-    var said = first.$2 == 200 ? first.$3 : null;
-    for (var i = 1; i < samples; i++) {
-      final (took, status, body) = await get();
-      if (status == 200 && took < best) best = took;
-      if (status == 200) said = body;
-    }
-    return said == null ? null : (best, said);
+    return await _sample(get, samples);
   } catch (_) {
     return null;
   } finally {

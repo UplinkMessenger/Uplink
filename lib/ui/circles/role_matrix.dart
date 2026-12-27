@@ -82,7 +82,7 @@ class _RolesListState extends State<_RolesList> {
           hue: source?.hue ?? circleHues[snapshot.manifest.roles.length % circleHues.length],
           perms: source?.perms ?? const {},
         );
-        final ok = circles.currentAccess(snapshot) && await circles.saveRole(snapshot, role);
+        final ok = await circles.reviewedRole(snapshot, role);
         if (!mounted) return;
         if (!ok) return toast(context, 'Couldn’t create the role', tone: GlacierToastTone.danger);
         widget.onOpen((kind: 'role', id: role.id));
@@ -103,11 +103,12 @@ class _RolesListState extends State<_RolesList> {
   void _review(CircleRole? role, CirclePerm p) {
     final snapshot = c;
     final m = snapshot.manifest;
-    final next = {...?role?.perms, if (role == null) ...m.everyone};
-    final give = next.add(p);
-    if (!give) next.remove(p);
+    final grant = core.circleToggle(
+      rights: CirclePerm.bitsOf(role?.perms ?? m.everyone), right: core.CircleRight.values[p.index], everyone: role == null,
+    );
+    final give = grant.give;
     final who = role == null ? 'Everyone in ${c.name}' : _count(m.holdersOf(role.id), 'member', 'members');
-    final signing = role != null && role.signs != next.any((x) => x.signs);
+    final signing = grant.signing;
     setState(() => _selected = role?.id);
     reviewAccess(
       context,
@@ -119,9 +120,7 @@ class _RolesListState extends State<_RolesList> {
         if (!give && !p.signs) 'Other roles, @everyone and space permissions may still grant access.',
       ].join('\n\n'),
       'Apply changes',
-      () async =>
-          circles.currentAccess(snapshot) &&
-          await (role == null ? circles.setEveryone(snapshot, next) : circles.saveRole(snapshot, role.copyWith(perms: next))),
+      () => circles.grant(snapshot, role?.id, p),
     );
   }
 
@@ -143,25 +142,22 @@ class _RolesListState extends State<_RolesList> {
       final medium = pageText(t, t.fontSize('sm'), weight: 'medium', color: ink);
       final narrow = box.maxWidth < 530;
       final first = (box.maxWidth * .26).clamp(box.maxWidth < 340 ? 153.0 : 184.0, 270.0);
-      final available = _columns.where((col) {
-        final n = col.$1;
-        final ai = n == CirclePerm.claude || n == CirclePerm.codex;
-        final group = n.signs
-            ? 'Admin'
-            : ai
-            ? 'Assistants'
-            : 'Participation';
-        return (_group == 'All' || _group == group) && '${col.$2} ${n.node} ${n.label}'.toLowerCase().contains(_query.trim().toLowerCase());
-      }).toList();
+      final matrix = core.circleMatrix((
+        roles: [for (final r in all) (id: r.id, rights: CirclePerm.bitsOf(r.perms), below: m.mayManageRole(me, r.id))],
+        columns: [for (final col in _columns) (right: core.CircleRight.values[col.$1.index], text: '${col.$2} ${col.$1.node} ${col.$1.label}')],
+        people: [
+          for (final p in people)
+            (owner: p.owner, admin: p.admin, guest: p.guest, ranked: p.roleId != null, assigned: assignments[p.id] ?? const []),
+        ],
+        selected: _selected, group: _group, query: _query, manage: manage, owner: owner,
+      ));
+      final available = [for (final i in matrix.columns) _columns[i]];
       final capacity = ((box.maxWidth - first - 2) / 62).floor().clamp(1, 9);
       final pages = (available.length / capacity).ceil().clamp(1, 9);
       final page = _page.clamp(0, pages - 1);
       final columns = available.skip(page * capacity).take(capacity).toList();
-      final selected = all.where((r) => r.id == _selected).firstOrNull ?? all.firstOrNull;
-      final holders = [
-        for (final p in people)
-          if (assignments[p.id]?.contains(selected?.id) ?? false) p,
-      ];
+      final selected = matrix.selected == null ? null : all[matrix.selected!];
+      final holders = [for (final i in matrix.holders) people[i]];
       final search = GlacierSearchField(
         placeholder: 'Find permission',
         value: _query,
@@ -201,15 +197,12 @@ class _RolesListState extends State<_RolesList> {
           height: height,
           decoration: BoxDecoration(
             color: active ? accent.withValues(alpha: .12) : null,
-            border: Border(
-              top: BorderSide(color: rule, width: .7),
-              left: BorderSide(color: active ? accent : const Color(0x00000000), width: 2),
-            ),
+            border: Border(top: BorderSide(color: rule, width: .7)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: first - 2, child: start),
+              SizedBox(width: first, child: start),
               for (final (i, cell) in cells.indexed)
                 Expanded(
                   child: DecoratedBox(
@@ -237,11 +230,15 @@ class _RolesListState extends State<_RolesList> {
                 ? 'Owner'
                 : 'Admin · ${fixed.name}');
         final canMove = role != null && m.mayManageRole(me, role.id);
-        final editable = manage && fixed == null && (everyone || canMove && (owner || !role.signs));
-        final grants = role?.perms ?? (everyone ? m.everyone : CirclePerm.values.toSet());
+        final controls = core.circleMatrixControls((
+          rights: CirclePerm.bitsOf(role?.perms ?? m.everyone), mine: CirclePerm.bitsOf(circles.myPerms(c)),
+          owner: owner, everyone: everyone, below: canMove, fixed: fixed != null, index: index, top: top, count: all.length,
+        ));
+        final editable = controls.editable;
+        final reviewable = CirclePerm.ofBits(controls.review);
+        final grants = CirclePerm.ofBits(controls.grants);
         final count = role == null ? people.length : m.holdersOf(role.id);
-        final up = canMove && index > 0 && index - 1 > top;
-        final down = canMove && index < all.length - 1;
+        final up = controls.up, down = controls.down;
         void edit() => fixed == null ? open(role?.id ?? CircleManifest.everyoneId) : circleMemberActions(context, c, fixed);
         void menu() {
           if (role == null) return edit();
@@ -255,7 +252,7 @@ class _RolesListState extends State<_RolesList> {
               Choice('Manage members', Lucide.users, () => open(id, members: true)),
               if (up) Choice('Move up', Lucide.arrowUp, () => _move(role, index - 1)),
               if (down) Choice('Move down', Lucide.arrowDown, () => _move(role, index + 1)),
-              if (editable && all.length < circleRolesMax) Choice('Duplicate role', Lucide.copy, () => _newRole(role)),
+              if (controls.duplicate) Choice('Duplicate role', Lucide.copy, () => _newRole(role)),
               if (editable) Choice('Delete role', Lucide.trash2, () => _confirmDeleteRole(context, c, role), danger: true),
             ],
           );
@@ -372,7 +369,7 @@ class _RolesListState extends State<_RolesList> {
               perm: col.$1,
               granted: grants.contains(col.$1),
               fixed: fixed != null,
-              review: editable && (!col.$1.signs || (owner && !everyone)) && (owner || circles.myPerms(c).contains(col.$1))
+              review: reviewable.contains(col.$1)
                   ? () => _review(role, col.$1)
                   : null,
             ),
@@ -383,40 +380,27 @@ class _RolesListState extends State<_RolesList> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              Text(
-                'Roles & permissions',
-                style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: ink),
+              _AccessButton(
+                'Check access',
+                Lucide.search,
+                () => showChoices(
+                  context,
+                  title: 'Check access',
+                  choices: [
+                    for (final p in matrix.check.map((i) => people[i]))
+                      Choice(p.name, Lucide.userRound, () => checkMember(context, c, p), hint: memberLabel(p)),
+                  ],
+                ),
               ),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _AccessButton(
-                    'Check access',
-                    Lucide.search,
-                    () => showChoices(
-                      context,
-                      title: 'Check access',
-                      choices: [
-                        for (final p in people.where((p) => !p.guest))
-                          Choice(p.name, Lucide.userRound, () => checkMember(context, c, p), hint: memberLabel(p)),
-                      ],
-                    ),
-                  ),
-                  if (manage && all.length < circleRolesMax)
-                    _AccessButton('New role', Lucide.plus, () => _newRole(), primary: true, key: const ValueKey('circle-role-new')),
-                ],
-              ),
+              if (matrix.create)
+                _AccessButton('New role', Lucide.plus, () => _newRole(), primary: true, key: const ValueKey('circle-role-new')),
             ],
           ),
-          const SizedBox(height: 8),
-          Text('Drag roles to set rank. Select a permission to review its impact.', style: small),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           if (box.maxWidth > 690)
             Row(
               children: [
@@ -520,8 +504,7 @@ class _RolesListState extends State<_RolesList> {
                       ],
                       height: 62,
                     ),
-                    for (final p in people)
-                      if (p.owner || p.admin && p.roleId == null) row(fixed: p),
+                    for (final i in matrix.fixed) row(fixed: people[i]),
                     if (all.isNotEmpty)
                       ReorderableList(
                         key: const ValueKey('circle-roles-list'),
@@ -569,23 +552,13 @@ class _RolesListState extends State<_RolesList> {
               crossAxisAlignment: WrapCrossAlignment.center,
               alignment: WrapAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    RoleChip(name: selected.name, hue: selected.hue),
-                    const SizedBox(height: 5),
-                    Text(
-                      'Rank ${all.indexOf(selected) + 1} of ${all.length} · ${_count(holders.length, "member", "members")} · ${selected.perms.length} grants',
-                      style: small,
-                    ),
-                  ],
-                ),
+                RoleChip(name: selected.name, hue: selected.hue),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: [
                     _AccessButton('Manage members', Lucide.users, () => open(selected.id, members: true)),
-                    _AccessButton('Display', Lucide.pencil, () => open(selected.id)),
+                    _AccessButton(matrix.edit ? 'Edit role'.t : 'See role'.t, Lucide.pencil, () => open(selected.id)),
                   ],
                 ),
               ],

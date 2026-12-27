@@ -8,7 +8,49 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WidgetContentTest {
-    private fun feed(kind: String): JSONObject = JSONObject().put(kind, JSONArray(
+    @Test fun choosingNetworksKeepsTheirOrderUntilSave() {
+        assertFalse(widgetMenu("networks", true, true, "a,b")!!.show)
+        val menu = widgetMenu("networks", false, true, "a,b")!!
+        assertTrue(menu.show && menu.multiple)
+        assertEquals(listOf("a", "b"), menu.checked)
+        assertEquals(WidgetPick(false, "b"), widgetPick("networks", "a,b", "a"))
+        assertEquals(WidgetPick(true, "b,c"), widgetPick("networks", "b,c", null))
+        assertEquals(WidgetPick(true, null), widgetPick("space", "a", null))
+        assertNull(widgetMenu("people", false, true, ""))
+    }
+
+    @Test fun consultLocalStoreOnlyForFreshAdmittedRows() {
+        val data = JSONObject("""{"generatedAt":10,"chats":[{"thread":1}]}""")
+        assertEquals(80, widgetLocalLimit(data, listOf("chats"), true, 10))
+        assertNull(widgetLocalLimit(data, listOf("map"), true, 10))
+        assertNull(widgetLocalLimit(data, listOf("chats"), false, 10))
+        assertNull(widgetLocalLimit(data, listOf("chats"), true, 9))
+    }
+
+    @Test fun anUnavailableStoreKeepsOnlyAdmittedWidgetRows() {
+        val data = JSONObject("""{"generatedAt":10,"chats":[{"thread":1,"tap":"a","count":2}]}""")
+        val kinds = listOf("chats")
+        var asked = 0
+        val kept = widgetWithLocalCounts(data, kinds, { true }, { 11L }) { limit ->
+            asked = limit
+            error("Store unavailable")
+        }
+        assertEquals(80, asked)
+        assertEquals(2, widgetRows(kept, "chats", "a", 11, true).single().count)
+        assertTrue(widgetRows(kept, "chats", "a", 11, false).isEmpty())
+        assertTrue(widgetRows(kept, "chats", "a", 86400010, true).isEmpty())
+
+        var visible = true
+        val locked = widgetWithLocalCounts(data, kinds, { visible }, { 11L }) {
+            visible = false
+            emptyList<Any>()
+        }
+        assertEquals(0, locked.length())
+        val denied = widgetWithLocalCounts(data, kinds, { true }, { 11L }) { throw SecurityException() }
+        assertEquals(0, denied.length())
+    }
+
+    private fun feed(kind: String): JSONObject = JSONObject().put("generatedAt",0).put(kind, JSONArray(
         listOf("a","b","c").mapIndexed { i, tap -> JSONObject().put("tap",tap).put("at",100+i).put("count",i+1) }
     ))
 

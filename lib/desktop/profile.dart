@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io' show Directory, File, FileSystemEntity, FileSystemEntityType, FileSystemException, pid;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -85,26 +86,17 @@ class DeskProfile {
     final windows = isWindows ?? PlatformInfo.isWindows;
     final ios = isIOS ?? PlatformInfo.isIOS;
     final useLocalMac = localMac ?? DeskProfile.localMac;
-    final name = macOS && review
-        ? 'Uplink Review'
-        : useLocalMac
-            ? 'Ghost Messaging Local'
-            : 'Ghost Messaging';
-    final appData = environment['APPDATA'];
-    if (windows && appData != null) return Directory('$appData\\$name');
-    // iOS gives a Flutter app no HOME: the container is the parent of its tmp folder.
-    final home = environment['HOME'] ??
-        (ios ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path));
-    return Directory('$home/Library/Application Support/$name');
+    return Directory(core.deskPaths(mac: macOS, windows: windows, review: review, local: useLocalMac,
+        roots: (
+          appData: environment['APPDATA'], home: environment['HOME'],
+          fallback: ios ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path),
+        )).data);
   }
 
-  /// Platform default macOS cache directory, or null when not on macOS or HOME is absent.
   static String? defaultMacCachePath({Map<String, String>? env, bool? isMacOS}) {
     final environment = env ?? PlatformInfo.environment;
     final macOS = isMacOS ?? PlatformInfo.isMacOS;
-    final home = environment['HOME'];
-    if (macOS && home != null) return '$home/Library/Caches/Ghost Messaging';
-    return null;
+    return core.deskMacCache(macOS, environment['HOME']);
   }
 
   /// Resolves a profile from an optional explicit [folder] (null or empty uses platform defaults).
@@ -119,24 +111,15 @@ class DeskProfile {
     String? systemTempPath,
     String? systemTempParentPath,
   }) {
-    if (folder != null && folder.isNotEmpty) {
-      final dataDir = Directory(folder);
-      final cacheDir = Directory('${dataDir.path}/cache');
-      return DeskProfile(dataDir: dataDir, cacheDir: cacheDir, stateDir: dataDir, isolated: true);
-    }
-    final dataDir = defaultDir(
-      env: env,
-      isMacOS: isMacOS,
-      isWindows: isWindows,
-      isIOS: isIOS,
-      localMac: localMac,
-      review: review,
-      systemTempPath: systemTempPath,
-      systemTempParentPath: systemTempParentPath,
-    );
-    final macCache = defaultMacCachePath(env: env, isMacOS: isMacOS);
-    final cacheDir = macCache != null ? Directory(macCache) : Directory('${dataDir.path}/cache');
-    return DeskProfile(dataDir: dataDir, cacheDir: cacheDir, stateDir: dataDir, isolated: false);
+    final environment = env ?? PlatformInfo.environment;
+    final paths = core.deskPaths(folder: folder, mac: isMacOS ?? PlatformInfo.isMacOS, windows: isWindows ?? PlatformInfo.isWindows,
+        review: review, local: localMac ?? DeskProfile.localMac,
+        roots: (
+          appData: environment['APPDATA'], home: environment['HOME'],
+          fallback: (isIOS ?? PlatformInfo.isIOS) ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path),
+        ));
+    final data = Directory(paths.data);
+    return DeskProfile(dataDir: data, cacheDir: Directory(paths.cache), stateDir: data, isolated: paths.isolated);
   }
 
   /// Resolves a profile using `GHOST_DESK_DIR` from [env] when present and non-empty.
@@ -195,47 +178,55 @@ class DeskProfile {
       systemTempParentPath: systemTempParentPath,
     );
     final macCache = defaultMacCachePath(env: env, isMacOS: isMacOS);
-    final folders = <String>{
-      dataDir.path,
-      cacheDir.path,
-      stateDir.path,
-      folderSyncDir.path,
-      defaultData.path,
-      ?macCache,
-    };
-    return folders.toList(growable: false);
+    return core.deskProtected(
+      data: dataDir.path, cache: cacheDir.path, state: stateDir.path,
+      folderSync: folderSyncDir.path, defaultData: defaultData.path, macCache: macCache,
+    );
   }
+
+  static bool _directory(FileSystemEntityType type, {bool after = false}) => core.deskDirectory(
+    after: after, missing: type == FileSystemEntityType.notFound, directory: type == FileSystemEntityType.directory,
+  );
 
   /// Verifies that this profile's root directory can be created, listed, and written to.
   /// Throws [DeskProfileUnavailable] if the path is blank, not a directory, or inaccessible.
   Future<void> ensureAccessible() async {
     final path = dataDir.path;
-    if (path.trim().isEmpty) {
+    if (core.deskProfileBlank(path)) {
       throw DeskProfileUnavailable(path, 'Profile path must not be blank.');
     }
     try {
-      final type = await FileSystemEntity.type(path);
-      if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.directory) {
-        throw DeskProfileUnavailable(path, 'Path exists and is not a directory.');
-      }
-      await dataDir.create(recursive: true);
-      final afterType = await FileSystemEntity.type(path);
-      if (afterType != FileSystemEntityType.directory) {
-        throw DeskProfileUnavailable(path, 'Path is not a directory.');
-      }
-      await dataDir.list(followLinks: false).take(1).drain<void>();
-      final probe = File('$path${PlatformInfo.pathSeparator}.uplink-profile-probe-$pid-${_probeSeq++}');
-      // Never remove a file that already existed when the exclusive create failed.
-      await probe.create(exclusive: true);
-      await probe.delete();
-      final cacheType = await FileSystemEntity.type(cacheDir.path);
-      if (cacheType != FileSystemEntityType.notFound && cacheType != FileSystemEntityType.directory) {
-        throw DeskProfileUnavailable(cacheDir.path, 'Cache path exists and is not a directory.');
-      }
-      if (stateDir.path != dataDir.path) {
-        final stateType = await FileSystemEntity.type(stateDir.path);
-        if (stateType != FileSystemEntityType.notFound && stateType != FileSystemEntityType.directory) {
-          throw DeskProfileUnavailable(stateDir.path, 'State path exists and is not a directory.');
+      final plan = core.deskProfileProbe(
+        root: path, state: stateDir.path, separator: PlatformInfo.pathSeparator, process: pid,
+      );
+      for (final check in plan.checks) {
+        switch (check) {
+          case core.DeskProfileAction.check:
+            if (!_directory(await FileSystemEntity.type(path))) {
+              throw DeskProfileUnavailable(path, 'Path exists and is not a directory.');
+            }
+          case core.DeskProfileAction.create:
+            await dataDir.create(recursive: true);
+          case core.DeskProfileAction.verify:
+            if (!_directory(await FileSystemEntity.type(path), after: true)) {
+              throw DeskProfileUnavailable(path, 'Path is not a directory.');
+            }
+          case core.DeskProfileAction.list:
+            await dataDir.list(followLinks: false).take(1).drain<void>();
+          case core.DeskProfileAction.probe:
+            // Reserve a number only once preceding checks pass. Never
+            // delete a file whose exclusive creation failed.
+            final probe = File('${plan.prefix}${_probeSeq++}');
+            await probe.create(exclusive: true);
+            await probe.delete();
+          case core.DeskProfileAction.cache:
+            if (!_directory(await FileSystemEntity.type(cacheDir.path))) {
+              throw DeskProfileUnavailable(cacheDir.path, 'Cache path exists and is not a directory.');
+            }
+          case core.DeskProfileAction.state:
+            if (!_directory(await FileSystemEntity.type(stateDir.path))) {
+              throw DeskProfileUnavailable(stateDir.path, 'State path exists and is not a directory.');
+            }
         }
       }
     } on DeskProfileUnavailable {

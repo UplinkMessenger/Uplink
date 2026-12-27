@@ -1,41 +1,44 @@
 import 'dart:convert';
-import 'dart:math' as math;
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Stable names in the saved preference. Counts, message IDs and drafts never
 /// enter the layout. Heights are in grid rows, widths in twelfths of the pane.
 enum TldrWidget {
-  brief(7, 6, 5),
-  mentions(5, 6, 4),
-  unread(4, 5, 4),
-  dms(4, 5, 3),
-  upcoming(4, 5, 3),
-  circles(4, 5, 3),
-  chats(4, 5, 3),
-  missed(5, 6, 3),
-  recent(5, 6, 3),
-  needsReply(5, 6, 3),
-  live(4, 5, 3),
-  favorites(4, 5, 3),
-  trending(4, 5, 3),
-  media(5, 5, 3),
-  followUps(5, 6, 3),
-  activity(6, 5, 3),
-  drafts(4, 5, 3),
-  decisions(5, 6, 3),
-  feed(5, 6, 3),
-  handoffs(6, 5, 4),
-  buriedMentions(6, 5, 4),
-  linkEchoes(6, 5, 4),
-  planChanges(6, 5, 4),
-  seatingChart(6, 5, 4),
-  replyBranches(6, 5, 4),
-  callRewind(6, 5, 4),
-  topicTides(6, 5, 4),
-  contextZoom(6, 5, 4),
-  frontPage(12, 8, 4);
+  brief,
+  mentions,
+  unread,
+  dms,
+  upcoming,
+  circles,
+  chats,
+  missed,
+  recent,
+  needsReply,
+  live,
+  favorites,
+  trending,
+  media,
+  followUps,
+  activity,
+  drafts,
+  decisions,
+  feed,
+  handoffs,
+  buriedMentions,
+  linkEchoes,
+  planChanges,
+  seatingChart,
+  replyBranches,
+  callRewind,
+  topicTides,
+  contextZoom,
+  frontPage;
 
-  const TldrWidget(this.width, this.height, this.minimum);
-  final int width, height, minimum;
+  static final _sizes = {for (final size in core.recapSizes()) size.name: size};
+  int get width => _sizes[name]!.width;
+  int get height => _sizes[name]!.height;
+  int get minimum => _sizes[name]!.minimum;
 }
 
 enum WidgetDensity { regular, compact, spacious }
@@ -65,40 +68,20 @@ class TldrOptions {
   final WidgetTone tone;
   final Set<String> sources, networks;
 
-  Map<String, Object> toJson() => {
-    if (title.isNotEmpty) 'title': title,
-    if (hours > 0) 'hours': hours,
-    if (tone != WidgetTone.auto) 'tone': tone.name,
-    if (density != WidgetDensity.regular) 'density': density.name,
-    if (sources.isNotEmpty) 'sources': sources.toList()..sort(),
-    if (networks.isNotEmpty) 'networks': networks.toList()..sort(),
-    if (people.isNotEmpty) 'people': people,
-    if (keywords.isNotEmpty) 'keywords': keywords,
-    if (exclude.isNotEmpty) 'exclude': exclude,
-    if (media.isNotEmpty) 'media': media,
-  };
+  String get _encoded => core.recapTileData((
+    title: title, hours: hours, density: density.name, tone: tone.name, sources: sources.toList(), networks: networks.toList(),
+    people: people, keywords: keywords, exclude: exclude, media: media,
+  ));
 
-  factory TldrOptions.fromJson(Map<String, dynamic> map) {
-    String field(String k) => map[k] is String ? (map[k] as String).trim() : '';
-    Set<String> ids(String k) => map[k] is List ? Set.unmodifiable((map[k] as List).whereType<String>()) : const {};
-    return TldrOptions(
-      title: field('title'),
-      hours: switch (map['hours']) {
-        1 => 1,
-        6 => 6,
-        24 => 24,
-        _ => 0,
-      },
-      density: WidgetDensity.values.asNameMap()[map['density']] ?? WidgetDensity.regular,
-      tone: WidgetTone.values.asNameMap()[map['tone']] ?? WidgetTone.auto,
-      networks: ids('networks'),
-      sources: ids('sources'),
-      people: field('people'),
-      keywords: field('keywords'),
-      exclude: field('exclude'),
-      media: const {'photo', 'video', 'file', 'link'}.contains(map['media']) ? field('media') : '',
-    );
-  }
+  Map<String, Object> toJson() => (jsonDecode(_encoded) as Map).cast<String, Object>();
+
+  factory TldrOptions.fromJson(Map<String, dynamic> map) => TldrOptions._read(core.recapTileOptions(jsonEncode(map)));
+
+  factory TldrOptions._read(core.RecapTileOptions o) => TldrOptions(
+    title: o.title, hours: o.hours, density: WidgetDensity.values.byName(o.density), tone: WidgetTone.values.byName(o.tone),
+    networks: Set.unmodifiable(o.networks), sources: Set.unmodifiable(o.sources),
+    people: o.people, keywords: o.keywords, exclude: o.exclude, media: o.media,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -162,186 +145,48 @@ class TldrSlot {
 /// The same layout backs wide and stacked views. Drag previews are always
 /// computed from the start of the gesture, never from a previous preview.
 class TldrLayout {
-  static const preference = 'tldr_layout_v1';
-  static const columns = 12;
-  static const maxHeight = 12;
-  static const daily = TldrLayout._([
-    TldrSlot(id: TldrWidget.brief, x: 0, y: 0, w: 7, h: 6),
-    TldrSlot(id: TldrWidget.mentions, x: 7, y: 0, w: 5, h: 6),
-    TldrSlot(id: TldrWidget.unread, x: 0, y: 6, w: 4, h: 5),
-    TldrSlot(id: TldrWidget.dms, x: 4, y: 6, w: 4, h: 5),
-    TldrSlot(id: TldrWidget.upcoming, x: 8, y: 6, w: 4, h: 5),
-  ]);
+  static final _defaults = core.recapGridDefaults();
+  static final preference = _defaults.preference;
+  static final columns = _defaults.columns;
+  static final maxHeight = _defaults.tallest;
+  static final maxFeeds = _defaults.feeds;
+  static const daily = TldrLayout._();
+  static final community = TldrLayout._read(_usual('community'));
+  static final _default = TldrLayout._read(_usual('daily'));
+  static core.RecapGrid _usual(String action) =>
+      core.recapGrid(layout: '', action: action, key: '', x: 0, y: 0, minimum: _defaults.narrowest, options: '')!;
 
-  /// Servers and circles have no community DMs. Keep the same grid with
-  /// recent conversations in that slot instead.
-  static final community = TldrLayout._(
-    List.unmodifiable([
-      for (final s in daily.slots)
-        if (s.id == TldrWidget.dms) TldrSlot(id: TldrWidget.recent, x: s.x, y: s.y, w: s.w, h: s.h) else s,
-    ]),
-  );
+  const TldrLayout._([this._grid, this._slots]);
+  final core.RecapGrid? _grid;
+  final List<TldrSlot>? _slots;
 
-  const TldrLayout._(this.slots);
-  final List<TldrSlot> slots;
-
+  List<TldrSlot> get slots => _slots ?? _default._slots!;
   bool has(TldrWidget id) => slots.any((s) => s.id == id);
-  int get rows => _bottom(slots);
-  static int _bottom(List<TldrSlot> slots) => slots.fold(0, (n, s) => math.max(n, s.bottom));
-  static int _order(TldrSlot a, TldrSlot b) => a.y == b.y ? a.x.compareTo(b.x) : a.y.compareTo(b.y);
+  int get rows => (_grid ?? _default._grid!).rows;
+  String encode() => (_grid ?? _default._grid!).raw;
 
-  // Collapse completely empty rows, e.g. after removing the last widget on a shelf.
-  static TldrLayout _arrange(List<TldrSlot> list) {
-    list.sort(_order);
-    var end = 0, gap = 0;
-    for (var i = 0; i < list.length; i++) {
-      final s = list[i];
-      gap += math.max(0, s.y - end);
-      end = math.max(end, s.bottom);
-      list[i] = s.at(s.x, s.y - gap);
-    }
-    return TldrLayout._(List.unmodifiable(list));
-  }
-
-  // Original five-field entries still round-trip without a migration.
-  String encode() => jsonEncode([
-    for (final s in slots) [s.key, s.x, s.y, s.w, s.h, if (s.options.toJson().isNotEmpty) s.options],
-  ]);
-
-  TldrLayout configure(String key, TldrOptions options) => TldrLayout._(
-    List.unmodifiable([
-      for (final s in slots)
-        if (s.key == key) s.configured(options) else s,
-    ]),
-  );
-
-  TldrLayout removeSlot(String key) => _arrange(slots.where((s) => s.key != key).toList());
-  static const maxFeeds = 12;
-  bool canAdd(TldrWidget id) => id == TldrWidget.feed ? slots.where((s) => s.id == id).length < maxFeeds : !has(id);
+  static TldrLayout _read(core.RecapGrid grid) => TldrLayout._(grid, List.unmodifiable([
+    for (final s in grid.slots) TldrSlot(id: TldrWidget.values.byName(s.name), x: s.x, y: s.y, w: s.width, h: s.height,
+        instance: s.instance, options: TldrOptions._read(s.options)),
+  ]));
 
   static TldrLayout decode(String raw, {TldrLayout fallback = daily}) {
-    if (raw.isEmpty) return fallback;
-    try {
-      final data = jsonDecode(raw);
-      if (data is! List || data.length > TldrWidget.values.length + maxFeeds - 1) return fallback;
-      final items = <TldrSlot>[];
-      for (final entry in data) {
-        if (entry case [String name, int x, int y, int w, int h, ...final extra]) {
-          if (extra.length > 1 || extra.isNotEmpty && extra.first is! Map<String, dynamic>) return fallback;
-          final options = extra.isEmpty ? const TldrOptions() : TldrOptions.fromJson(extra.first);
-          final feed = name.startsWith('feed-');
-          final instance = feed ? int.tryParse(name.substring(5)) ?? -1 : 0;
-          if (feed && (instance < 1 || instance >= maxFeeds || name != 'feed-$instance')) return fallback;
-          final id = feed ? TldrWidget.feed : TldrWidget.values.asNameMap()[name];
-          if (id == null ||
-              x < 0 ||
-              x >= columns ||
-              y < 0 ||
-              y > maxHeight * data.length ||
-              w < 3 ||
-              w > columns - x ||
-              h < id.minimum ||
-              h > maxHeight) {
-            return fallback;
-          }
-          final s = TldrSlot(id: id, x: x, y: y, w: w, h: h, instance: instance, options: options);
-          if (items.any((b) => b.key == name || b.overlaps(s))) return fallback;
-          items.add(s);
-        } else {
-          return fallback;
-        }
-      }
-      return _arrange(items);
-    } on FormatException {
-      return fallback;
-    }
+    final page = core.recapGrid(layout: raw, action: '', key: '', x: 0, y: 0, minimum: _defaults.narrowest, options: '');
+    return page == null ? fallback : _read(page);
   }
 
-  TldrLayout remove(TldrWidget id) => _arrange(slots.where((s) => s.id != id).toList());
-
-  TldrLayout add(TldrWidget id, {bool another = false}) {
-    if (!canAdd(id) || !another && has(id)) return this;
-    var instance = 0;
-    while (slots.any((s) => s.id == id && s.instance == instance)) {
-      instance++;
-    }
-    final slot = TldrSlot(id: id, x: 0, y: 0, w: id.width, h: id.height, instance: instance);
-    return _arrange([...slots, _fit(slots, slot)]);
+  TldrLayout _edit(String action, String key, {int x = 0, int y = 0, int? minimum, String options = ''}) {
+    final before = encode();
+    final after = core.recapGrid(layout: before, action: action, key: key, x: x, y: y, minimum: minimum ?? _defaults.narrowest, options: options);
+    return after == null || after.raw == before ? this : _read(after);
   }
 
-  /// First open position for an addition. Displaced widgets prefer nearby
-  /// holes (including the space just vacated) over extending the board.
-  static TldrSlot _fit(List<TldrSlot> placed, TldrSlot slot, {TldrSlot? near}) {
-    final last = _bottom(placed);
-    var best = slot.at(0, last);
-    var cost = double.infinity;
-    for (var y = 0; y <= last; y++) {
-      for (var x = 0; x <= columns - slot.w; x++) {
-        final trial = slot.at(x, y);
-        if (placed.any(trial.overlaps)) continue;
-        if (near == null) return trial;
-        final score = (x - near.x).abs() + 2 * (y - near.y).abs() + 3 * math.max(0, trial.bottom - last);
-        if (score < cost) {
-          best = trial;
-          cost = score.toDouble();
-        }
-      }
-    }
-    return best;
-  }
-
-  TldrLayout move(TldrSlot slot, int dx, int dy, {bool stacked = false}) {
-    if (stacked) {
-      if (dy == 0) return this;
-      final index = slots.indexOf(slot);
-      final dest = (index + dy).clamp(0, slots.length - 1);
-      if (index == dest) return this;
-      final next = slots.toList()
-        ..removeAt(index)
-        ..insert(dest, slot);
-      // Preserve widths and the new reading order on returning to a wide pane.
-      final packed = <TldrSlot>[];
-      var x = 0, y = 0;
-      for (final s in next) {
-        if (x + s.w > columns) {
-          x = 0;
-          y = _bottom(packed);
-        }
-        packed.add(s.at(x, y));
-        x += s.w;
-      }
-      return _arrange(packed);
-    }
-    return _place(slot, slot.at((slot.x + dx).clamp(0, columns - slot.w), (slot.y + dy).clamp(0, rows)), moving: true);
-  }
-
-  TldrLayout resize(TldrSlot slot, int dw, int dh, {int minimumWidth = 3}) {
-    final width = (slot.w + dw).clamp(minimumWidth, columns);
-    final height = (slot.h + dh).clamp(slot.id.minimum, maxHeight);
-    final next = slot.sized(width, height).at(math.min(slot.x, columns - width), slot.y);
-    return _place(slot, next, moving: false, minimumWidth: minimumWidth);
-  }
-
-  TldrLayout _place(TldrSlot old, TldrSlot next, {required bool moving, int minimumWidth = 3}) {
-    if (old == next) return this;
-    final rest = slots.where((s) => s.key != old.key);
-    final bumped = rest.where(next.overlaps).toList();
-    final placed = [next, ...rest.where((s) => !next.overlaps(s))];
-    for (final s in bumped) {
-      final swap = s.at(old.x, old.y);
-      if (moving && bumped.length == 1 && swap.end <= columns && !placed.any(swap.overlaps)) {
-        placed.add(swap);
-        continue;
-      }
-      if (!moving && old.y == s.y && old.h == s.h && next.w > old.w) {
-        final smaller = s.x > old.x ? s.at(next.end, s.y).sized(s.end - next.end, s.h) : s.sized(next.x - s.x, s.h);
-        if (smaller.w >= minimumWidth) {
-          placed.add(smaller);
-          continue;
-        }
-      }
-      placed.add(_fit(placed, s, near: moving ? old : s));
-    }
-    return _arrange(placed);
-  }
+  bool canAdd(TldrWidget id) => core.recapTakes(encode(), id.name);
+  TldrLayout add(TldrWidget id, {bool another = false}) => _edit(another ? 'add' : 'once', id.name);
+  TldrLayout configure(String key, TldrOptions options) => _edit('configure', key, options: options._encoded);
+  TldrLayout removeSlot(String key) => _edit('remove', key);
+  TldrLayout move(TldrSlot slot, int dx, int dy, {bool stacked = false}) =>
+      _edit(stacked ? 'reorder' : 'move', slot.key, x: dx, y: dy);
+  TldrLayout resize(TldrSlot slot, int dw, int dh, {int? minimumWidth}) =>
+      _edit('resize', slot.key, x: dw, y: dh, minimum: minimumWidth);
 }

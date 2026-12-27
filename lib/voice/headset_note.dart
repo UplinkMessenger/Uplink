@@ -6,7 +6,7 @@
 /// microphone the system's, which the call follows (lib/ui/calls/headset_line.dart).
 ///
 /// - **Mac**: the call's speaker is a Bluetooth device running below 44.1 kHz (MusicOut.way in
-///   macos/Runner/MusicSink.swift, which the music without loss already asks: LosslessWhy.callHeadset), the call talks
+///   apple/MusicSink.swift, which the music without loss already asks: LosslessWhy.callHeadset), the call talks
 ///   through the system's own microphone and that is a Bluetooth device's, and the Mac has a microphone of its own
 ///   (MusicOut.ownMic): a mini or a Studio has none, and is told nothing.
 /// - **Windows**: not said, as Windows can't be asked. Windows 11 makes a headset one speaker that changes to its call
@@ -19,6 +19,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../platform_info.dart';
@@ -60,10 +61,11 @@ typedef HeadsetOffer = ({String headset, OwnMic mic});
 abstract final class HeadsetNote {
   /// How often a call looks again: a headset is put on, or its microphone let go of (packages/uplink_voice/lib/rtc.dart lets go of a
   /// headset's after a while muted), at any time. A look opens nothing: it reads what the system says of two devices.
-  static const lookEvery = Duration(seconds: 2);
+  static final _settings = core.headsetSettings();
+  static final lookEvery = Duration(milliseconds: _settings.every);
 
   /// The headsets whose notice was put away with its cross, one to a line: it is not said for them again.
-  static const putAwayKey = 'voice_headset_note_off';
+  static final putAwayKey = _settings.key;
 
   /// Whether this device can tell, and so says anything at all.
   static bool get here => hereForTest ?? (!kIsWeb && PlatformInfo.isMacOS);
@@ -99,10 +101,11 @@ abstract final class HeadsetNote {
   }
 
   /// The headsets put away in [app].
-  static Set<String> putAway(AppState? app) => app == null ? const {} : {for (final l in app.choice(putAwayKey, '').split('\n')) if (l.isNotEmpty) l};
+  static Set<String> putAway(AppState? app) => core.headsetSaved(_saved(app), null).toSet();
+  static String _saved(AppState? app) => app?.choice(putAwayKey, '') ?? '';
 
-  /// Puts the notice away for [headset]: its cross.
-  static void putAwayFor(AppState app, String headset) => app.set(putAwayKey, {...putAway(app), headset}.join('\n'));
+  /// Puts the notice away for [headset].
+  static void putAwayFor(AppState app, String headset) => app.set(putAwayKey, core.headsetDismiss(_saved(app), headset));
 
   /// What to say in the call [media] is now: the headset it plays to is in call mode, the call talks through the
   /// system's own microphone and that is a Bluetooth device's, and this computer has a microphone of its own. Null for
@@ -116,9 +119,9 @@ abstract final class HeadsetNote {
   static Future<HeadsetOffer?> look(RtcMedia media, {AppState? app}) async {
     if (!here) return null;
     final way = await _way(media.speaker.value).catchError((_) => const MusicWay(MusicTo.none, 0));
-    if (way.to != MusicTo.callHeadset || putAway(app).contains(way.device) || media.input.isNotEmpty) return null;
+    if (!core.headsetProbe(headset: way.to == MusicTo.callHeadset, saved: _saved(app), device: way.device, input: media.input)) return null;
     final mic = await _mic();
-    if (mic == null || mic.systemOwn || !mic.bluetoothOwn) return null;
+    if (mic == null || !core.headsetOffer(mic.systemOwn, mic.bluetoothOwn)) return null;
     return (headset: way.device, mic: mic);
   }
 

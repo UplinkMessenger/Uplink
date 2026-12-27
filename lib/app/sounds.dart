@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -14,7 +15,7 @@ import '../web/page_sound.dart';
 enum SoundMotion {
   center, bounce, orbit;
 
-  String asset(UiSound sound) => this == bounce ? sound.file : '$name/${sound.file}';
+  String asset(UiSound sound) => core.soundAsset(name, sound.file);
 }
 
 /// The 17 Orbit interface sounds in assets/sounds/. File names
@@ -48,7 +49,7 @@ enum UiSound {
   String get preference => 'sound_$file';
 
   /// Incoming calls and messages play at full volume. Ringback is quieter.
-  bool get loud => this == messageIn || this == ringIn;
+  bool get loud => Sounds.instance._plan(this).loud;
 }
 
 /// Plays the interface sounds, and holds the person's choices about them (on or off, how loud the quieter ones are).
@@ -59,7 +60,9 @@ class Sounds {
   static const _channel = MethodChannel('ghost/sound');
 
   /// The loudness of every sound but ringing and a new message, unless changed: a third.
-  static const quietDefault = 33;
+  static int get quietDefault => core.soundPlan((
+    sound: '', motion: '', quiet: '', on: true, enabled: true, previewing: null, looping: null, action: 'play',
+  )).quiet;
 
   AppState? _app;
 
@@ -92,61 +95,65 @@ class Sounds {
 
   bool get on => _app?.flag('sounds') ?? true;
   void setOn(bool v) {
-    if (!v) {
-      stopPreview();
-      stopLoop();
-    }
+    _change(on: v);
     _app?.setFlag('sounds', v);
   }
 
-  SoundMotion get motion => switch (_app?.choice('sound_motion', '')) {
-    'center' => SoundMotion.center,
-    'orbit' => SoundMotion.orbit,
-    _ => SoundMotion.bounce,
-  };
+  core.SoundPlan _plan(UiSound sound, [String action = 'play']) => core.soundPlan((
+    sound: sound.file, motion: _app?.choice('sound_motion', '') ?? '', quiet: _app?.choice('sound_quiet', '') ?? '',
+    on: on, enabled: enabled(sound), previewing: previewing.value?.file, looping: _looping?.file, action: action,
+  ));
+
+  core.SoundPlan _change({bool on = true, UiSound? sound, bool enabled = true, int? quiet}) {
+    final plan = core.soundPlan((
+      sound: sound?.file ?? '', motion: '', quiet: quiet?.toString() ?? '',
+      on: on, enabled: enabled, previewing: _callsign ? 'callsign' : previewing.value?.file,
+      looping: _looping?.file, action: 'change',
+    ));
+    if (plan.stopPreview) stopPreview();
+    if (plan.stopLoop) stopLoop();
+    return plan;
+  }
+
+  SoundMotion get motion => SoundMotion.values.byName(_plan(UiSound.messageIn).motion);
 
   void setMotion(SoundMotion value) {
-    if (value == motion || _app == null) return;
+    if (_app == null) return;
     final playing = previewing.value;
-    if (playing != null) stopPreview();
+    final change = core.soundMotionChange(value: value.name, motion: motion.name, playing: playing?.file);
+    if (!change.write) return;
+    if (change.restart) stopPreview();
     _app!.set('sound_motion', value.name);
-    if (playing != null) preview(playing);
+    if (change.restart) preview(playing!);
   }
 
   bool enabled(UiSound sound) => _app?.flag(sound.preference) ?? true;
 
   void setEnabled(UiSound sound, bool value) {
-    if (!value) {
-      if (previewing.value == sound) stopPreview();
-      stopLoop(sound);
-    }
+    _change(sound: sound, enabled: value);
     _app?.setFlag(sound.preference, value);
   }
 
-  int get quiet => (int.tryParse(_app?.choice('sound_quiet', '') ?? '') ?? quietDefault).clamp(0, 100);
+  int get quiet => _plan(UiSound.messageIn).quiet;
 
   void setQuiet(int v) {
-    if (v <= 0) {
-      if (_callsign || previewing.value?.loud == false) stopPreview();
-      if (_looping?.loud == false) stopLoop();
-    }
-    _app?.set('sound_quiet', '${v.clamp(0, 100)}');
+    _app?.set('sound_quiet', _change(quiet: v).quiet.toString());
   }
 
-  double _volume(UiSound sound) => sound.loud ? 1 : quiet / 100;
+  double _volume(UiSound sound) => _plan(sound).volume;
 
   void play(UiSound sound) {
-    if (on && enabled(sound) && _volume(sound) > 0) unawaited(_play(sound));
+    if (_plan(sound).play) unawaited(_play(sound));
   }
 
   /// Incoming callsigns use the normal message mix and output. They never
   /// occupy the preview player or stop a ringing call.
   Future<void> playMessage(CallSign sign) async {
     final app = _app;
-    if (!on || !enabled(UiSound.messageIn)) return;
+    if (!_plan(UiSound.messageIn).play) return;
     try {
       final wav = await sign.render();
-      if (app != _app || !on || !enabled(UiSound.messageIn)) return;
+      if (app != _app || !_plan(UiSound.messageIn).play) return;
       await _dispatch('message-callsign', wav, _volume(UiSound.messageIn), _generation,
           loop: false, preview: false, recording: wav);
     } catch (_) {
@@ -157,16 +164,15 @@ class Sounds {
   /// An explicit audition works even for a disabled event, without enabling
   /// it or changing the mix. Turning off all sounds silences previews too.
   void preview(UiSound sound) {
-    if (_looping != null || !on || _volume(sound) == 0) return;
-    final playing = previewing.value;
-    stopPreview();
-    if (playing == sound) return;
+    final plan = _plan(sound, 'preview');
+    if (plan.stopPreview) stopPreview();
+    if (!plan.preview) return;
     previewing.value = sound;
     unawaited(_play(sound, preview: true));
   }
 
   void stopPreview() {
-    if (previewing.value == null && !_callsign) return;
+    if (!core.soundStopPreview(previewing.value?.file, _callsign)) return;
     _callsign = false;
     _previewEnd?.cancel();
     previewing.value = null;
@@ -174,16 +180,16 @@ class Sounds {
   }
 
   void loop(UiSound sound) {
-    if (_looping == sound) return;
-    stopPreview();
-    stopLoop();
-    if (!on || !enabled(sound) || _volume(sound) == 0) return;
+    final plan = _plan(sound, 'loop');
+    if (plan.stopPreview) stopPreview();
+    if (plan.stopLoop) stopLoop();
+    if (!plan.startLoop) return;
     _looping = sound;
     unawaited(_play(sound, loop: true));
   }
 
   void stopLoop([UiSound? only]) {
-    if (_looping == null || (only != null && _looping != only)) return;
+    if (!core.soundStopLoop(_looping?.file, only?.file)) return;
     _looping = null;
     _stop();
   }
@@ -205,56 +211,25 @@ class Sounds {
       _files[asset] ??= Uint8List.sublistView(await rootBundle.load('assets/sounds/$asset.wav'));
 
   /// Skip metadata when calculating volume, waveform and preview duration.
-  static ByteData _pcm(Uint8List wav) {
-    final data = ByteData.sublistView(wav);
-    var at = 12;
-    while (at + 8 <= wav.length) {
-      final size = data.getUint32(at + 4, Endian.little);
-      final start = at + 8;
-      if (size > wav.length - start) break;
-      if (data.getUint32(at, Endian.big) == 0x64617461) { // "data"
-        return ByteData.sublistView(wav, start, start + size);
-      }
-      at = start + size + (size & 1);
-    }
-    throw const FormatException('Missing or truncated WAV data chunk');
-  }
+  static T _decoded<T>(T? value) => value ?? (throw const FormatException('Missing or truncated WAV data chunk'));
 
-  /// Use the WAV byte rate so stereo previews end with the audio.
   @visibleForTesting
-  static Duration duration(Uint8List wav) {
-    final rate = ByteData.sublistView(wav).getUint32(28, Endian.little);
-    return Duration(microseconds: _pcm(wav).lengthInBytes * Duration.microsecondsPerSecond ~/ rate);
-  }
+  static Duration duration(Uint8List wav) => Duration(microseconds: _decoded(core.cueMicros(wav)));
 
-  /// Both channels of a stereo frame contribute to the same waveform bar.
+  /// The asset handle also caches the peaks used to draw it in Settings.
   Future<List<double>> waveform(UiSound sound) async {
     final asset = motion.asset(sound);
-    if (_peaks.containsKey(asset)) return _peaks[asset]!;
-    final data = _pcm(await _load(asset));
-    final frames = data.lengthInBytes ~/ 4;
-    const count = 36;
-    final peaks = List.filled(count, 0);
-    var max = 1;
-    for (var i = 0; i < frames; i++) {
-      final left = data.getInt16(i * 4, Endian.little).abs();
-      final right = data.getInt16(i * 4 + 2, Endian.little).abs();
-      final sample = left > right ? left : right;
-      final bar = i * count ~/ frames;
-      if (sample > peaks[bar]) peaks[bar] = sample;
-      if (sample > max) max = sample;
-    }
-    return _peaks[asset] = [for (final p in peaks) p / max];
+    return _peaks[asset] ??= _decoded(core.cuePeaks(await _load(asset)));
   }
 
-  /// The callsign shares the audition slot. It can never take over a real ring.
   void playCallsign(Uint8List wav) {
-    if (!on || quiet == 0 || _looping != null) return;
+    final plan = _plan(UiSound.notification, 'callsign');
+    if (!plan.preview) return;
     stopPreview();
     _callsign = true;
     final generation = _generation;
     _previewEnd = Timer(duration(wav), () => _callsign = false);
-    unawaited(_dispatch('callsign', wav, quiet / 100, generation, loop: false, preview: true, recording: wav)
+    unawaited(_dispatch('callsign', wav, plan.volume, generation, loop: false, preview: true, recording: wav)
         .catchError((_) { if (generation == _generation) _callsign = false; }));
   }
 
@@ -286,30 +261,26 @@ class Sounds {
     try {
       final asset = motion.asset(sound);
       final wav = await _load(asset);
-      if ((loop || preview) && generation != _generation) return;
-      if (!on || (!preview && !enabled(sound)) || _volume(sound) == 0) return;
-      await _dispatch(asset, wav, _volume(sound), generation, loop: loop, preview: preview);
-      if (preview && generation == _generation) {
+      final action = core.soundReady(current: generation == _generation, preview: preview, ring: loop);
+      if (action == null) return;
+      final plan = _plan(sound, action);
+      if (!plan.play) return;
+      await _dispatch(asset, wav, plan.volume, generation, loop: loop, preview: preview);
+      if (core.soundFinish(current: generation == _generation, preview: preview, ring: loop, success: true).preview) {
         _previewEnd = Timer(duration(wav), () => previewing.value = null);
       }
     } catch (_) {
       // No player on this device, or no file: the app goes on quietly.
-      if (generation == _generation) {
-        if (preview) previewing.value = null;
-        if (loop) _looping = null;
-      }
+      final end = core.soundFinish(current: generation == _generation, preview: preview, ring: loop, success: false);
+      if (end.clearPreview) previewing.value = null;
+      if (end.clearLoop) _looping = null;
     }
   }
 
   /// [wav] (16-bit PCM) at [volume] of its loudness: the samples multiplied, so every device plays it alike.
   @visibleForTesting
   static Uint8List scaled(Uint8List wav, double volume) {
-    if (volume >= 0.999) return wav;
-    final out = Uint8List.fromList(wav);
-    final data = _pcm(out);
-    for (var i = 0; i + 1 < data.lengthInBytes; i += 2) {
-      data.setInt16(i, (data.getInt16(i, Endian.little) * volume).round().clamp(-32768, 32767), Endian.little);
-    }
-    return out;
+    final out = _decoded(core.cueScaled(wav, volume));
+    return out.isEmpty ? wav : out;
   }
 }

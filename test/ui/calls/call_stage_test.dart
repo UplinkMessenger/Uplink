@@ -20,6 +20,7 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/list_harness.dart' show pumpScreen, settle;
+import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../../support/settings_actions.dart' show keyed, popPage, press, selectText;
 import '../../support/space_call_harness.dart';
 
@@ -110,8 +111,6 @@ void main() {
       changes: levels,
       since: start,
     );
-    expect(call.hasChatButton, isTrue);
-    expect(h.call(chatBelow: true, withChat: false).hasChatButton, isFalse);
     expect(call.clock(start.add(const Duration(minutes: 4, seconds: 5))), '4:05');
     expect(call.clock(start.add(const Duration(hours: 1, minutes: 2, seconds: 9))), '1:02:09');
     expect(call.loudest(levels.value)?.id, 'a');
@@ -154,9 +153,21 @@ void main() {
 
   testWidgets('a recording request stays visible above the call and the local studio keeps its own chat', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final session = _call()
-      ..members['a'] = const VoiceMember('a', name: 'Maya Chen', recording: 'ask', recordsVideo: true)
-      ..recording = 'mine';
+    // The core tracks unanswered recording requests for the joined call.
+    final hub = FakeHub(), channel = VoiceChannel.make('Friday hang');
+    VoiceSession participant(String id, String name) => VoiceSession(channel: channel, route: FakeRoute(hub, id), media: FakeMedia(), name: name);
+    final session = Voice.instance.session = participant('me-id', 'Me');
+    final maya = participant('a', 'Maya Chen'), sam = participant('b', 'Sam Ortiz'), riley = participant('c', 'Riley');
+    await session.join();
+    await maya.join();
+    await sam.join(withVideo: true);
+    await riley.join();
+    await session.setRecording('mine');
+    await session.answerRecording('mine', true);
+    await maya.setRecording('ask', video: true);
+    await tester.pump();
+    expect(session.recording, 'mine');
+    expect(session.members['a']?.recording, 'ask');
     await pumpScreen(tester, h.sheet, const SpaceCallPage(inline: true), AppState(), size: SpaceHarness.computer);
     expect(find.byType(RecordingStudio), findsOneWidget);
     expect(keyed('recording-ask-ask'), findsOneWidget);
@@ -164,6 +175,10 @@ void main() {
     expect(session.unanswered, ['ask']);
     expect(tester.getBottomLeft(keyed('recording-ask-ask')).dy, lessThanOrEqualTo(tester.getTopLeft(keyed('space-call')).dy));
     await tester.pumpWidget(const SizedBox());
+    await riley.leave();
+    await sam.leave();
+    await maya.leave();
+    await session.leave();
     await tester.pump(const Duration(seconds: 3));
   });
 

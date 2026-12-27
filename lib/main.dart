@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'account/account.dart' show Account, AppAccountProfiles;
 import 'circles/circles.dart';
@@ -28,6 +29,7 @@ import 'appearance/accent.dart';
 import 'app_lock/app_lock.dart';
 import 'ai/summaries.dart';
 import 'app/app_seen.dart';
+import 'app_core.dart';
 import 'app_state.dart';
 import 'inbox/curl_sync.dart';
 import 'chat/kept_lists.dart';
@@ -110,9 +112,7 @@ import 'ui/shell/required_version_gate.dart';
 import 'l10n/words.dart';
 import 'store_build.dart';
 import 'net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
-import 'voice/space_history.dart';
 import 'stardust/stardust_v2.dart';
-import 'stardust/pay_to_dm.dart';
 import 'vpn/vpn.dart' show Vpn;
 import 'ui/motion/motion.dart' show ThemeWash;
 
@@ -168,8 +168,8 @@ Future<bool> openStandalonePhone(Directory folder, {bool? keychain}) async {
     return true;
   } on KeychainUnavailable {
     runApp(const StoreUnreadableNotice(device: 'iPhone', keychain: true));
-  } catch (_) {
-    runApp(const StoreUnreadableNotice(device: 'iPhone'));
+  } catch (why) {
+    runApp(StoreUnreadableNotice.of(why, device: 'iPhone'));
   }
   return false;
 }
@@ -198,7 +198,7 @@ Future<void> startAppInbox(
   Duration launchSpacing = Duration.zero,
 }) {
   connectSoundboardFiles();
-  unawaited(FilesStore.instance.start());
+  unawaited(FilesStore.instance.start(seat: AppCore.of(app)));
   FilesShareIn.attach(navigator);
   SignInAsks.attach(navigator);
   SpaceGroups.instance.start(app);
@@ -251,22 +251,18 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
     if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;
   } else {
     // The phone's friends by username are kept in Dart, beside its texts (lib/standalone/overlay.dart): an iPhone
-    // writes to them by username.
+    // writes to them by username. Started with no screen, this may wait for one.
     await overlaySetup();
   }
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final state = AppState();
   KeptLists.instance.app = state;
-  CurlSync.instance.app = state;
   // The person's choices and the wallpaper's colours (for a chat background and bubbles that follow the phone) are
   // asked for together, and waited for with the stylesheets: none waits on another.
   final loaded = await Future.wait<Object?>([
     accentsReady,
     state.load(),
     PhonePalette.load(),
-    // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart); then what is
-    // there is read ahead of the relay, aside, and nothing waits for it.
-    SpaceHistory.instance.ready().then((_) => unawaited(AppHangoutStore.readAhead())),
   ]);
   // Asked for together, none waiting on another:
   //  - the language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32);
@@ -279,6 +275,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // How the app's connections leave this device, where the person chose a way (Settings › Privacy): started before
   // anything connects to the relay. Connections asked for before this wait for it.
   await Tunnel.instance.useForApp(state, install: false);
+  InstalledPlugins.instance.prepare(appVersion);
   final accents = loaded[0]! as AccentSheets;
   final sheet = accents.base;
   installSettingsStyles(sheet);
@@ -290,16 +287,14 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   if (!StoreBuild.on) {
     // Stardust on chain (lib/stardust/stardust_v2.dart): the Uplink wallet links itself once the relay says the chain is
     // the only ledger, and spends by signature are followed to the end.
-    // Friends are told which wallet is this account's own, so what they send can't be sent elsewhere by the relay.
-    StardustV2.instance.onLinkedHere = (chain, address) => unawaited(Buddies.instance.sayWallet(chain, address));
     StardustV2.instance.watch();
-    // Pay to DM me (GMFB-161): a paid request answered gives its Stardust back, or keeps it where it was blocked.
-    Buddies.onPaidAnswer = (b, keep) => unawaited(keep ? PayToDm.instance.kept(b) : PayToDm.instance.answered(b));
   }
   // The app's lock (GMFB-46, lib/app_lock), read before the first page is drawn: with a PIN set the app opens locked.
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).
   // Asked for above, beside the language.
   await lock;
+  // Made ready beside the rest of the start, for the list's first texts.
+  unawaited(core.readyTextRules());
   Sms.instance.listen();
   _logErrors();
   unawaited(watchPhoneFrames());
@@ -315,6 +310,8 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
   // person's switches heard from here on; the account's list is met once the relay is reached.
   PluginSync.instance.start(state);
+  // And the sign-ins to other networks (lib/inbox/curl_sync.dart).
+  CurlSync.instance.begin(state);
   // What the phone's side needs to keep a hidden kind's texts from notifying with the app closed (GMFB-18, Matt, Android
   // 0.12.3: "If we dont have a specific kind of message enabled like political messages we shouldn't get notified via
   // sms for those messages"): written now, and again as the choices it comes from change.
@@ -387,7 +384,7 @@ void startPhoneServices(
   // nobody come back, only their message arrive. And an app Android held back, still running, is told when the
   // phone's look finds something held for it: its connection to the relay, long dead, is made again at once.
   if (Sms.noScreen) Net.instance.setAway(true);
-  _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
+  _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1), woken: true));
   // The app's own network, friends, groups, voice and circles, and friends by username (lib/friends/people.dart).
   unawaited(Future<void>.sync(() => connectPeople(app)).catchError((Object error) {
     debugPrint('Phone conversation startup failed: ${error.runtimeType}');
@@ -581,9 +578,6 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// When the app last left the screen: how long it was away decides whether the relay connection is trusted.
-  DateTime? _left;
-
   /// The person is owed Android's questions (contacts, notifications): the app started with no screen to ask them on.
   bool _owedQuestions = false;
 
@@ -600,14 +594,15 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _left ??= DateTime.now();
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      if (Net.instance.app case final app?) unawaited(AppCore.of(app).running.away());
+    }
     if (state == AppLifecycleState.resumed && Sms.noScreen) _screenCame();
     // Friends watching on our own system see the app put away, or back in use (lib/friends/presence.dart).
     Net.instance.setAway(state != AppLifecycleState.resumed, hostAway: hostAwayIn(state));
     if (state != AppLifecycleState.resumed) return;
     // Back on the screen: a relay connection that died while away is made again now (lib/net/hub_carrier.dart).
-    Net.instance.resume(_left == null ? Duration.zero : DateTime.now().difference(_left!));
-    _left = null;
+    Net.instance.resume(Duration.zero);
     _check();
     // A sign-in made on another device or synced by the browser extension while the app was away: read on the relay's
     // hello alone, a connection that stayed up never saw it.
@@ -617,6 +612,11 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     PhonePalette.load().then((changed) {
       if (changed && mounted) AppState.of(context).changed();
     });
+  }
+
+  /// Conversations with friends that could not be opened are tried again, and said to be missing where they still can't.
+  Future<void> _openChats(OverlayCalls calls) async {
+    if (!await calls.load() && mounted) toast(context, 'Couldn\'t open your chats with friends. Free up some storage and open Uplink again.'.t, tone: GlacierToastTone.danger);
   }
 
   /// Asks whether the app can run (the texting app, beside Google Messages, or texts passed by), as it opens and
@@ -633,9 +633,8 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     SmsFacts.heardStatus(s);
     // Texts may be passed by: the app opens without them, and asks Android for none (Sms.textsOff).
     final app = AppState.of(context);
-    // The page that asked to be the phone's texting app is no longer shown as the app starts, and there is no
-    // walkthrough since 2026-12-12: a phone that can't send texts has
-    // passed them by, and goes on to its username (lib/app/first_start.dart).
+    if (Sms.calls case final OverlayCalls calls when !calls.chats.isOpen) unawaited(_openChats(calls));
+    // A phone without texts can open to the username page.
     final allowed = appOpens(app, usable: s.usable);
     Sms.textsOff = !s.usable;
     setState(() => _isDefault = allowed);
@@ -676,20 +675,21 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   /// Opens what was asked for from outside the app, in the frame: a circle, a space, a network's chat, a pairing,
   /// a conversation by its thread or its people, or a new message.
   Future<void> _open(OpenRequest req) async {
-    final kind = req.inbox == strangerKey ? 'device' : req.kind;
-    final notification = req.inbox != null || req.thread != null || req.computers;
-    Analytics.instance.capture(notification ? UsageEvent.notificationOpened : UsageEvent.externalOpened, {'kind': kind});
-    if (req.add != null && _shell.currentState == null) {
-      await PendingAddLink.hold(req.add!);
-      return;
-    }
-    // A circle's link opened before the app is set up: held, and the circle opened once it is (lib/circles/pending_link.dart).
-    if (req.circle != null && (_isDefault != true || usernameDue(AppState.of(context), named: Me.instance.username != null) || (Sms.standalone && Me.instance.username == null))) {
-      if (!await PendingCircleLink.hold(req.circle!) && mounted) toast(context, 'That circle link isn\'t complete. Ask for it again.');
-      return;
-    }
     final nav = _navigator.currentState;
-    if (nav == null || _isDefault != true) return;
+    final plan = core.openRequest(req.intent, (
+      shell: _shell.currentState != null, navigator: nav != null, ready: _isDefault == true,
+      due: usernameDue(AppState.of(context), named: Me.instance.username != null), standalone: Sms.standalone, named: Me.instance.username != null,
+    ));
+    Analytics.instance.capture(plan.notification ? UsageEvent.notificationOpened : UsageEvent.externalOpened, {'kind': plan.kind});
+    switch (plan.when) {
+      case core.OpenWhen.ignore: return;
+      case core.OpenWhen.holdAdd: return PendingAddLink.hold(req.add!);
+      case core.OpenWhen.holdCircle:
+        if (!await PendingCircleLink.hold(req.circle!) && mounted) toast(context, 'That circle link isn\'t complete. Ask for it again.');
+        return;
+      case core.OpenWhen.now: break;
+    }
+    if (nav == null) return;
     // Resolving a phone number or a thread can outlive a newer request.
     final version = ++_openVersion;
     nav.popUntil((r) => r.isFirst);
@@ -699,75 +699,49 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     final shell = _shell.currentState;
     if (shell == null || version != _openVersion) return;
     shell.home();
-    if (req.homeWidget case final target?) {
-      await _widgets?.open(target, () => mounted && version == _openVersion && shell.mounted ? shell.messageContext : null);
-      return;
-    }
-    if (req.inbox != null && req.inbox!.startsWith('circle:')) {
-      // Someone joined a circle (above): the circle.
-      final c = Circles.instance.bySeed(req.inbox!.substring('circle:'.length));
-      if (c != null) shell.openCircle(c);
-    } else if (req.inbox != null && req.inbox!.startsWith('snooze:')) {
-      // A snooze's notification (lib/chat/snooze.dart, GMFB-36): its conversation, or its space's chat, and a message's
-      // shown in it as it opens.
-      final key = req.inbox!.substring('snooze:'.length);
-      final chat = Snoozed.chatOf(key);
-      if (key != chat) Snoozed.instance.showOnOpen(chat, key.substring(chat.length + 1));
-      if (chat.startsWith('text:')) {
-        final thread = int.tryParse(chat.substring('text:'.length));
-        if (thread != null) {
-          final people = await Sms.instance.people(thread);
-          if (shell.mounted && version == _openVersion) shell.openThread(thread, people);
-        }
-      } else if (chat.startsWith('space:')) {
-        final room = chat.substring('space:'.length);
-        final c = Voice.instance.channels.where((x) => x.room == room).firstOrNull;
-        if (c != null) shell.openSpace(c);
-      }
-    } else if (req.inbox == strangerKey) {
-      // A device using the account that isn't on its list (lib/account/strangers.dart): the account's devices.
-      shell.show(const DevicesScreen());
-    } else if (req.inbox != null && req.inbox!.startsWith('space:')) {
-      // A mention's notification (lib/voice/mention_alerts.dart): the space it was in, where it is listed.
-      // Older Android notifications used the seed as the destination.
-      final id = req.inbox!.substring('space:'.length);
-      final c = Voice.instance.channels.where((x) => x.room == id || x.seed == id).firstOrNull;
-      if (c != null) shell.openSpace(c);
-    } else if (req.inbox != null) {
-      // A Signal or Telegram message's notification: its chat.
-      final at = req.inbox!.indexOf(':');
-      final network = at < 0 ? null : Inbox.instance.named(req.inbox!.substring(0, at));
-      if (network != null) {
-        final (id, target, root) = InboxAlerts.destination(req.inbox!.substring(at + 1));
+    final to = plan.to;
+    final id = to.target;
+    switch (to.place) {
+      case core.OpenPlace.widget:
+        await _widgets?.open(id, () => mounted && version == _openVersion && shell.mounted ? shell.messageContext : null);
+      case core.OpenPlace.circle:
+        final circle = Circles.instance.bySeed(id);
+        if (circle != null) shell.openCircle(circle);
+      case core.OpenPlace.devices:
+        shell.show(const DevicesScreen());
+      case core.OpenPlace.space:
+        if (to.message case final message?) Snoozed.instance.showOnOpen('space:$id', message);
+        final channel = Voice.instance.channels.where((x) => x.room == id || x.seed == id).firstOrNull;
+        if (channel != null) shell.openSpace(channel);
+      case core.OpenPlace.inbox:
+        final network = Inbox.instance.named(to.network!);
+        if (network == null) return;
         final chat = network.chats.where((c) => c.id == id).firstOrNull;
-        shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat, showMessage: target, showRoot: root), showing: 'inbox:${network.id}:$id');
-      }
-    } else if (req.circle != null) {
-      // A circle's invite link opened from outside the app: the circle where it is held, else its invite to answer.
-      // A link cut short or bent says so, rather than opening a new message with the link in it.
-      if (!openCircleLink(shell, req.circle!) && shell.mounted) toast(shell.context, 'That circle link isn\'t complete. Ask for it again.');
-    } else if (req.add != null) {
-      // Someone's add-me link (GMFB-34): asked first, then the friend request (lib/friends/add_link.dart).
-      if (shell.mounted) askToAdd(shell.context, req.add!);
-    } else if (req.relay != null) {
-      // A relay's link, from the QR code of one hosted from someone's app (lib/relay_host): asked first, then used.
-      if (shell.mounted) unawaited(askToUseRelay(shell.context, req.relay!));
-    } else if (req.pairing != null) {
-      // A computer's pairing link, opened by the camera: the pairing page, which asks first.
-      shell.show(PairComputerScreen(offered: req.pairing));
-    } else if (req.computers) {
-      // The "Paired with …" notification.
-      shell.settings('computers');
-    } else if (req.thread != null) {
-      final people = await Sms.instance.people(req.thread!);
-      if (shell.mounted && version == _openVersion) shell.openThread(req.thread!, people);
-    } else if (req.addresses.isNotEmpty) {
-      final thread = await Sms.instance.threadFor(req.addresses);
-      if (!shell.mounted || version != _openVersion) return;
-      final people = <Person>[for (final a in req.addresses) await Sms.instance.contact(a)];
-      if (shell.mounted && version == _openVersion) shell.openThread(thread, people, draft: req.body);
-    } else {
-      shell.compose(body: req.body);
+        shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat, showMessage: to.message, showRoot: to.root), showing: 'inbox:${network.id}:$id');
+      case core.OpenPlace.circleInvite || core.OpenPlace.blend || core.OpenPlace.word || core.OpenPlace.incomplete:
+        if (!openCircleLink(shell, req.circle!, current: () => mounted && version == _openVersion) && shell.mounted) toast(shell.context, 'That circle link isn\'t complete. Ask for it again.');
+      case core.OpenPlace.add:
+        if (shell.mounted) askToAdd(shell.context, id);
+      case core.OpenPlace.relay:
+        if (shell.mounted) unawaited(askToUseRelay(shell.context, id));
+      case core.OpenPlace.pair:
+        shell.show(PairComputerScreen(offered: id));
+      case core.OpenPlace.computers:
+        shell.settings('computers');
+      case core.OpenPlace.thread:
+        if (to.message case final message?) Snoozed.instance.showOnOpen('text:$id', message);
+        final thread = int.parse(id);
+        final people = await Sms.instance.people(thread);
+        if (shell.mounted && version == _openVersion) shell.openThread(thread, people);
+      case core.OpenPlace.addresses:
+        final thread = await Sms.instance.threadFor(req.addresses);
+        if (!shell.mounted || version != _openVersion) return;
+        final people = <Person>[for (final a in req.addresses) await Sms.instance.contact(a)];
+        if (shell.mounted && version == _openVersion) shell.openThread(thread, people, draft: req.body);
+      case core.OpenPlace.compose:
+        shell.compose(body: req.body);
+      case core.OpenPlace.ignore:
+        return;
     }
   }
 
@@ -795,8 +769,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // default for texts.
     if (Sms.standalone && Account.instance.ended) return const RestartScreen();
     if (Sms.standalone && Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
-    // A new Android install (lib/app/first_start.dart startedFresh): the username next. Once _check has run, since the
-    // relay server is dialled only once the app has started.
+    // Wait for startup before requesting the username on a new Android install.
     final app = AppState.of(context);
     if (usernameDue(app, named: Me.instance.username != null)) {
       return StandaloneWelcome(onDone: () {

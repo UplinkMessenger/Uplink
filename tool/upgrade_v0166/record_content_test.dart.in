@@ -1,0 +1,181 @@
+// Run from the v0.16.6 tag, in an isolated checkout. Device services are replaced.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circle_keys.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/files/files_model.dart';
+import 'package:ghost_messaging/files/folder_sync.dart';
+import 'package:ghost_messaging/files/kept_log.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/notes/notes_doc.dart';
+import 'package:ghost_messaging/plugins/pack/pack.dart';
+import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice, AppHangoutStore;
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
+import 'package:ghost_messaging/voice/space_history.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+
+class _OfflineNotes extends AppNotesPort {
+  _OfflineNotes(super.app);
+  int stamp = 1790000000000;
+  @override
+  int now() => ++stamp;
+  @override
+  Future<bool> send(Map<String, Object?> body, {required bool keep}) async => false;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('record content with the released stores', () async {
+    final root = Directory('test/upgrade_v0166/recording/content')..createSync(recursive: true);
+    File file(String name) => File('${root.path}/$name');
+    final app = AppState();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const sms = MethodChannel('ghost_messaging/sms');
+    messenger.setMockMethodCallHandler(sms, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(sms, null));
+
+    final maya = KeysSigner(NetKeys.fromScalar(List<int>.filled(32, 17)));
+    final memory = MemoryFsStore();
+    final keys = CircleKeys(secrets: memory);
+    await keys.load();
+    final circles = Circles.forTest(signer: maya, app: app, keys: keys, name: 'Maya');
+    final circle = (await circles.make(name: 'Maya workshop'))!;
+    expect(circle.channels.map((c) => c.name), ['General', 'Lounge']);
+    expect(await circles.renewKeyNow(circle), isTrue);
+    expect(keys.known(circle.seed), 1);
+    final sealed = keys.seal(circle.seed, circle.key, 'space', utf8.encode('Maya’s workshop'))!;
+    file('circle-message.bin').writeAsBytesSync(sealed, flush: true);
+    await keys.flushed();
+    file('circle-keys.json').writeAsStringSync(memory.kept[CircleKeys.secretsName]!, flush: true);
+    expect(app.choice('circles', ''), isNotEmpty);
+
+    final voice = Voice.instance..testApp = app;
+    final chat = await voice.make('Field notes', kind: SpaceKind.text);
+    final photos = await voice.make('Maya photos', kind: SpaceKind.files);
+    addTearDown(() => voice.testApp = null);
+    final at = DateTime.now().millisecondsSinceEpoch - 30000;
+    expect(voice.readUpTo(chat.seed, at), isTrue);
+    final messages = AppHangoutStore(app);
+    final spaces = SpaceHistory.instance..dirForTest = (Directory('${root.path}/spaces')..createSync(recursive: true));
+    addTearDown(() => spaces.dirForTest = null);
+    HangoutMessage say(int n, String words) => HangoutMessage(id: n.toRadixString(16).padLeft(16, '0'), from: maya.id, name: 'Maya', text: words, at: at + n);
+    final first = say(1, 'Rain at noon'), last = say(2, 'Sunset 🌄');
+    messages.keepMessages(chat.chatRoom, [first]);
+    await spaces.flush();
+    messages.keepChanges(chat.chatRoom, [first, last], changed: [last]);
+    await spaces.flush();
+    expect(messages.messages(chat.chatRoom).map((m) => m.text), [first.text, last.text]);
+    expect(file('spaces/${chat.chatRoom}.tail').lengthSync(), greaterThan(0));
+
+    final notes = NotesDoc(_OfflineNotes(app));
+    for (final value in ['Maya’s notes', 'Maya’s notes\n- visit Zürich']) {
+      notes.edited(value);
+      notes.flush();
+      await Future<void>.delayed(Duration.zero);
+    }
+    notes.keepNow();
+    notes.dispose();
+    expect(app.choice('notes_doc', ''), isNotEmpty);
+
+    final room = FileSeal.filesRoom(photos.seed);
+    final log = <LoggedOp>[];
+    final kept = KeptLog();
+    final logFile = file('space-files/spaces/$room.json');
+    logFile.parent.createSync(recursive: true);
+    Future<void> operation(Map<String, Object?> change) async {
+      final op = await FileOp.sign(
+        change,
+        space: room,
+        prev: log.length,
+        prevHash: log.lastOrNull?.sh ?? '',
+        rv: 0,
+        publicKey: maya.publicKey,
+        sign: maya.sign,
+      );
+      final hash = FileOp.sealedHash(FileOp.seal(FileSeal.filesKey(photos.seed), op));
+      final entry = LoggedOp(seq: log.length + 1, by: maya.id, at: at + log.length, op: op, sh: hash, cas: true).checked(room);
+      expect(entry.trust, OpTrust.signed);
+      log.add(entry);
+    }
+
+    void save() {
+      final data = kept.next(log, seq: log.length, strict: 0);
+      expect(kept.done(data, KeptLog.put(logFile.path, data)), isFalse);
+    }
+
+    for (var n = 1; n <= 5; n++) {
+      final plain = Uint8List.fromList(List<int>.generate(32000 + n, (i) => (i + n) % 251));
+      final photo = SpaceFile(
+        id: n.toRadixString(16).padLeft(32, '0'),
+        name: 'Photo $n.jpg',
+        size: 32000 + n,
+        mime: 'image/jpeg',
+        sha: NetCrypto.hex(NetCrypto.sha256(plain)),
+        key: Uint8List(32)..fillRange(0, 32, n),
+        prefix: Uint8List(8),
+        by: maya.id,
+        byName: 'Maya',
+        at: at + n,
+        thumb: Uint8List(13400),
+        width: 1280,
+        height: 720,
+      );
+      final bytes = FileSeal.sealChunk(photo.key, photo.prefix, photo.id, 0, true, plain);
+      file('space-files/${photo.id}.bin').writeAsBytesSync(bytes, flush: true);
+      await operation(FileOp.add(photo));
+    }
+    save();
+    await operation(FileOp.rename('1'.padLeft(32, '0'), 'Zürich.jpg'));
+    save();
+    expect(file('space-files/spaces/$room.tail').lengthSync(), greaterThan(0));
+
+    final sync = SyncState(file('folder-sync/maya.json'));
+    sync.entries['Trips/first.txt'] = SyncEntry(id: 'a' * 32, size: 91, modified: at, sha: '11' * 32, at: at);
+    sync.save('Maya');
+    sync.entries['retired.txt'] = SyncEntry(at: at + 1);
+    sync.save('Maya');
+    sync.entries['Zürich.md'] = SyncEntry(id: 'b' * 32, size: 21, modified: at, sha: '22' * 32, kept: 'c' * 32, at: at + 2);
+    sync.save('Maya');
+    expect(SyncState.read(sync.file.path).entries, hasLength(3));
+
+    final reviewer = KeysSigner(NetKeys.generate());
+    final fixture = jsonDecode(File('test/fixtures/packs/bills.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
+    final bytes = canonicalBytes(fixture);
+    final approval = await signApproval(reviewer, plugin: 'bills', version: '1.0.0', sha256: sha256Hex(bytes));
+    final installed = InstalledPlugins(
+      root: Directory('${root.path}/plugins'),
+      registry: PluginRegistry([]),
+      reviewKeys: [base64Encode(reviewer.publicKey)],
+      storeAllowed: true,
+      devAllowed: false,
+    );
+    await installed.load(app, appVersion: '0.16.6');
+    final result = await installed.installReviewed(bytes, approval, listing: const {'listedAt': 1763000000000});
+    expect(result.ok, isTrue, reason: result.message);
+    expect(installed.storeOf('bills')!.running, isTrue);
+    file('choices.json').writeAsStringSync(jsonEncode(app.withPrefix('')), flush: true);
+    file('expected.json').writeAsStringSync(
+      jsonEncode({
+        'owner': maya.id,
+        'circle': circle.seed,
+        'chat': chat.seed,
+        'space': chat.chatRoom,
+        'photos': photos.seed,
+        'files': room,
+        'at': at,
+        'reviewer': base64Encode(reviewer.publicKey),
+        'sha': approval.sha256,
+      }),
+      flush: true,
+    );
+    await circles.clear();
+  });
+}

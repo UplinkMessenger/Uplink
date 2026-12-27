@@ -1,6 +1,8 @@
 /// Shared settings state model, section types, and section page host.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 
 import 'package:clock/clock.dart';
@@ -33,8 +35,14 @@ import '../calls/watched.dart';
 export '../../app_version.dart' show appVersion;
 
 /// Whether a device that needs no model of its own still keeps some from before: Messages has a card to remove them.
-bool get oldModelsKept => !Qwen.deviceRunsIt && Qwen.canManageFiles && QwenModel.values.any(_modelKept);
-bool _modelKept(QwenModel m) => Qwen.instance.stateOf(m) == QwenState.ready || Qwen.instance.partialBytes(m) > 0;
+bool get oldModelsKept => core.settingsOldModels(
+  canRun: Qwen.deviceRunsIt,
+  manages: Qwen.canManageFiles,
+  files: [for (final model in QwenModel.values) settingsDownload(model)],
+);
+
+core.SettingsDownload settingsDownload(QwenModel model) =>
+    (state: Qwen.instance.stateOf(model).name, partial: Qwen.instance.partialBytes(model));
 
 /// Opens a settings section by [id], optionally scrolling to [seek].
 typedef OpenSettingsSection = void Function(BuildContext context, SettingsModel model, String id, {String? seek});
@@ -43,7 +51,7 @@ typedef OpenSettingsSection = void Function(BuildContext context, SettingsModel 
 /// the app's update stands, who encryption is on with, the blocked numbers. Asked for as Settings opens and again
 /// after anything changes it; the choices themselves are [app].
 class SettingsModel extends ChangeNotifier {
-  SettingsModel(this.app) : _developer = app.flag('dev_mode', fallback: false) {
+  SettingsModel(this.app) : _reads = core.settingsReader(app.flag('dev_mode', fallback: false)) {
     app.addListener(_chosen);
   }
 
@@ -154,14 +162,13 @@ class SettingsModel extends ChangeNotifier {
   void startPhone() {
     if (_updates != null) return;
     _updates = Sms.instance.updates.stream.listen((u) {
-      _pending.remove('update');
-      _unread.remove('update');
+      _reads = core.settingsReadResult(state: _reads, name: 'update').next;
       update = u;
       _say();
     });
     _changes = Sms.instance.changes.stream.listen((_) => _changed());
     _computers = Sms.instance.computersChanged.stream.listen((_) {
-      unawaited(_read('computers', Sms.instance.computers, (list) => computers = list, notify: true));
+      unawaited(_read(core.SettingsReadEvent.computers));
     });
     refresh();
   }
@@ -213,47 +220,15 @@ class SettingsModel extends ChangeNotifier {
   bool get _otherwise => !_sameAnswer(_shows, _shown) || _aged;
 
   /// Whether a row says something else than it was drawn with. After a minute the pages are taken to, for the ages on them.
-  bool get _aged => _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || clock.now().difference(_toldAt).abs() >= const Duration(minutes: 1);
+  bool get _aged => _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || core.settingsAged(clock.now().difference(_toldAt).inMicroseconds);
 
-  /// What is being read for the first time, by [waiting]'s names.
-  final Set<String> _unread = {};
-  bool _readOnce = false;
+  core.SettingsReads _reads;
 
-  /// [what] (a name given in [refresh]) hasn't been read yet, and is being: its rows are drawn in bones (lib/ui/common/boned.dart)
-  /// rather than as if there were none. False once it has answered or been refused, and for a model never started.
-  bool waiting(String what) => _unread.contains(what);
-
-  // A lifecycle refresh can start before the first read finishes. A stream
-  // event can also supersede just one field, leaving the other reads useful.
-  final Map<String, Object> _pending = {};
-
-  Future<void> _read<T>(String name, Future<T> Function() read, void Function(T) apply, {bool notify = false}) async {
-    final request = _pending[name] = Object();
-    try {
-      final value = await read();
-      if (!_gone && _pending[name] == request) apply(value);
-    } catch (_) {
-      // Android can deny one setting independently of all the others.
-    } finally {
-      if (_pending[name] == request) {
-        _pending.remove(name);
-        if (_unread.remove(name) || notify) _say();
-      }
-    }
-  }
-
-  /// Whether developer mode has been on while Settings was open: its page stays when it is switched off there. The log is
-  /// read as it is first switched on, in bones until it has been.
-  bool _developer;
+  /// A refused answer also ends the initial wait.
+  bool waiting(String what) => core.pageItem(_reads.waiting, what) != null;
 
   void _chosen() {
-    if (!_developer && app.flag('dev_mode', fallback: false)) {
-      _developer = true;
-      if (_updates != null) {
-        _unread.add('log');
-        refresh(quietly: true);
-      }
-    }
+    unawaited(_read(core.SettingsReadEvent.preferences, quietly: true));
     notifyListeners();
   }
 
@@ -265,10 +240,10 @@ class SettingsModel extends ChangeNotifier {
   /// They are asked for at once, and once more after half a second for all that changed meanwhile, as in a lively chat.
   void _changed() {
     if (_next != null) return;
-    const apart = Duration(milliseconds: 500);
-    final now = clock.now(), since = now.difference(_askedAt).abs();
-    if (since < apart) {
-      _next = Timer(apart - since, () {
+    final now = clock.now();
+    final delay = core.settingsRefresh(now.difference(_askedAt).inMilliseconds);
+    if (delay > 0) {
+      _next = Timer(Duration(milliseconds: delay), () {
         _next = null;
         _changed();
       });
@@ -281,35 +256,53 @@ class SettingsModel extends ChangeNotifier {
   /// Asks the phone for all of it. The first time, each field is shown as it comes, without waiting for the slowest;
   /// from then on the pages are drawn again at the end. [quietly], for a change of the phone's own, only where they
   /// would be drawn otherwise: what was done here may be in none of the answers.
-  Future<void> refresh({bool quietly = false}) async {
-    final first = !_readOnce;
-    _readOnce = true;
-    Future<void> ask<T>(String name, Future<T> Function() read, void Function(T) apply) {
-      if (first) _unread.add(name);
-      return _read(name, read, apply);
+  Future<void> refresh({bool quietly = false}) => _read(core.SettingsReadEvent.refresh, quietly: quietly);
+
+  Future<void> _read(core.SettingsReadEvent event, {bool quietly = false}) async {
+    final plan = core.settingsReadPlan(
+      state: _reads, event: event, developer: app.flag('dev_mode', fallback: false), phone: _updates != null,
+    );
+    _reads = plan.next;
+    if (plan.requests.isEmpty) return;
+
+    Future<void> ask<T>(String name, Future<T> Function() read, void Function(T) apply) async {
+      late final T value;
+      var answered = false;
+      try {
+        value = await read();
+        answered = true;
+      } catch (_) {
+        // Android can deny one setting independently of all the others.
+      }
+      if (_gone) return;
+      final result = core.settingsReadResult(state: _reads, name: name, round: plan.next.round);
+      _reads = result.next;
+      if (result.accept && answered) apply(value);
+      if (result.notify) _say();
     }
 
     final sms = Sms.instance;
-    await Future.wait([
-      ask('status', sms.status, (s) => SmsFacts.heardStatus(status = s)),
-      ask('ownNumber', sms.ownNumber, (n) => ownNumber = n),
-      ask('update', sms.update, (u) => update = u),
-      ask('e2e', sms.e2eList, (list) => e2e = list),
-      ask('myKey', sms.e2eMine, (key) => myKey = key),
-      ask('blocked', sms.blockedNumbers, (list) => blocked = list),
-      ask('keyboardHere', sms.keyboardHere, (here) => keyboardHere = here),
-      ask('arriving', sms.arriving, (a) => arriving = a),
-      ask('computers', sms.computers, (list) => computers = list),
-      ask('unrestricted', sms.unrestrictedBattery, (allowed) => unrestricted = allowed),
-      ask('phoneAddresses', sms.phoneAddresses, (list) => phoneAddresses = list),
-      ask('mms', sms.mmsStatus, (s) => mms = s),
-      if (_developer) ask('log', () => sms.devLogRead(appVersion), (log) {
+    final requests = <String, Future<void> Function()>{
+      'status': () => ask('status', sms.status, (s) => SmsFacts.heardStatus(status = s)),
+      'ownNumber': () => ask('ownNumber', sms.ownNumber, (n) => ownNumber = n),
+      'update': () => ask('update', sms.update, (u) => update = u),
+      'e2e': () => ask('e2e', sms.e2eList, (list) => e2e = list),
+      'myKey': () => ask('myKey', sms.e2eMine, (key) => myKey = key),
+      'blocked': () => ask('blocked', sms.blockedNumbers, (list) => blocked = list),
+      'keyboardHere': () => ask('keyboardHere', sms.keyboardHere, (here) => keyboardHere = here),
+      'arriving': () => ask('arriving', sms.arriving, (a) => arriving = a),
+      'computers': () => ask('computers', sms.computers, (list) => computers = list),
+      'unrestricted': () => ask('unrestricted', sms.unrestrictedBattery, (allowed) => unrestricted = allowed),
+      'phoneAddresses': () => ask('phoneAddresses', sms.phoneAddresses, (list) => phoneAddresses = list),
+      'mms': () => ask('mms', sms.mmsStatus, (s) => mms = s),
+      'log': () => ask('log', () => sms.devLogRead(appVersion), (log) {
         devLines = log.$1;
         devReport = log.$2;
       }),
-      ask('archived', sms.archivedCount, (count) => archived = count),
-    ]);
-    if (!first && !_gone && (!quietly || _otherwise)) _say();
+      'archived': () => ask('archived', sms.archivedCount, (count) => archived = count),
+    };
+    await Future.wait([for (final name in plan.requests) requests[name]!()]);
+    if (plan.refreshAtEnd && !_gone && (!quietly || _otherwise)) _say();
   }
 
   @override
@@ -391,19 +384,23 @@ abstract final class SettingsSources {
   static List<SettingsSection> around(List<SettingsSection> own, {SettingsWhere? here}) {
     here ??= Sms.remote ? SettingsWhere.computer : SettingsWhere.phone;
     final all = [for (final source in _first) ...source(), ...own, for (final source in _after) ...source()];
-    // Plugins at the very top of the list, above even a computer's own sections: the way to the Plugins page. The
-    // plugins' own pages are last of all, by name, from
-    // whichever source (GMFB-174): there are as many as the person has plugins on, and above the app's own they pushed
-    // Me and the rest off the list's first screen.
-    bool plugin(SettingsSection s) => s.group == 'plugins';
-    bool page(SettingsSection s) => s.group == pluginPagesGroup;
-    final pages = all.where(page).toList()..sort((a, b) => fold(a.label).compareTo(fold(b.label)));
-    return [
-      for (final s in [...all.where(plugin), ...all.where((s) => !plugin(s) && !page(s)), ...pages])
-        if ((s.where == SettingsWhere.everywhere || s.where == here) && !StoreBuild.leavesOutSection(s.id)) s,
-    ];
+    final each = {for (final section in all) section.id: section};
+    final order = core.settingsOrder(
+      sections: [for (final section in all) settingsInfo(section)],
+      computer: here == SettingsWhere.computer,
+      store: StoreBuild.on,
+    );
+    return [for (final id in order) each[id]!];
   }
 }
+
+core.SettingsSectionInfo settingsInfo(SettingsSection section, {String home = ''}) => (
+  id: section.id,
+  group: section.group,
+  label: section.group == pluginPagesGroup ? fold(section.label) : '',
+  device: section.where.name,
+  home: home,
+);
 
 /// One section: a row on the list and the page it opens.
 @immutable
@@ -462,19 +459,36 @@ class SettingsSection {
 }
 
 /// Open the first core destination, even when the plugin catalog comes first.
-SettingsSection? settingsFirst(Iterable<SettingsSection> sections) => sections.where((s) => s.listed && s.group != 'plugins' && s.group != pluginPagesGroup).firstOrNull ?? sections.where((s) => s.listed).firstOrNull;
+SettingsSection? settingsFirst(Iterable<SettingsSection> sections) {
+  final all = sections.toList(growable: false);
+  final listed = [for (final i in core.windowIndexes([for (final s in all) s.listed])) all[i]];
+  final index = core.settingsFirst([for (final section in listed) section.group]);
+  return index == null ? null : listed[index];
+}
+
+/// Keep the visibility callbacks lazy. They can read platform state.
+SettingsSection? settingsNamed(List<SettingsSection> all, String id, SettingsModel model, {bool filtered = false}) {
+  for (final i in core.inspectionNamed([for (final s in all) s.id], id)) {
+    final section = all[i];
+    if (filtered ? (section.when?.call(model) ?? true) : settingsHere(section, model)) return section;
+  }
+  return null;
+}
 
 /// Whether [s] is in Settings on this device as [model] stands: for its kind of device, in this build, and its [when].
 bool settingsHere(SettingsSection s, SettingsModel model) {
-  final here = Sms.remote ? SettingsWhere.computer : SettingsWhere.phone;
-  return (s.where == SettingsWhere.everywhere || s.where == here) && !StoreBuild.leavesOutSection(s.id) && (s.when?.call(model) ?? true);
+  if (!core.settingsEligible(id: s.id, device: s.where.name, computer: Sms.remote, store: StoreBuild.on)) return false;
+  return s.when?.call(model) ?? true;
 }
 
 /// Group visible parts into one destination. A part with [SettingsSection.apart]
 /// keeps its own page and is reached through a row in the group.
 SettingsSection settingsFolded({required String id, required String label, required Widget icon, required String hue, required String group, required List<SettingsSection> parts}) {
   List<SettingsSection> present(SettingsModel m) => [for (final p in parts) if (settingsHere(p, m)) p];
-  final always = parts.isNotEmpty && parts.every((p) => p.where == SettingsWhere.everywhere && p.when == null && !StoreBuild.leavesOutSection(p.id));
+  final always = core.settingsUnconditional(
+    [for (final part in parts) (id: part.id, device: part.where.name, conditional: part.when != null)],
+    StoreBuild.on,
+  );
   return SettingsSection(
     id: id,
     label: label,
@@ -498,15 +512,8 @@ String _profileName() {
 }
 
 /// Follow nested destinations such as Devices > This phone > Android.
-String? settingsOwner(List<SettingsSection> sections, String? id) {
-  final seen = <String>{};
-  while (id != null && seen.add(id)) {
-    final parent = sections.where((s) => s.id == id).firstOrNull?.inside;
-    if (parent == null) break;
-    id = parent;
-  }
-  return id;
-}
+String? settingsOwner(List<SettingsSection> sections, String? id) =>
+    core.settingsOwner([for (final section in sections) (id: section.id, parent: section.inside)], id);
 
 List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<SettingsSection> parts, {String? title}) {
   if (parts.length == 1 && !parts.single.apart && parts.single.screen == null) return parts.single.page(context, model);
@@ -573,7 +580,7 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
     if (widgets.isEmpty) continue;
     // The first part already has the page header. Keep a search anchor
     // without inserting a second header or an empty gap before the preview.
-    if (out.isEmpty || p.english == title || p.id == 'sounds' || p.id == 'receipts' || p.id == 'usage') {
+    if (out.isEmpty || p.english == title || p.id == 'sounds' || p.id == 'receipts' || p.id == 'usage' || p.id == 'both-here') {
       out.add(SettingsFindableMark(key: ValueKey('settings-part-${p.id}'), name: p.label, child: widgets.first));
       out.addAll(widgets.skip(1));
     } else {

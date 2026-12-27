@@ -5,9 +5,8 @@ import 'package:ghost_messaging/desktop/ui/link_offer.dart';
 import '../support/space_call_harness.dart';
 
 /// What a computer offers once as it is set up (lib/desktop/ui/link_offer.dart): signing in to the phone's Uplink
-/// account, and texts from an Android phone,
-/// each optional, "Not now" as plain as the offer and each button doing only its own thing; and the moment before the
-/// app opens again once a phone is linked.
+/// account, "Not now" as plain as the offer and each button doing only its own thing; and the moment before the app opens
+/// again once a phone is linked.
 void main() {
   Future<void> show(WidgetTester tester, Widget page) async {
     final h = await SpaceHarness.load(tester);
@@ -30,17 +29,6 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
     expect(find.textContaining('You can do it any time in Settings › Me.'), findsOneWidget);
     expect(find.textContaining('@'), findsNothing);
-  });
-
-  testWidgets('texts from a phone are optional: linking and Not now each do only their own', (tester) async {
-    final done = <String>[];
-    await show(tester, LinkOffer(onLink: () => done.add('link'), onSkip: () => done.add('skip')));
-    expect(find.text('Texts from your phone? (optional)'), findsOneWidget);
-    expect(find.textContaining('works without a phone'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('link-offer-skip')));
-    expect(done, ['skip']);
-    await tester.tap(find.byKey(const ValueKey('link-offer-link')));
-    expect(done, ['skip', 'link']);
   });
 
   testWidgets('linked: which phone, and that the app opens again with its texts', (tester) async {

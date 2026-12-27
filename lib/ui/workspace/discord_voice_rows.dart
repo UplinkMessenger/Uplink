@@ -4,6 +4,7 @@
 /// own, on its own call screen.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -50,13 +51,15 @@ Future<void> joinDiscordVoice(
     shell != null ? shell.go('voice') : push(context, (_) => const VoiceScreen());
   }
 
-  if (discordCallIn(guild, channel.id) != null) return show();
-  if (!channel.canConnect) return toast(context, 'You can\'t join this voice channel.'.t, tone: GlacierToastTone.danger);
-  if (channel.fullFor(me)) return toast(context, 'This voice channel is full.'.t, tone: GlacierToastTone.danger);
   final c = discordCallChannel(guild: guild, channel: channel.id, name: channel.name);
-  // A second tap before the session is established must not subscribe a
-  // second route. Voice.join returns immediately for an in-flight join.
-  if (Voice.instance.joining?.room == c.room) return;
+  final next = core.workspaceVoice(
+    here: discordCallIn(guild, channel.id) != null, joining: Voice.instance.joining?.room == c.room,
+    connect: channel.canConnect, full: channel.fullFor(me), speak: channel.canSpeak,
+  );
+  if (next == 'show') return show();
+  if (next == 'denied') return toast(context, "You can't join this voice channel.".t, tone: GlacierToastTone.danger);
+  if (next == 'full') return toast(context, 'This voice channel is full.'.t, tone: GlacierToastTone.danger);
+  if (next == 'wait') return;
   final route = DiscordVoiceRoute(link: helper, channel: c, guild: guild, channelId: channel.id, myUserId: me, stage: channel.stage);
   route.onVideoError = (why) {
     if (context.mounted) toast(context, why, tone: GlacierToastTone.danger);
@@ -73,7 +76,7 @@ Future<void> joinDiscordVoice(
   }
   // Where the person may not speak there (a stage's audience, or a channel's own rule): in with the microphone off.
   final s = discordCallIn(guild, channel.id);
-  if (s != null && !channel.canSpeak) s.setMuted(true);
+  if (s != null && next == 'listen') s.setMuted(true);
   if (!context.mounted || s == null) return;
   show();
 }

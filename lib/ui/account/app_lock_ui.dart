@@ -5,11 +5,11 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../motion/motion.dart';
 import '../../account/account.dart';
 import '../../app_lock/app_lock.dart';
-import '../../app_lock/totp.dart';
 import '../../app/app_seen.dart';
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
@@ -72,6 +72,18 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   /// asks for the fingerprint or face as it comes up, and only with the app in front: one that came up in a frame run
   /// meanwhile (lib/perf/pictures_away.dart) never asked.
   bool _later = false;
+  Future<void>? _checking;
+
+  Future<void> _back(AppLock lock) async {
+    final back = lock.back();
+    if (lock.isSet && !lock.locked) {
+      setState(() {
+        _checking = back;
+      });
+    }
+    await back;
+    if (mounted && _checking == back) setState(() => _checking = null);
+  }
 
   @override
   void initState() {
@@ -86,7 +98,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.didUpdateWidget(old);
     if (identical(_heard, _lock)) return;
     _heard.removeListener(_changed);
-    _heard.stopTimer();
+    _checking = null;
     _heard = _lock..addListener(_changed);
     _was = _heard.locked;
   }
@@ -95,7 +107,6 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _heard.removeListener(_changed);
-    _heard.stopTimer();
     super.dispose();
   }
 
@@ -114,9 +125,10 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_later && AppSeen.seenIn(state)) setState(() => _later = false);
     final lock = _lock;
+    if (!lock.loaded) return;
     switch (state) {
       case AppLifecycleState.resumed:
-        lock.back();
+        unawaited(_back(lock));
       case AppLifecycleState.paused || AppLifecycleState.hidden:
         lock.away();
       case AppLifecycleState.inactive:
@@ -130,7 +142,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final locked = _lock.locked;
+    final locked = _checking != null || _lock.locked;
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -142,7 +154,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         Positioned.fill(
           child: _Cover(
             locked: locked,
-            child: _later ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1)) : AppLockScreen(lock: _lock, dragStrip: widget.dragStrip),
+            child: _later || _checking != null ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1)) : AppLockScreen(lock: _lock, dragStrip: widget.dragStrip),
           ),
         ),
       ],
@@ -277,7 +289,7 @@ class _PinPadState extends State<PinPad> {
     super.dispose();
   }
 
-  bool _valid(String s) => widget.digits == null ? PinHash.valid(s) : s.length == widget.digits && RegExp(r'^[0-9]+$').hasMatch(s);
+  bool _valid(String s) => core.lockDigits(s, widget.digits);
 
   void _digit(String d) {
     if (!widget.enabled || _digits.length >= (widget.digits ?? 8)) return;
@@ -476,10 +488,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
   }
 
   void _watchWait() {
-    if (widget.lock.wait <= Duration.zero || _tick != null) return;
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    if (_tick != null) return;
+    final refresh = core.accountLockRefresh(widget.lock.wait.inMicroseconds);
+    if (refresh == null) return;
+    _tick = Timer.periodic(Duration(milliseconds: refresh), (_) {
       if (!mounted) return;
-      if (widget.lock.wait <= Duration.zero) {
+      if (core.accountLockRefresh(widget.lock.wait.inMicroseconds) == null) {
         _tick?.cancel();
         _tick = null;
       }
@@ -513,11 +527,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
   void _startSecond() {
     final lock = widget.lock;
     if (!mounted || !lock.second) return;
+    final method = core.lockSecond(hasKeys: lock.keys.isNotEmpty, canKey: lock.canKey, hasCode: lock.hasCode);
     setState(() {
       _wrong = false;
-      _useKey = lock.keys.isNotEmpty && (lock.canKey || !lock.hasCode);
+      _useKey = method != 'code';
     });
-    if (_useKey && lock.canKey) unawaited(_key());
+    if (method == 'key') unawaited(_key());
   }
 
   Future<void> _key() async {
@@ -702,7 +717,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
           child: PairButton(key: const ValueKey('lock-key-again'), label: 'Try again'.t, icon: Lucide.rotateCcw, onPressed: !_busy && !waiting && lock.canKey ? () => unawaited(_key()) : null),
         )
       else
-        PinPad(key: const ValueKey('lock-code-pad'), digits: Totp.digits, enabled: !_busy && !waiting, wrong: _wrong, asks: true, onSubmit: _code),
+        PinPad(key: const ValueKey('lock-code-pad'), digits: 6, enabled: !_busy && !waiting, wrong: _wrong, asks: true, onSubmit: _code),
       if (both) ...[
         SizedBox(height: t.space(3)),
         SizedBox(
@@ -1031,7 +1046,7 @@ class _AppLockPaneState extends State<AppLockPane> {
                   key: const ValueKey('lock-after'),
                   fullWidth: true,
                   value: '${lock.after}',
-                  onValueChange: (v) => _saveSetting(() => lock.setAfter(int.tryParse(v) ?? 60)),
+                  onValueChange: (v) => _saveSetting(() => lock.setAfter(core.accountLockInterval(v))),
                   ariaLabel: 'Lock after',
                   options: const [
                     GlacierSegmentedOption(value: '0', label: Tr('At once')),
@@ -1132,10 +1147,12 @@ class _PinSetScreenState extends State<PinSetScreen> {
 
   /// Draws the wait's line again each second while one runs.
   void _watchWait() {
-    if (widget.lock.wait <= Duration.zero || _tick != null) return;
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    if (_tick != null) return;
+    final refresh = core.accountLockRefresh(widget.lock.wait.inMicroseconds);
+    if (refresh == null) return;
+    _tick = Timer.periodic(Duration(milliseconds: refresh), (_) {
       if (!mounted) return;
-      if (widget.lock.wait <= Duration.zero) {
+      if (core.accountLockRefresh(widget.lock.wait.inMicroseconds) == null) {
         _tick?.cancel();
         _tick = null;
       }
@@ -1151,35 +1168,41 @@ class _PinSetScreenState extends State<PinSetScreen> {
       _problem = null;
     });
     try {
-      if (!_known) {
-        if (!await lock.check(pin)) {
+      String next([bool? checked]) => core.lockPinAction(
+        mode: widget.mode.name, known: _known, checked: checked, same: _first == null ? null : _first == pin,
+      );
+      var action = next();
+      if (action == 'check') action = next(await lock.check(pin));
+      if (!mounted) return;
+      switch (action) {
+        case 'retry':
           _problem = 'Wrong PIN. Try again.';
           _watchWait();
           return;
-        }
-        if (widget.mode == PinSetMode.ask) {
-          if (mounted) Navigator.of(context).pop(true);
+        case 'accept':
+          Navigator.of(context).pop(true);
           return;
-        }
-        if (widget.mode == PinSetMode.off) {
+        case 'remove':
           await lock.remove();
           if (mounted) {
             toast(context, 'The app is no longer locked');
             Navigator.of(context).maybePop();
           }
           return;
-        }
-        _known = true;
-        return;
-      }
-      if (_first == null) {
-        _first = pin;
-        return;
-      }
-      if (_first != pin) {
-        _first = null;
-        _problem = 'Those two weren\'t the same. Start again.';
-        return;
+        case 'choose':
+          _known = true;
+          return;
+        case 'repeat':
+          _first = pin;
+          return;
+        case 'mismatch':
+          _first = null;
+          _problem = 'Those two weren\'t the same. Start again.';
+          return;
+        case 'save':
+          break;
+        default:
+          return;
       }
       await lock.setPin(pin);
       if (mounted) {
@@ -1291,7 +1314,7 @@ class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final link = Totp.link(Totp.unbase32(_secret)!, widget.who ?? _codeWho());
+    final link = core.lockLink(_secret, widget.who ?? _codeWho());
     // In fours, as authenticator apps print a key; read left to right in every language.
     final grouped = [for (var i = 0; i < _secret.length; i += 4) _secret.substring(i, min(i + 4, _secret.length))].join(' ');
     Widget words(String s) => Text(s, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45));
@@ -1327,7 +1350,7 @@ class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
                 style: pageText(t, t.fontSize('md'), color: _problem != null ? t.danger : t.color('app-ink'), height: 1.4),
               ),
               SizedBox(height: t.space(4)),
-              PinPad(digits: Totp.digits, enabled: !_busy, onSubmit: _typed, submitLabel: 'Turn on'.t, submitIcon: Lucide.check),
+              PinPad(digits: 6, enabled: !_busy, onSubmit: _typed, submitLabel: 'Turn on'.t, submitIcon: Lucide.check),
             ]),
           ),
         ),
@@ -1359,8 +1382,8 @@ class _SecurityKeyNameScreenState extends State<SecurityKeyNameScreen> {
   }
 
   Future<void> _go() async {
-    final name = _name.text.trim();
-    if (_busy || name.isEmpty) return;
+    final name = core.accountKeyName(_name.text);
+    if (_busy || name == null) return;
     setState(() {
       _busy = true;
       _problem = null;

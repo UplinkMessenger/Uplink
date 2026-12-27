@@ -13,7 +13,7 @@ import 'package:ghost_relay/relay.dart';
 /// Me.whois against a real relay on this machine, over a real socket (the review's probes 6 and 7, 2026-11-23, made
 /// tests): each lookup gets its own answer, two of one name at once share one question (S4), a refused lookup fails
 /// every one waiting, and the relay counts lookups for the account, all its devices together (what the name watch
-/// shares out among them: lib/net/name_watch.dart, S1). And the relay's hash of a name is the app's (Me.nameKeyOf).
+/// shares out among them: native/core/src/people/name_watch.rs). And the relay's hash of a name is the app's (Me.nameKeyOf).
 
 Future<void> _until(bool Function() done, {String? reason}) async {
   for (var i = 0; i < 300 && !done(); i++) {

@@ -16,6 +16,8 @@ import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
+import '../support/relay_words.dart';
 import 'circles_live_kit.dart';
 import 'live_kit.dart';
 
@@ -29,14 +31,14 @@ void main() {
     await owner.inRoom(c);
 
     // By its link: only the name until the circle's room hands the manifest over.
-    final linked = maya.joinLink(owner.held(c).link);
+    final linked = await maya.joinLink(owner.held(c).link);
     expect(linked.manifest.isSigned, isFalse, reason: 'a link carries only the name');
     expect(linked.name, c.name);
     await took('Maya (syd) has the manifest by the link', () => maya.hasCircle(c, spaces: 2));
     expect(maya.held(c).spaces.map((s) => s.name), ['General', 'Lounge']);
     expect(maya.held(c).owner, c.owner);
     await maya.inRoom(c);
-    await took('the owner hears Maya\'s inbox', () => until(() => owner.circles.roomOf(c)!.inboxes.keys.any((k) => k.startsWith(maya.id)), () => 'inboxes: ${owner.circles.roomOf(c)!.inboxes.keys}', within: across));
+    await took('the owner sees Maya there', () => until(() => owner.circles.presentIn(c).contains(maya.id), () => 'here: ${owner.circles.presentIn(c)}', within: across));
 
     // A key of its own, handed to Maya sealed.
     expect(owner.epoch(c), 0);
@@ -46,16 +48,16 @@ void main() {
     await took('Maya takes key 1', () => until(() => maya.epoch(c) == 1, () => 'Maya holds epoch ${maya.epoch(c)}', within: across));
 
     // Sam comes in by a friend's invite after the change: he asks, and the owner hands it to him.
-    final invited = sam.acceptInvite(owner.held(c), by: 'Owner');
+    final invited = await sam.acceptInvite(owner.held(c), by: 'Owner');
     expect(invited.manifest.isSigned, isTrue, reason: 'an invite carries the manifest');
     expect(sam.circles.invites, isEmpty, reason: 'the invite was answered');
     await sam.inRoom(c);
-    await took('Sam (ewr), in after the key changed, is handed it', () => until(() => sam.epoch(c) == 1, () => 'Sam holds epoch ${sam.epoch(c)}; lacking ${sam.circles.keys!.lacking(c.seed)}', within: const Duration(seconds: 75)));
+    await took('Sam (ewr), in after the key changed, is handed it', () => until(() => sam.epoch(c) == 1, () => 'Sam holds epoch ${sam.epoch(c)}; lacking ${sam.circles.keys.lacking(c.seed)}', within: const Duration(seconds: 75)));
 
     // All three talk in General under the new key, each heard by the other two.
     final rooms = [for (final p in [owner, maya, sam]) await p.chat(c)];
     for (final r in rooms) {
-      expect(r.send('from ${r.name}'), isTrue, reason: r.name);
+      expect(await r.send('from ${r.name}'), isTrue, reason: r.name);
     }
     await took('every message heard on every relay', () async {
       for (final r in rooms) {
@@ -98,10 +100,10 @@ void main() {
     final web = await relayGet(box, '/word/${inviteWordHash(word)}');
     print('GET /word/… on ${box.host}: ${web.status}');
     expect(web.status, 200);
-    expect(openInviteWord(word, (web.body! as Map)['b'] as String), link);
+    expect(await openInviteWord(word, (web.body! as Map)['b'] as String), link);
 
     // Joined by it: the manifest comes from the owner, the word with it.
-    stranger.joinLink(link);
+    await stranger.joinLink(link);
     await took('joined by the word', () => stranger.hasCircle(c, spaces: 2));
     // The room's history hands the circle's manifests oldest first: the newest, naming the word, a moment after.
     await until(() => stranger.held(c).inviteWord == word, () => 'the stranger holds v${stranger.held(c).manifest.version}, word ${stranger.held(c).inviteWord}', within: across);
@@ -125,7 +127,7 @@ void main() {
     final link = owner.held(c).link;
     await owner.hub.stop();
 
-    lee.joinLink(link);
+    await lee.joinLink(link);
     await took('Lee (yto) has the circle with nobody of it online', () => lee.hasCircle(c, spaces: 2));
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
@@ -136,12 +138,12 @@ void main() {
     final ownerKey = NetCrypto.hex(owner.install.keys.public);
     final m = await CircleManifest(owner: ownerKey, version: 1, name: fresh('e2e older circle'), spaces: [CircleSpace.make('General', kind: SpaceKind.text), CircleSpace.make('Lounge')])
         .signedBy(owner.id, owner.install.keys.public, (b) async => NetCrypto.sign(owner.install.keys, b));
-    final c = owner.circles.join(Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: ownerKey, manifest: m, mine: true));
+    final c = await owner.circles.join(Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: ownerKey, manifest: m, mine: true));
     await owner.inRoom(c);
     final link = owner.held(c).link;
     await owner.hub.stop();
 
-    lee.joinLink(link);
+    await lee.joinLink(link);
     await lee.inRoom(c);
     // Nobody to hand it over, and nothing kept: only its name.
     await grace(const Duration(seconds: 3));
@@ -156,11 +158,11 @@ void main() {
     final [owner, maya, sam] = await Person.all([('fra', 'Owner'), ('syd', 'Maya'), ('ewr', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e history circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
     for (final r in [o, m, s]) {
-      expect(r.send('hello from ${r.name}'), isTrue);
+      expect(await r.send('hello from ${r.name}'), isTrue);
     }
     for (final r in [o, m, s]) {
       for (final w in ['hello from Owner', 'hello from Maya', 'hello from Sam']) {
@@ -171,10 +173,9 @@ void main() {
 
     // Sam's connection goes; the others talk, and he writes too, offline.
     await sam.hub.stop();
-    expect(o.send('while Sam was away 1'), isTrue);
-    expect(m.send('while Sam was away 2'), isTrue);
-    expect(s.send('written by Sam offline'), isTrue, reason: 'kept to go once he is back');
-    expect(s.unsent, 1);
+    expect(await o.send('while Sam was away 1'), isTrue);
+    expect(await m.send('while Sam was away 2'), isTrue);
+    expect(await s.send('written by Sam offline'), isTrue, reason: 'kept to go once he is back');
     await heard(m, 'while Sam was away 1');
     await heard(o, 'while Sam was away 2');
     unawaited(sam.hub.start());
@@ -184,7 +185,6 @@ void main() {
       await heard(o, 'written by Sam offline');
       await heard(m, 'written by Sam offline');
     });
-    expect(s.unsent, 0);
     final all = ['hello from Owner', 'hello from Maya', 'hello from Sam', 'while Sam was away 1', 'while Sam was away 2', 'written by Sam offline'];
     for (final r in [o, m, s]) {
       expect(words(r).toSet(), all.toSet(), reason: '${r.name} holds every message');
@@ -195,7 +195,7 @@ void main() {
 
     // Lee comes in by the link, the others online: handed all of it.
     final lee = await Person.up('sgp', 'Lee');
-    lee.joinLink(owner.held(c).link);
+    await lee.joinLink(owner.held(c).link);
     await lee.hasCircle(c, spaces: 2);
     final l = await lee.chat(c);
     await took('Lee (sgp) has the history', () => until(() => words(l).length == all.length, () => 'Lee has ${words(l)}', within: across));
@@ -206,7 +206,7 @@ void main() {
       await p.hub.stop();
     }
     final kai = await Person.up('nrt', 'Kai');
-    kai.acceptInvite(owner.held(c), by: 'Owner');
+    await kai.acceptInvite(owner.held(c), by: 'Owner');
     final k = await kai.chat(c);
     await took('Kai (nrt) has the history from the relay alone', () => until(() => words(k).length == all.length, () => 'Kai has ${words(k)}', within: across));
     expect(words(k), words(o));

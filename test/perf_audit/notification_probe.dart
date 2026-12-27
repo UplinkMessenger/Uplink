@@ -10,9 +10,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
@@ -20,6 +18,7 @@ import 'package:ghost_messaging/ui/chat/thread.dart' show ThreadScreen;
 
 import '../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../support/list_harness.dart';
+import '../support/peers_of.dart';
 
 void main() {
   testWidgets('one chat visible, events in another chat on the same network', (tester) async {
@@ -73,37 +72,6 @@ void main() {
     expect(network.messagesOf('a'), hasLength(60));
     await measure('a');
     expect(network.messagesOf('a'), hasLength(70));
-  });
-
-  test('one slow status response and two refresh callers', () async {
-    final gate = Completer<void>();
-    var asked = 0, answered = 0, notices = 0;
-    Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async {
-      asked++;
-      if (r == officialRelays.last) await gate.future;
-      answered++;
-      return (ms: 20, mesh: null);
-    }
-
-    final status = OfficialRelays(ask: ask);
-    addTearDown(status.dispose);
-    status.addListener(() => notices++);
-    var secondDone = false;
-    final second = status.refresh().then((_) => secondDone = true);
-    await Future<void>.delayed(Duration.zero);
-    stdout.writeln(
-      'before slow response: $answered/$asked answered, notices=$notices, secondDone=$secondDone, results=${status.asked}',
-    );
-    expect(asked, officialRelays.length);
-    expect(status.asked, isTrue);
-    expect(notices, greaterThan(0));
-    expect(secondDone, isFalse);
-    expect(officialRelays.where((r) => status.statusOf(r)?.up ?? false), hasLength(asked - 1));
-    gate.complete();
-    await second;
-    await Future<void>.delayed(Duration.zero);
-    stdout.writeln('after slow response: $answered/$asked answered, notices=$notices, results=${status.asked}');
-    expect(status.asked, isTrue);
   });
 
   testWidgets('message reads while the phone is busy', (tester) async {
@@ -178,10 +146,10 @@ void main() {
       }
       samples.sort();
       final setup = <int>[];
-      final reference = UsernameChats.peersOf(people, me);
+      final reference = peersOf(people, me);
       for (var i = 0; i < 3; i++) {
         final clock = Stopwatch()..start();
-        final peers = await calls.chats.peers(me);
+        final peers = await calls.chats.friends.peers(me);
         setup.add(clock.elapsedMicroseconds);
         expect(peers, hasLength(size));
         expect(peers, reference);
@@ -196,7 +164,7 @@ void main() {
     for (final size in [100, 1000, 10000]) {
       final store = _CountingStore();
       final calls = StandaloneCalls.on(store);
-      calls.chats.load({
+      final old = {
         'threads': [
           {
             'id': 1,
@@ -206,7 +174,10 @@ void main() {
             ],
           },
         ],
-      });
+      };
+      await calls.chats.open(record: utf8.encode(jsonEncode(old)));
+      addTearDown(calls.chats.close);
+      expect(await calls.chats.messages(1, 0), hasLength(size));
       Future<void> put(int i) => calls.invokeMethod<void>('setPref', {'key': 'example', 'value': '$i'});
       await put(-1);
       await calls.flushed();
@@ -221,9 +192,7 @@ void main() {
       }
       await calls.flushed();
       expect(store.lengths, hasLength(1));
-      final legacy = jsonDecode(store.lastState!) as Map;
-      expect(legacy['prefs'], containsPair('example', '9'));
-      expect(legacy['threads'].single['rows'], hasLength(size));
+      expect(jsonDecode(store.lastState!), {'prefs': containsPair('example', '9'), 'buddies': '[]', 'history': 1}, reason: 'the conversations are not written with it');
       micros.sort();
       stdout.writeln(
         'rows=$size median synchronous us=${(micros[4] + micros[5]) / 2} writes=${store.lengths.length} total chars=${store.lengths.fold<int>(0, (a, b) => a + b)}',

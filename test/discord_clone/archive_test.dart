@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
@@ -6,6 +7,7 @@ import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/archive_fake.dart';
+import '../support/circle_records.dart';
 
 // The Discord archive (lib/discord_clone/archive.dart): written as sealed chunks and an index into one file store,
 // named in the circle's manifest, and read back a chunk at a time from the newest.
@@ -17,6 +19,26 @@ Circle circleWith(Map<String, Object?> plugin) {
 }
 
 void main() {
+  test('the stored archive chunk and index keep the shared field order and bytes', () async {
+    final example = jsonDecode(File('native/core/vectors/clone_archive_v1.json').readAsStringSync()) as Map;
+    final files = SealingArchiveFiles();
+    final seed = 'd' * 64;
+    final store = archiveStoreOf(circleWith({'s': seed}), seed);
+    final index = ArchiveIndex.fromJson(example['emptyIndex'], by: '')!;
+    expect(jsonEncode(index.toJson()), jsonEncode(example['emptyIndex']));
+    final writer = ArchiveWriter(files: files, store: store, index: index, byName: 'Test');
+    final expected = example['chunk'] as Map;
+    for (final row in (expected['m'] as List).reversed) {
+      await writer.add('a', 'general', ArchivedMessage.fromJson(row, by: '')!);
+    }
+    final entry = await writer.finish();
+    final chunk = index.spaces['a']!.chunks.single;
+    expect(chunk.name, 'discord-0.json');
+    expect(entry.name, 'discord-index.json');
+    expect(await files.get(store, chunk), utf8.encode(jsonEncode(expected)));
+    expect(await files.get(store, entry), utf8.encode(jsonEncode(index.toJson())));
+  });
+
   test('written sealed, in chunks, and read back newest first', () async {
     final files = SealingArchiveFiles();
     final seed = 'd' * 64;

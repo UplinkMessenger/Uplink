@@ -16,6 +16,7 @@ import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/files/ui/folder_sync_entry.dart';
 import 'package:ghost_messaging/files/ui/my_files.dart';
 
@@ -172,7 +173,7 @@ void main() {
       Center(
         child: ValueListenableBuilder(
           valueListenable: current,
-          builder: (_, sync, _) => FolderSyncEntry(sync: sync, pick: () => choice.future),
+          builder: (_, sync, _) => FilesSpaceScreen(key: ObjectKey(sync), channel: drive, store: store, sync: sync, pickFolder: () => choice.future),
         ),
       ),
       AppState(),
@@ -180,10 +181,11 @@ void main() {
       platform: 'desktop',
     );
     await t.tap(_key('folder-sync-choose'));
+    await settle(t);
+    await t.tap(_key('folder-sync-pick'));
     await t.pump();
     current.value = second;
     await settle(t);
-    expect(find.textContaining('Everyone in the space'), findsOneWidget);
     choice.complete(target.path);
     await settle(t);
     expect(first.root, isNull);
@@ -203,19 +205,26 @@ void main() {
     var answer = '${dir.path}/home';
     final s = sync();
     await pumpScreen(tester, sheet, MyFilesScreen(key: const ValueKey('second'), drive: () async => drive, store: store, sync: s, pickFolder: () async => answer), AppState(), size: const Size(1100, 800), platform: 'desktop');
-    expect(_key('folder-sync'), findsOneWidget);
-    expect(find.text('Sync a folder'), findsOneWidget);
-    expect(find.text('Keep a folder on this computer in step with My files.'), findsOneWidget);
+    expect(_key('folder-sync'), findsNothing, reason: 'nothing stands over the files until a folder is chosen');
+
+    // What a sync does is said before the folder is chosen, for it starts at once.
+    await tester.tap(_key('folder-sync-choose'));
+    await settle(tester);
+    expect(find.textContaining('A changed file replaces the older one in My files. A file removed from My files is moved into the hidden folder .ghost-deleted'), findsOneWidget);
+    expect(find.textContaining('Everyone in the space'), findsNothing);
 
     // The home folder itself is refused, and said why.
-    await tester.tap(_key('folder-sync-choose'));
+    await tester.tap(_key('folder-sync-pick'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
     expect(s.root, isNull);
     expect(find.textContaining('home folder can\'t be synced'), findsOneWidget);
 
     answer = picked.path;
+    await settle(tester);
     await tester.tap(_key('folder-sync-choose'));
+    await settle(tester);
+    await tester.tap(_key('folder-sync-pick'));
     await tester.runAsync(() async {
       for (var i = 0; i < 100 && (s.root == null || s.running); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -225,13 +234,13 @@ void main() {
     expect(s.root, picked.path);
     expect(find.text(picked.path), findsOneWidget);
     expect(tester.widget<Text>(_key('folder-sync-line')).data, 'In step.');
-    expect(find.textContaining('New, changed and removed files go both ways. A changed file replaces the older one in My files.'), findsOneWidget);
-    expect(find.textContaining('the hidden folder .ghost-deleted here, never deleted'), findsOneWidget);
+    expect(_key('folder-sync-choose'), findsNothing);
 
     await tester.tap(_key('folder-sync-stop'));
     await tester.pump();
     expect(s.root, isNull);
-    expect(find.text('Sync a folder'), findsOneWidget);
+    expect(_key('folder-sync'), findsNothing);
+    expect(_key('folder-sync-choose'), findsOneWidget);
     expect(picked.existsSync(), isTrue);
     expect(tester.takeException(), isNull);
     // Let the toast go before the test ends.
@@ -240,13 +249,16 @@ void main() {
   });
 
   // GMFB-38, "a Files space or the personal drive": the same entry in a Files space, in the space's name.
-  testWidgets('a Files space\'s entry names the space, says who gets the files, and what a sync never does', (tester) async {
+  testWidgets('for a Files space the asking names the space, who gets the files, and what a sync never does', (tester) async {
     final sheet = await loadSheet(tester);
     final picked = Directory('${dir.path}/Team')..createSync();
     final s = FolderSync(data: () => Directory('${dir.path}/app/folder-sync'), drive: () async => _NoDrive(), home: () => '${dir.path}/home', own: () => ['${dir.path}/app'], quiet: Duration.zero, space: 'abc123', driveName: 'Team files');
-    await pumpScreen(tester, sheet, FolderSyncEntry(sync: s, pick: () async => picked.path), AppState(), size: const Size(1100, 800), platform: 'desktop');
-    expect(find.text('Keep a folder on this computer in step with Team files. Everyone in the space gets what is in it.'), findsOneWidget);
-    await tester.tap(_key('folder-sync-choose'));
+    await pumpScreen(tester, sheet, FolderSyncEntry(sync: s), AppState(), size: const Size(1100, 800), platform: 'desktop');
+    unawaited(chooseSyncFolder(tester.element(find.byType(FolderSyncEntry)), s, pick: () async => picked.path));
+    await settle(tester);
+    expect(find.textContaining('Everyone in the space gets what is in the folder.'), findsOneWidget);
+    expect(find.textContaining('A changed file replaces the older one in Team files. A file removed from Team files is moved into the hidden folder .ghost-deleted on this computer, never deleted.'), findsOneWidget);
+    await tester.tap(_key('folder-sync-pick'));
     await tester.runAsync(() async {
       for (var i = 0; i < 100 && (s.root == null || s.running); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -254,7 +266,6 @@ void main() {
     });
     await tester.pump();
     expect(find.text(picked.path), findsOneWidget);
-    expect(tester.widget<Text>(_key('folder-sync-rules')).data, allOf(contains('replaces the older one in Team files'), contains('A file removed from Team files is moved into the hidden folder .ghost-deleted here')));
     expect(tester.takeException(), isNull);
   });
 
@@ -279,8 +290,8 @@ void main() {
         (f as File).setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 5)));
       }
     });
-    await pumpScreen(tester, sheet, FolderSyncEntry(sync: s, pick: () async => picked.path), AppState(), size: const Size(1100, 800), platform: 'desktop');
-    await tester.tap(_key('folder-sync-choose'));
+    await pumpScreen(tester, sheet, FolderSyncEntry(sync: s), AppState(), size: const Size(1100, 800), platform: 'desktop');
+    expect(s.choose(picked.path), isNull);
     await settle();
     await tester.pump();
     expect(d.files.length, 6);

@@ -27,6 +27,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../circles/circles.dart';
 import '../../files/browser_files.dart';
@@ -40,16 +41,13 @@ import '../../sms.dart';
 import '../common/common.dart';
 import '../people/picture_crop.dart';
 
-/// A circle's picture is square and its banner three wide to one high.
-const circleBannerShape = 3.0;
+final _face = core.circleArtwork(false), _banner = core.circleArtwork(true);
 
-/// The stand-ins' largest sizes, in pixels across: what a face is sharp at (256 is 85 points on a phone that draws
-/// three pixels to the point, and the largest face drawn is 76), and a banner until its full picture is here.
-const circleFaceSide = 256, circleBannerSide = 480;
-
-/// The most a picture's and a banner's full cut are across, in pixels: beyond any screen they are drawn on (a banner
-/// fills a sidebar at most 400 points wide), and a few megabytes at most.
-const circleFaceMost = 2048, circleBannerMost = 3840;
+double get circleBannerShape => _banner.shape;
+int get circleFaceSide => _face.widths.first;
+int get circleBannerSide => _banner.widths.first;
+int get circleFaceMost => _face.full;
+int get circleBannerMost => _banner.full;
 
 /// What choosing a picture for a circle came to: [small], its stand-in for the manifest (base64), and [cut], the part
 /// chosen at full size, to go up as a file. [cut] is null where it couldn't be made (the stand-in is then all there is).
@@ -68,13 +66,14 @@ class CirclePick {
 ///
 /// A face is round wherever it is drawn (CircleFace), so a logo whose corners alone are clear is kept as a photo is
 /// (`round`): its stand-in was a PNG a quarter of the size, and a face up to 160 pixels across was drawn from it.
-Future<String?> circlePictureOf(Uint8List bytes, {ui.Rect? crop, int most = circlePictureMax}) =>
-    pictureStandIn(bytes, crop: crop, shape: 1, widths: const [circleFaceSide, 224, 192, 160, 128, 96, 72, 56, 40], most: most, round: true);
+Future<String?> circlePictureOf(Uint8List bytes, {ui.Rect? crop, int? most}) => _small(bytes, _face, crop, most);
 
 /// [bytes] as a circle's banner's stand-in: the band chosen ([crop]: the middle band where none is), base64, at most
 /// [most] characters ([circleBannerMax] where not said). Null where it can't be read.
-Future<String?> circleBannerOf(Uint8List bytes, {ui.Rect? crop, int most = circleBannerMax}) =>
-    pictureStandIn(bytes, crop: crop, shape: circleBannerShape, widths: const [circleBannerSide, 420, 360, 300, 240, 192, 150, 120], most: most);
+Future<String?> circleBannerOf(Uint8List bytes, {ui.Rect? crop, int? most}) => _small(bytes, _banner, crop, most);
+
+Future<String?> _small(Uint8List bytes, core.CircleArtPlan plan, ui.Rect? crop, [int? most]) =>
+    pictureStandIn(bytes, crop: crop, shape: plan.shape, widths: plan.widths, qualities: plan.qualities, most: most ?? plan.most, round: plan.round);
 
 void _say(BuildContext context, String words, {bool wrong = true}) => toast(context, words, tone: wrong ? GlacierToastTone.danger : GlacierToastTone.neutral);
 
@@ -85,20 +84,15 @@ String _why(Object e) {
     _ => '$e',
   };
   // Without its own last stop: it is put into a sentence that has one.
-  final plain = words.replaceFirst(RegExp(r'^(Exception|Bad state|StateError|FilesError): '), '').replaceFirst(RegExp(r'[.\s]+$'), '');
+  final plain = core.circlePictureReason(words);
   return plain.isEmpty ? 'no reason given'.t : plain;
 }
 
-String _nameOf(String path) => path.substring(path.lastIndexOf(RegExp(r'[/\\]')) + 1);
-
-/// Asks for a picture and which part of it, [shape] wide to one high, and makes its stand-in and its full cut. Null
+/// Asks for a picture and which part of it, and makes its stand-in and its full cut. Null
 /// where none was chosen, the person thought better of it, or it couldn't be used, which is said with why.
 Future<CirclePick?> _pick(
   BuildContext context, {
-  required double shape,
-  required Future<String?> Function(Uint8List bytes, ui.Rect crop, int most) small,
-  required int most,
-  required int mostAcross,
+  required core.CircleArtPlan plan,
   Future<List<String>> Function()? choose,
   Future<List<FileSource>> Function()? pickSources,
 }) async {
@@ -135,24 +129,24 @@ Future<CirclePick?> _pick(
       return null;
     }
     if (await pictureSizeOf(bytes) == null) {
-      if (context.mounted) _say(context, '{name} isn\'t a picture this device can read. Try a JPEG or a PNG.'.tf({'name': _nameOf(picked.first)}));
+      if (context.mounted) _say(context, '{name} isn\'t a picture this device can read. Try a JPEG or a PNG.'.tf({'name': core.circlePictureName(picked.first)}));
       return null;
     }
     if (!context.mounted) return null;
     // Which part of it: nothing is changed where the person thinks better of it.
-    final crop = await showPictureCrop(context, bytes, shape: shape);
+    final crop = await showPictureCrop(context, bytes, shape: plan.shape);
     if (crop == null) return null;
-    final standIn = await small(bytes, crop, most);
+    final standIn = await _small(bytes, plan, crop);
     if (standIn == null) {
       if (context.mounted) _say(context, 'That picture couldn\'t be made ready. Try another one.'.t);
       return null;
     }
-    final cut = await cutPictureOf(bytes, crop: crop, shape: shape, mostAcross: mostAcross, animate: true);
+    final cut = await cutPictureOf(bytes, crop: crop, shape: plan.shape, mostAcross: plan.full, animate: true);
     if (cut == null) {
       if (context.mounted) _say(context, 'This picture could not be prepared. Try a smaller image or a shorter animation.'.t);
       return null;
     }
-    return CirclePick(small: standIn, lighter: await small(bytes, crop, most ~/ 3), cut: cut);
+    return CirclePick(small: standIn, lighter: await _small(bytes, plan, crop, plan.lighter), cut: cut);
   } finally {
     if (copy != null) {
       try {
@@ -167,15 +161,14 @@ Future<CirclePick?> _pick(
 Future<CirclePick?> pickCirclePicture(BuildContext context, {
   Future<List<String>> Function()? choose,
   Future<List<FileSource>> Function()? pickSources,
-}) => _pick(context, shape: 1, small: (bytes, crop, most) => circlePictureOf(bytes, crop: crop, most: most),
-    most: circlePictureMax, mostAcross: circleFaceMost, choose: choose, pickSources: pickSources);
+}) => _pick(context, plan: _face, choose: choose, pickSources: pickSources);
 
 /// What sends a circle's own file up and what changes the circle: FilesStore's and Circles' own, unless a test says.
 typedef CircleFileUp = Future<Map<String, Object?>> Function(Circle c, File file, String name);
 typedef CircleChange = Future<bool> Function(Circle c, {String? picture, Map<String, Object?>? pictureFile, String? banner, Map<String, Object?>? bannerFile});
 
 /// How long a circle's picture is given to go up: a few megabytes at most, on any connection that is one.
-const _upWait = Duration(minutes: 2);
+final _upWait = Duration(milliseconds: _face.uploadMs);
 
 Future<Map<String, Object?>> _up(Circle c, File file, String name) async {
   // The app's own copy ([_fileOf]): moved into the files' cache once it is up, so the full picture is here at once.
@@ -194,9 +187,6 @@ Future<Map<String, Object?>> _upload(Circle c, OutgoingFile out, {FileSource? so
     throw StateError(waiting ?? 'the relay didn\'t answer in time'.t);
   }
 }
-
-Future<bool> _change(Circle c, {String? picture, Map<String, Object?>? pictureFile, String? banner, Map<String, Object?>? bannerFile}) =>
-    Circles.instance.edit(c, picture: picture, pictureFile: pictureFile, banner: banner, bannerFile: bannerFile);
 
 /// Why [c] couldn't be changed, as far as this device can tell: its role here doesn't sign the circle, or the circle
 /// holds as much as one packet carries.
@@ -220,13 +210,13 @@ Future<Map<String, Object?>?> _sendCut(Circle c, CirclePick pick, String name, C
   }
   File? file;
   try {
+    final filename = '$name.${cut.kind}';
     if (Sms.browser) {
-      final filename = '$name.${cut.kind}';
       final out = OutgoingFile(path: '', name: filename, size: cut.bytes.length, mime: FileKind.mimeOf(filename));
       return await _upload(c, out, source: BytesSource(filename, cut.bytes, mime: out.mime));
     }
-    file = _fileOf(cut, '$name.${cut.kind}');
-    return await up(c, file, '$name.${cut.kind}');
+    file = _fileOf(cut, filename);
+    return await up(c, file, filename);
   } catch (e) {
     why(_why(e));
     return null;
@@ -237,16 +227,23 @@ Future<Map<String, Object?>?> _sendCut(Circle c, CirclePick pick, String name, C
   }
 }
 
+Future<bool> _set(Circle c, CirclePick pick, Map<String, Object?>? file, CircleChange? change, {required bool banner}) async {
+  if (change == null) return Circles.instance.picture(c, banner: banner, small: pick.small, lighter: pick.lighter, file: file);
+  // Tests can stand in for the edit without replacing the retry decision.
+  Future<bool> apply(String small) => banner ? change(c, banner: small, bannerFile: file) : change(c, picture: small, pictureFile: file);
+  final ok = await apply(pick.small);
+  final next = core.circleArtRetry(!ok, pick.lighter);
+  return next == null ? ok : await apply(next);
+}
+
 /// Makes [pick] the picture of [c]: its full cut goes up, then the circle is changed to the stand-in and the file
 /// together. Where the cut doesn't go up the stand-in is still set, and why is said; where the circle can't be
 /// changed nothing is. False where it was not set. [quiet]: nothing is said (a circle just made, whose picture is
 /// already its stand-in).
 Future<bool> sendCirclePicture(BuildContext context, Circle c, CirclePick pick, {bool quiet = false, CircleFileUp? up, CircleChange? change}) async {
   String? failed;
-  final file = await _sendCut(c, pick, 'picture', up ?? _up, (w) => failed = w);
-  final set = change ?? _change;
-  // In the lighter stand-in where the circle's manifest has no room for the other: its full copy is what is drawn large.
-  final ok = await set(c, picture: pick.small, pictureFile: file) || (pick.lighter != null && await set(c, picture: pick.lighter, pictureFile: file));
+  final file = await _sendCut(c, pick, _face.name, up ?? _up, (w) => failed = w);
+  final ok = await _set(c, pick, file, change, banner: false);
   if (quiet || !context.mounted) return ok;
   if (!ok) {
     _say(context, 'The picture couldn\'t be set: {why}.'.tf({'why': _whyNot(c)}));
@@ -271,13 +268,12 @@ Future<bool> chooseCirclePicture(BuildContext context, Circle c, {Future<List<St
 /// which shows at
 /// once and wherever the full one hasn't come yet. False where none was chosen or it couldn't be set (said, with why).
 Future<bool> chooseCircleBanner(BuildContext context, Circle c, {Future<List<String>> Function()? choose, CircleFileUp? up, CircleChange? change}) async {
-  final pick = await _pick(context, shape: circleBannerShape, small: (bytes, crop, most) => circleBannerOf(bytes, crop: crop, most: most), most: circleBannerMax, mostAcross: circleBannerMost, choose: choose);
+  final pick = await _pick(context, plan: _banner, choose: choose);
   if (pick == null || !context.mounted) return false;
   _say(context, 'Uploading the banner…'.t, wrong: false);
   String? failed;
-  final file = await _sendCut(c, pick, 'banner', up ?? _up, (w) => failed = w);
-  final set = change ?? _change;
-  final ok = await set(c, banner: pick.small, bannerFile: file) || (pick.lighter != null && await set(c, banner: pick.lighter, bannerFile: file));
+  final file = await _sendCut(c, pick, _banner.name, up ?? _up, (w) => failed = w);
+  final ok = await _set(c, pick, file, change, banner: true);
   if (!context.mounted) return ok;
   if (!ok) {
     _say(context, 'The banner couldn\'t be set: {why}.'.tf({'why': _whyNot(c)}));
@@ -305,7 +301,7 @@ Future<ChosenPicture?> _ownPicture({Future<List<FileSource>> Function()? pickSou
   if (picked.isEmpty) return null;
   final path = await Sms.instance.cacheCopy(picked.first);
   try {
-    return (name: _nameOf(picked.first), bytes: await File(path).readAsBytes());
+    return (name: core.circlePictureName(picked.first), bytes: await File(path).readAsBytes());
   } finally {
     // A content URI was copied into the app cache to read it. A desktop
     // picker hands back the original file, which belongs to its owner.
@@ -321,7 +317,19 @@ Future<ChosenPicture?> _ownPicture({Future<List<FileSource>> Function()? pickSou
 
 /// Asks for a picture and which part of it, and gives it back as a profile picture (lib/me/picture_make.dart); null
 /// where none was chosen or it couldn't be read (said in a toast). [choose] stands in for the picker in a test.
-Future<ProfilePicture?> pickProfilePicture(BuildContext context, {Future<ChosenPicture?> Function()? choose}) async {
+Future<ProfilePicture?> pickProfilePicture(BuildContext context, {Future<ChosenPicture?> Function()? choose}) =>
+    _profileCrop(context, choose, _face.shape, profilePictureOf);
+
+/// Chooses the band shown across a profile.
+Future<String?> pickBannerPicture(BuildContext context, {Future<ChosenPicture?> Function()? choose}) =>
+    _profileCrop(context, choose, ProfilePictures.bannerShape, bannerPictureOf);
+
+Future<T?> _profileCrop<T>(
+  BuildContext context,
+  Future<ChosenPicture?> Function()? choose,
+  double shape,
+  Future<T?> Function(Uint8List bytes, {ui.Rect? crop}) make,
+) async {
   try {
     final picked = await (choose ?? _ownPicture)();
     if (picked == null) return null;
@@ -332,33 +340,9 @@ Future<ProfilePicture?> pickProfilePicture(BuildContext context, {Future<ChosenP
     }
     if (!context.mounted) return null;
     // Which part of it (lib/ui/people/picture_crop.dart); nothing is changed where the person thinks better of it.
-    final crop = await showPictureCrop(context, bytes);
+    final crop = await showPictureCrop(context, bytes, shape: shape);
     if (crop == null) return null;
-    final made = await profilePictureOf(bytes, crop: crop);
-    if (made == null && context.mounted) toast(context, 'Couldn\'t use that picture.', tone: GlacierToastTone.danger);
-    return made;
-  } catch (e) {
-    if (context.mounted) toast(context, 'Couldn\'t use that picture: $e', tone: GlacierToastTone.danger);
-    return null;
-  }
-}
-
-/// Asks for a picture and which band of it, and gives it back as a profile's banner picture (GMFB-34;
-/// lib/me/picture_make.dart, bannerPictureOf): the cropper a profile picture has, with a window three wide to one
-/// high. Null where none was chosen or it couldn't be read (said in a toast).
-Future<String?> pickBannerPicture(BuildContext context, {Future<ChosenPicture?> Function()? choose}) async {
-  try {
-    final picked = await (choose ?? _ownPicture)();
-    if (picked == null) return null;
-    final bytes = picked.bytes;
-    if (await pictureSizeOf(bytes) == null) {
-      if (context.mounted) _say(context, '{name} isn\'t a picture this device can read. Try a JPEG or a PNG.'.tf({'name': picked.name}));
-      return null;
-    }
-    if (!context.mounted) return null;
-    final crop = await showPictureCrop(context, bytes, shape: ProfilePictures.bannerShape);
-    if (crop == null) return null;
-    final made = await bannerPictureOf(bytes, crop: crop);
+    final made = await make(bytes, crop: crop);
     if (made == null && context.mounted) toast(context, 'Couldn\'t use that picture.', tone: GlacierToastTone.danger);
     return made;
   } catch (e) {

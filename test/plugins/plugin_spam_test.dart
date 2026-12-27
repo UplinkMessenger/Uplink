@@ -9,6 +9,7 @@ import 'package:ghost_messaging/plugins/spam.dart';
 import 'package:ghost_messaging/plugins/ui.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../support/list_harness.dart';
 
@@ -17,7 +18,9 @@ import '../support/list_harness.dart';
 /// spam" that sticks.
 MessageFacts _facts(String text, {List<String> from = const ['+15550001111'], bool contact = false, int thread = 7, bool? outgoing}) => MessageFacts(thread: thread, senders: from, text: text, contact: contact, outgoing: outgoing);
 
-List<String> _signs(String text, {List<String> from = const ['+15550001111']}) => [for (final s in judgeSpam(_facts(text, from: from)).signs) s.id];
+/// What the rules make of a text, as the app ships.
+core.SpamVerdict _judge(String text, {List<String> from = const ['+15550001111']}) => core.judgeSpam(text: text, senders: from, choices: spamChoicesOf(PluginPrefs.none));
+List<String> _signs(String text, {List<String> from = const ['+15550001111']}) => [for (final s in _judge(text, from: from).signs) s.name];
 
 const _prize = 'Congratulations! You\'ve won a \$1,000 gift card. Claim now: http://prize.example/win';
 const _locked = 'Your account has been locked. Verify your identity at https://secure-login.example';
@@ -33,7 +36,7 @@ void main() {
       expect(_signs('Deals inside: www.shop.example/sale', from: ['promo@deals.example']), ['link', 'email']);
       expect(_signs('Unable to deliver your parcel: customs fee unpaid'), ['pressure', 'delivery']);
       for (final text in [_prize, _locked, _parcel]) {
-        expect(judgeSpam(_facts(text)).spam, isTrue, reason: text);
+        expect(_judge(text).spam, isTrue, reason: text);
       }
 
       // One sign, or none: an ordinary text from a shop, a bank, a courier, a person.
@@ -46,7 +49,7 @@ void main() {
         'See you at 7',
         'Hi, is this Anna?',
       ]) {
-        final verdict = judgeSpam(_facts(text));
+        final verdict = _judge(text);
         expect(verdict.signs.length, lessThan(2), reason: text);
         expect(verdict.spam, isFalse, reason: text);
       }
@@ -61,20 +64,20 @@ void main() {
     });
 
     test('why it is spam is said in words, the signs in the order the rules are listed', () {
-      expect(judgeSpam(_facts(_prize)).why, 'a link, prize wording');
-      expect(judgeSpam(_facts('URGENT: your parcel is held. Pay the customs fee now: https://post.example/pay')).why, 'a link, pressure to act, a delivery problem');
+      expect(spamWhy(_judge(_prize)), 'a link, prize wording');
+      expect(spamWhy(_judge('URGENT: your parcel is held. Pay the customs fee now: https://post.example/pay')), 'a link, pressure to act, a delivery problem');
     });
 
     test('a text with a sign-in code in it needs three signs, not two', () {
       const code = 'Your code is 482913. If this wasn\'t you, secure your account immediately: https://bank.example/help';
-      final verdict = judgeSpam(_facts(code));
-      expect(verdict.signs.map((s) => s.id), ['link', 'pressure']);
+      final verdict = _judge(code);
+      expect(verdict.signs.map((s) => s.name), ['link', 'pressure']);
       expect(verdict.needed, 3);
       expect(verdict.spam, isFalse);
     });
 
     test('every rule says what it is, for Settings and for the row', () {
-      expect(spamRules.map((r) => r.id).toSet(), hasLength(spamRules.length));
+      expect(spamRules.map((r) => r.sign), core.SpamSign.values, reason: 'each of the core\'s signs, once');
       for (final rule in spamRules) {
         expect(rule.name, isNotEmpty);
         expect(rule.says, isNotEmpty);
@@ -141,18 +144,6 @@ void main() {
       expect(registry.incoming(_facts('See you at 7'), TagSet.none, store), isEmpty);
       store.write('plugin_spam_mute', 'off');
       expect(registry.incoming(facts, tags, store), isEmpty);
-    });
-
-    test('another list of rules stands in for the app\'s own', () {
-      const mine = SpamPlugin(rules: [
-        SpamRule(id: 'fruit', name: 'Fruit', says: 'fruit', about: 'It names a fruit.', words: r'pineapple'),
-        SpamRule(id: 'short', name: 'A London number', says: 'a London number', about: 'It came from a London number.', sender: r'^\+4420'),
-      ]);
-      final other = PluginRegistry(const [mine]);
-      final store = on();
-      expect(other.classify(_facts('Fresh pineapple today', from: ['+442079460000']), store).detail('spam'), 'fruit, a London number');
-      expect(other.classify(_facts(_prize), store).isEmpty, isTrue);
-      expect(other.settingsOf(mine).map((s) => s.label), containsAll(['Fruit', 'A London number']));
     });
 
     test('a text that is both a sign-in code and spam is in Codes: Codes is asked first', () {
@@ -318,7 +309,7 @@ void main() {
 
   // What sampling real texts showed (2026-11-14; reworded).
   test('job offers, numbers abroad, hidden characters and lonely-hearts bait are spam; Urgent Care is not urgency', () {
-    bool spam(String text, String from) => judgeSpam(MessageFacts(thread: 1, senders: [from], text: text, contact: false)).spam;
+    bool spam(String text, String from) => _judge(text, from: [from]).spam;
     expect(spam('Hi, I am a recruiter. Your resume has been recommended for a part-time remote job.', 'someone@mail.example'), isTrue);
     expect(spam('Earn 200 USD a day from home, part-time job, flexible.', '+639100000000'), isTrue);
     expect(spam('\u200b\u200dTired of lonely nights? Premium connections await.', 'someone@mail.example'), isTrue);

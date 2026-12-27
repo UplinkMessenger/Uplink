@@ -29,7 +29,7 @@ import 'package:ghost_messaging/ui/inbox/inbox_selector.dart' show SplitInboxSel
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart' show Pose, RenderPosed;
 import 'package:ghost_messaging/ui/look/interaction_motion.dart';
-import 'package:ghost_messaging/ui/chat/list_order.dart' show ListHold;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/swipe_actions.dart';
@@ -38,8 +38,10 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/chat_group.dart';
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
+import '../../support/space_store.dart';
 
 /// The sixth performance audit's second pass in the list of conversations (lib/ui/chat/conversations.dart): what it is drawn
 /// again for, what moves in it, and the linked chats it opens, each finding measured by a count:
@@ -204,17 +206,18 @@ class _Net extends InboxNetwork {
   void tell() => notifyListeners();
 }
 
-/// One that makes its messages of what it keeps, as Signal, WhatsApp, Matrix and the helpers do ([keptMessages]), and
-/// has every file on this device already: found as it is first asked for, which nobody is told of ([touchFile]).
+/// One that makes a chat's messages once for each change of it, and has every file on this device already: found as it is
+/// first asked for, which nobody is told of.
 class _Maker extends _Net {
   _Maker(super.id, super.name, super.held, super.said);
   final _here = <int, String>{};
 
   /// How many messages it has made.
   int made = 0;
+  final _lists = <String, List<InboxMessage>>{};
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
+  List<InboxMessage> messagesOf(String chatId) => _lists[chatId] ??= () {
         final all = said[chatId] ?? const <InboxMessage>[];
         made += all.length;
         return [
@@ -223,12 +226,18 @@ class _Maker extends _Net {
               for (final f in m.media) InboxMedia(kind: f.kind, fileId: f.fileId, path: _here[f.fileId]),
             ]),
         ];
-      });
+      }();
+
+  @override
+  void touch([String? chatId]) {
+    chatId == null ? _lists.clear() : _lists.remove(chatId);
+    super.touch(chatId);
+  }
 
   @override
   void wantFile(int fileId) {
-    touchFile(fileId);
     _here[fileId] = '/here/$fileId.png';
+    said.keys.where((chat) => said[chat]!.any((m) => m.media.any((f) => f.fileId == fileId))).forEach(touch);
   }
 }
 
@@ -249,7 +258,7 @@ class _Line extends HubVoiceRoute {
     _rooms.events.listen(_events.add);
   }
   final FakeRoute _rooms;
-  final _events = StreamController<RoomEvent>.broadcast();
+  final _events = StreamController<RoomEvent>.broadcast(sync: true);
   final _joined = <String>{};
 
   @override
@@ -335,7 +344,7 @@ _Line _device(FakeHub hub, List<Circle> circles, {List<VoiceChannel> own = const
     Circles.instance.signerOverride = null;
     await Circles.instance.clear();
     Buddies.instance.all = [];
-    ListHold.clock = DateTime.now;
+    AppCore.clock = DateTime.now;
     ConversationsScreen.wantTab.value = null;
   });
   return line;
@@ -383,27 +392,27 @@ List<HangoutRoom> _someone(FakeHub hub, String name, Iterable<VoiceChannel> chan
   return rooms;
 }
 
-/// What is built of the list for [what], done elsewhere and heard here before the next frame. Where [greeting] is given,
-/// [what] is that person's greeting saying the same as their last: it comes, and nobody is told.
-Future<_Count> _hears(WidgetTester tester, void Function() what, {HangoutPerson? Function()? greeting}) async {
-  var told = 0;
+/// What is built of the list for [what], done elsewhere and heard here before the next frame. Where [sameIn] is
+/// given, [what] is someone's greeting there saying what their last did: it comes, and nobody is told.
+Future<_Count> _hears(WidgetTester tester, void Function() what, {HangoutRoom? sameIn}) async {
+  var told = 0, came = 0;
   void tell() => told++;
   Voice.instance.people.addListener(tell);
-  final had = greeting?.call();
+  StreamSubscription<void>? packets;
   try {
     final built = await _built(() async {
-      await _does(tester, what, heard: () => greeting == null ? told > 0 : !identical(greeting(), had));
+      await _does(tester, () {
+        packets = sameIn?.route.packets.listen((_) => came++);
+        what();
+      }, heard: () => (sameIn == null ? told : came) > 0);
       await _frame(tester);
     });
-    if (greeting == null) {
-      expect(told, greaterThan(0), reason: 'it was heard here');
-    } else {
-      expect(greeting(), isNot(same(had)), reason: 'it was heard here');
-      expect(told, 0, reason: 'and is no news');
-    }
+    expect(sameIn == null ? told : came, greaterThan(0), reason: 'it was heard here');
+    if (sameIn != null) expect(told, 0, reason: 'and is no news');
     return built;
   } finally {
     Voice.instance.people.removeListener(tell);
+    unawaited(packets?.cancel());
   }
 }
 
@@ -511,18 +520,16 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect((await _built(() => settle(tester))).widgets, 0, reason: 'nothing is drawn while nothing happens');
-      // Her first word as someone who was here already, which tells more of her than the one she came with.
-      await _hears(tester, () => maya.first.sayMe());
-      await settle(tester);
 
       for (final (where, down) in [('at its top', 0.0), ('scrolled down', 700.0)]) {
         _scroll().jumpTo(down);
         await settle(tester);
-        final greets = await _hears(tester, () => maya.first.sayMe(), greeting: () => rooms.first.present[maya.first.me]);
+        final greets = await _hears(tester, () => maya.first.sayMe(), sameIn: rooms.first);
         _perf('list31', 'times the conversation list was built when a member of a circle greeted its space again, the list $where', greets.list, 'builds');
         _perf('list31', 'widgets built in the list for that greeting, the list $where', greets.widgets, 'widgets');
         _perf('list31', 'conversation rows built for that greeting, the list $where', greets.rows, 'rows');
         final sam = _someone(hub, 'Sam', circle.channels.take(1)).single;
+        await tester.pump();
         final comes = await _hears(tester, () => unawaited(sam.open()));
         _perf('list31', 'times the list was built when someone came into a space, the list $where', comes.list, 'builds');
         _perf('list31', 'widgets built in the list for that coming, the list $where', comes.widgets, 'widgets');
@@ -629,6 +636,7 @@ void main() {
       Future<int> word() async {
         final here = sam;
         sam = here == null ? _someone(hub, 'Sam', [club]).single : null;
+        await tester.pump();
         return (await _hears(tester, () => unawaited(here == null ? sam!.open() : here.close()))).list;
       }
 
@@ -650,7 +658,7 @@ void main() {
       expect(await word(), 0);
 
       // And the first word of a new day, by which every row says its time.
-      ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
+      AppCore.clock = () => DateTime.now().add(const Duration(days: 1));
       expect(await word(), 1);
       expect(tester.takeException(), isNull);
       await _shut(tester);
@@ -661,7 +669,7 @@ void main() {
       final hub = FakeHub();
       _device(hub, const []);
       var now = DateTime(2026, 12, 22, 23, 59, 50);
-      ListHold.clock = () => now;
+      AppCore.clock = () => now;
       await _window(tester);
       await settle(tester);
       Future<int> passes(int seconds) async => (await _built(() async {
@@ -746,27 +754,27 @@ void main() {
         shell: (dir) => FakeClaudeShell((c) async => (code: 0, out: 'ok')),
         key: 'sk-ant-test-0123456789abcdefWXYZ',
       );
-      ClaudeNetwork.startApp(app);
       app.set('plugin_claude', 'on');
     });
     tearDown(() {
       ClaudeNetwork.debugReset();
       ClaudeNetwork.forTest = null;
-      ListHold.clock = DateTime.now;
+      AppCore.clock = DateTime.now;
     });
 
     Finder words(String s) => find.textContaining(s, findRichText: true);
 
     testWidgets('twenty doing lines of one task', (tester) async {
+      ClaudeNetwork.startApp(app);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), app);
       final dm = ClaudeNetwork.instance.dm;
-      final id = dm.write('Fix the list');
-      dm.say(dm.stateOf(id).copyWith(status: ClaudeTaskStatus.running));
+      final id = await dm.write('Fix the list');
+      await dm.say(dm.stateOf(id).copyWith(status: ClaudeTaskStatus.running));
       await settle(tester);
       expect(words('Working on 1 task'), findsOneWidget);
       final built = await _built(() async {
         for (var i = 0; i < 20; i++) {
-          dm.say(dm.stateOf(id).copyWith(doing: 'step $i'), live: true);
+          await dm.say(dm.stateOf(id).copyWith(doing: 'step $i'), live: true);
           await _frame(tester);
         }
       });
@@ -781,15 +789,16 @@ void main() {
     });
 
     testWidgets('and what its row does show is drawn as it changes', (tester) async {
+      ClaudeNetwork.startApp(app);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), app);
       final n = ClaudeNetwork.instance, dm = n.dm;
-      Future<int> draws(void Function() what) async => (await _built(() async {
-            what();
+      Future<int> draws(FutureOr<void> Function() what) async => (await _built(() async {
+            await what();
             await _frame(tester);
             await _frame(tester);
           }))
               .list;
-      Future<void> once(String what, void Function() change, Object there) async {
+      Future<void> once(String what, FutureOr<void> Function() change, Object there) async {
         expect(await draws(change), 1, reason: what);
         expect(there is String ? words(there).evaluate().length : (there as bool Function())(), there is String ? 1 : true, reason: what);
         // And nothing more comes of it.
@@ -798,8 +807,8 @@ void main() {
 
       InboxChatRow row() => tester.widget<InboxChatRow>(find.byWidgetPredicate((w) => w is InboxChatRow && w.chat.network == 'claude'));
       late String first, second;
-      await once('a task', () => first = dm.write('Fix the list'), 'Working on 1 task');
-      await once('another', () => second = dm.write('Then the menu'), 'Working on 2 tasks');
+      await once('a task', () async => first = await dm.write('Fix the list'), 'Working on 1 task');
+      await once('another', () async => second = await dm.write('Then the menu'), 'Working on 2 tasks');
       await draws(() => dm.say(dm.stateOf(first).copyWith(status: ClaudeTaskStatus.running, doing: 'reading')));
       expect(words('Working on 2 tasks'), findsOneWidget);
       await once('one that asks', () => dm.say(dm.stateOf(second).copyWith(status: ClaudeTaskStatus.asking)), 'Waiting for your answer');
@@ -819,9 +828,9 @@ void main() {
       expect(await draws(() => app.set('plugin_claude', 'on')), greaterThanOrEqualTo(1));
       expect(find.byType(InboxChatRow), findsOneWidget);
       // The first word of a new day, by which every row says its time.
-      dm.say(dm.stateOf(first).copyWith(status: ClaudeTaskStatus.running));
+      await dm.say(dm.stateOf(first).copyWith(status: ClaudeTaskStatus.running));
       await settle(tester);
-      ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
+      AppCore.clock = () => DateTime.now().add(const Duration(days: 1));
       await once('a new day', () => dm.say(dm.stateOf(first).copyWith(doing: 'reading'), live: true), 'Working on 1 task');
       expect(tester.takeException(), isNull);
       await _shut(tester);
@@ -869,14 +878,13 @@ void main() {
       Inbox.instance = Inbox.of([telegram]);
       final club = VoiceChannel.make('Club', kind: SpaceKind.text);
       _device(FakeHub(), const [], own: [club]);
-      final room = Voice.instance.hangoutFor(club)!..messages = [HangoutMessage(id: 'a', from: 'maya', name: 'Maya', text: 'Hello', at: _ago(8).millisecondsSinceEpoch)];
+      final room = Voice.instance.hangoutFor(club)!;
+      await room.says(HangoutMessage(id: 'a', from: 'maya', name: 'Maya', text: 'Hello', at: _ago(8).millisecondsSinceEpoch));
       await _window(tester);
       expect(_order(), ['Friend 1', 'Friend 2', 'Friend 3', 'telegram 0', 'telegram 1', 'telegram 2', 'Club']);
       final comes = {
         'telegram 2': () => telegram.hear('c2', 'From the network'),
-        'Club': () => room
-          ..messages = [...room.messages, HangoutMessage(id: 'b', from: 'maya', name: 'Maya', text: 'In the space', at: DateTime.now().millisecondsSinceEpoch)]
-          ..notifyListeners(),
+        'Club': () => room.says(HangoutMessage(id: 'b', from: 'maya', name: 'Maya', text: 'In the space', at: DateTime.now().millisecondsSinceEpoch)),
         'Friend 3': () => _texts(phone, 3, 'A text'),
       };
       var remade = 0, popped = 0;
@@ -1150,11 +1158,18 @@ void main() {
     testWidgets('someone coming among a circle\'s members', (tester) async {
       _phone(1);
       final circle = _circle('7', 'Night Owls', {'General': SpaceKind.text});
-      _device(FakeHub(), [circle]);
+      // The roster is a feed of the core that holds both the circle and
+      // the room. Editing the adapter's copy cannot publish a greeting.
+      final line = _device(FakeHub(), const []);
       final room = Voice.instance.hangoutFor(circle.channels.single)!;
+      addTearDown(room.close);
+      final circles = Circles.instance..seat = room.store.seat;
+      await circles.join(circle);
+      await _opened(tester, circle.channels);
       for (var i = 1; i <= 10; i++) {
-        room.present['p$i'] = HangoutPerson('p$i', name: 'Person ${i * 10 + 10}');
+        await room.greets(HangoutPerson('p$i', name: 'Person ${i * 10 + 10}'));
       }
+      await circles.settled;
       await pumpScreen(tester, await loadSheet(tester), CircleMembersAside(seed: circle.seed, onClose: () {}), AppState(), size: const Size(268, 900), platform: 'desktop');
       Map<Key, Element> rows() => {for (final e in _all<CircleMemberRow>()) e.widget.key!: e};
       int anew(Map<Key, Element> before) {
@@ -1162,27 +1177,25 @@ void main() {
         return [for (final k in before.keys) if (now[k] != null && !identical(now[k], before[k])) k].length;
       }
 
-      Future<void> says(void Function() what) async {
-        what();
-        room.notifyListeners();
-        await _frame(tester);
-      }
-
       var before = rows();
       expect(before, hasLength(11), reason: 'ten people and this one');
-      await says(() => room.present['new'] = const HangoutPerson('new', name: 'Person 55'));
+      await room.greets(const HangoutPerson('new', name: 'Person 55'));
+      await _frame(tester);
       expect(rows(), hasLength(12));
       _perf('list34', 'members\' rows made anew when someone came into the middle of a circle\'s list of eleven', anew(before), 'rows');
       expect(anew(before), 0);
       expect([for (final e in _all<CircleMemberRow>()) (e.widget as CircleMemberRow).person.name].join(','), contains('Person 50,Person 55,Person 60'));
       // Gone, they are among the offline, below: a row of their own there.
       before = rows()..remove(const ValueKey('circle-member-new'));
-      await says(() => room.present.remove('new'));
+      line._events.add(RoomEvent(room.hubRoom, went: 'new'));
+      await circles.settled;
+      await _frame(tester);
       expect(rows(), hasLength(12));
       _perf('list34', 'the others\' rows made anew when they went again', anew(before), 'rows');
       expect(anew(before), 0);
       // A row whose own person changed says so.
-      await says(() => room.present['p5'] = const HangoutPerson('p5', name: 'Person 60', status: 'Out climbing'));
+      await room.greets(const HangoutPerson('p5', name: 'Person 60', status: 'Out climbing'));
+      await _frame(tester);
       expect(find.text('Out climbing'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _shut(tester);

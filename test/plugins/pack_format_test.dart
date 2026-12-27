@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/plugins/codes.dart' show signInCode;
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// The pack format "ghost-plugin/1" (packages/uplink_plugin_kit/lib/manifest.dart): the two example packs as the format gives them,
 /// then, for each issue code, a pack that breaks that and gives it at its path. The packs are the docs'
@@ -638,7 +638,7 @@ void main() {
   });
 
   group('sign-in codes a pack never acts on', () {
-    // Codes' finder (signInCode, Notifier.otp's rule to the letter) misses these, so a pack took them out of Messages,
+    // Codes' finder (core.signInCode) misses these, so a pack took them out of Messages,
     // marked them read and silenced them under words that said it never would (review, 2026-11-20).
     const missed = [
       'G-482913 is your Google verification code.',
@@ -661,7 +661,7 @@ void main() {
         expect(packMayHoldCode(text), isTrue, reason: text);
         expect(packMayAct(stranger(text)), isFalse, reason: text);
       }
-      expect(missed.every((t) => signInCode(t) == null), isTrue, reason: 'Codes\' own rule stays Notifier\'s');
+      expect(missed.every((t) => core.signInCode(t) == null), isTrue, reason: 'Codes\' own rule stays narrower');
     });
 
     test('the samples\' bills, receipts and parcels are still a pack\'s to act on', () {

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -191,7 +192,7 @@ class _VoiceChangerKeyScreenState extends State<VoiceChangerKeyScreen> {
 
   /// Hands the key to the voice changer, which says why where it isn't kept; that is shown under the field.
   Future<void> _save() async {
-    if (_busy || _key.text.trim().isEmpty) return;
+    if (_busy || core.spaceNonempty(_key.text) == null) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -248,7 +249,7 @@ class _VoiceChangerKeyScreenState extends State<VoiceChangerKeyScreen> {
                   onSubmitted: (_) => _save(),
                 ),
               ),
-              SettingRow(key: const ValueKey('changer-key-save'), icon: _icon(Lucide.check), label: _busy ? 'Asking ElevenLabs…' : (had ? 'Use this key instead' : 'Keep this key'), disabled: _busy || _key.text.trim().isEmpty, onPress: _save),
+              SettingRow(key: const ValueKey('changer-key-save'), icon: _icon(Lucide.check), label: _busy ? 'Asking ElevenLabs…' : (had ? 'Use this key instead' : 'Keep this key'), disabled: _busy || core.spaceNonempty(_key.text) == null, onPress: _save),
             ],
           ),
           if (_problem != null)

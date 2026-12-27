@@ -5,6 +5,7 @@
 /// device's switch.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -22,20 +23,17 @@ import '../../voice/voice.dart';
 import '../../voice/watch_together.dart';
 import '../common/common.dart';
 
-/// One thing a plugin offers in a call's menu, as the call's page draws it.
+/// One thing the call itself or a plugin offers in a call's menu, as the call's page draws it.
 @immutable
 class SpaceExtra {
-  const SpaceExtra({required this.label, required this.icon, required this.run, this.danger = false, this.builtIn = false, this.hint});
+  const SpaceExtra({required this.label, required this.icon, required this.run, this.danger = false, this.hint});
   final String label;
 
-  /// The line under it in the call's menu, where it is not the screen's or a plugin's.
+  /// The line under it in the call's menu, where its name doesn't say it all.
   final String? hint;
   final LucideIcon icon;
   final void Function(BuildContext context) run;
   final bool danger;
-
-  /// The app's own (Share screen), not a plugin's: where plugins' rows are marked, it is not.
-  final bool builtIn;
 }
 
 /// What the plugins have for the call [Voice] is in and for a space's header, asked of the registry afresh each time.
@@ -107,10 +105,14 @@ abstract final class CallPlugins {
     if (s == null || place == null) return const [];
     final banners = PluginRegistry.instance.widgetsIn(Slots.callBanner, context, place, AppStore(AppState.of(context)), inCircle: s.channel.circle != null, circleOn: _circleOn(s.channel));
     final media = CallMediaRuntime.current;
+    final extra = core.pageCallBanners(
+      music: media?.hasMusic == true, pads: media?.hasPads == true,
+      shownMusic: [for (final w in banners) w is MusicLine], shownPads: [for (final w in banners) w is SoundPlayedLine],
+    );
     return [
       ...banners,
-      if (media?.hasMusic == true && !banners.any((w) => w is MusicLine)) const MusicLine(),
-      if (media?.hasPads == true && !banners.any((w) => w is SoundPlayedLine)) const SoundPlayedLine(),
+      if (extra.music) const MusicLine(),
+      if (extra.pads) const SoundPlayedLine(),
     ];
   }
 }

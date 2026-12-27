@@ -22,7 +22,6 @@ class ProfilePanorama extends StatelessWidget {
     required this.subtitle,
     required this.onClose,
     this.leading,
-    this.center,
     this.dot,
     this.copy,
     this.usernameKey,
@@ -35,7 +34,7 @@ class ProfilePanorama extends StatelessWidget {
   static const faceSize = 58.0;
   final String banner, picture, subtitle;
   final Widget name, face;
-  final Widget? leading, center, dot, copy;
+  final Widget? leading, dot, copy;
   final Key? usernameKey;
   final VoidCallback onClose;
   final bool framed;
@@ -92,9 +91,8 @@ class ProfilePanorama extends StatelessWidget {
         start: framed ? 28 : 10,
         end: framed ? 28 : 10,
         top: framed ? 28 : 10,
-        child: Row(children: [
-          leading ?? const SizedBox(width: 30),
-          Expanded(child: Center(child: center)),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          leading ?? const SizedBox.shrink(),
           PanoramaButton(icon: Lucide.x, label: 'Close profile', onPressed: onClose),
         ]),
       ),

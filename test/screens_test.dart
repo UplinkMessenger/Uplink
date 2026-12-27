@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -12,7 +11,6 @@ import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart' show PluginsP
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show MarketplaceScreen;
 import 'package:ghost_messaging/plugins/settings.dart' show marketPluginsScreen;
 import 'package:ghost_messaging/ui/shell/split_handle.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/people/me.dart';
@@ -50,6 +48,7 @@ import 'package:ghost_messaging/plugins/ui.dart' show BrandFace, FilterButton, P
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summaries.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/look/background_picker.dart';
 import 'package:ghost_messaging/ui/chat/chat_settings.dart';
@@ -85,6 +84,9 @@ import 'package:glacier/glacier.dart';
 
 import 'support/fake_friends.dart';
 import 'support/fake_groups.dart';
+import 'support/space_store.dart';
+
+import 'support/listed_friends.dart';
 
 /// The screens drawn with made-up conversations, in light and dark, written to build/shots/ (run with
 /// `flutter test --update-goldens test/screens_test.dart`). Nothing here talks to Android: the channel is answered
@@ -611,6 +613,8 @@ void main() {
     tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
     addTearDown(tester.view.reset);
     _answerChannel();
+    Snoozed.instance.start(AppState());
+    addTearDown(Snoozed.instance.reset);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
     for (final dark in [false, true]) {
@@ -747,9 +751,7 @@ void main() {
       expect(players, findsNWidgets(2));
       expect(find.text('0:12'), findsOneWidget);
       expect(find.text('clip.mp4'), findsNothing, reason: 'one with a picture is not named');
-      // Under it, how large it came, and, it having come small from someone else, why. One nothing is known of says
-      // nothing.
-      expect(find.text('320 × 240 · 913 KB'), findsOneWidget);
+      // Under it, it having come small from someone else, why. One nothing is known of says nothing.
       expect(find.text(shrunkNote), findsOneWidget);
       // One no picture can be made of is still named, and can still be tried.
       expect(find.text('9864ade8-2512-4c3f-83b2-8d46dbb76b14.webm'), findsOneWidget);
@@ -866,6 +868,9 @@ void main() {
       }
       // Settings › Me and Friends joining: the number verified by a code texted to it, two accounts linked, X's
       // sign-in not set up on the server, a watch list, and one of them here and new.
+      // Leaving Friends joining marks it seen. Open its directory before
+      // seeding these screens so that first use cannot reset the relay state.
+      await tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
       Me.instance.seed(
         ready: true,
         listed: true,
@@ -897,7 +902,7 @@ void main() {
       expect(find.text('Text me a code'), findsOneWidget);
       // Not verified, on a server that has no texting service: the Me page says so in two words, and the page it
       // opens says why nothing can be sent.
-      Me.instance.seed(links: {'discord': 'matt'}, ways: const {'discord': 'signin', 'telegram': 'signin', 'x': 'off', 'bluesky': 'proof', 'mastodon': 'proof', 'github': 'proof'});
+      Me.instance.seed(ready: true, links: {'discord': 'matt'}, ways: const {'discord': 'signin', 'telegram': 'signin', 'x': 'off', 'bluesky': 'proof', 'mastodon': 'proof', 'github': 'proof'});
       await _shoot(tester, sheet, const SettingsSectionScreen('me'), '5-settings-me-unverified', dark: dark);
       expect(find.text('Not verified'), findsOneWidget);
       await _shoot(tester, sheet, const NumberScreen(own: '5550100142'), '5-settings-me-number-off', dark: dark);
@@ -917,7 +922,7 @@ void main() {
       await _shoot(tester, sheet, const SettingsSectionScreen('network'), '5-settings-network', dark: dark);
       expect(find.byKey(const ValueKey('routes-summary')), findsOneWidget);
       expect(find.text('Relay server'), findsWidgets);
-      expect(find.textContaining('Ready'), findsOneWidget);
+      expect(find.textContaining('Ready'), findsNothing, reason: 'a route that works has no line under its name');
       expect(find.textContaining('cannot send data texts'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsSectionScreen('routes-relay'), '5-settings-network-relay', dark: dark);
       expect(find.byKey(const ValueKey('route-page-hub')), findsOneWidget);
@@ -1158,12 +1163,12 @@ void main() {
       // Settings' list: no band since the Marketplace has it; and a row for each optional plugin that is on and has
       // something to set, under Plugin settings at its foot (Matt, 2026-12-12, GMFB-174), one switched off not among them.
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark, prefs: const {'plugin_humancheck': 'on', 'plugin_voicechanger': 'on'});
-      expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
+      expect(find.byKey(const ValueKey('plugins-band')), findsNothing);
       Finder row(String label) => find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == label, skipOffstage: false);
       expect(row('Human check'), findsOneWidget);
       expect(row('Voice changer'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_humancheck': 'off', 'plugin_voicechanger': 'on'});
-      expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
+      expect(find.byKey(const ValueKey('plugins-band')), findsNothing);
       expect(row('Human check'), findsNothing);
       expect(row('Voice changer'), findsOneWidget);
       // Kinds of text's own page: each kind, said in a line.
@@ -1302,7 +1307,7 @@ void main() {
       // Friends by username at the top: the field to add one, a request to answer, one sent, and a friend.
       final meStore = MemoryMeStore()..set('me_username', 'matt');
       await tester.runAsync(() => Me.instance.start(meStore, ValueNotifier(0), () => null));
-      final buddies = Buddies(_KeptBuddies([
+      final buddies = Buddies(ListedFriends([
         const Buddy(username: 'riley', id: 'r1', key: 'k', name: 'Riley Fox', bio: 'Climbing on Saturdays', state: 'invited'),
         const Buddy(username: 'noor', id: 'n1', key: 'k', state: 'asked'),
         const Buddy(username: 'jamie', id: 'j1', key: 'k', name: 'Jamie Lee', state: 'yes'),
@@ -1347,7 +1352,7 @@ void main() {
       expect(made.amAdmin, isTrue);
       // Its conversation: its name, how many are in it, the line that says it was made, and words alone to write.
       mine.threads[made.id] = 2;
-      await groups.refresh();
+      await mine.readAgain();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('group-$dark'), thread: 2, people: const [jordan, sam]), '15-groups-thread', dark: dark);
       expect(find.text('Weekend crew'), findsOneWidget);
       expect(find.text('3 members'), findsOneWidget);
@@ -1421,15 +1426,18 @@ void main() {
     for (final dark in [false, true]) {
       // No relay server is known to answer (a phone that has never reached one: once one has answered, friends
       // stay offered): the conversation offers encryption as it always did, and no friend.
-      Friends.instance = Friends(port);
       _mayaFriend = '';
       port.up = false;
+      final friends = Friends.instance = Friends(port);
+      await friends.start();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('none-$dark'), thread: 1, people: maya), '13-friends-none', dark: dark);
       expect(find.text('Add friend'), findsNothing);
       expect(find.text('Turn on'), findsOneWidget);
       // One answers: Add friend
       // stands where the offer of encryption stood.
-      port.up = true;
+      port
+        ..up = true
+        ..bump();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('offer-$dark'), thread: 1, people: maya), '13-friends-offer', dark: dark);
       expect(find.text('Add friend'), findsOneWidget);
       expect(find.text('Turn on'), findsNothing);
@@ -1451,22 +1459,23 @@ void main() {
       expect(_mayaFriend, 'yes');
       expect(find.text('Friend · encrypted'), findsOneWidget);
       expect(find.textContaining('wants to add you as a friend'), findsNothing);
-      // The conversation's settings say it, with the way to stop. (The words that said they are friends have gone
+      // The conversation's settings have the way to stop. (The words that said they are friends have gone
       // by then: they stand over the foot of the screen for a few seconds.)
       await tester.pump(const Duration(seconds: 6));
       await _settle(tester);
       await _shoot(tester, sheet, const ChatSettingsScreen(thread: 1, people: maya), '13-friends-settings', dark: dark);
-      expect(find.text('Friend · encrypted'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Friends'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('Remove friend'), 300, scrollable: find.byType(Scrollable).first);
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -160));
       await _shootAgain(tester, '13-friends-settings', dark: dark);
-      expect(find.text('Friends'), findsOneWidget);
-      await tester.tap(find.text('Friends'));
-      await _settle(tester);
+      expect(find.text('Remove friend'), findsOneWidget);
       await tester.tap(find.text('Remove friend'));
+      await _settle(tester);
+      // The question's own.
+      await tester.tap(find.text('Remove friend').last);
       await _settle(tester);
       expect(_mayaFriend, '');
       expect(find.text('Add friend'), findsOneWidget);
+      await friends.shutdown();
     }
   });
 
@@ -1494,7 +1503,7 @@ void main() {
       await tester.tap(send);
       await tester.pump();
       expect(find.text('On my way', findRichText: true), findsOneWidget, reason: 'the bubble, the composer emptied');
-      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'sending'), findsWidgets);
+      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sending'), findsWidgets);
       await _settle(tester);
       // And every other colour is as it was (Matt, of 0.7.15: "make sure this next update brings back all the
       // colors to the app, they're missing from virtually every place where we had colors before on all the message
@@ -1624,16 +1633,17 @@ void main() {
     final route = _IdRoute(keys.id);
     final store = MemoryHangoutStore();
     final now = DateTime(2026, 11, 15, 19, 40).millisecondsSinceEpoch;
-    store.keepMessages(channel.chatRoom, [
+    final seeded = [
       HangoutMessage(id: '1', from: 'a', name: 'Maya Chen', text: 'Starting the movie in 10, hop in', at: now),
       HangoutMessage(id: '2', from: 'a', name: 'Maya Chen', text: 'Bring snacks 🍿', at: now + 20000),
       HangoutMessage(id: '3', from: 'c', name: 'Riley', text: 'On my way!', at: now + 60000),
       HangoutMessage(id: '4', from: keys.id, name: 'Me', text: 'Saving you a seat', at: now + 90000),
-    ]);
+    ];
+    store.keepMessages(channel.chatRoom, seeded);
     store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}));
-    final seeded = store.messages(channel.chatRoom);
     final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store);
-    room.present.addAll({'a': const HangoutPerson('a', name: 'Maya Chen', inVoice: true), 'c': const HangoutPerson('c', name: 'Riley', guest: true, inVoice: true)});
+    await room.greets(const HangoutPerson('a', name: 'Maya Chen', inVoice: true));
+    await room.greets(const HangoutPerson('c', name: 'Riley', guest: true, inVoice: true));
     final v = Voice.instance;
     v.own = [channel];
     v.putHangout(room);
@@ -1718,9 +1728,8 @@ void main() {
       expect(find.text('Owner'), findsWidgets);
       expect(find.byType(GlacierScope), findsWidgets, reason: 'each section in its colour');
       v.session = s;
-      room.roster = Roster.first(channel.owner).next(assigned: {'a': Role.moderator});
-      room.messages = seeded;
-      store.keepMessages(channel.chatRoom, seeded);
+      await room.holds(seeded);
+      await room.muteForAll('b', false);
       await tester.pumpWidget(const SizedBox());
     }
   });
@@ -1737,10 +1746,11 @@ void main() {
     final route = _IdRoute(keys.id);
     final store = MemoryHangoutStore();
     final now = DateTime(2026, 11, 15, 19, 40).millisecondsSinceEpoch;
-    store.keepMessages(channel.chatRoom, [
+    final seeded = [
       HangoutMessage(id: '1', from: 'a', name: 'Maya Chen', text: 'Starting the movie in 10, hop in', at: now),
       HangoutMessage(id: '2', from: keys.id, name: 'Me', text: 'Saving you a seat', at: now + 90000),
-    ]);
+    ];
+    store.keepMessages(channel.chatRoom, seeded);
     final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store);
     final v = Voice.instance;
     v.own = [channel];
@@ -1898,6 +1908,11 @@ void main() {
       expect(find.text('Join voice'), findsOneWidget);
       expect(find.text('Chapter 4 tonight?'), findsOneWidget);
       expect(v.unreadIn(channel), 0);
+      // Somebody comes into its voice while it is read: it stays the chat.
+      v.putLook(channel.room, const ['a', 'c']);
+      await _settle(tester);
+      expect(find.bySemanticsLabel('People'), findsOneWidget);
+      expect(find.byType(HangoutChat), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
 
       // Two people talking in it: the row says so in green, and it opens on its call with a way to the chat.
@@ -1914,7 +1929,7 @@ void main() {
       await _shootAgain(tester, '20-space-live-call', dark: dark);
       expect(find.text('2 in voice'), findsOneWidget);
       expect(find.text('Maya Chen'), findsOneWidget, reason: 'by the names they gave the room');
-      expect(find.text('Join voice'), findsNothing, reason: 'the people themselves are pressed to join');
+      expect(find.text('Join voice'), findsOneWidget, reason: 'the button under the people says what a press does');
       expect(find.bySemanticsLabel('Join the call with 2 in it'), findsOneWidget);
       expect(find.byType(HangoutChat), findsNothing);
       // On the way in it says so, in the line the call then opens out of.
@@ -2094,7 +2109,6 @@ void main() {
       // contacts, the archive with its number, Settings) floating along the list's foot, as on the Mac. It
       // had stood up in a strip of its own at the window's right.
       expect(find.text('Choose a conversation'), findsOneWidget);
-      expect(find.text('Or start a new chat from the bar under the list.'), findsOneWidget);
       // Over the words, the logo that turns and not the still mark on its tile (test/ui/shell/pane_logo_test.dart).
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byKey(const ValueKey('pane-logo'))), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byType(GhostLogo)), findsNothing);
@@ -2590,31 +2604,4 @@ class _NoMedia implements VoiceMedia {
   void setPeerVolume(String id, double volume) {}
   @override
   void setPeerMuted(String id, bool muted) {}
-}
-
-/// Friends by username as kept, for a picture: nothing reaches anyone.
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }

@@ -1,5 +1,6 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
@@ -31,29 +32,42 @@ object AppLock {
     // A prior process's saved "open" is not an unlock in this process.
     @Volatile private var activeUnlock = false
 
+    internal enum class Change { Ignore, Refresh, Open, Close }
+
+    internal fun change(name: String, value: String?) = Core.ask("phone_lock_change") {
+        text(name)
+        optionalText(value)
+    }.run { Change.entries[get().toInt()] }
+
     fun preferenceChanged(context: Context, name: String, value: String?) {
-        if (name != PREF && name != PREVIEWS) return
-        if (name == PREF) activeUnlock = value == "open"
+        when (change(name, value)) {
+            Change.Ignore -> return
+            Change.Refresh -> Unit
+            Change.Open -> activeUnlock = true
+            Change.Close -> activeUnlock = false
+        }
         GhostWidgets.refresh(context)
     }
 
     private fun state(ui: SharedPreferences): String = ui.getString(PREF, "") ?: ""
 
     /** A PIN is set. */
-    fun isSet(context: Context): Boolean = state(context.getSharedPreferences("ui", Context.MODE_PRIVATE)).isNotEmpty()
+    fun isSet(context: Context): Boolean = Core.ask("phone_pin") {
+        text(state(context.getSharedPreferences("ui", Context.MODE_PRIVATE)))
+    }.flag()
 
-    fun showWords(ui: SharedPreferences, widget: Boolean = false): Boolean =
-        previewsAllowed(ui.getString(PREVIEWS, "on") == "on", state(ui), activeUnlock, widget, System.currentTimeMillis())
+    fun showWords(ui: SharedPreferences, widget: Boolean = false): Boolean = Core.ask("phone_previews") {
+        optionalText(ui.getString(PREVIEWS, null))
+        text(state(ui))
+        flag(activeUnlock)
+        flag(widget)
+        i64(System.currentTimeMillis())
+    }.flag()
 
     /** A launcher can keep an old RemoteViews row after this process dies. Redact its copy as soon as
      * the app goes away, so a delayed lock never relies on a callback at an exact time. */
-    internal fun previewsAllowed(enabled: Boolean, lock: String, unlocked: Boolean, widget: Boolean, now: Long): Boolean {
-        if (!enabled) return false
-        if (lock.isEmpty()) return true
-        if (lock == "open") return unlocked
-        val deadline = lock.toLongOrNull() ?: return false
-        return !widget && now < deadline
-    }
+    internal fun previewsAllowed(enabled: Boolean, lock: String, unlocked: Boolean, widget: Boolean, now: Long): Boolean =
+        Core.previews(enabled, lock, unlocked, widget, now)
 
     /** FLAG_SECURE on [activity]'s window, or off it. */
     fun secure(activity: Activity, on: Boolean) {

@@ -7,6 +7,7 @@
 /// its foot the way to the whole profile (lib/ui/people/profile.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -16,7 +17,6 @@ import 'package:glacier/glacier.dart';
 import '../look/interaction_motion.dart';
 
 import '../../art/app_icon.dart';
-import '../../friends/buddies.dart';
 import '../../app/island_notice.dart';
 import '../../app_state.dart';
 import '../../kit/gradient_fill.dart';
@@ -58,7 +58,7 @@ part 'profile_island.dart';
 const profileModes = [('online', 'Online'), ('away', 'Away'), ('busy', 'Busy'), ('invisible', 'Invisible')];
 
 /// [mode]'s word.
-String profileModeLabel(String mode) => profileModes.firstWhere((m) => m.$1 == mode, orElse: () => profileModes.first).$2;
+String profileModeLabel(String mode) => profileModes[core.screenPersonIndex([for (final m in profileModes) m.$1], mode) ?? 0].$2;
 
 /// The bubble in the rail. [onOpenProfile] opens the whole profile; [shown] while that is the page open.
 class ProfileBubble extends StatefulWidget {
@@ -367,12 +367,9 @@ class _PeekState extends State<_Peek> {
   /// Keeps the status written, and tells friends; nothing where it is as it was. Asked at Enter and as the card goes.
   void _saveStatus() {
     final me = Me.instance;
-    final words = _status.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (words == _savedStatus) return;
-    _savedStatus = words;
-    if (words == me.status) return;
-    me.setProfile(status: words);
-    Buddies.instance.shareProfile();
+    final edit = core.screenStatus((text: _status.text, saved: _savedStatus, current: me.status));
+    if (edit.edited) _savedStatus = edit.words;
+    if (edit.send) me.setProfile(status: edit.words);
   }
 
   @override
@@ -383,10 +380,8 @@ class _PeekState extends State<_Peek> {
     if (!widget.island) {
       scheduleMicrotask(() {
         final me = Me.instance;
-        final tidy = words.trim().replaceAll(RegExp(r'\s+'), ' ');
-        if (tidy == _savedStatus || tidy == me.status) return;
-        me.setProfile(status: tidy);
-        Buddies.instance.shareProfile();
+        final edit = core.screenStatus((text: words, saved: _savedStatus, current: me.status));
+        if (edit.send) me.setProfile(status: edit.words);
       });
     }
     _status.dispose();
@@ -398,8 +393,7 @@ class _PeekState extends State<_Peek> {
     widget.close();
     final picked = await pickProfilePicture(host);
     if (picked == null) return;
-    Me.instance.setPicture(picked);
-    Buddies.instance.shareProfile();
+    await Me.instance.setPicture(picked);
     if (host.mounted) toast(host, 'Your picture is set. Your friends will see it.');
   }
 
@@ -449,7 +443,7 @@ class _PeekState extends State<_Peek> {
                 if (specialBadgesOf(me.special).isNotEmpty) _badgePick(t),
               ]),
               usernameKey: const ValueKey('profile-peek-username'),
-              subtitle: [me.username == null ? 'No username yet'.t : '@${me.username}', 'Uplink', profileModeLabel(mode).t].join(' · '),
+              subtitle: [me.username == null ? 'No username yet'.t : '@${me.username}', profileModeLabel(mode).t].join(' · '),
               onClose: widget.close,
               leading: PanoramaButton(
                 key: const ValueKey('profile-peek-banner-change'),

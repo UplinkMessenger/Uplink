@@ -11,6 +11,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../app_core.dart';
+import '../net/net.dart';
 import '../sms.dart';
 import 'readers/expo.dart';
 import 'readers/figma.dart';
@@ -24,13 +28,21 @@ import 'work_net.dart';
 import 'work_reader.dart';
 
 /// Every app read here, in the order they are listed. GitHub is read by its plugin (lib/github/github.dart).
-const workReaders = <WorkReader>[NotionReader(), SentryReader(), VercelReader(), ExpoReader(), LinearReader(), FigmaReader()];
+const _readers = <WorkService, WorkReader>{
+  WorkService.notion: NotionReader(),
+  WorkService.sentry: SentryReader(),
+  WorkService.vercel: VercelReader(),
+  WorkService.expo: ExpoReader(),
+  WorkService.linear: LinearReader(),
+  WorkService.figma: FigmaReader(),
+};
+final workReaders = List<WorkReader>.unmodifiable(core.workNetwork().services.map((name) => _readers[WorkService.values.byName(name)]!));
 
-WorkReader? workReader(WorkService service) => workReaders.where((r) => r.service == service).firstOrNull;
+WorkReader? workReader(WorkService service) => _readers[service];
 
 class _Read {
-  _Read(this.until);
-  DateTime until;
+  _Read(this.ticket);
+  final int ticket;
   WorkItem? shown;
   late Future<WorkItem> result;
 }
@@ -49,7 +61,7 @@ class Work extends ChangeNotifier {
   @visibleForTesting
   static WorkSend? sendOverride;
 
-  static String vaultKey(String address) => 'work_accounts_${address.isEmpty ? 'local' : address.toLowerCase()}';
+  static String vaultKey(String address) => core.workVaultKey(address);
 
   /// The accounts of the Uplink account [address]; the ones before it are let go of.
   static Work forUser(String address) {
@@ -76,10 +88,8 @@ class Work extends ChangeNotifier {
     }
   }
 
-  static const keep = Duration(minutes: 3);
-
   /// Something under way is asked after this often while it is on the screen.
-  static const again = Duration(seconds: 20);
+  static final again = Duration(milliseconds: core.workNetwork().refresh);
 
   @visibleForTesting
   DateTime Function() now = DateTime.now;
@@ -90,8 +100,13 @@ class Work extends ChangeNotifier {
   final _turns = <WorkService, WorkTurns>{};
   final _memos = <String, Map<String, ({DateTime until, Future<Map<String, Object?>> answer})>>{};
 
-  /// Which account opened a place last, so the next link into it asks that one first.
-  final _opened = <String, String>{};
+  static int _next = 0;
+  final _seat = ++_next;
+  AppCore? _own;
+  core.Core? _core;
+  core.CorePart? _part;
+  late Future<core.WorkVault?> _opening;
+  String _kept = '';
   bool _closed = false;
   bool get active => !_closed;
 
@@ -105,22 +120,40 @@ class Work extends ChangeNotifier {
   bool get loaded => _loaded;
 
   List<WorkAccount> get accounts => List.unmodifiable(_accounts);
-  List<WorkAccount> of(WorkService service) => [for (final a in _accounts) if (a.service == service) a];
+  List<WorkAccount> of(WorkService service) => [for (final i in core.workServiceAccounts([for (final a in _accounts) a.service.name], service.name)) _accounts[i]];
   bool expired(WorkAccount a) => _expired.contains(a.key);
 
-  void _reset() {
+  @override
+  void dispose() {
+    if (!_closed) _reset(notify: false);
+    super.dispose();
+  }
+
+  void _reset({bool notify = true}) {
     _closed = true;
+    if (_core case final running?) {
+      running.remove(_part!);
+      running.workClose(_seat).whenComplete(() async => _own?.running.end()).ignore();
+    }
+    _kept = '';
     _accounts.clear();
     _reads.clear();
     _memos.clear();
     _version++;
-    scheduleMicrotask(notifyListeners);
+    if (notify) scheduleMicrotask(notifyListeners);
   }
 
-  void _changed() {
-    _version++;
+  void _show(core.WorkVault state) {
+    _version = state.version;
+    _kept = state.kept;
+    _accounts.clear();
+    if (_kept.isNotEmpty) _accounts.addAll((jsonDecode(_kept) as List).cast<Map>().map(WorkAccount.fromVault));
+    _expired
+      ..clear()
+      ..addAll(state.expired);
     _reads.clear();
     _memos.clear();
+    _loaded = true;
     notifyListeners();
   }
 
@@ -128,145 +161,163 @@ class Work extends ChangeNotifier {
 
   Future<void> _load() async {
     try {
-      final kept = await _read();
+      final kept = await _read() ?? '';
       if (_closed) return;
-      if (kept != null && kept.isNotEmpty) {
-        for (final a in jsonDecode(kept) as List) {
-          final account = WorkAccount.of(a);
-          if (account != null) _accounts.add(account);
-        }
+      _kept = kept;
+      if (_part == null) {
+        final app = Net.instance.app;
+        final host = app == null ? (_own = AppCore()) : AppCore.of(app);
+        final running = _core = host.running;
+        running.add(_part = core.CorePart(begin: (it) {
+          _opening = it.workOpen(seat: _seat, kept: _kept, version: _version);
+          if (_loaded) {
+            _opening.then((v) {
+              if (v != null && !_closed) _show(v);
+            }).ignore();
+          }
+        }));
+      } else {
+        _opening = _core!.workOpen(seat: _seat, kept: _kept, version: _version);
       }
-      _loaded = true;
-      // Told even where there are none: only now may an app be offered.
-      _changed();
+      final state = await _opening;
+      if (state == null) throw const WorkError(WorkTrouble.storage);
+      if (!_closed) _show(state);
     } catch (_) {
       _loading = null;
       throw const WorkError(WorkTrouble.storage);
     }
   }
 
-  /// One change after another, so two open pages can't write over each other.
-  Future<void> _save(List<WorkAccount> Function(List<WorkAccount>) next, bool Function() current) async {
+  /// A vault write is the only part of a change that touches the device. Publish after it succeeds.
+  Future<void> _save(WorkAccount account, {required bool remove, required bool Function() current}) async {
     await load();
     while (_saving != null) {
-      try {
-        await _saving;
-      } catch (_) {}
+      await _saving;
     }
     if (_closed || !current()) throw const WorkError(WorkTrouble.cancelled);
-    final list = next(_accounts);
+    final finished = Completer<void>();
+    _saving = finished.future;
     try {
-      await (_saving = _write(list.isEmpty ? '' : jsonEncode([for (final a in list) a.toJson()])));
+      final add = remove ? null : account.encode();
+      final next = await _core!.workPrepare(seat: _seat, key: account.key, add: add);
+      if (next == null) throw const WorkError(WorkTrouble.storage);
+      if (_closed || !current()) throw const WorkError(WorkTrouble.cancelled);
+      await _write(next);
+      if (_closed) throw const WorkError(WorkTrouble.cancelled);
+      final state = await _core!.workSaved(seat: _seat, key: account.key, add: add);
+      if (_closed || state == null) throw const WorkError(WorkTrouble.cancelled);
+      _show(state);
+    } on WorkError {
+      rethrow;
     } catch (_) {
       throw const WorkError(WorkTrouble.storage);
     } finally {
       _saving = null;
+      finished.complete();
     }
-    if (_closed) throw const WorkError(WorkTrouble.cancelled);
-    final settled = [...list];
-    _accounts
-      ..clear()
-      ..addAll(settled);
   }
 
   /// Adds the account [token] is of, or gives an account that is here already its new token.
   Future<WorkAccount> connect(WorkService service, String token, {required bool Function() current}) async {
     final reader = workReader(service);
-    final value = token.trim();
-    if (reader == null || !reader.looksLikeToken(value)) throw const WorkError(WorkTrouble.signedOut);
+    final value = core.workConnectValue(service.name, token);
+    if (reader == null || value == null) throw const WorkError(WorkTrouble.signedOut);
     final account = await reader.who(reader.ask(_send, value), value);
-    // The place of one it takes over from is kept, so a new token doesn't put the list in another order.
-    await _save((had) => had.any((a) => a.key == account.key) ? [for (final a in had) a.key == account.key ? account : a] : [...had, account], current);
-    _expired.remove(account.key);
-    _changed();
+    await _save(account, remove: false, current: current);
     return account;
   }
 
-  Future<void> disconnect(WorkAccount account) async {
-    await _save((had) => [for (final a in had) if (a.key != account.key) a], () => true);
-    _expired.remove(account.key);
-    _opened.removeWhere((_, key) => key == account.key);
-    _changed();
-  }
+  Future<void> disconnect(WorkAccount account) => _save(account, remove: true, current: () => true);
 
   /// What [link] last came to, for a card's first frame.
   WorkItem? shown(WorkLink link) => _reads[link.key]?.shown;
 
-  void forget(WorkLink link) => _reads.remove(link.key);
-
-  /// What [link] names, read with the first account that can open it. Throws a [WorkError] where none can.
-  Future<WorkItem> item(WorkLink link, {bool fresh = false}) {
-    final had = _reads[link.key];
-    if (!fresh && had != null && now().isBefore(had.until)) return had.result;
-    final read = _Read(now().add(keep))..shown = had?.shown;
-    read.result = _find(link, _version).then((item) {
-      read.shown = item;
-      // Under way: worth asking after again as soon as whoever draws it does.
-      if (item.moving) read.until = now().add(again - const Duration(seconds: 1));
-      return item;
-    }, onError: (Object e) {
-      read.shown = null;
-      // Busy or out of reach is no answer to keep.
-      if (e is WorkError && const {WorkTrouble.busy, WorkTrouble.offline, WorkTrouble.cancelled}.contains(e.trouble)) read.until = now().add(const Duration(seconds: 15));
-      throw e;
-    });
-    // Whoever asked may be gone from the screen by the time it fails.
-    read.result.ignore();
+  void forget(WorkLink link) {
     _reads.remove(link.key);
-    if (_reads.length >= 160) _reads.remove(_reads.keys.first);
-    return (_reads[link.key] = read).result;
+    _core?.workForget(_seat, link.key).ignore();
   }
 
-  Future<WorkItem> _find(WorkLink link, int version) async {
-    void check() {
-      if (_closed || version != _version) throw const WorkError(WorkTrouble.cancelled);
+  /// The core chooses when to refresh, which request to share and which account to ask next.
+  Future<WorkItem> item(WorkLink link, {bool fresh = false}) async {
+    if (!_loaded) await load();
+    if (_closed) throw const WorkError(WorkTrouble.cancelled);
+    final request = await _core!.workRead(seat: _seat, url: link.source, fresh: fresh, at: now().millisecondsSinceEpoch);
+    if (_closed || request == null || request.version != _version) throw const WorkError(WorkTrouble.cancelled);
+    final had = _reads[link.key];
+    if (request.reuse) {
+      if (had == null || had.ticket != request.ticket) throw const WorkError(WorkTrouble.cancelled);
+      return had.result;
     }
+    if (request.evicted case final key?) _reads.remove(key);
+    final read = _reads[link.key] = _Read(request.ticket)..shown = request.shown == null ? null : had?.shown;
+    read.result = _find(link, request).then((item) async {
+      await _finish(request, item.moving, null);
+      read.shown = item;
+      return item;
+    }, onError: (Object e) async {
+      read.shown = null;
+      await _finish(request, false, e is WorkError ? e.trouble : WorkTrouble.odd);
+      throw e;
+    });
+    return read.result;
+  }
 
-    if (!_loaded) {
-      await load();
-      // Reading the vault for the first time counts the version up; what was asked before that is still wanted.
-      version = _version;
+  Future<void> _finish(core.WorkRead request, bool moving, WorkTrouble? error) async {
+    final current = await _core!.workFinish(
+      seat: _seat, ticket: request.ticket, version: request.version, at: now().millisecondsSinceEpoch, moving: moving, error: error?.name,
+    );
+    if (!current || _closed) throw const WorkError(WorkTrouble.cancelled);
+  }
+
+  Future<core.WorkAttempt> _answer(WorkLink link, int version, int i, WorkTrouble? failure, {List<int> remaining = const []}) async {
+    final next = await _core!.workAnswered(
+      seat: _seat, url: link.source, version: version, index: i, error: failure?.name, remaining: remaining,
+    );
+    if (next == null || _closed || version != _version) throw const WorkError(WorkTrouble.cancelled);
+    if (next.expired case final key?) {
+      _expired.add(key);
+      scheduleMicrotask(notifyListeners);
     }
-    check();
+    return next;
+  }
+
+  Future<WorkItem> _find(WorkLink link, core.WorkRead request) async {
     final reader = workReader(link.service);
     if (reader == null) throw const WorkError(WorkTrouble.hidden);
-    final placed = '${link.service.name}/${link.place}';
-    int likely(WorkAccount a) => link.place.isNotEmpty && a.places.containsKey(link.place) ? 0 : _opened[placed] == a.key ? 1 : 2;
-    final mine = of(link.service);
-    final order = [for (var n = 0; n < 3; n++) for (final a in mine) if (likely(a) == n) a];
-    var trouble = mine.isEmpty ? WorkTrouble.hidden : WorkTrouble.signedOut;
-    for (final account in order) {
-      if (_expired.contains(account.key)) continue;
+    var step = request.attempt;
+    while (step.index != null) {
+      final i = step.index!;
+      if (_closed || request.version != _version) throw const WorkError(WorkTrouble.cancelled);
+      final account = _accounts[i];
+      WorkItem? item;
+      WorkTrouble? trouble;
       try {
-        final item = await _turnsOf(link.service).run(() => reader.read(_askAs(reader, account), account, link));
-        check();
-        if (link.place.isNotEmpty) _opened[placed] = account.key;
-        return item.of(account.id, account.name);
+        item = await _turnsOf(link.service).run(() => reader.read(_askAs(reader, account), account, link));
       } on WorkError catch (e) {
-        check();
         trouble = e.trouble;
-        if (e.trouble == WorkTrouble.signedOut && _expired.add(account.key)) scheduleMicrotask(notifyListeners);
-      } on Object {
-        // An answer in a shape this reader doesn't know is the app's to have changed, not a reason to fall over.
-        check();
+      } catch (_) {
         trouble = WorkTrouble.odd;
       }
+      step = await _answer(link, request.version, i, trouble, remaining: step.remaining);
+      if (item != null) return item.of(account.id, account.name);
     }
-    throw WorkError(trouble);
+    throw WorkError(WorkTrouble.values.byName(step.error!));
   }
 
   WorkAsk _askAs(WorkReader reader, WorkAccount account) => reader.ask(_send, account.token)..memo = _memos.putIfAbsent(account.key, () => {});
 
-  WorkTurns _turnsOf(WorkService s) => _turns[s] ??= WorkTurns(s == WorkService.notion ? 2 : 3);
+  WorkTurns _turnsOf(WorkService s) => _turns[s] ??= WorkTurns(core.workTurns(s.name));
 
   Future<void> _as(WorkItem item, Future<void> Function(WorkReader, WorkAsk, WorkAccount) what) async {
-    final account = of(item.link.service).where((a) => a.id == item.account).firstOrNull;
+    final version = _version;
+    final i = await _core?.workEditor(seat: _seat, url: item.link.source, id: item.account);
     final reader = workReader(item.link.service);
-    if (account == null || reader == null || _closed) throw const WorkError(WorkTrouble.cancelled);
+    if (i == null || reader == null || _closed || version != _version) throw const WorkError(WorkTrouble.cancelled);
+    final account = _accounts[i];
     try {
       await _turnsOf(item.link.service).run(() => what(reader, _askAs(reader, account), account));
     } on WorkError catch (e) {
-      if (e.trouble == WorkTrouble.signedOut && _expired.add(account.key)) notifyListeners();
+      await _answer(item.link, version, i, e.trouble);
       rethrow;
     }
     if (_closed) throw const WorkError(WorkTrouble.cancelled);

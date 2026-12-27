@@ -26,12 +26,12 @@ class _Room extends Fake implements PairRoom {
   bool blocked = false;
   int joins = 0;
   int closes = 0;
-  VoidCallback? joined;
+  VoidCallback? whenJoined;
   Completer<void>? pending;
   @override
   Future<bool> openRoom({void Function()? onCame}) async {
     joins++;
-    joined = onCame;
+    whenJoined = onCame;
     final before = closes;
     await pending?.future;
     return open = !blocked && before == closes;
@@ -132,7 +132,7 @@ void main() {
       await press(t, 'A new code');
       expect(room.codes.last, 'local-code-2');
       final count = room.codes.length;
-      room.joined!();
+      room.whenJoined!();
       expect(room.codes.length, count + 1);
       expect(room.codes.last, 'local-code-2');
       await press(t, show);
@@ -143,7 +143,7 @@ void main() {
       expect(room.finished, isTrue);
       expect(room.open, isFalse);
       final finalCount = room.codes.length;
-      room.joined!();
+      room.whenJoined!();
       expect(room.codes, hasLength(finalCount));
       expect(find.textContaining('$name linked'), findsWidgets);
       await close(t);

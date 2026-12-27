@@ -1,6 +1,7 @@
 /// What the system can say of what the app is spending, for the Performance plugin (lib/perf/app_usage.dart). Who
 /// reads it is chosen for the build (lib/perf/cpu_source.dart): a browser's can't.
 library;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 abstract class CpuSource {
   /// The processor time the whole app has used since it started, every thread of it together; null where this
@@ -22,11 +23,6 @@ abstract class CpuSource {
 /// numbers after it are its time in its own code and in the system's, in hundredths of a second. Null where the line
 /// is not one.
 ({String name, Duration used})? threadTime(String line) {
-  final open = line.indexOf('('), close = line.lastIndexOf(')');
-  if (open < 0 || close <= open) return null;
-  final rest = line.substring(close + 1).trim().split(RegExp(r'\s+'));
-  if (rest.length < 13) return null;
-  final own = int.tryParse(rest[11]), system = int.tryParse(rest[12]);
-  if (own == null || system == null) return null;
-  return (name: line.substring(open + 1, close), used: Duration(milliseconds: (own + system) * 10));
+  final thread = core.usageThread(line);
+  return thread == null ? null : (name: thread.name, used: Duration(microseconds: thread.micros));
 }

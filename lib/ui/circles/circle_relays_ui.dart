@@ -5,6 +5,7 @@
 /// presses one to withdraw it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -14,6 +15,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../circles/relay_offers.dart';
+import '../../kit/settings_kit.dart' show settingsRowSurface;
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../net/net.dart' show Net;
@@ -46,7 +48,9 @@ String relaySize(int bytes) {
 
 /// The name of [id] in [c], as the members list has it: "You" for this device's person, "Someone" where unknown.
 String _hostName(Circle c, String id) {
-  final p = circlePeople(c).where((p) => p.id == id).firstOrNull;
+  final people = circlePeople(c);
+  final i = core.screenPersonIndex([for (final p in people) p.id], id);
+  final p = i == null ? null : people[i];
   if (p == null || p.name.isEmpty) return 'Someone'.t;
   return p.me ? 'You'.t : ownWords(p.name);
 }
@@ -96,18 +100,26 @@ class CircleHostRow extends StatelessWidget {
           _ when !host.on && host.circlesChosen.isNotEmpty => 'Paused in Host Relay'.t,
           _ => 'Uses the limits in Host Relay.'.t,
         };
-        return Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
-          child: Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Host on this device'.t, style: pageText(t, t.fontSize('sm'), weight: 'medium')),
-              Text(hint, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
-              if (!selected && !offers.circles.relays.mayGrant(circle))
-                Text('Needs admin approval.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
-            ])),
-            SizedBox(width: t.space(2)),
-            LocalRelaySwitch(key: const ValueKey('circle-host-switch'), host: host, offers: offers, room: room, name: circle.name),
-          ]),
+        final toggle = localRelaySwitch(context, key: const ValueKey('circle-host-switch'), host: host, offers: offers, room: room, name: circle.name);
+        return GlacierPressable(
+          // The switch keeps the keyboard's focus and its own name for a screen reader.
+          canRequestFocus: false,
+          excludeSemantics: true,
+          haptic: HapticKind.selection,
+          onPressed: toggle.disabled ? null : () => toggle.onCheckedChange!(!selected),
+          builder: (context, state) => settingsRowSurface(context, state, Padding(
+            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Host on this device'.t, style: pageText(t, t.fontSize('sm'), weight: 'medium')),
+                Text(hint, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+                if (!selected && !offers.circles.relays.mayGrant(circle))
+                  Text('Needs admin approval.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+              ])),
+              SizedBox(width: t.space(2)),
+              toggle,
+            ]),
+          )),
         );
       },
     );
@@ -145,7 +157,7 @@ class CircleRelayOfferCard extends StatelessWidget {
             SizedBox(height: t.space(1)),
             Wrap(children: [
               action('circle-relay-accept', 'Accept'.t, () => relays.accept(circle, offer.relay), strong: true),
-              action('circle-relay-decline', 'Decline'.t, () => relays.decline(circle, offer.relay)),
+              action('circle-relay-decline', 'Decline'.t, () => relays.withdraw(circle, offer.relay)),
             ]),
           ]),
         ),
@@ -167,18 +179,21 @@ class CircleRelayRow extends StatelessWidget {
     final t = context.tokens;
     final circles = Circles.instance;
     final me = circles.signer?.id;
-    final mine = me != null && me == relay.host;
-    final may = mine || circles.relays.mayGrant(circle);
+    core.ScreenCircleRelay plan([String? local]) => core.screenCircleRelay(
+      me: me, host: relay.host, relay: relay.relay, grant: circles.relays.mayGrant(circle), local: local,
+    );
+    final access = plan();
+    final mine = access.mine, may = access.withdraw;
     final name = relay.host.isEmpty ? 'A member\'s relay'.t : (mine ? 'Your relay'.t : '{host}\'s relay'.tf({'host': _hostName(circle, relay.host)}));
     void menu() => showChoices(context, title: name, choices: [
           Choice('Withdraw relay', Lucide.unlink, () async {
             // Clear this host's saved selection too, or the next sync offers it again.
             final host = localHost ?? Net.instance.relayHost;
-            if (mine && host != null && host.relayId == relay.relay) {
+            if (host != null && plan(host.relayId).local) {
               final problem = await RelayOffers.instance.setLocalCircle(host, roomHashOf(circle), false);
               if (!context.mounted) return;
               // The local switch can be saved while disconnected. A signed grant can still be active.
-              final listed = circles.relaysOf(circle).any((r) => r.relay == relay.relay);
+              final listed = core.screenPersonIndex([for (final r in circles.relaysOf(circle)) r.relay], relay.relay) != null;
               final result = listed ? 'Hosting switched off for this circle. The relay is still listed.'.t : 'Relay withdrawn'.t;
               toast(context, problem?.t ?? result, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
               return;

@@ -18,10 +18,11 @@ import 'package:ghost_messaging/ui/settings/settings_panes.dart' show settingsSe
 
 import '../../support/direct_world.dart' show PlainCarrier;
 import '../../support/fake_p2p.dart';
+import '../../support/ledger_snapshot.dart';
 import '../../support/list_harness.dart';
 import '../../support/settings_actions.dart' show drawSettings, keyed;
 
-/// What Settings costs (the sixth performance audit, batch "settings"): what a letter typed in its search reads, splits
+/// What Settings costs (the sixth performance audit, batch "settings"): what a letter typed in its search reads
 /// and fetches, and what a message to or from a friend builds again while Settings is open. Each number is printed as
 /// `PERF|<finding>|<what>|<number>|<unit>`.
 void _perf(String finding, String what, num n, String unit) {
@@ -81,6 +82,13 @@ Future<void> _type(WidgetTester tester, String text) async {
 /// The rows the search shows, by name.
 List<String> _hits(WidgetTester tester) => [for (final r in tester.widgetList<SettingsSectionRow>(find.byType(SettingsSectionRow))) r.label];
 
+/// Every word of [query] starts a word of [text].
+bool _answers(String query, String text) {
+  List<String> words(String of) => fold(of).split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((w) => w.isNotEmpty).toList();
+  final want = words(query), have = words(text);
+  return want.isNotEmpty && want.every((w) => have.any((h) => h.startsWith(w)));
+}
+
 /// What the search found before it kept an index: every page read ([entriesOf]), and every line's words split, for one
 /// [query].
 List<(String, String?)> _asItWas(SettingsModel model, List<SettingsSection> sections, List<(String, String)> Function(SettingsSection) entriesOf, String query, {int limit = 40}) {
@@ -99,18 +107,18 @@ List<(String, String?)> _asItWas(SettingsModel model, List<SettingsSection> sect
       _ => '',
     };
     final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
-    if (settingsMatch(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') && !(duplicate && settingsMatch(query, s.label))) found.add((s, null));
+    if (_answers(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') && !(duplicate && _answers(query, s.label))) found.add((s, null));
     if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
     for (final (label, detail) in entriesOf(s)) {
       if (label == s.label || (s.inside != null && direct.contains(label)) || !seen.add('${s.id}|$label')) continue;
-      if (settingsMatch(query, '$label $detail ${s.label}')) settings.add((s, label));
+      if (_answers(query, '$label $detail ${s.label}')) settings.add((s, label));
     }
   }
   final ranked = List.generate(4, (_) => <(String, String?)>[]);
   final needle = fold(query.trim());
   for (final (section, setting) in [...found, ...settings]) {
     final label = fold(setting ?? section.label);
-    final rank = label == needle ? 0 : label.startsWith(needle) ? 1 : settingsMatch(query, label) ? 2 : 3;
+    final rank = label == needle ? 0 : label.startsWith(needle) ? 1 : _answers(query, label) ? 2 : 3;
     ranked[rank].add((section.id, setting));
   }
   return ranked.expand((group) => group).take(limit).toList();
@@ -196,24 +204,17 @@ void main() {
       expect(asked, 1);
     });
 
-    testWidgets('the pages read and the words split, for five letters', (tester) async {
+    testWidgets('the pages are read once for five letters', (tester) async {
       final probe = _probe();
       await drawSettings(tester, const SettingsScreen());
       probe.zero();
-      final splits = <int>[];
       for (final q in ['n', 'no', 'not', 'noti', 'notif']) {
-        final before = settingsWordSplits;
         await _type(tester, q);
-        splits.add(settingsWordSplits - before);
         expect(_hits(tester), isNotEmpty);
       }
       expect(_hits(tester), contains('Notifications'));
       _perf('settings1', 'times each page is read to type a five-letter word', probe.pages, 'reads');
-      _perf('settings1', 'times words are split for the first letter typed', splits.first, 'splits');
-      _perf('settings1', 'times words are split for the fifth letter typed', splits.last, 'splits');
       expect(probe.pages, 1);
-      expect(splits.first, lessThan(800));
-      expect(splits.skip(1), everyElement(lessThan(20)), reason: 'what is typed, and here and there a name not ranked before');
     });
 
     for (final language in ['en', 'tr']) {
@@ -430,7 +431,7 @@ void main() {
         var told = 0;
         model.addListener(() => told++);
         for (var i = 0; i < texts; i++) {
-          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', body: {'t': 'hello $i'}), only: {'hub'});
+          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', body: {'t': 'hello $i'}), only: {'hub'});
         }
         await pumpEventQueue();
         return told;
@@ -439,7 +440,7 @@ void main() {
       test('how often texts to a friend tell Settings to draw again', () async {
         final app = AppState();
         await Net.instance.start(app, carriers: [PlainCarrier('hub')]);
-        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text'), only: {'hub'});
+        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words'), only: {'hub'});
         expect(Net.instance.board!.used, isNotEmpty);
         final all = await told(app, 50);
         _perf('settings2', 'times 50 texts to a friend tell Settings to draw again', all, 'times');
@@ -453,10 +454,10 @@ void main() {
         for (var i = 0; i < 400 && !(Net.instance.p2p!.loaded && Net.instance.p2p!.card != null && Net.instance.ledger!.loaded); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
-        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text'), only: {'hub'});
+        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words'), only: {'hub'});
         final before = Net.instance.direct.value;
         final all = await told(app, 50);
-        expect(Net.instance.ledger!.sentTo(sam.id), hasLength(51));
+        expect((await ledgerSnapshot(Net.instance.ledger!, me.id, sam.id)).sentTo(sam.id), hasLength(51));
         _perf('settings2', 'times 50 texts to a friend tell Settings to draw again, with Direct on', all, 'times');
         _perf('settings2', 'of those, by way of Direct\'s own news (the ledger)', Net.instance.direct.value - before, 'times');
         // The ledger (lib/net/ledger.dart) tells of what it found of a relay, not of each message it lists.
@@ -468,7 +469,7 @@ void main() {
         final app = AppState();
         await tester.runAsync(() async {
           await Net.instance.start(app, carriers: [PlainCarrier('hub'), PlainCarrier('sms')]);
-          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
         });
         await drawSettings(tester, const SettingsSectionScreen('routes-lately'), app: app, size: const Size(412, 1400));
         final model = tester.widget<SectionPage>(find.byType(SectionPage)).model;
@@ -478,7 +479,7 @@ void main() {
         expect(said(), 'Last sent by Relay server, just now; nothing has come lately.');
         for (final route in ['sms', 'hub']) {
           await tester.runAsync(() async {
-            (Net.instance.board!.carrier(route)! as PlainCarrier).take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', ack: false).encode())));
+            (Net.instance.board!.carrier(route)! as PlainCarrier).take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'words', ack: false).encode())));
             for (var i = 0; i < 400 && Net.instance.board!.used[sam.id]?.cameBy != route; i++) {
               await Future<void>.delayed(const Duration(milliseconds: 5));
             }
@@ -502,7 +503,7 @@ void main() {
         await drawSettings(tester, const SettingsSectionScreen('network'), app: app, size: const Size(412, 2000));
         expect(keyed('routes-people'), findsOneWidget);
         expect(keyed('routes-lately'), findsNothing);
-        await tester.runAsync(() => Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'}));
+        await tester.runAsync(() => Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'}));
         await tester.pump();
         expect(keyed('routes-lately'), findsOneWidget);
         await tester.runAsync(() => Net.instance.forgetRoutesUsed());

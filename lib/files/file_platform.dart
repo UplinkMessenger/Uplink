@@ -5,6 +5,7 @@ import '../app/native_client.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 
 import '../desktop/platform.dart' show MacPlatform;
@@ -34,40 +35,56 @@ class FilePlatform {
   static const _system = MethodChannel('ghost_desktop/system');
   static const _drop = MethodChannel('ghost_desktop/drop');
 
-  /// Whether this is a computer's app, or the Android phone's: never a browser, which has neither's channels.
-  static bool get _desktop => NativeClient.current == NativeClient.desktop;
-  static bool get _phone => NativeClient.current == NativeClient.android;
-
-  /// A page in a browser whose build has Files spaces (Sms.browserFiles): it picks, takes drops and saves through
-  /// lib/files/browser_files.dart, with files that are no paths.
-  static bool get _browser => kIsWeb && Sms.browserFiles;
-
-  /// An iPhone or iPad of its own: pictures from Photos (ios/Runner/DeskChannels.swift `pickPictures`), each copied into
-  /// the app's folder first, so they go once they are up, as a phone's do. No other kind of file yet.
-  static bool get _photos => NativeClient.current == NativeClient.iphone && Sms.standalone;
+  static core.FileSystemHost? _previous;
+  static late core.FileServices _available;
+  static core.FileServices get _services {
+    final core.FileSystemHost host = (
+      client: NativeClient.current.name,
+      web: kIsWeb,
+      mac: PlatformInfo.isMacOS,
+      standalone: Sms.standalone,
+      browserFiles: Sms.browserFiles,
+    );
+    if (host != _previous) {
+      _available = core.filesServices(host);
+      _previous = host;
+    }
+    return _available;
+  }
 
   /// Whether this device can choose files at all.
-  static bool get canPick => NativeClient.current.nativeFiles || _browser;
+  static bool get canPick => _services.pick;
 
   /// Whether this device can choose pictures to go with a message: wherever it can choose files, and an iPhone or iPad
   /// from Photos.
-  static bool get canPickPictures => canPick || _photos;
+  static bool get canPickPictures => _services.pictures;
 
   /// Whether files can be dragged onto the window here.
-  static bool get canDrop => (!kIsWeb && PlatformInfo.isMacOS) || _browser;
+  static bool get canDrop => _services.drop;
 
   /// Whether a file can be opened in another app from here: not in a browser, where it would be opened in a tab of
   /// the app's own address (docs/network/open-network.md, part 6).
-  static bool get canOpen => !kIsWeb;
+  static bool get canOpen => _services.open;
 
   /// Files chosen with the device's own picker, at most [most] where the picker can be told; none where it was put
   /// away. On an iPhone or iPad, pictures from Photos ([canPickPictures]).
-  static Future<List<PickedFile>> pick({int most = 50}) async {
-    if (most < 1) return const [];
-    if (_photos) return [for (final p in await MacPlatform.pickPictures(most: most)) (path: p, owned: true)];
-    if (_phone) return keepPicked((await Sms.instance.pickFiles()).take(most));
-    return [for (final p in await pickPaths(most: most)) (path: p, owned: false)];
+  static Future<List<PickedFile>> pick({int? most}) async {
+    final plan = _pickPlan(most, paths: false);
+    return switch (plan.route) {
+      core.FilePickRoute.none => const [],
+      core.FilePickRoute.photos => [for (final p in await MacPlatform.pickPictures(most: plan.most)) (path: p, owned: true)],
+      core.FilePickRoute.android => await keepPicked((await Sms.instance.pickFiles()).take(plan.most)),
+      core.FilePickRoute.linux || core.FilePickRoute.panel => [for (final p in await _paths(plan)) (path: p, owned: false)],
+    };
   }
+
+  static core.FilePickPlan _pickPlan(int? most, {required bool paths}) => core.filesPickPlan(
+    most: most,
+    photos: !paths && _services.photos,
+    android: !paths && _services.android,
+    web: kIsWeb,
+    linux: PlatformInfo.isLinux,
+  );
 
   /// A selection belongs to the caller only after every Android copy succeeds.
   /// If a later item fails, remove only the temporary copies made here.
@@ -95,10 +112,12 @@ class FilePlatform {
 
   /// A computer's own panel for any file: the paths chosen. Also what a Telegram chat's + uses on a computer
   /// (lib/desktop/remote.dart).
-  static Future<List<String>> pickPaths({int most = 50}) async {
-    if (most < 1) return const [];
-    // Linux: the desktop's own chooser (lib/desktop/linux_dialogs.dart).
-    if (!kIsWeb && PlatformInfo.isLinux) return linuxPick(most: most, run: runPicker);
+  static Future<List<String>> pickPaths({int? most}) => _paths(_pickPlan(most, paths: true));
+
+  static Future<List<String>> _paths(core.FilePickPlan plan) async {
+    final most = plan.most;
+    if (plan.route == core.FilePickRoute.none) return const [];
+    if (plan.route == core.FilePickRoute.linux) return linuxPick(most: most, run: runPicker);
     try {
       final paths = await _system.invokeMethod<List>('pickFiles', {'most': most}) ?? const [];
       return [for (final p in paths.take(most)) '$p'];
@@ -120,31 +139,35 @@ class FilePlatform {
   }
 
   /// Whether a file can be saved out of the app here (an iPhone's Files export is not built yet).
-  static bool get canSave => NativeClient.current.nativeFiles || _browser;
+  static bool get canSave => _services.saving != core.FileExport.unavailable;
 
   /// Saves the file at [path] where the person says, under [name]: where it went in words, or null where it was not
   /// saved.
   static Future<String?> save(String path, String name, String mime) async {
-    if (!canSave) return null;
+    final saving = _services.saving;
+    if (saving == core.FileExport.unavailable) return null;
     // A browser: what came down is held in the tab under [path], and saved to the browser's downloads from there.
-    if (_browser) {
+    if (saving == core.FileExport.browser) {
       BrowserFiles.save(path, name);
       return 'Saved to your downloads';
     }
-    if (_phone) return await Sms.instance.saveFile(path, name, mime) ? 'Saved' : null;
-    if (!kIsWeb && PlatformInfo.isMacOS) {
+    if (saving == core.FileExport.android) return await Sms.instance.saveFile(path, name, mime) ? 'Saved' : null;
+    if (saving == core.FileExport.mac) {
       final to = await _system.invokeMethod<String>('saveFile', {'name': name});
       if (to == null) return null;
       await File(path).copy(to);
       return 'Saved to ${to.split('/').reversed.skip(1).firstOrNull ?? 'your Mac'}';
     }
     // Elsewhere: into Downloads, under a name not already taken.
-    final home = PlatformInfo.environment['USERPROFILE'] ?? PlatformInfo.environment['HOME'] ?? Directory.systemTemp.path;
-    final dir = Directory('$home${PlatformInfo.pathSeparator}Downloads')..createSync(recursive: true);
+    String? downloads([String? temp]) => core.filesDownloadFolder(
+      profile: PlatformInfo.environment['USERPROFILE'], home: PlatformInfo.environment['HOME'],
+      temp: temp, separator: PlatformInfo.pathSeparator,
+    );
+    final dir = Directory(downloads() ?? downloads(Directory.systemTemp.path)!)..createSync(recursive: true);
     var target = File('${dir.path}${PlatformInfo.pathSeparator}$name');
-    final dot = name.lastIndexOf('.');
     for (var n = 2; target.existsSync(); n++) {
-      target = File('${dir.path}${PlatformInfo.pathSeparator}${dot > 0 ? '${name.substring(0, dot)} ($n)${name.substring(dot)}' : '$name ($n)'}');
+      final copy = core.filesExportName(name, n);
+      target = File(dir.path + PlatformInfo.pathSeparator + copy);
     }
     await File(path).copy(target.path);
     // A received file's mark goes with it: a copy made in Downloads is as much from the internet as it was.
@@ -154,24 +177,24 @@ class FilePlatform {
 
   /// Whether a picture can be put on the clipboard here, to paste into another app (GMFB-92): Android and a Mac.
   /// Windows and Linux have no way in yet.
-  static bool get canCopyPicture => _phone || (!kIsWeb && PlatformInfo.isMacOS);
+  static bool get canCopyPicture => _services.share;
 
   /// Puts the picture at [path] on the clipboard: whether it went.
   static Future<bool> copyPicture(String path, String name) async {
     try {
-      if (_phone) return await Sms.instance.copyPicture(path, name);
-      if (!kIsWeb && PlatformInfo.isMacOS) return await _system.invokeMethod<bool>('copyImage', {'path': path}) ?? false;
+      if (_services.android) return await Sms.instance.copyPicture(path, name);
+      if (canCopyPicture) return await _system.invokeMethod<bool>('copyImage', {'path': path}) ?? false;
     } catch (_) {}
     return false;
   }
 
   /// Whether this device can share a file to another app.
-  static bool get canShare => _phone || (!kIsWeb && PlatformInfo.isMacOS);
+  static bool get canShare => _services.share;
 
   /// Hands the file at [path] to the system to share with another app: on Android and a Mac, nothing elsewhere.
   static Future<void> share(String path, String name, String mime) async {
-    if (_phone) return Sms.instance.shareFile(path, name, mime);
-    if (!kIsWeb && PlatformInfo.isMacOS) await _system.invokeMethod('shareFile', {'path': path});
+    if (_services.android) return Sms.instance.shareFile(path, name, mime);
+    if (canShare) await _system.invokeMethod('shareFile', {'path': path});
   }
 
   /// Whether a file named [name] runs something when opened ([programEnding]): offered as Show in its folder, never Open.
@@ -182,33 +205,47 @@ class FilePlatform {
   /// its first bytes ([programInside]), nor anything that is no file of
   /// this device's (a folder, an address).
   static Future<bool> open(String path, String name) async {
-    if (!canOpen || programEndingOf(path, name) != null || programInside(path)) return false;
-    if (_phone) {
-      await Sms.instance.openFile(path, name: name);
-      return true;
+    bool? named, program, regular;
+    while (true) {
+      final step = core.filesOpenStep(enabled: canOpen, android: _services.android, named: named, program: program, regular: regular);
+      switch (step) {
+        case core.FileOpenStep.refuse:
+          return false;
+        case core.FileOpenStep.checkName:
+          named = programEndingOf(path, name) != null;
+        case core.FileOpenStep.checkHeader:
+          program = programInside(path);
+        case core.FileOpenStep.checkFile:
+          regular = FileSystemEntity.typeSync(path) == FileSystemEntityType.file;
+        case core.FileOpenStep.android:
+          await Sms.instance.openFile(path, name: name);
+          return true;
+        case core.FileOpenStep.desktop:
+          final (opener, args) = opening(path, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux);
+          await run(opener, args);
+          return true;
+      }
     }
-    if (FileSystemEntity.typeSync(path) != FileSystemEntityType.file) return false;
-    final (opener, args) = opening(path, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux);
-    await run(opener, args);
-    return true;
   }
 
   /// What a computer opens the file at [path] with.
   @visibleForTesting
-  static (String, List<String>) opening(String path, {bool windows = false, bool linux = false}) => 
-      // Windows' explorer takes a / for one of its own switches: a path with one opened the Documents folder instead.
-      windows ? _explorer(path.replaceAll('/', r'\')) : (linux ? 'xdg-open' : 'open', [path]);
+  static (String, List<String>) opening(String path, {bool windows = false, bool linux = false}) =>
+      _commands(path, windows, linux, false).single;
 
-  /// Windows' explorer, given [path]: to open it, or to show it in its folder.
-  ///
-  /// It reads its command line itself and takes a comma for the end of a path, unless the path is in quotes, and Dart
-  /// puts quotes only where there is a space. So a path with a comma and no space is given by PowerShell, which passes
-  /// on what it is told as it is. No path on Windows has a `"` in it; a `'`, and the curly ones PowerShell reads as one,
-  /// are doubled.
-  static (String, List<String>) _explorer(String path, {bool select = false}) {
-    if (!path.contains(',') || path.contains(' ')) return (windowsProgram('explorer.exe'), [if (select) '/select,', path]);
-    final said = path.replaceAllMapped(RegExp("['\u2018\u2019\u201a\u201b]"), (m) => '${m[0]}${m[0]}');
-    return (windowsPowerShell, ['-NoProfile', '-NonInteractive', '-Command', "Start-Process '${windowsProgram('explorer.exe')}' -ArgumentList '${select ? '/select,' : ''}\"$said\"'"]);
+  static List<(String, List<String>)> _commands(String path, bool windows, bool linux, bool reveal) {
+    final steps = core.filesLaunch(
+      path: path,
+      reveal: reveal,
+      host: (
+        windows: windows,
+        linux: linux,
+        explorer: windows ? windowsProgram('explorer.exe') : '',
+        powershell: windows ? windowsPowerShell : '',
+        uri: linux ? Uri.file(path, windows: false).toString() : '',
+      ),
+    );
+    return [for (final step in steps) (step.program, step.args)];
   }
 
   /// Starts a program of the system's and waits for it. Replaced in a test.
@@ -225,34 +262,26 @@ class FilePlatform {
   }
 
   /// Whether a file can be shown in its folder: a computer's app.
-  static bool get canReveal => _desktop;
+  static bool get canReveal => _services.reveal;
 
   /// What showing a file in its folder is called here.
   static String get revealWord => PlatformInfo.isMacOS ? 'Show in Finder'.t : 'Show in folder'.t;
 
   /// Shows the file at [path] in its folder, selected there; it is not opened.
   static Future<void> reveal(String path) async {
-    if (!_desktop) return;
+    if (!canReveal) return;
     for (final (program, args) in revealing(path, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux)) {
       final said = await run(program, args);
       // Windows' explorer answers 1 though it did as it was asked.
-      if (said == 0 || PlatformInfo.isWindows) return;
+      if (core.filesRevealed(said, PlatformInfo.isWindows)) return;
     }
   }
 
   /// What shows the file at [path] in its folder, each to be tried where the one before could not. On Linux the file
   /// manager is asked to select it, as browsers ask; one that can't is given the folder alone.
   @visibleForTesting
-  static List<(String, List<String>)> revealing(String path, {bool windows = false, bool linux = false}) {
-    if (windows) return [_explorer(path.replaceAll('/', r'\'), select: true)];
-    if (!linux) return [('open', ['-R', path])];
-    // A comma would end the one address in dbus-send's list of them.
-    final address = Uri.file(path, windows: false).toString().replaceAll(',', '%2C');
-    return [
-      ('dbus-send', ['--session', '--print-reply', '--dest=org.freedesktop.FileManager1', '--type=method_call', '/org/freedesktop/FileManager1', 'org.freedesktop.FileManager1.ShowItems', 'array:string:$address', 'string:']),
-      ('xdg-open', [path.substring(0, path.lastIndexOf('/') + 1)]),
-    ];
-  }
+  static List<(String, List<String>)> revealing(String path, {bool windows = false, bool linux = false}) =>
+      _commands(path, windows, linux, true);
 
   // --- files dropped on the window -----------------------------------------------------------------------------------
 
@@ -286,15 +315,16 @@ class FilePlatform {
         return null;
       });
     }
-    _targets = (_targets + (on ? 1 : -1)).clamp(0, 1 << 20);
-    unawaited(_drop.invokeMethod('target', {'on': _targets > 0}).catchError((_) => null));
+    final target = core.filesDropTarget(_targets, on);
+    _targets = target.count;
+    unawaited(_drop.invokeMethod('target', {'on': target.active}).catchError((_) => null));
   }
 
   // --- files shared in from other apps (Android) ---------------------------------------------------------------------
 
   /// Files another app shared in: their content addresses, as they come and (once, at start) any that came before.
   static Stream<List<String>> sharedIn() async* {
-    if (!_phone) return;
+    if (!_services.android) return;
     try {
       final before = await Sms.instance.sharedFiles();
       if (before.isNotEmpty) yield before;

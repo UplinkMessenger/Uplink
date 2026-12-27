@@ -1,5 +1,5 @@
-// The chunk maps that let an update fetch only the parts that changed (tool/lib/update_chunks.mjs). The Rust code in
-// native/uplink-update must write the same bytes, so this needs cargo. Run with node --test.
+// The chunk maps that let an update fetch only the parts that changed (tool/lib/update_chunks.mjs), made by the core
+// (native/core), so this needs cargo. Run with node --test.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -11,12 +11,8 @@ import { fileURLToPath } from 'node:url';
 import {
   HEADER_BYTES,
   MAX_MAP_BYTES,
-  chunkBuffer,
-  chunkFile,
+  chunkMap,
   decodeChunkMap,
-  encodeChunkMap,
-  gearTable,
-  nativeChunkMap,
   remoteInstallChunkMaps,
   writeChunkMap,
 } from '../lib/update_chunks.mjs';
@@ -34,69 +30,50 @@ function deterministicBytes(length, seed = 0x12345678) {
   return out;
 }
 
-test('FastCDC-32 and UCMAP01 match the cross-language golden vector', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'ucm-golden-'));
+/** The map of [data], as of a package in a file. */
+function mapOf(data, t) {
+  const dir = mkdtempSync(join(tmpdir(), 'ucm-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-
-  const data = deterministicBytes(200000);
-  const path = join(dir, 'fixture.bin');
+  const path = join(dir, 'résumé 1.apk');
   writeFileSync(path, data);
+  return chunkMap(path);
+}
 
-  const fromBuf = chunkBuffer(data);
-  const fromFile = chunkFile(path);
-  const encoded = encodeChunkMap(fromBuf);
-  const encodedFile = encodeChunkMap(fromFile);
+const hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-  assert.equal(gearTable()[0], 5797898);
-  assert.equal(gearTable()[255], 3360335779);
-  assert.deepEqual(encoded, encodedFile);
-  assert.deepEqual(nativeChunkMap(path), encoded);
-  assert.equal(fromBuf.fileSha256, '963f21c518dd9b178077d6e9124a0a716d9b3b7115f994ee8eaf2c5f18c16652');
-  assert.deepEqual(fromBuf.chunks.map(c => c.length), [72931, 39793, 68919, 18357]);
+test('a map has the bytes every app out there reads', t => {
+  const data = deterministicBytes(200000);
+  const encoded = mapOf(data, t);
   assert.equal(encoded.length, 208);
-  assert.equal(
-    createHash('sha256').update(encoded).digest('hex'),
-    '1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db',
-  );
+  assert.equal(hex(encoded), '1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db');
 
-  const decoded = decodeChunkMap(encoded, {
-    expectedSize: data.length,
-    expectedSha256: fromBuf.fileSha256,
-  });
+  const decoded = decodeChunkMap(encoded, { expectedSize: data.length, expectedSha256: hex(data) });
   assert.equal(decoded.fileSize, data.length);
-  assert.equal(decoded.fileSha256, fromBuf.fileSha256);
+  assert.equal(decoded.fileSha256, '963f21c518dd9b178077d6e9124a0a716d9b3b7115f994ee8eaf2c5f18c16652');
   assert.deepEqual(decoded.chunks.map(c => c.length), [72931, 39793, 68919, 18357]);
 });
 
-test('the generator runs on the host even when Cargo defaults to cross-compilation', () => {
+test('so it does at the edges of chunks and of what is read at once', t => {
+  const maps = [0, 1, 16384, 16385, 65536, 262144, 524289, 4194305].map(size => mapOf(deterministicBytes(size), t));
+  // As the JavaScript wrote them that made the maps until 2026-12-25.
+  assert.equal(hex(Buffer.concat([...maps, mapOf(Buffer.alloc(1048576), t)])), 'a68af7d444bd72466d6c1d9c376edcf2f323eb422a850172d2616ad1ac6c1744');
+});
+
+test('the program is for this computer even when Cargo builds for another', () => {
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
-    import { nativeChunkMap } from './tool/lib/update_chunks.mjs';
-    process.stdout.write(nativeChunkMap('native/uplink-update/Cargo.toml'));
+    import { chunkMap } from './tool/lib/update_chunks.mjs';
+    process.stdout.write(chunkMap('native/core/Cargo.toml'));
   `], {
     cwd: ROOT,
     env: { ...process.env, CARGO_BUILD_TARGET: 'aarch64-linux-android' },
   });
   assert.equal(result.status, 0, result.stderr.toString());
-  assert.deepEqual(result.stdout, encodeChunkMap(chunkFile(join(ROOT, 'native/uplink-update/Cargo.toml'))));
+  assert.deepEqual(result.stdout, chunkMap(join(ROOT, 'native/core/Cargo.toml')));
 });
 
-test('Rust emits the original wire format across cut and buffer boundaries', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'ucm-parity-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, 'résumé 1.apk');
-  for (const size of [0, 1, 16384, 16385, 65536, 262144, 524289, 4194305]) {
-    const data = deterministicBytes(size);
-    writeFileSync(path, data);
-    assert.deepEqual(nativeChunkMap(path), encodeChunkMap(chunkBuffer(data)), 'size ' + size);
-  }
-  writeFileSync(path, Buffer.alloc(1048576));
-  assert.deepEqual(nativeChunkMap(path), encodeChunkMap(chunkFile(path)));
-});
-
-test('decodeChunkMap rejects corrupt, truncated, mismatched, or out-of-bounds maps', () => {
+test('decodeChunkMap rejects corrupt, truncated, mismatched, or out-of-bounds maps', t => {
   const data = deterministicBytes(200000);
-  const map = chunkBuffer(data);
-  const valid = encodeChunkMap(map);
+  const valid = mapOf(data, t);
 
   // Truncated
   assert.throws(() => decodeChunkMap(valid.subarray(0, HEADER_BYTES - 1)));
@@ -172,9 +149,6 @@ test('writeChunkMap creates immutable chunks/<sha256>.ucm, valid remote shell sc
 });
 
 test('content-defined chunking preserves high reuse across shifted edits', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'ucm-reuse-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-
   // Build v1 (2 MiB) and v2 where 128 KiB is inserted in the middle, shifting everything after it.
   const head = deterministicBytes(900 * 1024, 0x11111111);
   const middleOld = deterministicBytes(120 * 1024, 0x22222222);
@@ -183,13 +157,8 @@ test('content-defined chunking preserves high reuse across shifted edits', t => 
 
   const v1 = Buffer.concat([head, middleOld, tail]);
   const v2 = Buffer.concat([head, middleNew, tail]);
-  const v1Path = join(dir, 'v1.bin');
-  const v2Path = join(dir, 'v2.bin');
-  writeFileSync(v1Path, v1);
-  writeFileSync(v2Path, v2);
-
-  const base = chunkFile(v1Path);
-  const target = chunkFile(v2Path);
+  const base = decodeChunkMap(mapOf(v1, t));
+  const target = decodeChunkMap(mapOf(v2, t));
   const baseHashes = new Set(base.chunks.map(c => `${c.length}:${c.sha256.toString('hex')}`));
   let reused = 0;
   for (const c of target.chunks) {

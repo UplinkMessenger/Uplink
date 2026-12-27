@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -179,32 +180,21 @@ typedef MemberGroup = ({String id, String title, List<CirclePerson> people});
 /// Online people appear under their highest role. Everyone offline shares the last section.
 /// Each section is alphabetical, including the owner among the admins.
 List<MemberGroup> circleMemberGroups(List<CirclePerson> people) {
-  final admins = <CirclePerson>[], members = <CirclePerson>[], offline = <CirclePerson>[];
-  final roles = <String, List<CirclePerson>>{};
-  for (final p in people) {
-    if (!p.here) {
-      offline.add(p);
-    } else if (p.admin || p.owner) {
-      admins.add(p);
-    } else if (p.roleName case final name?) {
-      (roles[p.roleId ?? name] ??= []).add(p);
-    } else {
-      members.add(p);
-    }
-  }
-  MemberGroup group(String id, String title, List<CirclePerson> who) {
-    who.sort((a, b) {
-      final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      return order != 0 ? order : a.id.compareTo(b.id);
-    });
-    return (id: id, title: title, people: who);
-  }
-
+  final groups = core.circleMemberGroups([
+    for (final p in people) (id: p.id, name: p.name, here: p.here, admin: p.owner || p.admin, role: p.roleId ?? p.roleName),
+  ]);
   return [
-    if (admins.isNotEmpty) group('admins', 'Admins'.t, admins),
-    for (final e in roles.entries) group('role-${e.key}', e.value.first.roleName!, e.value),
-    if (members.isNotEmpty) group('members', 'Members'.t, members),
-    if (offline.isNotEmpty) group('offline', 'Offline'.t, offline),
+    for (final g in groups)
+      (
+        id: g.id,
+        title: switch (g.id) {
+          'admins' => 'Admins'.t,
+          'members' => 'Members'.t,
+          'offline' => 'Offline'.t,
+          _ => people[g.rows.first].roleName ?? '',
+        },
+        people: [for (final i in g.rows) people[i]],
+      ),
   ];
 }
 
@@ -214,18 +204,15 @@ String _memberStatus(CirclePerson p) {
   return p.status.isEmpty ? 'Online'.t : p.status;
 }
 
+core.DrawerLabels get _labels =>
+    (you: 'You'.t, online: 'Online'.t, owner: 'Owner'.t, admin: 'Admin'.t, admins: 'Admins'.t, members: 'Members'.t);
+
+core.DrawerSearch _searchRow(CirclePerson p) => (
+  name: p.name, me: p.me, here: p.here, owner: p.owner, admin: p.admin, role: p.roleName, status: p.status, shown: _memberStatus(p),
+);
+
 /// Local roster filtering and the desktop palette search the same names, roles and presence.
-List<String> memberSearchTerms(CirclePerson p) => [
-  p.name,
-  if (p.me) 'You'.t,
-  if (p.here) 'Online'.t,
-  if (p.owner) 'Owner'.t,
-  if (p.admin || p.owner) ...['Admin'.t, 'Admins'.t],
-  if (!p.admin && !p.owner && p.roleName == null) 'Members'.t,
-  if (p.roleName != null) p.roleName!,
-  p.status,
-  _memberStatus(p),
-];
+List<String> memberSearchTerms(CirclePerson p) => core.drawerTerms(_searchRow(p), _labels);
 
 /// A circle's people, shared by the compact drawer and the full-height aside.
 /// Only the aside supplies a close action and needs its own toolbar.
@@ -270,14 +257,8 @@ class _Roster extends StatefulWidget {
 }
 
 class _RosterState extends State<_Roster> {
-  static const _foldsUpTo = 40;
   final _closed = <String>{}, _closedResults = <String>{};
   String? _query;
-  String get _term => _query?.trim().toLowerCase() ?? '';
-  Set<String> get _folded => _term.isEmpty ? _closed : _closedResults;
-
-  bool _matches(CirclePerson p, String term) => memberSearchTerms(p).any((s) => s.toLowerCase().contains(term));
-
   void _search(String? value) => setState(() {
     _query = value;
     _closedResults.clear();
@@ -295,7 +276,8 @@ class _RosterState extends State<_Roster> {
       ]);
     }
 
-    final term = _term;
+    final term = core.drawerQuery(_query ?? '');
+    final folded = term.isEmpty ? _closed : _closedResults;
     final groups = circleMemberGroups(widget.people);
     // A member may inherit a name colour from another role. Headings use the role's own colour.
     final hues = {for (final role in c.manifest.roles) if (role.hue != circleRoleNoHue) 'role-${role.id}': role.hue};
@@ -320,17 +302,17 @@ class _RosterState extends State<_Roster> {
     final order = <Object>[];
     var first = true;
     for (final g in groups) {
-      final people = term.isEmpty || g.title.toLowerCase().contains(term)
-          ? g.people
-          : g.people.where((p) => _matches(p, term)).toList();
+      final people = term.isEmpty ? g.people : [
+        for (final i in core.drawerMatches(term: term, title: g.title, people: g.people.map(_searchRow).toList(), labels: _labels)) g.people[i],
+      ];
       if (people.isEmpty) continue;
       if (!first) {
         add((_) => Container(margin: const EdgeInsets.only(top: 6, bottom: 4), height: t.len('glacier-hairline'), color: t.color('app-rule')));
       }
       first = false;
-      final closed = _folded.contains(g.id);
+      final closed = folded.contains(g.id);
       // A role of ordinary size closes under its heading. One with hundreds is taken off the list, as each row costs.
-      final folds = people.length <= _foldsUpTo;
+      final folds = core.drawerFolds(people.length);
       order.add('group ${g.id}');
       final headingKey = ValueKey(('heading', g.id));
       add((_) => GlideRow(key: headingKey, id: 'group ${g.id}', child: _MemberHeading(
@@ -341,9 +323,9 @@ class _RosterState extends State<_Roster> {
         closed: closed,
         onToggle: () => setState(() {
           if (closed) {
-            _folded.remove(g.id);
+            folded.remove(g.id);
           } else {
-            _folded.add(g.id);
+            folded.add(g.id);
           }
         }),
       )), key: headingKey);
@@ -503,7 +485,7 @@ class _AdminAsk extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final circles = Circles.instance;
-    final name = circles.adminAskName(ask);
+    final name = ask.name;
     Widget action(String key, String words, VoidCallback onPressed, {bool strong = false}) => GlacierPressable(
           key: ValueKey(key),
           onPressed: onPressed,
@@ -593,7 +575,7 @@ class CircleMemberRow extends StatelessWidget {
     final roleInk = circleRoleInk(t, p);
     final ink = roleInk ?? (!p.here ? quiet : bevel ? DialupColors.of(t).ink : t.color('app-ink'));
     final status = _memberStatus(p);
-    final statusIcon = p.voice != null ? LucideMore.headphones : p.here && p.status.isNotEmpty ? Lucide.messageSquare : null;
+    final statusIcon = !p.here ? null : p.voice != null ? LucideMore.headphones : p.status.isNotEmpty ? Lucide.messageSquare : null;
     return GlacierPressable(
       onPressed: onPress,
       onLongPress: onMenu ?? onPress,
@@ -667,13 +649,11 @@ class CircleMemberRow extends StatelessWidget {
                       ),
                     if (!Boned.within(context)) VerifiedBadge(id: p.id, me: p.me, size: 15),
                   ]),
-                  if (p.here) ...[
+                  if (statusIcon != null) ...[
                     const SizedBox(height: 1),
                     Row(children: [
-                      if (statusIcon != null) ...[
-                        AppIcon(statusIcon, size: 13, color: quiet, wash: false),
-                        const SizedBox(width: 5),
-                      ],
+                      AppIcon(statusIcon, size: 13, color: quiet, wash: false),
+                      const SizedBox(width: 5),
                       Expanded(child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.75rem'), color: quiet, height: 1.33))),
                     ]),
                   ],

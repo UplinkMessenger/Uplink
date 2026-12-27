@@ -61,7 +61,7 @@ object GhostWidgets {
     fun publish(context: Context, data: String?) {
         val app = context.applicationContext
         worker.execute {
-            val payload = data?.takeIf { it.length <= 600_000 && showWords(app) && installed(app).isNotEmpty() }
+            val payload = widgetSnapshot(data, System.currentTimeMillis(), showWords(app), installed(app).isNotEmpty())
             try {
                 AccountVault.keep(app, CACHE, payload.orEmpty())
                 redraw(app, payload)
@@ -109,37 +109,13 @@ object GhostWidgets {
         }
     }
 
-    // Only update threads already admitted by the dashboard. Never expand
-    // this list from the unfiltered SMS store while the app is suspended.
-    private fun local(context: Context, data: JSONObject) {
-        val chats = data.rows("chats") + data.rows("people")
-        val tracked = data.rows("localUnread")
-        if (tracked.isEmpty() && chats.none { it.has("thread") }) return
-        val items = Store(context).conversationsPage(limit = 80, heard = false)["items"] as? List<*> ?: return
-        val live = items.filterIsInstance<Map<*,*>>().associateBy { it["id"] }
-        fun unread(thread: Long): Boolean? {
-            val c = live[thread] ?: return null
-            return c["unread"] == true && c["archived"] != true && c["blocked"] != true
-        }
-        for (row in chats) {
-            if (row.has("thread") && unread(row.getLong("thread")) == false) row.remove("count")
-        }
-        for (group in data.rows("unread")) {
-            val delta = tracked.filter { it.name == group.name }.sumOf {
-                val now = unread(it.getLong("thread"))
-                if (now == null) 0 else (if (now) 1 else 0) - it.count
-            }
-            group.put("count", (group.count + delta).coerceAtLeast(0))
-        }
-    }
-
     private fun redraw(context: Context, payload: String?) {
         val active = providers(context)
         if (active.isEmpty()) return
         val manager = AppWidgetManager.getInstance(context)
-        val data = runCatching { JSONObject(payload ?: "{}") }.getOrDefault(JSONObject())
-        if (showWords(context) && active.keys.any { it.key in setOf("unread","chats","people") }) {
-            runCatching { local(context,data) }
+        val saved = runCatching { JSONObject(payload ?: "{}") }.getOrDefault(JSONObject())
+        val data = widgetWithLocalCounts(saved, active.keys.map { it.key }, { showWords(context) }) { limit ->
+            Store(context).conversationsPage(limit = limit, heard = false)["items"] as? List<*>
         }
         for ((kind,ids) in active) for (id in ids) {
             try {

@@ -6,9 +6,10 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/conversation_feed.dart';
-import 'package:ghost_messaging/desktop/link/crypto.dart' show DeskCrypto;
 import 'package:ghost_messaging/desktop/link/link.dart' show LinkStore, PairedPhone, PhoneLink;
 import 'package:ghost_messaging/desktop/main.dart' show DesktopApp;
 import 'package:ghost_messaging/desktop/remote.dart' show LinkCalls;
@@ -16,7 +17,6 @@ import 'package:ghost_messaging/desktop/store.dart' show DeskStore;
 import 'package:ghost_messaging/desktop/ui/wizard.dart' show LinkStatus;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -26,9 +26,11 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/ui.dart' show SectionTabs;
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/standalone/standalone.dart' show StandaloneCalls;
 import 'package:ghost_messaging/ai/summaries.dart';
+import 'package:ghost_messaging/ai/summary_prompt.dart' show SummaryKind;
+import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/ui/chat/chat_rail.dart' show ChatRail, RailMark;
 import 'package:ghost_messaging/ui/common/common.dart' show Avatar, GhostPage, PresenceDot;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
@@ -41,14 +43,18 @@ import 'package:ghost_messaging/ui/calls/voice_screen.dart' show NewChannelScree
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/chat_words.dart';
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
+import '../support/network.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
 import '../support/space_call_harness.dart';
 import '../support/test_plugins.dart' show TicketsPlugin;
+import '../support/space_store.dart';
+import '../support/vouch_world.dart';
 
 /// What the sixth performance audit's own work no longer brought to the screen, or brought late (batch "mend"): each
 /// test does what the finding's steps say and looks at what is drawn. Each number is printed as
@@ -121,7 +127,7 @@ class _Store implements LinkStore {
 /// A computer's link to its phone, which stands as the test says.
 class _Link extends PhoneLink {
   _Link() : super(store: _Store(), name: 'Computer', app: '0.15.15') {
-    phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Phone', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime(2026, 12, 1));
+    phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Phone', key: NetCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime(2026, 12, 1));
   }
 
   /// The phone reached by [via], or lost.
@@ -206,15 +212,9 @@ final Finder _tickets = find.descendant(
 const _pictureA = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const _pictureB = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-/// Friends that are kept nowhere and written to nobody.
-class _NoPort extends Fake implements BuddiesPort {
-  @override
-  Future<void> keep(String json) async {}
-}
-
 /// The friends, as the test says they are; and how often one was asked to be one.
 class _Friends extends Buddies {
-  _Friends([List<Buddy> friends = const []]) : super(_NoPort()) {
+  _Friends([List<Buddy> friends = const []]) : super(ListedFriends()) {
     all = friends;
   }
 
@@ -317,68 +317,11 @@ Future<HangoutRoom> _space(WidgetTester tester, List<HangoutMessage> messages) a
 
 // --- requests to be friends -------------------------------------------------------------------------------------------
 
-/// Friends by username over a relay that keeps what it is given for someone who isn't there.
-class _Keeper implements BuddiesPort, BuddiesHeld {
-  final keys = NetKeys.generate(), theirs = NetKeys.generate();
-  final sent = <Envelope>[];
-  int get asks => sent.where((e) => e.body['buddy'] == 'ask').length;
+/// When a request without an answer is sent again after the app started, and how often it may be from then on.
+const _soon = Duration(seconds: 15), _turn = Duration(minutes: 5);
 
-  /// Whether the one asked is connected at this moment.
-  bool there = false;
-  @override
-  bool hereNow(String id) => there;
-
-  /// Kept for whoever is away, and handed to whoever is there.
-  @override
-  bool heldFor(String id) => !there;
-  @override
-  ({String relay, int since}) get holder => (relay: 'wss://relay.test/hub', since: 1000000);
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => 'alex';
-  @override
-  String get displayName => 'Alex';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => (id: theirs.id, key: base64Encode(theirs.public));
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent.add(envelope);
-    return true;
-  }
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
-/// An install over real relays in memory (test/support/relay_app.dart) that says what the relay did with what it was
-/// given, and who is there, as the app's own port does.
-class _HeldApp extends RelayApp implements BuddiesHeld {
-  _HeldApp(super.net, super.name, super.relay, {super.keys, super.device});
-  final _held = <String>{};
-
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    final d = await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'});
-    d.handed == Handed.held ? _held.add(id) : _held.remove(id);
-    return d.sent;
-  }
-
-  @override
-  bool heldFor(String id) => _held.contains(id);
-  @override
-  ({String relay, int since}) get holder => (relay: hub.url, since: hub.relayStartedAt);
-  @override
-  bool hereNow(String id) => hub.here.value.contains(id);
-}
+/// How often [device] asked somebody to be friends.
+int _asks(Device device) => device.sentOf('hello').where((e) => e.body['buddy'] == 'ask').length;
 
 /// [app]'s connection to its relay ended, and the relay has heard of it.
 Future<void> _leaves(RelayApp app) async {
@@ -581,14 +524,14 @@ void main() {
   group('mend4, mend5, mend6, mend7, mend8: a friend\'s picture on their face', () {
     final keys = NetKeys.generate();
     Buddy maya(String picture, {String status = ''}) => Buddy(username: 'maya', id: keys.id, key: base64Encode(keys.public), name: 'Maya', picture: picture, status: status);
-    final photo = '${UsernameChats.photoPrefix}${keys.id}';
+    final photo = '${FriendDirectory.photoPrefix}${keys.id}';
     final person = Person(address: '@maya', name: 'Maya', photo: photo);
 
     testWidgets('another, and none, on their row of Messages where the app keeps its own friends, as on an iPhone', (tester) async {
       ListPhone(const []).install();
       final dir = Directory.systemTemp.createTempSync('perf-mend');
-      final own = _IPhone(dir);
-      await tester.runAsync(own.load);
+      late final _IPhone own;
+      await tester.runAsync(() => (own = _IPhone(dir)).load());
       Sms.calls = own;
       Sms.standalone = true;
       final state = classicListState();
@@ -603,13 +546,33 @@ void main() {
         own.close();
         dir.deleteSync(recursive: true);
       });
+      // Create the incoming stream and its listener in the same zone that
+      // delivers the packet. Otherwise only the fake clock can dispatch it.
+      late VouchPort port;
+      await tester.runAsync(() async {
+        final seat = AppCore();
+        port = VouchPort(VouchWorld(), 'me', core: seat)..list = jsonEncode([maya(_pictureA).toJson()]);
+        Buddies.instance.sitIn(seat);
+        await Buddies.instance.join(port.list);
+      });
+      addTearDown(() => tester.runAsync(() async {
+        Buddies.instance.dispose();
+        await port.leave();
+        await port.seat.running.end();
+      }));
+
       Future<void> says(String picture) async {
-        await tester.runAsync(() => Buddies.instance.takeAll(jsonEncode([maya(picture).toJson()])));
+        await tester.runAsync(() async {
+          port.given(keys, Envelope(kind: 'buddy', body: {'s': 'me', 'p': picture}));
+          await pumpEventQueue();
+          await port.seat.running.settled;
+          expect(Buddies.instance.byId(keys.id)?.picture, picture);
+        });
         await _drawn(tester);
       }
 
-      await says(_pictureA);
-      await tester.runAsync(() => own.invokeMethod<Object>('netTextIn', {'address': '@maya', 'body': 'See you at eight', 'at': DateTime.now().millisecondsSinceEpoch - 60000, 'fresh': false}));
+      await _drawn(tester);
+      await tester.runAsync(() => own.chats.textIn('@maya', 'See you at eight', DateTime.now().millisecondsSinceEpoch - 60000, fresh: false));
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
       expect(find.text('See you at eight'), findsOneWidget);
       expect(_faceOf(tester, '@maya'), _pictureA);
@@ -683,7 +646,7 @@ void main() {
       final friends = _Friends([for (var i = 0; i < 29; i++) pal(i), maya(_pictureA)]);
       Buddies.instance = friends;
       await pumpScreen(tester, await loadSheet(tester), Wrap(children: [
-        for (var i = 0; i < 29; i++) Avatar(people: [Person(address: '@pal$i', name: 'Pal $i', photo: '${UsernameChats.photoPrefix}pal-$i')], size: 24),
+        for (var i = 0; i < 29; i++) Avatar(people: [Person(address: '@pal$i', name: 'Pal $i', photo: '${FriendDirectory.photoPrefix}pal-$i')], size: 24),
         Avatar(people: [person], size: 24),
       ]), AppState());
       List<Image> faces() => tester.widgetList<Image>(find.byType(Image)).toList();
@@ -708,16 +671,6 @@ void main() {
   });
 
   group('mend9: someone blocked, or no longer,', () {
-    late Directory dir;
-    setUp(() {
-      dir = Directory.systemTemp.createTempSync('perf-mend-space');
-      SpaceHistory.instance.dirForTest = dir;
-    });
-    tearDown(() {
-      SpaceHistory.instance.dirForTest = null;
-      dir.deleteSync(recursive: true);
-    });
-
     const spam = Buddy(username: 'spam', id: 'spam-id', key: 'k', name: 'Spam', state: 'blocked');
     final third = Buddy(username: 'third', id: _writer(3), key: 'k', name: 'Writer 3', state: 'blocked');
 
@@ -781,9 +734,21 @@ void main() {
         ListPhone.conversation(2, '+15551230002', 'See you at nine', name: 'Sam', minutes: 2),
       ])
         ..install();
-      final state = classicListState()..set('summary_1', '${phone.conversations.first['date']}\tShe moved dinner to eight');
+      final latest = phone.conversations.first['date']! as int;
+      phone.messages[1] = [
+        {'id': 2, 'kind': 'sms', 'address': '@maya', 'body': 'Dinner is at eight now', 'date': latest, 'outgoing': false},
+        {'id': 1, 'kind': 'sms', 'address': '@maya', 'body': 'I called the restaurant', 'date': latest - 1000, 'outgoing': false},
+      ];
+      final state = classicListState()..set('summary_1', '$latest\tOutdated summary');
       await Summaries.instance.start(state);
+      expect(state.choice('summary_1', ''), isEmpty, reason: 'old per-thread summaries are retired');
+      const lines = 'Maya: I called the restaurant\nMaya: Dinner is at eight now';
+      final key = SummarySync.key(SummaryKind.conversation, lines);
+      SummarySync.instance.save(SummaryKind.conversation, key, 'She moved dinner to eight');
+      await SummarySync.instance.settled;
+      expect(SummarySync.instance.cached(SummaryKind.conversation, key), 'She moved dinner to eight');
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
+      await _drawn(tester);
       final summary = find.textContaining('She moved dinner to eight', findRichText: true);
       expect(summary, findsOneWidget);
       const maya = Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya', state: 'blocked');
@@ -911,7 +876,7 @@ void main() {
       final net = RelayNet(), relay = net.relay('a.test'), keys = NetKeys.generate();
       // One account on two devices, each signed in by itself: the phone last, so the relay keeps the phone's word of where
       // the account lives, and hands it no newer one as it comes back. With that to say, the request would go at once.
-      final mac = RelayApp(net, 'alex', relay, keys: keys, device: 'mac'), phone = _HeldApp(net, 'alex', relay, keys: keys, device: 'phone');
+      final mac = RelayApp(net, 'alex', relay, keys: keys, device: 'mac'), phone = RelayApp(net, 'alex', relay, keys: keys, device: 'phone');
       final maya = RelayApp(net, 'maya', relay);
       for (final x in [mac, phone, maya]) {
         addTearDown(x.stop);
@@ -920,7 +885,14 @@ void main() {
       await _leaves(maya);
       await phone.buddies.add('maya');
       phone.hub.watch([maya.id]);
-      expect([for (var i = 0; i < 8; i++) await phone.buddies.askAgain(inTurn: true)], [1, 0, 1, 0, 0, 0, 1, 0], reason: 'less and less, while she is away');
+      await phone.time.pass(_soon);
+      Future<int> turn() async {
+        phone.went.clear();
+        await phone.time.pass(_turn);
+        return _asks(phone);
+      }
+
+      expect([for (var i = 0; i < 8; i++) await turn()], [1, 0, 1, 0, 0, 0, 1, 0], reason: 'less and less, while she is away');
       final lives = phone.homes.mine!.n;
       await _leaves(phone);
       await maya.back();
@@ -933,7 +905,7 @@ void main() {
       await until(() => phone.hub.here.value.contains(maya.id), 'the phone never heard that Maya is there');
       expect(phone.homes.mine!.n, lives, reason: 'it has nothing new to say');
       var turns = 1;
-      while (turns < 20 && await phone.buddies.askAgain(inTurn: true) == 0) {
+      while (turns < 20 && await turn() == 0) {
         turns++;
       }
       await until(() => phone.buddies.friends.isNotEmpty, 'her yes never came');
@@ -941,40 +913,51 @@ void main() {
       expect(turns, 1);
     });
 
-    /// Someone asked over [port], and the asking again of an app just started: what the timer sends from here is what is
+    /// Someone who is away asked, and the asking again of an app just started: what the timer sends from here is what is
     /// counted.
-    Buddies asked(FakeAsync async, _Keeper port) {
-      final b = Buddies(port);
-      unawaited(b.start());
-      async.flushMicrotasks();
+    ({VouchPort port, VouchPort sam, Buddies b}) asked(FakeAsync async) {
+      final world = VouchWorld(), sam = VouchPort(world, 'sam');
+      final port = VouchPort(world, 'alex', core: AppCore(now: async.getClock(DateTime(2026)).now));
+      // The core needs the active relay's identity and start time to
+      // distinguish a held request from one lost to a relay restart.
+      unawaited(port.seat.running.homesAt(port.hub.link));
+      late Buddies b;
+      unawaited(port.start().then((it) => b = it));
+      async.elapse(Duration.zero);
+      port.hub.watch([sam.id]);
       unawaited(b.add('sam'));
-      async.flushMicrotasks();
-      async.elapse(Buddies.startWait);
-      port.sent.clear();
-      return b;
+      async.elapse(_soon);
+      port.went.clear();
+      return (port: port, sam: sam, b: b);
+    }
+
+    /// Has [who] there, or away again, as the relay tells of it.
+    void there(FakeAsync async, VouchPort who, bool there) {
+      unawaited(there ? who.hub.start() : who.hub.stop());
+      async.elapse(Duration.zero);
     }
 
     test('goes less and less while they are away, and at the next turn as they are there', () {
       fakeAsync((async) {
-        final port = _Keeper(), b = asked(async, port);
+        final (:port, :sam, :b) = asked(async);
         // Lets [turns] of the timer go by: how many minutes in the request went.
         List<int> minutes(int turns) {
           final at = <int>[];
           for (var i = 1; i <= turns; i++) {
-            port.sent.clear();
-            async.elapse(Buddies.askEvery);
-            if (port.asks > 0) at.add(i * Buddies.askEvery.inMinutes);
+            port.went.clear();
+            async.elapse(_turn);
+            if (_asks(port) > 0) at.add(i * _turn.inMinutes);
           }
           return at;
         }
 
         expect(minutes(41), [5, 15, 35, 75, 135, 195]);
         // There for a moment, nine turns before it would go again.
-        port.there = true;
-        final there = minutes(1).length;
-        port.there = false;
-        _perf('mend13', 'requests sent again at the turn at which the one asked is there, the relay keeping one for them', there, 'requests');
-        expect(there, 1);
+        there(async, sam, true);
+        final then = minutes(1).length;
+        there(async, sam, false);
+        _perf('mend13', 'requests sent again at the turn at which the one asked is there, the relay keeping one for them', then, 'requests');
+        expect(then, 1);
         // Gone again without an answer: the next is kept for them no sooner for that.
         expect(minutes(24), [45, 105]);
         b.dispose();
@@ -983,27 +966,25 @@ void main() {
 
     test('goes twenty-six times in a day to someone who is away all of it', () {
       fakeAsync((async) {
-        final port = _Keeper(), b = asked(async, port);
+        final (:port, sam: _, :b) = asked(async);
         async.elapse(const Duration(hours: 24));
-        _perf('mend13', 'requests sent again in a day to someone who is away all of it', port.asks, 'requests');
-        expect(port.asks, 26);
+        _perf('mend13', 'requests sent again in a day to someone who is away all of it', _asks(port), 'requests');
+        expect(_asks(port), 26);
         b.dispose();
       });
     });
 
     test('is kept as seldom for someone who looks in for a moment each hour and does not answer', () {
       fakeAsync((async) {
-        final port = _Keeper(), b = asked(async, port);
+        final (:port, :sam, :b) = asked(async);
         var kept = 0, handed = 0;
         for (var turn = 1; turn <= 288; turn++) {
-          port.there = turn % 12 == 0;
-          port.sent.clear();
-          async.elapse(Buddies.askEvery);
-          if (port.there) {
-            handed += port.asks;
-          } else {
-            kept += port.asks;
-          }
+          final here = turn % 12 == 0;
+          if (here) there(async, sam, true);
+          port.went.clear();
+          async.elapse(_turn);
+          here ? handed += _asks(port) : kept += _asks(port);
+          if (here) there(async, sam, false);
         }
         _perf('mend13', 'requests that the relay keeps in a day for someone who looks in for a moment each hour and does not answer', kept, 'requests');
         _perf('mend13', 'requests handed to them on that day, while they are there', handed, 'requests');

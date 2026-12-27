@@ -201,7 +201,7 @@ class _MarketConsentState extends State<MarketConsent> {
                           textAlign: TextAlign.center,
                           style: label.copyWith(color: t.warn),
                         )
-                      else
+                      else if (widget.plugin.source == PluginSource.reviewed)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

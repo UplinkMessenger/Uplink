@@ -67,8 +67,8 @@ void main() {
     for (final decline in [true, false]) {
       testWidgets('friend request across independent relays, ${decline ? 'declined' : 'accepted'} in ${direction.name}', (tester) async {
         final net = RelayNet();
-        final a = RelayApp(net, 'alex', net.relay('a.test'));
-        final b = RelayApp(net, 'maya', net.relay('b.test'));
+        // Made where time is the real one, as their networks run.
+        final (a, b) = (await tester.runAsync(() async => (RelayApp(net, 'alex', net.relay('a.test')), RelayApp(net, 'maya', net.relay('b.test')))))!;
         try {
           await tester.runAsync(() async {
             await a.start();

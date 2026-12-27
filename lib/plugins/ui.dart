@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_icons/svg_path.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../kit/context_menu.dart';
 
 import '../kit/graphite.dart';
@@ -139,7 +140,7 @@ class MarkAllRead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final any = unread > 0;
+    final any = core.registryUnread(unread);
     final ink = t.color(any ? 'app-ink' : 'app-ink-4');
     return HoverTip(
       message: any ? 'Mark all read' : 'Nothing unread',
@@ -226,6 +227,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
   Widget build(BuildContext context) {
     final t = context.tokens;
     final size = MarkAllRead.size(t);
+    final badge = core.registryBadge(widget.hidden);
     final ink = widget.only ? t.color('app-on-accent') : t.color('app-ink');
     final room = _room;
     final tallest = math.max(t.lenOf('12rem'), MediaQuery.sizeOf(context).height * 0.6);
@@ -259,7 +261,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                   minFaceWidth: size,
                   padding: EdgeInsets.zero,
                 ),
-                if (widget.hidden > 0) PositionedDirectional(end: 0, top: 0, child: ExcludeSemantics(child: DialupCount(count: widget.hidden))),
+                if (badge != null) PositionedDirectional(end: 0, top: 0, child: ExcludeSemantics(child: DialupCount(count: widget.hidden))),
               ])
             : GlacierPressable(
               onPressed: trigger.toggle,
@@ -280,7 +282,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                     alignment: Alignment.center,
                     child: ExcludeSemantics(child: AppIcon(LucideMore.funnel, size: 16, strokeWidth: 2.2, wash: false, color: ink)),
                   ),
-                  if (widget.hidden > 0)
+                  if (badge != null)
                     PositionedDirectional(
                       end: -6,
                       top: -6,
@@ -292,7 +294,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                           alignment: Alignment.center,
                           // In the app's accent.
                           decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(12), border: Border.all(color: t.color('glacier-bg'), width: 2)),
-                          child: Text(widget.hidden > 99 ? '99+' : '${widget.hidden}', style: t.textAt(13, weight: 'bold', height: 1.15, color: t.color('app-on-accent'))),
+                          child: Text(badge, style: t.textAt(13, weight: 'bold', height: 1.15, color: t.color('app-on-accent'))),
                         ),
                       ),
                     ),
@@ -330,15 +332,19 @@ class PluginRow extends StatelessWidget {
     final c = conversation;
     final unread = c.unread;
     final face = t.lenOf('3rem');
-    final words = (reactionSnippet(c.snippet) ?? c.snippet).replaceAll('\n', ' ');
+    final words = core.registryWords(reactionSnippet(c.snippet) ?? c.snippet);
     final value = look.value;
     final tap = look.tap;
+    final buttons = core.registryButtons(
+      selecting: selecting, tap: tap != null, word: look.word != null, end: look.end != null,
+      title: look.title != null, people: c.people.length,
+    );
     final quiet = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35);
     return MenuTarget(open: onSecondary ?? onLongPress, child: GestureDetector(
       onLongPress: onLongPress,
       child: GlacierPressable(
         // While several are being chosen a tap chooses, as in the main list.
-        onPressed: selecting || tap == null ? onPress : () => tap.run(host),
+        onPressed: buttons.tap ? () => tap!.run(host) : onPress,
         semanticLabel: selecting ? '${look.title ?? c.title}, ${selected ? 'selected' : 'not selected'}' : (tap == null ? null : '${look.title ?? c.title}, ${value ?? words}. ${tap.label}'),
         // A card, as the main list's rows are (ConversationRow), with the same line round the one chosen.
         builder: (context, state) => Padding(
@@ -369,7 +375,7 @@ class PluginRow extends StatelessWidget {
                 else
                   // Named by its section (a company a code is from, read out of its words): the name's letters
                   // stand in its picture, where its number's would have said nothing.
-                  Avatar(people: look.title != null && c.people.length == 1 ? [Person(address: c.people.first.address, name: look.title)] : c.people, size: face),
+                  Avatar(people: buttons.avatar ? [Person(address: c.people.first.address, name: look.title)] : c.people, size: face),
                 SizedBox(width: t.space(3)),
                 Expanded(
                   child: Column(
@@ -396,7 +402,7 @@ class PluginRow extends StatelessWidget {
                         Row(children: [
                           if (look.caption != null) Flexible(child: Text(look.caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: quiet)),
                           if (look.caption != null && look.word != null) Text('  ·  ', style: quiet),
-                          if (look.word != null && !selecting)
+                          if (buttons.word)
                             GlacierPressable(
                               onPressed: () => look.word!.run(host),
                               semanticLabel: look.word!.label,
@@ -410,7 +416,7 @@ class PluginRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (look.end != null && !selecting) ...[
+                if (buttons.end) ...[
                   SizedBox(width: t.space(1)),
                   IconTap(icon: look.end!.icon, label: look.end!.label, size: 19, color: t.color('app-ink-2'), onPressed: () => look.end!.run(host)),
                 ],
@@ -464,10 +470,7 @@ class BrandFace extends StatelessWidget {
   }
 
   /// The letter that stands for [name]: its first letter or figure.
-  static String letterOf(String name) {
-    final m = RegExp('[A-Za-z0-9]').firstMatch(name);
-    return m == null ? '?' : m.group(0)!.toUpperCase();
-  }
+  static String letterOf(String name) => core.registryLetter(name);
 
   @override
   Widget build(BuildContext context) {

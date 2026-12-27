@@ -27,8 +27,9 @@ function open(script, network) {
 }
 const answer = (words, ok = true) => ({ ok, words });
 
-test('what the app starts from is asked for by the page: the lists, every font on the list, the stylesheets', () => {
+test('what the app starts from is asked for by the page: the core, the lists, every font on the list, the stylesheets', () => {
   assert.deepEqual(files, [
+    'uplink_core.wasm',
     'assets/FontManifest.json',
     'assets/assets/fonts/Inter.ttf',
     'assets/assets/fonts/Inter-Bold.ttf',

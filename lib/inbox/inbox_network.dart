@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show linkedListIndices, linkedBlockWrites, inboxListKey, LinkedGroupChange, linkedNoChange, linkedPersonal, linkedLocalDirectory, LocalConversation, linkedContactAllowed, linkedExistingDirect,
+    linkedWantsHelper, linkedEnabled, linkedCanConnect, linkedSwitch, HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedUnreadCount,
+    linkedDisappearingTimers, linkedPresenceAge, linkedDirectoryHidden, linkedDirectoryMatches, linkedQueryAllowed, linkedIsPinned;
 
 import '../app_state.dart';
 import '../chat/kept_lists.dart';
@@ -30,23 +33,27 @@ class LinkAnswer {
   const LinkAnswer({required this.connected, required this.answered, this.heard, this.took, this.held, this.phoneIdle = false, this.out = const []});
 
   /// As a helper answers `ping` (native/bridges/ACCOUNT_HELPERS.md); [status] is what one from before `ping` says.
-  factory LinkAnswer.of(Map<Object?, Object?> m, {bool status = false}) {
-    final up = (m['connected'] ?? m['logged_in']) == true;
-    final heard = m['heard'], took = m['ms'], held = m['held'], parts = m['workspaces'];
-    return LinkAnswer(
-      connected: up,
-      answered: status ? up : m['answered'] == true,
-      heard: heard is num ? DateTime.fromMillisecondsSinceEpoch(heard.toInt()) : null,
-      took: took is num ? Duration(milliseconds: took.toInt()) : null,
-      held: held is String && held.trim().isNotEmpty ? held.trim() : null,
-      phoneIdle: m['phone_idle'] == true,
-      out: [
-        if (!status && parts is List)
-          for (final p in parts)
-            if (p is Map && p['connected'] != true) '${p['id']}',
-      ],
-    );
-  }
+  factory LinkAnswer.of(Map<Object?, Object?> m, {bool status = false}) => LinkAnswer.fromCore(signInAnswer(jsonEncode(m), status));
+
+  factory LinkAnswer.fromCore(HelpAnswer a) => LinkAnswer(
+        connected: a.connected,
+        answered: a.answered,
+        heard: a.heard == null ? null : DateTime.fromMillisecondsSinceEpoch(a.heard!),
+        took: a.took == null ? null : Duration(milliseconds: a.took!),
+        held: a.held,
+        phoneIdle: a.phoneIdle,
+        out: a.out,
+      );
+
+  HelpAnswer get value => (
+        connected: connected,
+        answered: answered,
+        heard: heard?.millisecondsSinceEpoch,
+        took: took?.inMilliseconds,
+        held: held,
+        phoneIdle: phoneIdle,
+        out: out,
+      );
 
   /// The live connection is up; the service answered lately, by any road.
   final bool connected, answered;
@@ -174,13 +181,27 @@ class GroupChange {
   final bool? announcementsOnly, editInfoAdminsOnly, addPeopleAdminsOnly;
   final bool leave;
 
-  /// Whether it changes nothing.
-  bool get isEmpty =>
-      title == null && description == null && photo == null && timer == null && add.isEmpty && remove.isEmpty && admin.isEmpty && unadmin.isEmpty && announcementsOnly == null && editInfoAdminsOnly == null && addPeopleAdminsOnly == null && !leave;
+  LinkedGroupChange get value => (
+    title: title, description: description, picture: photo, timer: timer, add: add, remove: remove, admin: admin, unadmin: unadmin,
+    adminsWrite: announcementsOnly, adminsEdit: editInfoAdminsOnly, adminsAdd: addPeopleAdminsOnly, leave: leave,
+  );
+
+  bool get isEmpty => linkedNoChange(value);
+
 }
 
 /// The timers disappearing messages offer, as Signal's and Telegram's apps do: seconds and their words.
-const disappearingTimers = <(int, String)>[(0, 'Off'), (30, '30 seconds'), (300, '5 minutes'), (3600, '1 hour'), (28800, '8 hours'), (86400, '1 day'), (604800, '1 week'), (2419200, '4 weeks')];
+final disappearingTimers = List<(int, String)>.unmodifiable([
+  for (final timer in linkedDisappearingTimers())
+    (timer.seconds, switch (timer.unit) {
+      .off => 'Off',
+      .seconds => '${timer.count} seconds',
+      .minutes => '${timer.count} minutes',
+      .hours => timer.count == 1 ? '1 hour' : '${timer.count} hours',
+      .days => timer.count == 1 ? '1 day' : '${timer.count} days',
+      .weeks => timer.count == 1 ? '1 week' : '${timer.count} weeks',
+    }),
+]);
 
 /// Whether someone is on a network now, or when they last were. Telegram says so; Signal keeps no such thing.
 @immutable
@@ -203,19 +224,23 @@ class InboxPresence {
 
   /// "online", "last seen 5 min ago", "last seen recently"; null where nothing is known.
   String? words({DateTime? now}) {
-    if (busy) return 'busy';
-    if (online) return 'online';
-    if (away) return 'away';
     final seen = lastSeen;
-    if (seen != null) {
-      final ago = (now ?? DateTime.now()).difference(seen);
-      if (ago.inMinutes < 1) return 'last seen just now';
-      if (ago.inMinutes < 60) return 'last seen ${ago.inMinutes} min ago';
-      if (ago.inHours < 24) return 'last seen ${ago.inHours} h ago';
-      if (ago.inDays < 7) return 'last seen ${ago.inDays} d ago';
-      return 'last seen a long time ago';
-    }
-    return rough == null ? null : 'last seen $rough';
+    final age = linkedPresenceAge(
+      busy: busy, online: online, away: away, rough: rough != null,
+      elapsed: seen == null ? null : (now ?? DateTime.now()).difference(seen).inMicroseconds,
+    );
+    if (age == null) return null;
+    return switch (age.status) {
+      .busy => 'busy',
+      .online => 'online',
+      .away => 'away',
+      .justNow => 'last seen just now',
+      .minutes => 'last seen ${age.count} min ago',
+      .hours => 'last seen ${age.count} h ago',
+      .days => 'last seen ${age.count} d ago',
+      .longAgo => 'last seen a long time ago',
+      .rough => 'last seen $rough',
+    };
   }
 }
 
@@ -295,6 +320,12 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// The messages of [chatId] that are held, the oldest first. [load] fetches them.
   List<InboxMessage> messagesOf(String chatId);
 
+  /// Whether [messagesOf] has them now. Where the core keeps them it has a chat's only once it was first asked for them.
+  bool holds(String chatId) => true;
+
+  /// The [newest] of them, or all, once they are here: for what looks into chats that nobody opened.
+  Future<List<InboxMessage>> heldMessages(String chatId, {int? newest}) async => messagesOf(chatId);
+
   /// Brings [chatId]'s recent messages (and, with [older], the ones before those held).
   Future<void> load(String chatId, {bool older = false});
 
@@ -317,9 +348,9 @@ abstract class InboxNetwork extends ChangeNotifier {
     final held = heldIds;
     final key = '$stamp|${_raw('archived')}|${_raw('deleted')}|${_raw('blocked')}|${identityHashCode(held)}';
     if (key == _shownKey && _shown != null) return _shown!;
-    final gone = {...localList('archived'), ...localList('deleted'), ...localList('blocked'), ...held};
+    final gone = linkedExcluded(archived: _raw('archived'), deleted: _raw('deleted'), blocked: _raw('blocked'), held: held.toList());
     _shownKey = key;
-    return _shown = gone.isEmpty ? chats : [for (final c in chats) if (!gone.contains(c.id)) c];
+    return _shown = _rows(chats, gone, (c) => c.id);
   }
 
   /// What holds chats back from the list, its counts and its notifications, from outside the network: the Human check
@@ -336,7 +367,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   bool get marksStrangers => false;
 
   /// A workspace adapter must explicitly identify a personal chat before a hold.
-  bool personalCheckTarget(String chatId) => id != 'slack' && id != 'discord';
+  bool personalCheckTarget(String chatId) => linkedPersonal(id);
 
   // The lists last made for [shownChats] and [archivedChats], and what each was made from: made again only when
   // that changes.
@@ -349,13 +380,8 @@ abstract class InboxNetwork extends ChangeNotifier {
     if (key == _archivedKey && _archivedList != null) return _archivedList!;
     final kept = localList('archived');
     _archivedKey = key;
-    return _archivedList = kept.isEmpty ? const [] : [for (final c in chats) if (kept.contains(c.id)) c];
+    return _archivedList = kept.isEmpty ? const [] : _rows(chats, kept.toList(), (c) => c.id, only: true);
   }
-
-  /// Whether two lists of chats would draw the same rows: a network that asks its service every so often tells its
-  /// listeners only when the answer differs from the last, where every asking drew the whole list of conversations
-  /// again for nothing (docs/reports/performance-audit.md, finding 8).
-  static bool sameChats(List<InboxChat> a, List<InboxChat> b) => sameInboxChats(a, b);
 
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.
   int stamp = 0;
@@ -371,55 +397,23 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// listeners but what it tells them aside (someone typing), and with each [touch].
   int get changeCount => _changes;
 
-  final _keptMessages = _KeptMessages();
-  final _keptRows = <String, InboxChat>{};
-
-  /// How many finished messages are held to be handed out again, for a test.
-  @visibleForTesting
-  int get debugKeptMessages => _keptMessages.count;
-
-  /// [chatId]'s messages as [make] makes them: made once, and the same list handed to every reader until [touch].
-  @protected
-  List<InboxMessage> keptMessages(String chatId, List<InboxMessage> Function() make) => _keptMessages.of(chatId, make);
-
-  /// [chatId]'s row as [make] makes it, kept as [keptMessages] are, for as long as it still [holds].
-  @protected
-  InboxChat keptRow(String chatId, InboxChat Function() make, {bool Function(InboxChat row)? holds}) {
-    final had = _keptRows[chatId];
-    return had != null && (holds == null || holds(had)) ? had : _keptRows[chatId] = make();
-  }
-
   /// Something [chatId]'s messages or its row are made from changed; or, with no chat named, something that may show in
-  /// any of them (a name learned, a file brought down): what was kept of them goes, and [stampFor] moves.
-  ///
-  /// Every notification does this by itself. An adapter that keeps what it makes ([keptMessages], [keptRow]) also does
-  /// it at each change its listeners are not told of before anyone can read again: one followed by a wait, one that
-  /// tells nobody, or one that names a single chat and may show in others.
+  /// any of them (a name learned, a file brought down): [stampFor] moves. Every notification does this by itself.
   @protected
   void touch([String? chatId]) {
     _changes++;
     if (chatId == null) {
       _own.clear();
       _wide = _changes;
-      _keptMessages.clear();
-      _keptRows.clear();
     } else {
       _own[chatId] = _changes;
-      _keptMessages.drop(chatId);
-      _keptRows.remove(chatId);
     }
   }
-
-  /// The file [fileId] is on this device after all, and nobody is told: what was kept of the messages showing it goes.
-  /// Or it could not be had: a picture asks for its file as it is drawn (lib/ui/inbox/inbox_ui.dart), so with the messages made
-  /// anew it is asked for again when the chat is next drawn, not only once something in the chat changes.
-  @protected
-  void touchFile(int fileId) => _keptMessages.showing(fileId).forEach(touch);
 
   bool _aside = false;
 
   /// Lets [tell] notify of what is in no message and no row (someone typing), or of what has been [touch]ed already:
-  /// everyone is told, and what is kept of the rest stays.
+  /// everyone is told, and what was made of the rest stays.
   @protected
   void tellAside(void Function() tell) {
     _aside = true;
@@ -482,22 +476,26 @@ abstract class InboxNetwork extends ChangeNotifier {
   bool isBlocked(String chatId) => localList('blocked').contains(chatId);
 
   /// Everyone blocked, as Uplink knows them: [chatId] of the chat with them, and their name as it was.
-  List<({String id, String name})> get blockedPeople {
-    final names = _blockedNames;
-    return [for (final id in localList('blocked')) (id: id, name: names[id] ?? id)]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  }
+  List<({String id, String name})> get blockedPeople => [
+    for (final person in linkedBlockedPeople(_blocks)) (id: person.chat, name: person.name),
+  ];
 
-  /// The name each blocked person had when blocked, by chat id: kept apart, since a blocked chat is no longer listed.
-  Map<String, String> get _blockedNames {
-    try {
-      return (jsonDecode(listStore?.choice('inbox_${id}_blocked_names', '{}') ?? '{}') as Map).map((k, v) => MapEntry('$k', '$v'));
-    } catch (_) {
-      return {};
+  LinkedBlocks get _blocks => (who: _raw('blocked'), names: _raw('blocked_names'), seen: _raw('blocked_seen'));
+
+  void _saveBlocks(LinkedBlocks next, {bool fromNetwork = false}) {
+    final store = listStore;
+    if (store == null) return;
+    for (final write in linkedBlockWrites(network: id, old: _blocks, next: next, remote: fromNetwork)) {
+      if (write.local) {
+        store.keep(write.key, write.value);
+      } else {
+        store.set(write.key, write.value);
+      }
+      if (write.redraw) KeptLists.instance.changed();
     }
   }
 
-  /// Blocks the person [chatId] is with, or unblocks them ([on] false): on the network where it can, then in Uplink's
-  /// list. Throws with the network's reason where it refuses; Uplink's list is left as it was then.
+  /// Update the local list after the service accepts the change. A refusal leaves it untouched.
   Future<void> block(String chatId, {required String name, bool on = true}) async {
     keepBlocked(chatId, name: name, on: on);
     notifyListeners();
@@ -505,11 +503,7 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// Uplink's list alone: [chatId] in it or out, with the name to show.
   void keepBlocked(String chatId, {String? name, bool on = true}) {
-    final names = _blockedNames;
-    if (on && name != null && name.isNotEmpty) names[chatId] = name;
-    if (!on) names.remove(chatId);
-    listStore?.set('inbox_${id}_blocked_names', jsonEncode(names));
-    setLocal('blocked', chatId, on);
+    _saveBlocks(linkedKeepBlock(kept: _blocks, person: (chat: chatId, name: name ?? ''), on: on));
   }
 
   /// Makes Uplink's list the network's own as it is now, [there]: each blocked person with their name. [whole]: whether
@@ -520,15 +514,9 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// everyone out of Uplink's list; that list is the account's, and they were unblocked on its other devices too.
   @protected
   void takeBlocked(Map<String, String> there, {bool whole = true}) {
-    final key = 'inbox_${id}_blocked_seen';
-    final seen = {for (final s in (listStore?.choice(key, '') ?? '').split('\u001f')) if (s.isNotEmpty) s};
-    if (whole) {
-      for (final id in localList('blocked')) {
-        if (!there.containsKey(id) && seen.contains(id)) keepBlocked(id, on: false);
-      }
-    }
-    there.forEach((id, name) => keepBlocked(id, name: name));
-    listStore?.keep(key, (whole ? there.keys : {...seen, ...there.keys}).join('\u001f'));
+    _saveBlocks(linkedTakeBlocks(
+      kept: _blocks, people: [for (final e in there.entries) (chat: e.key, name: e.value)], whole: whole,
+    ), fromNetwork: true);
     notifyListeners();
   }
 
@@ -549,34 +537,48 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// People we can message. Keep this separate from [contacts], which also
   /// determines whether an incoming message is from a stranger.
   List<InboxContact> get directory {
-    if (state != InboxState.ready) return const [];
-    final hidden = hiddenFromDirectory;
-    final people = {for (final c in contacts) if (!hidden.contains(c.id)) c.id: c};
-    for (final chat in chats) {
-      if (chat.group || chat.service || chat.stranger || chat.cold || hidden.contains(chat.id) || people.containsKey(chat.id)) continue;
-      final c = directContact(chat);
-      if (c != null && !hidden.contains(c.id)) people.putIfAbsent(c.id, () => c);
-    }
-    return people.values.toList();
+    if (!linkedQueryAllowed(state, true)) return const [];
+    final saved = contacts, rows = chats;
+    final direct = [for (final c in rows) directContact(c)];
+    final order = linkedLocalDirectory(
+      contacts: [for (final c in saved) c.id],
+      chats: [for (final (i, c) in rows.indexed) _conversation(c, direct[i])],
+      hidden: hiddenFromDirectory.toList(),
+    );
+    final all = [...saved, ...direct];
+    return [for (final i in order) all[i]!];
   }
 
-  Set<String> get hiddenFromDirectory => {...localList('deleted'), ...localList('blocked'), ...heldIds};
+  static LocalConversation _conversation(InboxChat c, InboxContact? direct) =>
+      (id: c.id, target: direct?.id, group: c.group, service: c.service, stranger: c.stranger, cold: c.cold);
+
+  @protected
+  bool mayOpenContact(InboxContact c) =>
+      linkedContactAllowed(view: state, network: id, source: c.network, hidden: hiddenFromDirectory.contains(c.id));
+
+  Set<String> get hiddenFromDirectory =>
+      linkedDirectoryHidden(deleted: _raw('deleted'), blocked: _raw('blocked'), held: heldIds.toList()).toSet();
 
   /// For networks without an address book, a direct chat is itself the route.
   InboxContact? directContact(InboxChat chat) => InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar);
 
   /// The chat with [contact], made where there is none yet; its id, or null where it can't be.
   Future<String?> chatWith(InboxContact contact) async {
-    if (state != InboxState.ready || contact.network != id || hiddenFromDirectory.contains(contact.id)) return null;
+    if (!mayOpenContact(contact)) return null;
     final chat = chatById(contact.id);
-    if (chat == null || chat.group || chat.service || chat.stranger || chat.cold) return null;
-    return directContact(chat)?.key == contact.key ? chat.id : null;
+    if (chat == null) return null;
+    final direct = directContact(chat);
+    return linkedExistingDirect(_conversation(chat, direct), direct?.key == contact.key);
   }
 
   /// The people here that [query] finds, to start a chat with (GMFB-61, Matt, Android 0.12.25: "I'd like to be able to
   /// lookup contacts from connected platforms to start new chats for example slack or telegram"): those of
   /// [directory] whose name, handle or number has it. A network whose service can be asked for more asks it too.
-  Future<List<InboxContact>> findPeople(String query) async => [for (final c in directory) if (contactAnswers(c, query)) c];
+  Future<List<InboxContact>> findPeople(String query) async {
+    final all = directory;
+    final matches = linkedDirectoryMatches([for (final c in all) (name: c.name, handle: c.handle, number: c.number)], query);
+    return [for (final index in matches) all[index]];
+  }
 
   /// A separate, explicit action. Unlike [findPeople], this can disclose the
   /// search string to the service. Never call this while typing.
@@ -584,30 +586,8 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// A non-empty list asks the user to choose a particular server.
   Map<String, String> get lookupScopes => const {};
-  bool acceptsLookup(String query) => query.trim().length >= 2 && query.trim().length <= 100;
+  bool acceptsLookup(String query) => linkedAcceptsLookup(query);
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async => const [];
-
-  /// The external directory must not override a local block or a held chat.
-  /// Helpers return transient identities, never trusted contacts.
-  List<InboxContact> lookupResults(Object? rows, {String? self}) {
-    final hidden = hiddenFromDirectory;
-    final found = <String, InboxContact>{};
-    for (final p in (rows as List? ?? const [])) {
-      if (p is! Map || p['bot'] == true) continue;
-      final who = (p['id'] ?? '').toString().trim();
-      if (who.isEmpty || who == self || hidden.contains(who)) continue;
-      final name = (p['name'] ?? '').toString().trim();
-      final handle = (p['handle'] ?? '').toString().trim().replaceFirst(RegExp(r'^@'), '');
-      final number = (p['number'] ?? '').toString().trim();
-      found[who] = InboxContact(
-        network: id, id: who, fromLookup: true,
-        name: name.isNotEmpty ? name : handle.isNotEmpty ? '@$handle' : number.isNotEmpty ? number : who,
-        handle: handle.isEmpty ? null : '@$handle', number: number.isEmpty ? null : number,
-      );
-      if (found.length >= 50) break;
-    }
-    return found.values.toList();
-  }
 
   /// Whether files can be sent here: pictures, videos, voice messages and other files.
   bool get canSendFiles => false;
@@ -649,7 +629,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   /// Whether [chat] is pinned, by the network or in Uplink's list.
-  bool isPinned(InboxChat chat) => chat.pinned || localList('pinned').contains(chat.id);
+  bool isPinned(InboxChat chat) => linkedIsPinned(chat.pinned, localList('pinned').contains(chat.id));
 
   /// Whether [message] can be deleted for everyone in the chat, not only for this account.
   bool canDeleteForEveryone(String chatId, InboxMessage message) => false;
@@ -661,10 +641,20 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   /// [chatId]'s messages without those Uplink's own list leaves out.
-  List<InboxMessage> shownMessages(String chatId) {
+  List<InboxMessage> shownMessages(String chatId) => _kept(chatId, messagesOf(chatId));
+
+  /// The same of [heldMessages].
+  Future<List<InboxMessage>> shownOnceHeld(String chatId, {int? newest}) async => _kept(chatId, await heldMessages(chatId, newest: newest));
+
+  List<InboxMessage> _kept(String chatId, List<InboxMessage> all) {
     final gone = localList('deleted_msg_$chatId');
-    final all = messagesOf(chatId);
-    return gone.isEmpty ? all : [for (final m in all) if (!gone.contains(m.id)) m];
+    return gone.isEmpty ? all : _rows(all, gone.toList(), (m) => m.id);
+  }
+
+  static List<T> _rows<T>(List<T> rows, List<String> ids, String Function(T) key, {bool only = false}) {
+    if (ids.isEmpty && !only) return rows;
+    final order = linkedListIndices(ids: rows.map(key).toList(), chosen: ids, only: only);
+    return [for (final i in order) rows[i]];
   }
 
   /// Where Uplink's own lists are kept: the app's preferences on this device, given as the network starts.
@@ -678,13 +668,13 @@ abstract class InboxNetwork extends ChangeNotifier {
     final raw = _raw(what);
     final had = _lists[what];
     if (had != null && had.$1 == raw) return had.$2;
-    final set = Set<String>.unmodifiable(raw.split('\u001f').where((x) => x.isNotEmpty));
+    final set = Set<String>.unmodifiable(linkedList(raw));
     _lists[what] = (raw, set);
     return set;
   }
 
   /// The list [what] as it is kept: one string in the app's choices.
-  String _raw(String what) => listStore?.choice('inbox_${id}_$what', '') ?? '';
+  String _raw(String what) => listStore?.choice(inboxListKey(id, what), '') ?? '';
 
   /// Each list as last split, with the string it was split from: the same set is handed back until the string changes.
   final Map<String, (String, Set<String>)> _lists = {};
@@ -692,9 +682,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Puts [item] in the list [what], or takes it out, and saves. The items are kept as one string, joined by the unit
   /// separator (U+001F), which no id holds.
   void setLocal(String what, String item, bool on) {
-    final s = {...localList(what)};
-    on ? s.add(item) : s.remove(item);
-    listStore?.set('inbox_${id}_$what', s.join('\u001f'));
+    listStore?.set(inboxListKey(id, what), linkedListSet(kept: _raw(what), item: item, on: on));
     KeptLists.instance.changed();
   }
 
@@ -735,7 +723,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   String? get helperName => null;
 
   /// Its helper is not on this computer yet and would be fetched first: switching it on downloads it.
-  bool get wanting => helperName != null && state == InboxState.unavailable && HelperStore.instance.offers(helperName!);
+  bool get wanting => linkedWantsHelper(state, helperName != null && HelperStore.instance.offers(helperName!));
 
   /// Its helper keeps ending on this device (lib/inbox/helper_watch.dart): [error] says so, signed in or not.
   bool get troubled => false;
@@ -754,12 +742,12 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Stop the process on disconnect even when sign-in was never completed.
   Future<void> releaseRuntime() async {}
 
-  bool get canConnect => !soon && (enabled || state != InboxState.unavailable || wanting || fetching != null);
+  bool get canConnect => linkedCanConnect(soon: soon, enabled: enabled, view: state, wanting: wanting, fetching: fetching != null);
 
   /// Whether this plugin network is switched on (Settings › Connections › Plugins, kept per network). Official ones are
   /// always on. An unset switch reads as off; `Inbox.start` settles it once on upgrade, keeping a network already
   /// signed in.
-  bool get enabled => official || state == InboxState.ready || state == InboxState.signingIn || (listStore?.choice('inbox_on_$id', '') == 'on');
+  bool get enabled => linkedEnabled(official: official, view: state, choice: listStore?.choice(linkedSwitch(id, true).key, '') ?? '');
 
   /// Reactions can be put on its messages ([react]), and which: the first few are offered in a row.
   bool get canReact => false;
@@ -863,49 +851,12 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Unread chats.
   int get unreadChats {
     final held = heldIds;
-    return chats.where((c) => c.unread > 0 && !held.contains(c.id)).length;
-  }
-}
-
-/// The finished messages of the chats being read, handed out again until [InboxNetwork.touch] drops them.
-///
-/// At most [_most] messages, so an account's whole history is not held a second time. Once that many are held, one more
-/// chat is made anew at each reading and those held stay: a reader that goes over more chats than fit finds the ones
-/// that did each time round, where dropping the one read longest ago for the next would leave it none. A chat read
-/// twice running (the one that is open) is held whatever has to go for it.
-class _KeptMessages {
-  static const _most = 8000;
-
-  // By chat, the one read longest ago first.
-  final _lists = <String, List<InboxMessage>>{};
-  int count = 0;
-  String? _last;
-
-  List<InboxMessage> of(String chat, List<InboxMessage> Function() make) {
-    final again = chat == _last;
-    _last = chat;
-    final had = _lists.remove(chat);
-    if (had != null) return _lists[chat] = had;
-    final made = List<InboxMessage>.unmodifiable(make());
-    if (made.isEmpty || (!again && count + made.length > _most)) return made;
-    while (_lists.isNotEmpty && count + made.length > _most) {
-      drop(_lists.keys.first);
-    }
-    count += made.length;
-    return _lists[chat] = made;
+    return countUnread(chats, held);
   }
 
-  void drop(String chat) => count -= _lists.remove(chat)?.length ?? 0;
-
-  List<String> showing(int fileId) => [
-    for (final e in _lists.entries)
-      if (e.value.any((m) => m.media.any((a) => a.fileId == fileId))) e.key,
-  ];
-
-  void clear() {
-    _lists.clear();
-    count = 0;
-  }
+  @protected
+  int countUnread(List<InboxChat> rows, Set<String> held) =>
+      linkedUnreadCount(ids: [for (final c in rows) c.id], unread: [for (final c in rows) c.unread], held: held.toList());
 }
 
 class _ChatChanges extends ChangeNotifier {

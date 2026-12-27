@@ -85,10 +85,7 @@ class LookPicker extends StatelessWidget {
     final chosen = mine == null ? app.look.family : null;
     final corner = t.radius('lg');
     final gap = t.space(2);
-    final looks = [
-      for (final look in Look.offered)
-        if (look.ready || look == chosen) look,
-    ];
+    final looks = Look.offered;
     // A tile: [preview] in a frame, ringed where [on], with [label] under it.
     Widget tile({required String label, required bool on, required Widget preview, required VoidCallback onPressed, required double side, Key? key, VoidCallback? onMenu}) => GlacierPressable(
           key: key,

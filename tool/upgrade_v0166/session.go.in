@@ -1,0 +1,33 @@
+// A local stand-in for the helper process. The unmodified sidecar seal.go
+// from v0.16.6 reads Uplink's first line and writes its own session file.
+package main
+
+import (
+	"bufio"
+	"flag"
+	"os"
+	"path/filepath"
+)
+
+// seal.go logs errors through the helper's process logger.
+type logger struct{}
+
+var log logger
+
+func (logger) Error() logger    { return log }
+func (logger) Warn() logger     { return log }
+func (logger) Err(error) logger { return log }
+func (logger) Msg(s string)     { panic(s) }
+
+func main() {
+	dir := flag.String("dir", "", "recording directory")
+	flag.Parse()
+	takeSealKey(bufio.NewScanner(os.Stdin))
+	if *dir == "" || sealKey == nil {
+		panic("missing test directory or key")
+	}
+	const sessions = `[{"team":"T1","token":"test-one","cookies":{"d":"test-cookie"},"agent":"Browser/1"},{"team":"T2","token":"test-two","cookies":{"d":"test-cookie"},"agent":"Browser/1"}]`
+	if err := writeSealed(filepath.Join(*dir, "sessions.json"), []byte(sessions)); err != nil {
+		panic(err)
+	}
+}

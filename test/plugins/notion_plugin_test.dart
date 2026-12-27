@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -13,8 +14,10 @@ import 'package:ghost_messaging/ui/work/work_card.dart';
 import 'package:ghost_messaging/ui/work/work_embed.dart';
 import 'package:ghost_messaging/ui/work/work_ledger.dart';
 import 'package:ghost_messaging/ui/work/work_source.dart';
+import 'package:ghost_messaging/work/work.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 // Matt, 2026-11-25: "add a notion integration to ghost messaging through a plugin that allows sharing notion boards
@@ -62,11 +65,15 @@ Future<({int status, String body})> _notion(String method, Uri url, Map<String, 
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
+    // No work accounts of the person's own.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
     NotionCircle.send = _notion;
     NotionCircle.forget();
   });
   tearDown(() async {
+    await Work.leave('');
     await Circles.instance.clear();
   });
 
@@ -79,31 +86,31 @@ void main() {
     expect(reservedPackIds, contains('notion'));
   });
 
-  test('a space reads Notion only where its circle has it on and holds a token', () {
-    VoiceChannel space(Circle c) {
-      Circles.instance.join(c);
+  test('a space reads Notion only where its circle has it on and holds a token', () async {
+    Future<VoiceChannel> space(Circle c) async {
+      await Circles.instance.join(c);
       return c.channels.first;
     }
 
-    expect(NotionCircle.readerFor(space(_circle('1'))), isNull, reason: 'never set up');
-    expect(NotionCircle.readerFor(space(_circle('2', on: true))), isNull, reason: 'on, with no token');
-    expect(NotionCircle.readerFor(space(_circle('3', on: false, token: _token))), isNull, reason: 'a token, switched off');
+    expect(NotionCircle.readerFor(await space(_circle('1'))), isNull, reason: 'never set up');
+    expect(NotionCircle.readerFor(await space(_circle('2', on: true))), isNull, reason: 'on, with no token');
+    expect(NotionCircle.readerFor(await space(_circle('3', on: false, token: _token))), isNull, reason: 'a token, switched off');
     final on = _circle('4', on: true, token: _token);
-    final reader = NotionCircle.readerFor(space(on));
+    final reader = NotionCircle.readerFor(await space(on));
     expect(reader, isNotNull);
     expect(reader!.token, _token);
     expect(identical(NotionCircle.readerFor(on.channels.first), reader), isTrue, reason: 'one reader a token, so what was read is kept');
     expect(NotionCircle.tokenOf(on), _token);
     expect(NotionCircle.endOf(_token), 'GHIJ');
     // The token is in the circle's own page, and comes back from it as it was written.
-    expect(NotionCircle.tokenOf(Circle(seed: on.seed, owner: '', manifest: CircleManifest.fromJson(on.manifest.toJson())!)), _token);
+    expect(NotionCircle.tokenOf(Circle(seed: on.seed, owner: '', manifest: recordOf(on.manifest.toJson())!)), _token);
     // A chat that is no circle's.
     expect(NotionCircle.readerFor(VoiceChannel(seed: 'ee' * 32, name: 'Friends')), isNull);
   });
 
   group('under a message', () {
     Future<void> show(WidgetTester tester, Circle c, String text, {String look = 'card'}) async {
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       final sheet = await loadSheet(tester);
       await pumpScreen(
         tester,

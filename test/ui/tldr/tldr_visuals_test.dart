@@ -32,6 +32,7 @@ import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../../support/drawn_ink.dart';
 import '../../support/list_harness.dart';
 import '../../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
+import '../../support/space_store.dart';
 
 class _Linked extends FakeNetwork {
   _Linked(String name, List<InboxMessage> messages)
@@ -44,7 +45,7 @@ Finder _plotLine(String text) => find.descendant(of: find.byType(MembersDrawer),
 
 // Keep message timestamps and the recording start on the same millisecond
 // boundaries as messages restored from a hangout.
-({Recording recording, File transcript, HangoutMessage share}) _savedCall(VoiceChannel room, DateTime at, Map<int, List<String>> files) {
+Future<({Recording recording, File transcript, HangoutMessage share})> _savedCall(VoiceChannel room, DateTime at, Map<int, List<String>> files) async {
   final folder = Directory.systemTemp.createTempSync('tldr-moments');
   final previous = CallRecorder.folderForTest;
   CallRecorder.folderForTest = folder;
@@ -74,7 +75,7 @@ Finder _plotLine(String text) => find.descendant(of: find.byType(MembersDrawer),
       files: [
         for (final (index, name) in names.indexed)
           SpaceFile(
-            id: 'file-$second-$index',
+            id: '${(second + 500) * 10 + index}'.padLeft(32, '0'),
             name: name,
             size: 20,
             mime: 'application/pdf',
@@ -92,10 +93,12 @@ Finder _plotLine(String text) => find.descendant(of: find.byType(MembersDrawer),
   final messages = [for (final entry in files.entries) share(entry.key, entry.value)];
   final store = MemoryHangoutStore()..keepMessages(room.chatRoom, messages);
   Voice.instance.own = [room];
-  Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
+  final chat = HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store);
+  Voice.instance.putHangout(chat);
+  await chat.debugHear(const []);
   File(recording.path).createSync();
   CallRecorder.instance.keep(recording);
-  return (recording: recording, transcript: File('${folder.path}/voice.transcript.json'), share: messages.first);
+  return (recording: recording, transcript: File('${folder.path}/voice.transcript.json'), share: chat.messages.first);
 }
 
 const _savedSpeech = SaidLine(who: 'Jo', text: 'Use the east entrance', start: Duration(seconds: 59), end: Duration(seconds: 64));
@@ -605,7 +608,7 @@ void main() {
 
   if (CallRecorder.supported) {
     testWidgets('rewind keeps files inside the call, previews silence and opens the selected playback offset', (t) async {
-      final saved = _savedCall(room, ago(5), {
+      final saved = await _savedCall(room, ago(5), {
         -1: ['before.pdf'],
         0: ['opening.pdf'],
         59: ['map.pdf', 'parking.pdf'],
@@ -654,7 +657,7 @@ void main() {
     });
 
     testWidgets('rewind drops stale previews while reloading, on sign-out and when a saved recording is deleted', (t) async {
-      final saved = _savedCall(room, ago(5), {
+      final saved = await _savedCall(room, ago(5), {
         60: ['gate.pdf'],
       });
       const empty = 'No saved transcripts with shared files';
@@ -715,7 +718,7 @@ void main() {
     });
 
     testWidgets('a saved correction in a visible space disappears when the transcript is forgotten', (t) async {
-      final saved = _savedCall(room, ago(5), {
+      final saved = await _savedCall(room, ago(5), {
         5: ['map.pdf'],
       });
       saved.transcript.writeAsStringSync(jsonEncode(const Transcript(lines: [_savedSpeech])));
@@ -829,7 +832,7 @@ void main() {
             at: at,
             files: [
               SpaceFile(
-                id: 'id',
+                id: '1d' * 16,
                 name: 'roof.pdf',
                 size: 123,
                 mime: 'application/pdf',
@@ -844,6 +847,7 @@ void main() {
           ),
         ]);
       Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
+      await t.pump();
       File(r.path).createSync();
       const transcript = Transcript(
         lines: [SaidLine(who: 'Jo', text: 'Meet by the stage', start: Duration(seconds: 59), end: Duration(seconds: 64))],

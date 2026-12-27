@@ -41,6 +41,7 @@ import 'package:glacier/glacier.dart' show GlacierContext;
 
 import '../support/hover.dart';
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 Finder _key(String k) => find.byKey(ValueKey(k));
 

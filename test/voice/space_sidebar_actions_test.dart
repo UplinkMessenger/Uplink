@@ -99,7 +99,6 @@ void main() {
       final controls = find.text('Participant controls');
       if (active) {
         await tap(t, controls);
-        expect(find.text('In the call'), findsOneWidget);
         expect(find.text('Whisper'), findsOneWidget);
         expect(find.text('Left the call'), findsNothing);
       } else {

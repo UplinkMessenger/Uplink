@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../desktop/private_file_writer.dart';
 import '../platform_info.dart';
 
@@ -14,13 +16,12 @@ enum RelaySide {
   /// The program's name, as the person is told which one runs it.
   String get words => this == app ? 'Uplink' : 'Uplink Relay';
 
-  RelaySide get other => this == app ? window : app;
+  RelaySide get other => RelaySide.values.byName(core.hostingSide(name, true)!);
 
-  static RelaySide? parse(Object? s) => switch (s) {
-        'app' => app,
-        'window' => window,
-        _ => null,
-      };
+  static RelaySide? parse(Object? s) => switch (s is String ? core.hostingSide(s, false) : null) {
+    final name? => RelaySide.values.byName(name),
+    _ => null,
+  };
 }
 
 /// What one side hands the other as the relay moves: the relay's choices (the local network's door, its port, the
@@ -106,17 +107,18 @@ class RelayHandover {
     }
     _held[f.absolute.path] = raf;
     holding = true;
-    await _writeJson(runnerName, {'v': 1, 'by': side.name, 'pid': pid, 'at': _now().millisecondsSinceEpoch});
+    await _writeJson(runnerName, core.hostingWriteRunner(side: side.name, pid: pid, at: _now().millisecondsSinceEpoch));
     return true;
   }
 
   /// Takes the lock, waiting up to [wait] for the side that holds it to let it go.
-  Future<bool> takeWithin(Duration wait, {Duration every = const Duration(milliseconds: 250)}) async {
+  Future<bool> takeWithin(Duration wait, {Duration? every}) async {
     final end = _now().add(wait);
     while (true) {
       if (await take()) return true;
-      if (!_now().isBefore(end)) return false;
-      await Future<void>.delayed(every);
+      final delay = core.hostingLockRetry(deadline: end.microsecondsSinceEpoch, at: _now().microsecondsSinceEpoch, interval: every?.inMicroseconds);
+      if (delay == null) return false;
+      await Future<void>.delayed(Duration(microseconds: delay));
     }
   }
 
@@ -160,38 +162,28 @@ class RelayHandover {
   Future<RelaySide?> runner() async {
     if (holding) return side;
     if (await free()) return null;
-    return RelaySide.parse((await _readJson(runnerName))?['by']) ?? side.other;
+    return RelaySide.values.byName(core.hostingRunner(await _readRecord(runnerName), side.name));
   }
 
   /// Which side the person wants the relay run by: Uplink, until they choose.
-  Future<RelaySide> home() async => RelaySide.parse((await _readJson(homeName))?['home']) ?? RelaySide.app;
+  Future<RelaySide> home() async => RelaySide.values.byName((await _seat(homeName)).home);
 
   /// When the person last chose where it runs: what a side that has handed its choices over remembers, so it hands
   /// them over once for each move.
-  Future<int> homeAt() async => ((await _readJson(homeName))?['at'] as num?)?.toInt() ?? 0;
+  Future<int> homeAt() async => (await _seat(homeName)).at ?? (throw const FormatException('Invalid relay handover time'));
 
-  Future<void> setHome(RelaySide home) => _writeJson(homeName, {'v': 1, 'home': home.name, 'at': _now().millisecondsSinceEpoch});
-
-  /// Whether this side may start the relay now: it is home, and it holds the lock or takes it within [wait].
-  Future<bool> mayRun({Duration wait = Duration.zero}) async {
-    if (await home() != side) return false;
-    return wait == Duration.zero ? take() : takeWithin(wait);
-  }
+  Future<void> setHome(RelaySide home) => _writeJson(homeName, core.hostingWriteHome(home.name, _now().millisecondsSinceEpoch));
 
   /// Hands [settings] and [pass] to the other side (handover.json), replacing anything handed before that it hasn't
   /// read.
-  Future<void> give(Map<String, String> settings, String? pass) => _writeJson(handedName, {
-        'v': 1,
-        'from': side.name,
-        'to': side.other.name,
-        'at': _now().millisecondsSinceEpoch,
-        'settings': settings,
-        if (pass != null && pass.isNotEmpty) 'pass': pass,
-      });
+  Future<void> give(Map<String, String> settings, String? pass) {
+    final payload = core.hostingGive(side: side.name, at: _now().millisecondsSinceEpoch, settings: jsonEncode(settings), pass: pass)!;
+    return _writeJson(handedName, payload);
+  }
 
   /// Keep the transfer until the receiver has durably saved it. Invalid data
   /// must never be interpreted as an intentional absence of a pass phrase.
-  Future<Handed?> receive({required Future<void> Function(Handed) commit}) async {
+  Future<Handed?> receive({required Future<void> Function(Handed) commit, bool choicesOnly = false}) async {
     final file = await _file(handedName);
     if (file == null) return null;
     late final String text;
@@ -203,16 +195,10 @@ class RelayHandover {
     }
     late final Handed handed;
     try {
-      final j = jsonDecode(text) as Map;
-      final to = RelaySide.parse(j['to']);
-      final settings = Map<String, String>.from(j['settings'] as Map);
-      final pass = j['pass'] as String?;
-      if (j['v'] != 1 || to == null || RelaySide.parse(j['from']) != to.other ||
-          (j.containsKey('pass') && (pass == null || pass.trim().isEmpty))) {
-        throw const FormatException();
-      }
-      if (to != side) return null;
-      handed = Handed(from: side.other, settings: settings, pass: pass, at: DateTime.fromMillisecondsSinceEpoch(j['at'] as int));
+      final transfer = core.hostingReceive(raw: text, side: side.name, choicesOnly: choicesOnly);
+      if (transfer == null) throw const FormatException();
+      if (!transfer.mine) return null;
+      handed = Handed(from: side.other, settings: Map<String, String>.from(jsonDecode(transfer.settings) as Map), pass: transfer.pass, at: DateTime.fromMillisecondsSinceEpoch(transfer.at));
     } catch (_) {
       throw StateError('Restore the damaged relay handover file and retry.');
     }
@@ -230,30 +216,30 @@ class RelayHandover {
 
   // --- files -------------------------------------------------------------------------------------------------------
 
-  Future<Map<String, dynamic>?> _readJson(String name) async {
+  Future<core.HostSeatRecord> _seat(String name) async => core.hostingSeat(await _readRecord(name));
+
+  Future<String> _readRecord(String name) async {
     final f = await _file(name);
-    if (f == null) return null;
+    String? raw;
     try {
-      final j = jsonDecode(await f.readAsString());
-      return j is Map<String, dynamic> && j['v'] == 1 ? j : null;
-    } catch (_) {
-      return null;
-    }
+      raw = await f?.readAsString();
+    } catch (_) {}
+    return raw ?? '';
   }
 
   int _writes = 0;
 
   /// Written whole beside it and moved into place: the other side never reads half of one.
-  Future<void> _writeJson(String name, Map<String, Object?> value) async {
+  Future<void> _writeJson(String name, String value) async {
     final f = await _file(name);
     if (f == null) return;
     if (name == handedName) {
-      await const PrivateFileWriter().writePrivateFile(f, jsonEncode(value));
+      await const PrivateFileWriter().writePrivateFile(f, value);
       return;
     }
     await f.parent.create(recursive: true);
     final tmp = File('${f.path}.$pid.${_writes++}.tmp');
-    await tmp.writeAsString(jsonEncode(value), flush: true);
+    await tmp.writeAsString(value, flush: true);
     await tmp.rename(f.path);
   }
 

@@ -1,9 +1,9 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../friends/buddies.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/settings_kit.dart';
 import '../../me/cosmetics.dart';
@@ -26,6 +26,20 @@ import '../../store_build.dart';
 
 /// Profile › Look (GMFB-34): what your profile wears, each kind a row opening its pieces, with how you look now at the
 /// top: your face dressed, your name in its effect, over your banner.
+class _Wardrobe {
+  _Wardrobe(CosmeticKind kind, Me me) : catalog = {for (final p in CosmeticCatalog.of(kind)) p.shopId: p} {
+    plan = core.screenWardrobe(
+      kind: kind.wire, held: me.held, catalog: catalog.keys.toList(), store: StoreBuild.on,
+      wornId: me.cosmetics.of(kind), banner: me.banner, browser: Sms.browser,
+    );
+  }
+  final Map<String, Cosmetic> catalog;
+  late final core.ScreenWardrobe plan;
+  Cosmetic? get panel => catalog[plan.panel];
+  List<Cosmetic> get listed => [for (final id in plan.listed) catalog[id]!];
+  List<Cosmetic> get unlocked => [for (final id in plan.unlocked) catalog[id]!];
+}
+
 class CosmeticsSection extends StatelessWidget {
   const CosmeticsSection({super.key});
 
@@ -75,12 +89,6 @@ String _wornLabel(CosmeticKind kind, String id) {
   return '{name}, level {n}'.tf({'name': piece.label, 'n': '${piece.levelIn(Me.instance.held)}'});
 }
 
-/// The piece of [kind] worn now, where it levels up or is chosen about: what [LevelPanel] is shown for.
-Cosmetic? _levelledWorn(CosmeticKind kind) {
-  final piece = CosmeticCatalog.find(kind, Me.instance.cosmetics.of(kind));
-  return piece != null && (piece.levels.isNotEmpty || piece.choices.isNotEmpty) && piece.openTo(Me.instance.held) ? piece : null;
-}
-
 bool _pushPicker(BuildContext context, CosmeticKind kind) {
   push(context, (_) => CosmeticPickerScreen(kind: kind));
   return true;
@@ -113,16 +121,15 @@ LucideIcon _iconOf(CosmeticKind kind) => switch (kind) {
     };
 
 /// Puts [c] on: kept, told to friends and said again in every space.
-void wear(Cosmetics c) {
-  Me.instance.setCosmetics(c);
-  Buddies.instance.shareProfile();
+Future<void> wear(Cosmetics c) async {
+  await Me.instance.setCosmetics(c);
   Voice.instance.sayMeEverywhere();
 }
 
 /// Wears the ready-made banner [id] ('' for none) in place of a picture of your own, which is taken away.
-void wearBanner(String id) {
-  Me.instance.setBanner(null);
-  wear(Me.instance.cosmetics.withKind(CosmeticKind.banner, id));
+Future<void> wearBanner(String id) async {
+  await Me.instance.setBanner(null);
+  await wear(Me.instance.cosmetics.withKind(CosmeticKind.banner, id));
 }
 
 /// A banner of your own (GMFB-34: the banner was one of ten ready-made ones only): asks for a picture and which band
@@ -132,8 +139,7 @@ void wearBanner(String id) {
 Future<bool> chooseBannerPicture(BuildContext context) async {
   final made = await pickBannerPicture(context);
   if (made == null) return false;
-  Me.instance.setBanner(made);
-  Buddies.instance.shareProfile();
+  await Me.instance.setBanner(made);
   if (context.mounted) toast(context, 'Your banner is set. Your friends will see it.');
   return true;
 }
@@ -207,14 +213,15 @@ class CosmeticPickerScreen extends StatelessWidget implements UsagePage {
           // Every piece anyone may wear and those of the packs this person has been given, the packs' first; then the
           // pieces of packs they haven't, locked.
           // In the App Store build only what is yours or a pack's: nothing in the shop it hasn't (lib/store_build.dart).
-          final pieces = [for (final p in CosmeticCatalog.listed(kind, me.held)) if (!StoreBuild.on || p.openTo(me.held) || p.price == null) p];
+          final wardrobe = _Wardrobe(kind, me);
+          final pieces = wardrobe.listed;
           final wide = kind == CosmeticKind.banner || kind == CosmeticKind.name || kind == CosmeticKind.nameplate;
           // A banner can be a picture of your own (GMFB-34), its tile after None; not in a browser, which can't choose
           // a picture yet. While one is worn no ready-made banner is ringed: pressing one takes its place.
-          final own = kind == CosmeticKind.banner && !Sms.browser ? 1 : 0;
-          final mine = kind == CosmeticKind.banner ? me.banner : '';
-          final worn = mine.isNotEmpty ? null : me.cosmetics.of(kind);
-          final levelled = _levelledWorn(kind);
+          final own = wardrobe.plan.custom ? 1 : 0;
+          final mine = wardrobe.plan.picture;
+          final worn = wardrobe.plan.selected;
+          final levelled = wardrobe.panel;
           return CustomScrollView(slivers: [
             if (levelled != null)
               SliverPadding(
@@ -247,8 +254,8 @@ class CosmeticPickerScreen extends StatelessWidget implements UsagePage {
                   final id = piece?.id ?? '';
                   // Not theirs yet: a pack they haven't been given, or a piece in the shop they haven't bought (a press opens
                   // the shop).
-                  final locked = piece != null && !piece.openTo(me.held);
-                  final inShop = locked && piece.price != null && (piece.pack == null || piece.pack!.heldBy(me.held));
+                  final locked = piece != null && !wardrobe.plan.unlocked.contains(piece.shopId);
+                  final inShop = wardrobe.plan.shop.contains(piece?.shopId);
                   return _Tile(
                     key: ValueKey('piece-${id.isEmpty ? 'none' : id}'),
                     kind: kind,
@@ -360,12 +367,12 @@ class _LookAsideState extends State<LookAside> {
                 final sections = <Widget>[];
                 for (final kind in LookAside.order) {
                   if (!CosmeticKind.worn.contains(kind)) continue;
-                  final listed = CosmeticCatalog.listed(kind, me.held);
-                  final pieces = [for (final p in listed) if (p.openTo(me.held)) p];
-                  if (pieces.length < listed.length) more = true;
-                  final own = kind == CosmeticKind.banner && !Sms.browser;
-                  final mine = kind == CosmeticKind.banner ? me.banner : '';
-                  final worn = mine.isNotEmpty ? null : me.cosmetics.of(kind);
+                  final wardrobe = _Wardrobe(kind, me);
+                  final pieces = wardrobe.unlocked;
+                  more |= wardrobe.plan.more;
+                  final own = wardrobe.plan.custom;
+                  final mine = wardrobe.plan.picture;
+                  final worn = wardrobe.plan.selected;
                   final wide = kind == CosmeticKind.banner || kind == CosmeticKind.name || kind == CosmeticKind.nameplate;
                   final tiles = <Widget>[
                     _Tile(key: ValueKey('look-${kind.name}-none'), kind: kind, piece: null, worn: worn == '', onPick: () => kind == CosmeticKind.banner ? wearBanner('') : wear(me.cosmetics.withKind(kind, ''))),
@@ -382,7 +389,7 @@ class _LookAsideState extends State<LookAside> {
                     for (final p in pieces)
                       _Tile(key: ValueKey('look-${kind.name}-${p.id}'), kind: kind, piece: p, worn: worn != null && p.isWorn(worn), onPick: () => kind == CosmeticKind.banner ? wearBanner(p.id) : wear(me.cosmetics.withKind(kind, me.wornIdOf(p)))),
                   ];
-                  final levelled = _levelledWorn(kind);
+                  final levelled = wardrobe.panel;
                   sections.add(Padding(
                     key: _keys[kind],
                     padding: EdgeInsets.only(bottom: t.space(5)),
@@ -410,7 +417,7 @@ class _LookAsideState extends State<LookAside> {
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), t.space(4), t.space(6) + MediaQuery.paddingOf(context).bottom),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     ...sections,
-                    if (more && !StoreBuild.on)
+                    if (more)
                       SettingRow(
                         key: const ValueKey('look-aside-shop'),
                         icon: AppIcon(Lucide.store, size: 18),
@@ -561,13 +568,15 @@ class LevelPanel extends StatelessWidget {
     final t = context.tokens;
     final me = Me.instance;
     final p = piece;
-    final level = p.levelIn(me.held);
-    final price = p.priceOfLevel(level);
-    final picked = me.choicesFor(p);
+    final plan = me.shopLevel(p);
+    if (plan == null) return const SizedBox.shrink();
+    final level = plan.level, price = plan.nextPrice, picked = plan.picked;
     final adds = levelAdds(p, level + 1);
-    void choose(int i, String option) {
-      me.setChoicesFor(p, [for (var j = 0; j < picked.length; j++) j == i ? option : picked[j]]);
-      if (p.isWorn(me.cosmetics.of(p.kind))) wear(me.cosmetics.withKind(p.kind, me.wornIdOf(p)));
+    Future<void> choose(int i, String option) async {
+      final next = me.shopLevel(p, key: p.choices[i].key, value: option);
+      if (next == null) return;
+      await me.setChoicesFor(p, next.picked);
+      if (next.worn) await wear(me.cosmetics.withKind(p.kind, next.wearAs));
     }
 
     return Container(
@@ -595,7 +604,7 @@ class LevelPanel extends StatelessWidget {
         for (var i = 0; i < p.choices.length; i++)
           Unfold(
             from: Alignment.topCenter,
-            child: level < p.choices[i].from ? null : Padding(
+            child: !plan.options[i] ? null : Padding(
               padding: EdgeInsets.only(top: t.space(3)),
               child: Row(children: [
                 SizedBox(width: t.lenOf('4rem'), child: Text(_choiceLabel(p.choices[i]), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-2')))),
@@ -630,8 +639,8 @@ class LevelPanel extends StatelessWidget {
 }
 
 /// What a piece's choice is called, in the reader's language where it is one the app knows.
-String _choiceLabel(PieceChoice c) => switch (c.key) {
-      'wings' => 'Wings'.t,
-      'frame' => 'Frame'.t,
+String _choiceLabel(PieceChoice c) => switch (c.label) {
+      'Wings' => 'Wings'.t,
+      'Frame' => 'Frame'.t,
       _ => c.label,
     };

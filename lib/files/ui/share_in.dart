@@ -11,6 +11,7 @@ import '../../platform_info.dart';
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -18,7 +19,7 @@ import '../../circles/circles.dart';
 import '../file_platform.dart';
 import '../files_store.dart';
 import '../../kit/settings_kit.dart';
-import '../../plugins/pack/pack.dart' show InstalledPlugins, isPackFileName;
+import '../../plugins/pack/pack.dart' show InstalledPlugins;
 import '../../sms.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
@@ -45,12 +46,7 @@ class IncomingFile {
   /// One that came by a content address alone: named from the address, its size unknown.
   factory IncomingFile.ofUri(String uri) {
     final last = Uri.tryParse(uri)?.pathSegments.lastOrNull ?? '';
-    var decoded = last;
-    try {
-      decoded = Uri.decodeComponent(last);
-    } catch (_) {}
-    final name = SpaceFile.cleanName(decoded.split('/').last);
-    return IncomingFile(source: uri, name: name.isEmpty ? 'File' : name);
+    return IncomingFile(source: uri, name: core.filesSharedName(last));
   }
 
   /// The files at [paths] on this computer, read for their sizes; folders and anything gone are left out (a Files
@@ -60,20 +56,22 @@ class IncomingFile {
     for (final p in paths) {
       final f = File(p);
       if (!f.existsSync()) continue;
-      final name = SpaceFile.cleanName(p.split(PlatformInfo.pathSeparator).last.split('/').last);
-      out.add(IncomingFile(source: p, name: name.isEmpty ? 'File' : name, size: f.lengthSync(), mime: FileKind.mimeOf(name)));
+      final file = core.filesUploadName(path: p, windows: PlatformInfo.isWindows, browser: false);
+      out.add(IncomingFile(source: p, name: file.name, size: f.lengthSync(), mime: file.mime));
     }
     return out;
   }
 }
 
 /// How many files and how big, in words: "3 files · 5.4 MB", or "over 5.4 MB" where some sizes aren't known.
-String incomingTotal(List<IncomingFile> files) {
-  final count = files.length == 1 ? '1 file' : '${files.length} files';
-  final known = files.where((f) => f.size >= 0);
-  if (known.isEmpty) return count;
-  final bytes = known.fold(0, (n, f) => n + f.size);
-  return '$count · ${known.length < files.length ? 'over ' : ''}${fileSize(bytes)}';
+String incomingTotal(List<IncomingFile> files) => _total(files.length, _preview(files));
+
+core.FileShareList _preview(List<IncomingFile> files, [int? most]) => core.filesShareList([for (final file in files) file.size], most);
+
+String _total(int length, core.FileShareList preview) {
+  final count = length == 1 ? '1 file' : '$length files';
+  final bytes = preview.bytes;
+  return bytes == null ? count : '$count · ${preview.partial ? 'over ' : ''}${fileSize(bytes)}';
 }
 
 /// The sheet's title: the file by name where there is one, else how many.
@@ -83,16 +81,14 @@ String incomingTitle(List<IncomingFile> files) => files.length == 1 ? 'Add “${
 List<VoiceChannel> addableFilesSpaces({Iterable<VoiceChannel>? from, bool Function(VoiceChannel c)? may, Circle? Function(VoiceChannel c)? circleOf}) {
   final allowed = may ?? FilesStore.instance.canUpload;
   final circleFor = circleOf ?? Circles.instance.circleOf;
-  final spaces = [for (final c in from ?? Voice.instance.channels) if (c.kind == SpaceKind.files && allowed(c)) c];
-  // What a space is sorted by: the device's own first, then each circle's by the circle's name.
-  String key(VoiceChannel c) => c.circle == null ? '' : '1${(circleFor(c)?.name ?? '').toLowerCase()}\u0000${c.circle}';
-  // A stable sort: within one circle the spaces keep the circle's own order.
-  final order = {for (final (i, c) in spaces.indexed) c.seed: i};
-  spaces.sort((a, b) {
-    final k = key(a).compareTo(key(b));
-    return k != 0 ? k : order[a.seed]!.compareTo(order[b.seed]!);
-  });
-  return spaces;
+  final channels = (from ?? Voice.instance.channels).toList();
+  final choices = core.filesShareSpaces([for (final c in channels) c.kind.wire]);
+  core.FileShareSpace describe(VoiceChannel c) {
+    final mayAdd = allowed(c);
+    return (circle: c.circle, title: mayAdd && c.circle != null ? circleFor(c)?.name ?? '' : '', allowed: mayAdd);
+  }
+  final order = core.filesShareOrder([for (final i in choices) describe(channels[i])]);
+  return [for (final i in order) channels[choices[i]]];
 }
 
 /// Shows the "Add … to" sheet: [files] named at its head, then [spaces] to choose from, [onChoose] given the one
@@ -148,11 +144,11 @@ class _FolderMark extends StatelessWidget {
 /// The files at the head of the "Add … to" sheet: each one's kind (its icon and colour), name and size, the first
 /// few of a long list and how many more, and their total.
 class IncomingFilesList extends StatelessWidget {
-  const IncomingFilesList({super.key, required this.files, this.most = 5});
+  const IncomingFilesList({super.key, required this.files, this.most});
   final List<IncomingFile> files;
 
   /// How many rows at most: past it, one fewer is named and the last row says how many more.
-  final int most;
+  final int? most;
 
   @override
   Widget build(BuildContext context) {
@@ -163,12 +159,12 @@ class IncomingFilesList extends StatelessWidget {
     final soft = dial?.inkSoft ?? t.color('app-ink-3');
     final side = bevel ? 10.0 : t.space(4);
     final gap = bevel ? 3.0 : t.space(1);
-    final shown = files.length > most ? files.take(most - 1).toList() : files;
-    final more = files.length - shown.length;
+    final preview = _preview(files, most);
+    final more = preview.more;
     return Padding(
       padding: EdgeInsets.only(top: bevel ? 6 : t.space(1)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        for (final f in shown)
+        for (final f in files.take(preview.shown))
           Padding(
             key: ValueKey('incoming-${f.source}'),
             padding: EdgeInsetsDirectional.fromSTEB(side, gap, side, gap),
@@ -193,7 +189,7 @@ class IncomingFilesList extends StatelessWidget {
           ),
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(side, bevel ? 6 : t.space(2), side, bevel ? 6 : t.space(2)),
-          child: Text(incomingTotal(files), key: const ValueKey('incoming-total'), style: pageText(t, bevel ? 13 : t.fontSize('xs'), weight: 'medium', color: soft)),
+          child: Text(_total(files.length, preview), key: const ValueKey('incoming-total'), style: pageText(t, bevel ? 13 : t.fontSize('xs'), weight: 'medium', color: soft)),
         ),
         // Between the files and the spaces to put them in: the era's etched line under Dial-Up, a rule elsewhere.
         if (dial != null)
@@ -272,13 +268,16 @@ abstract final class FilesShareIn {
   /// the rest are what is left to offer a Files space. [read] gives a file's bytes (a test's); where developer mode is
   /// off, or this build has no plugins in development, every file is left.
   static Future<List<IncomingFile>> takePlugins(BuildContext context, List<IncomingFile> files, {Future<Uint8List?> Function(String source)? read}) async {
-    final plugins = [for (final f in files) if (isPackFileName(f.name)) f];
-    if (plugins.isEmpty || !InstalledPlugins.instance.devAllowed || !AppState.of(context).flag('dev_mode', fallback: false)) return files;
-    for (final f in plugins) {
+    final split = core.filesShareKinds([for (final f in files) f.name]);
+    if (split.plugins.isEmpty) return files;
+    final developer = InstalledPlugins.instance.devAllowed;
+    if (!core.filesSharePlugins(developer, developer && AppState.of(context).flag('dev_mode', fallback: false))) return files;
+    for (final i in split.plugins) {
       if (!context.mounted) break;
+      final f = files[i];
       await loadSharedPlugin(context, f.source, f.name, read: read);
     }
-    return [for (final f in files) if (!plugins.contains(f)) f];
+    return [for (final i in split.others) files[i]];
   }
 
   // --- a Mac: dropped on the window --------------------------------------------------------------------------------
@@ -290,7 +289,7 @@ abstract final class FilesShareIn {
 
   /// Turns the window's taking of drops on or off as the first Files space comes or the last goes.
   static void _followSpaces() {
-    final want = Voice.instance.channels.any((c) => c.kind == SpaceKind.files);
+    final want = core.filesShareSpaces([for (final c in Voice.instance.channels) c.kind.wire]).isNotEmpty;
     if (want == _taking) return;
     _taking = want;
     FilePlatform.dropTarget(want);
@@ -303,7 +302,7 @@ abstract final class FilesShareIn {
   @visibleForTesting
   static void takeDrop(List<String> paths, {List<VoiceChannel>? spaces, void Function(VoiceChannel c, List<String> paths, bool owned)? upload, void Function(BuildContext context, VoiceChannel c)? open}) {
     // A Files space anywhere in the app (in a pane, or a page under another) adds them itself.
-    if (paths.isEmpty || filesShowing()) return;
+    if (!core.filesShareDrop(paths.isNotEmpty, paths.isNotEmpty && filesShowing())) return;
     final context = _navigator?.currentContext;
     if (context == null || !context.mounted) return;
     final files = IncomingFile.ofPaths(paths);
@@ -319,7 +318,8 @@ abstract final class FilesShareIn {
 
   /// While files are dragged over the window with no Files space showing: a hint that dropping them asks where.
   static void _hint() {
-    final want = FilePlatform.over.value && !filesShowing();
+    final over = FilePlatform.over.value;
+    final want = core.filesShareDrop(over, over && filesShowing());
     if (want == (_hinting != null)) return;
     if (!want) {
       _hinting?.remove();
@@ -380,9 +380,13 @@ abstract final class FilesShareIn {
     final store = FilesStore.instance;
     final permissions = {for (final c in to) c.seed: store.uploadPermission(c)};
     await showAddToSheet(context, files: files, spaces: to, circleOf: circleOf, onChoose: (c) {
-      bool allowed() => identical(store, FilesStore.instance) &&
-          (spaces ?? Voice.instance.channels).any((channel) => channel.seed == c.seed) &&
-          permissions[c.seed]?.call() == true;
+      bool allowed() {
+        final same = identical(store, FilesStore.instance);
+        final target = core.filesShareTarget(
+          same: same, seed: c.seed, available: [if (same) for (final channel in spaces ?? Voice.instance.channels) channel.seed],
+        );
+        return target && permissions[c.seed]?.call() == true;
+      }
       unawaited(_add(context, c, files, allowed: allowed, keep: keep, owned: owned, upload: upload, open: open));
     });
   }
@@ -400,9 +404,12 @@ abstract final class FilesShareIn {
     void Function(BuildContext context, VoiceChannel c)? open,
   }) async {
     final paths = <String>[];
+    core.FileShareResult result(bool permitted) => core.filesShareResult(
+      count: files.length, kept: paths.length, allowed: permitted, owned: owned, copied: keep != null, mounted: context.mounted,
+    );
     bool stopped() {
       if (allowed()) return false;
-      if (owned && keep != null) {
+      if (result(false).discard) {
         for (final path in paths) {
           File(path).delete().ignore();
         }
@@ -425,16 +432,14 @@ abstract final class FilesShareIn {
     final send = upload ?? (c, paths, owned) => FilesStore.instance.upload(c, paths, owned: owned);
     // The sheet's page gone while the copies were made (many shared at once take a while): they still go up, which
     // needs no page, rather than staying in the app's folder with nothing to send or delete them.
-    if (!context.mounted) {
-      if (paths.isNotEmpty) send(c, paths, owned);
-      return;
-    }
-    if (paths.isEmpty) {
-      toast(context, files.length == 1 ? 'That file couldn\'t be read.' : 'Those files couldn\'t be read.', tone: GlacierToastTone.danger);
+    final done = result(true);
+    if (!done.send) {
+      if (context.mounted) toast(context, files.length == 1 ? 'That file couldn\'t be read.' : 'Those files couldn\'t be read.', tone: GlacierToastTone.danger);
       return;
     }
     send(c, paths, owned);
-    final missed = files.length - paths.length;
+    if (!done.open || !context.mounted) return;
+    final missed = done.missed;
     toast(
       context,
       'Adding ${paths.length == 1 ? '1 file' : '${paths.length} files'} to ${c.name}${missed == 0 ? '' : '. ${missed == 1 ? '1 file' : '$missed files'} couldn\'t be read.'}',

@@ -1,6 +1,7 @@
 // A Files-space file played as it comes down (lib/files/file_stream.dart):
 // the loopback server's ranges against a relay of the test's own that keeps really sealed chunks.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -14,6 +15,8 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
+
+import '../support/chunk_seal.dart';
 
 const chunk = FileSeal.chunk;
 
@@ -78,7 +81,7 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('ghost-files-stream');
     data = bytesOf(size, 11);
-    final sealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: data));
+    final sealed = sealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: data);
     expect(sealed.length, FileSeal.sealedSize(size));
     relay = FakeRelay(sealed);
     final base = await relay.start();
@@ -131,6 +134,29 @@ void main() {
     }
     return out;
   }
+
+  final examples = jsonDecode(File('native/core/vectors/stream_v1.json').readAsStringSync()) as Map;
+
+  test('the player and the core agree on byte ranges', () {
+    for (final row in (examples['ranges'] as List).cast<List>()) {
+      final range = FileStream.rangeOf(row[0] as String, row[1] as int);
+      expect(range == null ? null : [range.$1, range.$2], row[2], reason: row[0] as String);
+    }
+  });
+
+  test('reopening a partial skips an incomplete slot and counts the short tail', () async {
+    final saved = examples['resume'] as Map;
+    final stream = streamOf();
+    expect(size, saved['size']);
+    expect(chunk, saved['chunk']);
+    await stream.cacheDir.create(recursive: true);
+    await File(stream.indexPath).writeAsBytes((saved['index'] as List).cast<int>());
+    await File(stream.dataPath).writeAsBytes(Uint8List(saved['length'] as int));
+    await stream.open();
+    expect(stream.haveBytes, saved['bytes']);
+    expect([for (final (a, b) in stream.held()) [(a * size).round(), (b * size).round()]], saved['held']);
+    expect(relay.asked, isEmpty);
+  });
 
   test('the Range header read as a file server reads it', () {
     expect(FileStream.rangeOf('bytes=0-99', 1000), (0, 99));
@@ -336,38 +362,12 @@ void main() {
     expect(s.haveBytes, 4 * chunk, reason: 'chunk 0 and the three after it');
   });
 
-  test('kept partial streams are bounded: the oldest beyond the limit, and any too old, go', () async {
-    final cache = Directory('${dir.path}/evict')..createSync();
-    final now = DateTime.now();
-    void part(String name, int bytes, Duration ago) {
-      File('${cache.path}/$name.stream')
-        ..writeAsBytesSync(Uint8List(bytes))
-        ..setLastModifiedSync(now.subtract(ago));
-      File('${cache.path}/$name.chunks').writeAsBytesSync(Uint8List(4));
-    }
-
-    part('newest', 400, const Duration(minutes: 1));
-    part('middle', 400, const Duration(hours: 1));
-    part('oldest', 400, const Duration(hours: 2));
-    part('ancient', 10, const Duration(days: 30));
-    part('mine', 5000, const Duration(days: 30));
-    File('${cache.path}/orphan.chunks').writeAsBytesSync(Uint8List(4));
-    File('${cache.path}/aaaa/report.pdf')
-      ..createSync(recursive: true)
-      ..writeAsBytesSync(Uint8List(10));
-    await FileStream.evict(cache, keep: {'mine'}, limit: 900);
-    final left = cache.listSync(recursive: true).whereType<File>().map((f) => f.uri.pathSegments.last).toSet();
-    expect(left, {'newest.stream', 'newest.chunks', 'middle.stream', 'middle.chunks', 'mine.stream', 'mine.chunks', 'report.pdf'});
-    // Missing directory is a safe no-op.
-    await FileStream.evict(Directory('${dir.path}/does-not-exist'), limit: 100);
-  });
-
   test('batched contiguous disk writes preserve crash safety and recover cleanly on reopen', () async {
     const chunksCount = 12;
     const bigSize = (chunksCount - 1) * chunk + 777;
     final bigData = bytesOf(bigSize, 37);
     const bigId = '11223344556677889900aabbccddeeff';
-    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigSealed = sealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData);
     final bigFile = SpaceFile(
       id: bigId,
       name: 'batch.mkv',
@@ -459,7 +459,7 @@ void main() {
     const bigSize = chunksCount * chunk;
     final bigData = bytesOf(bigSize, 53);
     const bigId = '22334455667788990011aabbccddeeff';
-    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigSealed = sealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData);
     final bigFile = SpaceFile(
       id: bigId,
       name: 'lru.mkv',
@@ -573,7 +573,7 @@ void main() {
     const bigSize = chunksCount * chunk;
     final bigData = bytesOf(bigSize, 91);
     const bigId = '33445566778899001122aabbccddeeff';
-    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigSealed = sealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData);
     final bigFile = SpaceFile(
       id: bigId,
       name: 'seek.mkv',

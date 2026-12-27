@@ -12,6 +12,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -52,7 +53,17 @@ abstract final class DeskSetup {
 
   /// The welcome is on a computer that has never been asked.
   static void expect(AppState app) {
-    if (Sms.computer && !Sms.browser && app.choice(pref, '').isEmpty) app.keep(pref, 'due');
+    final step = core.entrySetup((
+      kept: app.choice(pref, ''),
+      computer: Sms.computer,
+      browser: Sms.browser,
+      named: false,
+      ended: false,
+      locked: false,
+      inCall: false,
+      current: false,
+    ));
+    if (step == 'due') app.keep(pref, step);
   }
 
   /// Not while the account is being made, nor over the callsign that follows it ([release]).
@@ -72,8 +83,17 @@ abstract final class DeskSetup {
   static Future<Set<String>> showIfDue(BuildContext context) async {
     final app = AppState.of(context);
     if (!due(app)) return const {};
-    if (Me.instance.username == null || Account.instance.ended) return const {};
-    if (AppLock.instance.locked || Voice.instance.session != null || ModalRoute.of(context)?.isCurrent != true) return const {};
+    final step = core.entrySetup((
+      kept: app.choice(pref, ''),
+      computer: Sms.computer,
+      browser: Sms.browser,
+      named: Me.instance.username != null,
+      ended: Account.instance.ended,
+      locked: AppLock.instance.locked,
+      inCall: Voice.instance.session != null,
+      current: ModalRoute.of(context)?.isCurrent == true,
+    ));
+    if (step != 'show') return const {};
     return showDeskSetup(context);
   }
 }
@@ -220,21 +240,28 @@ class _DeskSetupWindowState extends State<DeskSetupWindow> {
     super.dispose();
   }
 
+  core.SetupJourney _walk(SetupStep to) => core.accountSetupWalk(at: _step.index, to: to.index, count: SetupStep.values.length);
+
   void _go(SetupStep to) {
     if (to == _step) return;
     if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
-      if (to.index > _step.index) _been.addAll(SetupStep.values.where((s) => s.index >= _step.index && s.index < to.index));
+      _been.addAll([for (final i in _walk(to).visited) SetupStep.values[i]]);
       _step = to;
     });
   }
 
-  void _next() => _step == SetupStep.values.last ? _close(finished: true) : _go(SetupStep.values[_step.index + 1]);
+  void _next() {
+    final next = _walk(_step).next;
+    next == null ? _close(finished: true) : _go(SetupStep.values[next]);
+  }
+
+  core.SetupSelection get _selection => setupSelection([for (final app in setupApps) app.id], _picked.toList());
 
   void _close({required bool finished}) {
     // Which step it was left at, and how many apps were picked: never which.
     Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'desk_setup_${_step.name}', 'choice': finished ? 'finished' : 'not_now', 'apps': _picked.length});
-    Navigator.of(context).pop(finished ? {for (final id in _picked) if (!setupConnected(id)) id} : <String>{});
+    Navigator.of(context).pop(core.entryConnect(picked: _picked.toList(), connected: _selection.connected, finished: finished).toSet());
   }
 
   Future<void> _app(String id) async {
@@ -257,7 +284,7 @@ class _DeskSetupWindowState extends State<DeskSetupWindow> {
   /// What a step is set to now, under its name in the list.
   String _value(AppState app, SetupStep step) => switch (step) {
         SetupStep.language => Words.languages[Words.instance.language] ?? 'English',
-        SetupStep.chats => switch ([for (final a in setupApps) if (setupConnected(a.id) || _picked.contains(a.id)) setupAppName(a)]) {
+        SetupStep.chats => switch ([for (final i in _selection.chosen) setupAppName(setupApps[i])]) {
             [] => 'None yet'.t,
             final names => names.join(', '),
           },
@@ -348,7 +375,7 @@ class _DeskSetupWindowState extends State<DeskSetupWindow> {
   Widget _page(BuildContext context, AppState app, {required bool narrow}) {
     final t = context.tokens;
     final side = narrow ? 22.0 : 36.0;
-    final last = _step == SetupStep.values.last;
+    final last = _walk(_step).next == null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Expanded(
         child: Passage(

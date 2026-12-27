@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 
 import '../account/account.dart';
 import '../net/net.dart';
 import '../sms.dart';
-import '../standalone/chats.dart';
+import '../standalone/friend_directory.dart';
 import '../standalone/standalone.dart';
 import 'link/link.dart' show PhoneLink;
 import 'remote.dart';
@@ -37,42 +39,6 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   @override
   Set<String> get caps => link is CapableCalls ? (link as CapableCalls).caps : const {};
 
-  /// The calls the computer answers itself (StandaloneCalls), whatever the phone could say: who this is, its account,
-  /// friends and their conversations, its choices, its microphone. One about a phone conversation or number is the
-  /// phone's even so ([_phones]).
-  static const ownCalls = {
-    'archive', 'archivedCount', 'blockedNumbers', 'buddiesKeep', 'buddiesKept', 'callNote', 'computers', 'contact', //
-    'conversation', 'conversations', 'conversationsPage', 'deleteMessage', 'deleteThread', 'deleteThreads', 'deskList',
-    'draft', 'friendSet', 'groups', 'identityExport', 'identityImport', 'identityForget', 'markRead', 'messages',
-    'netHistory', 'netHistoryKeep', 'netIdentity', 'netPeers', 'netReadKeep', 'netReadMarks', 'netSign',
-    'netSmsAvailable', 'netSmsDrain', 'netTextDrop', 'netTextIn', 'netTextOut', 'netTextState', 'openLink', 'ownNumber',
-    'people', 'photo', 'pickImages', 'prefs', 'restartApp', 'searchContacts', 'secretKeep', 'secretRead', 'send',
-    'setDraft', 'setOpenThread', 'setPref', 'status', 'threadFlag', 'threadFor', 'voiceCancel', 'voiceFinish',
-    'voiceLength', 'voiceLevel', 'voiceStart', 'wipeHere',
-  };
-
-  /// Of [ownCalls], those that are the phone's where they are about one of its conversations, a number, or its
-  /// account of the phone's own things (its number, its groups, the numbers it blocks).
-  static const phoneOnly = {'ownNumber', 'groups', 'blockedNumbers'};
-
-  bool _isName(Object? address) => address is String && UsernameChats.isUsername(address);
-
-  /// Whether [a] is about something of the phone's: a conversation the computer doesn't keep, a message it doesn't
-  /// keep, or a phone number.
-  bool _phones(String method, Map a) {
-    final thread = (a['thread'] as num?)?.toInt();
-    if (thread != null) return !own.chats.ownsThread(thread);
-    if (method == 'deleteMessage') {
-      final row = (a['id'] as num?)?.toInt();
-      return row != null && !own.chats.ownsRow(row);
-    }
-    final address = a['address'];
-    if (address is String) return !_isName(address);
-    final addresses = a['addresses'];
-    if (addresses is List && addresses.isNotEmpty) return !addresses.every(_isName);
-    return false;
-  }
-
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     final a = arguments is Map ? arguments : const {};
@@ -91,53 +57,50 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   }
 
   Future<Object?> _answer(String method, Map a, Object? arguments) async {
-    switch (method) {
-      // The lists: the phone's texts with the computer's own conversations.
-      case 'conversations':
-        return [...?(await _phoneOr('conversations', arguments, const []) as List?), ...?(await own.invokeMethod<List>('conversations', arguments))];
-      case 'conversationsPage':
-        final page = Map<String, Object?>.from((await _phoneOr('conversationsPage', arguments, const {'items': [], 'next': null}) as Map?) ?? const {});
-        // The computer's own on the first lot: they are few, and the list sorts them in by date.
-        if (((a['offset'] as num?)?.toInt() ?? 0) == 0) {
-          page['items'] = [...((page['items'] as List?) ?? const []), for (final t in own.chats.sorted(archived: a['archived'] == true)) own.chats.conversation(t)];
-        }
-        return page;
-      case 'archivedCount':
-        return (((await _phoneOr('archivedCount', arguments, 0)) as num?)?.toInt() ?? 0) + (((await own.invokeMethod('archivedCount', arguments)) as num?)?.toInt() ?? 0);
-      case 'searchContacts':
-        return [...?(await _phoneOr('searchContacts', arguments, const []) as List?), ...?(await own.invokeMethod<List>('searchContacts', arguments))];
-      case 'e2eList':
-        return [...UsernameChats.phoneRecords(await _phoneOr('e2eList', arguments, const []) as List?), ...?(await own.invokeMethod<List>('e2eList', arguments))];
-      // Several conversations at once: each to the side that keeps it.
-      case 'deleteThreads':
-        final ids = [for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()];
-        final mine = ids.where(own.chats.ownsThread).toList(), theirs = ids.where((id) => !own.chats.ownsThread(id)).toList();
-        if (mine.isNotEmpty) await own.invokeMethod('deleteThreads', {...a, 'threads': mine});
-        if (theirs.isNotEmpty) await _phone('deleteThreads', {...a, 'threads': theirs});
-        return null;
-      // The conversation open on the screen: both are told, each for its own.
-      case 'setOpenThread':
-        await own.invokeMethod('setOpenThread', arguments);
-        unawaited(_phoneOr('setOpenThread', arguments, null));
-        return null;
-      // Where it stands: the computer's own, with texts, which the phone has.
-      case 'status':
-        final mine = Map<String, Object?>.from((await own.invokeMethod<Map>('status', arguments)) ?? const {});
-        return {...mine, 'phone': true, 'sms': true};
-      // Friends by username still go over the internet, not as texts from the phone.
-      case 'netSmsAvailable':
-        return false;
-      case 'netSmsDrain':
-        return const [];
+    // The core decides all owners against the same conversation snapshot.
+    // Attachment bytes, credentials and unrelated call arguments stay here.
+    final call = (await own.chats.seat.running.pairDeskCall(method, jsonEncode({
+      for (final key in const ['thread', 'address', 'addresses', 'threads', 'archived', 'offset'])
+        if (a.containsKey(key)) key: a[key],
+      if (method == 'deleteMessage') 'id': a['id'],
+    })))!;
+    Object? result;
+    for (final step in call.steps) {
+      switch (step) {
+        case core.PairDeskStep.strictPhone:
+          result = await _phone(method, arguments);
+        case core.PairDeskStep.phone:
+          result = await _phoneOr(method, arguments, jsonDecode(call.plan.value));
+        case core.PairDeskStep.own:
+          result = await own.invokeMethod<Object?>(method, arguments);
+        case core.PairDeskStep.selectPeers:
+          result = FriendDirectory.phoneRecords(result as List?);
+        case core.PairDeskStep.appendOwn:
+          result = [...?(result as List?), ...?(await own.invokeMethod<List>(method, arguments))];
+        case core.PairDeskStep.copyPage:
+          result = Map<String, Object?>.from(result as Map);
+        case core.PairDeskStep.addPage:
+          final page = result as Map<String, Object?>;
+          page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await own.chats.sorted(archived: call.archived)) own.chats.conversation(chat)];
+        case core.PairDeskStep.addCount:
+          final count = (result as num).toInt();
+          final local = (await own.invokeMethod(method, arguments)) as num?;
+          result = count + (local ?? jsonDecode(call.plan.value) as num).toInt();
+        case core.PairDeskStep.delete:
+          for (final group in call.groups) {
+            await (group.own ? own : link).invokeMethod(method, {...a, 'threads': group.threads});
+          }
+        case core.PairDeskStep.notifyPhone:
+          unawaited(_phoneOr(method, arguments, null));
+          result = null;
+        case core.PairDeskStep.mergeStatus:
+          final mine = Map<String, Object?>.from((result as Map?) ?? const {});
+          result = {...mine, ...(jsonDecode(call.plan.value) as Map<String, dynamic>)};
+        case core.PairDeskStep.value:
+          result = jsonDecode(call.plan.value);
+      }
     }
-    if (phoneOnly.contains(method)) return _phone(method, arguments);
-    // A call about one of the computer's own conversations, an @ address, or one only the computer answers.
-    if (ownCalls.contains(method)) return _phones(method, a) ? _phone(method, arguments) : own.invokeMethod<Object?>(method, arguments);
-    // Not a call the computer answers: about one of its own conversations, nothing (as before a phone was linked);
-    // anything else (texts' pictures and stickers, Google Messages here, the app's updates) is the link's.
-    final thread = (a['thread'] as num?)?.toInt();
-    if ((thread != null && own.chats.ownsThread(thread)) || _isName(a['address'])) return own.invokeMethod<Object?>(method, arguments);
-    return _phone(method, arguments);
+    return result;
   }
 }
 
@@ -156,16 +119,13 @@ class DeskPhoneAccount {
   static void watch(PhoneLink link, LinkCalls calls) {
     var busy = false;
     Future<void> ask() async {
-      if (busy || !link.online || !calls.caps.contains('handover')) return;
+      if (!core.pairAccountDue(busy: busy, online: link.online, caps: calls.caps.toList())) return;
       busy = true;
       try {
         final r = await calls.invokeMethod<Map>('handover', const {'only': 'buddies'});
-        final me = r?['me'], account = r?['account'];
-        final id = me is Map ? '${me['id'] ?? ''}' : '';
-        final address = account is Map ? '${account['a'] ?? ''}' : '';
-        final username = account is Map && '${account['u'] ?? ''}'.isNotEmpty ? '${account['u']}' : (me is Map ? '${me['u'] ?? ''}' : '');
-        final same = (id.isNotEmpty && id == Net.instance.id) || (address.isNotEmpty && address == Account.instance.address);
-        state.value = (username: username, address: address, same: same);
+        state.value = core.pairAccountView(
+          reply: jsonEncode({'me': r?['me'], 'account': r?['account']}), ownId: Net.instance.id, ownAddress: Account.instance.address,
+        );
       } catch (_) {
         // Asked again as the link comes back.
       } finally {

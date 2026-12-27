@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import '../../claude/claude_network.dart';
 import 'package:glacier/glacier.dart';
@@ -26,7 +27,8 @@ import '../shell/shell.dart';
 Widget viaMark(BuildContext context, String via, {double size = 18, double gap = 4, String? label}) {
   final t = context.tokens;
   final native = via == 'uplink' || via == 'sms';
-  final known = me.networks.where((n) => n.id == via).firstOrNull;
+  final index = core.chatPanelIndex(ids: [for (final n in me.networks) n.id], target: via, fallback: false);
+  final known = index == null ? null : me.networks[index];
   final name = switch (via) {
     'uplink' => 'Uplink'.t,
     'sms' => 'Text message'.t,
@@ -69,7 +71,7 @@ Widget? mergedBadge(BuildContext context, String person) {
 String chatAddressOf(InboxNetwork network, InboxChat chat) => ChatLinks.chat(network.id, chat.id);
 
 /// Whether [chat] can be linked to others: a chat with one person, not a group or a network's own account.
-bool linkable(InboxChat chat) => !chat.group && !chat.service && chat.network != MergedChats.networkId && !ClaudeNetwork.isAssistant(chat.network);
+bool linkable(InboxChat chat) => core.chatLinkable(group: chat.group, service: chat.service, merged: chat.network == MergedChats.networkId, assistant: ClaudeNetwork.isAssistant(chat.network));
 
 /// The line of a chat's menu that links it to another of the same person's.
 Choice combineChoice(BuildContext context, String address, String title) =>
@@ -100,24 +102,18 @@ class _CombinePickerState extends State<CombinePicker> {
   List<_Candidate> get _candidates {
     final links = ChatLinks.instance;
     final mine = links.personOf(widget.address);
-    bool open(String a) => a != widget.address && (mine == null || links.personOf(a) != mine);
     final out = <_Candidate>[
       for (final n in Inbox.instance.ready)
         for (final c in n.chats)
-          if (linkable(c) && open(chatAddressOf(n, c))) (address: chatAddressOf(n, c), title: c.title, snippet: c.snippet, date: c.date, network: n, chat: c, text: null),
+          if (linkable(c)) (address: chatAddressOf(n, c), title: c.title, snippet: c.snippet, date: c.date, network: n, chat: c, text: null),
       for (final c in MergedChats.instance.texts)
-        if (open(ChatLinks.text(c.people.first.address))) (address: ChatLinks.text(c.people.first.address), title: c.title, snippet: c.snippet, date: c.date, network: null, chat: null, text: c),
+        (address: ChatLinks.text(c.people.first.address), title: c.title, snippet: c.snippet, date: c.date, network: null, chat: null, text: c),
     ];
-    final q = _query.trim().toLowerCase();
-    // Those named as the chat is first, then the newest.
-    final name = widget.title.toLowerCase();
-    int rank(_Candidate c) => c.title.toLowerCase() == name ? 0 : c.title.toLowerCase().split(' ').first == name.split(' ').first ? 1 : 2;
-    final found = [for (final c in out) if (q.isEmpty || c.title.toLowerCase().contains(q)) c];
-    found.sort((a, b) {
-      final r = rank(a).compareTo(rank(b));
-      return r != 0 ? r : b.date.compareTo(a.date);
-    });
-    return found;
+    final places = core.linkCandidates(
+      address: widget.address, person: mine, title: widget.title, query: _query,
+      candidates: [for (final c in out) (address: c.address, title: c.title, at: c.date.millisecondsSinceEpoch, person: links.personOf(c.address))],
+    );
+    return [for (final i in places) out[i]];
   }
 
   void _preview(_Candidate c) {
@@ -240,7 +236,9 @@ Future<void> showSendOn(BuildContext context, String person) {
 
 /// Opens one of a person's chats on its own: its network's page, or the conversation of texts.
 void openMember(BuildContext context, String address) {
-  final m = MergedChats.instance.membersOf(ChatLinks.instance.personOf(address) ?? '').where((m) => m.address == address).firstOrNull;
+  final list = MergedChats.instance.membersOf(ChatLinks.instance.personOf(address) ?? '').toList();
+  final index = core.chatPanelIndex(ids: [for (final m in list) m.address], target: address, fallback: false);
+  final m = index == null ? null : list[index];
   if (m == null) return;
   if (m.network != null) return openInboxChat(context, m.network!, m.chat!);
   final c = m.text!;

@@ -8,6 +8,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
 import org.json.JSONArray
+import com.infamousvague.ghostmessaging.Core.bytes
 import org.json.JSONObject
 import java.security.KeyStore
 import java.util.Base64
@@ -33,10 +34,6 @@ object Desk : DeskHost {
     private const val PREFS = "desk"
     private const val WRAP_ALIAS = "ghost_desk_wrap"
 
-    /** How long a scanned code waits for its computer. */
-    const val PAIRING_LIFE = 10 * 60 * 1000L
-    private const val SENT_KEPT = 500
-
     /**
      * A computer paired with this phone: its name, the key the two share, how it may reach the phone ([mode], one of
      * DeskCrypto.MODES), the relay it was paired with, and when it was paired and last seen (milliseconds).
@@ -56,11 +53,11 @@ object Desk : DeskHost {
         @Volatile var theirs = false
         @Volatile var session: DeskSession? = null
         @Volatile var error: String? = null
-        val expired: Boolean get() = System.currentTimeMillis() - started > PAIRING_LIFE
+        internal fun plan() = DeskPolicy.offer(phase, started, System.currentTimeMillis(), mine, theirs)
     }
 
     /** A relay channel to remove: its pairing was unpaired here. */
-    class Removed(val relay: String, val channel: String, val token: String)
+    class Removed(val url: String, val greeting: String)
 
     @Volatile private var appContext: Context? = null
     private val pairings = LinkedHashMap<String, Pairing>()
@@ -135,27 +132,24 @@ object Desk : DeskHost {
         return cipher.doFinal(raw, 12, raw.size - 12)
     }
 
+    private fun keptPairings(): String = prefs().getString("pairings", "[]") ?: "[]"
+
     @Synchronized
     private fun load() {
         if (loaded) return
-        loaded = true
-        val all = try { JSONArray(prefs().getString("pairings", "[]")) } catch (_: Exception) { JSONArray() }
-        for (i in 0 until all.length()) {
-            val o = all.optJSONObject(i) ?: continue
-            try {
+        loaded = try {
+            DeskRecords.open(keptPairings(), pairings.keys.toSet()) { o ->
                 val p = Pairing(o.getString("id"), o.optString("name", "A computer"), unwrap(o.getString("key")), o.optString("mode", "both"), o.optString("relay"), o.optLong("since"), o.optLong("seen"),
                     link = o.optString("link").takeIf { it.isNotEmpty() }?.let { unwrap(it) }, next = o.optString("next").takeIf { it.isNotEmpty() }?.let { unwrap(it) })
                 pairings[p.id] = p
-            } catch (e: Exception) {
-                // A key that no longer opens (the Keystore's key is gone): that computer is paired again.
-                Log.e(TAG, "a pairing could not be read and is dropped", e)
             }
-        }
+        } catch (_: Exception) { false }
+        if (!loaded) Log.w(TAG, "Reading some pairings has been deferred")
     }
 
     @Synchronized
     private fun save() {
-        val all = JSONArray()
+        val all = DeskRecords.remaining(keptPairings(), pairings.keys)
         for (p in pairings.values) {
             val o = JSONObject().put("id", p.id).put("name", p.name).put("key", wrap(p.key)).put("mode", p.mode).put("relay", p.relay).put("since", p.since).put("seen", p.seen)
             p.links.link?.let { o.put("link", wrap(it)) }
@@ -165,10 +159,27 @@ object Desk : DeskHost {
         prefs().edit().putString("pairings", all.toString()).apply()
     }
 
+    /** Explicit removal must also work before the Keystore can open the pairing. */
+    @Synchronized
+    private fun forget(id: String): Pairing? {
+        val remaining = DeskRecords.remaining(keptPairings(), setOf(id))
+        prefs().edit().putString("pairings", remaining.toString()).apply()
+        return pairings.remove(id)
+    }
+
     @Synchronized fun all(): List<Pairing> = pairings.values.toList()
 
     /** Whether there is anything for [DeskService] to hold a connection for. */
-    fun wanted(): Boolean = all().isNotEmpty() || pending?.let { it.phase == "waiting" || it.phase == "code" } == true
+    fun wanted(): Boolean = service().wanted
+
+    internal fun service(): DeskPolicy.Service {
+        val routes = all().map { DeskPolicy.Route(it.id, it.name, it.mode, it.relay, it.key) }.toMutableList()
+        pending?.let { p ->
+            val offer = p.offer
+            routes += DeskPolicy.Route(p.pairingId, offer.name, offer.mode, offer.relay, offer.secret, p.phase, p.started)
+        }
+        return DeskPolicy.service(routes, System.currentTimeMillis())
+    }
 
     /** The port the phone listened on last, so a computer that remembers the address finds it again. */
     var port: Int
@@ -204,25 +215,27 @@ object Desk : DeskHost {
     // --- for the screen (MainActivity) -----------------------------------------------------------------------------------
 
     /** Every paired computer: its name, how it connects, when it was paired and last seen, and how it is connected now. */
-    fun list(): List<Map<String, Any?>> = all().map { p ->
+    @Synchronized
+    fun list(): List<Map<String, Any?>> = pairings.values.map { p ->
         mapOf(
             "id" to p.id, "name" to p.name, "mode" to p.mode, "relay" to p.relay, "since" to p.since, "seen" to p.seen,
             // Connected both ways for a moment (the computer moving from the relay to the local network): local is said.
-            "via" to sessions.filter { it.id == p.id && it.live && !it.pairing }.let { live -> if (live.any { it.via == "local" }) "local" else live.firstOrNull()?.via },
+            "via" to DeskPolicy.via(sessions.filter { it.id == p.id && it.live && !it.pairing }.map { it.via }),
         )
-    }
+    } + DeskRecords.offline(keptPairings(), pairings.keys)
 
     /** The pairing being made, for its page: where it stands, the computer's name, the six digits once both have them. */
     fun state(): Map<String, Any?> {
         val p = pending ?: return mapOf("phase" to "none")
-        if (p.phase != "done" && p.phase != "failed" && p.expired) {
+        val plan = p.plan()
+        if (plan.expire) {
             p.phase = "failed"
             p.error = "The code ran out. Show a new one on the computer."
             tellService()
         }
         return mapOf(
             "phase" to p.phase, "name" to p.offer.name, "mode" to p.mode, "offered" to p.offer.mode, "relay" to p.offer.relay,
-            "code" to (if (p.phase == "code" || p.phase == "done") DeskCrypto.code(p.key) else null),
+            "code" to (if (plan.show) DeskCrypto.code(p.key) else null),
             "mine" to p.mine, "theirs" to p.theirs, "error" to p.error,
         )
     }
@@ -239,8 +252,10 @@ object Desk : DeskHost {
      * from then on; left out, it is what the computer offered.
      */
     fun begin(code: String, mode: String?): Map<String, Any?> {
+        // Refuse an unreadable array before starting a pairing we could not save.
+        JSONArray(keptPairings())
         val offer = DeskCrypto.parseOffer(code) ?: throw IllegalArgumentException("That isn't an Uplink pairing code")
-        val chosen = mode?.takeIf { it in DeskCrypto.MODES } ?: offer.mode
+        val chosen = mode?.takeIf { DeskPolicy.mode(it) == true } ?: offer.mode
         pending?.session?.close()
         val pair = E2eCrypto.newKeyPair()
         val public = E2eCrypto.publicBytes(pair.public)
@@ -254,8 +269,8 @@ object Desk : DeskHost {
     /** How the pairing being made will connect, changed on its page before it is confirmed. */
     fun setPendingMode(mode: String) {
         val p = pending ?: return
-        if (mode !in DeskCrypto.MODES) return
-        if (mode != "local" && p.offer.relay.isBlank()) throw IllegalArgumentException("The computer gave no relay to use")
+        val accepted = DeskPolicy.mode(mode, p.offer.relay) ?: return
+        if (!accepted) throw IllegalArgumentException("The computer gave no relay to use")
         p.mode = mode
         teller.execute { p.session?.event("mode", JSONObject().put("mode", mode)) }
         changedHere()
@@ -264,14 +279,16 @@ object Desk : DeskHost {
     /** "They match", here. */
     fun confirm() {
         val p = pending ?: return
-        if (p.phase != "code") return
-        p.mine = true
+        if (!p.plan().confirm) return
+        val session = p.session ?: return
         teller.execute {
-            p.session?.event("mode", JSONObject().put("mode", p.mode))
-            p.session?.event("confirmed")
+            if (p !== pending || !p.plan().confirm || p.session !== session) return@execute
+            session.event("confirmed")
+            if (session.closed) return@execute
+            p.mine = true
             finishIfBoth(p)
+            changedHere()
         }
-        changedHere()
     }
 
     /** The person gave up on the pairing being made: the computer is told, and its connection closed. */
@@ -286,13 +303,13 @@ object Desk : DeskHost {
     /** The page has shown how the pairing ended: it is forgotten. */
     fun done() {
         val p = pending ?: return
-        if (p.phase == "done" || p.phase == "failed") { pending = null; tellService() }
+        if (p.plan().ended) { pending = null; tellService() }
     }
 
     /** Once both sides have said the digits match: the pairing is kept, and the session it was made over goes on. */
     @Synchronized
     private fun finishIfBoth(p: Pending) {
-        if (!p.mine || !p.theirs || p.phase != "code") return
+        if (!p.plan().finish) return
         val session = p.session ?: return
         val now = System.currentTimeMillis()
         val pairing = Pairing(DeskCrypto.id(p.key), session.peerName.ifBlank { p.offer.name }, p.key, p.mode, p.offer.relay, now, now)
@@ -305,14 +322,18 @@ object Desk : DeskHost {
         changedHere()
     }
 
+    private fun removeRelay(p: Pairing) {
+        if (p.relay.isBlank()) return
+        val channel = DeskPolicy.relay(p.key, p.relay)
+        synchronized(removed) { removed += Removed(channel.url, channel.greeting) }
+    }
+
     /**
      * Forgets a computer: its key goes, its open sessions are told and closed, and its relay channel is noted for
      * removal ([Removed]).
      */
     fun unpair(id: String) {
-        val p = synchronized(this) { pairings.remove(id) } ?: return
-        save()
-        synchronized(removed) { if (p.relay.isNotBlank()) removed += Removed(p.relay, DeskCrypto.relayChannel(p.key), DeskCrypto.relayToken(p.key)) }
+        forget(id)?.let(::removeRelay)
         val open = sessions.filter { it.id == id }
         teller.execute { for (s in open) { s.event("unpaired"); s.close() } }
         tellService()
@@ -321,9 +342,9 @@ object Desk : DeskHost {
 
     /** Changes how a computer may reach the phone, and tells it. Throws where the mode needs a relay it has none of. */
     fun setMode(id: String, mode: String) {
-        if (mode !in DeskCrypto.MODES) return
         val p = synchronized(this) { pairings[id] } ?: return
-        if (mode != "local" && p.relay.isBlank()) throw IllegalArgumentException("This computer was paired with no relay to use")
+        val accepted = DeskPolicy.mode(mode, p.relay) ?: return
+        if (!accepted) throw IllegalArgumentException("This computer was paired with no relay to use")
         p.mode = mode
         save()
         val open = sessions.filter { it.id == id }
@@ -377,7 +398,7 @@ object Desk : DeskHost {
 
     override fun pending(pairingId: String): DeskPending? {
         val p = pending ?: return null
-        if (p.pairingId != pairingId || p.expired || (p.phase != "waiting" && p.phase != "code")) return null
+        if (p.pairingId != pairingId || !p.plan().active) return null
         // The computer connecting again (the local network and the relay both reached it, or it tried twice): the
         // newer connection is the pairing's, and the digits are compared afresh.
         val old = p.session
@@ -395,14 +416,14 @@ object Desk : DeskHost {
         val p = synchronized(this) { pairings[session.id] } ?: throw IllegalStateException("This computer is not paired with the phone")
         val now = System.currentTimeMillis()
         p.seen = now
-        if (now - seenSaved > 60_000) { seenSaved = now; save() }
+        if (DeskPolicy.saveSeen(seenSaved, now)) { seenSaved = now; save() }
         // What a computer asks for and how long it takes is written to Android's log when asked for
         // (`adb shell setprop log.tag.GhostDesk VERBOSE`), as GhostPerf is for the screen's own calls: the request's
         // name and its milliseconds, never what it carried.
-        if (!Log.isLoggable(TAG, Log.VERBOSE)) return calls.call(method, args)
+        if (!Log.isLoggable(TAG, Log.VERBOSE)) return calls.call(method, args, session.id)
         val began = android.os.SystemClock.elapsedRealtime()
         try {
-            return calls.call(method, args).also { Log.v(TAG, "$method ${android.os.SystemClock.elapsedRealtime() - began} ms (${session.via})") }
+            return calls.call(method, args, session.id).also { Log.v(TAG, "$method ${android.os.SystemClock.elapsedRealtime() - began} ms (${session.via})") }
         } catch (e: Exception) {
             Log.v(TAG, "$method refused after ${android.os.SystemClock.elapsedRealtime() - began} ms: ${e.javaClass.simpleName}")
             throw e
@@ -435,10 +456,7 @@ object Desk : DeskHost {
             "unpaired" -> if (!session.pairing) {
                 // The computer tells the relay to forget the channel itself, where it can; the phone does too, since
                 // the computer may have been on the local network alone at that moment.
-                synchronized(this) { pairings.remove(session.id) }?.let { gone ->
-                    if (gone.relay.isNotBlank()) synchronized(removed) { removed += Removed(gone.relay, DeskCrypto.relayChannel(gone.key), DeskCrypto.relayToken(gone.key)) }
-                }
-                save()
+                forget(session.id)?.let(::removeRelay)
                 session.close()
                 tellService()
                 changedHere()
@@ -447,7 +465,7 @@ object Desk : DeskHost {
             "bye" -> session.close()
             "mode" -> {
                 val mode = args.optString("mode")
-                if (mode !in DeskCrypto.MODES) return
+                if (DeskPolicy.mode(mode) != true) return
                 if (session.pairing) { if (p != null && p.session === session) p.mode = mode }
                 else { synchronized(this) { pairings[session.id]?.mode = mode }; save(); tellService() }
                 changedHere()
@@ -456,15 +474,13 @@ object Desk : DeskHost {
     }
 
     override fun run(method: String, work: () -> Unit) {
-        when (method) {
-            // "Are you there" is answered where it arrives, behind nothing: a computer that hears no answer takes
-            // the phone to be gone, and it should not think so because the phone is busy reading or sending.
-            "ping" -> work()
-            "photo", "part" -> pictures.execute(work)
-            "conversations", "conversationsPage", "archivedCount" -> lists.execute(work)
-            "send" -> sender.execute(work)
-            "translate" -> translating.execute(work)
-            else -> io.execute(work)
+        when (DeskPolicy.work(method).lane) {
+            DeskPolicy.Lane.Inline -> work()
+            DeskPolicy.Lane.Pictures -> pictures.execute(work)
+            DeskPolicy.Lane.Lists -> lists.execute(work)
+            DeskPolicy.Lane.Send -> sender.execute(work)
+            DeskPolicy.Lane.Translate -> translating.execute(work)
+            DeskPolicy.Lane.Storage -> io.execute(work)
         }
     }
 
@@ -519,15 +535,14 @@ object Desk : DeskHost {
         override fun setDraft(thread: Long, text: String) = store.setDraft(thread, text)
         override fun e2e(address: String) = E2e.state(context, address)
         override fun ownNumber() = store.ownNumbers().firstOrNull()
-        override fun me(what: Map<String, Any?>) = DartAsk.ask("me", what)
-        override fun buddies(what: Map<String, Any?>) = DartAsk.ask("buddies", what, seconds = 30)
-        override fun handover(what: Map<String, Any?>) = DartAsk.ask("handover", what, seconds = 30)
-        override fun voice(what: Map<String, Any?>) = DartAsk.ask("voice", what, seconds = 10)
-        override fun rcs(what: Map<String, Any?>) = DartAsk.ask("rcs", what, seconds = 10)
-        override fun signins(what: Map<String, Any?>) = DartAsk.ask("signins", what, seconds = 15)
-        // The phone's Telegram approving its computer's sign-in (lib/inbox/telegram.dart answerComputer).
-        override fun telegram(what: Map<String, Any?>) = DartAsk.ask("telegram", what, seconds = 30)
-        // Translation, answered by the phone itself (Translate.kt), so it works with the app's screen closed.
+        private fun ask(method: String, what: Map<String, Any?>) = DartAsk.ask(method, what, seconds = DeskPolicy.work(method).seconds)
+        override fun me(what: Map<String, Any?>) = ask("me", what)
+        override fun buddies(what: Map<String, Any?>) = ask("buddies", what)
+        override fun handover(what: Map<String, Any?>) = ask("handover", what)
+        override fun voice(what: Map<String, Any?>) = ask("voice", what)
+        override fun rcs(what: Map<String, Any?>) = ask("rcs", what)
+        override fun signins(what: Map<String, Any?>) = ask("signins", what)
+        override fun telegram(what: Map<String, Any?>) = ask("telegram", what)
         override fun translate(what: Map<String, Any?>) = Translate.call(context, what["op"] as? String ?: "text", what)
 
         // --- what the phone's screens do, done for a computer too -----------------------------------------------------
@@ -568,7 +583,7 @@ object Desk : DeskHost {
         private fun kept(file: DeskFile): java.io.File {
             val dir = java.io.File(context.cacheDir, "desk-upload").apply { mkdirs() }
             // What was never tidied (the app stopped mid-send) does not pile up.
-            dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000L) it.delete() }
+            dir.listFiles()?.forEach { if (DeskPolicy.clearUpload(it.lastModified(), System.currentTimeMillis())) it.delete() }
             return java.io.File(dir, "${System.nanoTime()}-${file.name}").also { it.writeBytes(file.bytes) }
         }
 
@@ -603,10 +618,12 @@ object Desk : DeskHost {
         override fun sent(key: String): Long? = sent.getLong("k:$key", -1).takeUnless { it == -1L }
 
         override fun remember(key: String, thread: Long) {
-            val order = (sent.getString("order", "") ?: "").split('\n').filter { it.isNotEmpty() } + key
+            val answer = Core.ask("pair_receipt") { text(sent.getString("order", "") ?: ""); text(key) }
+            val plan = JSONObject(String(answer.bytes()))
             val edit = sent.edit().putLong("k:$key", thread)
-            for (old in order.dropLast(SENT_KEPT)) edit.remove("k:$old")
-            edit.putString("order", order.takeLast(SENT_KEPT).joinToString("\n")).apply()
+            val remove = plan.getJSONArray("remove")
+            for (i in 0 until remove.length()) edit.remove("k:" + remove.getString(i))
+            edit.putString("order", plan.getString("order")).apply()
         }
     }
 }

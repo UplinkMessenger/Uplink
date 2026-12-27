@@ -1,5 +1,8 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.text
+
 import android.content.Context
 import android.net.Uri
 import android.telephony.SmsManager
@@ -14,9 +17,6 @@ import android.telephony.TelephonyManager
  */
 object MmsDiag {
     private const val SEP = "\u0001"
-    private const val KEEP_MS = 5L * 24 * 3600 * 1000   // a carrier's own patience with a message nobody fetched
-    private const val TRIES = 8
-
     private fun prefs(context: Context) = context.getSharedPreferences("mms", Context.MODE_PRIVATE)
 
     /** Why the picture message in [row] was not sent, for under it in the conversation. */
@@ -71,41 +71,35 @@ object MmsDiag {
     fun waiting(context: Context): List<Waiting> =
         prefs(context).getStringSet("waiting", emptySet())!!.mapNotNull { Waiting.of(it) }.sortedBy { it.since }
 
-    private fun keep(context: Context, all: List<Waiting>) {
-        prefs(context).edit().putStringSet("waiting", all.map { it.line() }.toSet()).apply()
+    /** The provider may call again before Flutter starts. Keep each read / change / write together. */
+    @Synchronized private fun update(context: Context, location: String? = null, tid: String? = null, sub: Int? = null): List<Waiting> {
+        val prefs = prefs(context)
+        val existing = prefs.getStringSet("waiting",emptySet()).orEmpty()
+        return Core.ask("mms_waiting") {
+            texts(existing.toList())
+            optional(location) { text(it) }
+            text(tid.orEmpty())
+            optional(sub) { u32(it) }
+            i64(System.currentTimeMillis())
+        }.run {
+            val keep = list { text() }.toSet()
+            val due = list { Waiting(text(),text().ifEmpty { null },int,long,int,long) }
+            if (keep != existing) prefs.edit().putStringSet("waiting",keep).apply()
+            due
+        }
     }
 
-    /** A fetch of [location] has been asked for: it waits until it comes, counted each time it is asked for. */
     fun fetching(context: Context, location: String, transactionId: String?, sub: Int) {
-        val all = waiting(context)
-        val had = all.firstOrNull { it.location == location }
-        val now = System.currentTimeMillis()
-        keep(context, all.filter { it.location != location } + Waiting(location, transactionId ?: had?.transactionId, sub, had?.since ?: now, (had?.tries ?: 0) + 1, now))
+        update(context,location,transactionId,sub)
     }
-
-    /** [location] came, or will never come. */
     fun fetched(context: Context, location: String?) {
-        if (location == null) return
-        keep(context, waiting(context).filter { it.location != location })
+        if (location != null) update(context,location)
     }
-
-    /** The waiting ones still worth having: not ones the carrier has long since let go, or asked for too often. */
     private fun live(context: Context): List<Waiting> {
-        val now = System.currentTimeMillis()
-        val all = waiting(context)
-        val live = all.filter { now - it.since < KEEP_MS && it.tries < TRIES }
-        if (live.size != all.size) keep(context, live)
-        return live
+        update(context)
+        return waiting(context)
     }
-
-    /**
-     * The ones to ask for again now: not one asked for in the last two minutes, whose fetch may still be under way
-     * (asking twice would bring the message twice).
-     */
-    fun worthRetrying(context: Context): List<Waiting> {
-        val now = System.currentTimeMillis()
-        return live(context).filter { now - it.asked > 120_000 }
-    }
+    fun worthRetrying(context: Context): List<Waiting> = update(context)
 
     /** What Settings › Android says of picture messages: whether they can go at all, and how the last ones went. */
     fun status(context: Context): Map<String, Any?> {

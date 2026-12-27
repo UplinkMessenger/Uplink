@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -15,7 +16,7 @@ import '../../kit/settings_kit.dart';
 import '../../platform_info.dart';
 import '../../friends/presence.dart';
 import '../../sms.dart';
-import '../../standalone/chats.dart' show UsernameChats;
+import '../../standalone/friend_directory.dart';
 import '../calls/watched.dart' show Watched;
 import 'boned.dart';
 import '../dialup/dialup.dart';
@@ -52,13 +53,7 @@ String _hueOf(String address) {
     debugHuesWorked++;
     return true;
   }());
-  final digits = address.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '');
-  final key = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
-  var h = 0;
-  for (final c in key.codeUnits) {
-    h = (h * 31 + c) & 0x7fffffff;
-  }
-  return _hues[h % _hues.length];
+  return _hues[core.faceShade(address, _hues.length)];
 }
 
 /// Up to two capitals for a face: the first letters of the first and last words that start with a letter. Empty for
@@ -75,10 +70,7 @@ String _initialsOf(String label) {
     debugInitialsWorked++;
     return true;
   }());
-  final words = label.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty && RegExp(r'[A-Za-z]').hasMatch(w[0])).toList();
-  if (words.isEmpty) return '';
-  if (words.length == 1) return words[0][0].toUpperCase();
-  return (words.first[0] + words.last[0]).toUpperCase();
+  return core.faceLetters(label);
 }
 
 /// A person's face: their contact photo, else their initials on their colour; a group is two faces overlapped.
@@ -305,8 +297,8 @@ class _Face extends StatelessWidget {
           return display(FileImage(File(photo)));
         }
         if (photo.startsWith('https://')) return display(NetworkImage(photo));
-        if (photo.startsWith(UsernameChats.photoPrefix)) {
-          final id = photo.substring(UsernameChats.photoPrefix.length);
+        if (photo.startsWith(FriendDirectory.photoPrefix)) {
+          final id = photo.substring(FriendDirectory.photoPrefix.length);
           String picture() => Buddies.instance.byId(id)?.picture ?? '';
           // Another, or none any more, comes with a word of the friends' alone: [photo] stays as it is, and nobody else
           // is told of it (lib/friends/buddies.dart, keep).

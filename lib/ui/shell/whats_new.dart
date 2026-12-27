@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -24,18 +25,13 @@ const changelogSeenKey = 'changelog_seen';
 /// install shows nothing (it has nothing new to it yet) and starts from the version it is. Notes are marked
 /// seen as they are shown, so they come up once.
 Future<void> showWhatsNewIfUpdated(BuildContext context, {String current = appVersion}) async {
-  // Never in the App Store build (lib/store_build.dart): the App Store says what an update brings, and these notes are
-  // every build's, Android's texts and the shop's included.
-  if (StoreBuild.on) return;
   final app = AppState.of(context);
-  final seen = app.choice(changelogSeenKey, '');
-  if (seen == current) return;
-  app.set(changelogSeenKey, current);
-  // From before the notes were kept: a phone that has been set up has been used, so it has updated into them; a
-  // phone still to be set up is new. A computer or an iPhone can't tell a new install from an update, so it starts
-  // from the version it is and is shown the notes from its next update on.
-  if (seen.isEmpty && (Sms.remote || !app.flag('onboarded', fallback: false))) return;
-  final notes = seen.isEmpty ? notesSince('', current, most: 1) : notesSince(seen, current);
+  final window = core.releaseWindow((
+    versions: [for (final r in changelog) r.version], seen: app.choice(changelogSeenKey, ''), current: current,
+    most: 5, automatic: true, store: StoreBuild.on, remote: Sms.remote, onboarded: app.flag('onboarded', fallback: false),
+  ));
+  if (window.remember) app.set(changelogSeenKey, current);
+  final notes = [for (final i in window.places) changelog[i]];
   if (notes.isEmpty || !context.mounted) return;
   await showWhatsNew(context, notes);
 }
@@ -69,6 +65,15 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['links to notion, sentry, vercel'], Lucide.link),
+  (['change a status or take an issue'], Lucide.squarePen),
+  (['pick how work links look'], Lucide.layoutList),
+  (['that your other apps still answer'], Lucide.refreshCw),
+  (['your android phone sets it up too'], Lucide.smartphone),
+  (['link whatsapp with an eight-letter code'], LucideMore.qrCode),
+  (['the icons on your rail are larger'], Lucide.panelLeft),
+  (['screens say less and are easier'], Lucide.feather),
+  (['spaces run on a new engine'], Lucide.gauge),
   (['current logo in the connect ring'], Lucide.send),
   (['is now the same on your others'], Lucide.laptop),
   (['your look comes along too'], Lucide.palette),
@@ -249,7 +254,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   // 0.13.66: what loads drawn as bones of its own layout (lib/ui/common/boned.dart), and startup's reads side by side.
   (['skeletons while things load'], Lucide.layoutList),
   (['quicker to open'], Lucide.gauge),
-  // 0.13.65: a circle's space open to websites (CircleSpace.web, lib/voice/web_roster.dart).
+  // 0.13.65: a circle's space open to websites (CircleSpace.web).
   (['circle\'s space on your website'], Lucide.globe),
   // 0.13.64: what a removed device lets go of (lib/account, lib/files), starting over (lib/account/recovery.dart), the look
   // into a video before it plays (lib/files/media_inside.dart), received files and signing out (lib/files/received_file.dart,

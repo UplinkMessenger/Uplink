@@ -1,10 +1,10 @@
+import 'package:ghost_messaging/stardust/stardust_v2.dart' show StardustSpent;
 // The shop's fitting room, where a whole look is tried on before it is bought. Covers phones,
 // computers, German and Arabic on a small screen, and the builds and devices where buying is not allowed.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
@@ -30,20 +30,28 @@ Future<void> press(WidgetTester tester, String id) async {
 }
 
 void main() {
+  setUp(() async {
+    await Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    ShopPage.sampleCheckout = (item, _) async {
+      await Me.instance.buy(item);
+      return const StardustSpent(done: true);
+    };
+  });
   const out = '../build/shop';
-  tearDown(() {
+  tearDown(() async {
     StoreBuild.testAs(null);
     StardustHere.testAsIPhone(null);
+    ShopPage.sampleCheckout = null;
     Me.instance.asking = null;
-    Me.instance.forgetOwned();
-    Me.instance.seedSouls(0);
+    await Me.instance.forgetOwned();
+    await Me.instance.seedSouls(0);
   });
 
   for (final (platform, size) in [('desktop', const Size(1120, 800)), ('mobile', const Size(390, 844)), ('small', const Size(320, 640))]) {
     testWidgets('shop layout and reversible fitting on $platform', (tester) async {
       final h = await SpaceHarness.load(tester);
       final me = Me.instance;
-      me.seedSouls(7200);
+      await me.seedSouls(7200);
       final before = me.cosmetics;
       final requests = <String>[];
       me.asking = (what) async {
@@ -128,7 +136,7 @@ void main() {
 
   testWidgets('a five-piece look survives resizing and shows any shortfall before checkout', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(1000);
+    await Me.instance.seedSouls(1000);
     await h.shoot(tester, const ShopPage(), 'mixed', size: const Size(1120, 800), dark: true, dir: out);
     await press(tester, 'shop-try-d-orbit');
     await press(tester, 'shop-try-prism');
@@ -157,7 +165,7 @@ void main() {
     await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     final before = me.cosmetics;
-    me.seedSouls(3000);
+    await me.seedSouls(3000);
     final bought = <String>[];
     me.asking = (what) async {
       expect(what['dir'], 'shop-buy');
@@ -197,6 +205,7 @@ void main() {
       await press(tester, 'shop-review');
       await tester.tap(find.text('Buy Crystal Valley $label'));
       await settle(tester);
+      expect(bought, isNotEmpty);
       expect(bought.last, '$kind:crystal-valley');
       await tester.pump(const Duration(seconds: 4));
     }
@@ -215,7 +224,7 @@ void main() {
   testWidgets('review spends only the chosen ID and excludes owned items from the total', (tester) async {
     final h = await SpaceHarness.load(tester);
     final me = Me.instance;
-    me.seedSouls(8000);
+    await me.seedSouls(8000);
     final bought = <String>[];
     me.asking = (what) async {
       expect(what['dir'], 'shop-buy');
@@ -232,7 +241,8 @@ void main() {
     await press(tester, 'shop-try-set');
     await press(tester, 'shop-review');
     expect(key('shop-order'), findsOneWidget);
-    expect(tester.widget<Text>(key('shop-remaining')).data, '3,000');
+    expect(find.descendant(of: key('shop-order'), matching: find.text('Total')), findsNothing, reason: 'two are bought one at a time: no press pays their sum');
+    expect(key('shop-remaining'), findsNothing);
     await h.again(tester, 'review-desktop', dir: out);
     expect(bought, isEmpty);
     await tester.tap(find.text('Not now').last);
@@ -245,6 +255,8 @@ void main() {
     expect(tester.widget<Text>(key('shop-total')).data, '2,500');
     await tester.pump(const Duration(seconds: 4));
     await press(tester, 'shop-review');
+    expect(find.descendant(of: key('shop-order'), matching: find.text('Total')), findsOneWidget);
+    expect(tester.widget<Text>(key('shop-remaining')).data, '3,000');
     await tester.tap(find.text('Buy Orbit nameplate'));
     await settle(tester);
     expect(bought, ['d:orbit', 'np:orbit']);
@@ -268,7 +280,7 @@ void main() {
   });
 
   for (final (platform, size) in [('desktop', const Size(1180, 800)), ('mobile', const Size(390, 844))]) {
-    testWidgets('Shop is disabled in More until developer mode is enabled on $platform', (tester) async {
+    testWidgets('Shop is not in More until developer mode is on, on $platform', (tester) async {
       ListPhone([]).install();
       await SpaceHarness.load(tester);
       final app = AppState()..set(NavStyle.pref, NavStyle.rail.name);
@@ -276,11 +288,8 @@ void main() {
       await settle(tester);
       expect(key('rail-shop'), findsNothing);
       await press(tester, 'rail-more');
-      expect(tester.getTopLeft(key('rail-shop')).dy, greaterThan(tester.getTopLeft(key('rail-plugins')).dy));
-      expect(tester.widget<GlacierMenuItem>(key('rail-shop')).disabled, isTrue);
-      await press(tester, 'rail-shop');
-      expect(key('shop-home'), findsNothing);
-      expect(key('rail-shop'), findsOneWidget, reason: 'A disabled row leaves the menu open');
+      expect(key('rail-plugins'), findsOneWidget);
+      expect(key('rail-shop'), findsNothing);
       AppShellState.live!.go('shop');
       await settle(tester);
       expect(key('shop-home'), findsNothing);
@@ -289,7 +298,7 @@ void main() {
       app.setFlag('dev_mode', true);
       await settle(tester);
       await press(tester, 'rail-more');
-      expect(tester.widget<GlacierMenuItem>(key('rail-shop')).disabled, isFalse);
+      expect(tester.getTopLeft(key('rail-shop')).dy, greaterThan(tester.getTopLeft(key('rail-plugins')).dy));
       await press(tester, 'rail-shop');
       expect(key('shop-home'), findsOneWidget);
       expect(key('shop-page'), findsOneWidget);

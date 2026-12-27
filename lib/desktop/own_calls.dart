@@ -4,11 +4,11 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
-import '../friends/buddies.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../sms.dart';
 import '../standalone/chat_notice.dart';
-import '../standalone/chats.dart';
+import '../standalone/friend_directory.dart';
 import '../standalone/overlay.dart';
 import 'desk.dart' show restartApp;
 import 'platform.dart';
@@ -64,7 +64,8 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// this computer, and never passed to the phone. Passed on, as every call this does not answer is, a sign-in here
   /// would have put the account's identity into the phone and its words in the phone's vault (2026-11-18, found as
   /// Matt asked for "a way to login on desktop just to claim a username").
-  static const accountCalls = {'identityExport', 'identityImport', 'identityForget', 'secretKeep', 'secretRead', 'restartApp'};
+  static final _identity = core.deskOwnIdentity();
+  static final accountCalls = Set<String>.unmodifiable(_identity.calls);
 
   @override
   Set<String> get caps => link.caps;
@@ -73,7 +74,6 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// (cut down to lower-case letters, digits and _), and what the phone said of its account.
   File get _buddyFile => File('${dir.path}/buddies.json');
   File get _keyFile => File('${dir.path}/identity.key');
-  File _secretFile(String name) => File('${dir.path}/secret-${name.replaceAll(RegExp(r'[^a-z0-9_]'), '')}.key');
   File get _phoneAccountFile => File('${dir.path}/phone_account.json');
 
   /// The Uplink account the phone is signed in to, as it last said in a handover: its address and username, so Settings
@@ -81,9 +81,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// phone from before it said.
   ({String address, String username})? get phoneAccount {
     try {
-      final m = jsonDecode(_phoneAccountFile.readAsStringSync()) as Map;
-      final a = '${m['a'] ?? ''}';
-      return a.isEmpty ? null : (address: a, username: '${m['u'] ?? ''}');
+      return core.deskPhoneAccount(_phoneAccountFile.readAsStringSync());
     } catch (_) {
       return null;
     }
@@ -96,15 +94,22 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// Anything that is not the phone's answer leaves what was kept.
   static void keepPhoneAccount(Directory dir, Object? account) {
     try {
+      _storePhoneAccount(dir, account is Map ? jsonEncode(account) : null);
+    } catch (_) {}
+  }
+
+  static void _storePhoneAccount(Directory dir, String? record) {
+    if (record == null) return;
+    try {
       final f = File('${dir.path}/phone_account.json');
-      if (account is Map && '${account['a'] ?? ''}'.isNotEmpty) {
-        final said = jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'});
-        String? was;
-        try {
-          was = f.readAsStringSync();
-        } catch (_) {}
-        if (was != said) f.writeAsStringSync(said);
-      } else if (account is Map && f.existsSync()) {
+      String? was;
+      try {
+        was = f.readAsStringSync();
+      } catch (_) {}
+      final plan = core.deskAccountWrite(record, was);
+      if (plan.text case final text?) {
+        f.writeAsStringSync(text);
+      } else if (plan.clear && f.existsSync()) {
         // The phone answered, and is in no account now.
         f.deleteSync();
       }
@@ -116,19 +121,18 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// back to being the same you as its phone rather than someone new beside it.
   Future<void> _forgetIdentity() async {
     if (keychain) await MacPlatform.keyDelete(_account);
-    for (final f in [_keyFile, File('${_keyFile.path}.new'), File('${dir.path}/adopted.json')]) {
+    for (final name in _identity.clear) {
+      final f = File('${dir.path}/$name');
       if (f.existsSync()) f.deleteSync();
     }
     // A write of the key cut short leaves it in the writer's own temporary file (PrivateFileWriter:
     // `<file>.<pid>.<count>.<random>.tmp`), the secret in it as it is.
-    final base = _keyFile.uri.pathSegments.last;
-    final cut = RegExp('^${RegExp.escape(base)}\\.[0-9]+\\.[0-9]+\\.[0-9a-f]{16}\\.tmp\$');
     if (dir.existsSync()) {
       for (final f in dir.listSync().whereType<File>()) {
-        if (cut.hasMatch(f.uri.pathSegments.last)) f.deleteSync();
+        if (core.deskIdentityTemp(f.uri.pathSegments.last)) f.deleteSync();
       }
     }
-    chats.forgetPeers();
+    chats.friends.forgetPeers();
     _keys = null;
   }
 
@@ -136,9 +140,8 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   static bool adoptedIn(Directory dir) => File('${dir.path}/adopted.json').existsSync();
 
   @override
-  Future<void> load() async {
-    dir.createSync(recursive: true);
-    await super.load();
+  Future<bool> load() async {
+    if (!await super.load()) return false;
     try {
       _buddyJson = await _buddyFile.readAsString();
     } catch (_) {
@@ -146,62 +149,37 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     }
     keepBuddies(_buddyJson);
     final kept = (await VaultFiles.read(_keyFile, _account, vault: keychain))?.trim();
-    if (kept != null && kept.length == 64) {
+    if (kept != null && kept.length == _identity.digits) {
       try {
         _keys = NetKeys.fromScalar(NetCrypto.unhex(kept));
       } catch (_) {}
     }
+    return true;
   }
 
   /// Takes on what the phone handed over ([handover]): its identity, its friends by username and its conversations
   /// with them. The identity is kept as the phone keeps it, in the Keychain (or this folder, for a build of one's own).
   static Future<void> adopt(Directory dir, Map<String, Object?> handover, {bool keychain = true}) async {
     dir.createSync(recursive: true);
-    final scalar = '${handover['scalar'] ?? ''}';
-    final keys = NetKeys.fromScalar(NetCrypto.unhex(scalar));
-    await VaultFiles.keep(File('${dir.path}/identity.key'), _account, scalar, vault: keychain);
-    keepPhoneAccount(dir, handover['account']);
-    File('${dir.path}/buddies.json').writeAsStringSync('${handover['buddies'] ?? '[]'}');
-    final chats = handover['chats'];
-    if (chats is Map && !File('${dir.path}/chats.json').existsSync()) File('${dir.path}/chats.json').writeAsStringSync(jsonEncode(chats));
-    File('${dir.path}/adopted.json').writeAsStringSync(jsonEncode({'id': keys.id, 'at': DateTime.now().millisecondsSinceEpoch}));
-  }
-
-  /// Friends by username the phone has and this computer does not, or has as less far along, taken in (asked of the
-  /// phone each time the two connect): the two keep each other's lists, neither losing one the other made. Someone taken
-  /// off the list since ([gone], as Buddies.gone has it) is in neither's part of it: the computer's copy of a friend
-  /// removed on the phone made them a friend again there. And of a friend and one blocked, the later stands
-  /// (Buddy.at), a block where it can't be told: a computer that had not heard of it took the phone's block away.
-  static String mergeBuddies(String mine, String theirs, {Map<String, int> gone = const {}}) {
-    List<Buddy> read(String j) {
-      try {
-        return [for (final b in jsonDecode(j) as List) ?Buddy.fromJson(b)];
-      } catch (_) {
-        return const [];
+    final chats = File('${dir.path}/chats.json');
+    final plan = core.deskAdoption(jsonEncode(handover), chats.existsSync());
+    if (plan == null) throw const FormatException('Invalid phone handover');
+    final keys = NetKeys.fromScalar(NetCrypto.unhex(plan.scalar));
+    for (final step in plan.writes) {
+      switch (step) {
+        case core.DeskAdoptWrite.vault:
+          await VaultFiles.keep(File('${dir.path}/identity.key'), _account, plan.scalar, vault: keychain);
+        case core.DeskAdoptWrite.account:
+          _storePhoneAccount(dir, plan.account);
+        case core.DeskAdoptWrite.buddies:
+          File('${dir.path}/buddies.json').writeAsStringSync(plan.buddies);
+        case core.DeskAdoptWrite.history:
+          // A concurrent first chat may have created the file during the vault write.
+          if (!chats.existsSync()) chats.writeAsStringSync(plan.chats!);
+        case core.DeskAdoptWrite.marker:
+          File('${dir.path}/adopted.json').writeAsStringSync(core.deskAdopted(keys.id, DateTime.now().millisecondsSinceEpoch));
       }
     }
-
-    bool went(Buddy b) => (gone[b.id] ?? -1) >= b.at;
-    bool instead(Buddy b, Buddy had) {
-      if ((b.state == 'blocked') != (had.state == 'blocked')) return b.at != had.at ? b.at > had.at : b.state == 'blocked';
-      return b.state == 'yes' && (had.state == 'asked' || had.state == 'invited');
-    }
-
-    final out = <String, Buddy>{for (final b in read(mine)) if (!went(b)) b.id: b};
-    for (final b in read(theirs)) {
-      final had = out[b.id];
-      if (!went(b) && (had == null || instead(b, had))) out[b.id] = b;
-    }
-    return jsonEncode([for (final b in out.values) b.toJson()]);
-  }
-
-  /// The phone's list taken in ([mergeBuddies]). False, with nothing written and nobody told, where it brings nothing
-  /// that is not held here already.
-  bool takeBuddies(String theirs, {Map<String, int> gone = const {}}) {
-    final merged = mergeBuddies(_buddyJson, theirs, gone: gone);
-    if (merged == _buddyJson) return false;
-    _keepBuddyJson(merged);
-    return true;
   }
 
   /// This computer's list, for the phone to take in.
@@ -221,73 +199,77 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   @override
   Future<Object?> answerOwn(String method, Map a) async {
     final keys = _keys;
-    switch (method) {
+    switch (core.deskOwnMethod(method, keys != null)) {
       // Who this computer is on the routes: the phone's identity, taken on.
-      case 'netIdentity' when keys != null:
-        return {'id': keys.id, 'key': base64Encode(keys.public)};
-      case 'netSign' when keys != null:
-        return NetCrypto.sign(keys, (a['message'] as List).cast<int>());
-      case 'netPeers' when keys != null:
-        return chats.peers(keys);
+      case core.DeskOwnMethod.identity:
+        final local = keys!;
+        return {'id': local.id, 'key': base64Encode(local.public)};
+      case core.DeskOwnMethod.sign:
+        return NetCrypto.sign(keys!, (a['message'] as List).cast<int>());
+      case core.DeskOwnMethod.peers:
+        return chats.friends.peers(keys!);
       // An Uplink account on this computer ([accountCalls]): its identity, the account's words and password key kept
       // beside it (the Keychain, or this folder in a build of one's own, as the standalone computer keeps them), and a
       // clean start. None of these reaches the phone.
-      case 'identityExport':
+      case core.DeskOwnMethod.exportIdentity:
         if (keys == null) throw StateError('This computer has not taken on an identity yet');
         return keys.scalar;
-      case 'identityImport':
+      case core.DeskOwnMethod.importIdentity:
         final made = NetKeys.fromScalar((a['scalar'] as List).cast<int>());
         final hex = NetCrypto.hex(made.scalar);
         // The Keychain, or Windows' or Linux's vault; a key left in the folder from before is not read in its place.
         await VaultFiles.keep(_keyFile, _account, hex, vault: keychain);
-        chats.forgetPeers();
+        chats.friends.forgetPeers();
         _keys = made;
         return null;
-      case 'identityForget':
+      case core.DeskOwnMethod.forgetIdentity:
         await _forgetIdentity();
         return true;
-      case 'secretKeep':
+      case core.DeskOwnMethod.keepSecret:
         final name = '${a['name']}', value = '${a['value'] ?? ''}';
-        final file = _secretFile(name);
-        if (value.isEmpty) {
-          await VaultFiles.forget(file, 'desk-own-secret-$name', vault: keychain);
+        final secret = core.deskOwnSecret(name, value.length);
+        final file = File('${dir.path}/${secret.file}');
+        if (secret.remove) {
+          await VaultFiles.forget(file, secret.slot, vault: keychain);
           return null;
         }
-        await VaultFiles.keep(file, 'desk-own-secret-$name', value, vault: keychain);
+        await VaultFiles.keep(file, secret.slot, value, vault: keychain);
         return null;
-      case 'secretRead':
+      case core.DeskOwnMethod.readSecret:
         final name = '${a['name']}';
-        return VaultFiles.read(_secretFile(name), 'desk-own-secret-$name', vault: keychain);
-      case 'restartApp':
+        final secret = core.deskOwnSecret(name, null);
+        return VaultFiles.read(File('${dir.path}/${secret.file}'), secret.slot, vault: keychain);
+      case core.DeskOwnMethod.restart:
         // What an account changes here (the identity, the friends' list) is written as it is changed, before this.
         return restart();
       // Friends by username, kept here.
-      case 'buddiesKeep':
+      case core.DeskOwnMethod.keepBuddies:
         _keepBuddyJson((a['json'] as String?) ?? '[]', quiet: a['quiet'] == true);
         return null;
-      case 'buddiesKept':
+      case core.DeskOwnMethod.readBuddies:
         return _buddyJson;
       // Where encryption stands: the phone's for its numbers, these for friends by username.
-      case 'e2eList':
+      case core.DeskOwnMethod.encryption:
         List<Object?> phone;
         try {
-          phone = UsernameChats.phoneRecords(await inner.invokeMethod<List>('e2eList'));
+          phone = FriendDirectory.phoneRecords(await inner.invokeMethod<List>('e2eList'));
         } catch (_) {
           phone = const [];
         }
-        return [...phone, ...chats.states()];
+        return [...phone, ...chats.friends.states()];
       // The computer has no texts route of its own: what a friend is sent goes by the hub.
-      case 'netSmsAvailable':
+      case core.DeskOwnMethod.unavailable:
         return false;
-      case 'netSmsDrain':
+      case core.DeskOwnMethod.drain:
         return const [];
       // A new message from a friend: told of on this computer, not by the phone.
-      case 'notifyChat' || 'cancelChat':
+      case core.DeskOwnMethod.ignore:
         return null;
+      case core.DeskOwnMethod.reject:
+        throw StateError('$method is this computer\'s, not the phone\'s');
+      case core.DeskOwnMethod.pass:
+        return UsernameOverlay.pass;
     }
-    // Whatever is left of the account's calls (none should be) is refused rather than passed to the phone.
-    if (accountCalls.contains(method)) throw StateError('$method is this computer\'s, not the phone\'s');
-    return UsernameOverlay.pass;
   }
 
   @visibleForTesting

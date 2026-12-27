@@ -10,7 +10,6 @@ import '../../art/app_icon.dart';
 import '../../desktop/notices.dart';
 import '../../app/island_notice.dart';
 import '../../kit/settings_type.dart';
-import '../../l10n/words.dart';
 import '../calls/call_sign.dart';
 import '../common/common.dart';
 import '../people/profile_card.dart' show ProfileFace;
@@ -74,9 +73,11 @@ class _MessageBannerState extends State<MessageBanner> {
     final notice = _notice;
     if (notice == null) return null;
     final app = AppState.of(context);
-    if (!app.flag('notif_island') || (notice.thread != null && (widget.hasIsland || AppShell.threadOf(context) == notice.thread))) {
-      return null;
-    }
+    final placement = IslandNotices.placement(
+      thread: notice.thread, open: AppShell.threadOf(context), island: widget.hasIsland,
+      on: app.flag('notif_island'), previews: app.flag('notif_preview'), locked: AppLock.instance.locked,
+    );
+    if (!placement.banner) return null;
     final t = context.tokens;
     return SafeArea(
       bottom: false,
@@ -87,7 +88,7 @@ class _MessageBannerState extends State<MessageBanner> {
           constraints: const BoxConstraints(maxWidth: 388),
           child: Builder(
             builder: (context) {
-              final words = app.flag('notif_preview') ? notice.said : DeskNotices.hidden;
+              final words = placement.preview ? notice.said : DeskNotices.hidden;
               return DecoratedBox(
                   key: const ValueKey('message-banner'),
                   decoration: BoxDecoration(
@@ -204,9 +205,6 @@ class NoticeWords extends StatelessWidget {
                   style: pageText(t, 11, weight: 'bold', color: t.color('app-on-accent')),
                 ),
               ),
-            ] else if (!compact) ...[
-              SizedBox(width: t.space(2)),
-              Text('now'.t, style: pageText(t, 12, color: t.color('app-ink-3'))),
             ],
           ],
         ),

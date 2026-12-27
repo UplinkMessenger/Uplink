@@ -24,6 +24,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
 
 /// The Soundboard plugin: lib/voice/soundboard.dart,
@@ -194,7 +195,7 @@ void main() {
     final owner = NetCrypto.hex(NetKeys.generate().public);
     final lounge = CircleSpace(seed: '5c' * 32, name: 'Lounge');
     final circle = Circle(seed: '5' * 64, owner: owner, manifest: CircleManifest(owner: owner, version: 1, name: 'Book club', spaces: [lounge]), mine: true);
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     final file = File('${dir.path}/original.mp3')..writeAsBytesSync([1, 2, 3]);
     connectSoundboardFiles();
     final sender = _ClipStore();
@@ -263,11 +264,11 @@ void main() {
 
     // Deafened: nothing of the call is heard, the soundboard with it.
     his.log.clear();
-    sam.setDeafened(true);
+    await sam.setDeafened(true);
     a.press(horn);
     await _settle();
     expect(his.log, isEmpty);
-    sam.setDeafened(false);
+    await sam.setDeafened(false);
 
     // The plugin off here: not played, and not shown.
     final off = Soundboard.forTest(isOn: () => false, player: his.play, locate: his.locate, app: samApp);
@@ -337,7 +338,7 @@ void main() {
     final first = await base.signedBy(signer.id, signer.publicKey, signer.sign);
     final circle = Circle(seed: '5' * 64, owner: NetCrypto.hex(owner.public), manifest: first, mine: true);
     Circles.instance.signerOverride = signer;
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     Circle now() => Circles.instance.bySeed(circle.seed)!;
 
     final played = _Played();
@@ -382,7 +383,7 @@ void main() {
     expect(circleSounds(now()).length, 2, reason: 'turning it on keeps its sounds');
 
     // Read back from what goes between devices.
-    final back = CircleManifest.fromJson(jsonDecode(jsonEncode(now().manifest.toJson())));
+    final back = recordOf(jsonDecode(jsonEncode(now().manifest.toJson())));
     expect(back, isNotNull);
     expect([for (final s in circleSounds(Circle(seed: circle.seed, owner: circle.owner, manifest: back!))) s.name], ['Wow', 'Goat']);
 
@@ -391,8 +392,9 @@ void main() {
     expect([for (final s in board.soundsOf(space)) s.name].sublist(builtInSounds.length), ['Wow', 'Goat']);
     expect(board.soundsOf(VoiceChannel.make('Elsewhere')).length, builtInSounds.length, reason: 'a space outside the circle has the app\'s alone');
     final hub = _Hub();
-    final maya = VoiceSession(channel: space, route: _Route(hub, 'maya-id'), media: _Media(), name: 'Maya');
-    final sam = VoiceSession(channel: space, route: _Route(hub, 'sam-id'), media: _Media(), name: 'Sam');
+    // Both calls use the joined circle's keys, as they do after Circles.start.
+    final maya = VoiceSession(channel: space, route: _Route(hub, 'maya-id'), media: _Media(), name: 'Maya')..circleKeys = Circles.instance.keys;
+    final sam = VoiceSession(channel: space, route: _Route(hub, 'sam-id'), media: _Media(), name: 'Sam')..circleKeys = Circles.instance.keys;
     await maya.join();
     await sam.join();
     await _settle();
@@ -417,7 +419,7 @@ void main() {
       expect(await board.add(now(), path: clip.path, name: 'Sound $i', emoji: '🔊'), isNull);
     }
     expect(await board.add(now(), path: clip.path, name: 'One more', emoji: '🔊'), contains('at most $boardCircleMost'));
-    expect(now().manifest.fitsAPacket, isTrue);
+    expect(now().manifest.said.length, lessThan(60000), reason: 'as one message to the circle takes it');
 
     board.followSession(null);
     await maya.leave();
@@ -504,7 +506,7 @@ void main() {
       final first = (await tester.runAsync(() => base.next(extra: base.withPlugin('soundboard', on: true, choices: {'snd': [for (final s in sounds) s.toJson()]})).signedBy(signer.id, signer.publicKey, signer.sign)))!;
       final circle = Circle(seed: '5' * 64, owner: NetCrypto.hex(owner.public), manifest: first, mine: true);
       Circles.instance.signerOverride = signer;
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       var n = 3;
       board.upload = (c, file, name) async => _file('${n++}' * 32, size: file.lengthSync(), name: name);
 
@@ -560,19 +562,17 @@ void main() {
       final first = (await tester.runAsync(() => base.next(extra: base.withPlugin('soundboard', on: true, choices: {'snd': [wow.toJson()]})).signedBy(signer.id, signer.publicKey, signer.sign)))!;
       final circle = Circle(seed: '5' * 64, owner: NetCrypto.hex(owner.public), manifest: first);
       Circles.instance.signerOverride = KeysSigner(me);
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       final space = Circles.instance.bySeed(circle.seed)!.channelOf(lounge);
 
       // In a call: a press is said, and the line over the call says who played what.
       final hub = _Hub();
-      final mine = VoiceSession(channel: space, route: _Route(hub, me.id), media: _Media(), name: 'Me');
-      final maya = VoiceSession(channel: space, route: _Route(hub, 'maya-id'), media: _Media(), name: 'Maya');
+      final mine = VoiceSession(channel: space, route: _Route(hub, me.id), media: _Media(), name: 'Me')..circleKeys = Circles.instance.keys;
+      final maya = VoiceSession(channel: space, route: _Route(hub, 'maya-id'), media: _Media(), name: 'Maya')..circleKeys = Circles.instance.keys;
       final heard = <String>[];
-      await tester.runAsync(() async {
-        await mine.join();
-        await maya.join();
-        await _settle();
-      });
+      await mine.join();
+      await maya.join();
+      await tester.pump();
       maya.onSound = (from, id) => heard.add(id);
       board.followSession(mine);
       await h.shoot(tester, GhostPage(title: 'Lounge', body: Column(children: [const SoundPlayedLine(), Expanded(child: SoundboardScreen(space: space))])), 'soundboard-call');
@@ -580,7 +580,7 @@ void main() {
       expect(find.text('Add a sound'), findsNothing);
       expect(find.byKey(const ValueKey('sound-played')), findsNothing);
       await tester.tap(find.byKey(ValueKey('pad-${'1' * 32}')));
-      await tester.runAsync(_settle);
+      await tester.pump();
       await h.again(tester, 'soundboard-call-played');
       expect(heard, ['1' * 32]);
       expect(find.text('You played Wow'), findsOneWidget);
@@ -590,10 +590,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('sound-played')), findsNothing);
       board.followSession(null);
-      await tester.runAsync(() async {
-        await mine.leave();
-        await maya.leave();
-      });
+      await mine.leave();
+      await maya.leave();
       await tester.pump(const Duration(seconds: 7));
     });
   });

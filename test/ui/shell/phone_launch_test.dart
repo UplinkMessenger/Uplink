@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/main.dart' show GhostMessagingApp, phoneMain;
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/perf/pictures_away.dart';
@@ -17,23 +16,19 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
-import 'package:ghost_messaging/stardust/pay_to_dm.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/shell/launch_gate.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 
-class _PaidAnswers extends PayToDm {
-  _PaidAnswers() : super(api: () => throw StateError('No wallet in this offline phone'));
-  final settled = <(String, Buddy)>[];
+/// Notes whether the start has the account's Stardust followed.
+class _Stardust extends StardustV2 {
+  bool isFollowed = false;
 
   @override
-  Future<void> answered(Buddy b) async => settled.add(('refund', b));
-
-  @override
-  Future<void> kept(Buddy b) async => settled.add(('keep', b));
+  void watch() => isFollowed = true;
 }
 
 void main() => phoneBoot(screenless: false);
@@ -54,16 +49,9 @@ void phoneBoot({required bool screenless}) {
     tester.view.physicalSize = const Size(960, 1800);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
-    final original = PayToDm.instance;
-    final previous = Buddies.onPaidAnswer;
-    final payments = _PaidAnswers();
-    PayToDm.instance = payments;
-    Buddies.onPaidAnswer = null;
-    addTearDown(() {
-      PayToDm.instance = original;
-      Buddies.onPaidAnswer = previous;
-      payments.dispose();
-    });
+    final original = StardustV2.instance, stardust = _Stardust();
+    StardustV2.instance = stardust;
+    addTearDown(() => StardustV2.instance = original);
     final starts = <AppState>[];
     final prefs = <String, String>{
       'theme': 'light',
@@ -117,7 +105,6 @@ void phoneBoot({required bool screenless}) {
     InstalledPlugins.instance = InstalledPlugins(root: Directory('${dir.path}/plugins'), storeAllowed: false, devAllowed: false);
     ResourcePacks.instance = ResourcePacks(root: Directory('${dir.path}/packs'));
     CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-    SpaceHistory.instance.dirForTest = null;
     Vpn.instance = Vpn(offered: false);
 
     final framework = FlutterError.onError;
@@ -167,14 +154,7 @@ void phoneBoot({required bool screenless}) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(starts, hasLength(1));
-    if (StoreBuild.on) {
-      expect(Buddies.onPaidAnswer, isNull);
-    } else {
-      const invite = Buddy(username: 'maya', id: 'a', key: 'key', state: 'invited', pay: 'token');
-      Buddies.onPaidAnswer!(invite, false);
-      Buddies.onPaidAnswer!(invite, true);
-      expect(payments.settled, [('refund', invite), ('keep', invite)]);
-    }
+    expect(stardust.isFollowed, !StoreBuild.on);
     expect(find.byType(GhostMessagingApp), findsOneWidget);
     expect(find.byType(AppShell), findsOneWidget);
     expect(find.byType(PhoneSplash), findsNothing);

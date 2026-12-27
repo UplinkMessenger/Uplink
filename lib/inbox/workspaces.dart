@@ -12,6 +12,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'inbox.dart';
 
@@ -45,23 +46,16 @@ class InboxWorkspace {
   final DateTime? mutedUntil;
 
   /// Whether it is muted now: a mute for a while that has run out is none.
-  bool get mutedNow => muted && (mutedUntil == null || mutedUntil!.isAfter(DateTime.now()));
+  bool get mutedNow => core.workspaceIsMuted(muted: muted, until: mutedUntil?.microsecondsSinceEpoch, now: DateTime.now().microsecondsSinceEpoch);
 
   /// The key it is known by across networks: "slack:T0123ABCD".
-  String get key => '$network:$id';
+  String get key => core.linkedChatAddress(network, id);
 
   @override
   bool operator ==(Object other) => other is InboxWorkspace && other.key == key && other.name == name && other.icon == icon && other.connected == connected && other.muted == muted && other.mutedUntil == mutedUntil;
 
   @override
   int get hashCode => Object.hash(key, name, icon, connected, muted, mutedUntil);
-}
-
-/// Whether a mute's end as a helper says it (`muted_until`: milliseconds since 1970, 0 or none for no end) has passed:
-/// then the mute is over, though the helper has not yet said so.
-bool mutedRanOut(Object? until) {
-  final ms = until is num ? until.toInt() : 0;
-  return ms > 0 && !DateTime.fromMillisecondsSinceEpoch(ms).isAfter(DateTime.now());
 }
 
 /// What kind of chat of a workspace a chat is.
@@ -144,7 +138,7 @@ class WorkspaceChannel {
   final int slowmode;
 
   /// Discord's: marked for adults; an announcement channel; muted in the service now (the channel, its category or
-  /// the server; a mute for a while that has run out is none, [mutedRanOut]).
+  /// the server; a mute for a while that has run out is none).
   final bool nsfw;
   final bool announce;
   final bool muted;
@@ -155,38 +149,6 @@ class WorkspaceChannel {
   final String parent;
   final String parentName;
 
-  factory WorkspaceChannel.of(Map m) {
-    final last = (m['last'] as num?)?.toInt() ?? 0;
-    return WorkspaceChannel(
-      chatId: '${m['id'] ?? ''}',
-      name: '${m['name'] ?? ''}',
-      topic: '${m['topic'] ?? ''}',
-      purpose: '${m['purpose'] ?? ''}',
-      private: m['private'] == true,
-      archived: m['archived'] == true,
-      member: m['member'] == true,
-      members: (m['members'] as num?)?.toInt() ?? 0,
-      unread: (m['unread'] as num?)?.toInt() ?? 0,
-      mentions: (m['mentions'] as num?)?.toInt() ?? 0,
-      last: last > 0 ? DateTime.fromMillisecondsSinceEpoch(last) : null,
-      category: '${m['category'] ?? ''}',
-      categoryId: '${m['category_id'] ?? ''}',
-      categoryPosition: (m['category_position'] as num?)?.toInt() ?? -1,
-      position: (m['position'] as num?)?.toInt() ?? 0,
-      canSend: m['can_send'] != false,
-      canStartThread: m['can_start_thread'] == true,
-      canStartPrivateThread: m['can_start_private_thread'] == true,
-      canBrowseThreads: m['can_browse_threads'] == true,
-      slowmode: (m['slowmode'] as num?)?.toInt() ?? 0,
-      nsfw: m['nsfw'] == true,
-      announce: m['announce'] == true,
-      muted: m['muted'] == true && !mutedRanOut(m['muted_until']),
-      thread: m['thread'] == true,
-      parent: '${m['parent'] ?? ''}',
-      parentName: '${m['parent_name'] ?? ''}',
-    );
-  }
-
   /// Whether a list of channels is in categories (Discord's): then it is laid out as the service lays it out, by
   /// [channelOrder]; else by name, as Slack's sidebar is.
   static bool categorised(Iterable<WorkspaceChannel> list) => list.any((c) => c.categoryId.isNotEmpty);
@@ -194,12 +156,11 @@ class WorkspaceChannel {
   /// The service's own order of a list in categories: channels in none first, then each category in its place, a
   /// category's channels in theirs, a channel's threads right after it (a thread is in its channel's place).
   static int channelOrder(WorkspaceChannel a, WorkspaceChannel b) {
-    var c = a.categoryPosition.compareTo(b.categoryPosition);
-    if (c == 0) c = a.categoryId.compareTo(b.categoryId);
-    if (c == 0) c = a.position.compareTo(b.position);
-    if (c == 0) c = (a.thread ? a.parent : a.chatId).compareTo(b.thread ? b.parent : b.chatId);
-    if (c == 0 && a.thread != b.thread) return a.thread ? 1 : -1;
-    return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    core.WorkspaceSlot slot(WorkspaceChannel c) => (
+      categoryPosition: c.categoryPosition, categoryId: c.categoryId, position: c.position,
+      parent: c.parent, chat: c.chatId, thread: c.thread, name: c.name,
+    );
+    return core.workspaceCompare(slot(a), slot(b));
   }
 }
 
@@ -270,23 +231,6 @@ class WorkspaceMember {
   final String phone;
 
   bool get active => presence == 'active';
-
-  factory WorkspaceMember.of(Map m) => WorkspaceMember(
-        id: '${m['id'] ?? ''}',
-        name: '${m['name'] ?? ''}'.trim().isEmpty ? '${m['handle'] ?? ''}' : '${m['name']}'.trim(),
-        handle: '${m['handle'] ?? ''}',
-        avatar: m['avatar'] is String && (m['avatar'] as String).isNotEmpty ? m['avatar'] as String : null,
-        title: '${m['title'] ?? ''}',
-        statusText: '${m['status_text'] ?? ''}',
-        statusEmoji: '${m['status_emoji'] ?? ''}',
-        tz: '${m['tz'] ?? ''}',
-        presence: '${m['presence'] ?? ''}',
-        bot: m['bot'] == true,
-        admin: m['admin'] == true,
-        owner: m['owner'] == true,
-        email: '${m['email'] ?? ''}',
-        phone: '${m['phone'] ?? ''}',
-      );
 }
 
 /// A message found by [InboxWorkspaces.search], with the chat it is in.
@@ -400,23 +344,28 @@ bool inAWorkspace(InboxChat c) {
 /// Slack DMs, including multi-person DMs, appear in both Messages and their workspace.
 /// A private channel is still a channel.
 bool workspaceOnly(InboxChat c) {
-  if (!inAWorkspace(c)) return false;
-  if (c.network != 'slack') return true;
-  final w = workspacesOf(Inbox.instance.named(c.network)!)!;
-  final team = w.workspaceOf(c.id)!;
-  return !w.synced(team.id) || w.hidden(team.id) ||
-      !const {WorkspaceChatKind.dm, WorkspaceChatKind.group}.contains(w.kindOf(c.id));
+  final n = Inbox.instance.named(c.network);
+  final w = n == null ? null : workspacesOf(n);
+  final team = w?.workspaceOf(c.id);
+  if (w == null || team == null) return false;
+  return core.workspaceOnly(network: c.network, synced: w.synced(team.id), hidden: w.hidden(team.id), kind: w.kindOf(c.id)?.name ?? '');
 }
 
 /// The workspaces on the navigation rail: every one of every network that is on and signed in, in the networks' order,
 /// but those hidden from it ([InboxWorkspaces.hidden]).
-List<(InboxNetwork, InboxWorkspace)> railWorkspaces() => [
-      for (final n in Inbox.instance.networks)
-        if (n.enabled && n.state == InboxState.ready)
-          if (workspacesOf(n) case final w?)
-            for (final ws in w.workspaces)
-              if (!w.hidden(ws.id)) (n, ws),
-    ];
+List<(InboxNetwork, InboxWorkspace)> railWorkspaces() {
+  final out = <(InboxNetwork, InboxWorkspace)>[];
+  for (final n in Inbox.instance.networks) {
+    final w = workspacesOf(n);
+    if (w == null) continue;
+    final teams = w.workspaces;
+    final visible = core.workspaceRail(enabled: n.enabled, ready: n.state == .ready, hidden: [for (final team in teams) w.hidden(team.id)]);
+    for (final i in visible) {
+      out.add((n, teams[i]));
+    }
+  }
+  return out;
+}
 
 /// How many chats have been gone through to count what waits in the workspaces so far: counted for
 /// test/ui/shell/perf_audit6_shell_test.dart.
@@ -444,17 +393,11 @@ const _nothingWaits = (unread: 0, mentions: 0);
 Map<String, ({int unread, int mentions})> _waitingIn(InboxNetwork n) {
   final w = workspacesOf(n);
   if (w == null) return const {};
-  final out = <String, ({int unread, int mentions})>{};
-  for (final c in n.shownChats) {
-    workspaceChatsCounted++;
-    if (c.unread <= 0 || c.muted) continue;
-    final id = w.workspaceOf(c.id)?.id;
-    if (id == null) continue;
-    final kind = w.kindOf(c.id);
-    // A direct message is said to this account: each counts as a mention, as in Slack's own sidebar.
-    final mentions = kind == WorkspaceChatKind.dm || kind == WorkspaceChatKind.group ? c.unread : (w.channelOf(c.id)?.mentions ?? 0);
-    final had = out[id] ?? _nothingWaits;
-    out[id] = (unread: had.unread + 1, mentions: had.mentions + mentions);
-  }
-  return out;
+  final chats = n.shownChats;
+  workspaceChatsCounted += chats.length;
+  final badges = core.workspaceBadges([
+    for (final c in chats)
+      (team: w.workspaceOf(c.id)?.id, unread: c.unread, muted: c.muted, kind: w.kindOf(c.id)?.name ?? '', mentions: w.channelOf(c.id)?.mentions ?? 0),
+  ]);
+  return {for (final b in badges) b.team: (unread: b.unread, mentions: b.mentions)};
 }

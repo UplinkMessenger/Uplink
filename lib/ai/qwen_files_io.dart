@@ -2,15 +2,13 @@
 /// against its SHA-256, and put in place only then.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show useNativeCompute;
-import '../files/file_digest.dart' show shaOfFileAside;
+import '../files/file_digest.dart' show shaOfFile;
 import '../platform_info.dart';
 import '../claude/local_models.dart' show Ollama;
 import 'qwen.dart' show Qwen;
@@ -31,16 +29,16 @@ Future<int?> sizeOf(String path) async {
 /// Keep the choice beside the downloads. A paired device may have a different
 /// model, and a model can be used before the rest of the app has started.
 Future<String?> selectedFile(String directory, {bool summaries = false}) async {
-  final choice = File('$directory/${summaries ? 'summaries' : 'selected'}');
-  return await choice.exists() ? (await choice.readAsString()).trim() : null;
+  final choice = File(core.recapChoiceFile(directory, summaries).path);
+  return await choice.exists() ? await choice.readAsString() : null;
 }
 
 Future<void> selectFile(String directory, String name, {bool summaries = false}) async {
-  final path = '$directory/${summaries ? 'summaries' : 'selected'}';
-  final temp = File('$path.tmp');
+  final choice = core.recapChoiceFile(directory, summaries);
+  final temp = File(choice.temp);
   await temp.parent.create(recursive: true);
   await temp.writeAsString(name, flush: true);
-  await temp.rename(path);
+  await temp.rename(choice.path);
 }
 
 /// Fetches [url] into [path], going on from the [path]`.part` an earlier try left; [got] is told the bytes in hand as
@@ -56,46 +54,51 @@ Future<void> fetchInto(
   required void Function(int got, int? whole) got,
   required bool Function() stop,
 }) async {
-  final part = File('$path.part');
+  final part = File(core.recapPart(path));
   await part.parent.create(recursive: true);
   var have = await part.exists() ? await part.length() : 0;
   // The app was quit after the last of it came and before it was checked: asked for the bytes after its end, a server
   // refuses (416), every time.
-  if (most != null && have == most) return;
-  if (most != null && have > most) {
+  core.ModelTransfer transfer([HttpClientResponse? reply]) =>
+      core.modelTransfer(have: have, most: most, status: reply?.statusCode, length: reply?.contentLength ?? -1);
+  final first = transfer();
+  if (first.action == 'verify') return;
+  if (first.action == 'restart') {
     await part.delete();
-    have = 0;
+    have = first.offset;
   }
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  final client = HttpClient()..connectionTimeout = Duration(milliseconds: core.recapLocalSettings().timeout);
   try {
     Future<HttpClientResponse> ask() async {
       final request = await client.getUrl(Uri.parse(url));
-      if (have > 0) request.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
+      if (transfer().range case final range?) request.headers.set(HttpHeaders.rangeHeader, range);
       return request.close();
     }
 
     var response = await ask();
-    if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable && have > 0) {
+    var plan = transfer(response);
+    if (plan.action == 'restart') {
       // Nothing after what is here, and it is not the whole file: begun again.
       await response.drain<void>();
       await part.delete();
-      have = 0;
+      have = plan.offset;
       response = await ask();
+      plan = transfer(response);
     }
-    final goesOn = response.statusCode == HttpStatus.partialContent;
-    if (response.statusCode != HttpStatus.ok && !goesOn) {
+    final goesOn = plan.action == 'append';
+    if (plan.action == 'refuse') {
       await response.drain<void>();
       throw HttpException('The model\'s server answered ${response.statusCode}', uri: Uri.parse(url));
     }
-    var done = goesOn ? have : 0;
-    final whole = response.contentLength < 0 ? null : response.contentLength + done;
+    var done = plan.offset;
+    final whole = plan.whole;
     final sink = part.openWrite(mode: goesOn ? FileMode.append : FileMode.write);
     try {
       await for (final chunk in response) {
         sink.add(chunk);
         done += chunk.length;
         got(done, whole);
-        if (stop() || (most != null && done > most)) break;
+        if (core.recapEndTransfer(done: done, most: most, stopped: stop())) break;
       }
     } finally {
       await sink.close();
@@ -106,17 +109,14 @@ Future<void> fetchInto(
 }
 
 /// The SHA-256 of [path]`.part`, in lower-case hex.
-// Even the streamed digest of the 16.7 GB weights would keep the UI isolate busy.
-Future<String> partSha256(String path) => useNativeCompute
-    ? shaOfFileAside('$path.part')
-    : runAside(() async => (await sha256.bind(File('$path.part').openRead()).first).toString());
+Future<String> partSha256(String path) => shaOfFile(core.recapPart(path));
 
 /// Puts [path]`.part` in place as [path].
-Future<void> keepPart(String path) async => File('$path.part').rename(path);
+Future<void> keepPart(String path) async => File(core.recapPart(path)).rename(path);
 
 /// Deletes [path] and its part, where they are.
 Future<void> deleteModel(String path) async {
-  for (final f in [File(path), File('$path.part')]) {
+  for (final f in [File(path), File(core.recapPart(path))]) {
     if (await f.exists()) await f.delete();
   }
 }

@@ -1,6 +1,7 @@
 // The panel where an image plugin is connected and used (lib/ui/assistant/mcp_image_panel.dart). A picture joins the draft only
 // when Add to draft is pressed.
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 import 'dart:typed_data';
@@ -21,7 +22,7 @@ import 'package:ghost_messaging/ui/common/common.dart' show showPanel;
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart';
 import 'package:http/testing.dart' show MockClient;
 
-import 'package:glacier/glacier.dart' show GlacierContext;
+import 'package:glacier/glacier.dart' show GlacierContext, GlacierPressable;
 
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
@@ -64,10 +65,11 @@ class _Session extends McpImageSession {
   }
 
   bool signedIn = true;
+  Completer<bool>? asking;
   final calls = <(McpImageKind, String)>[];
   final fixture = MockClient.pngResponse().bodyBytes;
   @override
-  Future<bool> connected() async => signedIn;
+  Future<bool> connected() async => await asking?.future ?? signedIn;
   @override
   Future<Uint8List> generate(McpImageKind kind, String prompt) async {
     calls.add((kind, prompt));
@@ -160,6 +162,23 @@ void main() {
       expect(attempts, i + 1);
       expect(dir.listSync(), isEmpty);
       await t.pump(const Duration(seconds: 5));
+    }
+  });
+
+  testWidgets('the prompt is there from the first frame, and gives way to the connection only without one', (t) async {
+    ListPhone([]).install();
+    for (final there in [true, false]) {
+      final session = _Session()..asking = Completer();
+      addTearDown(session.close);
+      await pumpScreen(t, await loadSheet(t), McpImagePanel(key: ValueKey(there), session: session), AppState());
+      final create = find.byKey(const ValueKey('mcp-image-generate'));
+      await t.enterText(find.byType(EditableText).first, 'A blue planet');
+      await t.pump();
+      expect(t.widget<GlacierPressable>(create).onPressed, isNull, reason: 'nothing is made before the account is known');
+      session.asking!.complete(there);
+      await settle(t);
+      expect(find.byKey(const ValueKey('mcp-image-token')), there ? findsNothing : findsOneWidget);
+      if (there) expect(t.widget<GlacierPressable>(create).onPressed, isNotNull);
     }
   });
 

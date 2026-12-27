@@ -41,6 +41,7 @@ import '../support/list_harness.dart' show loadSheet, pumpScreen, settle;
 import '../support/open_space_fakes.dart';
 import '../support/solid_png.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 class _VoiceFilesStore extends Fake with ChangeNotifier implements FilesStore {
   @override
@@ -475,7 +476,7 @@ void main() {
     final liveFile = File('${dir.path}/live.png')..writeAsBytesSync(solidPng(0x0000ff));
 
     final fakeHelper = FakeHelper()..linked = true;
-    final helper = AccountHelper(discordService, link: () async => fakeHelper, folder: '${dir.path}/helper');
+    final helper = AccountHelper(discordService, link: () async => fakeHelper.lines, folder: '${dir.path}/helper');
     addTearDown(helper.dispose);
     await tester.runAsync(() async {
       await helper.start(AppState());

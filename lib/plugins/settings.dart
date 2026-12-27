@@ -6,6 +6,7 @@
 /// set has a page of its own in Settings too ([pluginPages]; GMFB-174), the same cards as its page in Discover.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -35,6 +36,12 @@ import '../l10n/words.dart';
 /// (SettingsSources.around).
 List<SettingsSection> pluginsSettings() => PluginRegistry.instance.isEmpty ? const [] : [pluginsSection(), ...pluginPages()];
 
+List<GhostPlugin> _switches(PluginRegistry registry) {
+  final all = registry.plugins;
+  final rows = core.pluginSettingsSwitches([for (final p in all) (area: p.home.area, circleOnly: p.circleOnly)]);
+  return [for (final i in rows) all[i]];
+}
+
 /// Settings › Plugins, for the app's own plugins or, in a test, for [registry]'s: a row at the head of Settings' list
 /// (SettingsSources.around) and in the Settings ring's menu, the Marketplace's ring and list as they were, renamed.
 /// Its [screen] is that list
@@ -51,7 +58,8 @@ SettingsSection pluginsSection([PluginRegistry? registry]) => SettingsSection(
       summary: (m) {
         final r = registry ?? PluginRegistry.instance;
         final store = AppStore(m.app);
-        final on = [for (final p in r.plugins) if (!p.home.inSettings && !p.circleOnly && r.isOn(p, store)) p.name];
+        final switches = _switches(r);
+        final on = [for (final i in core.windowIndexes([for (final p in switches) r.isOn(p, store)])) switches[i].name];
         final updates = MarketState.instance.updates.length;
         // Its own words, translated whole (review, 2026-12-04: they stayed English beside a translated "None on").
         return [if (updates > 0) updates == 1 ? '1 update waiting'.t : '{n} updates waiting'.tf({'n': updates}), if (on.isEmpty) 'None on' else ...on].join(' · ');
@@ -100,15 +108,14 @@ String? _summaryOf(BuildContext context, GhostPlugin p, PluginRegistry r) => p.s
 /// The group of Settings' list the plugins' own pages are in, at its foot under its own heading (GMFB-174).
 const pluginPagesGroup = 'plugin-pages';
 
-/// The Wallet plugin's settings are Settings › Wallet already, there whether the plugin is on or not
-/// (lib/ui/settings/settings_panes.dart): a second row of the same name would open the same thing.
-const _drawnByTheApp = {'wallet'};
+core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) => core.pluginPageRule((
+  id: p.id, area: p.home.area, circleOnly: p.circleOnly,
+  networkSoon: p is NetworkPlugin ? (p.connection?.soon ?? true) : null, settings: r.hasSettings(p),
+  on: app != null && r.isOn(p, AppStore(app)), devMode: app?.flag('dev_mode', fallback: false) ?? false,
+  callsHere: app != null && Sms.callsHere,
+));
 
-/// Whether [p] has a page of its own in Settings while it is on: anything to set ([PluginRegistry.hasSettings]), or a
-/// network to sign in to.
-bool hasPluginPage(GhostPlugin p, PluginRegistry r) =>
-    !_drawnByTheApp.contains(p.id) && !p.circleOnly &&
-    (p is NetworkPlugin ? !(p.connection?.soon ?? true) : p.home.inSettings || r.hasSettings(p));
+bool hasPluginPage(GhostPlugin p, PluginRegistry r) => _page(p, r).listed;
 
 /// A page of Settings for each plugin that is on and has something to set, a row each under Plugins at the foot of
 /// Settings' list, by name (Matt, 2026-12-12, GMFB-174: "There should be a section in the settings for plugins in the
@@ -120,45 +127,41 @@ bool hasPluginPage(GhostPlugin p, PluginRegistry r) =>
 /// it is added (AppShellState.settings).
 List<SettingsSection> pluginPages([PluginRegistry? registry]) {
   final r = registry ?? PluginRegistry.instance;
+  final plugins = r.plugins;
+  final pages = core.registryPages([for (final p in plugins) _page(p, r)]);
   return [
-    for (final p in r.plugins)
-      if (hasPluginPage(p, r))
-        SettingsSection(
-          id: 'plugin-${p.id}',
-          label: p.settingsPage?.label ?? p.name,
-          icon: _icon(p),
-          hue: p.hue,
-          group: p.home.inSettings ? 'preferences' : pluginPagesGroup,
-          when: (m) {
-            if (!p.home.inSettings) return r.isOn(p, AppStore(m.app));
-            if (p.home == FeatureHome.developer) return m.app.flag('dev_mode', fallback: false);
-            if (p.home == FeatureHome.calls) return Sms.callsHere;
-            return true;
-          },
-          summary: (m) {
-            if (!r.isOn(p, AppStore(m.app))) return 'Off';
-            final n = p is NetworkPlugin ? p.connection : null;
-            return n != null ? networkSummary(n) : p.settingsPage?.summary?.call(r.prefsOf(p, AppStore(m.app))) ?? p.tagline;
-          },
-          page: (context, m) {
-            final on = r.isOn(p, AppStore(m.app));
-            return [
-              PaneSection(
-                description: p.settingsPage?.intro == null ? null : Text(p.settingsPage!.intro!),
-                children: [
-                  SettingRow(
-                    key: ValueKey('plugin-page-switch-${p.id}'),
-                    icon: _icon(p),
-                    label: p.name,
-                    hint: p.scopeHint != null ? Text(p.scopeHint!) : on ? null : Text('Off. ${p.description}'),
-                    control: GlacierSwitch(checked: on, onCheckedChange: (yes) => switchPlugin(context, r, p, yes), ariaLabel: p.name),
-                  ),
-                ],
-              ),
-              if (on) ...pluginOwnSettings(context, p, r, m.app),
-            ];
-          },
-        ),
+    for (final p in pages.listed.map((i) => plugins[i]))
+      SettingsSection(
+        id: 'plugin-${p.id}',
+        label: p.settingsPage?.label ?? p.name,
+        icon: _icon(p),
+        hue: p.hue,
+        group: core.registryPreferences(p.home.area) ? 'preferences' : pluginPagesGroup,
+        when: (m) => _page(p, r, m.app).shown,
+        summary: (m) {
+          if (!r.isOn(p, AppStore(m.app))) return 'Off';
+          final n = p is NetworkPlugin ? p.connection : null;
+          return n != null ? networkSummary(n) : p.settingsPage?.summary?.call(r.prefsOf(p, AppStore(m.app))) ?? p.tagline;
+        },
+        page: (context, m) {
+          final on = r.isOn(p, AppStore(m.app));
+          return [
+            PaneSection(
+              description: p.settingsPage?.intro == null ? null : Text(p.settingsPage!.intro!),
+              children: [
+                SettingRow(
+                  key: ValueKey('plugin-page-switch-${p.id}'),
+                  icon: _icon(p),
+                  label: p.name,
+                  hint: p.scopeHint != null ? Text(p.scopeHint!) : on ? null : Text('Off. ${p.description}'),
+                  control: GlacierSwitch(checked: on, onCheckedChange: (yes) => switchPlugin(context, r, p, yes), ariaLabel: p.name),
+                ),
+              ],
+            ),
+            if (on) ...pluginOwnSettings(context, p, r, m.app),
+          ];
+        },
+      ),
   ];
 }
 
@@ -174,13 +177,15 @@ Widget _icon(GhostPlugin p) {
 /// its own: Plugins' search page (Settings' search reads it), drawn only where a test draws it.
 List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry registry) {
   final store = AppStore(app);
+  final plugins = registry.plugins;
+  final pages = core.registryPages([for (final p in plugins) _page(p, registry, app)]);
   return [
     PaneSection(
       title: 'Plugins',
       description: Text('Extra things the app can do with your messages. Each one works on this ${Sms.remote ? (PlatformInfo.isIOS ? 'iPhone' : 'computer') : 'phone'} alone, and does nothing while it is off.'),
-      footer: registry.plugins.any((p) => hasPluginPage(p, registry)) ? const Tr('Each plugin\'s settings are on its page in Plugins.') : null,
+      footer: pages.listed.isNotEmpty ? const Tr('Each plugin\'s settings are on its page in Plugins.') : null,
       children: [
-        for (final p in registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly))
+        for (final p in _switches(registry))
           SettingRow(
             icon: AppIcon(p.icon, size: 18),
             label: p.name,
@@ -190,8 +195,7 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
       ],
     ),
     // A card here for each plugin that is on and has no page of its own.
-    for (final p in registry.plugins)
-      if (registry.isOn(p, store) && !hasPluginPage(p, registry)) ..._own(context, p, registry, store, title: p.name),
+    for (final i in pages.inline) ..._own(context, plugins[i], registry, store, title: plugins[i].name),
     // Which are on, synced across the Uplink account's devices (GMFB-9): the app's own plugins', not a test's registry.
     if (identical(registry, PluginRegistry.instance)) pluginSyncSection(context, app),
   ];
@@ -217,7 +221,7 @@ List<Widget> _own(BuildContext context, GhostPlugin plugin, PluginRegistry regis
       intro = s.hint == null ? null : Text(s.hint!.t);
       continue;
     }
-    final levels = (plugin.id == 'spam' || plugin.id == 'kinds') && s.key == 'level' && s.options.isNotEmpty;
+    final levels = core.registryLevels(id: plugin.id, key: s.key, choices: s.options.length);
     if (levels && SettingsPaneScope.maybeOf(context) != null && !settingsSought(context, s.options.map((o) => o.label.t))) {
       rows.add(_Strictness(s, prefs));
     } else {
@@ -230,6 +234,11 @@ List<Widget> _own(BuildContext context, GhostPlugin plugin, PluginRegistry regis
   return cards;
 }
 
+core.RegistryOption _selection(PluginSetting setting, PluginPrefs prefs) => core.registryOption(
+  choices: [for (final option in setting.options) option.value],
+  saved: prefs.get(setting.key!), fallback: setting.choice,
+);
+
 /// Give short level names one track. Keep the labelled rows where a translation
 /// or a larger font needs more room than an equal share of the track.
 class _Strictness extends StatelessWidget implements PaneRow {
@@ -241,8 +250,8 @@ class _Strictness extends StatelessWidget implements PaneRow {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final options = setting.options;
-    final choice = prefs.get(setting.key!) ?? setting.choice;
-    final selected = options.where((o) => o.value == choice).firstOrNull;
+    final picked = _selection(setting, prefs).selected;
+    final selected = picked == null ? null : options[picked];
     final style = t.textAt(t.fontSize('sm'), weight: 'semibold');
     return LayoutBuilder(builder: (context, box) {
       final width = (box.maxWidth - 12) / options.length - 16;
@@ -283,14 +292,14 @@ class _Strictness extends StatelessWidget implements PaneRow {
 List<Widget> _row(PluginSetting s, PluginPrefs prefs) {
   final icon = s.icon == null ? null : AppIcon(s.icon!, size: 18);
   if (s.options.isNotEmpty) {
-    final chosen = prefs.get(s.key!) ?? s.choice;
+    final chosen = _selection(s, prefs);
     return [
       if (s.hint != null || icon != null) SettingRow(icon: icon, label: s.label, hint: s.hint == null ? null : Text(s.hint!.t)),
-      for (final o in s.options)
+      for (final (i, o) in s.options.indexed)
         SettingRow(
           label: o.label,
           hint: o.hint == null ? null : Text(o.hint!.t),
-          control: Pick(checked: chosen == o.value, label: '${s.label}: ${o.label}', onPress: () => prefs.set(s.key!, o.value)),
+          control: Pick(checked: chosen.checked[i], label: '${s.label}: ${o.label}', onPress: () => prefs.set(s.key!, o.value)),
         ),
     ];
   }
@@ -328,7 +337,7 @@ class _WordsField extends StatefulWidget {
 }
 
 class _WordsFieldState extends State<_WordsField> {
-  late final _text = TextEditingController(text: wordsOf(widget.prefs, widget.keyName).join(', '));
+  late final _text = TextEditingController(text: core.pluginWordDisplay(widget.prefs.get(widget.keyName)));
 
   @override
   void dispose() {
@@ -339,9 +348,8 @@ class _WordsFieldState extends State<_WordsField> {
 
   /// Kept a line each, as [wordsOf] reads them; written only where they changed, and once more as the field goes.
   void _save() {
-    final words = [for (final w in _text.text.split(RegExp(r'[\n,]'))) if (w.trim().isNotEmpty) w.trim()];
-    final kept = words.join('\n');
-    if (kept != (widget.prefs.get(widget.keyName) ?? '')) widget.prefs.set(widget.keyName, kept);
+    final kept = core.pluginWordEdit(_text.text, widget.prefs.get(widget.keyName));
+    if (kept != null) widget.prefs.set(widget.keyName, kept);
   }
 
   @override

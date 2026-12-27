@@ -21,15 +21,16 @@ class _SourcesState extends State<_Sources> {
     final t = context.tokens;
     final day = widget.day;
     return ListenableBuilder(listenable: day, builder: (context, _) {
-      final items = day.sources.where((s) => s.name.toLowerCase().contains(_query)).toList()
-        ..sort((a, b) => a.dm == b.dm ? a.name.toLowerCase().compareTo(b.name.toLowerCase()) : a.dm ? 1 : -1);
-      final all = items.every(_checked);
+      final sources = day.sources.toList();
+      final plan = core.panelSources(_query, [for (final s in sources) (name: s.name, dm: s.dm, checked: _checked(s))]);
+      final items = [for (final i in plan.rows) sources[i]];
+      final all = plan.all;
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: t.space(5), vertical: t.space(3)),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (day.sources.length > 8 || _query.isNotEmpty) ...[
+          if (core.tileSourceSearch(sources.length, _query)) ...[
             GlacierInput(type: GlacierInputType.search, placeholder: 'Search'.t, ariaLabel: 'Search'.t,
-                onChange: (value) => setState(() => _query = value.trim().toLowerCase())),
+                onChange: (value) => setState(() => _query = value)),
             SizedBox(height: t.space(2)),
           ],
           Flexible(child: items.isEmpty

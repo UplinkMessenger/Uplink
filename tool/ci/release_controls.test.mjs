@@ -30,6 +30,8 @@ const writes = {
   'tool/ci/messaging-builds.yml': {report:'contents'},
   'tool/ci/messaging-parts.yml': {results:'contents'},
   'tool/ci/messaging-badges.yml': {draw:'contents'},
+  // Its README's picture, onto a branch of its own.
+  'native/core/.github/workflows/test.yml': {picture:'contents'},
   'tool/ci/messaging-e2e.yml': {publish:'contents'},
   'tool/ci/messaging-security.yml': {say:'contents'},
   '.github/workflows/windows.yml': {installer:'id-token'},

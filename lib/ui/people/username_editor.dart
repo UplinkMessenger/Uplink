@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, TextCapitalization, TextInputAction;
@@ -11,6 +12,7 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../common/common.dart';
+import 'profile.dart' show ProfileModal;
 
 /// Profile and Account share one explicit save, separate from the display name.
 SettingRow usernameRow(BuildContext context, {String? suggestion}) {
@@ -24,8 +26,11 @@ SettingRow usernameRow(BuildContext context, {String? suggestion}) {
   );
 }
 
+/// A card over the page it was asked for on; in the profile's own window, which stands over the app already, a page of
+/// that window.
 Future<void> _editUsername(BuildContext context, String? suggestion) async {
-  final saved = await Navigator.of(context, rootNavigator: true).push<String>(
+  final pages = ProfileModal.pagesOf(context);
+  final saved = await (pages != null ? pushOn<String>(pages, context, (_) => _UsernameEditor(suggestion: suggestion, page: true)) : Navigator.of(context, rootNavigator: true).push<String>(
     PageRouteBuilder<String>(
       opaque: false,
       barrierDismissible: true,
@@ -35,15 +40,18 @@ Future<void> _editUsername(BuildContext context, String? suggestion) async {
       reverseTransitionDuration: Duration.zero,
       pageBuilder: (_, _, _) => _UsernameEditor(suggestion: suggestion),
     ),
-  );
+  ));
   if (saved != null && context.mounted) {
     toast(context, 'Your username is now @{name}'.tf({'name': saved}));
   }
 }
 
 class _UsernameEditor extends StatefulWidget {
-  const _UsernameEditor({this.suggestion});
+  const _UsernameEditor({this.suggestion, this.page = false});
   final String? suggestion;
+
+  /// A page with its title and way back over it, not a card with its own.
+  final bool page;
 
   @override
   State<_UsernameEditor> createState() => _UsernameEditorState();
@@ -69,9 +77,11 @@ class _UsernameEditorState extends State<_UsernameEditor> {
     super.dispose();
   }
 
-  String get _candidate => tidyHandle(_field.text);
-  bool get _canSave => !_saving && _me.ready && Me.goodUsername(_candidate) &&
-      _candidate != _me.username && _candidate != _rejected;
+  core.ScreenUsername get _plan => core.screenUsername(
+    typed: _field.text, current: _me.username, ready: _me.ready, saving: _saving, rejected: _rejected,
+  );
+  String get _candidate => _plan.candidate;
+  bool get _canSave => _plan.save;
 
   Future<void> _save() async {
     if (!_canSave) return;
@@ -107,20 +117,23 @@ class _UsernameEditorState extends State<_UsernameEditor> {
     builder: (context, _) {
       final t = context.tokens;
       final current = _me.username;
-      final name = _candidate;
+      final plan = _plan;
+      final name = plan.candidate;
       final label = current == null ? 'Username'.t : 'New username'.t;
-      final invalid = _field.text.isNotEmpty && !Me.goodUsername(name);
-      final message = _error ?? switch (name) {
-        _ when !_me.ready => 'You’re offline. Reconnect to save your username.'.t,
-        _ when name == current => 'This is already your username.'.t,
-        _ when name.length > 20 => 'Use 20 characters or fewer.'.t,
-        _ when name.startsWith('.') || name.startsWith('_') => 'Start with a letter or number.'.t,
-        _ when name.contains('..') => 'Use only one dot in a row.'.t,
-        _ when !Me.goodUsername(name) => 'Use 3–20 letters, numbers, dots or underscores.'.t,
+      final invalid = plan.invalid;
+      final message = _error ?? switch (plan.reason) {
+        'offline' => 'You’re offline. Reconnect to save your username.'.t,
+        'current' => 'This is already your username.'.t,
+        'long' => 'Use 20 characters or fewer.'.t,
+        'start' => 'Start with a letter or number.'.t,
+        'dots' => 'Use only one dot in a row.'.t,
+        'invalid' => 'Use 3–20 letters, numbers, dots or underscores.'.t,
         _ => 'You’ll be @{name}'.tf({'name': name}),
       };
       final muted = t.color('app-ink-2');
       final error = invalid || _error != null;
+      final title = current == null ? 'Choose a username'.t : 'Change username'.t;
+      Widget framed(Widget form) => widget.page ? GhostPage(title: title, body: form) : form;
       return PopScope<String>(
         canPop: !_saving,
         child: Focus(
@@ -129,28 +142,28 @@ class _UsernameEditorState extends State<_UsernameEditor> {
             _cancel();
             return KeyEventResult.handled;
           },
-          child: SafeArea(
+          child: framed(SafeArea(
             child: Padding(
               padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-              child: Center(
+              child: Align(
+                alignment: widget.page ? Alignment.topCenter : Alignment.center,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Container(
                     key: const ValueKey('username-editor'),
                     constraints: const BoxConstraints(maxWidth: 440),
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
+                    padding: widget.page ? EdgeInsets.zero : const EdgeInsets.all(22),
+                    decoration: widget.page ? null : BoxDecoration(
                       color: t.color('app-paper'),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: t.color('app-rule')),
                       boxShadow: const [BoxShadow(color: Color(0x44000000), blurRadius: 32, offset: Offset(0, 12))],
                     ),
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Semantics(header: true, child: Text(
-                        current == null ? 'Choose a username'.t : 'Change username'.t,
-                        style: pageText(t, t.lenOf('1.125rem'), weight: 'semibold', tracking: -.4),
-                      )),
-                      const SizedBox(height: 6),
+                      if (!widget.page) ...[
+                        Semantics(header: true, child: Text(title, style: pageText(t, t.lenOf('1.125rem'), weight: 'semibold', tracking: -.4))),
+                        const SizedBox(height: 6),
+                      ],
                       Text(
                         current == null ? 'Friends can find you on Uplink by this name.'.t
                             : 'Your current username is @{name}'.tf({'name': current}),
@@ -204,7 +217,7 @@ class _UsernameEditorState extends State<_UsernameEditor> {
                 ),
               ),
             ),
-          ),
+          )),
         ),
       );
     },

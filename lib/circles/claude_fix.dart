@@ -23,14 +23,16 @@
 /// the site, the Mac, Windows and Linux, and main moved to the version commit. Same who and where as a fix.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import '../platform_info.dart';
+import '../app_core.dart';
 import '../voice/hangout.dart';
 import 'circles.dart';
 import 'claude.dart';
@@ -42,7 +44,10 @@ import '../claude/uplink_project.dart';
 /// What fixing from chat is set to for one circle, on this computer.
 @immutable
 class ClaudeFixSetup {
-  const ClaudeFixSetup({this.on = true, this.repo = '', this.space = '', this.budget = 10, this.allowed = const [], this.asked = const {}});
+  const ClaudeFixSetup({this.on = true, this.repo = '', this.space = '', this.budget = 10, this.allowed = const [], this.asked = const {}, this.available = true});
+
+  /// Whether these settings are ready to edit. Never stored.
+  final bool available;
 
   /// Whether "@Claude fix …" is taken up at all: on until the owner turns it off.
   final bool on;
@@ -62,9 +67,10 @@ class ClaudeFixSetup {
   /// The most one fix may spend, in US dollars (claude --max-budget-usd).
   final double budget;
 
-  static const budgets = [5.0, 10.0, 25.0, 50.0];
+  static final budgets = core.circleFixBudgets();
 
-  ClaudeFixSetup copyWith({bool? on, String? repo, String? space, double? budget, List<String>? allowed, Map<String, String>? asked}) => ClaudeFixSetup(
+  ClaudeFixSetup copyWith({bool? on, String? repo, String? space, double? budget, List<String>? allowed, Map<String, String>? asked}) =>
+      !available ? this : ClaudeFixSetup(
         on: on ?? this.on,
         repo: repo ?? this.repo,
         space: space ?? this.space,
@@ -73,17 +79,23 @@ class ClaudeFixSetup {
         asked: asked ?? this.asked,
       );
 
-  Map<String, Object> toJson() => {'on': on, 'repo': repo, 'space': space, 'budget': budget, 'allowed': allowed, 'asked': asked};
+  String get _saved => core.circleFixSave(on: on, repo: repo, space: space, budget: budget, allowed: allowed, asked: jsonEncode(asked));
 
-  static ClaudeFixSetup fromJson(Object? j) {
-    if (j is! Map) return const ClaudeFixSetup();
+  Map<String, Object> toJson() => (jsonDecode(_saved) as Map).cast<String, Object>();
+
+  static ClaudeFixSetup fromJson(Object? j) => _read(Assistant.claude, jsonEncode(j));
+
+  static ClaudeFixSetup _read(Assistant assistant, String? raw) {
+    final read = core.circleFixRead(assistant.who, raw);
+    final data = read.settings;
     return ClaudeFixSetup(
-      on: j['on'] != false,
-      repo: j['repo'] is String ? j['repo'] as String : '',
-      space: j['space'] is String ? j['space'] as String : '',
-      budget: j['budget'] is num ? (j['budget'] as num).toDouble() : 10,
-      allowed: j['allowed'] is List ? [for (final x in j['allowed'] as List) if (x is String) x] : const [],
-      asked: j['asked'] is Map ? {for (final e in (j['asked'] as Map).entries) if (e.value is String) '${e.key}': e.value as String} : const {},
+      available: read.available,
+      on: data.on,
+      repo: data.repo,
+      space: data.space,
+      budget: data.budget,
+      allowed: data.allowed,
+      asked: {for (final row in data.asked) row.id: row.name},
     );
   }
 }
@@ -92,19 +104,26 @@ class ClaudeFixSetup {
 typedef ClaudeRunResult = ({int code, String out, String err});
 
 /// Starts [exe] with [args] in [dir]: what it comes to, and a way to stop it. Replaced by a test.
-typedef ClaudeRun = ({Future<ClaudeRunResult> done, void Function() kill}) Function(String exe, List<String> args, String dir, {Map<String, String>? env});
+typedef ClaudeRun =
+    ({Future<ClaudeRunResult> done, void Function() kill}) Function(String exe, List<String> args, String dir, {Map<String, String>? env});
 
 class ClaudeFixer extends ChangeNotifier {
   ClaudeFixer._([this.assistant = Assistant.claude]);
   final Assistant assistant;
   String get _who => assistant.label;
-  String get _id => assistant.name;
   static ClaudeFixer instance = ClaudeFixer._();
   static final codex = ClaudeFixer._(Assistant.codex);
   static ClaudeFixer of(Assistant a) => a.isCodex ? codex : instance;
 
   @visibleForTesting
-  factory ClaudeFixer.forTest({required FsStore store, required ClaudeRun run, String claude = 'claude', Assistant assistant = Assistant.claude, bool computer = true, Future<String?> Function(String path)? read}) {
+  factory ClaudeFixer.forTest({
+    required FsStore store,
+    required ClaudeRun run,
+    String claude = 'claude',
+    Assistant assistant = Assistant.claude,
+    bool computer = true,
+    Future<String?> Function(String path)? read,
+  }) {
     final f = ClaudeFixer._(assistant)
       .._store = store
       ..run = run
@@ -122,91 +141,52 @@ class ClaudeFixer extends ChangeNotifier {
   /// The circle's Anthropic key on this computer; a test's own, or what ClaudeHost holds.
   Future<String?> Function(String seed)? keyOf;
 
-  /// Whether Claude Code couldn't sign in: not signed in at all, or its sign-in refused (an expired or revoked Claude
-  /// Code sign-in, "OAuth access token is invalid"; a key the API turned down). Matt, 2026-12-01, of a fix that stopped
-  /// on a stale sign-in although the circle's key was set: "I have the anthropic key set and plenty of credits".
-  static bool notSignedIn(ClaudeRunResult r) {
-    final said = '${r.out}\n${r.err}';
-    return said.contains('Not logged in') || said.contains('authentication_error') || said.contains('OAuth access token') || said.contains('Invalid API key') || said.contains('API Error: 401');
-  }
-
   /// How long one fix may run before it is stopped.
-  static const most = Duration(minutes: 60);
+  static final most = Duration(milliseconds: core.circleTools(false).limitMs);
 
   /// Whether this device can fix from chat at all: a computer, not a browser or phone.
-  static bool get canHere => !PlatformInfo.isWeb && (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows);
+  static bool get canHere => core.circleFixHere(web: PlatformInfo.isWeb, linux: PlatformInfo.isLinux, mac: PlatformInfo.isMacOS, windows: PlatformInfo.isWindows);
 
-  final Map<String, ClaudeFixSetup> _setups = {};
+  static core.FixEnvironment get _environment => core.circleFixEnvironment(
+    home: PlatformInfo.environment['HOME'],
+    profile: PlatformInfo.environment['USERPROFILE'],
+    shell: PlatformInfo.environment['SHELL'],
+  );
 
-  String _name(String seed) => '${_id}_fix_$seed';
+  String _name(String seed) => core.circleFixName(assistant.who, seed);
 
   Future<ClaudeFixSetup> setupFor(String seed) async {
-    final had = _setups[seed];
-    if (had != null) return had;
-    String? raw;
+    final String raw;
     try {
-      raw = await store.read(_name(seed));
-    } catch (_) {}
-    var s = ClaudeFixSetup(on: !assistant.isCodex);
-    try {
-      if (raw != null && raw.isNotEmpty) {
-        final data = jsonDecode(raw);
-        if (data is Map && (!assistant.isCodex || data['on'] is bool)) s = ClaudeFixSetup.fromJson(data);
-      }
+      raw = await store.read(_name(seed)) ?? '';
     } catch (_) {
+      return ClaudeFixSetup._read(assistant, null);
     }
-    return _setups[seed] = s;
+    return ClaudeFixSetup._read(assistant, raw);
   }
 
   Future<void> keep(String seed, ClaudeFixSetup s) async {
-    _setups[seed] = s;
+    if (s.available) await _save(seed, s._saved);
+  }
+
+  Future<void> _save(String seed, String raw) async {
     try {
-      await store.write(_name(seed), jsonEncode(s.toJson()));
+      await store.write(_name(seed), raw);
     } catch (_) {}
     notifyListeners();
   }
 
   /// What is wrong with [repo] as Uplink's code; null where it is a git checkout with a pubspec.
-  Future<String?> checkRepo(String repo) async {
-    final dir = repo.trim();
-    if (dir.isEmpty) return 'There is no folder there.';
-    final pub = await readFile('$dir/pubspec.yaml');
-    if (pub == null) return 'That folder has no pubspec.yaml: it isn\'t Uplink\'s code.';
-    final r = await run('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], dir).done;
-    return r.code == 0 ? null : 'That folder isn\'t a git checkout.';
-  }
+  Future<String?> checkRepo(String repo) async => (await _drive(core.FixRequest.check, '', ClaudeFixSetup(repo: repo), (_) async {})).answer;
 
-  // --- what is asked -------------------------------------------------------------------------------------------
-
-  static final _fix = RegExp(r'^fix\b[:,]?\s*', caseSensitive: false);
-
-  /// What [m] asks to be fixed: its words after "@Claude fix"; null where it asks nothing of the kind.
-  static String? fixOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) {
-    final q = AssistantCircle(assistant).question(m, id: id);
-    final f = _fix.firstMatch(q);
-    if (f == null) return null;
-    final rest = q.substring(f.end).trim();
-    return rest.isEmpty && m.reply == null ? null : rest;
-  }
-
-  /// Whether [m] says to stop the fix under way.
-  static bool stops(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => RegExp(r'^stop\b', caseSensitive: false).hasMatch(AssistantCircle(assistant).question(m, id: id));
-
-  static final _land = RegExp(r'^(land|merge|commit)( (it|them|all|everything|(all |the |your )?(fixes|worktrees|branches|work)))?( (to|into|onto|on) main)?[.!]*$', caseSensitive: false);
-  static final _release = RegExp(r'^(release|ship)( (it|now|uplink|a new version|v?(\d+\.\d+\.\d+)))?( now)?[.!]*$', caseSensitive: false);
-
-  /// Whether [m] says to put every fix on main: "@Claude land", "@Claude merge the fixes", "@Claude commit them to main".
-  static bool lands(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => _land.hasMatch(AssistantCircle(assistant).question(m, id: id).trim());
-
-  /// What [m] says to release: '' for the next version, the version where it names one ("@Claude release 0.12.95");
-  /// null where it asks no release.
-  static String? releaseOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) {
-    final r = _release.firstMatch(AssistantCircle(assistant).question(m, id: id).trim());
-    return r == null ? null : (r.group(4) ?? '');
-  }
+  static String? fixOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => AssistantCircle(assistant).prompt(m, id: id).fix;
+  static bool stops(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => AssistantCircle(assistant).prompt(m, id: id).stop;
+  static bool lands(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => AssistantCircle(assistant).prompt(m, id: id).land;
+  static String? releaseOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) =>
+      AssistantCircle(assistant).prompt(m, id: id).release;
 
   /// The fix under way: what it is for, and how to stop it.
-  ({String what, String branch, void Function() kill})? _now;
+  ({String circle, String what, String branch, void Function() kill})? _now;
 
   /// What is being fixed now; null where nothing is.
   String? get working => _now?.what;
@@ -219,57 +199,70 @@ class ClaudeFixer extends ChangeNotifier {
   /// not allowed). [say] writes Claude's words in the chat as Claude (ClaudeHost.say).
   Future<bool> take(HangoutRoom room, Circle c, HangoutMessage m, {required String me, required Future<void> Function(String words) say}) async {
     final id = AssistantCircle(assistant).idOf(c);
-    final stop = stops(m, id: id, assistant: assistant);
-    final land = !stop && lands(m, id: id, assistant: assistant);
-    final release = stop || land ? null : releaseOf(m, id: id, assistant: assistant);
-    final what = stop || land || release != null ? null : fixOf(m, id: id, assistant: assistant);
-    if (!stop && !land && release == null && what == null) return false;
+    final prompt = AssistantCircle(assistant).prompt(m, id: id);
+    core.CircleFixPlan decide(String? raw) => core.circleFixPlan(
+      who: assistant.who,
+      prompt: prompt,
+      raw: raw,
+      policy: (
+        computer: computer ?? canHere,
+        space: room.channel.seed,
+        me: me,
+        owner: c.manifest.ownerId,
+        from: m.from,
+        name: m.name,
+        currentCircle: c.seed,
+        activeCircle: _now?.circle,
+      ),
+    );
+    final first = decide('');
+    if (first.action == 'question') return false;
     final where = AssistantCircle(assistant).hostNameOf(c).isEmpty ? 'the device I answer from' : AssistantCircle(assistant).hostNameOf(c);
-    if (!(computer ?? canHere)) {
-      await say('I can only change Uplink\'s code from a computer, and I answer from $where. Set $_who up from a Mac, Windows or Linux computer that the circle\'s owner uses, and ask me there.');
+    if (first.action == 'computer') {
+      await say(
+        'I can only change Uplink\'s code from a computer, and I answer from $where. Set $_who up from a Mac, Windows or Linux computer that the circle\'s owner uses, and ask me there.',
+      );
       return true;
     }
     final s = await setupFor(c.seed);
-    if (!s.on || (assistant.isCodex && me != c.manifest.ownerId)) {
+    final plan = decide(s.available ? s._saved : null);
+    if (plan.action == 'off') {
       await say('Fixes from chat are off on $where. Its owner can turn them on there, in Circle settings › Plugins › $_who › Fixes from chat.');
       return true;
     }
-    if (s.space.isNotEmpty && room.channel.seed != s.space) {
-      final named = c.spaces.where((x) => x.seed == s.space).firstOrNull?.name;
+    if (plan.action == 'space') {
+      final named = c.space(s.space)?.name;
       await say('I take fixes in ${named == null ? 'another space' : '#$named'} only.');
       return true;
     }
-    if (m.from != me && m.from != c.manifest.ownerId && !s.allowed.contains(m.from)) {
-      final name = m.name.trim().isEmpty ? 'Someone' : m.name.trim();
-      final asked = {...s.asked}..remove(m.from);
-      asked[m.from] = name;
-      while (asked.length > 10) {
-        asked.remove(asked.keys.first);
-      }
-      await keep(c.seed, s.copyWith(asked: asked));
-      await say('Only the circle\'s owner can ask me to change Uplink\'s code. If this is one of your own devices, allow it on $where, in Circle settings › Plugins › $_who › Fixes from chat.');
+    if (plan.action == 'ask') {
+      await _save(c.seed, plan.setup!);
+      await say(
+        'Only the circle\'s owner can ask me to change Uplink\'s code. If this is one of your own devices, allow it on $where, in Circle settings › Plugins › $_who › Fixes from chat.',
+      );
       return true;
     }
-    if (stop) {
-      final now = _now;
-      if (now == null) {
-        await say('I\'m not working on anything.');
-      } else {
-        now.kill();
-        await say(now.branch == 'main' ? 'Stopping ${now.what}.' : 'Stopping. What I did so far is on `${now.branch}`.');
-      }
+    if (plan.action == 'idle') {
+      await say("I'm not working on anything.");
       return true;
     }
-    if (_now != null) {
+    if (plan.action == 'stop') {
+      final now = _now!;
+      now.kill();
+      await say(now.branch == 'main' ? 'Stopping ${now.what}.' : 'Stopping. What I did so far is on `${now.branch}`.');
+      return true;
+    }
+    if (plan.action == 'busy') {
       await say('I\'m still on "${_now!.what}". Ask again when it\'s done, or say @$_who stop.');
       return true;
     }
-    if (land) {
-      unawaited(_landIt(c, s, say));
-    } else if (release != null) {
-      unawaited(_releaseIt(c, s, release, say));
-    } else {
-      unawaited(_fixIt(room, c, m, s, what!, say));
+    switch (plan.action) {
+      case 'land':
+        unawaited(_start(core.FixRequest.land, c, s, say));
+      case 'release':
+        unawaited(_start(core.FixRequest.release, c, s, say, asked: prompt.release!));
+      case 'fix':
+        unawaited(_start(core.FixRequest.fix, c, s, say, asked: prompt.fix!, message: m));
     }
     return true;
   }
@@ -277,7 +270,12 @@ class ClaudeFixer extends ChangeNotifier {
   /// Lets [id] ask for fixes in the circle [seed], and takes it off the refused.
   Future<void> allow(String seed, String id, {bool on = true}) async {
     final s = await setupFor(seed);
-    await keep(seed, s.copyWith(allowed: on ? {...s.allowed, id}.toList() : ([...s.allowed]..remove(id))));
+    await keep(
+      seed,
+      s.copyWith(
+        allowed: core.circleFixAllow(ids: s.allowed, id: id, on: on),
+      ),
+    );
   }
 
   // --- where Uplink's code is ------------------------------------------------------------------------------------
@@ -294,393 +292,206 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   /// Where Uplink's code is looked for first: the usual places for a checkout, under the person's home.
-  static List<String> places(String home) => [
-        for (final p in ['Development/Apps/Uplink', 'Development/Uplink', 'Developer/Uplink', 'Projects/Uplink', 'code/Uplink', 'src/Uplink', 'Uplink']) '$home/$p',
-      ];
+  static List<String> places(String home) => core.circleFixPlaces(home);
+  static String fetchedTo(String home) => core.circleFixFolder(core.Assistant.claude, home);
+  static String get source => core.circleFixSource();
 
-  /// Where the code is fetched to where no checkout is found.
-  static String fetchedTo(String home) => '$home/.uplink/claude/Uplink';
+  Future<String?> repoFor(String seed, ClaudeFixSetup s, Future<void> Function(String words) say) async =>
+      (await _drive(core.FixRequest.find, seed, s, say)).answer;
 
-  /// Where Uplink's public code is fetched from.
-  static const source = 'https://github.com/Satellite-im/Uplink.git';
+  Future<core.FixLanding> landAll(String repo) async =>
+      (await _drive(core.FixRequest.branches, '', ClaudeFixSetup(repo: repo), (_) async {})).landing!;
 
-  /// The folder of Uplink's code for a fix: the one set, else a checkout in one of [places] (kept as the one set), else
-  /// [source] fetched to [fetchedTo] (or brought up to date there). Null, with [say] told why, where there is none.
-  Future<String?> repoFor(String seed, ClaudeFixSetup s, Future<void> Function(String words) say) async {
-    if (s.repo.isNotEmpty) {
-      final why = await checkRepo(s.repo);
-      if (why == null) return s.repo;
-      await say('I couldn\'t use ${s.repo} for Uplink\'s code: $why');
-      return null;
-    }
-    final home = PlatformInfo.environment['HOME'] ?? PlatformInfo.environment['USERPROFILE'] ?? '';
-    for (final p in places(home)) {
-      final pub = await readFile('$p/pubspec.yaml');
-      if (pub == null || !pub.contains('name: ghost_messaging')) continue;
-      final git = await run('git', ['-C', p, 'rev-parse', '--is-inside-work-tree'], p).done;
-      if (git.code != 0) continue;
-      await keep(seed, s.copyWith(repo: p));
-      return p;
-    }
-    final to = '$home/.uplink/$_id/Uplink';
-    if (await readFile('$to/pubspec.yaml') != null) {
-      await run('git', ['-C', to, 'pull', '--ff-only', '-q'], to).done;
-      return to;
-    }
-    await say('I don\'t have Uplink\'s code on this computer yet, so I\'m getting it from github.com/Satellite-im/Uplink first.');
-    final parent = to.substring(0, to.lastIndexOf('/'));
-    try {
-      await Directory(parent).create(recursive: true);
-    } catch (_) {}
-    final r = await run('git', ['clone', '-q', source, to], parent).done;
-    if (r.code != 0) {
-      await say('I couldn\'t get Uplink\'s code: ${_firstLine(r.err)}');
-      return null;
-    }
-    return to;
-  }
+  static String landReportFor(core.FixLanding landing) => core.circleLandReport(landing);
 
-  /// Fetches into the new worktree [dir] what Uplink keeps in repositories of their own and only pins (docs/development/repos.md): git
-  /// leaves those folders empty, and without them nothing builds. Older code has none.
-  Future<void> _parts(String dir) async {
-    if (!(await readFile('$dir/.gitmodules') ?? '').contains('path = packages/')) return;
-    await run('git', ['-C', dir, 'submodule', 'update', '--init', '-q', '--', 'native', 'packages', 'services'], dir).done;
-  }
-
-  Future<void> _fixIt(HangoutRoom room, Circle c, HangoutMessage m, ClaudeFixSetup s, String what, Future<void> Function(String words) say) async {
-    final id = m.id.replaceAll(RegExp(r'[^0-9A-Za-z]'), '').padRight(6, '0').substring(0, 6).toLowerCase();
-    final branch = '$_id/fix-$id';
-    final title = what.isEmpty ? (m.reply?.text ?? 'the message above') : what;
-    final short = title.length > 60 ? '${title.substring(0, 59)}…' : title;
-    var killed = false;
-    void Function() stop = () => killed = true;
-    _now = (what: short, branch: branch, kill: () => stop());
+  Future<void> _start(
+    core.FixRequest request,
+    Circle c,
+    ClaudeFixSetup setup,
+    Future<void> Function(String) say, {
+    HangoutMessage? message,
+    String asked = '',
+  }) async {
+    final work = core.circleFixTask(who: assistant.who, request: request, id: message?.id ?? '', what: asked, reply: message?.reply?.text);
+    final handle = _FixHandle();
+    _now = (circle: c.seed, what: work.title, branch: work.branch, kill: handle.kill);
     notifyListeners();
     try {
-      final repo = await repoFor(c.seed, s, say);
-      if (repo == null || killed) return;
-      final dir = '$repo/.$_id/worktrees/$_id-fix-$id';
-      final base = await run('git', ['-C', repo, 'rev-parse', 'HEAD'], repo).done;
-      final add = await run('git', ['-C', repo, 'worktree', 'add', '-b', branch, dir, 'HEAD'], repo).done;
-      if (base.code != 0 || add.code != 0) {
-        await say('I couldn\'t make a worktree for it: ${_firstLine(add.err.isEmpty ? base.err : add.err)}');
-        return;
-      }
-      await _parts(dir);
-      final from = base.out.trim();
-      await say('On it, on branch `$branch` in $repo. I\'ll write here when it\'s done.');
-      if (killed) return;
-      final r = await _runAgent(dir, c, promptFor(what, m, c), systemFor(branch), s.budget, false, say, () => killed, (k) => stop = () {
-            killed = true;
-            k();
-          });
-      if (r == null) return;
-      final log = await run('git', ['-C', dir, 'log', '--oneline', '$from..HEAD'], dir).done;
-      final stat = await run('git', ['-C', dir, 'diff', '--shortstat', '$from..HEAD'], dir).done;
-      await say(reportFor(assistant: assistant, branch: branch, dir: dir, result: r, commits: log.out.trim(), stat: stat.out.trim(), stopped: killed));
+      final step = await _drive(request, c.seed, setup, say, circle: c, asked: asked, message: message, handle: handle, branch: work.branch);
+      if (step.value.isNotEmpty) await say('${work.failure}: ${step.value}');
     } catch (e) {
-      await say('The fix stopped: $e');
+      await say('${work.failure}: $e');
     } finally {
       _now = null;
       notifyListeners();
     }
   }
 
-  /// Claude Code run headless in [dir] with [args], up to [limit]: paid with the circle's Anthropic key where it has one,
-  /// which this computer holds as the one answering for the circle; Claude Code's own sign-in on this computer where it
-  /// hasn't, or where the key is refused. (It was the other way round, and a stale Claude Code sign-in stopped a fix with
-  /// the key set.) Null, with the chat told why, where neither signs in. [onKill] is handed what stops the run.
-  Future<ClaudeRunResult?> _runAgent(String dir, Circle c, String prompt, String system, double budget, bool release,
-      Future<void> Function(String words) say, bool Function() killed, void Function(void Function() kill) onKill) async {
-    final limit = release ? releaseMost : most;
-    if (assistant.isCodex) {
+  /// File and process handles stay here. A step always returns its result to
+  /// the same running core, including an exception halfway through a landing.
+  Future<core.FixStep> _drive(
+    core.FixRequest request,
+    String seed,
+    ClaudeFixSetup setup,
+    Future<void> Function(String) say, {
+    Circle? circle,
+    HangoutMessage? message,
+    String asked = '',
+    String branch = '',
+    _FixHandle? handle,
+  }) => AppCore.use((app) async {
+    final host = app.running;
+    var step = await host.circleFixStart((
+      request: request,
+      who: assistant.who,
+      repo: setup.repo,
+      home: _environment.home,
+      message: message?.id ?? '',
+      asked: asked,
+      quote: message?.reply?.text,
+      budget: setup.budget,
+      now: app.now().millisecondsSinceEpoch,
+    ));
+    String? key;
+    try {
+      while (step.action != core.FixAction.done) {
+        ClaudeRunResult r = (code: 0, out: '', err: '');
+        String? exception;
+        try {
+          final path = step.value;
+          switch (step.action) {
+            case core.FixAction.read:
+              final text = await readFile(path);
+              r = (code: text == null ? 1 : 0, out: text ?? '', err: '');
+            case core.FixAction.mkdir:
+              try {
+                await Directory(path).create(recursive: true);
+              } catch (_) {}
+            case core.FixAction.git:
+              r = await run('git', step.args, path).done;
+            case core.FixAction.remember:
+              await keep(seed, setup.copyWith(repo: path));
+            case core.FixAction.say:
+              await say(path);
+            case core.FixAction.key:
+              key = await (keyOf ?? ClaudeHost.of(assistant).keyFor)(seed);
+              r = (code: key == null ? 1 : 0, out: '', err: '');
+            case core.FixAction.claude:
+            case core.FixAction.codex:
+              final prompt = step.release
+                  ? releasePromptFor(version: step.version, commit: step.commit, repo: step.repo, holder: step.holder, dir: path)
+                  : promptFor(asked, message!, circle!);
+              r = await _runAgent(step, circle!, prompt, step.release ? releaseSystem : systemFor(branch), step.key ? key : null, handle!);
+            case core.FixAction.done:
+              break;
+          }
+        } catch (e) {
+          exception = '$e';
+        }
+        step = await host.circleFixNext(id: step.id, reply: r, stopped: handle?.killed ?? false, exception: exception);
+      }
+      if (step.value.isNotEmpty && handle == null) throw StateError(step.value);
+      return step;
+    } finally {
+      if (step.action != core.FixAction.done) await host.circleFixClose(step.id);
+    }
+  });
+
+  Future<ClaudeRunResult> _runAgent(core.FixStep step, Circle c, String prompt, String system, String? key, _FixHandle handle) async {
+    final limit = Duration(milliseconds: step.limit);
+    final dir = step.value, release = step.release, budget = step.budget;
+    if (step.action == core.FixAction.codex) {
       final host = ClaudeHost.of(assistant);
-      final key = await (keyOf ?? host.keyFor)(c.seed);
-      if (key == null || killed()) return null;
       final shell = _CircleShell(dir, run, release);
       final cancel = Completer<void>();
       void stop() {
         if (!cancel.isCompleted) cancel.complete();
         unawaited(shell.close());
       }
-      onKill(stop);
-      final setup = ClaudeDeskSetup(assistant: assistant, model: host.config.modelOf(c).id, budget: budget, push: false, prs: false, merge: false, release: release);
-      final agent = ClaudeAgent(send: host.send, key: key, setup: setup, root: dir, shell: shell);
+
+      handle.current = stop;
+      final setup = ClaudeDeskSetup(
+        assistant: assistant,
+        model: host.config.modelOf(c).id,
+        budget: budget,
+        push: false,
+        prs: false,
+        merge: false,
+        release: release,
+      );
+      final agent = ClaudeAgent(send: host.send, key: key!, setup: setup, root: dir, shell: shell);
       try {
-        final outcome = await agent.work([
-          {'role': 'user', 'content': prompt},
-        ], system: '$system\nRun a single command at a time, without shell operators. Each starts in $dir. '
-            'Allowed commands: ${shell.prefixes.join(', ')}.',
-          stopped: () => cancel.isCompleted || killed(), poked: () => cancel.future, tools: ClaudeAgent.legacyTools,
-        ).timeout(limit, onTimeout: () {
-          stop();
-          return ClaudeOutcome(text: 'Time limit reached.', cost: 0, error: true);
-        });
-        final failed = outcome.error || outcome.overBudget || outcome.refused || killed();
-        return (code: failed ? 1 : 0, out: jsonEncode({'result': outcome.text, 'total_cost_usd': outcome.cost}), err: '');
+        final outcome = await agent
+            .work(
+              [
+                {'role': 'user', 'content': prompt},
+              ],
+              system:
+                  '$system\nRun a single command at a time, without shell operators. Each starts in $dir. '
+                  'Allowed commands: ${shell.prefixes.join(', ')}.',
+              stopped: () => cancel.isCompleted || handle.killed,
+              poked: () => cancel.future,
+              tools: ClaudeAgent.legacyTools,
+            )
+            .timeout(
+              limit,
+              onTimeout: () {
+                stop();
+                return ClaudeOutcome(text: 'Time limit reached.', cost: 0, error: true);
+              },
+            );
+        return core.circleFixResult(
+          text: outcome.text,
+          cost: outcome.cost,
+          error: outcome.error,
+          over: outcome.overBudget,
+          refused: outcome.refused,
+          stopped: handle.killed,
+        );
       } finally {
+        handle.current = null;
         stop();
       }
     }
-    final args = [
-      '-p', prompt,
-      '--allowedTools', (release ? releaseAllowed : allowed).join(' '),
-      '--disallowedTools', (release ? releaseDenied : denied).join(' '),
-      '--append-system-prompt', system,
-      '--max-budget-usd', budget.toStringAsFixed(2),
-    ];
     final exe = _claude ?? await _findClaude();
-    Future<ClaudeRunResult> launch({Map<String, String>? env}) {
-      final job = run(exe, [
-        ...args,
-        '--output-format', 'json',
-        '--permission-mode', 'dontAsk',
-        '--model', 'opus',
-        '--no-session-persistence',
-      ], dir, env: env);
-      onKill(job.kill);
-      return job.done.timeout(limit, onTimeout: () {
-        job.kill();
-        return (code: -1, out: '', err: 'It ran over ${limit.inMinutes} minutes and was stopped.');
-      });
-    }
-
-    final key = await (keyOf ?? ClaudeHost.instance.keyFor)(c.seed);
-    var r = await launch(env: key == null ? null : {'ANTHROPIC_API_KEY': key});
-    if (!killed() && key != null && notSignedIn(r)) r = await launch();
-    if (!killed() && notSignedIn(r)) {
-      await say(key == null
-          ? 'Claude Code couldn\'t sign in on this computer, and the circle has no Anthropic key here. Set one in Circle settings › Plugins › Claude, or run claude in a terminal and sign in with /login, then ask again.'
-          : 'The circle\'s Anthropic key was refused, and so was Claude Code\'s own sign-in on this computer. Check the key in Circle settings › Plugins › Claude, or run claude in a terminal and sign in with /login, then ask again.');
-      return null;
-    }
-    return r;
-  }
-
-  Future<ClaudeRunResult> _git(List<String> args, String dir) => run('git', args, dir).done;
-
-  /// The branch each worktree of [repo] has checked out, and where.
-  Future<Map<String, String>> _worktrees(String repo) async {
-    final list = await _git(['-C', repo, 'worktree', 'list', '--porcelain'], repo);
-    final at = <String, String>{};
-    String? path;
-    for (final line in list.out.split('\n')) {
-      if (line.startsWith('worktree ')) path = line.substring(9).trim();
-      if (line.startsWith('branch refs/heads/') && path != null) at[line.substring(18).trim()] = path;
-    }
-    return at;
-  }
-
-  /// Every `claude/fix-…` branch of [repo] put onto main, as "@Claude land" asks (see the library's comment): what landed
-  /// (branches, and main's new commits as `git log --oneline`), what was left as it was, and why main couldn't move where
-  /// it couldn't.
-  Future<({List<String> landed, List<String> held, String commits, String? error})> landAll(String repo) async {
-    final heads = await _git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/$_id/fix-*'], repo);
-    final branches = [for (final l in heads.out.split('\n')) if (l.trim().isNotEmpty) l.trim()];
-    if (branches.isEmpty) return (landed: <String>[], held: <String>[], commits: '', error: null);
-    final at = await _worktrees(repo);
-    // What a fix left uncommitted, committed on its own branch first.
-    for (final b in branches) {
-      final w = at[b];
-      if (w == null) continue;
-      final st = await _git(['-C', w, 'status', '--porcelain'], w);
-      if (st.code != 0 || st.out.trim().isEmpty) continue;
-      await _git(['-C', w, 'add', '-A'], w);
-      await _git(['-C', w, 'commit', '-q', '-m', 'What $_who left uncommitted on $b'], w);
-    }
-    final tip = (await _git(['-C', repo, 'rev-parse', 'refs/heads/main'], repo)).out.trim();
-    if (tip.isEmpty) return (landed: <String>[], held: branches, commits: '', error: 'there is no main branch here.');
-    final tmp = '$repo/.$_id/worktrees/$_id-land-${DateTime.now().millisecondsSinceEpoch}';
-    final add = await _git(['-C', repo, 'worktree', 'add', '-q', '--detach', tmp, tip], repo);
-    if (add.code != 0) return (landed: <String>[], held: branches, commits: '', error: _firstLine(add.err));
-    final landed = <String>[], held = <String>[];
-    var commits = '';
-    String? error;
+    final args = core.circleFixArgs(prompt: prompt, system: system, budget: budget, release: release);
+    final job = run(exe, args, dir, env: key == null ? null : {'ANTHROPIC_API_KEY': key});
+    handle.current = job.kill;
     try {
-      for (final b in branches) {
-        // Only what main doesn't hold already, by its change (a fix landed before, or made again, isn't picked twice).
-        final cherry = await _git(['-C', tmp, 'cherry', 'HEAD', b], tmp);
-        final picks = [for (final l in cherry.out.split('\n')) if (l.startsWith('+ ')) l.substring(2).trim()];
-        if (cherry.code != 0) {
-          held.add(b);
-          continue;
-        }
-        if (picks.isEmpty) {
-          landed.add(b);
-          continue;
-        }
-        final pick = await _git(['-C', tmp, 'cherry-pick', ...picks], tmp);
-        if (pick.code == 0) {
-          landed.add(b);
-        } else {
-          await _git(['-C', tmp, 'cherry-pick', '--abort'], tmp);
-          held.add(b);
-        }
-      }
-      final now = (await _git(['-C', tmp, 'rev-parse', 'HEAD'], tmp)).out.trim();
-      if (now.isNotEmpty && now != tip) {
-        final holder = at['main'];
-        final moved = holder != null ? await _git(['-C', holder, 'merge', '--ff-only', '-q', now], holder) : await _git(['-C', repo, 'update-ref', 'refs/heads/main', now, tip], repo);
-        if (moved.code != 0) {
-          error = _firstLine(moved.err.isEmpty ? moved.out : moved.err);
-        } else {
-          commits = (await _git(['-C', repo, 'log', '--oneline', '$tip..$now'], repo)).out.trim();
-        }
-      }
+      return await job.done.timeout(
+        limit,
+        onTimeout: () {
+          job.kill();
+          return (code: -1, out: '', err: 'It ran over ${limit.inMinutes} minutes and was stopped.');
+        },
+      );
     } finally {
-      await _git(['-C', repo, 'worktree', 'remove', '--force', tmp], repo);
-    }
-    if (error != null) return (landed: <String>[], held: branches, commits: '', error: error);
-    for (final b in landed) {
-      final w = at[b];
-      if (w != null) await _git(['-C', repo, 'worktree', 'remove', '--force', w], repo);
-      await _git(['-C', repo, 'branch', '-D', b], repo);
-    }
-    return (landed: landed, held: held, commits: commits, error: null);
-  }
-
-  /// What the chat is told of a landing.
-  static String landReportFor(({List<String> landed, List<String> held, String commits, String? error}) l) {
-    if (l.error != null) return 'I couldn\'t move main: ${l.error} The fixes are still on their branches.';
-    if (l.landed.isEmpty && l.held.isEmpty) return 'There are no fixes of mine to land.';
-    final n = l.landed.length;
-    return [
-      if (n > 0) l.commits.isEmpty ? (n == 1 ? 'Main had `${l.landed.single}` already; its branch is gone now.' : 'Main had all $n fixes already; their branches are gone now.') : 'On main now, from ${n == 1 ? '`${l.landed.single}`' : '$n fixes'}:',
-      if (l.commits.isNotEmpty) l.commits.split('\n').take(20).map((c) => '- $c').join('\n'),
-      for (final b in l.held) 'Left `$b` as it is: it doesn\'t apply to main cleanly any more.',
-      if (l.commits.isNotEmpty) '\nNothing is pushed; it goes out with the next release.',
-    ].join('\n');
-  }
-
-  Future<void> _landIt(Circle c, ClaudeFixSetup s, Future<void> Function(String words) say) async {
-    _now = (what: 'landing the fixes', branch: 'main', kill: () {});
-    notifyListeners();
-    try {
-      final repo = await repoFor(c.seed, s, say);
-      if (repo == null) return;
-      await say(landReportFor(await landAll(repo)));
-    } catch (e) {
-      await say('Landing stopped: $e');
-    } finally {
-      _now = null;
-      notifyListeners();
+      handle.current = null;
     }
   }
-
-  /// How long a release may run before it is stopped: the suite, four builds and the uploads.
-  static const releaseMost = Duration(hours: 3);
-
-  /// The least a release may spend, in US dollars, whatever a fix may.
-  static const releaseBudget = 50.0;
 
   /// The version after [pubspec]'s: its last number one up. Null where it names none.
-  static String? nextVersion(String pubspec) {
-    final v = RegExp(r'^version:\s*(\d+)\.(\d+)\.(\d+)', multiLine: true).firstMatch(pubspec);
-    return v == null ? null : '${v[1]}.${v[2]}.${int.parse(v[3]!) + 1}';
-  }
+  static String? nextVersion(String pubspec) => core.circleNextVersion(pubspec);
 
-  Future<void> _releaseIt(Circle c, ClaudeFixSetup s, String asked, Future<void> Function(String words) say) async {
-    var killed = false;
-    void Function() stop = () => killed = true;
-    _now = (what: 'the release', branch: 'main', kill: () => stop());
-    notifyListeners();
-    try {
-      final repo = await repoFor(c.seed, s, say);
-      if (repo == null || killed) return;
-      final l = await landAll(repo);
-      if (l.error != null) {
-        await say('${landReportFor(l)} So no release: it would go out without them.');
-        return;
-      }
-      if (l.landed.isNotEmpty || l.held.isNotEmpty) await say(landReportFor(l));
-      if (killed) return;
-      final tip = (await _git(['-C', repo, 'rev-parse', 'refs/heads/main'], repo)).out.trim();
-      final version = asked.isNotEmpty ? asked : nextVersion((await _git(['-C', repo, 'show', '$tip:pubspec.yaml'], repo)).out);
-      if (tip.isEmpty || version == null) {
-        await say('I couldn\'t tell which version comes next from main\'s pubspec.yaml. Say @$_who release and the version.');
-        return;
-      }
-      final dir = '$repo/.$_id/worktrees/$_id-release-$version';
-      final add = await _git(['-C', repo, 'worktree', 'add', '-q', '--detach', dir, tip], repo);
-      if (add.code != 0) {
-        await say('I couldn\'t make a clean copy of main for the release: ${_firstLine(add.err)}');
-        return;
-      }
-      await _parts(dir);
-      final holder = (await _worktrees(repo))['main'];
-      final short = tip.length > 8 ? tip.substring(0, 8) : tip;
-      await say('Releasing Uplink $version from main ($short), in $dir. It takes an hour or two; I\'ll write here when it\'s out, or say @$_who stop.');
-      if (killed) return;
-      final r = await _runAgent(dir, c, releasePromptFor(version: version, commit: tip, repo: repo, holder: holder, dir: dir),
-        releaseSystem, s.budget > releaseBudget ? s.budget : releaseBudget, true, say, () => killed, (k) => stop = () {
-            killed = true;
-            k();
-          });
-      if (r == null) return;
-      final report = releaseReportFor(version: version, dir: dir, result: r, stopped: killed);
-      if (!killed && !report.failed) await _git(['-C', repo, 'worktree', 'remove', '--force', dir], repo);
-      await say(report.words);
-    } catch (e) {
-      await say('The release stopped: $e');
-    } finally {
-      _now = null;
-      notifyListeners();
-    }
-  }
+  static core.FixReport releaseReportFor({required String version, required String dir, required ClaudeRunResult result, required bool stopped}) =>
+      core.circleReleaseReport(version: version, dir: dir, result: result, stopped: stopped);
 
-  /// What the chat is told once a release has ended, and whether it failed (its clean copy is then kept, to look at).
-  static ({String words, bool failed}) releaseReportFor({required String version, required String dir, required ClaudeRunResult result, required bool stopped}) {
-    final (said, cost, failed) = _resultOf(result);
-    final head = stopped ? 'Stopped the release of $version.' : (failed ? 'The release of $version didn\'t finish.' : null);
-    return (
-      words: [
-        ?head,
-        if (said != null && said.isNotEmpty) said else if (failed && result.err.trim().isNotEmpty) _firstLine(result.err) else if (head == null) 'Uplink $version is out.',
-        if (stopped || failed) '\nIts clean copy is kept at $dir.',
-        if (cost != null) '${stopped || failed ? '' : '\n'}\$${cost.toStringAsFixed(2)}',
-      ].join('\n'),
-      failed: failed || stopped,
-    );
-  }
-
-  static (String?, double?, bool) _resultOf(ClaudeRunResult result) {
-    String? said;
-    double? cost;
-    var failed = result.code != 0;
-    try {
-      final j = jsonDecode(result.out);
-      if (j is Map) {
-        said = j['result'] is String ? (j['result'] as String).trim() : null;
-        cost = j['total_cost_usd'] is num ? (j['total_cost_usd'] as num).toDouble() : null;
-        if (j['is_error'] == true) failed = true;
-      }
-    } catch (_) {}
-    return (said, cost, failed);
-  }
-
-  /// What Claude Code may do for a release: what a fix may, git and flutter in full, the release scripts and GitHub's
-  /// runs. Not the deploy scripts on their own, and not a push from the checkout (origin is the public snapshot).
-  static const releaseAllowed = [
-    ...allowed,
-    'Bash(git:*)', 'Bash(flutter:*)', 'Bash(cd:*)', 'Bash(cp:*)', 'Bash(mkdir:*)', 'Bash(diff:*)', 'Bash(cmp:*)', 'Bash(ps:*)', 'Bash(cat:*)', 'Bash(shasum:*)', 'Bash(sleep:*)',
-    'Bash(curl -s:*)', 'Bash(curl -sS:*)', 'Bash(curl -fsS:*)',
-    'Bash(gh workflow run:*)', 'Bash(gh run:*)', 'Bash(gh release view:*)',
-    'Bash(node tool/release/release.mjs:*)', 'Bash(node tool/release/release-web.mjs:*)', 'Bash(node tool/release/release-mac.mjs:*)', 'Bash(node tool/release/release-linux.mjs:*)',
-    'Bash(node tool/release/release-windows.mjs:*)', 'Bash(node tool/release/release-github.mjs:*)', 'Bash(node tool/release/publish-source.mjs:*)',
-  ];
-
-  /// What a release may never do.
-  static const releaseDenied = ['Bash(git push:*)', 'Bash(git push --force:*)', 'Bash(git reset --hard:*)', 'Bash(git clean:*)', 'Bash(node tool/deploy-:*)', 'Bash(rm -rf /:*)', 'Bash(rm -rf ~:*)', 'WebFetch'];
-
-  static const releaseSystem = 'You are releasing Uplink, asked for in Uplink\'s own chat by the circle\'s owner. '
+  static const releaseSystem =
+      'You are releasing Uplink, asked for in Uplink\'s own chat by the circle\'s owner. '
       'Never push to the checkout\'s origin (Satellite-im/Uplink, a public snapshot) and never force-push anything; the only push is to InfamousVague/glyph, as the steps say. '
       'Commit in the repository\'s commit style, with no Co-Authored-By or "Generated with" lines. '
       'Your final message goes into the chat as it is: keep it short.\n\n$projectBase';
 
   /// What Claude Code is asked for a release of [version] from main at [commit], in the clean copy [dir] of [repo];
   /// [holder] is where main is checked out, if anywhere.
-  static String releasePromptFor({required String version, required String commit, required String repo, required String? holder, required String dir}) {
-    final move = holder == null ? 'git -C $repo update-ref refs/heads/main <version commit> $commit' : 'git -C $holder merge --ff-only <version commit>';
+  static String releasePromptFor({
+    required String version,
+    required String commit,
+    required String repo,
+    required String? holder,
+    required String dir,
+  }) {
+    final move = core.circleFixAdvance(repo: repo, holder: holder, commit: commit);
     return [
       'Release Uplink $version, asked for in Uplink\'s own chat by the circle\'s owner. You are in $dir, a clean copy of main at $commit; every fix is on it already. '
           'The shared checkout is $repo, where other sessions may be working uncommitted: never edit, commit, check out or build anything there, except the last step.',
@@ -699,15 +510,10 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   /// What Claude Code may do: read and change files, run flutter and dart, and git short of pushing.
-  static const allowed = [
-    'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite',
-    'Bash(flutter test:*)', 'Bash(flutter analyze:*)', 'Bash(flutter pub get:*)', 'Bash(dart:*)',
-    'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)', 'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(git restore:*)', 'Bash(git grep:*)',
-    'Bash(ls:*)', 'Bash(grep:*)', 'Bash(rg:*)', 'Bash(find:*)', 'Bash(head:*)', 'Bash(tail:*)', 'Bash(wc:*)', 'Bash(sed -n:*)',
-  ];
+  static final allowed = List<String>.unmodifiable(core.circleTools(false).allowed);
 
   /// What it may never do, whatever it is asked.
-  static const denied = ['Bash(git push:*)', 'Bash(git checkout main:*)', 'Bash(git reset --hard:*)', 'Bash(node:*)', 'Bash(curl:*)', 'WebFetch'];
+  static final denied = List<String>.unmodifiable(core.circleTools(false).denied);
 
   static String systemFor(String branch) =>
       'You are fixing Uplink, asked for in Uplink\'s own chat by the circle\'s owner. Work only in this worktree, on the branch $branch, which is already checked out. '
@@ -719,7 +525,8 @@ class ClaudeFixer extends ChangeNotifier {
   // Circle fixes already have a worktree and cannot submit PRs.
   static const project = '$projectBase\n${UplinkProject.plugins}Never run anything in tool/ that releases or deploys (release, deploy, publish).';
 
-  static const projectBase = 'About Uplink, the project you are in: a private messenger built with Flutter (the Dart package is ghost_messaging) for Android, Mac, Windows, Linux and the browser. '
+  static const projectBase =
+      'About Uplink, the project you are in: a private messenger built with Flutter (the Dart package is ghost_messaging) for Android, Mac, Windows, Linux and the browser. '
       'lib/ holds the app (lib/ui the screens, lib/net the routes and the relay link, lib/voice spaces and calls, lib/circles circles, lib/plugins the plugins, lib/me the profile and shop); '
       'test/ holds its tests (flutter test test/<folder>/<file>_test.dart; the pictures every run compares are in test/expected, and flutter test --update-goldens <file> draws the others into build/shots); '
       'services/relay/ is the relay server in Dart with its own tests (cd services/relay && dart test); '
@@ -743,36 +550,24 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   /// What the chat is told once the fix has ended.
-  static String reportFor({Assistant assistant = Assistant.claude, required String branch, required String dir, required ClaudeRunResult result, required String commits, required String stat, required bool stopped}) {
-    final (said, cost, failed) = _resultOf(result);
-    final head = stopped
-        ? 'Stopped.'
-        : commits.isEmpty
-            ? (failed ? 'The fix didn\'t finish, and changed nothing.' : 'Done, with nothing committed.')
-            : (failed ? 'The fix didn\'t finish; what it committed is on `$branch`:' : 'Done, on `$branch`:');
-    return [
-      head,
-      if (commits.isNotEmpty) commits.split('\n').take(10).map((l) => '- $l').join('\n'),
-      if (stat.isNotEmpty) stat,
-      if (said != null && said.isNotEmpty) '\n$said' else if (failed && result.err.trim().isNotEmpty) '\n${_firstLine(result.err)}',
-      if (commits.isNotEmpty && !failed && !stopped) '\nSay @${assistant.label} land to put it on main.',
-      '\nWorktree: $dir${cost == null ? '' : ' · \$${cost.toStringAsFixed(2)}'}',
-    ].join('\n');
+  static String reportFor({
+    Assistant assistant = Assistant.claude,
+    required String branch,
+    required String dir,
+    required ClaudeRunResult result,
+    required String commits,
+    required String stat,
+    required bool stopped,
+  }) {
+    return core.circleFixReport(who: assistant.who, branch: branch, dir: dir, result: result, commits: commits, stat: stat, stopped: stopped);
   }
-
-  static String _firstLine(String s) => s.trim().split('\n').first;
 
   /// Where claude is: what the person's own shell finds, an app started from the Dock having little of a PATH.
   Future<String> _findClaude() async {
-    for (final p in [
-      '/opt/homebrew/bin/claude',
-      '/usr/local/bin/claude',
-      '${PlatformInfo.environment['HOME']}/.local/bin/claude',
-      '${PlatformInfo.environment['HOME']}/.claude/local/claude',
-    ]) {
+    for (final p in core.circleFixPrograms(PlatformInfo.environment['HOME'] ?? '')) {
       if (await File(p).exists()) return _claude = p;
     }
-    return _claude = 'claude';
+    return _claude = _environment.program;
   }
 
   /// The person's own PATH, from their login shell, so claude finds flutter, dart and git as in their terminal.
@@ -780,13 +575,12 @@ class ClaudeFixer extends ChangeNotifier {
   static Future<String> _shellPath() async {
     if (_path != null) return _path!;
     try {
-      final shell = PlatformInfo.environment['SHELL'] ?? '/bin/zsh';
-      final r = await Process.run(shell, ['-lic', 'printf "__PATH__%s" "\$PATH"']).timeout(const Duration(seconds: 10));
-      final out = '${r.stdout}';
-      final at = out.lastIndexOf('__PATH__');
-      if (at >= 0) return _path = out.substring(at + 8).trim();
-    } catch (_) {}
-    return _path = '/opt/homebrew/bin:/usr/local/bin:${PlatformInfo.environment['PATH'] ?? '/usr/bin:/bin'}';
+      final shell = _environment.shell;
+      final r = await Process.run(shell, ['-lic', 'printf "__PATH__%s" "\$PATH"']).timeout(Duration(milliseconds: _environment.wait));
+      return _path = core.circleFixPath('${r.stdout}', PlatformInfo.environment['PATH']);
+    } catch (_) {
+      return _path = core.circleFixPath('', PlatformInfo.environment['PATH']);
+    }
   }
 
   static ({Future<ClaudeRunResult> done, void Function() kill}) _process(String exe, List<String> args, String dir, {Map<String, String>? env}) {
@@ -814,8 +608,16 @@ class ClaudeFixer extends ChangeNotifier {
 
   @visibleForTesting
   void reset() {
-    _setups.clear();
     _now = null;
+  }
+}
+
+class _FixHandle {
+  bool killed = false;
+  void Function()? current;
+  void kill() {
+    killed = true;
+    current?.call();
   }
 }
 
@@ -827,27 +629,18 @@ class _CircleShell extends ClaudeShell {
   final bool release;
   void Function()? _kill;
 
-  Iterable<String> get prefixes => (release ? ClaudeFixer.releaseAllowed : ClaudeFixer.allowed)
-      .where((s) => s.startsWith('Bash(')).map((s) => s.substring(5, s.length - 3));
+  Iterable<String> get prefixes => core.circleTools(release).prefixes;
 
   @override
   Future<({int code, String out})> run(String command) async {
     const refused = (code: 1, out: 'This command is unavailable in circle chat.');
-    if (RegExp(r'[;&|<>\n\r$]').hasMatch(command) || command.contains(String.fromCharCode(96))) return refused;
-    final args = RegExp(r'''(?:"[^"]*"|'[^']*'|[^\s"']+)''').allMatches(command).map((m) {
-      final word = m[0]!;
-      return word.startsWith('"') || word.startsWith("'") ? word.substring(1, word.length - 1) : word;
-    }).toList();
-    if (args.isEmpty) return refused;
-    final words = args.join(' ');
-    if (!prefixes.any((p) => words == p || words.startsWith('$p '))) return refused;
-    if (args.first == 'git' && args.any({'push', 'clean', 'reset', 'checkout', 'switch'}.contains)) return refused;
-    if (args.first == 'find' && args.any((a) => a.startsWith('-exec') || a == '-delete')) return refused;
+    final args = core.circleArguments(command, release);
+    if (args == null) return refused;
     final job = launch(args.first, args.sublist(1), dir);
     _kill = job.kill;
     try {
       final r = await job.done;
-      return (code: r.code, out: '${r.out}\n${r.err}'.trim());
+      return (code: r.code, out: core.circleFixOutput(r.out, r.err));
     } finally {
       _kill = null;
     }

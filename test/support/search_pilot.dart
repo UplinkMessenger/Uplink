@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
-import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 
@@ -13,11 +12,9 @@ import 'list_harness.dart';
 /// Drive the shipped Messages tab with a synthetic local inbox.
 Future<FakeNetwork> openSearchPilot(WidgetTester t, Map<String, List<InboxMessage>> histories, {bool mobile = false}) async {
   final plugins = PluginRegistry.instance;
-  final oldReads = CommandPalette.debugMessagesRead;
   addTearDown(() {
     Inbox.instance = null;
     PluginRegistry.instance = plugins;
-    CommandPalette.debugMessagesRead = oldReads;
   });
   ListPhone([]).install();
   PluginRegistry.instance = PluginRegistry(const []);
@@ -40,7 +37,6 @@ Future<FakeNetwork> openSearchPilot(WidgetTester t, Map<String, List<InboxMessag
   );
   AppShellState.live!.quickSwitch();
   await settle(t);
-  CommandPalette.debugMessagesRead = 0;
   await t.tap(find.byKey(const ValueKey('command-filter-messages')));
   await settle(t);
   return network;

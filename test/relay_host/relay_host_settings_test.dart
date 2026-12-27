@@ -17,17 +17,16 @@ import 'package:ghost_messaging/relay_host/relay_host_web.dart' as web;
 import 'package:ghost_messaging/relay_host/words.dart';
 import 'package:ghost_messaging/ui/account/account_screens.dart' show askSignOut;
 import 'package:ghost_messaging/ui/network/network.dart';
-import 'package:ghost_messaging/ui/network/relay_host_section.dart' show relayHostSections;
+import 'package:ghost_messaging/ui/network/relay_host_section.dart' show relayHostMoreSections;
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsModel;
 import 'package:glacier/glacier.dart';
 
 import '../support/host_support.dart';
 
 /// The relay on this device's own sections (lib/ui/network/relay_host_section.dart; lib/relay_host; Settings › Host Relay draws
-/// them under its dashboard): off unless switched
-/// on, and said before it is (what the host sees, how long it runs, what the network sees and the firewall's question,
-/// and that satellite.im won't take its link yet); while it runs, how it stands, this app on it, its addresses, its pass
-/// phrase; and on the other side, the relay picker asking for a hosted relay's pass phrase and saying who sees what.
+/// them under its dashboard): off unless switched on; while it runs, its link, its addresses and its pass phrase, and
+/// this app on it; and on the other side, the relay picker asking for a hosted relay's pass phrase and saying who sees
+/// what.
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -81,7 +80,7 @@ void main() {
         pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
         builder: (context, child) => GlacierTheme(sheet: sheet, attrs: ghostAttrs(state, 'mobile'), child: InkOverrides(child: GlacierToastProvider(child: child!))),
         // Every row built, as a column that scrolls: what a test taps is brought into view first ([tap]).
-        home: ListenableBuilder(listenable: Net.instance, builder: (context, _) => SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...relayHostSections(context, Net.instance), ...routesRelayPage(context, model)]))),
+        home: ListenableBuilder(listenable: Net.instance, builder: (context, _) => SingleChildScrollView(key: const ValueKey('screen'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...relayHostMoreSections(context, Net.instance), ...routesRelayPage(context, model)]))),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 50));
@@ -129,43 +128,30 @@ void main() {
     }
   }
 
-  testWidgets('off by default: the switch alone, nothing listening; a browser\'s build has none to show', (tester) async {
+  testWidgets('off by default: nothing listening, and no way to it shown; a browser\'s build has none to show', (tester) async {
     final state = AppState();
     await open(tester, state);
     expect(Net.instance.relayHost, isA<RelayHost>(), reason: 'a computer (this one, running the test) can host');
     expect(web.makeRelayHost(), isNull);
-    expect(find.byKey(const ValueKey('host-on')), findsOneWidget);
-    expect(tester.widget<GlacierSwitch>(find.descendant(of: find.byKey(const ValueKey('host-on')), matching: find.byType(GlacierSwitch))).checked, isFalse);
-    expect(find.text(hostOffHint), findsOneWidget);
-    for (final key in ['host-limits', 'host-via', 'host-use', 'host-lan', 'host-direct', 'host-pass-set']) {
+    for (final key in ['host-via', 'host-lan', 'host-direct', 'host-pass-set']) {
       expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
     }
     expect([Net.instance.relayHost!.state, state.choice(RelayHost.onKey, 'unset')], [HostState.off, 'unset'], reason: 'nothing is written until someone chooses');
     await done(tester);
   });
 
-  testWidgets('switched on, it says first what the host sees, how long it runs, what the network sees, the firewall\'s question and that satellite.im won\'t take its link; then it runs', (tester) async {
+  testWidgets('switched on, it runs, and its link, its address on this network and its pass phrase are shown', (tester) async {
     final state = AppState();
     await open(tester, state);
     final host = Net.instance.relayHost!;
-    await tap(tester, find.descendant(of: find.byKey(const ValueKey('host-on')), matching: find.byType(GlacierSwitch)));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    final words = textOf(tester, const ValueKey('host-words'));
-    // The firewall's question is this computer's own: macOS's on a Mac, Linux's in CI (tool/ci/messaging-tests.yml).
-    for (final said in [hostSeesWords, hostRunsWords(phone: false), lanSeenWords, firewallWords(Platform.operatingSystem, 7787), 'deepspaceshipping.co doesn\'t take links from relays hosted from an app yet']) {
-      expect(words, contains(said));
-    }
-    expect(host.on, isFalse, reason: 'nothing changes until the person says so');
-    await tap(tester, find.text('Host it'));
+    await tester.runAsync(() => host.setOn(true));
     await until(tester, () => host.state == HostState.up, 'it never started');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(state.choice(RelayHost.onKey, ''), 'on');
-    expect(textOf(tester, const ValueKey('host-on')), hostLabel);
-    expect(find.text(hostStateWords(host)), findsOneWidget);
-    expect(find.text(hostLimitsWords), findsOneWidget);
+    expect(hostStateWords(host), endsWith('connected, of 200'));
     expect(find.byKey(const ValueKey('host-via')), findsOneWidget);
+    expect(find.text(lanSeenWords), findsOneWidget, reason: 'what the network sees of it');
     expect(find.text(directNoneWords), findsOneWidget, reason: 'this build has no direct route');
     // Its address on this network (this machine alone, under a test), with its QR code and link.
     expect(host.lanUrls, [matches(RegExp(r'^ws://127\.0\.0\.1:\d+/hub$'))]);
@@ -180,25 +166,25 @@ void main() {
     await open(tester, state);
     final host = Net.instance.relayHost!;
     final words = signOutHostWords(everything: false);
-    askSignOut(tester.element(find.byKey(const ValueKey('host-on'))));
+    askSignOut(tester.element(find.byKey(const ValueKey('screen'))));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining(words), findsNothing, reason: 'not hosting: nothing of it said');
-    Navigator.of(tester.element(find.byKey(const ValueKey('host-on'))), rootNavigator: true).pop();
+    Navigator.of(tester.element(find.byKey(const ValueKey('screen'))), rootNavigator: true).pop();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.runAsync(() => host.setOn(true));
-    askSignOut(tester.element(find.byKey(const ValueKey('host-on'))));
+    askSignOut(tester.element(find.byKey(const ValueKey('screen'))));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining(words), findsOneWidget);
     expect(words, 'It also stops the relay on this device and switches it off, and forgets its pass phrase: everyone on it sees their relay gone. Its folder (its key, where its people said they live) stays.');
     expect(signOutHostWords(everything: true), endsWith('stays, unless you delete everything here.'));
-    Navigator.of(tester.element(find.byKey(const ValueKey('host-on'))), rootNavigator: true).pop();
+    Navigator.of(tester.element(find.byKey(const ValueKey('screen'))), rootNavigator: true).pop();
     await tester.pump(const Duration(milliseconds: 300));
     await done(tester);
   });
 
-  testWidgets('used for this app: offered once its public relay lets it stay, asked first, saying what it means for the account\'s other devices and its friends; then this app is on it, in memory', (tester) async {
+  testWidgets('used for this app: the page says this app is on it, in memory; switched off, this app goes back to its relay before', (tester) async {
     final state = AppState();
     final public = (await tester.runAsync(PublicRelay.start))!;
     Net.relayHostMaker = () => RelayHost(via: public.via, viaPlain: true, viaPorts: {public.port}, viaDial: public.viaDial, phone: false);
@@ -206,30 +192,15 @@ void main() {
     await open(tester, state);
     final host = Net.instance.relayHost!;
     await tester.runAsync(() => host.setOn(true));
-    await until(tester, () => find.byKey(const ValueKey('host-use')).evaluate().isNotEmpty, 'the way to use it was never offered (${host.viaLink.kind})');
-    await tap(tester, find.byKey(const ValueKey('host-use')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    final words = textOf(tester, const ValueKey('host-words'));
-    expect(words, contains(movingWords(Net.defaultHub)));
-    expect(words, contains(moveHereWords('127.0.0.1')));
-    await tap(tester, find.text('Use it'));
+    await until(tester, () => host.state == HostState.up && host.viaLink.kind == ViaKind.stays, 'its public relay never let it stay (${host.viaLink.kind})');
+    expect(await tester.runAsync(host.useHere), isNull);
     await until(tester, () => Net.instance.hubUrl == host.ownUrl, 'this app never moved onto it');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(state.choice('net_hub', ''), host.ownUrl);
     expect(textOf(tester, const ValueKey('relay-in-use')), 'The relay on this device');
-    expect(find.byKey(const ValueKey('host-in-use')), findsOneWidget);
-    // (The toast that said so goes first: it is over the sheet's foot.)
-    await tester.pump(const Duration(seconds: 6));
-    // Switched off: it says this app goes back first, and what its folder keeps; then it does.
-    await tap(tester, find.descendant(of: find.byKey(const ValueKey('host-on')), matching: find.byType(GlacierSwitch)));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    final off = textOf(tester, const ValueKey('host-words'));
-    expect(off, contains('This app goes back to Uplink\'s relay first.'));
-    expect(off, contains(keptWords));
-    await tap(tester, find.text('Stop hosting'));
+    expect(host.inUse, isTrue);
+    await tester.runAsync(() => host.setOn(false));
     await until(tester, () => host.state == HostState.off && Net.instance.hubUrl == Net.defaultHub, 'it never stopped, or this app never went back');
     expect(state.choice(RelayHost.onKey, 'unset'), '');
     await done(tester);
@@ -293,17 +264,10 @@ void main() {
     await done(tester);
   });
 
-  testWidgets('not offered for this app until its public relay lets it stay, nor ever on a phone; a joiner isn\'t offered one that doesn\'t stay either (the second review, 2026-11-23)', (tester) async {
+  testWidgets('a joiner isn\'t offered one that its public relay doesn\'t let stay, and is told why (the second review, 2026-11-23)', (tester) async {
     final state = AppState();
     await open(tester, state);
-    final host = Net.instance.relayHost!;
-    // Under a test its public relay is never reached: refused.
-    await tester.runAsync(() => host.setOn(true));
-    await until(tester, () => find.byKey(const ValueKey('host-use-not')).evaluate().isNotEmpty, 'it never said why it can\'t be used yet');
-    expect(find.byKey(const ValueKey('host-use')), findsNothing);
-    expect(find.text(hostedNotLinkedWords), findsOneWidget);
-
-    // Someone else's on this network, not let stay: said why, and no way to move there.
+    // Someone else's on this network. Under a test its public relay is never reached: not let stay.
     final theirs = makeHost(Kept(), lan: true);
     addTearDown(theirs.shutdown);
     await tester.runAsync(() => theirs.setOn(true));
@@ -312,25 +276,12 @@ void main() {
     await until(tester, () => find.byKey(const ValueKey('relay-words')).evaluate().isNotEmpty, '"Use this relay?" was never asked');
     await tester.pump(const Duration(milliseconds: 300));
     final words = textOf(tester, const ValueKey('relay-words'));
+    expect(words, contains(movingWords(Net.defaultHub)));
     expect(words, contains(hostedNotLinkedWords));
     expect(words, contains(lanSeenWords), reason: 'on a network address, what the network sees is said to the joiner too');
     expect(find.text('Use this relay'), findsNothing);
     Navigator.of(tester.element(find.byKey(const ValueKey('relay-words'))), rootNavigator: true).pop();
     await tester.pump(const Duration(milliseconds: 300));
-    await done(tester);
-  });
-
-  testWidgets('on a phone, never offered for this app, and said why', (tester) async {
-    final state = AppState();
-    final public = (await tester.runAsync(PublicRelay.start))!;
-    Net.relayHostMaker = () => RelayHost(via: public.via, viaPlain: true, viaPorts: {public.port}, viaDial: public.viaDial, phone: true);
-    addTearDown(() => Net.relayHostMaker = makeRelayHost);
-    await open(tester, state);
-    final host = Net.instance.relayHost!;
-    await tester.runAsync(() => host.setOn(true));
-    await until(tester, () => host.viaLink.kind == ViaKind.stays && find.byKey(const ValueKey('host-use-not')).evaluate().isNotEmpty, 'it never said why not on a phone');
-    expect(find.text(phoneNotHereWords), findsOneWidget, reason: 'linked and let stay, still not on a phone');
-    expect(find.byKey(const ValueKey('host-use')), findsNothing);
     await done(tester);
   });
 }

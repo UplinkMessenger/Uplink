@@ -1,33 +1,80 @@
 // Marketplace approvals signed by a team wallet (lib/market/team_uplink.dart), with the list of reviewers read from the
-// chain. It also checks that lib/market/team_protocol.dart is the same as the relay's copy.
+// chain.
 
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show CoreFault;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/market/market_models.dart';
-import 'package:ghost_messaging/market/team_protocol.dart';
+import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/settings/settings_panes.dart' show appVersion;
-import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
+import '../support/wallet_harness.dart' show ownWallet, signedText;
 import '../support/market_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final wallet = OwnWallet.fromSeed(List.filled(64, 6));
+  final wallet = ownWallet(6);
   final address = wallet.address.toLowerCase();
   String roster(int chain) => '0x${[chain, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join()}${address.substring(2).padLeft(64, '0')}';
 
-  test('registry wire format matches relay and fails closed on another chain or malformed result', () async {
-    final relay = File('services/relay/lib/market_team_protocol.dart');
-    if (relay.existsSync()) expect(relay.readAsStringSync(), File('lib/market/team_protocol.dart').readAsStringSync());
-    expect(TeamProtocol.decode(roster(10143)), [address]);
-    for (final answer in ['0x', roster(143), '${roster(10143)}00', roster(10143).substring(0, 209)]) {
-      expect(() => TeamProtocol.decode(answer), throwsFormatException);
+  test('the registry\'s roster is read, and fails closed on another chain or malformed result', () async {
+    final good = roster(10143);
+    expect(TeamProtocol.decode(good), [address]);
+    var answer = good;
+    final team = TeamRoster(read: () async => answer);
+    addTearDown(team.dispose);
+    for (final broken in ['0x', roster(143), '${good}00', good.substring(0, 209)]) {
+      expect(() => TeamProtocol.decode(broken), throwsFormatException);
+      answer = good;
+      await team.refresh(force: true);
+      expect(team.admins, [address]);
+      answer = broken;
+      await team.refresh(force: true);
+      expect(team.admins, isEmpty);
     }
+  });
+
+  test('running copies survive a core restart after the roster cache expires', () async {
+    final dir = Directory.systemTemp.createTempSync('market-restart-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    var now = DateTime(2026);
+    var reads = 0;
+    final team = TeamRoster(age: Clock(() => now).stopwatch(), read: () async {
+      reads++;
+      return roster(TeamProtocol.chain);
+    });
+    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => signedText(wallet, s));
+    final pack = billsPack(), bytes = packBytes(pack);
+    Future<InstalledPlugins> load() async {
+      final installed = InstalledPlugins(root: dir, registry: PluginRegistry([]), team: team);
+      addTearDown(installed.dispose);
+      await installed.load(AppState(), appVersion: appVersion);
+      return installed;
+    }
+
+    Future<void> restart(InstalledPlugins installed) async {
+      final before = reads;
+      now = now.add(const Duration(seconds: 61));
+      expect(team.admins, isEmpty);
+      await expectLater(installed.running.debugFail(), throwsA(isA<CoreFault>()));
+      await installed.running.settled;
+      expect(installed.store.single.running, isTrue);
+      expect(installed.store.single.problem, isNull);
+      expect(installed.trustedReviewers, isNot(contains(address)));
+      expect(reads, before);
+    }
+
+    final installed = await load();
+    final approval = await signer.approve(pack.id, pack.version, sha256Hex(bytes));
+    expect((await installed.installReviewed(bytes, approval)).ok, isTrue);
+    await restart(installed);
+    await restart(await load());
   });
 
   test('wallet-signed listing installs, reloads, and is withdrawn, with no trust in a changed file or a missing roster', () async {
@@ -35,7 +82,7 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     var rpc = roster(10143);
     final team = TeamRoster(read: () async => rpc);
-    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => wallet.signText(s));
+    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => signedText(wallet, s));
     final pack = billsPack(), bytes = packBytes(pack);
     final sha = sha256Hex(bytes);
     final approval = await signer.approve(pack.id, pack.version, sha);

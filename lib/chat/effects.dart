@@ -4,205 +4,37 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' show BubbleEffect, ScreenEffect, SentWith;
 
-import 'reactions.dart' show bareEmoji, isEmojiRun;
 import '../kit/gradient_fill.dart';
 
-/// The effects a message can set off over the conversation.
-///
-/// The set is the union of the iPhone's screen effects (echo, spotlight, balloons, confetti, love, lasers, fireworks,
-/// celebration), the ones Google Messages plays on a phrase (snow, hearts, kisses, wow, thanks, good night, good
-/// morning, get well, bye, hungry, sorry, party), and this app's own (ghosts). Samsung Messages has none of its own.
-/// docs/app/effects.md lists every one with what sets it off and a prompt for its overlay.
-enum ScreenEffect {
-  confetti,
-  balloons,
-  fireworks,
-  celebration,
-  hearts,
-  kisses,
-  snow,
-  lasers,
-  ghosts,
-  wow,
-  thanks,
-  goodNight,
-  goodMorning,
-  getWell,
-  bye,
-  hungry,
-  sorry,
-  party,
-  echo,
-  spotlight,
-}
+export 'package:uplink_core/uplink_core.dart' show BubbleEffect, ScreenEffect, SentWith, effectFor;
 
-/// The iPhone's bubble effects: how one message arrives, not something over the whole screen.
-enum BubbleEffect { slam, loud, gentle, invisibleInk }
+/// The emoji that is each screen effect where it is a reaction to a message. It goes as any reaction does, `Reacted 🎈 to
+/// “See you at 7”`, and plays the effect over the conversation, here and on the other phone. None of them is among the
+/// reactions offered on a long press (lib/chat/reactions.dart), so a plain heart or 🎉 stays a plain reaction.
+final effectReactionEmoji = {for (final effect in ScreenEffect.values) effect: core.setsOff(effect).reaction};
 
-/// The words that set an effect off, in lower case, matched whole anywhere in a message. The first listed wins, so
-/// "happy lunar new year" is asked before "happy new year".
-const _phrases = <ScreenEffect, List<String>>{
-  ScreenEffect.balloons: ['happy birthday', 'happy bday', 'happy b-day'],
-  ScreenEffect.confetti: ['congratulations', 'congrats', 'felicitations', 'well done', 'you did it', 'we did it'],
-  ScreenEffect.celebration: ['happy lunar new year', 'happy chinese new year', 'gong xi fa cai', 'happy eid', 'eid mubarak'],
-  ScreenEffect.fireworks: ['happy new year', 'happy 4th', 'happy fourth of july', 'happy diwali'],
-  ScreenEffect.kisses: ['kisses', 'xoxo', 'mwah'],
-  ScreenEffect.hearts: ['i love you', 'love you', 'love u', 'happy valentine', 'happy anniversary', 'miss you'],
-  ScreenEffect.snow: ['it\'s snowing', 'its snowing', 'let it snow', 'merry christmas', 'happy holidays', 'snow day'],
-  ScreenEffect.lasers: ['pew pew'],
-  ScreenEffect.ghosts: ['boo', 'happy halloween', 'trick or treat', 'spooky'],
-  ScreenEffect.wow: ['wow', 'woah', 'whoa'],
-  ScreenEffect.thanks: ['thank you so much', 'thanks so much', 'thank you very much', 'many thanks'],
-  ScreenEffect.goodNight: ['good night', 'goodnight', 'sweet dreams', 'nighty night'],
-  ScreenEffect.goodMorning: ['good morning', 'rise and shine'],
-  ScreenEffect.getWell: ['get well soon', 'feel better soon', 'feel better'],
-  ScreenEffect.bye: ['bye bye', 'bye-bye', 'goodbye', 'see you later'],
-  ScreenEffect.hungry: ['i\'m hungry', 'im hungry', 'so hungry', 'i\'m starving', 'im starving'],
-  ScreenEffect.sorry: ['i\'m sorry', 'im sorry', 'so sorry', 'i apologize', 'i apologise'],
-  ScreenEffect.party: ['party time', 'let\'s party', 'lets party'],
-};
-
-/// The key emoji: one of these in a message of nothing but emoji sets its effect off.
-const _emoji = <ScreenEffect, List<String>>{
-  ScreenEffect.balloons: ['🎂', '🎈', '🥳'],
-  ScreenEffect.confetti: ['🎉', '🎊', '🏆'],
-  ScreenEffect.celebration: ['🧧', '🐉', '🏮'],
-  ScreenEffect.fireworks: ['🎆', '🎇', '🧨'],
-  ScreenEffect.kisses: ['💋', '😘', '😚'],
-  ScreenEffect.hearts: ['❤', '😍', '🥰', '💕', '💖', '💗', '💘', '💝', '💞'],
-  ScreenEffect.snow: ['❄', '☃', '⛄', '🎄'],
-  ScreenEffect.ghosts: ['👻', '🎃'],
-  ScreenEffect.wow: ['🤩', '🤯', '😮'],
-  ScreenEffect.thanks: ['🙏', '💐'],
-  ScreenEffect.goodNight: ['🌙', '😴', '💤', '🌛'],
-  ScreenEffect.goodMorning: ['☀', '🌅', '🌞', '🌄'],
-  ScreenEffect.getWell: ['🤒', '🩹', '🤧'],
-  ScreenEffect.bye: ['👋'],
-  ScreenEffect.hungry: ['🍕', '🍔', '🌮', '🤤'],
-  ScreenEffect.sorry: ['🥺', '😢', '😭'],
-  ScreenEffect.party: ['🪩', '🕺', '💃'],
-};
-
-/// The emoji that is a screen effect when it is a REACTION to a message. It goes as any reaction does,
-/// `Reacted 🎈 to “See you at 7”`, which every phone can read and Google's and Samsung's apps show as a reaction;
-/// this app hangs it on the message as a chip and plays the effect over the conversation, here and on the other
-/// phone. None of them is among the reactions offered on a long press (lib/chat/reactions.dart), so a plain heart or
-/// 🎉 stays a plain reaction.
-const effectReactionEmoji = <ScreenEffect, String>{
-  ScreenEffect.balloons: '🎈',
-  ScreenEffect.confetti: '🎊',
-  ScreenEffect.fireworks: '🎆',
-  ScreenEffect.celebration: '🏮',
-  ScreenEffect.hearts: '💖',
-  ScreenEffect.kisses: '💋',
-  ScreenEffect.lasers: '⚡',
-  ScreenEffect.ghosts: '👻',
-  ScreenEffect.snow: '❄️',
-  ScreenEffect.wow: '🤩',
-  ScreenEffect.party: '🪩',
-  ScreenEffect.thanks: '💐',
-  ScreenEffect.goodMorning: '🌞',
-  ScreenEffect.goodNight: '🌙',
-  ScreenEffect.getWell: '🩹',
-  ScreenEffect.sorry: '🥺',
-  ScreenEffect.hungry: '🍕',
-  ScreenEffect.bye: '👋',
-  ScreenEffect.echo: '📣',
-  ScreenEffect.spotlight: '🔦',
-};
-
-/// The screen effect a reaction's [emoji] is, or null for a plain reaction. The same emoji with or without its
-/// "draw me in colour" mark (U+FE0F) is the same reaction.
-ScreenEffect? effectForReaction(String emoji) {
-  final wanted = bareEmoji(emoji);
-  for (final e in effectReactionEmoji.entries) {
-    if (bareEmoji(e.value) == wanted) return e.key;
-  }
-  return null;
-}
-
-/// What an iPhone writes after a message it sent with an effect to a phone that can't play it: "(sent with Lasers)",
-/// "(Sent with Slam effect)".
-final _sentWith = RegExp(r'\s*\(sent with ([a-z ]+?)(?: effect)?\)\s*$', caseSensitive: false);
-
-/// The names an iPhone gives its screen effects in "(sent with …)", in lower case, and the effect played for each.
-const _sentScreen = {
-  'echo': ScreenEffect.echo,
-  'spotlight': ScreenEffect.spotlight,
-  'balloons': ScreenEffect.balloons,
-  'confetti': ScreenEffect.confetti,
-  'love': ScreenEffect.hearts,
-  'heart': ScreenEffect.hearts,
-  'lasers': ScreenEffect.lasers,
-  'fireworks': ScreenEffect.fireworks,
-  'celebration': ScreenEffect.celebration,
-  'shooting star': ScreenEffect.celebration,
-  'sparkles': ScreenEffect.celebration,
-};
-
-/// The same for its bubble effects.
-const _sentBubble = {
-  'slam': BubbleEffect.slam,
-  'loud': BubbleEffect.loud,
-  'gentle': BubbleEffect.gentle,
-  'invisible ink': BubbleEffect.invisibleInk,
-};
-
-/// A message's words without an iPhone's "(sent with …)" at their end, and the effect it named.
-class SentWith {
-  const SentWith(this.text, {this.screen, this.bubble});
-  final String text;
-  final ScreenEffect? screen;
-  final BubbleEffect? bubble;
-}
-
-/// How many times [sentWith]'s pattern has been run over a message's words (a test counts them).
+/// How many messages were looked through for what [sentWith] takes off (a test counts them).
 @visibleForTesting
 int debugSentWithScans = 0;
 
-/// Takes an iPhone's "(sent with …)" off the end of [body]. A name that is no effect known here is left as written.
+/// A message without the "(sent with Slam effect)" an iPhone writes at its end, and the effect that names.
 SentWith sentWith(String body) {
-  // The pattern needs a bracket, which most messages have none of: it was tried from every letter of every one.
-  if (!body.contains('(')) return SentWith(body);
+  // Most messages have no bracket, and it needs one.
+  if (!body.contains('(')) return (text: body, screen: null, bubble: null);
   debugSentWithScans++;
-  final m = _sentWith.firstMatch(body);
-  if (m == null) return SentWith(body);
-  final name = m.group(1)!.trim().toLowerCase();
-  final screen = _sentScreen[name];
-  final bubble = _sentBubble[name];
-  if (screen == null && bubble == null) return SentWith(body);
-  return SentWith(body.substring(0, m.start), screen: screen, bubble: bubble);
-}
-
-/// The effect [text] sets off, or null: the one an iPhone named, else one of the phrases anywhere in it, else a
-/// message of nothing but emoji with one of the key emoji among them. An emoji in the middle of a sentence sets off
-/// nothing.
-ScreenEffect? effectFor(String text) {
-  final sent = sentWith(text);
-  if (sent.screen != null) return sent.screen;
-  final t = sent.text.trim();
-  if (t.isEmpty || t.length > 300) return null;
-  final lower = t.toLowerCase().replaceAll('’', '\'');
-  for (final e in _phrases.entries) {
-    for (final p in e.value) {
-      // As whole words: no letter directly before or after, so "boo" is not found in "book".
-      if (RegExp('(^|[^a-z])${RegExp.escape(p)}([^a-z]|\$)').hasMatch(lower)) return e.key;
-    }
-  }
-  if (emojiOnly(t) > 0) {
-    for (final e in _emoji.entries) {
-      if (e.value.any(t.contains)) return e.key;
-    }
-  }
-  return null;
+  return core.sentWith(body);
 }
 
 /// How many emoji [text] is, when it is emoji and nothing else (spaces aside); 0 otherwise.
 int emojiOnly(String text) {
-  final t = text.replaceAll(RegExp(r'\s'), '');
-  if (t.isEmpty || !isEmojiRun(t, max: 64)) return 0;
-  return t.characters.length;
+  // No emoji begins with one of the plain letters, as most messages do.
+  final first = text.trimLeft();
+  if (first.isEmpty || first.codeUnitAt(0) < 0xA9) return 0;
+  final t = first.replaceAll(RegExp(r'\s'), '');
+  return core.onlyEmoji(t, 64) ? t.characters.length : 0;
 }
 
 /// The effects made of emoji in flight, drawn in the emoji set the person chose: which, and how they move.
@@ -1079,8 +911,9 @@ String effectLabel(ScreenEffect e) => switch (e) {
 
 /// What sets [e] off, in a line: its first words and its emoji.
 String effectTriggers(ScreenEffect e) {
-  final words = (_phrases[e] ?? const <String>[]).take(2).map((p) => '"$p"');
-  final emoji = (_emoji[e] ?? const <String>[]).take(3).join(' ');
+  final by = core.setsOff(e);
+  final words = by.words.take(2).map((p) => '"$p"');
+  final emoji = by.emoji.take(3).join(' ');
   if (words.isEmpty && emoji.isEmpty) return 'From an iPhone\'s "sent with ${effectLabel(e)}"';
   return [words.join(', '), emoji].where((x) => x.isNotEmpty).join('  ');
 }

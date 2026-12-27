@@ -1,12 +1,12 @@
 /// Adding people to a space or a circle.
 ///
 /// One sheet for both (showSpaceInvite, and the circle's showCircleInvite through [InviteTarget.circle]): a search,
-/// then everyone who could be asked, friends on Uplink first with the app's mark beside them, then the
-/// phone's contacts, each with a check to choose them. Friends by username are sent the place at once in the app, as
-/// before; anyone else is texted from your own phone, one text each, with the link (on a paired computer, through the
-/// phone; on an iPhone of its own, which has no texts, the share sheet opens with the words). Texts are asked about
-/// before they go. A sealed copy of each text's invite is left on the relay for the day that person sets the app up
-/// (lib/invites/). The link, its QR code and the share sheet stay at the top for anyone else.
+/// then everyone who could be asked, friends on Uplink first, then the phone's contacts, each with a check to choose
+/// them. Friends by username are sent the place at once in the app, as before; anyone else is texted from your own
+/// phone, one text each, with the link (on a paired computer, through the phone; on an iPhone of its own, which has no
+/// texts, the share sheet opens with the words). Texts are asked about before they go. A sealed copy of each text's
+/// invite is left on the relay for the day that person sets the app up (lib/invites/). The link, its QR code and the
+/// share sheet stay at the top for anyone else.
 library;
 
 import 'dart:async';
@@ -15,6 +15,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
@@ -151,14 +152,15 @@ Future<List<Someone>> appInviteContacts() async {
   try {
     networks = [for (final n in Inbox.instance.ready) ...n.contacts];
   } catch (_) {}
-  return [for (final s in gather(phone, networks)) if (s.reaches.any((r) => r.address != null)) s];
+  final people = gather(phone, networks);
+  final rows = core.screenContactNumbers([for (final p in people) [for (final r in p.reaches) r.address != null]]);
+  return [for (final i in rows) people[i]];
 }
 
 /// The name your invites go out under: your name as friends see it, else your username; empty where you have neither.
 String inviterName([Me? me]) {
   final m = me ?? Me.instance;
-  if (m.displayName.trim().isNotEmpty) return m.displayName.trim();
-  return m.username == null ? '' : '@${m.username}';
+  return core.screenInviter(m.displayName, m.username);
 }
 
 /// Raises the sheet for [target]: under the button that asked for it on a computer, from the foot of the screen on a
@@ -290,52 +292,50 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     if (pick != null) return pick(number);
     final id = Friends.instance.idOf(number);
     if (id == null) return null;
-    return _buddies.friends.where((f) => f.id == id).firstOrNull;
+    final friends = _buddies.friends;
+    final i = core.screenPersonIndex([for (final f in friends) f.id], id);
+    return i == null ? null : friends[i];
   }
 
-  /// Everyone offered, friends on Uplink first and by name, then the contacts in the phone's order; each
-  /// narrowed by the search. A whole number typed that nobody has is offered too, to text.
-  List<InviteCandidate> _candidates([String? search]) {
-    final query = search ?? _query;
-    final q = query.trim().toLowerCase();
-    final ghost = <InviteCandidate>[];
-    for (final f in _buddies.roomFriends) {
-      if (q.isNotEmpty && !f.shown.toLowerCase().contains(q) && !f.username.toLowerCase().contains(q.replaceAll('@', ''))) continue;
-      ghost.add(InviteCandidate(key: 'b:${f.id}', name: f.shown, friend: f, ghost: true));
-    }
-    final rest = <InviteCandidate>[];
-    final numbers = <String>{};
-    final listedFriends = {for (final f in _buddies.friends) f.id};
-    for (final s in _contacts ?? const <Someone>[]) {
-      final number = s.reaches.firstWhere((r) => r.address != null).address!;
-      final k = numberKey(number);
-      if (k.isNotEmpty && !numbers.add(k)) continue;
-      // A friend by number who is also a username friend is listed once, as that friend, and sent it in the app:
-      // listed twice, choosing both sent an invite in the app and a text.
-      if (s.friend) {
-        final buddy = _buddyOf(number);
-        if (buddy != null && listedFriends.contains(buddy.id)) continue;
-      }
-      if (!answers(s, query)) continue;
-      final c = InviteCandidate(key: 'n:${k.isEmpty ? number : k}', name: s.name, number: number, photo: s.photo, ghost: s.friend);
-      (s.friend ? ghost : rest).add(c);
-    }
-    ghost.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final digits = query.replaceAll(RegExp(r'\D'), '');
-    if (digits.length >= 7 && !numbers.contains(numberKey(query)) && RegExp(r'^[\d\s()+.\-]+$').hasMatch(query.trim())) {
-      rest.insert(0, InviteCandidate(key: 'n:${numberKey(query)}', name: query.trim(), number: query.trim(), typed: true));
-    }
-    return [...ghost, ...rest];
+  /// The core searches both the phone entry and its network names, handles and numbers.
+  core.InviteContact _contact(Someone person) {
+    final i = core.screenCircleFirst([for (final r in person.reaches) r.address != null]);
+    final number = person.reaches[i!].address!;
+    return (
+      name: person.name,
+      number: number,
+      friend: person.friend,
+      id: person.friend ? _buddyOf(number)?.id : null,
+      contacts: [
+        for (final r in person.reaches)
+          if (r.contact case final c?) (name: c.name, number: c.number, handle: c.handle),
+      ],
+    );
   }
+
+  List<core.InviteCandidate> _offers(String search) => core.inviteCandidates(
+    friends: [for (final f in _buddies.shownFriends) (id: f.id, name: f.shown, username: f.username, beyond: _buddies.beyond(f))],
+    phone: [for (final s in _contacts ?? const <Someone>[]) _contact(s)],
+    typed: search,
+  );
+
+  InviteCandidate _offer(core.InviteCandidate item) => InviteCandidate(
+    key: item.key,
+    name: item.name,
+    friend: item.id == null ? null : _buddies.byId(item.id!),
+    number: item.number,
+    photo: item.contact == null ? null : _contacts?[item.contact!].photo,
+    ghost: item.onApp,
+    typed: item.number != null && item.contact == null,
+  );
 
   void _toggle(InviteCandidate c) => setState(() => _chosen.contains(c.key) ? _chosen.remove(c.key) : _chosen.add(c.key));
 
-  /// Who is chosen, as they are offered now (a choice hidden by the search stays chosen).
-  List<InviteCandidate> _picked() {
-    final all = {for (final c in _candidates('')) c.key: c};
-    // A number typed and chosen, then the search changed: still the number it was.
-    return [for (final k in _chosen) all[k] ?? (k.startsWith('n:') && _typedNumbers.containsKey(k) ? _typedNumbers[k]! : null)].whereType<InviteCandidate>().toList();
-  }
+  List<core.InviteCandidate> _chosenOffers([List<core.InviteCandidate>? unfiltered]) => core.invitePicked(
+    all: unfiltered ?? _offers(''),
+    typed: [for (final c in _typedNumbers.values) (key: c.key, name: c.name, id: null, number: c.number, contact: null, onApp: c.ghost)],
+    chosen: _chosen.toList(),
+  );
 
   final Map<String, InviteCandidate> _typedNumbers = {};
 
@@ -343,11 +343,13 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
   /// share sheet opens where this device has no texts. Says who was reached and who was not, and closes if anyone was.
   Future<void> _go() async {
     if (_sending || _went) return;
-    final picked = _picked();
-    final friends = [for (final c in picked) if (c.friend != null && !_inside.contains(c.friend!.id)) c.friend!];
-    final byText = [for (final c in picked) if (c.byText) c];
-    if (friends.isEmpty && byText.isEmpty) return;
-    if (byText.isNotEmpty && !_asking) return setState(() => _asking = true);
+    final chosen = _chosenOffers();
+    final delivery = core.inviteDelivery(chosen: chosen, inside: _inside.toList(), confirmed: _asking, canText: _canText);
+    if (delivery.action == 'none') return;
+    if (delivery.action == 'ask') return setState(() => _asking = true);
+    final picked = chosen.map(_offer).toList();
+    final friends = [for (final id in delivery.friends) ?_buddies.byId(id)];
+    final byText = delivery.texts.map(_offer).toList();
     _went = true;
     // How many were invited and how, to what kind of thing: never who.
     Analytics.instance.capture(UsageEvent.inviteMade, {'to': widget.target.kind, 'friends': friends.length, 'by_text': byText.length});
@@ -355,30 +357,28 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     final nav = Navigator.of(context);
     final shown = context;
     final words = inviteText(me: _me, name: widget.target.name, link: widget.target.link);
-    var reached = 0;
     final missed = <String>[];
     try {
       if (friends.isNotEmpty) {
         final away = await widget.target.sendToFriends(friends);
-        reached += friends.length - away.length;
         missed.addAll(away.map((f) => f.shown));
       }
       if (byText.isNotEmpty) {
         final invite = WaitingInvite(kind: widget.target.kind, link: widget.target.link, name: widget.target.name, by: _me);
-        if (_canText) {
+        if (delivery.action == 'send') {
           final texts = widget.texts ?? TextInvites();
           final failed = await texts.send([for (final c in byText) TextInvitee(c.name, c.number!, onGhost: c.ghost)], invite, words);
-          reached += byText.length - failed.length;
           missed.addAll(failed.map((f) => f.name));
         } else {
           // No texts here (an iPhone of its own): the share sheet, with the words and the link written. No copies are
           // left on the relay: the share sheet does not say whether it went, or to whom, and a copy for someone never
           // sent the words would wait for them all the same. The link in the words does the work.
           (widget.share ?? (w) => unawaited(Sms.instance.shareText(widget.target.name, w).catchError((_) {})))(words);
-          reached += byText.length;
         }
       }
       if (!shown.mounted) return;
+      final result = core.screenInviteResult(attempts: friends.length + byText.length, names: [for (final c in picked) c.name], missed: missed);
+      final reached = result.reached;
       if (reached == 0) {
         toast(shown, 'Couldn\'t reach ${missed.join(', ')}. Try again in a moment, or share the link.', tone: GlacierToastTone.danger);
         setState(() {
@@ -388,8 +388,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
         });
         return;
       }
-      final reachedNames = [for (final c in picked) if (!missed.contains(c.name)) c.name];
-      final said = reached == 1 && reachedNames.length == 1 ? 'Invited ${reachedNames.first}' : 'Invited $reached';
+      final said = result.only == null ? 'Invited $reached' : 'Invited ${result.only}';
       toast(shown, missed.isEmpty ? said : '$said; couldn\'t reach ${missed.join(', ')}', tone: missed.isEmpty ? GlacierToastTone.neutral : GlacierToastTone.warning);
       nav.pop();
     } catch (e) {
@@ -413,21 +412,26 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     final content = ListenableBuilder(
       listenable: Listenable.merge([_buddies, Voice.instance]),
       builder: (context, _) {
-        final all = _candidates();
+        final offers = _offers(_query);
+        final all = offers.map(_offer).toList();
         for (final c in all) {
           if (c.typed) _typedNumbers[c.key] = c;
         }
         final inside = _inside;
-        final ghost = [for (final c in all) if (c.ghost) c];
-        final others = [for (final c in all) if (!c.ghost) c];
-        final friendless = _buddies.friends.isEmpty && _query.trim().isEmpty;
+        final rows = core.screenInvitation(
+          ghost: [for (final c in all) c.ghost], contacts: _contacts != null, failed: _contactsFailed,
+          hasFriends: _buddies.friends.isNotEmpty, query: _query, circle: target.channel?.circle != null,
+        );
+        final ghost = [for (final i in rows.friends) all[i]];
+        final others = [for (final i in rows.others) all[i]];
+        final friendless = rows.friendless;
         final items = <WidgetBuilder>[];
         final indexByKey = <Key, int>{};
         void add(WidgetBuilder build, {Key? key}) {
           if (key != null) indexByKey[key] = items.length;
           items.add(build);
         }
-        if (target.channel?.circle != null && _query.isEmpty && _chosen.isEmpty) {
+        if (rows.live) {
           add((_) => LiveChats(channel: target.channel));
         }
         if (ghost.isNotEmpty || friendless) add((_) => const _Heading('On Uplink'));
@@ -458,7 +462,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
           final key = ValueKey('invite-${c.key}');
           add((_) => _PersonRow(key: key, candidate: c, chosen: _chosen.contains(c.key), onPress: () => _toggle(c)), key: key);
         }
-        if (all.isEmpty && _contacts != null && (!friendless || _contactsFailed)) {
+        if (rows.empty) {
           add((_) => _Empty(query: _query, noContacts: _contactsFailed));
         }
         if (_contacts == null) {
@@ -512,11 +516,12 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
             ),
           ),
         ];
+        final picked = _chosen.isEmpty ? const <InviteCandidate>[] : _chosenOffers(_query.isEmpty ? offers : null).map(_offer).toList();
         final foot = <Widget>[
           // Nobody to choose at all (no friends, no contacts): no button to press for nobody.
           if (all.isNotEmpty || _chosen.isNotEmpty || _contacts == null) ...[
             Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
-            _asking ? _Ask(picked: _picked(), canText: _canText, words: inviteText(me: _me, name: target.name, link: target.link), sending: _sending, onBack: () => setState(() => _asking = false), onSend: _go) : _Send(picked: _picked(), inside: inside, sending: _sending, onSend: _go),
+            _asking ? _Ask(picked: picked, canText: _canText, words: inviteText(me: _me, name: target.name, link: target.link), sending: _sending, onBack: () => setState(() => _asking = false), onSend: _go) : _Send(picked: picked, inside: inside, sending: _sending, onSend: _go),
           ] else
             SizedBox(height: t.space(2)),
         ];
@@ -786,8 +791,8 @@ class _Heading extends StatelessWidget {
   }
 }
 
-/// Someone to choose: their face, name, the Uplink mark where they are on the app, how they would be reached, and a
-/// check while chosen. A friend already in the place says so instead.
+/// Someone to choose: their face, name, username or number, and a check while chosen. A friend already in the place
+/// says so instead.
 class _PersonRow extends StatelessWidget {
   const _PersonRow({super.key, required this.candidate, required this.chosen, required this.onPress, this.inside = false, this.insideWord = ''});
   final InviteCandidate candidate;
@@ -802,15 +807,15 @@ class _PersonRow extends StatelessWidget {
     final f = c.friend;
     final menu = t.desktopMenus;
     final face = menu ? 28.0 : 40.0;
-    // A friend by number is drawn as a friend is (round, plain initials) and says how it reaches them: a text whose
-    // link opens in the app they have. "By text" alone is for the contacts not on the app.
+    // How an invite reaches them is their heading's to say, but where it isn't as the heading says: a friend by number,
+    // drawn as a friend is (round, plain initials), is sent a text whose link opens in the app they have.
     final under = f != null
-        ? (f.name.isNotEmpty ? '@${f.username} · in the app' : 'In the app')
+        ? (f.name.isNotEmpty ? '@${f.username}' : null)
         : c.typed
             ? 'Not in your contacts · by text'
             : c.ghost
                 ? '${c.number} · text, opens in the app'
-                : '${c.number} · by text';
+                : c.number!;
     return GlacierPressable(
       onPressed: inside ? null : onPress,
       semanticLabel: inside ? '${c.name}, ${insideWord.toLowerCase()}' : '${c.name}${c.ghost ? ', on Uplink' : ''}${chosen ? ', chosen' : ''}',
@@ -825,14 +830,8 @@ class _PersonRow extends StatelessWidget {
           SizedBox(width: t.space(menu ? 2 : 3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._nameSize, weight: menu ? 'medium' : 'semibold', color: t.color('app-ink')))),
-                if (c.ghost) ...[
-                  SizedBox(width: t.space(1) * 1.5),
-                  Semantics(label: 'On Uplink', child: ExcludeSemantics(child: GhostLogo(size: menu ? 13 : 16))),
-                ],
-              ]),
-              Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._lineSize, color: t.color('app-ink-3'))),
+              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._nameSize, weight: menu ? 'medium' : 'semibold', color: t.color('app-ink'))),
+              if (under != null) Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._lineSize, color: t.color('app-ink-3'))),
             ]),
           ),
           SizedBox(width: t.space(2)),
@@ -902,13 +901,14 @@ class _Send extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final n = picked.length;
-    final texts = picked.where((c) => c.byText).length;
+    final plan = core.screenInvites([for (final c in picked) c.byText], sending);
+    final texts = plan.texts;
     final label = n == 0 ? 'Send invites' : n == 1 ? 'Send invite' : 'Send $n invites';
     final hint = texts == 0 ? null : texts == n ? (texts == 1 ? 'By text' : 'By text, one each') : '${n - texts} in the app, $texts by text';
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(t.desktopMenus ? 2 : 3), t._side, t.space(t.desktopMenus ? 2 : 3)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _Primary(key: const ValueKey('invite-send'), label: label, icon: Lucide.send, enabled: n > 0 && !sending, onPress: onSend),
+        _Primary(key: const ValueKey('invite-send'), label: label, icon: Lucide.send, enabled: plan.enabled, onPress: onSend),
         if (hint != null) ...[
           SizedBox(height: t.space(1) * 1.5),
           Text(hint, textAlign: TextAlign.center, style: pageText(t, t._lineSize, color: t.color('app-ink-3'))),
@@ -930,9 +930,10 @@ class _Ask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final texts = picked.where((c) => c.byText).length;
-    final friends = picked.length - texts;
-    final question = canText ? 'Send ${texts == 1 ? 'an invite' : '$texts invites'} by text?' : 'Share the invite with ${texts == 1 ? picked.firstWhere((c) => c.byText).name : '$texts people'}?';
+    final plan = core.screenInvites([for (final c in picked) c.byText], sending);
+    final texts = plan.texts;
+    final friends = plan.friends;
+    final question = canText ? 'Send ${texts == 1 ? 'an invite' : '$texts invites'} by text?' : 'Share the invite with ${texts == 1 ? picked[plan.first!].name : '$texts people'}?';
     final how = canText
         ? '${Sms.paired ? 'Sent from your phone' : 'From your number'}, one text each${friends > 0 ? ', and $friends ${friends == 1 ? 'friend' : 'friends'} invited in the app' : ''}. Once they set up Uplink, the invite will be waiting.'
         : 'This phone can\'t send texts: the share sheet opens with the invite written, for you to send.';

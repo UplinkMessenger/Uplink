@@ -21,6 +21,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import 'package:uplink_icons/svg_path.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../ui/common/common.dart' show MenuTarget, linkMenu;
 import '../ui/common/boned.dart';
@@ -29,25 +30,38 @@ import '../ui/chat/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/settings_type.dart';
-import '../chat/links.dart';
 import '../net/net.dart';
 import '../net/relay_web.dart' show relayHttpAt;
 import '../sms.dart';
 import 'embed_marks.g.dart';
 
-/// A service a link can go to: its id (its mark in embed_marks.g.dart), its name and colour, and where it says what
-/// a link is.
+// Keep URI normalization and resolution with the platform's URI library.
+// The core chooses which addresses are eligible and what to ask for next.
+core.EmbedAddress _address(String url) {
+  final uri = Uri.tryParse(url);
+  List<String> segments;
+  try {
+    segments = uri?.pathSegments ?? const [];
+  } on FormatException {
+    segments = const [];
+  }
+  return (scheme: uri?.scheme ?? '', host: uri?.host ?? '', path: uri?.path ?? '', segments: segments);
+}
+
+core.EmbedLink _link(String url, {bool others = true}) => core.embedLink(_address(url), others);
+
+/// The name, mark and colours used to draw a known service.
 class EmbedService {
-  const EmbedService(this.id, this.name, this.color, {this.hosts = const [], this.oembed, this.square = false, this.video = false});
+  const EmbedService(this.id, this.name, this.color, {this.square = false, this.video = false});
   final String id;
   final String name;
   final int color;
 
   /// The hosts its links are on, without `www.`.
-  final List<String> hosts;
+  List<String> get hosts => core.embedHosts(id);
 
   /// Its oEmbed address for a link, or null where its page's Open Graph lines are read.
-  final Uri Function(String url)? oembed;
+  Uri Function(String url)? get oembed => core.embedEndpoint(id, '') == null ? null : (url) => Uri.parse(core.embedEndpoint(id, url)!);
 
   /// Its pictures are square (album covers), not wide (a video's frame): [EmbedView] shows the middle of one, 1.6 to 1,
   /// a little taller than a video's frame, so a cover doesn't make the card as tall as it is wide.
@@ -57,49 +71,35 @@ class EmbedService {
   final bool video;
 
   /// The service [url] goes to, or null for any other site.
-  static EmbedService? of(String url) {
-    final host = Uri.tryParse(url)?.host.toLowerCase().replaceFirst(RegExp(r'^(?:www|m|mobile)\.'), '');
-    if (host == null || host.isEmpty) return null;
-    for (final s in embedServices) {
-      if (s.hosts.any((h) => host == h || host.endsWith('.$h'))) return s;
-    }
-    return null;
-  }
+  static EmbedService? of(String url) => _styles[_link(url).service];
 }
 
-/// An oEmbed address: [endpoint] asked about [url], for JSON.
-Uri _o(String endpoint, String url, [Map<String, String> more = const {}]) => Uri.parse(endpoint).replace(queryParameters: {'url': url, 'format': 'json', ...more});
+final _styles = {for (final service in embedServices) service.id: service};
 
-/// The services known, asked in this order: one whose host is under another's comes first (music.youtube.com before
-/// youtube.com, which would take it).
-final List<EmbedService> embedServices = [
-  EmbedService('youtubemusic', 'YouTube Music', 0xFFFF0000, hosts: ['music.youtube.com'], oembed: (u) => _o('https://www.youtube.com/oembed', u), square: true, video: true),
-  EmbedService('youtube', 'YouTube', 0xFFFF0000, hosts: ['youtube.com', 'youtu.be'], oembed: (u) => _o('https://www.youtube.com/oembed', u), video: true),
-  EmbedService('spotify', 'Spotify', 0xFF1DB954, hosts: ['open.spotify.com', 'spotify.link'], oembed: (u) => _o('https://open.spotify.com/oembed', u), square: true),
-  const EmbedService('applemusic', 'Apple Music', 0xFFFA243C, hosts: ['music.apple.com'], square: true),
-  const EmbedService('applepodcasts', 'Apple Podcasts', 0xFF9933CC, hosts: ['podcasts.apple.com'], square: true),
-  EmbedService('soundcloud', 'SoundCloud', 0xFFFF5500, hosts: ['soundcloud.com', 'on.soundcloud.com'], oembed: (u) => _o('https://soundcloud.com/oembed', u), square: true),
-  EmbedService('vimeo', 'Vimeo', 0xFF1AB7EA, hosts: ['vimeo.com'], oembed: (u) => _o('https://vimeo.com/api/oembed.json', u), video: true),
-  EmbedService('tiktok', 'TikTok', 0xFF111111, hosts: ['tiktok.com', 'vm.tiktok.com'], oembed: (u) => _o('https://www.tiktok.com/oembed', u), video: true),
-  EmbedService('x', 'X', 0xFF111111, hosts: ['x.com', 'twitter.com'], oembed: (u) => _o('https://publish.twitter.com/oembed', u, {'omit_script': '1'})),
-  EmbedService('reddit', 'Reddit', 0xFFFF4500, hosts: ['reddit.com', 'redd.it'], oembed: (u) => _o('https://www.reddit.com/oembed', u)),
-  const EmbedService('instagram', 'Instagram', 0xFFE4405F, hosts: ['instagram.com']),
-  const EmbedService('twitch', 'Twitch', 0xFF9146FF, hosts: ['twitch.tv'], video: true),
-  const EmbedService('bandcamp', 'Bandcamp', 0xFF408294, hosts: ['bandcamp.com'], square: true),
-  const EmbedService('pinterest', 'Pinterest', 0xFFBD081C, hosts: ['pinterest.com', 'pin.it']),
+const List<EmbedService> embedServices = [
+  EmbedService('youtubemusic', 'YouTube Music', 0xFFFF0000, square: true, video: true),
+  EmbedService('youtube', 'YouTube', 0xFFFF0000, video: true),
+  EmbedService('spotify', 'Spotify', 0xFF1DB954, square: true),
+  EmbedService('applemusic', 'Apple Music', 0xFFFA243C, square: true),
+  EmbedService('applepodcasts', 'Apple Podcasts', 0xFF9933CC, square: true),
+  EmbedService('soundcloud', 'SoundCloud', 0xFFFF5500, square: true),
+  EmbedService('vimeo', 'Vimeo', 0xFF1AB7EA, video: true),
+  EmbedService('tiktok', 'TikTok', 0xFF111111, video: true),
+  EmbedService('x', 'X', 0xFF111111),
+  EmbedService('reddit', 'Reddit', 0xFFFF4500),
+  EmbedService('instagram', 'Instagram', 0xFFE4405F),
+  EmbedService('twitch', 'Twitch', 0xFF9146FF, video: true),
+  EmbedService('bandcamp', 'Bandcamp', 0xFF408294, square: true),
+  EmbedService('pinterest', 'Pinterest', 0xFFBD081C),
   // Where GIFs are kept: a link to one
   // of their pictures is drawn as the picture, moving ([Embed.picture]).
-  const EmbedService('klipy', 'KLIPY', 0xFF6E56F8, hosts: ['klipy.com']),
-  const EmbedService('tenor', 'Tenor', 0xFF5B6EF5, hosts: ['tenor.com']),
-  const EmbedService('giphy', 'GIPHY', 0xFF111111, hosts: ['giphy.com']),
+  EmbedService('klipy', 'KLIPY', 0xFF6E56F8),
+  EmbedService('tenor', 'Tenor', 0xFF5B6EF5),
+  EmbedService('giphy', 'GIPHY', 0xFF111111),
 ];
 
 /// Whether [url] is itself a picture a chat can draw, by how its address ends: a GIF, a WebP, a PNG or a JPEG.
-bool linksAPicture(String url) {
-  final u = Uri.tryParse(url);
-  if (u == null || u.scheme != 'https' || u.host.isEmpty) return false;
-  return RegExp(r'\.(?:gif|webp|png|jpe?g)$', caseSensitive: false).hasMatch(u.path);
-}
+bool linksAPicture(String url) => _link(url).picture;
 
 /// What a link is, as its service or its page says.
 @immutable
@@ -118,11 +118,8 @@ class Embed {
   final String? author;
   final String? image;
 
-  /// There is a title or a picture: without either a card would say nothing the link doesn't.
-  bool get worthShowing => (title ?? '').trim().isNotEmpty || (image ?? '').isNotEmpty;
-
   /// Where it goes, in words: the service's name, the site's own, or its host.
-  String get source => service?.name ?? site ?? (Uri.tryParse(url)?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '');
+  String get source => service?.name ?? site ?? _link(url).source;
 }
 
 /// An answer from a web address.
@@ -140,7 +137,7 @@ abstract final class Embeds {
 
   /// Where the relay in use fetches [url] for a preview (services/relay/lib/peek.dart): `https://<relay>/peek?u=…`, or
   /// `/peek/picture` for a [picture]. Null where the relay is reached no way a page can be (one hosted in an app).
-  static Uri? through(String url, {bool picture = false}) => relayHttpAt(relayHub(), '/peek${picture ? '/picture' : ''}', query: {'u': url});
+  static Uri? through(String url, {bool picture = false}) => relayHttpAt(relayHub(), core.embedRoute(picture), query: {'u': url});
 
   /// The address a preview's picture [url] is drawn from: through the relay; null where there is none to go through.
   static String? pictureAt(String url) => through(url, picture: true)?.toString();
@@ -154,9 +151,9 @@ abstract final class Embeds {
 
   /// What [url] is, or null where nothing worth a card was said (or [others] is false and it is no known service).
   static Future<Embed?> of(String url, {bool others = true}) {
-    final service = EmbedService.of(url);
-    if (service == null && !others) return Future.value(null);
-    return _kept[url] ??= _find(url, service).catchError((_) => null).then((e) {
+    final link = _link(url, others: others);
+    if (!link.allowed) return Future.value(null);
+    return _kept[url] ??= _find(url, link).catchError((_) => null).then((e) {
       _read[url] = e;
       return e;
     });
@@ -167,173 +164,74 @@ abstract final class Embeds {
 
   /// Whether [url] is being asked about, and what it is where it has been answered.
   static ({bool waiting, Embed? embed}) now(String url, {bool others = true}) {
-    if (!others && EmbedService.of(url) == null) return (waiting: false, embed: null);
+    if (!_link(url, others: others).allowed) return (waiting: false, embed: null);
     return (waiting: !_read.containsKey(url), embed: _read[url]);
   }
 
-  /// The service's oEmbed answer where it has one and it says enough; else the page itself, read for what it says.
-  /// KLIPY's app key for this build (`--dart-define=KLIPY_APP_KEY=…`, tool/build/telegram-defines.mjs reads it from
-  /// ~/.config/ghostmessaging/klipy.env); empty where the build has none, and then a link to one of KLIPY's pages has no
-  /// preview. Set by a test.
+  /// KLIPY's app key from the build, or one supplied by a test.
   static String klipyKey = const String.fromEnvironment('KLIPY_APP_KEY');
 
   /// The name of the GIF, sticker, clip or meme a link to one of KLIPY's pages is for: `klipy.com/gifs/baby-eats-lemon`
   /// is (gifs, baby-eats-lemon). Null for any other address.
-  static ({String kind, String slug})? klipyItem(String url) {
-    final u = Uri.tryParse(url);
-    if (u == null || u.scheme != 'https' || !(u.host == 'klipy.com' || u.host == 'www.klipy.com')) return null;
-    final parts = u.pathSegments.where((p) => p.isNotEmpty).toList();
-    if (parts.length != 2 || !const {'gifs', 'stickers', 'clips', 'memes'}.contains(parts[0])) return null;
-    return RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(parts[1]) ? (kind: parts[0], slug: parts[1]) : null;
-  }
+  static core.EmbedItem? klipyItem(String url) => _link(url).item;
 
-  /// A link to one of KLIPY's pages, asked of KLIPY's API by its name (docs.klipy.com: `gifs/items?slugs=`), which is
-  /// how KLIPY has an app ask: its pages refuse anything that is not a browser a person is using. Asked from this
-  /// device and the picture loaded from the address KLIPY gives, as its integration rules say. Null without a key, or
-  /// where KLIPY
-  /// has no such item.
-  static Future<Embed?> _klipy(String url, EmbedService? service) async {
-    final item = klipyItem(url);
-    if (item == null || klipyKey.isEmpty) return null;
-    final got = await fetch(Uri.parse('https://api.klipy.com/api/v1/$klipyKey/${item.kind}/items').replace(queryParameters: {'slugs': item.slug}));
-    if (got.status != 200) return null;
-    final j = jsonDecode(got.body);
-    final list = j is Map && j['data'] is Map ? (j['data'] as Map)['data'] : null;
-    final first = list is List && list.isNotEmpty ? list.first : null;
-    final file = first is Map ? first['file'] : null;
-    if (file is! Map) return null;
-    // A size a chat draws, moving, in the lightest form there is: WebP before GIF, the middle size before the largest.
-    for (final size in const ['md', 'hd', 'sm', 'xs']) {
-      for (final form in const ['webp', 'gif']) {
-        final f = file[size] is Map ? (file[size] as Map)[form] : null;
-        final address = f is Map ? f['url'] : null;
-        if (address is String && linksAPicture(address)) return Embed(url: url, service: service, title: _clean((first as Map)['title'] as String?), image: address, picture: true);
+  static Embed _card(String url, EmbedService? service, core.EmbedData data) => Embed(
+        url: url,
+        service: service,
+        site: data.site,
+        title: data.title,
+        author: data.author,
+        image: data.relative ? Uri.parse(url).resolve(data.image!).toString() : data.image,
+        picture: data.picture,
+      );
+
+  static Future<Embed?> _find(String url, core.EmbedLink link) async {
+    var step = core.embedStart(url: url, link: link, key: klipyKey);
+    while (true) {
+      if (step.request case final request?) {
+        final got = await fetch(Uri.parse(request));
+        step = core.embedRead(url: url, service: link.service, phase: step.phase, status: got.status, body: got.body);
+      } else if (step.candidates.isNotEmpty) {
+        final resolved = [for (final image in step.candidates) step.card?.relative == true ? Uri.parse(url).resolve(image).toString() : image];
+        step = core.embedChoose(url: url, service: link.service, step: step, resolved: resolved, addresses: resolved.map(_address).toList());
+      } else {
+        final data = step.card;
+        return data == null ? null : _card(url, _styles[link.service], data);
       }
     }
-    return null;
   }
-
-  static Future<Embed?> _find(String url, EmbedService? service) async {
-    // A link to a picture is the picture: nothing is asked of its page, which it has none of.
-    if (linksAPicture(url)) return Embed(url: url, service: service, image: url, picture: true);
-    if (service?.id == 'klipy' && klipyItem(url) != null) {
-      final e = await _klipy(url, service);
-      if (e != null) return e;
-    }
-    final oembed = service?.oembed;
-    if (oembed != null) {
-      final got = await fetch(oembed(url));
-      if (got.status == 200) {
-        final m = jsonDecode(got.body);
-        if (m is Map) {
-          final e = Embed(
-            url: url,
-            service: service,
-            title: _clean(m['title'] as String?) ?? _textOf(m['html'] as String?),
-            author: _clean(m['author_name'] as String?),
-            image: m['thumbnail_url'] as String?,
-          );
-          if (e.worthShowing) return e;
-        }
-      }
-    }
-    final page = await fetch(Uri.parse(url));
-    if (page.status != 200) return null;
-    final e = fromPage(url, page.body, service: service);
-    // A GIF's page (KLIPY's, Tenor's, GIPHY's) names the GIF as its picture: that is what the link is for.
-    if (_gifs.contains(service?.id) && e.image != null && linksAPicture(e.image!)) return Embed(url: url, service: service, image: e.image, picture: true);
-    return e.worthShowing ? e : null;
-  }
-
-  static const _gifs = {'klipy', 'tenor', 'giphy'};
 
   /// What [url] is most likely to be answered with, in words that say nothing: the parts its service gives, for the
   /// card drawn in bones. A site that isn't a service mostly has a picture, a title and a line.
   static Embed standIn(String url) {
-    final s = EmbedService.of(url);
+    final link = _link(url);
     return Embed(
       url: url,
-      service: s,
+      service: _styles[link.service],
       site: boneWords(12),
-      picture: linksAPicture(url) || _gifs.contains(s?.id),
+      picture: link.expectPicture,
       title: boneWords(22),
       // Spotify names no one; a post and a Reddit thread have no picture.
-      author: s?.id == 'spotify' ? null : boneWords(14),
-      image: const {'x', 'reddit'}.contains(s?.id) ? null : 'coming',
+      author: link.expectAuthor ? boneWords(14) : null,
+      image: link.expectImage ? 'coming' : null,
     );
   }
-
-  /// What a page says of itself: its Open Graph (or Twitter card) title, picture and site, else its `<title>`.
-  static Embed fromPage(String url, String html, {EmbedService? service}) {
-    final head = html.length > 200000 ? html.substring(0, 200000) : html;
-    String? meta(List<String> names) {
-      for (final name in names) {
-        for (final tag in RegExp(r'<meta\b[^>]*>', caseSensitive: false).allMatches(head)) {
-          final t = tag.group(0)!;
-          final key = RegExp(r'''(?:property|name)\s*=\s*["']([^"']+)["']''', caseSensitive: false).firstMatch(t)?.group(1)?.toLowerCase();
-          if (key != name) continue;
-          final value = RegExp(r'''content\s*=\s*["']([^"']*)["']''', caseSensitive: false).firstMatch(t)?.group(1);
-          if (value != null && value.trim().isNotEmpty) return _unescape(value.trim());
-        }
-      }
-      return null;
-    }
-
-    final titleTag = RegExp(r'<title[^>]*>([^<]*)</title>', caseSensitive: false).firstMatch(head)?.group(1);
-    var image = meta(['og:image', 'og:image:url', 'twitter:image', 'twitter:image:src']);
-    // A GIF's page names its still first and the GIF after: the GIF is the one wanted.
-    if (_gifs.contains(service?.id)) {
-      final moving = RegExp(r'''<meta\b[^>]*property\s*=\s*["']og:image["'][^>]*content\s*=\s*["']([^"']+\.gif)["']''', caseSensitive: false).firstMatch(head)?.group(1);
-      if (moving != null) image = _unescape(moving);
-    }
-    if (image != null && !image.startsWith('http')) image = Uri.parse(url).resolve(image).toString();
-    return Embed(
-      url: url,
-      service: service,
-      site: meta(['og:site_name', 'application-name']),
-      title: _clean(meta(['og:title', 'twitter:title']) ?? (titleTag == null ? null : _unescape(titleTag))),
-      author: _clean(meta(['music:musician_description', 'og:description', 'twitter:description'])),
-      image: image,
-    );
-  }
-
-  /// [s] on one line, its runs of spaces single; null where nothing is left.
-  static String? _clean(String? s) {
-    final t = s?.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return t == null || t.isEmpty ? null : t;
-  }
-
-  /// The words of an oEmbed answer's html (X gives its post that way).
-  static String? _textOf(String? html) {
-    if (html == null) return null;
-    final p = RegExp(r'<p[^>]*>(.*?)</p>', dotAll: true).firstMatch(html)?.group(1) ?? html;
-    return _clean(_unescape(p.replaceAll(RegExp(r'<[^>]+>'), ' ')));
-  }
-
-  /// The few HTML entities a title holds, as their characters.
-  static String _unescape(String s) => s
-      .replaceAll('&amp;', '&')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll('&#x27;', "'")
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&nbsp;', ' ');
 
   /// The app's own fetch: [url] asked of the relay ([through]), which follows its redirects; twenty seconds in all.
   /// Nothing where there is no relay to ask.
   static Future<Fetched> _http(Uri url) async {
     final via = through(url.toString());
     if (via == null) return (status: 0, body: '');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    final limits = core.embedLimits();
+    final client = HttpClient()..connectionTimeout = Duration(seconds: limits.connect);
     try {
-      final request = await client.getUrl(via).timeout(const Duration(seconds: 8));
-      request.followRedirects = false;
-      final response = await request.close().timeout(const Duration(seconds: 20));
+      final request = await client.getUrl(via).timeout(Duration(seconds: limits.read));
+      request.followRedirects = limits.redirects;
+      final response = await request.close().timeout(Duration(seconds: limits.response));
       // A page's head is near its top: no more than half a megabyte is read.
-      const limit = 512 * 1024;
+      final limit = limits.bytes;
       final bytes = <int>[];
-      await for (final chunk in response.timeout(const Duration(seconds: 8))) {
+      await for (final chunk in response.timeout(Duration(seconds: limits.read))) {
         final remaining = limit - bytes.length;
         if (chunk.length >= remaining) {
           bytes.addAll(chunk.take(remaining));
@@ -349,19 +247,18 @@ abstract final class Embeds {
 }
 
 /// The addresses linked in a message's words, each once and in the order written, by the words: every message near the
-/// screen asks at each build of its conversation for the cards under it. Kept here and not by [MessageLink.find], which
+/// screen asks at each build of its conversation for the cards under it. Kept separately from the link scanner, which
 /// the composer asks at every letter typed.
 final _linked = <String, List<String>>{};
-const _linkedKept = 500;
 
 List<String> linksForCards(String text) {
   final had = _linked[text];
   if (had != null) return had;
   EmbedsPlugin.debugScans++;
-  final links = List<String>.unmodifiable(MessageLink.find(text).map((l) => l.address).toSet());
+  final result = core.embedLinks(text, _linked.length);
+  final links = List<String>.unmodifiable(result.links);
   _linked[text] = links;
-  // The oldest go first.
-  while (_linked.length > _linkedKept) {
+  for (var i = 0; i < result.discard; i++) {
     _linked.remove(_linked.keys.first);
   }
   return links;

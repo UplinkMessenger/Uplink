@@ -1,4 +1,5 @@
 // How each network's connection stands on Settings › Connections and on its own page (lib/ui/inbox/connection_status.dart).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -84,7 +85,7 @@ void main() {
     if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/$name.png'));
   }
 
-  testWidgets('each row says how its connection stands, and follows it', (tester) async {
+  testWidgets('a row whose connection isn\'t well says so, and follows it', (tester) async {
     final sheet = await loadSheet(tester);
     for (final (platform, size, theme) in [('mobile', const Size(412, 1000), 'light'), ('mobile', const Size(412, 1000), 'dark'), ('desktop', const Size(900, 860), 'dark')]) {
       net('slack').answer = _gone;
@@ -94,7 +95,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       // Opened, each was asked.
       expect(net('telegram').asked, isNotEmpty);
-      expect(inRow('telegram', find.text('Connected')), findsOneWidget);
+      expect(inRow('telegram', find.byKey(const ValueKey('link-up'))), findsNothing);
       expect(inRow('whatsapp', find.text('Paused')), findsOneWidget);
       expect(inRow('teams', find.text('Not answering')), findsOneWidget);
       expect(find.text('4 of 7 connected'), findsOneWidget);
@@ -107,7 +108,8 @@ void main() {
       await shoot(tester, 'connections-$platform-$theme');
       ConnectionCheck.instance.said(net('discord'), true);
       await tester.pump();
-      expect(inRow('discord', find.text('Connected')), findsOneWidget);
+      expect(inRow('discord', find.text('Reconnecting…')), findsNothing);
+      expect(find.text('4 of 7 connected'), findsOneWidget);
     }
     await tester.pumpWidget(const SizedBox());
   });
@@ -122,7 +124,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('connection-check')));
     await tester.pump(const Duration(milliseconds: 400));
     expect(net('slack').asked, [false, true]);
-    expect(inRow('slack', find.text('Connected')), findsOneWidget);
+    expect(find.text('5 of 7 connected'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -154,7 +156,6 @@ void main() {
     await page('telegram');
     expect(says('Connected'), findsOneWidget);
     expect(says('Answered just now'), findsOneWidget);
-    expect(says('38 ms'), findsOneWidget);
     await shoot(tester, 'connection-page-well');
     await page('teams');
     expect(says('Teams isn\'t answering right now. Uplink will keep trying.'), findsOneWidget);
@@ -207,6 +208,18 @@ void main() {
       expect(inTile('discord', find.text('Reconnecting…')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await shoot(tester, 'connect-window-$theme');
+      // Out of sight while a window over it is up.
+      double shown() => tester.widget<AnimatedOpacity>(find.descendant(of: find.byType(ConnectWindow), matching: find.byType(AnimatedOpacity)).first).opacity;
+      expect(shown(), 1);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+      unawaited(navigator.push(PageRouteBuilder<void>(opaque: false, pageBuilder: (_, _, _) => const SizedBox.expand())));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(shown(), 0);
+      navigator.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(shown(), 1);
       ConnectionCheck.instance.said(net('discord'), true);
       net('slack').answer = _well(20);
       await ConnectionCheck.instance.checkAll(byHand: true);

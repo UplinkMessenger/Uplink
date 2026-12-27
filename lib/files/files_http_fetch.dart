@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'files_api.dart' show FilesError;
 import 'files_http.dart';
 
@@ -26,18 +28,16 @@ class FetchFilesHttp implements FilesHttp {
 
   @override
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
-    if (_closed) throw FilesError(0, 'Stopped.');
-    final sent = {
-      for (final e in headers.entries)
-        if (e.key.toLowerCase() != 'content-length') e.key: e.value,
-    };
+    if (_closed) throw FilesError.issue(core.FileIssue.stopped);
+    final names = headers.keys.toList();
+    final sent = {for (final i in core.filesFetchHeaders(names)) names[i]: headers[names[i]]!};
     final FilesAnswer got;
     try {
       got = await _fetch(method, url, sent, body == null ? null : (body is Uint8List ? body : Uint8List.fromList(body)));
     } on FilesError {
       rethrow;
     } catch (e) {
-      throw FilesError(0, 'Can\'t reach the files server (${_said(e)}).');
+      throw FilesError.issue(core.FileIssue.fetch, '$e');
     }
     // The body passed through, each error in it a FilesError of status 0, and ended with one where [close] came first.
     late final StreamController<List<int>> out;
@@ -46,7 +46,7 @@ class FetchFilesHttp implements FilesHttp {
       onListen: () {
         sub = got.body.listen(
           out.add,
-          onError: (Object e) => out.addError(e is FilesError ? e : FilesError(0, 'Can\'t reach the files server (${_said(e)}).')),
+          onError: (Object e) => out.addError(e is FilesError ? e : FilesError.issue(core.FileIssue.fetch, '$e')),
           onDone: () {
             _open.remove(out);
             out.close();
@@ -61,13 +61,8 @@ class FetchFilesHttp implements FilesHttp {
       },
     );
     _open.add(out);
-    return (status: got.status, body: out.stream);
-  }
-
-  /// What went wrong, in a few words: the first line of it.
-  static String _said(Object e) {
-    final t = '$e'.split('\n').first;
-    return t.length > 120 ? '${t.substring(0, 120)}…' : t;
+    final wait = FilesWait.of(got);
+    return (status: got.status, body: wait == null ? out.stream : FilesWait(out.stream, wait));
   }
 
   @override
@@ -75,7 +70,7 @@ class FetchFilesHttp implements FilesHttp {
     _closed = true;
     if (!force) return;
     for (final c in [..._open]) {
-      c.addError(FilesError(0, 'Stopped.'));
+      c.addError(FilesError.issue(core.FileIssue.stopped));
       unawaited(c.close());
     }
     _open.clear();

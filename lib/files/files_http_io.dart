@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'files_api.dart' show FilesError;
 import 'files_http.dart';
 
 /// The app's way to the relay's files routes: dart:io's HttpClient (lib/files/files_http.dart). What it always was,
 /// moved out of FilesApi so a browser can put its own `fetch` in its place.
 class IoFilesHttp implements FilesHttp {
-  IoFilesHttp([HttpClient? client, this.idle = filesIdle]) : _http = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 15));
+  IoFilesHttp([HttpClient? client, Duration? idle])
+      : idle = idle ?? filesIdle,
+        _http = client ?? (HttpClient()..connectionTimeout = Duration(milliseconds: filesPace.connect));
   final HttpClient _http;
   final Duration idle;
 
@@ -15,6 +19,7 @@ class IoFilesHttp implements FilesHttp {
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
     try {
       final req = await _http.openUrl(method, url);
+      req.followRedirects = false;
       headers.forEach(req.headers.set);
       if (body != null) {
         req.contentLength = body.length;
@@ -32,26 +37,22 @@ class IoFilesHttp implements FilesHttp {
         sink.addError(TimeoutException('Waiting for files data'));
         sink.close();
       });
-      return (status: res.statusCode, body: timed.transform<List<int>>(StreamTransformer.fromHandlers(handleError: (e, st, sink) => sink.addError(_offline(e), st))));
-    } on SocketException catch (e) {
-      throw FilesError(0, 'Can\'t reach the files server (${e.osError?.message ?? e.message}).');
-    } on HttpException catch (e) {
-      throw FilesError(0, 'Can\'t reach the files server (${e.message}).');
-    } on TimeoutException {
-      throw FilesError(0, 'The files server didn\'t answer.');
-    } on HandshakeException {
-      throw FilesError(0, 'Can\'t reach the files server securely.');
+      final incoming = timed.transform<List<int>>(StreamTransformer.fromHandlers(handleError: (e, st, sink) => sink.addError(_offline(e) ?? e, st)));
+      return (status: res.statusCode, body: FilesWait.withHeader(incoming, res.headers['retry-after']?.firstOrNull));
+    } catch (e) {
+      final failure = _offline(e);
+      if (failure == null) rethrow;
+      throw failure;
     }
   }
 
-  /// What went wrong reaching the relay, as FilesError's status 0 where it is the connection's.
-  static Object _offline(Object e) => switch (e) {
-        FilesError() => e,
-        SocketException() => FilesError(0, 'Can\'t reach the files server (${e.osError?.message ?? e.message}).'),
-        HttpException() => FilesError(0, 'Can\'t reach the files server (${e.message}).'),
-        TimeoutException() => FilesError(0, 'The files server didn\'t answer.'),
-        HandshakeException() => FilesError(0, 'Can\'t reach the files server securely.'),
-        _ => e,
+  /// A socket failure means the same before headers and in the middle of the body.
+  static FilesError? _offline(Object e) => switch (e) {
+        SocketException() => FilesError.issue(core.FileIssue.connection, e.osError?.message ?? e.message),
+        HttpException() => FilesError.issue(core.FileIssue.connection, e.message),
+        TimeoutException() => FilesError.issue(core.FileIssue.timeout),
+        HandshakeException() => FilesError.issue(core.FileIssue.secure),
+        _ => null,
       };
 
   @override

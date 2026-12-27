@@ -1,5 +1,6 @@
 // Builds the Android app: its signing, its Android libraries and the native code it carries, for arm64 phones alone.
-// The Rust libraries are taken from build/, where tool/build/build-p2p.sh and tool/build/build-update.sh leave them.
+// The library of native/p2p is taken from build/, where tool/build/build-p2p.sh leaves it. Flutter builds the core
+// (native/core) and puts it in by itself.
 import java.util.Properties
 
 plugins {
@@ -61,8 +62,6 @@ android {
     // and is otherwise the same.
     sourceSets { getByName("main") { jniLibs.srcDir("../../build/p2p/android") } }
 
-    sourceSets { getByName("main") { jniLibs.srcDir("../../build/uplink-update/android") } }
-
     // voicefx (native/voicefx): RNNoise and the microphone's gain, for calls (VoiceFx.kt).
     externalNativeBuild {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
@@ -98,14 +97,27 @@ flutter {
     source = "../.."
 }
 
+// The tests run on this computer's Java, so they need the core (native/core, Core.kt) built for it.
+val coreForTests = tasks.register<Exec>("coreForTests") {
+    workingDir = file("../../native/core")
+    commandLine("cargo", "build", "--quiet", "--profile", "quick", "--locked", "--features", "jni")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(coreForTests)
+    val built = file("../../native/core/target/quick").path
+    // A new Rust library can change test results even when the Kotlin classes are identical.
+    inputs.file(file(built).resolve(System.mapLibraryName("uplink_core")))
+    inputs.property("testHub", providers.environmentVariable("GHOST_TEST_HUB").orElse(""))
+    systemProperty("java.library.path", built)
+    systemProperty("uplink.core", built)
+}
+
 dependencies {
     // WebRTC's classes, for VoiceFx.kt's hook into flutter_webrtc's capture processing: compiled against only, since
     // flutter_webrtc brings the library itself. The same version flutter_webrtc 1.6.3 uses.
     compileOnly("io.github.webrtc-sdk:android:150.7871.04")
     // Reads the QR code a computer shows to pair with (ScanActivity.kt): on the phone, with nothing from Google Play.
     implementation("com.google.zxing:core:3.5.3")
-    // The built-in VPN's tunnel (VpnTunnel.kt): WireGuard's own userspace backend (wireguard-go) under VpnService.
-    implementation("com.wireguard.android:tunnel:1.0.20230706")
     // Summaries of unread conversations on the phone itself (Summaries.kt): Android's own on-device model (Gemini
     // Nano, through AICore) by ML Kit's GenAI Summarization API, in beta. Nothing is sent anywhere; a phone without
     // it says so.
@@ -124,6 +136,12 @@ dependencies {
     implementation("com.yubico.yubikit:android:3.1.0")
     implementation("com.yubico.yubikit:fido:3.1.0")
     testImplementation("junit:junit:4.13.2")
+    // The 0.16.6 upgrade fixtures use Android's own SharedPreferences and SQLite on the JVM.
+    testImplementation("org.robolectric:robolectric:4.14.1")
     // Android's own org.json is a stub on the JVM: the desktop link's tests (DeskSessionTest) need a real one.
     testImplementation("org.json:json:20240303")
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
 }

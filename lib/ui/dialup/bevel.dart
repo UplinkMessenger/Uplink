@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -83,13 +84,7 @@ class DialupColors {
   /// The colour [address] keeps in a room of many: one of [names], picked by the address alone, so a person is the
   /// same colour in every room and on every phone.
   Color nameFor(String address) {
-    final key = address.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '');
-    final tail = key.length > 10 ? key.substring(key.length - 10) : key;
-    var h = 0;
-    for (final c in tail.codeUnits) {
-      h = (h * 31 + c) & 0x7fffffff;
-    }
-    return names[h % names.length];
+    return names[core.faceShade(address, names.length)];
   }
 }
 

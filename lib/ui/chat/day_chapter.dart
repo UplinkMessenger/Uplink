@@ -2,6 +2,7 @@
 /// it the hours it was talked in. A quieter one is the small line it always was.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -25,16 +26,18 @@ class DayTalk {
   static DayTalk? of(int first, int Function(int i) at, {bool Function(int i)? quiet}) {
     final from = DateTime.fromMillisecondsSinceEpoch(at(first)), day = DateTime(from.year, from.month, from.day);
     final start = day.millisecondsSinceEpoch, end = DateTime(from.year, from.month, from.day + 1).millisecondsSinceEpoch;
-    final quarters = List<int>.filled(parts, 0);
-    var count = 0;
-    for (var i = first; i >= 0; i--) {
-      final ms = at(i);
-      if (ms < start || ms >= end) break;
-      if (quiet?.call(i) ?? false) continue;
-      quarters[((ms - start) ~/ (15 * 60 * 1000)).clamp(0, parts - 1)]++;
-      count++;
+    core.DaySample? part;
+    // Work a screenful at a time. The next day can start anywhere, including inside the first batch.
+    for (var i = first; i >= 0; i -= 32) {
+      final stop = math.max(-1, i - 32);
+      part = core.railDay(
+        start: start, end: end, prior: part,
+        times: [for (var j = i; j > stop; j--) at(j)],
+        quiet: [for (var j = i; j > stop; j--) quiet?.call(j) ?? false],
+      );
+      if (part.finished) break;
     }
-    return count < fewest ? null : DayTalk._(day, count, quarters);
+    return part == null || !part.show ? null : DayTalk._(day, part.count, part.buckets);
   }
 
   /// Fewer messages than this are not a chapter.
@@ -145,7 +148,7 @@ class _DayChapterState extends State<DayChapter> with SingleTickerProviderStateM
               Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                 Text(name, maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
                 SizedBox(width: t.space(2)),
-                Flexible(child: Text('$month  ·  $count', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+                Flexible(child: Text(month, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
               ]),
               SizedBox(height: t.space(2)),
               SizedBox(height: 26, width: double.infinity, child: RepaintBoundary(child: CustomPaint(painter: _HoursPainter(_clock, _from, _to, ink: ink, color: widget.color, back: Directionality.of(context) == TextDirection.rtl)))),

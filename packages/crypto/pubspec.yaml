@@ -1,0 +1,13 @@
+# What the app seals, signs and opens with. The work itself is done by the core (native/core/src/crypto).
+name: uplink_crypto
+description: Uplink's keys, seals, packets and accounts, over the core that does their arithmetic.
+version: 0.13.59
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  uplink_core:
+    path: ../../native/core/dart
+

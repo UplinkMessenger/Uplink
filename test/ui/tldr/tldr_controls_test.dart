@@ -38,8 +38,10 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../inbox/inbox_account_helper_test.dart' as helper show FakeHelper, settle;
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
+import '../../support/space_store.dart';
 
 class _Phone implements SmsCalls, PhoneSide {
   _Phone(this.phone);
@@ -130,6 +132,8 @@ void main() {
       _ => null,
     };
     Voice.instance.testApp = app;
+    Scheduled.instance.start(app);
+    Snoozed.instance.start(app);
     Voice.instance.clearRead();
     room = VoiceChannel(seed: 'd8' * 32, name: 'Studio', kind: SpaceKind.voice);
   });
@@ -322,8 +326,8 @@ void main() {
   testWidgets('Upcoming settings offer scheduled conversations without exposing their message text', (t) async {
     Voice.instance.own = [room];
     final time = now.add(const Duration(minutes: 25));
-    Scheduled.instance.add((kind: 'text', target: '1', who: 'Kai'), 'Private one', time);
-    Scheduled.instance.add((kind: 'space', target: room.seed, who: 'Studio'), 'Private two', time);
+    await Scheduled.instance.add((kind: 'text', target: '1', who: 'Kai'), 'Private one', time);
+    await Scheduled.instance.add((kind: 'space', target: room.seed, who: 'Studio'), 'Private two', time);
     await open(t, '[["upcoming",0,0,12,6]]');
     await tap(t, by('edit'));
     await options(t, 'upcoming');
@@ -509,7 +513,7 @@ void main() {
       ]);
     Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
     final chat = Snoozed.space(room.room);
-    Snoozed.instance.snoozeMessage(chat, 'deleted', now.add(const Duration(hours: 3)), words: 'Expired message');
+    await Snoozed.instance.snoozeMessage(chat, 'deleted', now.add(const Duration(hours: 3)), words: 'Expired message');
     await open(t, '[["followUps",0,0,12,6]]', shell: true);
     expect(inside('followUps', 'Expired message'), findsNothing);
     await tap(t, inside('followUps', 'Open thread'));
@@ -524,7 +528,7 @@ void main() {
       owner: '',
       manifest: CircleManifest(owner: '', version: 1, name: 'Drawing', spaces: [CircleSpace.make('Lounge')]),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     room = circle.channels.single;
     Voice.instance.putLook(room.room, ['ava']);
     Voice.instance.putHangout(
@@ -537,10 +541,7 @@ void main() {
     expect(inside('live', 'Drawing · Lounge'), findsOneWidget);
     await tap(
       t,
-      find.descendant(
-        of: by('widget-live'),
-        matching: find.byWidgetPredicate((w) => w is IconTap && w.label == 'Join'),
-      ),
+      inside('live', 'Join'),
     );
     expect(joined, [room.room]);
     expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.room, room.room);
@@ -558,7 +559,7 @@ void main() {
         spaces: [CircleSpace.make('Hall'), CircleSpace.make('Lounge', order: 1)],
       ),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     final hall = circle.channels.first;
     room = circle.channels.last;
     Voice.instance.putLook(hall.room, ['mia']);
@@ -603,7 +604,7 @@ void main() {
         ],
         _ => null,
       };
-    final discord = AccountHelper(discordService, link: () async => link, folder: dir.path);
+    final discord = AccountHelper(discordService, link: () async => link.lines, folder: dir.path);
     addTearDown(() {
       discord.dispose();
       dir.deleteSync(recursive: true);
@@ -705,7 +706,7 @@ void main() {
         spaces: [for (var i = 0; i < 10; i++) CircleSpace.make('Chapter $i', kind: SpaceKind.text, order: i)],
       ),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     final scope = TldrScope.circle(circle);
     scope.setEnabled(app, true);
     app.setFlag('summaries', true);
@@ -873,7 +874,7 @@ void main() {
     expect(by('ai-thinking'), findsNothing);
     await tap(t, by('week'));
     expect(find.text('Start weekly catch-up'), findsNothing);
-    expect(find.text('Weekly catch-up'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('choice-menu')), matching: find.text('Weekly catch-up')), findsOneWidget);
     await close(t);
   });
 }

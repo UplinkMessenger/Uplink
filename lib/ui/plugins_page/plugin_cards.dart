@@ -33,9 +33,6 @@ Widget _addOrAdded(BuildContext context, GhostPlugin plugin, {required bool adde
   final t = context.tokens;
   final c = PluginHues.of(t, plugin.hue);
   if (plugin is StuckPackPlugin) return const SizedBox.shrink();
-  if (added && plugin.home == FeatureHome.connections) {
-    return MarketButton(key: ValueKey('plugins-added-${plugin.id}'), label: 'Manage', look: MarketButtonLook.ring, onPress: onAdd);
-  }
   if (added) return MarketAdded(key: ValueKey('plugins-added-${plugin.id}'), name: plugin.name, color: onColour && !isBevelChrome(t) ? c.on : null);
   if (adding) return MarketButton(key: ValueKey('plugins-adding-${plugin.id}'), label: 'Adding…', look: onColour ? MarketButtonLook.glass : MarketButtonLook.filled, color: c.start, onColor: c.on, onPress: null);
   return MarketButton(
@@ -99,7 +96,7 @@ Widget? pluginLabelTags(BuildContext context, GhostPlugin plugin) {
 /// One plugin on a shelf: its tile, its name, its line, and Add or that it is added; pressed, its page. [wide] is a
 /// card standing in a grid, its colour across its head; otherwise a row, a phone's, its tile at its start.
 class PluginCard extends StatelessWidget {
-  const PluginCard({super.key, required this.plugin, required this.added, required this.onAdd, required this.onOpen, this.onMenu, this.wide = false, this.selected = false, this.adding = false, this.compact = false});
+  const PluginCard({super.key, required this.plugin, required this.added, required this.onAdd, required this.onOpen, this.onMenu, this.wide = false, this.selected = false, this.adding = false, this.compact = false, this.settled = false});
 
   /// Held, or pressed with a mouse's other button: open it, add it or take it off, report it.
   final VoidCallback? onMenu;
@@ -119,6 +116,10 @@ class PluginCard extends StatelessWidget {
 
   /// Its page is the one open beside the shelves.
   final bool selected;
+
+  /// On a page of what is added alone, where no card says "Added".
+  final bool settled;
+  bool get unmarked => settled && added && plugin is! StuckPackPlugin;
 
   Widget _compact(BuildContext context) {
     final t = context.tokens;
@@ -146,8 +147,10 @@ class PluginCard extends StatelessWidget {
                     Text(plugin.tagline, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 13, height: 1.35, color: t.color('app-ink-2'))),
                     if (from != null) ...[const SizedBox(height: 3), from],
                   ])),
-                  const SizedBox(width: 10),
-                  if (added || adding || plugin is StuckPackPlugin)
+                  if (!unmarked) const SizedBox(width: 10),
+                  if (unmarked)
+                    const SizedBox.shrink()
+                  else if (added || adding || plugin is StuckPackPlugin)
                     addOrAdded(context, plugin, added: added, onAdd: onAdd, adding: adding)
                   else
                     MarketButton(
@@ -172,7 +175,7 @@ class PluginCard extends StatelessWidget {
     final soft = bevel ? DialupColors.of(t).onChrome : t.color('app-ink-2');
     final name = Text(plugin.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: bevel ? 'bold' : 'semibold', color: ink));
     final line = Text(plugin.tagline, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), height: 1.35, color: soft));
-    final end = addOrAdded(context, plugin, added: added, onAdd: onAdd, adding: adding);
+    final end = unmarked ? null : addOrAdded(context, plugin, added: added, onAdd: onAdd, adding: adding);
     if (!wide || bevel) {
       // A row card's source line has its tags after it, where a grid card has them under its line.
       final from = pluginSourceLine(context, plugin, labels: true);
@@ -194,8 +197,7 @@ class PluginCard extends StatelessWidget {
                 children: [name, if (from != null) ...[SizedBox(height: t.lenOf('0.1rem')), from], SizedBox(height: t.lenOf('0.15rem')), line],
               ),
             ),
-            SizedBox(width: t.space(2)),
-            end,
+            if (end != null) ...[SizedBox(width: t.space(2)), end],
           ],
         ),
       );
@@ -247,9 +249,11 @@ class PluginCard extends StatelessWidget {
                   SizedBox(height: t.lenOf('0.15rem')),
                   line,
                   if (tags != null) ...[SizedBox(height: t.space(2)), tags],
-                  SizedBox(height: t.space(3)),
-                  const Spacer(),
-                  Align(alignment: AlignmentDirectional.centerEnd, child: end),
+                  if (end != null) ...[
+                    SizedBox(height: t.space(3)),
+                    const Spacer(),
+                    Align(alignment: AlignmentDirectional.centerEnd, child: end),
+                  ],
                 ],
               ),
             ),

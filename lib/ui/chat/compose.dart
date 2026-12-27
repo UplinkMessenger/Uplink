@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -57,14 +58,12 @@ class _ComposeScreenState extends State<ComposeScreen> {
   int _waiting = 0;
   Timer? _debounce;
 
-  /// The most people shown from one network: the list is the phone's first.
-  static const _mostEach = 6;
 
   @override
   void initState() {
     super.initState();
-    for (final a in widget.addresses) {
-      if (_to.any((p) => p.address == a)) continue;
+    for (final i in core.chatRecipientAdditions(const [], widget.addresses)) {
+      final a = widget.addresses[i];
       final recipient = Person(address: a);
       _to.add(recipient);
       unawaited(_label(recipient));
@@ -101,7 +100,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   void _search(String q) {
     _debounce?.cancel();
     final asked = ++_asked;
-    _debounce = Timer(const Duration(milliseconds: 120), () async {
+    _debounce = Timer(Duration(milliseconds: core.composePlan(q).waitMs), () async {
       unawaited(_searchNetworks(q, asked));
       final found = await Sms.instance.searchContacts(q).catchError((Object _) => const <Map<String, String?>>[]);
       // Only the newest search's: a slow answer to an older one took its place.
@@ -117,10 +116,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
   /// The people [q] finds on every network signed in, each asked on its own: one that fails or is slow holds up
   /// nobody else's. Nobody for nothing typed.
   Future<void> _searchNetworks(String q, int asked) async {
-    final networks = q.trim().isEmpty ? const <InboxNetwork>[] : Inbox.instance.ready;
-    // Each network's people are shown as they come, in the networks' own order: they were all held back for the slowest,
-    // up to eight seconds.
-    final found = List<List<InboxContact>>.filled(networks.length, const []);
+    final plan = core.composePlan(q);
+    final networks = plan.networks ? Inbox.instance.ready : const <InboxNetwork>[];
+    // Each network's people are shown as they come, under those already there: a slow one moves nobody.
     if (mounted && asked == _asked) {
       setState(() {
         _onNetworks = const [];
@@ -128,12 +126,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
       });
     }
     await Future.wait([
-      for (final (i, n) in networks.indexed)
-        n.findPeople(q).timeout(const Duration(seconds: 8)).then((list) => list.take(_mostEach).toList(), onError: (Object _) => const <InboxContact>[]).then((list) {
+      for (final n in networks)
+        n.findPeople(q).timeout(Duration(milliseconds: plan.timeoutMs)).then((list) => list.take(plan.mostEach).toList(), onError: (Object _) => const <InboxContact>[]).then((list) {
           if (!mounted || asked != _asked) return;
-          found[i] = list;
           setState(() {
-            _onNetworks = [for (final l in found) ...l];
+            _onNetworks = [..._onNetworks, ...list];
             _waiting--;
           });
         }),
@@ -145,15 +142,13 @@ class _ComposeScreenState extends State<ComposeScreen> {
 
   /// What is typed can be written to as it stands: a phone number (three or more digits and their punctuation) or an
   /// email address.
-  bool get _typedNumber {
-    final q = _field.text.trim();
-    return (RegExp(r'^[+()\-\s0-9.]+$').hasMatch(q) && RegExp(r'\d').allMatches(q).length >= 3) ||
-        RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(q);
-  }
+  core.RecipientView get _view => core.composeRecipientView(
+    query: _field.text, chosen: _to.isNotEmpty, matches: _matches.isNotEmpty, network: _onNetworks.isNotEmpty,
+  );
 
   /// Adds [p] to who it is to (once), and clears the field for the next.
   void _add(Person p) {
-    if (!_to.any((x) => x.address == p.address)) setState(() => _to.add(p));
+    if (core.chatRecipientAdditions([for (final x in _to) x.address], [p.address]).isNotEmpty) setState(() => _to.add(p));
     _field.clear();
     _search('');
     _focus.requestFocus();
@@ -161,7 +156,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
 
   /// On to the conversation with the people chosen (a number still in the field among them), carrying the draft.
   Future<void> _next() async {
-    if (_typedNumber) _add(Person(address: _field.text.trim()));
+    if (_view.typed case final address?) _add(Person(address: address));
     if (_to.isEmpty) return;
     final addresses = _to.map((p) => p.address).toList();
     if (listEquals(_opening, addresses)) return;
@@ -195,7 +190,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final gutter = t.space(4);
-    final ready = _to.isNotEmpty || _typedNumber;
+    final plan = _view;
+    final ready = plan.ready;
     // Dial-Up: Next is one of the era's raised buttons on the title bar, and the field a white box sunk into the page.
     final dialup = isBevelChrome(t);
     return GhostPage(
@@ -256,10 +252,13 @@ class _ComposeScreenState extends State<ComposeScreen> {
             enterKeyHint: TextInputAction.next,
             autoCorrect: false,
             onChange: (v) { setState(() {}); _search(v); },
-            onSubmitted: (_) => _typedNumber ? _add(Person(address: _field.text.trim())) : _next(),
+            onSubmitted: (_) {
+              final typed = _view.typed;
+              typed == null ? unawaited(_next()) : _add(Person(address: typed));
+            },
           )),
         ),
-        if (_to.isEmpty) PeopleLookup(query: _field.text, open: _openOn),
+        if (plan.lookup) PeopleLookup(query: _field.text, open: _openOn),
         Expanded(
           child: Builder(builder: (context) {
             final items = <WidgetBuilder>[];
@@ -268,11 +267,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
               if (key != null) indexByKey[key] = items.length;
               items.add(build);
             }
-            if (_typedNumber) {
-              final address = _field.text.trim();
+            if (plan.typed case final address?) {
               add((_) => _ContactRow(
                 person: Person(address: address),
-                line: 'Send to $address',
+                line: '',
                 onPress: () => _add(Person(address: address)),
               ));
             }
@@ -312,7 +310,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 ),
               ));
             }
-            return _results(dialup, _typedNumber || _matches.isNotEmpty || (_to.isEmpty && _onNetworks.isNotEmpty), gutter, ListView.builder(
+            return _results(dialup, plan.results, gutter, ListView.builder(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.only(bottom: t.space(4)),
               itemCount: items.length,

@@ -11,6 +11,7 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'channels.dart';
 import 'voice.dart';
@@ -54,18 +55,15 @@ class CallCaptions extends ChangeNotifier {
   VoiceSession? _session;
   bool _writing = false;
 
-  /// The lines now: the newest few finished ones, and each person's line still being said.
-  final List<CaptionLine> lines = [];
-  final Map<String, CaptionLine> _going = {};
+  core.CaptionBook _book = (next: 0, lines: const [], translate: null);
 
-  /// What to show: finished lines from the last half minute, then lines still being said, the newest last.
-  List<CaptionLine> get shown {
-    final now = DateTime.now();
-    return [
-      for (final l in lines) if (now.difference(l.at) < const Duration(seconds: 30)) l,
-      ..._going.values,
-    ].reversed.take(4).toList().reversed.toList();
-  }
+  CaptionLine _line(core.CaptionWords line) => CaptionLine(
+    from: line.who, words: line.words, done: line.done, at: DateTime.fromMicrosecondsSinceEpoch(line.atUs), shown: line.shown,
+  );
+
+  List<CaptionLine> get lines => core.captionShown(_book, null).map(_line).toList();
+
+  List<CaptionLine> get shown => core.captionShown(_book, DateTime.now().microsecondsSinceEpoch).map(_line).toList();
 
   /// Follows the call [Voice] is in: writes this device's voice out while anyone wants captions.
   void follow() {
@@ -74,8 +72,7 @@ class CallCaptions extends ChangeNotifier {
       _session?.removeListener(_check);
       _session?.onCaption = null;
       _session = s;
-      lines.clear();
-      _going.clear();
+      _book = core.captionLeave(_book);
       s?.addListener(_check);
       s?.onCaption = _heard;
     }
@@ -86,7 +83,7 @@ class CallCaptions extends ChangeNotifier {
   /// (deafened counts as muted). Runs on every change of the session.
   void _check() {
     final s = _session;
-    final want = s != null && s.joined && s.anyoneWantsCaptions && supported;
+    final want = s != null && core.captionRecognize(joined: s.joined, requested: s.anyoneWantsCaptions, supported: supported);
     if (want != _writing) {
       _writing = want;
       if (want) {
@@ -103,7 +100,7 @@ class CallCaptions extends ChangeNotifier {
   /// muted or deafened.
   void _ownHeard(String words, bool done) {
     final s = _session;
-    if (s == null || words.trim().isEmpty || s.roomMicOff) return;
+    if (s == null || !core.captionAudible(s.roomMicOff, words)) return;
     s.sayCaption(words, done: done);
     _put('me', words, done, mine: true);
   }
@@ -113,24 +110,16 @@ class CallCaptions extends ChangeNotifier {
   /// Takes a line from [from]: an unfinished one replaces that person's line in progress; a finished one joins
   /// [lines] (the newest 20 are kept) and, where it is someone else's, is translated in place once [translate] answers.
   void _put(String from, String words, bool done, {bool mine = false}) {
-    final line = CaptionLine(from: from, words: words, done: done, at: DateTime.now());
-    if (done) {
-      _going.remove(from);
-      lines.add(line);
-      if (lines.length > 20) lines.removeAt(0);
-      final t = translate;
-      if (!mine && t != null) {
-        unawaited(t(words).then((to) {
-          if (to == null || to == words) return;
-          final i = lines.indexOf(line);
-          if (i >= 0) {
-            lines[i] = line.translated(to);
-            notifyListeners();
-          }
-        }));
-      }
-    } else {
-      _going[from] = line;
+    _book = core.captionPut(book: _book, who: from, words: words, done: done, mine: mine, nowUs: DateTime.now().microsecondsSinceEpoch);
+    final id = _book.translate, translator = translate;
+    if (id != null && translator != null) {
+      unawaited(translator(words).then((to) {
+        if (to == null) return;
+        final next = core.captionTranslate(book: _book, id: id, words: to);
+        if (next == null) return;
+        _book = next;
+        notifyListeners();
+      }));
     }
     notifyListeners();
   }

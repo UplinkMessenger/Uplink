@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode, visibleForTesting;
 import '../platform_info.dart';
 
-import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../standalone/bookkeeping.dart';
+import '../standalone/record_file.dart';
 import 'link/link.dart';
 import 'platform.dart';
 import 'private_files.dart';
@@ -39,21 +41,16 @@ class DeskStore implements LinkStore {
   final bool keychain;
   final DeskProfile profile;
 
-  /// The name the pairing's key is kept under in the Keychain.
-  static const _account = 'pairing-key';
-  static const _linkAccount = 'pairing-link';
-  static const _otherAccount = 'pairing-key-next';
-  static const _otherLinkAccount = 'pairing-link-next';
-
   /// A local `flutter build macos --release` is still signed ad hoc. Decide once
   /// before opening any store, including the helpers that use [defaultDir].
   static Future<DeskStore> forLaunch({required bool macOS, String? folder, bool keychain = const bool.fromEnvironment('GHOST_DESK_KEYCHAIN', defaultValue: kReleaseMode)}) async {
-    final localMac = macOS && (!keychain || !await MacPlatform.hasSigningTeam());
+    final signing = core.deskSigning(mac: macOS, keychain: keychain, signed: macOS && keychain && await MacPlatform.hasSigningTeam());
+    final localMac = signing.local;
     final profile = DeskProfile.resolve(folder: folder, localMac: localMac);
     if (profile.isolated) await profile.ensureAccessible();
     DeskProfile.localMac = localMac;
     DeskProfile.activate(profile);
-    return DeskStore(profile.dataDir, keychain: keychain && !localMac, profile: profile);
+    return DeskStore(profile.dataDir, keychain: signing.vault, profile: profile);
   }
 
   /// A preview without the Keychain needs its own profile. Otherwise it could
@@ -87,7 +84,7 @@ class DeskStore implements LinkStore {
   // it refuses a key it doesn't know in the other.
   // A new snapshot invalidates the old overlays *at the rename*, even if
   // the process dies before the obsolete files can be unlinked.
-  static const _revisionKey = '__uplink_activity_base_v1';
+  List<core.Kept> _halves = const [];
   File _overlay(String name) => File('${dir.path}/prefs.$name.json');
   File get _activity => _overlay('activity');
   File get _marks => _overlay('marks');
@@ -101,21 +98,6 @@ class DeskStore implements LinkStore {
   // snapshot, whatever it changes.
   int _size = 0;
   bool _marked = false, _torn = false;
-
-  // A long snapshot is made into bytes by a worker: made here, it held the
-  // screen. A short one is made sooner than a worker starts. The JSON and its
-  // key order are the same, and so is its turn among the writes.
-  static final _jsonBytes = JsonUtf8Encoder();
-
-  static Future<List<int>> _checkpoint(Map<String, String> values) async {
-    final length = values.values.fold(0, (n, value) => n + value.length);
-    if (length >= 256 * 1024) return runAside(() => _jsonBytes.convert(values));
-    assert(() {
-      encoded += values.keys.fold(length, (n, key) => n + key.length);
-      return true;
-    }());
-    return _jsonBytes.convert(values);
-  }
 
   /// For a test: the files put in place since this was last cleared, by name, how many times and with how many bytes.
   @visibleForTesting
@@ -131,8 +113,19 @@ class DeskStore implements LinkStore {
       written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + bytes.length);
       return true;
     }());
-    final tmp = File('${target.path}.$pid.${_writes++}.tmp');
-    await tmp.create(exclusive: true);
+    // A process can die after creating the temporary file. A later
+    // process with the same pid starts counting at zero again. Leave
+    // any such file alone and reserve a fresh name for this checkpoint.
+    File tmp;
+    while (true) {
+      tmp = File('${target.path}.$pid.${_writes++}.tmp');
+      try {
+        await tmp.create(exclusive: true);
+        break;
+      } on PathExistsException {
+        if (await FileSystemEntity.type(tmp.path, followLinks: false) != FileSystemEntityType.file) rethrow;
+      }
+    }
     try {
       await tmp.writeAsBytes(bytes, flush: true);
       await tmp.rename(target.path);
@@ -147,24 +140,28 @@ class DeskStore implements LinkStore {
   /// [fold]: marks go into the snapshot itself, as a version from before their overlay keeps them.
   Future<void> _persist(Map<String, String> value, {bool fold = false}) async {
     final previous = _committed;
-    if (!_torn && !(fold && _marked) && previous != null && previous.length == value.length &&
-        value.keys.every((key) => previous[key] == value[key])) {
-      return;
-    }
-    await closeFolder();
-
     final base = _snapshot;
     final revision = _revision;
-    // Deletions and settings changes checkpoint the complete, newest map.
-    if (!_torn && base != null && revision != null && previous != null) {
-      final beside = Bookkeeping.beside(base: base, kept: previous, now: value);
-      final overlays = beside?.map((name, changes) => MapEntry(name, _jsonBytes.convert({'base': revision, 'changes': changes})));
-      final marks = overlays?['marks'];
-      if (overlays != null && !(fold && (_marked || marks != null)) && !Bookkeeping.tooLong(marks?.length ?? 0, _size)) {
+    // Compare existing maps locally. Only changed data crosses the bridge.
+    final plan = core.deskPersist((
+      torn: _torn, fold: fold, marked: _marked, previous: previous != null,
+      same: previous != null && previous.length == value.length && value.keys.every((key) => previous[key] == value[key]),
+      base: base != null, revision: revision != null,
+    ));
+    if (plan == core.DeskPersist.skip) return;
+    await closeFolder();
+    if (plan == core.DeskPersist.delta) {
+      final beside = await Bookkeeping.beside(revision: revision!, base: base!, kept: previous!, now: value);
+      final overlays = beside?.map((name, text) => MapEntry(name, utf8.encode(text)));
+      final delta = overlays == null ? null : core.deskOverlayWrite(
+        marks: overlays['marks']?.length, activity: overlays.containsKey('activity'),
+        record: _size, fold: fold, marked: _marked, torn: _torn,
+      );
+      if (delta != null) {
         _torn = true;
-        for (final MapEntry(key: name, value: bytes) in overlays.entries) {
-          await _replace(_overlay(name), bytes);
-          if (name == 'marks') _marked = true;
+        for (final name in delta.write) {
+          await _replace(_overlay(name), overlays![name]!);
+          _marked = delta.marked;
         }
         _torn = false;
         _committed = value;
@@ -172,18 +169,20 @@ class DeskStore implements LinkStore {
       }
     }
 
-    final next = value.keys.any((key) => Bookkeeping.activity(key) || !fold && Bookkeeping.mark(key))
-        ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes'
-        : null;
-    final bytes = await _checkpoint({...value, _revisionKey: ?next});
+    final snapshot = core.deskSnapshot(
+      keys: value.keys.toList(), fold: fold, micros: DateTime.now().microsecondsSinceEpoch, process: pid, writes: _writes,
+      revision: revision != null,
+    );
+    final next = snapshot.revision;
+    final bytes = await core.settingsEncode(prefs: Bookkeeping.entries(value), revision: next, halves: _halves);
     await _replace(_prefs, bytes);
     _revision = next;
     _snapshot = _committed = value;
     _size = bytes.length;
     _marked = _torn = false;
-    for (final overlay in [if (revision != null) _activity, _marks]) {
+    for (final name in snapshot.retire) {
       try {
-        await overlay.delete();
+        await _overlay(name).delete();
       } on FileSystemException {
         // No overlay yet, or a stale one that the new revision already excludes.
       }
@@ -215,10 +214,6 @@ class DeskStore implements LinkStore {
   // Room cursors often arrive in several waves at launch. Combine these
   // small updates without changing the snapshot format that older releases
   // read. The first update starts a fixed deadline, even under steady traffic.
-  static const _prefsEvery = Duration(milliseconds: 200);
-  static const _bookkeepingEvery = Duration(milliseconds: 1500);
-  static bool _bookkeeping(String? key) =>
-      key == 'relay_host_activity' || key == 'analytics_queue' || (key?.startsWith('hub_room_at|') ?? false);
 
   Map<String, String>? _prefsNext;
   Completer<void>? _batch;
@@ -230,43 +225,33 @@ class DeskStore implements LinkStore {
     return _enqueuePairing(() async {
       try {
         if (!await _pairing.exists()) return null;
-        final o = jsonDecode(await _pairing.readAsString()) as Map<String, dynamic>;
-        final other = o['alternate'] == true;
-        final key = (o['key'] as String?) ?? (keychain ? await MacPlatform.keyRead(other ? _otherAccount : _account) : null);
-        if (key == null) {
-          if (keychain && o['id'] is String) throw const KeychainUnavailable();
-          return null;
+        final text = await _pairing.readAsString();
+        final plan = core.pairReadFile(text, keychain);
+        if (plan == null) return null;
+        String? key, link;
+        var step = core.pairUnlock(plan, null);
+        while (step != core.PairUnlock.recover) {
+          switch (step) {
+            case core.PairUnlock.key:
+              key = await MacPlatform.keyRead(plan.keySlot!);
+              step = core.pairUnlock(plan, (step: step, length: key?.length));
+            case core.PairUnlock.link:
+              link = await MacPlatform.keyRead(plan.linkSlot!);
+              step = core.pairUnlock(plan, (step: step, length: link?.length));
+            case core.PairUnlock.refuse:
+              throw const KeychainUnavailable();
+            case core.PairUnlock.recover:
+              break;
+          }
         }
-        // The key connections are made under now (D7), where the two have changed it: beside the pairing's.
-        final link = (o['link'] as String?) ?? (keychain && o['linked'] == true ? await MacPlatform.keyRead(other ? _otherLinkAccount : _linkAccount) : null);
-        if (keychain && o['linked'] == true && (link == null || link.isEmpty)) throw const KeychainUnavailable();
+        final row = core.pairRecoverFile(text: text, key: key, link: link);
+        if (row == null) return null;
         final phone = PairedPhone(
-          id: o['id'] as String,
-          name: (o['name'] as String?) ?? 'Your phone',
-          key: base64.decode(key),
-          mode: (o['mode'] as String?) ?? 'both',
-          relay: (o['relay'] as String?) ?? '',
-          since: DateTime.fromMillisecondsSinceEpoch((o['since'] as num?)?.toInt() ?? 0),
-          host: o['host'] as String?,
-          port: (o['port'] as num?)?.toInt(),
-          link: link == null || link.isEmpty ? null : base64.decode(link),
+          id: row.id, name: row.name, key: row.key, mode: row.mode, relay: row.relay,
+          since: DateTime.fromMillisecondsSinceEpoch(row.since), host: row.host, port: row.port, link: row.link,
         );
-        // Kept in the file before Windows and Linux had a vault of their own (system_vault.dart): moved in now.
-        // Run inline on the already-held pairing queue rather than awaiting save() (which would deadlock behind load()).
-        if (keychain && (o['key'] != null || o['link'] != null)) {
-          await _saveLocked(
-            gen: gen,
-            id: phone.id,
-            name: phone.name,
-            mode: phone.mode,
-            relay: phone.relay,
-            since: phone.since.millisecondsSinceEpoch,
-            host: phone.host,
-            port: phone.port,
-            key: base64.encode(phone.key),
-            link: phone.link == null ? null : base64.encode(phone.link!),
-          );
-        }
+        // Migrate inside the held queue. Enqueueing another save would wait for this load.
+        if (plan.migrate) await _saveLocked(gen, row);
         return phone;
       } on KeychainUnavailable {
         rethrow;
@@ -276,66 +261,35 @@ class DeskStore implements LinkStore {
     });
   }
 
-  Future<void> _saveLocked({
-    required int gen,
-    required String id,
-    required String name,
-    required String mode,
-    required String relay,
-    required int since,
-    required String? host,
-    required int? port,
-    required String key,
-    required String? link,
-  }) async {
+  Future<void> _saveLocked(int gen, core.PairStored phone) async {
     if (gen != _pairingGen) return;
     await closeFolder();
     if (gen != _pairingGen) return;
-    // Stage replacements in the inactive vault slots. Atomic metadata replacement is the commit point.
-    // A second key failing to save, a disk error or an interrupted save leaves the previous pair usable.
-    Map? prior;
-    if (keychain && await _pairing.exists()) {
-      try {
-        prior = jsonDecode(await _pairing.readAsString()) as Map;
-      } on FormatException {
-        // A malformed file named no usable pairing.
-      }
-    }
-    final replacing = prior != null && (prior['key'] == null || prior['linked'] == true);
-    final other = replacing && prior['alternate'] != true;
-    final account = other ? _otherAccount : _account;
-    final linkAccount = other ? _otherLinkAccount : _linkAccount;
+    final prior = keychain && await _pairing.exists() ? await _pairing.readAsString() : null;
+    final record = core.pairWriteFile(phone: phone, vault: keychain, previous: prior);
+    final slots = record.slots;
+    final publication = record.publication;
     try {
-      if (keychain) {
-        await VaultFiles.writeVerified(account, key);
-        if (gen != _pairingGen) return;
-        if (link != null) await VaultFiles.writeVerified(linkAccount, link);
-        if (gen != _pairingGen) return;
+      for (final step in publication.steps) {
+        switch (step) {
+          case core.PairSaveStep.key:
+            await VaultFiles.writeVerified(slots.account, record.key!);
+            if (gen != _pairingGen) return;
+          case core.PairSaveStep.link:
+            await VaultFiles.writeVerified(slots.link, record.link!);
+            if (gen != _pairingGen) return;
+          case core.PairSaveStep.publish:
+            await PrivateFiles.write(_pairing, record.text);
+        }
       }
-      final text = jsonEncode({
-        'id': id,
-        'name': name,
-        'mode': mode,
-        'relay': relay,
-        'since': since,
-        'host': host,
-        'port': port,
-        if (other) 'alternate': true,
-        if (!keychain) 'key': key,
-        if (keychain && link != null) 'linked': true,
-        if (!keychain && link != null) 'link': link,
-      });
-      await PrivateFiles.write(_pairing, text);
     } catch (_) {
-      if (keychain) {
-        await MacPlatform.keyDelete(account);
-        if (link != null) await MacPlatform.keyDelete(linkAccount);
+      for (final slot in publication.rollback) {
+        await MacPlatform.keyDelete(slot);
       }
       rethrow;
     }
-    if (replacing) {
-      await MacPlatform.keyDelete(other ? _account : _otherAccount);
-      await MacPlatform.keyDelete(other ? _linkAccount : _otherLinkAccount);
+    for (final slot in publication.retire) {
+      await MacPlatform.keyDelete(slot);
     }
   }
 
@@ -343,16 +297,12 @@ class DeskStore implements LinkStore {
   Future<void> save(PairedPhone p) {
     final gen = _pairingGen;
     // Snapshot mutable fields synchronously at call time so later mutations cannot mix across queued writes.
-    final id = p.id;
-    final name = p.name;
-    final mode = p.mode;
-    final relay = p.relay;
-    final since = p.since.millisecondsSinceEpoch;
-    final host = p.host;
-    final port = p.port;
-    final key = base64.encode(p.key);
-    final link = p.link == null ? null : base64.encode(p.link!);
-    return _enqueuePairing(() => _saveLocked(gen: gen, id: id, name: name, mode: mode, relay: relay, since: since, host: host, port: port, key: key, link: link));
+    final core.PairStored row = (
+      id: p.id, name: p.name, mode: p.mode, relay: p.relay,
+      since: p.since.millisecondsSinceEpoch, host: p.host, port: p.port,
+      key: Uint8List.fromList(p.key), link: p.link == null ? null : Uint8List.fromList(p.link!),
+    );
+    return _enqueuePairing(() => _saveLocked(gen, row));
   }
 
   @override
@@ -362,7 +312,7 @@ class DeskStore implements LinkStore {
     return _enqueuePairing(() async {
       final errors = <Object>[];
       if (keychain) {
-        for (final account in const [_account, _linkAccount, _otherAccount, _otherLinkAccount]) {
+        for (final account in core.pairAccounts()) {
           try {
             await MacPlatform.keyDeleteOrThrow(account);
           } catch (e) {
@@ -390,45 +340,57 @@ class DeskStore implements LinkStore {
   Future<Map<String, String>> prefs() async {
     final latest = _prefsNext ?? _writing ?? _committed;
     if (latest != null) return Map.of(latest);
-    final base = <String, String>{};
-    final int size;
+    // A recovery rename must not cross a save or another opening read.
+    final read = _prefsOp.then((_) => _readPrefs());
+    _prefsOp = read.then<void>((_) {}, onError: (_) {});
+    return read;
+  }
+
+  Future<Map<String, String>> _readPrefs() async {
+    if (_committed case final kept?) return Map.of(kept);
+    final bytes = await readRecordBytes(_prefs);
+    if (bytes == null) return {};
+    String? marks;
     try {
-      if (!await _prefs.exists()) return {};
-      final text = await _prefs.readAsString();
-      final raw = jsonDecode(text) as Map;
-      base.addAll({for (final e in raw.entries) '${e.key}': '${e.value}'});
-      size = text.length;
-    } catch (_) {
+      marks = await _marks.readAsString();
+    } on FileSystemException {
+      // A missing or unreadable marks file leaves the snapshot in place.
+    }
+    // Only a completed read can establish damage. Leave a temporarily
+    // unavailable overlay in place and stop before any subsequent save.
+    final overlay = await readRecordBytes(_activity);
+    String? activity;
+    if (overlay != null) {
+      try {
+        activity = utf8.decode(overlay);
+      } on FormatException {
+        // Preserve the original bytes once the base has been checked.
+      }
+    }
+    var opened = await core.desktopSettings(bytes: bytes, marks: marks, activity: activity);
+    if (opened.damaged) {
+      await putRecordAside(_prefs);
       return {};
     }
-    final revision = base.remove(_revisionKey);
+    if (overlay != null && (activity == null || opened.record == null)) {
+      await putRecordAside(_activity);
+      if (activity != null) opened = await core.desktopSettings(bytes: bytes, marks: marks, activity: null);
+    }
+    final record = opened.record;
+    if (record == null) throw const FormatException('Invalid settings record');
+    final base = Bookkeeping.prefs(record.prefs);
     final merged = Map.of(base);
-    if (revision != null && await _activity.exists()) {
-      final patch = jsonDecode(await _activity.readAsString());
-      if (patch is! Map || patch['base'] is! String) throw const FormatException('Invalid activity snapshot');
-      if (patch['base'] == revision) {
-        final changes = Map<String, String>.from(patch['changes'] as Map);
-        if (!changes.keys.every(Bookkeeping.activity)) throw const FormatException('Invalid activity keys');
-        merged.addAll(changes);
-      }
+    for (final patch in [record.marks, record.activity]) {
+      if (patch != null) merged.addAll(Bookkeeping.prefs(patch));
     }
-    // Marks that can't be read are only older ones: the app starts without them.
-    Map<String, String>? marks;
-    if (revision != null) {
-      try {
-        marks = Bookkeeping.read(await _marks.readAsString(), revision, Bookkeeping.mark);
-      } on FileSystemException {
-        // None are kept beside this snapshot.
-      }
-    }
-    merged.addAll(marks ?? const {});
     final newer = _prefsNext ?? _writing ?? _committed;
     if (newer != null) return Map.of(newer);
-    _revision = revision;
+    _revision = record.revision;
+    _halves = record.halves;
     _snapshot = base;
     _committed = merged;
-    _size = size;
-    _marked = marks != null;
+    _size = opened.size;
+    _marked = record.marks != null;
     return Map.of(merged);
   }
 
@@ -463,10 +425,16 @@ class DeskStore implements LinkStore {
   Future<void> savePrefs(Map<String, String> prefs, {String? changedKey}) {
     _prefsNext = Map.of(prefs);
     final batch = _batch ??= Completer<void>();
-    if (PlatformInfo.isMacOS && _bookkeeping(changedKey)) {
-      if (_ordinary == null) _bookkeepingDeadline ??= Timer(_bookkeepingEvery, _commitBatch);
-    } else {
-      _ordinary ??= Timer(_prefsEvery, _commitBatch);
+    final plan = core.deskSaveTimer(
+      mac: PlatformInfo.isMacOS, key: changedKey, ordinary: _ordinary != null, bookkeeping: _bookkeepingDeadline != null,
+    );
+    if (plan.delay != 0) {
+      final timer = Timer(Duration(milliseconds: plan.delay), _commitBatch);
+      if (plan.ordinary) {
+        _ordinary = timer;
+      } else {
+        _bookkeepingDeadline = timer;
+      }
     }
     return batch.future;
   }

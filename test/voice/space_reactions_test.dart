@@ -14,8 +14,11 @@ import 'package:ghost_messaging/ui/chat/reaction_stickers.dart' show ReactionChi
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/voice/space_facts.dart';
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Reactions in spaces and circles: who put which
 /// emoji where, newest word winning; said apart from posts where the relay takes reactions, so a member of a read-only
@@ -67,20 +70,6 @@ class _Route implements VoiceRoute, ReactionRoute {
 }
 
 void main() {
-  test('the newest word wins: on, off, on again, and an old word said again changes nothing', () {
-    final r = SpaceReactions();
-    expect(r.take('m1', 'a', '❤️', on: true, at: 10), isTrue);
-    expect(r.take('m1', 'b', '❤️', on: true, at: 11), isTrue);
-    expect(r.take('m1', 'b', '😂', on: true, at: 12), isTrue);
-    expect(r.of('m1', 'a').map((t) => (t.emoji, t.count, t.mine)).toList(), [('❤️', 2, true), ('😂', 1, false)]);
-    expect(r.take('m1', 'a', '❤️', on: false, at: 20), isTrue);
-    expect(r.take('m1', 'a', '❤️', on: true, at: 15), isFalse, reason: 'older than the word that took it off');
-    expect(r.of('m1', 'a').first.count, 1);
-    expect(r.take('m1', 'a', 'not an emoji', on: true, at: 30), isFalse);
-    final copy = SpaceReactions()..takeAll(jsonDecode(jsonEncode(r.toJson())));
-    expect(copy.of('m1', 'b').map((t) => (t.emoji, t.count, t.mine)).toList(), [('❤️', 1, true), ('😂', 1, true)]);
-  });
-
   group('in a room', () {
     late NetKeys owner, admin, member;
     late Circle circle;
@@ -91,12 +80,12 @@ void main() {
       admin = NetKeys.generate();
       member = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)))};
-      final gs = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantsMessage(ownerKey, 1, grants)));
+      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)))};
+      final gs = NetCrypto.hex(NetCrypto.sign(owner, grantsMessage(ownerKey, 1, grants)));
       final m = await _sign(CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', spaces: [news], adminGrants: grants, grantsVersion: 1, grantsSig: gs), owner);
       circle = Circle(seed: 'c3' * 32, owner: ownerKey, manifest: m);
       Circles.instance.signerOverride = KeysSigner(member);
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
     });
     tearDown(() async {
       Circles.instance.signerOverride = null;
@@ -110,7 +99,7 @@ void main() {
       final store = MemoryHangoutStore()
         ..keepRoster(channel.chatRoom, Roster.first(channel.owner))
         ..keepMessages(channel.chatRoom, [HangoutMessage(id: 'n1', from: admin.id, name: 'Maya', text: 'Book club moves to Friday', at: 1000)]);
-      final room = HangoutRoom(channel: channel, route: route, name: 'Sam', signer: KeysSigner(member), store: store)..mayPost = (id) => Circles.instance.mayPostIn(channel, id);
+      final room = HangoutRoom(channel: channel, route: route, name: 'Sam', signer: KeysSigner(member), store: store)..facts = () => factsFrom(Circles.instance, channel);
       await room.setReadOnly(Circles.instance.readOnlyRoomFor(channel));
       await room.open();
       return (room, route, channel);
@@ -121,13 +110,15 @@ void main() {
       expect(room.mayWrite, isFalse);
       expect(room.mayReact, isTrue);
       final m = room.messages.single;
-      expect(room.react(m, '🎉'), isTrue);
+      expect(await room.react(m, '🎉'), isTrue);
+      await pumpEventQueue();
       expect(route.reacted.single, containsPair('t', 'react'));
       expect(route.reacted.single['e'], '🎉');
       expect(route.reacted.single['on'], isTrue);
       expect(route.said.where((x) => x['t'] == 'react'), isEmpty, reason: 'not as a post the relay would refuse');
       expect(room.reactionsOn(m).single.mine, isTrue);
-      expect(room.react(m, '🎉'), isTrue);
+      expect(await room.react(m, '🎉'), isTrue);
+      await pumpEventQueue();
       expect(route.reacted.last['on'], isFalse);
       expect(room.reactionsOn(m), isEmpty);
       await room.close();
@@ -135,7 +126,8 @@ void main() {
 
     test('with a relay from before, a reaction goes as a kept packet', () async {
       final (room, route, _) = await open(reactions: false);
-      room.react(room.messages.single, '👍');
+      await room.react(room.messages.single, '👍');
+      await pumpEventQueue();
       expect(route.reacted, isEmpty);
       expect(route.said.where((x) => x['t'] == 'react').length, 1);
       await room.close();
@@ -157,10 +149,11 @@ void main() {
       });
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(room.messages.map((m) => m.id), ['n1'], reason: 'no message from a reaction packet');
-      expect(room.reactionsOn(room.messages.single).map((t) => (t.emoji, t.count)).toList(), [('❤️', 2), ('🔥', 1)]);
+      expect(room.reactionsOn(room.messages.single).map((t) => (t.emoji, t.who.length)).toList(), [('❤️', 2), ('🔥', 1)]);
       await room.close();
       // A new room over the same store has them.
       final again = HangoutRoom(channel: channel, route: route, name: 'Sam', store: room.store);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(again.reactionsOn(again.messages.single).length, 2);
     });
   });
@@ -179,15 +172,17 @@ void main() {
     // Earlier than now, so a reaction taken off in the test is the newer word.
     final at = DateTime(2026, 11, 19, 18, 5).millisecondsSinceEpoch;
 
-    /// A room with [said] in it and reactions on them, as [me] sees it.
-    Future<HangoutRoom> room(VoiceChannel channel, NetKeys me, List<HangoutMessage> said, List<(String, String, String)> reacts) async {
+    /// A room with [messages] in it and reactions on them, as [me] sees it.
+    Future<HangoutRoom> room(VoiceChannel channel, NetKeys me, List<HangoutMessage> messages, List<(String, String, String)> reacts) async {
       final store = MemoryHangoutStore()
         ..keepRoster(channel.chatRoom, Roster.first(channel.owner))
-        ..keepMessages(channel.chatRoom, said);
-      final r = HangoutRoom(channel: channel, route: _Route(me.id, channel.key), name: 'Sam', signer: KeysSigner(me), store: store);
-      for (final (i, (msg, who, emoji)) in reacts.indexed) {
-        r.reactions.take(msg, who, emoji, on: true, at: at + i);
+        ..keepMessages(channel.chatRoom, messages);
+      final said = <String, Map<String, Map<String, List<int>>>>{};
+      for (final (i, (id, who, emoji)) in reacts.indexed) {
+        ((said[id] ??= {})[who] ??= {})[emoji] = [1, at + i];
       }
+      store.keepVotes('${channel.chatRoom}:r', jsonEncode(said));
+      final r = HangoutRoom(channel: channel, route: _Route(me.id, channel.key), name: 'Sam', signer: KeysSigner(me), store: store);
       await r.open();
       return r;
     }
@@ -243,18 +238,18 @@ void main() {
       final h = await SpaceHarness.load(tester);
       final owner = NetKeys.generate(), admin = NetKeys.generate(), me = NetKeys.generate(), theo = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)))};
+      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)))};
       final news = CircleSpace(seed: 'a1' * 32, name: 'announcements', kind: SpaceKind.text, extra: const {'rdo': true});
       final m = (await tester.runAsync(() => _sign(CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', spaces: [news], adminGrants: grants), owner)))!;
       final c = Circle(seed: 'c3' * 32, owner: ownerKey, manifest: m);
       Circles.instance.signerOverride = KeysSigner(me);
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       final channel = Circles.instance.bySeed(c.seed)!.channelOf(news);
       final r = await room(channel, me, [
         HangoutMessage(id: 'n1', from: admin.id, name: 'Maya Chen', text: 'Book club moves to Friday at 8. Bring the next three chapters read!', at: at),
         HangoutMessage(id: 'n2', from: owner.id, name: 'Night Owls', text: 'Welcome to everyone who joined this week 👋', at: at + 30 * 60000),
       ], [('n1', theo.id, '👍'), ('n1', me.id, '👍'), ('n1', admin.id, '📚'), ('n2', theo.id, '❤️'), ('n2', admin.id, '🎉'), ('n2', owner.id, '❤️')]);
-      r.mayPost = (id) => Circles.instance.mayPostIn(channel, id);
+      r.knows(factsFrom(Circles.instance, channel));
       for (final (size, label) in [(SpaceHarness.phone, 'phone'), (SpaceHarness.computer, 'computer')]) {
         for (final dark in [false, true]) {
           await h.shoot(tester, GhostPage(title: '# announcements', body: HangoutChat(room: r)), 'space-reactions-circle-$label', size: size, dark: dark);
@@ -282,7 +277,7 @@ void main() {
       await tester.tap(find.descendant(of: second, matching: find.text('❤️')).first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(r.reactionsOn(r.messages.last).firstWhere((t) => t.emoji == '❤️').count, 3);
+      expect(r.reactionsOn(r.messages.last).firstWhere((t) => t.emoji == '❤️').who, hasLength(3));
       // And 👍, yours already, pressed again takes it off.
       await tester.tap(find.descendant(of: first, matching: find.text('👍')).first);
       await tester.pump();

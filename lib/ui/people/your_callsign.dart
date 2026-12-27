@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -24,9 +25,11 @@ String get _callsignOwner => Me.instance.callsignOwner;
 String get myCallsignKey => Me.instance.callsignKey(_callsignOwner);
 
 Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false, bool once = false}) async {
+  if (!navigator.mounted) return;
+  final me = Me.instance;
+  await me.refreshCallsignOwner();
   if (!navigator.mounted || myCallsignKey.isEmpty) return;
   final key = myCallsignKey;
-  final me = Me.instance;
   final owner = _callsignOwner;
   if ((once || welcome) && me.hasSeenCallsign(owner)) return;
   final name = me.shownName.isEmpty ? me.username ?? 'You'.t : me.shownName;
@@ -48,7 +51,7 @@ Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false, b
   ));
   // Claim the introduction synchronously so the signup and delayed app
   // startup paths cannot present it twice. Manual replays are always allowed.
-  me.markCallsignSeen(owner);
+  await me.markCallsignSeen(owner);
   await closed;
 }
 
@@ -119,8 +122,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
   late final _clock = AnimationController(vsync: this, duration: _duration);
   Duration get _duration => Duration(milliseconds: (_sign.length * 1000).round());
   final _owner = _callsignOwner;
-  final _history = <CallSign>[];
-  final _random = math.Random();
+  final _history = <String>[];
   late final _dust = AnimationController(vsync: this, duration: const Duration(seconds: 48));
   ({Uint8List phrase, List<Uint8List> strikes})? _audio;
   int? _solo;
@@ -148,8 +150,14 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _prepare({bool initial = false}) async {
+  Future<void> _prepare({bool initial = false, bool save = false}) async {
     final current = _sign;
+    // The sample bank can already be in memory. Wait for the profile change
+    // before checking ownership, or a quick render leaves Undo disabled.
+    if (save) {
+      await Me.instance.setCallsignKey(_owner, current.name);
+      if (!mounted || !identical(current, _sign) || !_ownsSign) return;
+    }
     ({Uint8List phrase, List<Uint8List> strikes})? audio;
     try {
       audio = await current.prepare();
@@ -187,19 +195,10 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
   bool get _ownsSign => _owner == _callsignOwner && myCallsignKey == _sign.name;
 
   void _change({bool undo = false}) {
-    if (!_ready || !_ownsSign || (undo && _history.isEmpty)) return;
-    late CallSign next;
-    if (undo) {
-      next = _history.removeLast();
-    } else {
-      // A different seed can yield the same melody. Require a pitch change.
-      do {
-        next = CallSign('orbit-${_random.nextInt(1 << 30)}');
-      } while (next.notes.indexed.every((pair) => pair.$2.step == _sign.notes[pair.$1].step));
-      if (_history.length >= 20) _history.removeAt(0);
-      _history.add(_sign);
-    }
-    _replaceSign(next, local: true);
+    final change = core.screenSignChange(current: _sign.name, history: _history, undo: undo, ready: _ready, owns: _ownsSign);
+    if (change == null) return;
+    _history..clear()..addAll(change.history);
+    _replaceSign(CallSign(change.next), local: true);
   }
 
   void _syncSign() {
@@ -220,8 +219,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
       _audio = null;
       _ready = false;
     });
-    if (local) Me.instance.setCallsignKey(_owner, next.name);
-    unawaited(_prepare());
+    unawaited(_prepare(save: local));
   }
 
   void _replay() {

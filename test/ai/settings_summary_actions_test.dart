@@ -136,7 +136,7 @@ void main() {
     expect(q.active, QwenModel.qwen25);
     expect(File('${data.path}/models/summaries').readAsStringSync(), QwenModel.qwen25.file);
   });
-  testWidgets('summary-only downloads need confirmation and cancellation keeps the existing selection', (tester) async {
+  testWidgets('a model in use only for summaries is a row that says Resume, and says what a larger one costs in Summary quality', (tester) async {
     final target = QwenModel.qwen35Nine;
     Directory('${data.path}/models').createSync();
     final partial = File('${data.path}/models/${target.file}.part')..writeAsStringSync('test');
@@ -144,9 +144,13 @@ void main() {
     await tester.runAsync(q.look);
     expect(q.partialBytes(target), 4);
     await show(tester);
-    await press(tester, keyed('qwen-action-${target.name}'));
-    expect(find.textContaining('Larger models can use more CPU'), findsOneWidget);
-    await selectText(tester, 'Cancel');
+    final row = tester.widget<SettingRow>(keyed('qwen-${target.name}'));
+    expect(row.onPress, isNotNull);
+    expect(find.descendant(of: keyed('qwen-${target.name}'), matching: find.text('Resume')), findsOneWidget);
+    await press(tester, keyed('summary-quality'));
+    expect(find.textContaining('Uses more CPU, memory and battery'), findsWidgets);
+    expect(find.textContaining(RegExp('Qwen2.5 1.5B.*CPU')), findsNothing, reason: 'Lightweight costs little');
+    await popPage(tester);
     expect(q.summaryModel, isNull);
     expect(partial.readAsStringSync(), 'test');
   });
@@ -176,9 +180,8 @@ void main() {
   testWidgets('selecting Ollama when unavailable reports the requirement and keeps automatic summaries', (tester) async {
     await show(tester);
     await press(tester, keyed('summary-quality'));
-    await selectText(tester, 'Ultra · Ollama');
     await HttpOverrides.runZoned(() async {
-      await selectText(tester, 'Use Ollama anyway');
+      await selectText(tester, 'Ultra · Ollama');
       await finish(tester);
     }, createHttpClient: (_) => throw const SocketException('Offline fixture'));
     expect(q.usingOllama, isFalse);

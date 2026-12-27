@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
-import '../voice/seal_check.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../voice/roles.dart' show Roster;
 import 'file_kinds.dart';
 
 /// One file in a Files space, as its description says (sealed in the space's log with the space's files key): what it
@@ -53,6 +53,9 @@ class SpaceFile {
   /// How many plain bytes each sealed chunk holds: a power of two from 4 KB to 4 MB, 256 KB unless the entry says.
   final int chunk;
 
+  /// What the core seals and opens it by.
+  core.SealedFile get sealed => (key: key, prefix: prefix, id: id, size: size, chunk: chunk);
+
   /// Who added it: their hub id (as the relay signed it, not as they said), and the name they gave.
   final String by;
   final String byName;
@@ -73,52 +76,24 @@ class SpaceFile {
   FileKind get kind => FileKind.of(name, mime);
   DateTime get when => DateTime.fromMillisecondsSinceEpoch(at);
 
-  /// The same file under another name or in another folder ([clearFolder]: at the top).
-  SpaceFile copyWith({String? name, String? folder, bool clearFolder = false}) => SpaceFile(
-        id: id,
-        name: name ?? this.name,
-        size: size,
-        mime: mime,
-        sha: sha,
-        key: key,
-        prefix: prefix,
-        by: by,
-        byName: byName,
-        at: at,
-        chunk: chunk,
-        folder: clearFolder ? null : (folder ?? this.folder),
-        thumb: thumb,
-        width: width,
-        height: height,
-        verified: verified,
-      );
+  core.FileDescriptor _descriptor({String? name, String? folder, bool clearFolder = false, bool includeThumb = true}) => (
+    id: id, name: name ?? this.name, size: size, mime: mime, sha: sha, key: key, prefix: prefix,
+    chunk: chunk, author: byName, at: at, folder: clearFolder ? null : folder ?? this.folder,
+    thumb: includeThumb ? thumb : null, width: width, height: height,
+  );
 
-  /// The same file with no small picture: a message in a space's chat that would not go in one packet with it
-  /// (HangoutRoom.fitted).
-  SpaceFile withoutThumb() => _withThumb(null);
-  SpaceFile _withThumb(Uint8List? thumb) =>
-      SpaceFile(id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix, by: by, byName: byName, at: at, chunk: chunk, folder: folder, thumb: thumb, width: width, height: height, verified: verified);
+  /// A rename or move keeps the original picture buffer and signing identity.
+  SpaceFile copyWith({String? name, String? folder, bool clearFolder = false}) => SpaceFile.fromDescriptor(
+    _descriptor(name: name, folder: folder, clearFolder: clearFolder), by: by, verified: verified,
+  );
 
-  /// What the log's `add` carries (the [by] is the relay's, so it is not in here).
-  Map<String, Object?> toJson() => {
-        'id': id,
-        'n': name,
-        'z': size,
-        'm': mime,
-        'h': sha,
-        'k': base64Encode(key),
-        'p': base64Encode(prefix),
-        if (chunk != 256 * 1024) 'c': chunk,
-        'u': byName,
-        'at': at,
-        if (folder != null) 'd': folder,
-        if (thumb != null) 'th': base64Encode(thumb!),
-        if (width > 0) 'w': width,
-        if (height > 0) 'ht': height,
-      };
+  /// A message fitted into a single chat packet may omit its small picture.
+  SpaceFile withoutThumb() => SpaceFile.fromDescriptor(_descriptor(includeThumb: false), by: by, verified: verified);
 
-  /// How many times a file was read from what an entry says ([fromJson]), for a test that counts them; only where asserts
-  /// run.
+  /// What the log's add carries. The author comes from the relay.
+  String encoded({bool includeThumb = true}) => core.filesWriteDescriptor(_descriptor(includeThumb: includeThumb));
+  Map<String, Object?> toJson() => jsonDecode(encoded()) as Map<String, Object?>;
+
   @visibleForTesting
   static int reads = 0;
 
@@ -128,47 +103,19 @@ class SpaceFile {
     assert(++reads > 0);
     if (j is! Map) return null;
     try {
-      final id = j['id'] as String;
-      if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) return null;
-      final key = base64Decode(j['k'] as String);
-      final prefix = base64Decode(j['p'] as String);
-      if (key.length != 32 || prefix.length != 8) return null;
-      final name = cleanName(j['n'] as String);
-      if (name.isEmpty) return null;
-      // What any member writes is checked before it is believed: a chunk size of 0, a negative one or one of gigabytes
-      // (which would have the whole file held in memory before anything opens), a size past what the relay keeps, a
-      // picture claiming to be 30000 px across. One that fails is no file.
-      final size = (j['z'] as num).toInt();
-      final chunk = (j['c'] as num?)?.toInt() ?? 256 * 1024;
-      if (size < 0 || size > maxSize) return null;
-      if (chunk < 4096 || chunk > 4 << 20 || chunk & (chunk - 1) != 0) return null;
-      final sha = j['h'] is String ? j['h'] as String : '';
-      if (sha.isNotEmpty && !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha)) return null;
-      final w = (j['w'] as num?)?.toInt() ?? 0, h = (j['ht'] as num?)?.toInt() ?? 0;
-      final thumb = j['th'] is String ? base64Decode(j['th'] as String) : null;
-      return SpaceFile(
-        id: id,
-        name: name,
-        size: size,
-        mime: j['m'] is String ? j['m'] as String : FileKind.mimeOf(name),
-        sha: sha,
-        key: key,
-        prefix: prefix,
-        chunk: chunk,
-        by: by,
-        byName: j['u'] is String ? j['u'] as String : '',
-        at: (j['at'] as num?)?.toInt() ?? at ?? 0,
-        folder: cleanFolder(j['d']),
-        // A small picture only: one bigger than a thumbnail is is left out (the file still lists, with its mark).
-        thumb: thumb != null && thumb.length <= maxThumb ? thumb : null,
-        width: w >= 0 && w <= 16384 ? w : 0,
-        height: h >= 0 && h <= 16384 ? h : 0,
-        verified: verified,
-      );
+      final f = core.filesReadDescriptor(jsonEncode(j), at ?? 0);
+      if (f == null) return null;
+      return SpaceFile.fromDescriptor(f, by: by, verified: verified);
     } catch (_) {
       return null;
     }
   }
+
+  factory SpaceFile.fromDescriptor(core.FileDescriptor f, {required String by, required bool verified}) => SpaceFile(
+        id: f.id, name: f.name, size: f.size, mime: f.mime, sha: f.sha,
+        key: f.key, prefix: f.prefix, chunk: f.chunk, by: by, byName: f.author, at: f.at,
+        folder: f.folder, thumb: f.thumb, width: f.width, height: f.height, verified: verified,
+      );
 
   /// The largest file a space's list believes, and the largest small picture. Above the relay's own limit (50 GB a
   /// file by default since 2026-11-17, 2 GB on Uplink's relays since 2026-12-06, services/relay/lib/files.dart `FilesConfig.maxFile`) with room to grow: at 4 GiB, left from when
@@ -183,14 +130,7 @@ class SpaceFile {
   /// show as "invoiceexe.pdf", zero-width spaces), no trailing dots or spaces, not a name of only dots (which would
   /// be the folder itself or the one above it), not one of Windows' device names (CON, NUL, COM1...); at most 200
   /// characters. A name with nothing left is "file".
-  static String cleanName(String name) {
-    var n = name.replaceAll(RegExp(r'[\p{Cc}\p{Cf}]', unicode: true), '').replaceAll(RegExp(r'[/\\:<>"|?*]'), '_').trim();
-    n = n.replaceAll(RegExp(r'[. ]+$'), '');
-    if (n.isEmpty || RegExp(r'^\.+$').hasMatch(n)) return 'file';
-    final base = (n.contains('.') ? n.substring(0, n.indexOf('.')) : n).toUpperCase();
-    if (RegExp(r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$').hasMatch(base)) n = '_$n';
-    return n.length > 200 ? n.substring(0, 200) : n;
-  }
+  static String cleanName(String name) => core.fileCleanName(name);
 
   /// A folder's path, or null for the space's top: its names from the top down joined with slashes ("Trip/Day 2"),
   /// each one cleaned as a file's name is ([cleanName]) and cut to 80 characters, with no empty names and none of only
@@ -198,42 +138,28 @@ class SpaceFile {
   /// is a path of one name, as it was; 0.9.6 and older, which took the slashes out ("Trip_Day 2"), list a nested
   /// folder's files in a folder
   /// of that name.
-  static String? cleanFolder(Object? folder) {
-    if (folder is! String) return null;
-    final names = [
-      for (final part in folder.split('/'))
-        if (part.trim().isNotEmpty && !RegExp(r'^[. ]+$').hasMatch(part.trim())) cleanName(part),
-    ];
-    if (names.isEmpty) return null;
-    return [for (final n in names.take(maxDepth)) n.length > 80 ? n.substring(0, 80) : n].join('/');
-  }
+  static String? cleanFolder(Object? folder) => folder is String ? core.fileCleanFolder(folder) : null;
 
   /// How deep folders go.
   static const maxDepth = 8;
 
   /// [path]'s names from the top down; none for the top.
-  static List<String> folderNames(String? path) => path == null || path.isEmpty ? const [] : path.split('/');
+  static List<String> folderNames(String? path) => core.fileFolderNames(path);
 
   /// The folder [path] is in; null for one at the top.
-  static String? folderParent(String path) {
-    final i = path.lastIndexOf('/');
-    return i < 0 ? null : path.substring(0, i);
-  }
+  static String? folderParent(String path) => core.fileFolderParent(path);
 
   /// [path]'s own name, its last.
-  static String folderName(String path) => path.substring(path.lastIndexOf('/') + 1);
+  static String folderName(String path) => core.fileFolderName(path);
 
   /// [path] with every folder it is in, from the top down: "a/b/c" is "a", "a/b" and "a/b/c".
-  static List<String> folderLine(String path) {
-    final names = folderNames(path);
-    return [for (var i = 1; i <= names.length; i++) names.take(i).join('/')];
-  }
+  static List<String> folderLine(String path) => core.fileFolderLine(path);
 
   /// Whether [folder] is [path] or anywhere inside it.
-  static bool inFolder(String? folder, String path) => folder != null && (folder == path || folder.startsWith('$path/'));
+  static bool inFolder(String? folder, String path) => core.fileInFolder(folder, path);
 
   /// The folder [name] (which may be a path itself) in [parent] (null for the top), cleaned.
-  static String? joinFolder(String? parent, String name) => cleanFolder(parent == null ? name : '$parent/$name');
+  static String? joinFolder(String? parent, String name) => core.fileJoinFolder(parent, name);
 }
 
 /// How far an entry of the log is believed ([FileOp.check]).
@@ -247,17 +173,15 @@ class SpaceFile {
 /// - [bad]: says it was signed and isn't, or names another space, another author, or a place before its author's own.
 /// - [unchecked]: kept on this device by 0.9.2, which kept entries without checking them: checked as it is loaded.
 enum OpTrust {
-  unsigned('u'),
-  signed('s'),
-  moved('m'),
-  bad('x'),
-  unchecked('?');
-
-  const OpTrust(this.wire);
+  unsigned,
+  signed,
+  moved,
+  bad,
+  unchecked;
 
   /// Its letter in the log kept on disk; a letter this build doesn't know reads as [unchecked].
-  final String wire;
-  static OpTrust of(Object? wire) => values.where((t) => t.wire == wire).firstOrNull ?? unchecked;
+  String get wire => core.fileTrustLetter(index);
+  static OpTrust of(Object? wire) => values[core.fileTrustIndex(wire is String ? wire : null)];
 }
 
 /// One entry of a space's log as the relay keeps it: its number, who wrote it, when, and what it says once opened with
@@ -302,68 +226,29 @@ class LoggedOp {
 
   LoggedOp _believed(({OpTrust trust, int? rv}) c) => LoggedOp(seq: seq, by: by, at: at, op: op, trust: c.trust, rv: c.rv, relayRv: relayRv, sh: sh, cas: cas);
 
-  /// As kept on this device between runs, with how far it was believed.
-  Map<String, Object?> toJson() => {'s': seq, 'by': by, 'at': at, 'op': op, 'tr': trust.wire, 'rv': ?rv, 'rr': ?relayRv, 'sh': ?sh, if (cas) 'c': 1};
+  core.FileLogEntry get inCore => (
+    seq: seq, by: by, at: at, op: op == null ? null : jsonEncode(op),
+    trust: trust.index, revision: rv, relayRevision: relayRv, hash: sh, exact: cas,
+  );
+
+  factory LoggedOp.fromCore(core.FileLogEntry e) => LoggedOp(
+    seq: e.seq, by: e.by, at: e.at, op: e.op == null ? null : jsonDecode(e.op!) as Map<String, Object?>,
+    trust: OpTrust.values[e.trust], rv: e.revision, relayRv: e.relayRevision, sh: e.hash, cas: e.exact,
+  );
+
+  /// As kept on this device between runs, including logs predating signature checks.
+  Map<String, Object?> toJson() => jsonDecode(core.filesLogLines([inCore])!.single) as Map<String, Object?>;
   static LoggedOp? fromJson(Object? j) {
-    if (j is! Map || j['s'] is! int || j['by'] is! String) return null;
-    final op = (j['op'] as Map?)?.cast<String, Object?>();
-    // Kept by 0.9.2 (no 'tr'): an entry with no signature is what it was then; one with a signature is checked.
-    final trust = j['tr'] == null ? (op != null && (op.containsKey('gs') || op.containsKey('g')) ? OpTrust.unchecked : OpTrust.unsigned) : OpTrust.of(j['tr']);
-    return LoggedOp(
-      seq: j['s'] as int,
-      by: j['by'] as String,
-      at: (j['at'] as num?)?.toInt() ?? 0,
-      op: op,
-      trust: trust,
-      rv: (j['rv'] as num?)?.toInt(),
-      relayRv: (j['rr'] as num?)?.toInt(),
-      sh: j['sh'] is String ? j['sh'] as String : null,
-      cas: j['c'] == 1,
-    );
+    if (j is! Map) return null;
+    final row = core.fileReadLog(jsonEncode(j));
+    return row == null ? null : LoggedOp.fromCore(row);
   }
 }
 
-/// What an entry says, read the first time a list is ([FilesList.read]) and kept with the entry: a space's whole log is
-/// read again at every new entry, and each time every file it ever had was made anew, and its small picture with it,
-/// which to the image cache was another picture then, decoded again wherever it showed. An entry never changes
-/// ([LoggedOp.checked] makes another, with nothing read yet), and only what follows from it alone is here: whatever the
-/// rest of the log or anyone's role has a say in is worked out at each reading.
+/// A small picture stays with its entry only while the file is shown.
 class _Read {
-  bool _done = false;
-
-  /// The name its signature goes by among those seen: its key and the signature's r. Null where none can be read.
-  String? signature;
-
-  /// An `add`'s file, null where it makes none; and whether it is without its small picture, let go of since no list
-  /// shows it ([letGo]).
   SpaceFile? file;
   bool bare = false;
-
-  /// A `ren`'s name, cleaned; and the folders an entry about one names (`d`, and `mvdir`'s `to`).
-  String name = '';
-  String? folder, to;
-
-  /// Reads [e], the first time it is asked.
-  void of(LoggedOp e) {
-    if (_done) return;
-    _done = true;
-    final op = e.op!;
-    if (e.trust == OpTrust.signed || e.trust == OpTrust.moved) {
-      try {
-        final sig = base64Decode(op['gs'] as String);
-        signature = '${(op['g'] as Map)['k']}:${NetCrypto.hex(sig.sublist(0, 32))}';
-      } catch (_) {}
-    }
-    switch (op['t']) {
-      case 'add':
-        whole(e);
-      case 'ren':
-        name = op['n'] is String ? SpaceFile.cleanName(op['n'] as String) : '';
-      case 'mv' || 'dir' || 'rmdir' || 'mvdir':
-        folder = SpaceFile.cleanFolder(op['d']);
-        to = SpaceFile.cleanFolder(op['to']);
-    }
-  }
 
   /// The file [e] adds, read with its small picture.
   SpaceFile? whole(LoggedOp e) {
@@ -380,44 +265,24 @@ class _Read {
   }
 }
 
-/// [log]'s entries checked ([LoggedOp.checked]) for [space]: run on another isolate for a page of them, since each
-/// signature takes a few milliseconds.
-List<LoggedOp> checkAll(List<LoggedOp> log, String space) => [for (final e in log) e.checked(space)];
-
-/// [checkAll], in the same order and to the same end, with the signatures' own arithmetic left to [checker]: for a
-/// browser, which has no other isolate and is held still while Dart does it, some ten milliseconds an entry, but does it
-/// itself beside the page (lib/voice/seal_check.dart). A lot at a time, since a log may be thousands long. An entry is
-/// good only where [checker] says its signature holds; one it could say nothing of is checked here.
-Future<List<LoggedOp>> checkAllBy(List<LoggedOp> log, String space, {Future<List<bool>> Function(List<SealJob> jobs) checker = checkSeals}) async {
+/// [log]'s entries checked for [space], in their order, each as [LoggedOp.checked] would: the signatures' arithmetic by
+/// the core, a lot at a time, since a log may be thousands long.
+Future<List<LoggedOp>> checkAll(List<LoggedOp> log, String space) async {
   final out = <LoggedOp>[];
+  final window = core.fileCheckWindow();
+  final lot = <core.FileOpCheck>[];
   while (out.length < log.length) {
-    final lot = <({OpTrust trust, _Seal? seal})>[];
-    for (var bytes = 0; lot.length < _lotEntries && bytes < _lotBytes && out.length + lot.length < log.length;) {
-      final e = log[out.length + lot.length], c = FileOp._sealOf(e.op, space: space, by: e.by);
-      lot.add(c);
-      bytes += c.seal?.job.bytes.length ?? 0;
+    for (final e in log.skip(out.length + lot.length).take(window - lot.length)) {
+      lot.add((entry: jsonEncode(e.op), seq: e.seq, by: e.by));
     }
-    final jobs = [for (final c in lot) ?c.seal?.job];
-    List<bool>? holds;
-    try {
-      holds = jobs.isEmpty ? const [] : await checker(jobs);
-    } catch (_) {}
-    if (holds?.length != jobs.length) holds = [for (final j in jobs) NetCrypto.verify(j.key, j.bytes, j.sig)];
-    var n = 0;
-    for (final c in lot) {
-      final e = log[out.length];
-      out.add(e._believed(c.seal == null ? (trust: c.trust, rv: null) : FileOp._placed(c.seal!, holds![n++], e.seq)));
+    final count = core.fileCheckCount([for (final e in lot) e.entry.length]);
+    for (final result in await core.fileBeliefs(space, lot.sublist(0, count))) {
+      out.add(log[out.length]._believed((trust: OpTrust.values[result.trust], rv: result.revision)));
     }
+    lot.removeRange(0, count);
   }
   return out;
 }
-
-/// How much is checked in one go: so many entries, or so many bytes of what they say.
-const _lotEntries = 256, _lotBytes = 512 << 10;
-
-/// An entry's signature, left to check, with what it says of its place and of the roster its author held: these count for
-/// nothing until it holds ([FileOp._placed]).
-typedef _Seal = ({SealJob job, int pr, int rv});
 
 /// The operations a space's log holds, each sealed with the files key: a file added (`add`), renamed (`ren`), moved to
 /// a folder (`mv`), removed (`del`), and a folder made (`dir`), let go (`rmdir`) or renamed or moved with all it holds
@@ -446,14 +311,17 @@ class FileOp {
   FileOp._();
 
   // What each kind of entry says, before it is signed ([sign]) and sealed ([seal]).
-  static Map<String, Object?> add(SpaceFile f) => {'t': 'add', 'f': f.toJson()};
-  static Map<String, Object?> rename(String id, String name) => {'t': 'ren', 'id': id, 'n': name};
-  static Map<String, Object?> move(String id, String? folder) => {'t': 'mv', 'id': id, 'd': folder};
-  static Map<String, Object?> delete(String id) => {'t': 'del', 'id': id};
-  static Map<String, Object?> folder(String name) => {'t': 'dir', 'd': name};
-  static Map<String, Object?> unfolder(String name) => {'t': 'rmdir', 'd': name};
-  static Map<String, Object?> moveFolder(String from, String? to) => {'t': 'mvdir', 'd': from, 'to': to};
-  static Map<String, Object?> roster(Map<String, Object?> signedRoster) => {'t': 'roster', 'r': signedRoster};
+  static Map<String, Object?> _op(core.FileOpKind kind, String target, [String? value]) =>
+      jsonDecode(core.fileOperation(kind: kind, target: target, value: value)!) as Map<String, Object?>;
+
+  static Map<String, Object?> add(SpaceFile f) => _op(core.FileOpKind.add, f.encoded());
+  static Map<String, Object?> rename(String id, String name) => _op(core.FileOpKind.rename, id, name);
+  static Map<String, Object?> move(String id, String? folder) => _op(core.FileOpKind.move, id, folder);
+  static Map<String, Object?> delete(String id) => _op(core.FileOpKind.delete, id);
+  static Map<String, Object?> folder(String name) => _op(core.FileOpKind.folder, name);
+  static Map<String, Object?> unfolder(String name) => _op(core.FileOpKind.unfolder, name);
+  static Map<String, Object?> moveFolder(String from, String? to) => _op(core.FileOpKind.moveFolder, from, to);
+  static Map<String, Object?> roster(Map<String, Object?> signedRoster) => _op(core.FileOpKind.roster, jsonEncode(signedRoster));
 
   /// What an entry's signature covers starts with these words.
   static const signedWords = 'ghost-files op v2|';
@@ -465,67 +333,20 @@ class FileOp {
   /// `pr` alone is a number the relay hands out, so a relay could have shown different devices different entries
   /// before it, or put one in ahead of it and numbered the rest again; `ph` ties the entry to the very bytes before it.
   static Future<Map<String, Object?>> sign(Map<String, Object?> op, {required String space, required int prev, String prevHash = '', required int rv, required Uint8List publicKey, required Future<Uint8List> Function(List<int>) sign}) async {
-    final unsigned = {...op, 'g': {'sp': space, 'pr': prev, 'rv': rv, 'k': NetCrypto.hex(publicKey), 'ph': prevHash}}..remove('gs');
-    final sig = await sign(utf8.encode('$signedWords${canonical(unsigned)}'));
-    return {...unsigned, 'gs': base64Encode(sig)};
+    final job = core.fileOpWords(entry: jsonEncode(op), room: space, after: prev, hash: prevHash, revision: rv, key: publicKey);
+    final sig = await sign(job.words);
+    return jsonDecode(core.fileSigned(job.unsigned, sig)!) as Map<String, Object?>;
   }
 
   /// How far [op], at [seq] in the log of the space the relay calls [space] and written by [by] as the relay says, is
   /// believed, and the roster revision it says it was written under.
   static ({OpTrust trust, int? rv}) check(Map<String, Object?> op, {required String space, required int seq, required String by}) {
-    final (:trust, :seal) = _sealOf(op, space: space, by: by);
-    if (seal == null) return (trust: trust, rv: null);
-    final j = seal.job;
-    return _placed(seal, NetCrypto.verify(j.key, j.bytes, j.sig), seq);
-  }
-
-  /// [check] but for the arithmetic: the signature left to check; or, where there is none to, how far [op] is believed.
-  static ({OpTrust trust, _Seal? seal}) _sealOf(Map<String, Object?>? op, {required String space, required String by}) {
-    const bad = (trust: OpTrust.bad, seal: null);
-    final g = op?['g'], gs = op?['gs'];
-    if (g == null && gs == null) return (trust: OpTrust.unsigned, seal: null);
-    if (g is! Map || gs is! String) return bad;
-    final k = g['k'], sp = g['sp'], pr = g['pr'], rv = g['rv'], ph = g['ph'];
-    if (k is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k) || sp != space || pr is! int || rv is! int || pr < 0 || rv < 0) return bad;
-    if (ph != null && (ph is! String || !(ph.isEmpty || RegExp(r'^[0-9a-f]{32}$').hasMatch(ph)))) return bad;
-    final key = NetCrypto.unhex(k);
-    // The relay's word on who wrote it must be the key that signed it: a relay can't put another name on it.
-    if (NetCrypto.idOf(key) != by) return bad;
-    Uint8List sig;
-    try {
-      sig = base64Decode(gs);
-    } catch (_) {
-      return bad;
-    }
-    // Only the one way of writing it: base64Decode takes the URL-safe letters too, so the same signature written
-    // another way would have looked like another entry to a reader looking for one played again.
-    if (sig.length != 64 || base64Encode(sig) != gs) return bad;
-    final unsigned = {...op!}..remove('gs');
-    return (trust: OpTrust.bad, seal: (job: (key: key, bytes: utf8.encode('$signedWords${canonical(unsigned)}'), sig: sig), pr: pr, rv: rv));
-  }
-
-  /// The rest of [check], for an entry at [seq] whose signature [holds] or doesn't.
-  static ({OpTrust trust, int? rv}) _placed(_Seal seal, bool holds, int seq) {
-    if (!holds) return (trust: OpTrust.bad, rv: null);
-    // Its place: right after what its author read. Later is a relay from before `?after=` (or one that moved it):
-    // believed no further than an unsigned entry. Earlier than its author could have written it, never.
-    if (seq == seal.pr + 1) return (trust: OpTrust.signed, rv: seal.rv);
-    return (trust: seq > seal.pr + 1 ? OpTrust.moved : OpTrust.bad, rv: seal.rv);
+    final result = core.fileBelief(space, (entry: jsonEncode(op), seq: seq, by: by));
+    return (trust: OpTrust.values[result.trust], rv: result.revision);
   }
 
   /// What names a sealed entry for the one after it (`g.ph`): the first 16 bytes of its SHA-256, in hex.
-  static String sealedHash(List<int> sealed) => NetCrypto.hex(NetCrypto.sha256(sealed).sublist(0, 16));
-
-  /// [value] as JSON with every map's keys in order, so the bytes signed are the bytes checked whatever order a map
-  /// was read back in.
-  static String canonical(Object? value) {
-    if (value is Map) {
-      final keys = [for (final k in value.keys) '$k']..sort();
-      return '{${[for (final k in keys) '${jsonEncode(k)}:${canonical(value[k])}'].join(',')}}';
-    }
-    if (value is List) return '[${[for (final v in value) canonical(v)].join(',')}]';
-    return jsonEncode(value);
-  }
+  static String sealedHash(List<int> sealed) => core.fileSealedName(sealed is Uint8List ? sealed : Uint8List.fromList(sealed));
 
   /// [op] sealed with the space's files key, as the relay keeps it; and one opened again, null where the key is not
   /// the one or what is inside isn't an entry.
@@ -535,65 +356,67 @@ class FileOp {
 
   /// The entry [clear] is, once opened; null for none, or where it isn't one.
   static Map<String, Object?>? read(Uint8List? clear) {
-    if (clear == null) return null;
-    try {
-      return (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
-    } catch (_) {
-      return null;
-    }
+    final text = core.fileClear(clear);
+    return text == null ? null : jsonDecode(text) as Map<String, Object?>;
   }
 }
 
-/// Who may do what to a space's files, as its roles say (lib/voice/roles.dart), asked of each entry as the log is read:
-/// every device reads the same log under the same roster and arrives at the same list.
-abstract class FilesRules {
-  /// Whether [by] may add files.
-  bool mayAdd(String by);
+/// The room's roster or, for a room without one, its owner.
+sealed class FilesRules {
+  const FilesRules();
 
-  /// Whether [by] may rename, move or remove [file]: their own, or anyone's with Manage files and a higher role, or
-  /// the owner.
-  bool mayChange(String by, SpaceFile file);
+  String? get ownerId => null;
+  Roster? get roster => null;
+  String? get encoded => roster == null ? null : jsonEncode(roster!.toJson());
 
-  /// Whether [by] may make or remove folders.
-  bool mayFolder(String by);
+  bool mayAdd(String by) => core.filesPermits(id: ownerId, roster: encoded, by: by);
+  bool mayChange(String by, SpaceFile file) => core.filesPermits(id: ownerId, roster: encoded, by: by, adder: file.by);
 }
 
-/// Everyone may add and change their own; the owner may change anything (a space whose roster has not come yet).
-class OwnerRules implements FilesRules {
+class OwnerRules extends FilesRules {
   const OwnerRules(this.ownerId);
+  @override
   final String? ownerId;
-  @override
-  bool mayAdd(String by) => true;
-  @override
-  bool mayChange(String by, SpaceFile file) => by == file.by || (ownerId != null && by == ownerId);
-  @override
-  bool mayFolder(String by) => true;
 }
 
-/// A roster believed from a log's `roster` entry: its revision, its rules, and the roster itself, which the next one
-/// in the log is judged against.
-typedef BelievedRoster = ({int version, FilesRules rules, Object? held});
-
-/// The roster a log's `roster` entry carries, where it is one to believe for the space after [previous] (the last one
-/// believed from the log; null for the first): its revision and its rules.
-typedef LoggedRoster = BelievedRoster? Function(Object? roster, BelievedRoster? previous);
-
-/// Both [a] and [b]: an entry signed under a roster revision no one had shown yet is let do only what the newest roster
-/// shown and today's both allow.
-class _Both implements FilesRules {
-  const _Both(this.a, this.b);
-  final FilesRules a, b;
+class RosterRules extends FilesRules {
+  const RosterRules(this.roster);
   @override
-  bool mayAdd(String by) => a.mayAdd(by) && b.mayAdd(by);
-  @override
-  bool mayChange(String by, SpaceFile file) => a.mayChange(by, file) && b.mayChange(by, file);
-  @override
-  bool mayFolder(String by) => a.mayFolder(by) && b.mayFolder(by);
+  final Roster roster;
 }
 
-/// A space's files as its log says, read in order under [rules].
+/// A space's visible files and folders, in the order given by the core.
 class FilesList {
   FilesList._(this.files, this.folders, this.rosterVersion);
+  FilesList.empty() : this._(const {}, const {}, 0);
+
+  /// Apply one batch. Moving a file retains its thumbnail and all its other bytes.
+  FilesList changed(core.FileChanges change, List<LoggedOp> log) {
+    // A metadata refresh alone must not redraw the list.
+    final update = core.filesListUpdate((
+      after: change.after, entries: log.length, files: files.length, folders: folders.length,
+      rows: change.rows.length, removed: change.removed.length, added: change.folders.length,
+      lost: change.lost.length, revision: change.revision, previous: rosterVersion,
+    ));
+    if (update.unchanged) return this;
+    final next = update.reset ? <String, SpaceFile>{} : {...files};
+    for (final id in change.removed) {
+      next.remove(id);
+    }
+    for (final row in change.rows) {
+      final added = log[row.entry];
+      final read = added._read;
+      final file = read.bare ? read.whole(added) : read.file ?? read.whole(added);
+      if (file != null) next[row.id] = file.copyWith(name: row.name, folder: row.folder, clearFolder: row.folder == null);
+    }
+    if (update.trim) {
+      for (final entry in log) {
+        entry._read.letGo(next);
+      }
+    }
+    final paths = (update.reset ? <String>{} : {...folders})..removeAll(change.lost)..addAll(change.folders);
+    return FilesList._(next, paths, change.revision);
+  }
 
   /// By id, in the order they were added.
   final Map<String, SpaceFile> files;
@@ -602,210 +425,59 @@ class FilesList {
   final Set<String> folders;
 
   /// The folders right inside [parent] (null for the top), by path, in order of their names.
-  List<String> subfolders(String? parent) =>
-      [for (final f in folders) if (SpaceFile.folderParent(f) == parent) f]..sort((a, b) => SpaceFile.folderName(a).toLowerCase().compareTo(SpaceFile.folderName(b).toLowerCase()));
+  List<String> subfolders(String? parent) => core.filesSubfolders(folders.toList(), parent);
 
-  /// The files right in [folder] (null for the top); and those anywhere inside [path].
-  Iterable<SpaceFile> filesIn(String? folder) => files.values.where((f) => f.folder == folder);
-  Iterable<SpaceFile> filesUnder(String path) => files.values.where((f) => SpaceFile.inFolder(f.folder, path));
+  Iterable<SpaceFile> filesIn(String? folder) sync* {
+    final rows = files.values.toList();
+    for (final i in core.filesDirect([for (final f in rows) f.folder], folder)) {
+      yield rows[i];
+    }
+  }
+
+  Iterable<SpaceFile> filesUnder(String path) sync* {
+    final rows = files.values.toList();
+    final order = core.filesUnder(folders: [for (final f in rows) f.folder], path: path, directories: false);
+    for (final i in order) {
+      yield rows[i];
+    }
+  }
 
   /// The folders inside [path], at any depth (not [path] itself).
-  Iterable<String> foldersUnder(String path) => folders.where((f) => f != path && SpaceFile.inFolder(f, path));
-
-  /// [path] and every folder it is in, kept in [folders].
-  static void _keep(Set<String> folders, String? path) {
-    if (path != null) folders.addAll(SpaceFile.folderLine(path));
+  Iterable<String> foldersUnder(String path) sync* {
+    final rows = folders.toList();
+    for (final i in core.filesUnder(folders: rows, path: path, directories: true)) {
+      yield rows[i];
+    }
   }
 
-  /// The newest roster revision the log holds (0 for none): a device writing under a newer one puts it in first.
+  /// The newest roster revision the log holds.
   final int rosterVersion;
 
-  /// Reads [log] in order. [rules] are the space's roles as this device has them now, revision [rulesVersion].
-  ///
-  /// Each signed entry ([OpTrust.signed]) is judged by the roles at the newest revision shown before it: the newest
-  /// roster put in the log before it ([rosters] reads those), or the one the relay had believed when the entry came
-  /// ([LoggedOp.relayRv]), whichever is newer. So a ban or a demotion later doesn't undo what someone could do then, a
-  /// demoted moderator signing under the roster from before can't get by on it once the newer one is shown, and a
-  /// promotion doesn't make good what they couldn't. The revision its author says they held is a claim, not a fact:
-  /// one newer than any shown (a revision
-  /// that doesn't exist yet, which a promotion later would make good) is let do only what both the newest shown and
-  /// today's rules allow. Where a revision isn't known here, today's rules.
-  ///
-  /// Unsigned entries (0.9.2's) are judged as they always were, by today's rules; but an unsigned one in the name of
-  /// someone who had already read past it when they signed an entry is not theirs (a newer app never writes one), and
-  /// is skipped. A signed entry seen a second time (played again) is skipped, as is a [OpTrust.bad] one, one whose
-  /// `ph` doesn't name the bytes before it, and a [OpTrust.moved] one where the relay says it takes `?after=`
-  /// ([LoggedOp.cas]) or after [strictAfter] (where this device first heard the relay say so): an honest relay of that
-  /// kind never moves an entry.
-  static FilesList read(Iterable<LoggedOp> log, FilesRules rules, {LoggedRoster? rosters, int? rulesVersion, int? strictAfter}) {
-    final files = <String, SpaceFile>{};
-    final folders = <String>{};
-    // Every id ever added: a file is added once. A deleted one can't be posted again (by anyone, with its key copied
-    // from the first add) to bring back what was taken out.
-    final seen = <String>{};
-    final byVersion = <int, FilesRules>{?rulesVersion: rules};
-    var floor = 0;
-    BelievedRoster? last;
-    // Where each signer had read to when they first signed: an unsigned entry in their name after that is not theirs.
-    // Gathered first, so it holds however the relay ordered things.
-    final readTo = <String, int>{};
-    for (final e in log) {
-      final g = e.op?['g'];
-      if ((e.trust == OpTrust.signed || e.trust == OpTrust.moved) && g is Map && g['pr'] is int) {
-        final pr = g['pr'] as int;
-        if (pr < (readTo[e.by] ?? pr + 1)) readTo[e.by] = pr;
-      }
-    }
-    final hashes = <int, String>{};
-    // Signatures seen, by key and the signature's r: r comes from the signer's one-time number, so the same signed
-    // entry however its signature is written (its twin s, the other base64 letters) is one, and two entries never share
-    // one.
-    final signatures = <String>{};
-    final bare = <LoggedOp>[];
-    for (final e in log) {
-      if (e.sh != null) hashes[e.seq] = e.sh!;
-      final op = e.op;
-      if (op == null) continue;
-      var judge = rules;
-      switch (e.trust) {
-        case OpTrust.bad:
-          continue;
-        case OpTrust.unsigned:
-        case OpTrust.unchecked:
-          final to = readTo[e.by];
-          if (to != null && e.seq > to) continue;
-        case OpTrust.moved:
-          if (e.cas || (strictAfter != null && e.seq > strictAfter)) continue;
-          if (!_firstSeen(e, signatures, hashes)) continue;
-        case OpTrust.signed:
-          if (!_firstSeen(e, signatures, hashes)) continue;
-          final shown = math.max(floor, e.relayRv ?? 0);
-          final at = byVersion[shown] ?? rules;
-          judge = (e.rv ?? 0) > shown ? _Both(at, rules) : at;
-      }
-      final said = e._read..of(e);
-      switch (op['t']) {
-        case 'roster':
-          // Its revision first, before any signature is checked: one no newer than what is believed already is passed
-          // over, so a log flooded with copies of a roster costs nothing to read.
-          final r0 = op['r'];
-          final v0 = r0 is Map ? r0['v'] : null;
-          if (v0 is! int || v0 <= floor) break;
-          final r = rosters?.call(r0, last);
-          if (r != null && r.version > floor) {
-            floor = r.version;
-            // The first roster believed at a revision stands (this device's own, where it holds that one).
-            byVersion.putIfAbsent(r.version, () => r.rules);
-            last = r;
-          }
-        case 'add':
-          final f = said.file;
-          if (f != null && seen.add(f.id) && judge.mayAdd(e.by)) {
-            files[f.id] = f;
-            _keep(folders, f.folder);
-            if (said.bare) bare.add(e);
-          }
-        case 'ren':
-          final f = files[op['id']];
-          if (f != null && said.name.isNotEmpty && judge.mayChange(e.by, f)) files[f.id] = f.copyWith(name: said.name);
-        case 'mv':
-          final f = files[op['id']];
-          if (f != null && judge.mayChange(e.by, f)) {
-            final d = said.folder;
-            files[f.id] = f.copyWith(folder: d, clearFolder: d == null);
-            _keep(folders, d);
-          }
-        case 'del':
-          final f = files[op['id']];
-          if (f != null && judge.mayChange(e.by, f)) files.remove(f.id);
-        case 'dir':
-          final d = said.folder;
-          if (d != null && judge.mayFolder(e.by)) _keep(folders, d);
-        case 'rmdir':
-          final d = said.folder;
-          // Only a folder with no file in it (at any depth) goes, with the empty folders inside it: a file never leaves
-          // the list because its folder went.
-          if (d != null && judge.mayFolder(e.by) && !files.values.any((f) => SpaceFile.inFolder(f.folder, d))) folders.removeWhere((x) => SpaceFile.inFolder(x, d));
-        case 'mvdir':
-          final from = said.folder, to = said.to;
-          // A `to` that cleans to nothing is no place; none at all empties the folder into the one it is in.
-          if (from == null || (op['to'] != null && to == null) || (to != null && SpaceFile.inFolder(to, from)) || !judge.mayFolder(e.by)) break;
-          final inside = [for (final f in files.values) if (SpaceFile.inFolder(f.folder, from)) f];
-          final subs = [for (final x in folders) if (SpaceFile.inFolder(x, from)) x];
-          if (subs.isEmpty || inside.any((f) => !judge.mayChange(e.by, f))) break;
-          final parent = SpaceFile.folderParent(from);
-          // Where a path inside it goes: under `to` in its place, or (no `to`) into the folder it was in.
-          String? moved(String p) {
-            final rest = p == from ? '' : p.substring(from.length + 1);
-            final base = to ?? parent;
-            if (rest.isEmpty) return base;
-            return base == null ? rest : '$base/$rest';
-          }
-
-          if (subs.any((p) => SpaceFile.folderNames(moved(p)).length > SpaceFile.maxDepth)) break;
-          for (final f in inside) {
-            final d = moved(f.folder!);
-            files[f.id] = f.copyWith(folder: d, clearFolder: d == null);
-          }
-          folders.removeAll(subs);
-          for (final p in subs) {
-            _keep(folders, moved(p));
-          }
-      }
-    }
-    // Listed after all (a deletion that no longer holds, as someone's role has changed): with its small picture again.
-    for (final e in bare) {
-      final f = files[e._read.file!.id];
-      if (f != null) files[f.id] = f._withThumb(e._read.whole(e)!.thumb);
-    }
-    for (final e in log) {
-      e._read.letGo(files);
-    }
-    return FilesList._(files, folders, floor);
-  }
-
-  /// Whether signed [e] is seen here for the first time and names the bytes before it truly (where they are known).
-  static bool _firstSeen(LoggedOp e, Set<String> signatures, Map<int, String> hashes) {
-    final g = e.op!['g'] as Map;
-    final ph = g['ph'];
-    if (ph is String && ph.isNotEmpty) {
-      final before = hashes[g['pr']];
-      if (before != null && before != ph) return false;
-    }
-    final name = (e._read..of(e)).signature;
-    return name != null && signatures.add(name);
+  /// Show an already opened log under today's roster, including while offline.
+  static FilesList read(List<LoggedOp> log, FilesRules rules, {String? owner, int? strictAfter}) {
+    if (log.isEmpty) return FilesList.empty();
+    final change = core.filesReplay(
+      entries: [for (final entry in log) entry.inCore],
+      owner: owner ?? rules.roster?.owner ?? '',
+      id: rules.ownerId,
+      roster: rules.encoded,
+      strict: strictAfter,
+    );
+    return FilesList.empty().changed(change!, log);
   }
 
   /// The plain size of every file listed, in bytes.
-  late final int bytes = files.values.fold<int>(0, (n, f) => n + f.size);
+  late final core.FileTotals _totals = core.filesTotals(
+    [for (final file in files.values) (folder: file.folder, size: file.size)], folders.toList(),
+  );
 
-  // This list is a snapshot. Count each descendant once for each of
-  // its ancestors, shared by every list and grid rebuild.
-  late final Map<String, (int, int)> _counts = _countContents();
+  int get bytes => _totals.bytes;
+
+  late final _counts = {for (final entry in _totals.counts) entry.path: (entry.files, entry.folders)};
 
   (int, int) countsUnder(String path) => _counts[path] ?? (0, 0);
-
-  Map<String, (int, int)> _countContents() {
-    final counts = <String, (int, int)>{};
-    void add(String? path, int files, int folders) {
-      while (path != null) {
-        final (n, m) = counts[path] ?? (0, 0);
-        counts[path] = (n + files, m + folders);
-        path = SpaceFile.folderParent(path);
-      }
-    }
-
-    for (final f in files.values) {
-      add(f.folder, 1, 0);
-    }
-    for (final path in folders) {
-      add(SpaceFile.folderParent(path), 0, 1);
-    }
-    return counts;
-  }
 }
 
-/// How a space's files are listed.
 enum FilesSort {
   newest('Newest'),
   oldest('Oldest'),
@@ -817,24 +489,15 @@ enum FilesSort {
   final String label;
 
   /// The sort called [name], as a choice is kept; newest for none or one unknown.
-  static FilesSort of(String? name) => values.where((s) => s.name == name).firstOrNull ?? newest;
+  static FilesSort of(String? name) => values[core.fileSortIndex(name)];
 
   /// [files] in this order: size is biggest first, type is by kind, and names settle a tie in either.
   List<SpaceFile> apply(Iterable<SpaceFile> files) {
     final list = files.toList();
-    int byName(SpaceFile a, SpaceFile b) => a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    switch (this) {
-      case newest:
-        list.sort((a, b) => b.at.compareTo(a.at));
-      case oldest:
-        list.sort((a, b) => a.at.compareTo(b.at));
-      case name:
-        list.sort(byName);
-      case size:
-        list.sort((a, b) => b.size != a.size ? b.size.compareTo(a.size) : byName(a, b));
-      case type:
-        list.sort((a, b) => a.kind.index != b.kind.index ? a.kind.index.compareTo(b.kind.index) : byName(a, b));
-    }
-    return list;
+    final indexes = core.filesOrder(
+      [for (final f in list) (name: f.name, mime: f.mime, size: f.size, at: f.at)],
+      this.name,
+    );
+    return [for (final index in indexes) list[index]];
   }
 }

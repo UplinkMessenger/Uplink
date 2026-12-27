@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -26,7 +27,10 @@ class ActivityCard extends StatefulWidget {
 class _ActivityCardState extends State<ActivityCard> {
   Timer? _tick;
 
-  bool get _moving => widget.activity.music && widget.activity.length > Duration.zero;
+  core.ActivityRefresh get _refresh => core.chatActivityRefresh(
+    music: widget.activity.music, length: widget.activity.length.inMicroseconds,
+    at: widget.activity.at((widget.clock ?? DateTime.now)()).inMicroseconds,
+  );
 
   @override
   void initState() {
@@ -41,13 +45,13 @@ class _ActivityCardState extends State<ActivityCard> {
   }
 
   void _follow() {
-    bool finished() => widget.activity.at((widget.clock ?? DateTime.now)()) >= widget.activity.length;
-    if (!_moving || finished()) {
+    final delay = _refresh.delay;
+    if (delay == null) {
       _tick?.cancel();
       _tick = null;
     } else {
-      _tick ??= Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (finished()) {
+      _tick ??= Timer.periodic(Duration(milliseconds: delay), (timer) {
+        if (_refresh.delay == null) {
           timer.cancel();
           _tick = null;
         }
@@ -100,7 +104,7 @@ class _ActivityCardState extends State<ActivityCard> {
             padding: EdgeInsetsDirectional.only(start: 16 + t.space(2)),
             child: Text(a.artist, key: const ValueKey('activity-artist'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
           ),
-        if (_moving) ...[
+        if (_refresh.moving) ...[
           SizedBox(height: t.space(2)),
           Semantics(
             container: true,

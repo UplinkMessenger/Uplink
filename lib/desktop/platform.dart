@@ -1,26 +1,27 @@
 import 'linux_dialogs.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../files/media_inside.dart';
 import 'desk_player.dart';
-import 'desk_voice.dart' show m4aMillis, isOgg, oggMillis;
+import 'desk_voice.dart' show isOgg;
 import 'linux_voice.dart';
 import 'system_vault.dart';
 import 'link/link.dart';
 import '../sms.dart' show Sms;
 
-/// What the computer is called in the app's words: "Mac", or "PC" on Windows.
-/// A page in a browser (Sms.browser) is none of those: "browser".
-String get computerWord => Sms.browser ? 'browser' : PlatformInfo.isWindows ? 'PC' : PlatformInfo.isIOS ? 'iPhone' : PlatformInfo.isLinux ? 'computer' : 'Mac';
-
-/// What the desktop app is for, in its name: "the Mac", or "Windows".
-String get desktopName => Sms.browser ? 'a browser' : PlatformInfo.isWindows ? 'Windows' : PlatformInfo.isIOS ? 'the iPhone' : PlatformInfo.isLinux ? 'Linux' : 'the Mac';
+final _native = core.deskSystem(system: PlatformInfo.operatingSystem, browser: false, web: kIsWeb);
+final _browser = core.deskSystem(system: PlatformInfo.operatingSystem, browser: true, web: kIsWeb);
+core.DeskSystem get _systemWords => Sms.browser ? _browser : _native;
+String get computerWord => _systemWords.word;
+String get desktopName => _systemWords.title;
 
 /// The platform vault refused access. Treating this as a missing item could replace the
 /// identity, or let the app open without its configured lock.
@@ -36,7 +37,7 @@ class KeychainUnavailable implements Exception {
 /// messages. Each answers quietly (null, false, nothing) where the system has no such thing.
 class MacPlatform {
   /// Where the Keychain's calls go to the computer's own vault instead: Windows and Linux.
-  static bool get _vaulted => useSystemVaultForTest ?? (!kIsWeb && (PlatformInfo.isWindows || PlatformInfo.isLinux));
+  static bool get _vaulted => useSystemVaultForTest ?? _native.vault;
 
   /// Overrides whether key operations route to [SystemVault] (Windows/Linux) or the native Keychain method channel
   /// (macOS/iOS) in tests.
@@ -49,15 +50,19 @@ class MacPlatform {
   static Future<bool> openLink(String url) async {
     // Exactly as given: an address with a space before it is refused rather than tidied (test/desktop/desk_link_test.dart).
     final uri = Uri.tryParse(url);
-    if (uri == null || url != url.trim() || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) return false;
-    if (PlatformInfo.isIOS) {
-      try {
-        return await _system.invokeMethod<bool>('openLink', {'url': uri.toString()}) ?? false;
-      } catch (_) {
+    if (uri == null) return false;
+    switch (core.deskWebTarget(url: url, scheme: uri.scheme, host: uri.host, system: PlatformInfo.operatingSystem)) {
+      case core.DeskWebTarget.rejected:
         return false;
-      }
+      case core.DeskWebTarget.desktop:
+        return _openDesktop(uri.toString());
+      case core.DeskWebTarget.system:
+        try {
+          return await _system.invokeMethod<bool>('openLink', {'url': uri.toString()}) ?? false;
+        } catch (_) {
+          return false;
+        }
     }
-    return _openDesktop(uri.toString());
   }
 
   /// A voice channel shortcut for Discord's own Go Live controls. Only the
@@ -68,24 +73,28 @@ class MacPlatform {
     Future<bool> Function(String)? openNative,
     Future<bool> Function(String)? openWeb,
   }) async {
-    final id = RegExp(r'^[1-9][0-9]{0,19}$');
-    if (!id.hasMatch(guild) || !id.hasMatch(channel)) return false;
-    final path = '/channels/$guild/$channel';
-    if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
-      if (await (openNative ?? _openDesktop)('discord://-$path')) return true;
+    final attempts = core.deskChannelShortcut(guild: guild, channel: channel, system: PlatformInfo.operatingSystem);
+    for (final attempt in attempts) {
+      switch (attempt.target) {
+        case core.DeskChannelTarget.native:
+          if (await (openNative ?? _openDesktop)(attempt.url)) return true;
+        case core.DeskChannelTarget.browser:
+          try {
+            if (await (openWeb ?? Sms.instance.openLink)(attempt.url)) return true;
+          } catch (_) {
+            return false;
+          }
+      }
     }
-    try {
-      return await (openWeb ?? Sms.instance.openLink)('https://discord.com$path');
-    } catch (_) {
-      return false;
-    }
+    return false;
   }
 
   static Future<bool> _openDesktop(String address) async {
-    final (opener, args) = linkOpener(address, windows: PlatformInfo.isWindows, mac: PlatformInfo.isMacOS);
+    final opener = core.deskLinkOpener(url: address, windows: PlatformInfo.isWindows, mac: PlatformInfo.isMacOS);
     try {
       // rundll32 says nothing of how the address went, so on Windows its starting at all is taken as opened.
-      return (await Process.run(opener, args)).exitCode == 0 || PlatformInfo.isWindows;
+      final result = await Process.run(opener.program, opener.args);
+      return !opener.checkExit || result.exitCode == 0;
     } catch (_) {
       return false;
     }
@@ -97,24 +106,12 @@ class MacPlatform {
   /// Discord's invite for the bot (GMFB-111, tintin: "it opens file explorer in documents folder").
   @visibleForTesting
   static (String, List<String>) linkOpener(String url, {required bool windows, required bool mac}) {
-    if (windows) return ('rundll32', ['url.dll,FileProtocolHandler', url]);
-    return (mac ? 'open' : 'xdg-open', [url]);
+    final opener = core.deskLinkOpener(url: url, windows: windows, mac: mac);
+    return (opener.program, opener.args);
   }
 
   MacPlatform._();
   static const _system = MethodChannel('ghost_desktop/system');
-
-  /// Read a helper in full on the Mac's utility queue before executing it.
-  /// Unavailable channels and I/O failures leave the portable check in place.
-  static Future<String?> helperSha256(String path) async {
-    if (!PlatformInfo.isMacOS) return null;
-    try {
-      final digest = await _system.invokeMethod<String>('helperSha256', {'path': path});
-      return digest != null && RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) ? digest : null;
-    } catch (_) {
-      return null;
-    }
-  }
 
   /// Return focus after a user-initiated browser sign-in. Verification is
   /// independent of whether this desktop can bring a window forward.
@@ -143,13 +140,15 @@ class MacPlatform {
   static Future<T?> _keychain<T>(String method, String account, {String? value, bool strict = false}) async {
     try {
       return await _system.invokeMethod<T>(method, {'account': account, 'value': ?value});
-    } on PlatformException catch (e) {
-      if (e.code == 'keychain_unavailable') throw const KeychainUnavailable();
-      if (strict) rethrow;
-    } on MissingPluginException {
-      if (strict) rethrow;
+    } catch (error) {
+      if (error is! PlatformException && error is! MissingPluginException) rethrow;
+      final code = error is PlatformException ? error.code : null;
+      switch (core.deskKeyError(code, strict)) {
+        case core.DeskKeyError.locked: throw const KeychainUnavailable();
+        case core.DeskKeyError.propagate: rethrow;
+        case core.DeskKeyError.absent: return null;
+      }
     }
-    return null;
   }
 
   /// The number on the Mac's dock icon: how many things are unread, or nothing where all are read.
@@ -197,9 +196,9 @@ class MacPlatform {
   static Future<String> computerName() async {
     try {
       final name = await _system.invokeMethod<String>('name');
-      if (name != null && name.trim().isNotEmpty) return name.trim();
+      if (core.deskComputerName(name, null) case final given?) return given;
     } catch (_) {}
-    return PlatformInfo.localHostname.replaceAll(RegExp(r'\.local\.?$'), '').replaceAll('-', ' ');
+    return core.deskComputerName(null, PlatformInfo.localHostname)!;
   }
 
   /// The Keychain: what is kept under [account], or null; and [value] kept there, true where the Keychain took it.
@@ -231,7 +230,8 @@ class MacPlatform {
   // --- the message field's own (macos/Runner/DeskChannels.swift, DeskSound.swift) --------------------------------
 
   /// The Mac's panel for choosing pictures: the paths chosen, none where it was put away.
-  static Future<List<String>> pickPictures({int most = 5}) async {
+  static Future<List<String>> pickPictures({int? most}) async {
+    most ??= core.pairDeskDefaults().pictures;
     // Linux: the desktop's own chooser (lib/desktop/linux_dialogs.dart).
     if (PlatformInfo.isLinux) return linuxPick(most: most, pictures: true);
     try {
@@ -248,24 +248,19 @@ class MacPlatform {
   static Future<String?> pasteImage() async {
     try {
       final path = await _system.invokeMethod<String>('pasteImage');
-      if (path == null || !path.toLowerCase().endsWith('.bmp')) return path;
+      if (path == null) return null;
+      final output = core.deskPastePng(path);
+      if (output == null) return path;
       final codec = await ui.instantiateImageCodec(await File(path).readAsBytes());
       final frame = await codec.getNextFrame();
       final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
       if (png == null) return null;
-      final out = File('${path.substring(0, path.length - 4)}.png');
+      final out = File(output);
       await out.writeAsBytes(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
       return out.path;
     } catch (_) {
       return null;
     }
-  }
-
-  /// Opens the Mac's own "Emoji & Symbols": what is chosen there is typed where the cursor is.
-  static Future<void> emoji() async {
-    try {
-      await _system.invokeMethod('emoji');
-    } catch (_) {}
   }
 
   /// Starts recording a voice message with the Mac's microphone, which stops itself at [bytes]: `ok`, or `denied`
@@ -313,7 +308,7 @@ class MacPlatform {
 
   /// Windows and Linux play a voice message in Dart, by media_kit ([DeskPlayer], GMFB-32); the Mac and the iPhone
   /// natively (DeskSound.swift).
-  static bool get _dartPlayer => PlatformInfo.isWindows || PlatformInfo.isLinux;
+  static bool get _dartPlayer => _native.player;
 
   /// The part a Mac is playing in Dart, -1 for none: an Ogg sound (.ogg, .oga, .opus: Vorbis or Opus), which the Mac's
   /// own player refuses ("this Mac can't play this kind of sound") and libmpv, which the Mac's app carries for video,
@@ -322,16 +317,18 @@ class MacPlatform {
 
   /// Plays a message's sound ([bytes] the first time; null goes on with the one paused). Null, or why it cannot.
   static Future<String?> voicePlay(int part, Uint8List? bytes) async {
-    if (_dartPlayer) return DeskPlayer.play(part, bytes);
-    if (PlatformInfo.isMacOS && (bytes == null ? _oggPart == part : isOgg(bytes))) {
-      // The Mac's own player let go first, so two never sound at once.
-      if (_oggPart == -1) await _nativeHalt();
+    final plan = core.deskPlayback(
+      system: PlatformInfo.operatingSystem, part: part, current: _oggPart, opus: bytes == null ? null : isOgg(bytes),
+    );
+    if (plan.dart) return DeskPlayer.play(part, bytes);
+    if (plan.ogg) {
+      if (plan.haltNative) await _nativeHalt();
       _oggPart = part;
       final why = await DeskPlayer.play(part, bytes);
       if (why != null) _oggPart = -1;
       return why;
     }
-    if (_oggPart != -1) {
+    if (plan.haltOgg) {
       _oggPart = -1;
       await DeskPlayer.halt();
     }
@@ -350,29 +347,32 @@ class MacPlatform {
 
   /// Pauses the sound playing, to go on from there; [voiceHalt] stops it for good. [voiceLength] is how long a
   /// sound runs, in milliseconds as the phone gives it, or 0 where that cannot be told.
-  static Future<void> voicePause() async {
-    if (_dartPlayer || _oggPart != -1) return DeskPlayer.pause();
-    try {
-      await _system.invokeMethod('voicePause');
-    } catch (_) {}
-  }
+  static Future<void> voicePause() => _voiceControl(halt: false);
 
-  static Future<void> voiceHalt() async {
-    if (_dartPlayer) return DeskPlayer.halt();
-    if (_oggPart != -1) {
-      _oggPart = -1;
-      await DeskPlayer.halt();
+  static Future<void> voiceHalt() => _voiceControl(halt: true);
+
+  static Future<void> _voiceControl({required bool halt}) async {
+    for (final op in core.deskVoiceControls(media: _dartPlayer, ogg: _oggPart, halt: halt)) {
+      switch (op) {
+        case core.DeskVoiceControl.pauseMedia:
+          await DeskPlayer.pause();
+        case core.DeskVoiceControl.pauseNative:
+          try {
+            await _system.invokeMethod('voicePause');
+          } catch (_) {}
+        case core.DeskVoiceControl.haltMedia:
+          await DeskPlayer.halt();
+        case core.DeskVoiceControl.haltOgg:
+          _oggPart = -1;
+          await DeskPlayer.halt();
+        case core.DeskVoiceControl.haltNative:
+          await _nativeHalt();
+      }
     }
-    await _nativeHalt();
   }
 
   static Future<int> voiceLength(Uint8List bytes) async {
-    // An Ogg sound says how long it runs in its last page, read here on every computer (no native player reads one).
-    if (isOgg(bytes)) return oggMillis(bytes);
-    // A WAV, which a Linux computer with no ffmpeg records (lib/desktop/linux_voice.dart), says so in its header.
-    if (isWav(bytes)) return wavMillis(bytes);
-    // Read from the file itself where no native player is asked: an .m4a says how long it runs.
-    if (_dartPlayer) return m4aMillis(bytes);
+    if (core.deskVoiceDuration(bytes, _dartPlayer) case final duration?) return duration;
     try {
       return (await _system.invokeMethod<num>('voiceLength', {'bytes': bytes}))?.toInt() ?? 0;
     } catch (_) {
@@ -443,7 +443,7 @@ class MacPlatform {
     if (_vaulted) {
       if (!await SystemVault.usable()) return;
       final removed = await SystemVault.delete(account);
-      if (removed) return;
+      if (core.deskErase(vault: true, removed: removed) == core.DeskErase.done) return;
       throw PlatformException(
         code: 'keychain_delete_failed',
         message: 'Failed to delete vault item "$account"',
@@ -455,14 +455,14 @@ class MacPlatform {
     } on MissingPluginException {
       return;
     }
-    if (removed == true) return;
+    if (core.deskErase(vault: false, removed: removed == true) != core.DeskErase.verify) return;
     final String? remaining;
     try {
       remaining = await _keychain<String>('keyRead', account, strict: true);
     } on MissingPluginException {
       return;
     }
-    if (remaining != null) {
+    if (core.deskErase(vault: false, removed: false, remaining: remaining != null) == core.DeskErase.failed) {
       throw PlatformException(
         code: 'keychain_delete_failed',
         message: 'Failed to delete Keychain item "$account"',
@@ -491,17 +491,7 @@ class BonjourFinder implements PeerFinder {
   @override
   void start() {
     _sub ??= _found.receiveBroadcastStream().listen((list) {
-      final next = <Peer>[];
-      for (final s in (list as List? ?? const [])) {
-        final port = ((s as Map)['port'] as num?)?.toInt() ?? 0;
-        // A numeric IPv4 address first: it needs no name looked up, and no interface named.
-        final addresses = [for (final a in (s['addresses'] as List? ?? const [])) '$a']..sort((a, b) => (a.contains(':') ? 1 : 0) - (b.contains(':') ? 1 : 0));
-        for (final a in addresses) {
-          // A link-local IPv6 address (fe80…) cannot be dialled without its interface's name: left out.
-          if (port > 0 && !a.startsWith('fe80')) next.add(Peer(a, port));
-        }
-      }
-      _current = next;
+      _current = [for (final p in core.deskBonjour(jsonEncode(list))!) Peer(p.host, p.port)];
       _onChange?.call();
     }, onError: (_) {});
     _system.invokeMethod('browse').catchError((_) {});

@@ -10,7 +10,7 @@ class FriendsTest {
     private fun packet(flags: Int, json: String): ByteArray = byteArrayOf((0x10 or flags).toByte()) + ByteArray(16) { it.toByte() } + json.toByteArray()
 
     @Test fun theWakeIsKnown() {
-        // As packages/uplink_crypto/lib/packet.dart wraps an envelope of kind `wake` sent in the clear (test/friends/friends_test.dart holds
+        // As packages/crypto/lib/packet.dart wraps an envelope of kind `wake` sent in the clear (test/friends/friends_test.dart holds
         // the Dart side to the same shape).
         assertTrue(Friends.isWake(packet(0, """{"i":"0011223344556677","k":"wake","a":1794000000000,"n":1}""")))
     }

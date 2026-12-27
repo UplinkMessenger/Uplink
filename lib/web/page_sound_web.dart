@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:flutter/foundation.dart';
 import 'package:web/web.dart' as web;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// A browser's (lib/web/page_sound.dart): the page's Web Audio, which plays on while the page is in a tab behind
 /// another or its window is behind others.
@@ -23,7 +24,7 @@ class PageSound {
   int _ring = 0;
 
   /// How long the browser has to start the player: a sound later than this would be about nothing any more.
-  static const _wait = Duration(seconds: 1);
+  static final _wait = Duration(milliseconds: core.pageSound(repeat: false, preview: false, output: '').waitMs);
 
   static const _presses = ['pointerup', 'keydown', 'click', 'touchend'];
   JSFunction? _onPress;
@@ -70,17 +71,18 @@ class PageSound {
   /// Plays [wav], once or over and over ([loop], in place of the ring before it), through the speaker [output] where
   /// the browser lets a page choose one (empty: the computer's own).
   Future<void> play(Uint8List wav, {required bool loop, bool preview = false, String output = ''}) async {
-    if (loop || preview) stop();
+    final plan = core.pageSound(repeat: loop, preview: preview, output: output);
+    if (plan.exclusive) stop();
     final ring = _ring;
     // Held from here, so a sound ending meanwhile doesn't put the player to sleep under this one.
     _playing++;
     var started = false;
     try {
       if (!await _start()) return;
-      await _sinkTo(output);
+      await _sinkTo(plan.sink);
       // A copy: the browser takes the bytes it is given for its own, and the caller keeps these for the next time.
       final sound = await _context.decodeAudioData(Uint8List.fromList(wav).buffer.toJS).toDart;
-      if ((loop || preview) && ring != _ring) return;
+      if (plan.exclusive && ring != _ring) return;
       final source = _context.createBufferSource()
         ..buffer = sound
         ..loop = loop;
@@ -91,7 +93,7 @@ class PageSound {
       }).toJS;
       source.start();
       started = true;
-      if (loop || preview) _looping = source;
+      if (plan.exclusive) _looping = source;
     } finally {
       if (!started) _ended();
     }
@@ -111,8 +113,7 @@ class PageSound {
   }
 
   /// Chromium lets a page choose its player's speaker; Firefox and Safari play through the computer's own.
-  Future<void> _sinkTo(String output) async {
-    final sink = output == 'default' ? '' : output;
+  Future<void> _sinkTo(String sink) async {
     final player = _context as JSObject;
     if (sink == _sink || !player.has('setSinkId')) return;
     try {

@@ -5,12 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/stores.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/p2p/card.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
-import 'package:ghost_messaging/net/p2p/p2p.dart';
-import 'package:ghost_messaging/net/p2p/p2p_carrier.dart';
+import '../support/release/p2p.dart';
+import '../support/release/p2p_carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_relay/hub.dart';
@@ -18,6 +19,8 @@ import 'package:ghost_relay/hub.dart';
 import '../support/direct_world.dart';
 import '../support/fake_p2p.dart';
 import '../support/hub_pair.dart';
+import '../support/network.dart';
+import '../support/packets.dart';
 
 /// The direct route (lib/net/p2p; docs/network/open-network.md, section 2): installs wired as the app wires them (support/
 /// direct_world.dart), over a real hub in memory and a stand-in for the direct network's core, on a clock the tests
@@ -91,9 +94,60 @@ class _Book implements PeerBook {
   final Map<String, Peer> by;
   @override
   Peer? byId(String id) => by[id];
+  @override
+  Iterable<Peer> get people => by.values;
+}
+
+/// DeviceCard checks its signature in the Rust reader now. Record both acceptance and refusal of the
+/// structurally valid cards used below. A read of a card already authenticated by the store seal is neither.
+List<bool> _cardChecks() {
+  final results = <bool>[];
+  final previous = DeviceCard.debugCardChecked;
+  DeviceCard.debugCardChecked = results.add;
+  addTearDown(() => DeviceCard.debugCardChecked = previous);
+  return results;
 }
 
 void main() {
+  test('two releases share a card and a route in the in-memory world', () async {
+    final world = World();
+    final account = world.account('Sam');
+    final old = world.install(account, computer: true);
+    final current = CoreInstall(world, account);
+    addTearDown(world.stop);
+    await old.start();
+    await current.start();
+    addTearDown(current.stop);
+    await world.until(() => old.p2p.ownDevices == 1 && current.direct.ownDevices == 1, 'the two cards');
+    final message = Envelope(kind: 'sample', body: {'t': 'hello'}, ack: false);
+    final sent = await current.board.send(current.mine, message, only: const {'p2p'});
+    expect(sent.via, 'p2p');
+    await world.until(() => old.got.any((v) => v.envelope.id == message.id), 'the same envelope');
+  });
+
+  test('an older friend reaches a new installation directly after the memory hub stops', () async {
+    final world = World();
+    final old = world.install(world.account('maya'), computer: true);
+    final current = CoreInstall(world, world.account('sam'));
+    old.friends.add(current.account);
+    current.add(old.account);
+    addTearDown(world.stop);
+    await old.start();
+    await current.start();
+    addTearDown(current.stop);
+    await world.until(() => old.p2p.friendsDevices == 1 && current.direct.friendsDevices == 1, 'both friends have a card');
+    final announced = old.p2p.devicesOf(current.account.id).single.where;
+    expect(announced?.addresses, isNotEmpty, reason: 'the first card must reach the older computer with a usable address');
+    expect(announced!.addresses, current.direct.node.whereabouts.value!.addresses);
+    await world.relayGone();
+    final message = Envelope(kind: 'sample', body: {'t': 'offline'}, ack: false);
+    final sent = await old.board.send(old.to(current.account), message, only: const {'p2p'});
+    expect(sent.via, 'p2p');
+    await world.until(() => current.got.any((v) => v.envelope.id == message.id), 'direct receipt after losing the relay');
+    current.direct.setMode('invisible');
+    await world.until(() => !current.direct.mayLink(old.account.id), 'no link to a friend while invisible');
+  });
+
   late World w;
   setUp(() => w = World());
   tearDown(() => w.stop());
@@ -513,7 +567,7 @@ void main() {
       await a.start();
       await b.start();
       await w.clock.pass(const Duration(hours: 2));
-      final checked = NetCrypto.verifications, writes = a.plain.writes;
+      final checks = _cardChecks(), writes = a.plain.writes;
       DeviceCard? last;
       for (var i = 0; i < 40; i++) {
         last = await _cardOf(w, b.account);
@@ -521,7 +575,7 @@ void main() {
       }
       await w.settle();
       // (Each card made above was checked once as it was made, by its maker.)
-      expect(NetCrypto.verifications - checked, 40 + 30, reason: 'thirty looked at here, and the rest passed over unchecked');
+      expect(checks, List.filled(40 + 30, true), reason: 'thirty looked at here, and the rest passed over unchecked');
       expect(a.plain.writes - writes, 2 * 30, reason: 'and what is kept (the cards, and the seal on them) was written as often, no more');
       expect(a.p2p.devicesOf(b.account.id).map((d) => d.card), isNot(contains(last)));
       // An hour on, they are looked at again.
@@ -543,9 +597,9 @@ void main() {
       }
       await w.settle();
       expect(a.p2p.devicesOf(b.account.id), hasLength(5));
-      var checked = NetCrypto.verifications;
+      final checks = _cardChecks();
       await a.restart();
-      expect(NetCrypto.verifications - checked, 1, reason: 'its own card alone, as ever; none of the five it holds');
+      expect(checks, [true], reason: 'its own card alone, as ever; none of the five it holds');
       expect(a.p2p.devicesOf(b.account.id), hasLength(5));
       // One of them changed while the app was closed (a device's word put in its place): the seal no longer fits, every
       // card is checked again, and the one whose signature is not its account's goes.
@@ -555,20 +609,22 @@ void main() {
       final forged = Map<String, dynamic>.from(list.last['c'] as Map)..['n'] = 'ee' * 32;
       list.last['c'] = forged;
       a.plain.kept[P2p.cardsName] = jsonEncode(kept);
-      checked = NetCrypto.verifications;
+      checks.clear();
       await a.start();
-      expect(NetCrypto.verifications - checked, 1 + 5);
+      expect(checks, hasLength(1 + 5));
+      expect(checks.where((ok) => ok), hasLength(1 + 4), reason: 'only the altered card failed verification');
       expect(a.p2p.devicesOf(b.account.id), hasLength(4));
       expect(a.p2p.devicesOf(b.account.id).map((d) => d.nodeId), isNot(contains('ee' * 32)));
       // Sealed anew for what is kept now: the next start checks none again.
-      checked = NetCrypto.verifications;
+      checks.clear();
       await a.restart();
-      expect(NetCrypto.verifications - checked, 1);
+      expect(checks, [true]);
       // A seal made with another key (another node key: another account, or a key made again) fits nothing.
       a.plain.kept[P2p.checkedName] = 'ab' * 32;
-      checked = NetCrypto.verifications;
+      checks.clear();
       await a.restart();
-      expect([NetCrypto.verifications - checked, a.p2p.devicesOf(b.account.id).length], [1 + 4, 4]);
+      expect(checks, List.filled(1 + 4, true));
+      expect(a.p2p.devicesOf(b.account.id), hasLength(4));
     });
 
     // The second review: friends' addresses sat in plain choices (p2p_cards), which a device's backup copies.
@@ -866,7 +922,7 @@ void main() {
       expect([a.p2p.carrier.linkedTo(sam.id, b1.p2p.nodeId!), a.p2p.carrier.linkedTo(sam.id, b2.p2p.nodeId!)], [true, false]);
       // Long enough since it could not be reached for a send to dial it again; by the open links, nothing is dialled.
       final dials = a.dialled(b2);
-      final packet = Packet.wrap(from: a.account.id, sealed: true, payload: NetCrypto.seal(a.to(sam).key!, Envelope(kind: 'text', body: {'t': 'by the open link'}, ack: false).encode()));
+      final packet = Packet.wrap(from: a.account.id, sealed: true, payload: NetCrypto.seal(a.to(sam).key!, Envelope(kind: 'words', body: {'t': 'by the open link'}, ack: false).encode()));
       expect(a.p2p.carrier.linked(a.to(sam)), isTrue);
       expect(await a.p2p.carrier.sendLinked(a.to(sam), packet), Handed.passed);
       await w.clock.pass(const Duration(seconds: 6));
@@ -894,7 +950,7 @@ void main() {
       final vouched = <String?>[];
       a.p2p.carrier.arrived.listen((x) => vouched.add(x.from));
       // A packet Cleo's own device would send, sealed with the key she and Maya share: good in every way.
-      final words = Envelope(kind: 'text', body: {'t': 'from cleo'}, ack: false);
+      final words = Envelope(kind: 'words', body: {'t': 'from cleo'}, ack: false);
       final packet = Packet.wrap(from: cleo.id, sealed: true, payload: NetCrypto.seal(a.to(cleo).key!, words.encode()));
       // Sam's device puts it on its own stream to Maya: not handed on at all, a packet in another name than the one the
       // stream proved to be.
@@ -937,7 +993,7 @@ void main() {
       await b.board.send(b.to(a.account), _said(w, _telling(a, lie)), only: {'hub'});
       await w.settle();
       expect(a.node.allowed.keys, contains(keyless.nodeId));
-      final packet = Packet.wrap(from: b.account.id, sealed: true, payload: NetCrypto.seal(a.to(b.account).key!, Envelope(kind: 'text', body: {'t': 'unproved'}).encode()));
+      final packet = Packet.wrap(from: b.account.id, sealed: true, payload: NetCrypto.seal(a.to(b.account).key!, Envelope(kind: 'words', body: {'t': 'unproved'}).encode()));
       for (final first in [packet, Uint8List.fromList([0, 1, ...NetCrypto.hmac(NetCrypto.randomBytes(32), utf8.encode('ghost-p2p link v1\n'))])]) {
         stream = await keyless.open(a.p2p.nodeId!, P2pChannel.packets, hint: where);
         done = false;
@@ -988,7 +1044,7 @@ void main() {
       expect([end.heard.first.length, end.heard.first[0], end.heard.first[1]], [18, 0, 2]);
       expect(end.heard.last, LinkWords.proof(linkKey, fromAccount: maya.id, fromNode: a.p2p.nodeId!, toAccount: yara.id, toNode: raw.nodeId!, toNonce: end.nonce, fromNonce: end.theirs!), reason: 'answered with this device\'s own, the roles the other way round');
       expect(end.proved, isTrue);
-      final packet = Packet.wrap(from: yara.id, sealed: true, payload: NetCrypto.seal(a.to(yara).key!, Envelope(kind: 'text', body: {'t': 'by hand'}, ack: false).encode()));
+      final packet = Packet.wrap(from: yara.id, sealed: true, payload: NetCrypto.seal(a.to(yara).key!, Envelope(kind: 'words', body: {'t': 'by hand'}, ack: false).encode()));
       await end.add(packet);
       await w.settle();
       expect([arrived.single.from, arrived.single.carrier, arrived.single.bytes], [yara.id, 'p2p', packet]);
@@ -1045,7 +1101,7 @@ void main() {
       expect(w.mesh.frames - frames, 6, reason: 'on each stream the two nonces and Maya\'s proof, made for Xan (Yara\'s device closed on it, and the mute one said nothing): not a packet');
       expect(mute.streams, 0, reason: 'and the stream was let go when the five seconds were up');
       expect(heard, isEmpty);
-      expect(y.got.where((r) => r.envelope.kind == 'text'), isEmpty);
+      expect(y.got.where((r) => r.envelope.kind == 'words'), isEmpty);
       // Her device is still hers to Maya, both ways.
       expect((await y.text(maya, 'still me')).acked, isTrue);
       expect((await a.text(yara, 'I know')).acked, isTrue);
@@ -1080,7 +1136,7 @@ void main() {
       expect(d.sent, isFalse, reason: 'not "passed" to a device of Maya\'s own');
       expect(a1.p2p.carrier.linkedTo(xan.id, a2.p2p.nodeId!), isFalse);
       expect([a1.p2p.carrier.links, a2.p2p.carrier.links], [isEmpty, isEmpty]);
-      expect(a2.got.where((r) => r.envelope.kind == 'text'), isEmpty);
+      expect(a2.got.where((r) => r.envelope.kind == 'words'), isEmpty);
 
       // Once they know each other as Maya's (an account signed in to both), a friend's word that one of them is his is
       // not even taken; and one taken before goes when the account's own card for that node comes.
@@ -1196,7 +1252,7 @@ void main() {
       expect(a.p2p.carrier.lines, 1);
       // A frame that never goes: given its time, and the stream is not closed on for it.
       a.node.hangsOn.add('add');
-      final packet = Packet.wrap(from: a.account.id, sealed: true, payload: NetCrypto.seal(a.to(b.account).key!, Envelope(kind: 'text', body: {'t': 'stuck'}, ack: false).encode()));
+      final packet = Packet.wrap(from: a.account.id, sealed: true, payload: NetCrypto.seal(a.to(b.account).key!, Envelope(kind: 'words', body: {'t': 'stuck'}, ack: false).encode()));
       final linked = a.p2p.carrier.sendLinked(a.to(b.account), packet);
       final failed = expectLater(linked, throwsA(isA<CarrierError>()));
       await w.clock.pass(const Duration(seconds: 5));
@@ -1277,7 +1333,7 @@ void main() {
       var done = false;
       other.frames.listen((_) {}, onDone: () => done = true);
       await other.add(proof);
-      await other.add(Packet.wrap(from: b.account.id, sealed: true, payload: NetCrypto.seal(a.to(b.account).key!, Envelope(kind: 'text', body: {'t': 'on the wrong channel'}).encode())));
+      await other.add(Packet.wrap(from: b.account.id, sealed: true, payload: NetCrypto.seal(a.to(b.account).key!, Envelope(kind: 'words', body: {'t': 'on the wrong channel'}).encode())));
       await w.clock.pass(const Duration(minutes: 5));
       expect([done, arrived, a.texts], [false, isEmpty, isEmpty]);
       expect(a.node.streams, 1, reason: 'still open, for whoever it is for; the proved ones were let go for being quiet');
@@ -1298,9 +1354,8 @@ void main() {
       // (What Sam's phone said to its own account's name is kept there for his other devices, whatever else is.)
       final kept = w.memory.hub.heldFor(b.account.id);
       final frames = w.mesh.frames, dials = w.mesh.dials.length;
-      final acked = <String>[];
-      a.board.acked.listen(acked.add);
-      final e = Envelope(kind: 'text', body: {'t': 'kept, and straight'});
+      final answers = a.board.log = Answers();
+      final e = Envelope(kind: 'words', body: {'t': 'kept, and straight'});
       var d = await a.board.send(a.to(b.account), e);
       expect([d.via, d.handed, d.acked], ['hub', Handed.held, false], reason: 'the relay\'s word is the answer: the link was not waited for');
       expect(d.tried, ['hub', 'p2p']);
@@ -1308,7 +1363,8 @@ void main() {
       await w.settle();
       expect(b.texts, ['first', 'kept, and straight']);
       expect(b.got.last.via, 'p2p');
-      expect(acked, [e.id], reason: 'answered over the link');
+      expect(answers.ids, [e.id], reason: 'answered over the link');
+      a.board.log = a;
       expect(w.mesh.frames - frames, 2, reason: 'one packet over, one answer back');
       expect(w.mesh.dials, hasLength(dials), reason: 'by the stream that was open: nothing was dialled');
       // Back on the relay, Sam's phone is handed what it kept: the same envelope, passed on once.
@@ -1463,11 +1519,11 @@ void main() {
       expect([desk.p2p.ownDevices, desk.p2p.friendsDevices], [1, 0]);
       expect(desk.p2p.carrier.reaches(desk.mine), isTrue);
       await w.relayGone();
-      // As Friends sends a copy of a conversation to the account's other devices (lib/friends/friends.dart, copyKind).
-      final copy = Envelope(kind: 'mine', body: {'a': '@sam', 't': 'see you at 7', 'i': 'abcd', 'at': 1, 'o': true});
+      // As Friends sends a copy of a conversation to the account's other devices (Own.copy; native/core/src/friends/copies.rs).
+      final copy = Envelope(kind: 'own-words', body: {'a': '@sam', 't': 'see you at 7', 'i': 'abcd', 'at': 1, 'o': true});
       final d = await desk.board.send(desk.mine, copy, only: const {'hub', 'p2p'});
       expect([d.via, d.acked], ['p2p', true]);
-      final got = laptop.got.where((r) => r.envelope.kind == 'mine').single;
+      final got = laptop.got.where((r) => r.envelope.kind == 'own-words').single;
       expect([got.peer.id, got.via, got.envelope.body['t']], [maya.id, 'p2p', 'see you at 7']);
       expect(desk.p2p.carrier.links.single.account, maya.id);
       // With no account signed in here there are no own devices, and what was held of them goes.
@@ -1483,23 +1539,16 @@ void main() {
     // by the route it came by alone; with no sibling linked that failed unsaid, and it was already marked passed on, so
     // the relay's own copy was never passed on either, and the sibling never got it from this device.
     test('a packet for another device of this account that came straight is passed on by the relay first, and marked passed on only once a route took it', () async {
-      ForwardSecrecy.offThread = false;
       final me = NetKeys.generate(), sam = NetKeys.generate();
       final pair = NetCrypto.netKey(NetCrypto.conversationKey(me, sam.public)!);
       final book = _Book({me.id: Peer(id: me.id, key: NetCrypto.randomBytes(32)), sam.id: Peer(id: sam.id, key: pair)});
-      final fs = ForwardSecrecy(device: NetCrypto.hex(NetCrypto.randomBytes(16)), secrets: MemoryFsStore(), plain: MemoryFsStore());
-      await fs.load();
       final hub = PlainCarrier('hub', traits: const CarrierTraits(maxPacket: 60 * 1024)), direct = _DeadLinks();
-      final board = Switchboard(me: me.id, peers: book, carriers: [hub, direct], fs: fs);
+      final board = Switchboard(me: me.id, peers: book, carriers: [hub, direct], secrets: MemoryFsStore());
       addTearDown(board.dispose);
+      await board.unlock();
       await board.start();
       await pumpEventQueue();
-      Uint8List forSibling(String words) => Packet.wrap(
-            from: sam.id,
-            sealed: true,
-            fs: true,
-            payload: ForwardSecrecy.seal(from: sam.id, to: me.id, pairKey: pair, clear: Envelope(kind: 'text', body: {'t': words}).encode(), targets: [FsBundle(device: NetCrypto.hex(NetCrypto.randomBytes(16)), prekey: 'aabbccdd', key: NetKeys.generate().public, made: DateTime.now().millisecondsSinceEpoch)]),
-          );
+      Uint8List forSibling(String words) => secretPacket(from: sam.id, to: me.id, key: pair, clear: Envelope(kind: 'words', body: {'t': words}).encode(), readers: [someDevice()]);
       bool passed(Uint8List p) => Packet.parse(p)?.passed ?? false;
       // It comes straight (the relay only kept its own copy): passed on by the relay, which keeps it for the sibling.
       final first = forSibling('for the sibling');
@@ -1521,7 +1570,9 @@ void main() {
       hub.take(second, from: sam.id);
       await pumpEventQueue();
       expect(hub.carried.where(passed).length, 2);
-      expect(fs.wasPassed(NetCrypto.hex(NetCrypto.sha256(Packet.parse(second)!.payload).sublist(0, 8))), isTrue);
+      direct.take(second, from: sam.id);
+      await pumpEventQueue();
+      expect([hub.carried.where(passed).length, direct.asked.where(passed).length], [2, 1], reason: 'and once is enough');
       await board.stop();
     });
 
@@ -1534,21 +1585,19 @@ void main() {
       await board.start();
       final got = <Received>[];
       board.received.listen(got.add);
-      Uint8List text(String t) => Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(pair, Envelope(kind: 'text', body: {'t': t}, ack: false).encode()));
-      // Opening takes a while (a forward-secret packet is opened on an isolate of its own): what comes meanwhile waits.
-      final held = Completer<void>();
-      board.holdArrivals(held.future);
+      Uint8List text(String t) => Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(pair, Envelope(kind: 'words', body: {'t': t}, ack: false).encode()));
+      // Opening takes a while, on a thread of its own: what comes meanwhile waits.
+      core.debugCoreInline = false;
+      addTearDown(() => core.debugCoreInline = true);
       for (var i = 0; i < 300; i++) {
         direct.take(text('straight $i'), from: sam.id);
-        await pumpEventQueue(times: 2);
       }
       hub.take(text('by the relay'), from: sam.id);
+      await pumpEventQueue(times: 2);
+      await board.core.running.settled;
       await pumpEventQueue();
-      expect(board.droppedArrivals, 300 - Switchboard.mostQueued);
-      held.complete();
-      await pumpEventQueue(times: 400);
-      expect(got.where((r) => r.via == 'p2p'), hasLength(Switchboard.mostQueued));
-      expect(got.last.envelope.body['t'], 'by the relay', reason: 'opened after no more than the ones let wait');
+      expect(got.where((r) => r.via == 'p2p'), hasLength(Switchboard.mostWaiting));
+      expect(got.where((r) => r.via == 'hub').single.envelope.body['t'], 'by the relay');
       await board.stop();
     });
   });
@@ -1705,7 +1754,7 @@ void main() {
           ends.add(HandEnd(await raw.open(a.p2p.nodeId!, P2pChannel.packets, hint: a.node.whereabouts.value), linkKey: b.p2p.linkKey(maya.id)!, account: sam.id, node: raw.nodeId!, them: maya.id));
           await w.settle();
           // (Asking no answer: what a phone answers is the next test's.)
-          await ends.last.add(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(a.to(sam).key!, Envelope(kind: 'text', body: {'t': 'hi $i'}, ack: false).encode())));
+          await ends.last.add(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(a.to(sam).key!, Envelope(kind: 'words', body: {'t': 'hi $i'}, ack: false).encode())));
         }
       }
       await w.clock.pass(const Duration(seconds: 1));
@@ -1728,7 +1777,7 @@ void main() {
       // answer here: the phone's answers go back on the stream they answer, and are no reason either: see S7's test.)
       for (var i = 1; i <= 5; i++) {
         await w.clock.pass(const Duration(seconds: 20));
-        if (a.node.now == P2pState.up) expect((await b.board.send(b.to(a.account), Envelope(kind: 'text', body: {'t': 'yours $i'}, ack: false), only: {'p2p'})).sent, isTrue);
+        if (a.node.now == P2pState.up) expect((await b.board.send(b.to(a.account), Envelope(kind: 'words', body: {'t': 'yours $i'}, ack: false), only: {'p2p'})).sent, isTrue);
       }
       await w.clock.pass(const Duration(seconds: 19));
       expect(a.node.now, P2pState.up);
@@ -1873,7 +1922,7 @@ void main() {
       expect((await sending).sent, isFalse);
       expect((await desk.text(b.account, 'unseen', only: {'p2p'})).sent, isFalse);
       // The account's own other device is reached as ever.
-      final d = await desk.board.send(desk.mine, Envelope(kind: 'mine', body: const {'t': 'to myself'}), only: const {'p2p'});
+      final d = await desk.board.send(desk.mine, Envelope(kind: 'own-words', body: const {'t': 'to myself'}), only: const {'p2p'});
       expect([d.via, d.acked], ['p2p', true]);
       expect(laptop.got.last.envelope.body['t'], 'to myself');
     });

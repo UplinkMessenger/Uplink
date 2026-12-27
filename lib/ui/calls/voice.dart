@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import '../../platform_info.dart';
 import 'dart:math' as math;
@@ -73,8 +74,8 @@ class VoiceRecorder extends StatefulWidget {
 
 class _VoiceRecorderState extends State<VoiceRecorder> {
   /// How often the loudness is asked for, and how many of the latest readings are kept for the picture of it.
-  static const _beat = Duration(milliseconds: 100);
-  static const _kept = 64;
+  static final _timing = core.controlsTiming();
+  static final _beat = Duration(milliseconds: _timing.sample);
   final _watch = Stopwatch()..start();
   final _levels = _Levels();
 
@@ -111,12 +112,8 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   }
 
   /// How long it has run: the clock's word for it, and never less than the beats counted.
-  Duration get _elapsed {
-    final counted = _beat * _beats;
-    final run = _watch.elapsed > counted ? _watch.elapsed : counted;
-    final most = Duration(seconds: widget.limit);
-    return run > most ? most : run;
-  }
+  core.ControlsClock get _capture => core.controlsClock(beats: _beats, watch: _watch.elapsedMicroseconds, seconds: widget.limit);
+  Duration get _elapsed => Duration(microseconds: _capture.elapsed);
 
   /// The recording has reached the most it may be (the phone said so, or the clock here did): the clock stops, and
   /// the row says why.
@@ -130,7 +127,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   Future<void> _tick() async {
     if (_full) return;
     _beats++;
-    if (_elapsed >= Duration(seconds: widget.limit)) return _fill();
+    if (_capture.full) return _fill();
     double level;
     try {
       level = await Sms.instance.voiceLevel();
@@ -138,7 +135,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
       level = 0;
     }
     if (!mounted) return;
-    _levels.add(level, _kept);
+    _levels.add(level, _timing.readings);
     _all.add(level);
     // The bars and the light follow the readings themselves; the row round them is built again when it has another
     // second to say.

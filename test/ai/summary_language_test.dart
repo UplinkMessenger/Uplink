@@ -36,7 +36,7 @@ void main() {
     SummaryLanguage.bind(AppState());
   });
 
-  test('all recap kinds and topic names share one target, replies and indices do not', () async {
+  test('all recap kinds share one target, replies and indices do not', () async {
     final calls = <Map<String, Object?>>[];
     LocalAi.debugCalls = (method, args) async {
       calls.add(args);
@@ -50,8 +50,6 @@ void main() {
         expect(calls.last['instructions'], contains('English (en)'));
       }
     }
-    await ai.topic(lines);
-    expect(calls.last['language'], 'en');
     await ai.replies([(mine: false, who: 'Marta', at: 4, text: 'Hola')]);
     expect(calls.last.containsKey('language'), isFalse);
     app.set(SummaryLanguage.key, 'de');
@@ -63,7 +61,7 @@ void main() {
     expect(SummaryLanguage.code, isEmpty);
   });
 
-  test('language changes separate saved summaries without invalidating actions or chat folds', () {
+  test('language changes separate saved summaries without invalidating actions or chat folds', () async {
     String digest() => SummarySync.key(SummaryKind.tldr, lines);
     TldrCache card(bool week) => TldrCache(app, 'one', digest(), week: week);
     final actions = SummarySync.key(SummaryKind.actions, lines);
@@ -71,6 +69,7 @@ void main() {
     for (final week in [true, false]) {
       card(week).save('Original');
     }
+    await SummarySync.instance.settled;
     app.set(SummaryLanguage.key, 'en');
     expect(ChatMapStore.summary(app, 'chat', lines), isNull);
     expect(SummarySync.key(SummaryKind.actions, lines), actions);
@@ -109,7 +108,7 @@ void main() {
     expect(seen, ['summarize', 'translate']);
   });
 
-  test('Apple channel serves summaries, topics, replies, and review without touching a selected GGUF', () async {
+  test('Apple channel serves summaries, replies, and review without touching a selected GGUF', () async {
     final previous = Sms.calls;
     Sms.calls = _Desktop();
     Qwen.debugInference = false;
@@ -124,9 +123,8 @@ void main() {
       return call.method == 'replies' ? ['Hola'] : 'Available';
     });
     await ai.summarize(lines);
-    await ai.topic(lines);
     await ai.replies([(mine: false, who: 'Marta', at: 4, text: 'Hola')]);
     if (LocalAi.appleDevice) await ai.review('Review', lines);
-    expect(methods, ['summarize', 'topic', 'replies', if (LocalAi.appleDevice) 'review']);
+    expect(methods, ['summarize', 'replies', if (LocalAi.appleDevice) 'review']);
   });
 }

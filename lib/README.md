@@ -20,7 +20,7 @@ What nearly every folder uses: `app_state.dart` (the person's choices), `sms.dar
 | [emoji](emoji/), [mcp_images](mcp_images/) | Emoji search, and pictures made by a connected image service |
 | [invites](invites/) | Invites kept sealed for someone who isn't on Uplink yet |
 | [notes](notes/) | The one note shared by an account's devices |
-| [automod](automod/), [safety](safety/) | Word rules for spaces, and reporting a person or message |
+| [automod](automod/), [safety](safety/) | Word rules for spaces (the words are read by the relay's [automod](../services/relay/lib/automod/)), and reporting a person or message |
 
 ## Accounts and other apps
 
@@ -55,7 +55,6 @@ What nearly every folder uses: `app_state.dart` (the person's choices), `sms.dar
 | [desktop](desktop/) | A computer's windows, storage and link to a phone |
 | [standalone](standalone/) | What lets a device run with no paired phone |
 | [web](web/) | What a browser needs in place of the system |
-| [compute](compute/) | Calls into the Rust library in [native/uplink_compute](../native/uplink_compute/) |
 | [api](api/) | Uplink's local API for scripts |
 | [l10n](l10n/) | The app's words, by language |
 | [perf](perf/), [analytics](analytics/), [feedback](feedback/), [dev](dev/) | Measuring the app and its use of memory, usage counts, feedback and developer pages |

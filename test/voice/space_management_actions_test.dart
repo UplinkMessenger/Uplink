@@ -8,15 +8,19 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/spaces/automod_screens.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/voice/roles.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 void main() {
-  Future<HangoutRoom> open(WidgetTester tester, {Widget Function(HangoutRoom)? screen, String theme = 'light'}) async {
+  Future<HangoutRoom> open(WidgetTester tester, {HangoutRoom? of, Widget Function(HangoutRoom)? screen, String theme = 'light'}) async {
     final h = await SpaceHarness.load(tester);
-    final room = h.room();
+    final room = of ?? h.room();
     addTearDown(room.close);
     await pumpScreen(
       tester,
@@ -86,28 +90,46 @@ void main() {
   });
 
   testWidgets('a moderator who loses access cannot change a description from a stale editor', (tester) async {
-    final room = await open(tester);
+    final owner = NetKeys.generate(), mine = NetKeys.generate(), channel = VoiceChannel.make('Friday hang', owner: NetCrypto.hex(owner.public));
+    final grant = NetCrypto.hex(NetCrypto.sign(owner, Roster.grantMessage(channel.owner, mine.id)));
+    final before = Roster.first(channel.owner).next(assigned: {mine.id: Role.admin}, adminGrants: {mine.id: grant});
+    final after = await before.next(assigned: {}, adminGrants: {}).signedBy(owner.id, owner.public, KeysSigner(owner).sign);
+    final store = MemoryHangoutStore()..keepRoster(channel.chatRoom, before);
+    final room = await open(tester, of: HangoutRoom(channel: channel, route: OfflineVoiceRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store));
     await press(tester, 'Description');
     await tester.enterText(find.byKey(const ValueKey('about-words')), 'Unapproved change');
-    room.roster = Roster.first('');
+    await room.debugHear([(owner.id, {'t': 'roster', 'r': after.toJson()})]);
     await press(tester, 'Save');
     expect(room.about, isNull);
     expect(find.textContaining('Only the owner and admins can change'), findsOneWidget);
     expect(find.byKey(const ValueKey('about-words')), findsOneWidget);
   });
 
-  testWidgets('an owner can change a caller’s role and must confirm a ban', (tester) async {
-    final room = await open(
-      tester,
-      screen: (room) => Center(
-        child: HangoutModeration(room: room, id: 'a', name: 'Maya'),
+  /// Something to press that opens Maya's moderation over it.
+  Widget moderate(HangoutRoom room) => Builder(
+    builder: (context) => GestureDetector(
+      onTap: () => Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => Center(
+            child: HangoutModeration(room: room, id: 'a', name: 'Maya'),
+          ),
+        ),
       ),
-    );
+      child: const Text('Moderate'),
+    ),
+  );
+
+  testWidgets('an owner can change a caller’s role and must confirm a ban, each asked in place of the moderation', (tester) async {
+    final room = await open(tester, screen: moderate);
+    await press(tester, 'Moderate');
     await press(tester, 'Role');
     expect(find.text("Maya's role"), findsOneWidget);
+    expect(find.byType(HangoutModeration), findsNothing);
     await press(tester, 'Member');
     expect(room.roster.roleOf('a').id, Role.member);
+    await press(tester, 'Moderate');
     await press(tester, 'Ban');
+    expect(find.byType(HangoutModeration), findsNothing);
     expect(find.textContaining('Ban Maya?'), findsOneWidget);
     expect(room.roster.banned, isEmpty);
     await press(tester, 'Ban');
@@ -115,12 +137,10 @@ void main() {
   });
 
   testWidgets('a space without an owner explains why its roles cannot be managed', (tester) async {
+    final keys = NetKeys.generate();
     final room = await open(
       tester,
-      screen: (room) {
-        room.roster = Roster.first('');
-        return RolesScreen(room: room, settings: true);
-      },
+      of: HangoutRoom(channel: VoiceChannel.make('Friday hang'), route: OfflineVoiceRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: MemoryHangoutStore()),
     );
     expect(room.canManage, isFalse);
     expect(find.textContaining('before roles'), findsOneWidget);
@@ -136,7 +156,8 @@ void main() {
         return SpaceMembers(room: room);
       },
     );
-    await press(tester, 'Here now');
+    await tester.tap(find.textContaining('Maya'));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('profile-more')));
     await settle(tester);
     await press(tester, 'Change role');
@@ -145,21 +166,7 @@ void main() {
   });
 
   testWidgets('removing a member closes moderation and leaves them free to return', (tester) async {
-    final room = await open(
-      tester,
-      screen: (room) => Builder(
-        builder: (context) => GestureDetector(
-          onTap: () => Navigator.of(context).push(
-            PageRouteBuilder<void>(
-              pageBuilder: (_, _, _) => Center(
-                child: HangoutModeration(room: room, id: 'a', name: 'Maya'),
-              ),
-            ),
-          ),
-          child: const Text('Moderate'),
-        ),
-      ),
-    );
+    final room = await open(tester, screen: moderate);
     await press(tester, 'Moderate');
     await press(tester, 'Remove from space');
     expect(room.roster.banned, isNot(contains('a')));

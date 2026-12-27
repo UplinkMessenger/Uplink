@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/plugins/codes.dart';
 import 'package:ghost_messaging/plugins/companies.dart';
 import 'package:ghost_messaging/plugins/company_marks.g.dart';
 import 'package:ghost_messaging/plugins/ui.dart' show BrandFace;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_icons/svg_path.dart';
 
 // Who a sign-in code is from (lib/plugins/companies.dart). The texts are written as such texts are; none is a real one.
@@ -31,7 +31,7 @@ void main() {
       'PayPal: Your security code is 620443. Your code expires in 10 minutes. Please don\'t reply.': 'PayPal',
     };
     for (final e in texts.entries) {
-      expect(signInCode(e.key), isNotNull, reason: 'a code is in it: ${e.key}');
+      expect(core.signInCode(e.key), isNotNull, reason: 'a code is in it: ${e.key}');
       expect(companyIn(e.key)?.name, e.value, reason: e.key);
     }
   });

@@ -9,218 +9,128 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../app_core.dart';
+import 'server.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 import '../net/net.dart';
+import '../net/socket_within.dart';
 import 'api.dart';
-import 'seal.dart';
-import '../store_build.dart';
-import '../site.dart';
 
 /// The phone's end of the link: one connection to the relay, kept up and made again while the choice is on.
 class ApiRemote {
   ApiRemote._();
   static final ApiRemote instance = ApiRemote._();
 
-  // The connection; the next try, and how many have failed; the secret and relay wanted now; whether the link is on.
   WebSocket? _ws;
-  Timer? _retry;
-  int _tries = 0;
-  String? _wantKey;
-  bool _wanted = false;
-  int _gen = 0;
   Completer<void>? _abortDial;
+  core.Core? _running;
+  StreamSubscription<core.ApiLink>? _links;
+  int? _line;
 
   /// How long a dial may take before it is given up on; a test makes it shorter.
   @visibleForTesting
-  static Duration connectTimeout = const Duration(seconds: 15);
+  static Duration connectTimeout = Duration(seconds: core.apiDialPlan(core.ApiPhase.off, false).waitSeconds);
 
   /// off, connecting, waiting (for a client), connected (a client is there), or a problem in words.
   final ValueNotifier<String> state = ValueNotifier('off');
 
   /// Never in the App Store build (lib/store_build.dart), whatever was chosen before.
-  static bool on(AppState app) => !StoreBuild.on && app.flag('api_remote', fallback: false);
+  static bool on(AppState app) => ApiServer.serving(app).remote;
 
   /// The connection string a client needs, made the first time it is asked for.
   static String connection(AppState app) {
     final c = app.choice('api_secret', '');
-    if (ApiSeal.secretOf(c) != null) return c;
-    final made = ApiSeal.newSecret();
-    app.set('api_secret', made);
+    final made = core.apiConnection(c);
+    if (made != c) app.set('api_secret', made);
     return made;
   }
 
   /// A new secret: the old connection string stops working at once.
-  static void newConnection(AppState app) => app.set('api_secret', ApiSeal.newSecret());
+  static void newConnection(AppState app) => app.set('api_secret', core.apiNewSecret());
 
   /// Another relay to use, for a test.
   @visibleForTesting
   static String? relayOverride;
 
   /// The relay's address: the hub's own server, at /relay.
-  static String relayBase() {
-    if (relayOverride != null) return relayOverride!;
-    final hub = Net.instance.hubUrl;
-    return hub.endsWith('/hub') ? '${hub.substring(0, hub.length - 4)}/relay' : 'wss://$backendHost/relay';
+  static String relayBase() => relayOverride ?? core.apiRelayBase(Net.instance.hubUrl);
+
+  Future<void> apply(AppState app) async {
+    final running = AppCore.of(app).running;
+    if (!identical(_running, running)) {
+      await _links?.cancel();
+      await _running?.apiRemote('', null);
+      await _close();
+      _running = running;
+      _links = running.apiLink().listen((link) {
+        if (identical(_running, running)) unawaited(_show(running, link));
+      });
+    }
+    await running.apiRemote(relayBase(), on(app) ? connection(app) : null);
   }
 
-  /// Brings the link in line with the person's choices: closed where off, made again where the secret or the relay
-  /// changed, left alone where it is as wanted.
-  Future<void> apply(AppState app) async {
-    final want = on(app);
-    final conn = want ? connection(app) : null;
-    final key = conn == null ? null : '$conn ${relayBase()}';
-    if (!want) {
-      _wanted = false;
-      _wantKey = null;
+  Future<void> _show(core.Core running, core.ApiLink link) async {
+    state.value = switch (link.phase) {
+      core.ApiPhase.refused => 'The relay refused the link: ${link.why}',
+      core.ApiPhase.retry => 'Not connected (${link.why}); trying again in ${link.seconds} s',
+      _ => link.phase.name,
+    };
+    final plan = core.apiDialPlan(link.phase, _line == link.line);
+    if (plan.close) {
       await _close();
-      state.value = 'off';
       return;
     }
-    if (_wanted && key == _wantKey && _ws != null) return;
-    _wanted = true;
-    _wantKey = key;
-    _tries = 0;
+    if (!plan.dial) return;
     await _close();
-    unawaited(_connect(ApiSeal(ApiSeal.secretOf(conn!)!)));
+    if (!identical(_running, running)) return;
+    final line = _line = link.line;
+    final abort = _abortDial = Completer<void>();
+    try {
+      final dial = await running.apiDial(line);
+      if (dial == null || !identical(_abortDial, abort)) return;
+      final socket = WebSocket.connect(dial.first, compression: CompressionOptions.compressionOff);
+      final ws = await socketWithin(socket, connectTimeout, givenUp: abort.future, late: 'ApiRemote dial timed out');
+      if (ws == null || !identical(_abortDial, abort)) {
+        if (ws != null) closeSocket(ws);
+        return;
+      }
+      _abortDial = null;
+      _ws = ws;
+      ws.pingInterval = Duration(seconds: plan.pingSeconds);
+      ws.add(dial.last);
+      ws.listen(
+        (data) => unawaited(_heard(running, line, ws, data)),
+        onDone: () => unawaited(running.apiLost(line, 'the relay closed the link')),
+        onError: (Object e) => unawaited(running.apiLost(line, '$e')),
+      );
+    } catch (e) {
+      if (identical(_running, running) && _line == line) await running.apiLost(line, '$e');
+    }
   }
 
   Future<void> _close() async {
-    _gen++;
+    _line = null;
     final abort = _abortDial;
     _abortDial = null;
     if (abort != null && !abort.isCompleted) abort.complete();
-    _retry?.cancel();
-    _retry = null;
     final ws = _ws;
     _ws = null;
     await ws?.close();
   }
 
-  /// Dials the secret's channel on the relay as its phone end, and says the token.
-  Future<void> _connect(ApiSeal seal) async {
-    if (!_wanted) return;
-    state.value = 'connecting';
-    final mine = _wantKey;
-    final gen = _gen;
-    final abort = _abortDial = Completer<void>();
-    try {
-      final ws = await _dialWithTimeout(
-        WebSocket.connect('${relayBase()}/${seal.channel}', compression: CompressionOptions.compressionOff),
-        connectTimeout,
-        abort,
-        () => !_wanted || mine != _wantKey || gen != _gen,
-      );
-      if (identical(_abortDial, abort)) _abortDial = null;
-      if (ws == null || !_wanted || mine != _wantKey || gen != _gen) {
-        if (ws != null) _closeWs(ws);
-        return;
-      }
-      ws.pingInterval = const Duration(seconds: 25);
-      _ws = ws;
-      ws.add(jsonEncode({'auth': seal.token, 'role': 'phone'}));
-      ws.listen(
-        (data) => unawaited(_heard(ws, seal, data)),
-        onDone: () => _lost(seal, ws, 'the relay closed the link'),
-        onError: (Object e) => _lost(seal, ws, '$e'),
-      );
-    } catch (e) {
-      if (identical(_abortDial, abort)) _abortDial = null;
-      if (gen == _gen) {
-        final ws = _ws;
-        _ws = null;
-        if (ws != null) _closeWs(ws);
-      }
-      if (!_wanted || mine != _wantKey || gen != _gen) return;
-      _lost(seal, null, '$e');
-    }
-  }
-
-  /// Waits up to [timeout] for [connecting] while [stale] stays false and [abort] has not fired; if given up on, any
-  /// late-completing WebSocket is closed and any late error is swallowed.
-  Future<WebSocket?> _dialWithTimeout(
-    Future<WebSocket> connecting,
-    Duration timeout,
-    Completer<void> abort,
-    bool Function() stale,
-  ) async {
-    final done = Completer<WebSocket?>();
-    final timer = Timer(timeout, () {
-      if (!done.isCompleted) done.completeError(TimeoutException('ApiRemote dial timed out', timeout));
-    });
-    unawaited(abort.future.then((_) {
-      if (!done.isCompleted) done.complete(null);
-    }));
-    unawaited(connecting.then<void>(
-      (ws) {
-        if (!done.isCompleted && !stale()) {
-          done.complete(ws);
-        } else {
-          _closeWs(ws);
-        }
-      },
-      onError: (Object e, StackTrace st) {
-        if (!done.isCompleted) done.completeError(e, st);
-      },
-    ));
-    try {
-      return await done.future;
-    } finally {
-      timer.cancel();
-    }
-  }
-
-  static void _closeWs(WebSocket ws) {
-    try {
-      unawaited(ws.close().catchError((Object _) {}));
-    } catch (_) {}
-  }
-
-  /// What comes down the link. Text is the relay's own word (refused, or whether a client is there); bytes are a
-  /// client's sealed request, answered sealed.
-  Future<void> _heard(WebSocket ws, ApiSeal seal, Object? data) async {
-    if (data is String) {
-      Map? m;
-      try {
-        m = jsonDecode(data) as Map;
-      } catch (_) {}
-      if (m == null) return;
-      if (m['ok'] == false) {
-        state.value = 'The relay refused the link: ${m['err'] ?? 'no reason given'}';
-        return;
-      }
-      if (m.containsKey('peer')) {
-        _tries = 0;
-        state.value = m['peer'] == true ? 'connected' : 'waiting';
-      }
-      return;
-    }
+  Future<void> _heard(core.Core running, int line, WebSocket ws, Object? data) async {
+    if (!identical(ws, _ws)) return;
+    if (data is String) return running.apiControl(line, data);
     if (data is! List<int>) return;
-    final clear = seal.open(data);
-    if (clear == null) return; // not sealed with this key: ignored
-    Map<String, Object?> answer;
-    try {
-      final request = (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
-      answer = await Api.instance.answer(request, via: 'relay');
-    } catch (_) {
-      answer = {'ok': false, 'error': const ApiError('bad_params', 'The request is not JSON.').toJson()};
-    }
-    if (identical(_ws, ws)) ws.add(seal.seal(Uint8List.fromList(utf8.encode(jsonEncode(answer)))));
-  }
-
-  /// The link went, or was never made: tried again after four seconds, then twice as long each time, a minute at most.
-  void _lost(ApiSeal seal, WebSocket? ws, String why) {
-    if (ws != null && !identical(_ws, ws)) return;
-    _ws = null;
-    if (!_wanted) return;
-    _tries++;
-    final wait = Duration(seconds: (2 << (_tries.clamp(1, 5))).clamp(4, 60));
-    state.value = 'Not connected (${why.length > 80 ? '${why.substring(0, 80)}…' : why}); trying again in ${wait.inSeconds} s';
-    _retry?.cancel();
-    _retry = Timer(wait, () => unawaited(_connect(seal)));
+    final text = await running.apiReceived(line, Uint8List.fromList(data));
+    if (text == null || !identical(ws, _ws)) return;
+    final reply = await Api.instance.route('POST', '/api', text, via: 'relay');
+    final frame = await running.apiReply(line, reply.answer!);
+    if (frame != null && identical(ws, _ws)) ws.add(frame);
   }
 }

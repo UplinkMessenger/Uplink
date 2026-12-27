@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:math';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -23,7 +24,7 @@ import '../../art/app_icon.dart';
 import '../../desktop/own_calls.dart' show DeskOwnCalls;
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../me/me.dart' show Me, numberFits, tidyHandle, tidyNumber;
+import '../../me/me.dart' show Me, tidyHandle;
 import '../../net/net.dart' show Net;
 import '../../net/official_relays.dart' show sharedHubFor;
 import '../../net/relay_choice.dart' show relayInUseWords;
@@ -32,6 +33,7 @@ import '../../relay_host/words.dart' show signOutHostWords;
 import '../../sms.dart';
 import '../common/common.dart';
 import 'computers.dart' show PairButton, PairingCode;
+import 'entry_flow.dart';
 import 'handover_screens.dart';
 import '../inbox/sign_in_asks.dart';
 import '../inbox/signal_entry.dart';
@@ -63,7 +65,13 @@ Widget accountSection(BuildContext context, {String? operatingSystem}) => Listen
   return calls is DeskOwnCalls ? calls.phoneAccount : null;
 }
 
+core.AccountOptions _options(String system) => core.accountOptions(
+  system: system, store: StoreBuild.on, keepsWords: Account.keepsWords,
+  browser: Sms.browser, standalone: Sms.standalone, paired: Sms.paired, follows: Sms.followsPhone,
+);
+
 Widget _accountSection(BuildContext context, String operatingSystem) {
+  final options = _options(operatingSystem);
   final account = Account.instance;
   final address = account.address;
   if (address == null) {
@@ -117,14 +125,14 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
             onPress: () => push(context, (_) => const ListHereAgainScreen()),
           ),
         // Not in the App Store build, as after sign-up: an 0x address reads as a crypto wallet's there (3.1.5).
-        if (!StoreBuild.on)
+        if (options.showAddress)
           SettingRow(
             icon: _icon(Lucide.shieldCheck),
             label: 'Address',
             hint: Text(shortAddress(address)),
             control: _CopyButton(text: address),
           ),
-        if (!Sms.followsPhone) usernameRow(context),
+        if (options.showUsername) usernameRow(context),
         // A sign-in by password on a device the account doesn't know, waiting for an answer (lib/ui/inbox/sign_in_asks.dart):
         // here too, for where its sheet was put away unanswered.
         for (final ask in account.asks)
@@ -154,7 +162,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
             final at = me == null ? null : Moves.instance.of(me) == null ? null : DateTime.fromMillisecondsSinceEpoch(Moves.instance.of(me)!.t);
             if (at == null) return const SizedBox.shrink();
             // Within the relay's day for it (section 3): "This wasn't me", said with the old words still kept here.
-            final recent = DateTime.now().difference(at) < const Duration(hours: 24) && Account.keepsWords;
+            final recent = core.entryMayContest(now: DateTime.now().millisecondsSinceEpoch, moved: at.millisecondsSinceEpoch, keepsWords: Account.keepsWords);
             return SettingRow(
               key: const ValueKey('account-moved'),
               icon: AppIcon(Lucide.keyRound, size: 18, color: context.tokens.danger),
@@ -189,7 +197,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
         // Signing in a new device by scanning the code on its sign-in screen (GMFB-45). On Android only for now: the
         // app has a camera for codes there and nowhere else yet. Not on a computer paired with a phone, nor where no
         // words are kept to hand over.
-        if (operatingSystem == 'android' && Account.keepsWords && !Sms.paired)
+        if (options.scan)
           SettingRow(
             key: const ValueKey('account-new-device'),
             icon: _icon(LucideMore.qrCode),
@@ -199,7 +207,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
           ),
         // A browser keeps no words and no password key, so its backup is brought up to date only when asked, with the
         // password (Account.refreshWith); every other device does it by itself once a day.
-        if (!Account.keepsWords)
+        if (options.updateBackup)
           SettingRow(
             icon: _icon(Lucide.refreshCw),
             label: 'Update your backup',
@@ -213,7 +221,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
         ),
         // The account deleted for good, from the relay too (Account.deleteAccount): on an iPhone or iPad, where App
         // Review asks for it (5.1.1(v)); with the words kept here, which sign it.
-        if (operatingSystem == 'ios' && Account.keepsWords && !Sms.paired)
+        if (options.delete)
           SettingRow(
             key: const ValueKey('account-delete'),
             icon: _icon(Lucide.trash2),
@@ -242,20 +250,40 @@ Future<void> askWasntMe(BuildContext context) => showChoices(
       ],
     );
 
+/// The confirmation belongs to the account page that opened it.
+Future<void> _leaveAccount(BuildContext context, core.EntryPage page, {bool erase = false}) async {
+  final path = EntryFlow(AppState.maybeOf(context));
+  try {
+    final asked = await path.submit(page, core.EntryEvent.confirmed);
+    if (!context.mounted || asked == null) return;
+    final bool? again;
+    switch (asked.action) {
+      case core.EntryAction.deleteAccount:
+        again = await Account.instance.deleteAccount();
+      case core.EntryAction.signOut:
+        again = await Account.instance.signOut(everything: erase);
+      default:
+        return;
+    }
+    if (!context.mounted || again == true) return;
+    final step = await path.advance(again == null ? core.EntryEvent.failed : core.EntryEvent.restart);
+    if (!context.mounted || step == null) return;
+    if (step.problem.isNotEmpty) {
+      toast(context, 'Your account couldn\'t be deleted. Check your connection and try again.', tone: GlacierToastTone.danger);
+    } else if (step.page == core.EntryPage.restart) {
+      await push<void>(context, (_) => const RestartScreen());
+    }
+  } finally {
+    path.close();
+  }
+}
+
 /// What deleting the account does, said before it is done, and the one choice that does it (Account.deleteAccount).
 Future<void> askDeleteAccount(BuildContext context) => showChoices(
       context,
       title: 'Delete your account? Your username is given up, your account and its backup are deleted from Uplink\'s server, and everything of it on this device goes: your conversations, friends, circles and keys. Messages you sent stay with the people you sent them to. This can\'t be undone.',
       choices: [
-        Choice('Delete my account', Lucide.trash2, () async {
-          final again = await Account.instance.deleteAccount();
-          if (!context.mounted) return;
-          if (again == null) {
-            toast(context, 'Your account couldn\'t be deleted. Check your connection and try again.', tone: GlacierToastTone.danger);
-          } else if (!again) {
-            await push<void>(context, (_) => const RestartScreen());
-          }
-        }, danger: true),
+        Choice('Delete my account', Lucide.trash2, () => _leaveAccount(context, core.EntryPage.deleteAccount), danger: true),
       ],
     );
 
@@ -269,21 +297,19 @@ Future<void> askDeleteAccount(BuildContext context) => showChoices(
 ///   goes back to being the same you as the phone.
 Future<void> askSignOut(BuildContext context) {
   // Signs out; where the app did not start again by itself, the page that asks for a restart.
-  Future<void> out({bool everything = false}) async {
-    final again = await Account.instance.signOut(everything: everything);
-    if (!again && context.mounted) await push<void>(context, (_) => const RestartScreen());
-  }
+  Future<void> out({bool everything = false}) => _leaveAccount(context, core.EntryPage.signOut, erase: everything);
 
   // The relay this device hosts (lib/relay_host) stops with it: said, where it is on.
   final hosting = Net.instance.relayHost?.on ?? false;
-  if (Sms.browser) {
+  final options = _options(PlatformInfo.operatingSystem);
+  if (options.eraseOnExit) {
     return showChoices(
       context,
       title: 'Sign out of this browser? Everything of your account is deleted from it: your conversations here, your friends, circles and keys. Your friends and circles stay with your account and come back when you sign in again; your other devices keep their own conversations.',
       choices: [Choice('Sign out and delete', Lucide.logOut, out, danger: true)],
     );
   }
-  if (Sms.standalone) {
+  if (options.offersErase) {
     return showChoices(
       context,
       title: 'Sign out of this device? It becomes someone new here, and your friends and circles stay with your account, to come back when you sign in again. Your conversations, your spaces and your choices stay on this device, unless you delete everything here too, which also signs out of your other networks here (Telegram, Signal and the rest) and deletes its call recordings.${hosting ? ' ${signOutHostWords(everything: true)}' : ''}',
@@ -295,7 +321,7 @@ Future<void> askSignOut(BuildContext context) {
   }
   return showChoices(
     context,
-    title: Sms.paired
+    title: options.scope == 'paired'
         ? 'Sign out of this computer? It goes back to being the same you as your phone. Your friends and circles stay with your account, and come back when you sign in again.'
         : 'Sign out of this phone? It becomes someone new here: your friends and circles stay with your account, and come back when you sign in again. Your texts and conversations stay on this phone.${hosting ? ' ${signOutHostWords(everything: false)}' : ''}',
     choices: [Choice('Sign out', Lucide.logOut, out, danger: true)],
@@ -542,6 +568,15 @@ class CreateAccountScreen extends StatefulWidget {
 class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final _password = TextEditingController();
   final _again = TextEditingController();
+  EntryFlow? _path;
+  EntryFlow get _flow => _path ??= EntryFlow(AppState.maybeOf(context));
+
+  Future<core.EntryPageStep?> _ask(core.EntryPage page, [core.EntryEvent event = core.EntryEvent.submit]) async {
+    final path = _flow;
+    if (path.step?.page != page && await path.begin(page, made: widget.made) == null) return null;
+    return path.advance(event);
+  }
+
   late CreateStep _step = widget.step;
   late final AccountDraft _draft = widget.draft ?? Account.instance.draft();
   late bool _typed = widget.typed;
@@ -549,7 +584,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   late final List<String> _shuffled = [..._draft.words]..shuffle(Random());
   final List<int> _tapped = [];
   // For the typed check: three places among the twelve, in rising order, and a field for each.
-  late final List<int> _asked = (List.generate(12, (i) => i)..shuffle(Random())).take(3).toList()..sort();
+  late final List<int> _asked = core.entryAskWords(List.generate(12, (i) => i)..shuffle(Random()));
   List<TextEditingController>? _answers;
   List<TextEditingController> get _three => _answers ??= List.generate(3, (_) => TextEditingController());
   String? _problem;
@@ -566,6 +601,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   @override
   void dispose() {
+    _path?.close();
     if (widget.made) WidgetsBinding.instance.addPostFrameCallback((_) => MacChrome.onboarding.value--);
     _password.dispose();
     _again.dispose();
@@ -576,9 +612,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   }
 
   /// From the password page to the words: only with a password long enough, typed the same twice.
-  void _toWords() {
-    if (_password.text.length < minPassword) return setState(() => _problem = 'A password is at least $minPassword characters.');
-    if (_password.text != _again.text) return setState(() => _problem = 'The two passwords are not the same.');
+  Future<void> _toWords() async {
+    final problem = core.entryPassword(_password.text, _again.text);
+    if (problem == 'short') return setState(() => _problem = 'A password is at least $minPassword characters.');
+    if (problem == 'different') return setState(() => _problem = 'The two passwords are not the same.');
+    if ((await _ask(core.EntryPage.create))?.page != core.EntryPage.writeWords || !mounted) return;
     setState(() {
       _problem = null;
       _step = CreateStep.words;
@@ -586,54 +624,67 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   }
 
   /// The words are shown to be written down: the three asked for typed right, or all twelve tapped in order.
-  bool get _confirmed {
-    if (_typed) return [for (var i = 0; i < 3; i++) _three[i].text.trim().toLowerCase() == _draft.words[_asked[i]]].every((ok) => ok);
-    return _tapped.length == 12 && [for (var i = 0; i < 12; i++) _shuffled[_tapped[i]] == _draft.words[i]].every((ok) => ok);
-  }
+  bool get _confirmed => core.entryWordsMatch(
+    draft: _draft.words, positions: _typed ? _asked : _tapped, typed: _typed,
+    answers: _typed ? [for (final field in _three) field.text] : [for (final i in _tapped) _shuffled[i]],
+  );
 
   /// A word tapped: kept if it is the next of the twelve, and otherwise said to be wrong and not counted.
   void _tap(int i) {
-    // A second press can arrive before the chip has been drawn as used.
-    if (_step != CreateStep.confirm || _tapped.contains(i)) return;
+    if (_step != CreateStep.confirm) return;
+    final hit = core.entryChip(tapped: _tapped, index: i, matches: _tapped.length < _draft.words.length && _shuffled[i] == _draft.words[_tapped.length]);
+    if (hit == 'ignore') return;
     setState(() {
-      _problem = null;
-      _tapped.add(i);
-      final n = _tapped.length;
-      if (_shuffled[i] != _draft.words[n - 1]) {
-        _problem = 'Word $n isn\'t ${_shuffled[i]}. Start again from there.';
-        _tapped.removeLast();
+      if (hit == 'wrong') {
+        _problem = 'Word ${_tapped.length + 1} isn\'t ${_shuffled[i]}. Start again from there.';
+      } else {
+        _problem = null;
+        _tapped.add(i);
       }
     });
   }
 
-  /// The check passed by: the words can be seen
-  /// again any time in Settings › Me, after the password.
-  void _skipCheck() {
-    Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': false, 'made': widget.made});
-    widget.made ? Navigator.of(context).pop() : _make(checked: false);
-  }
-
-  /// Makes the account from the draft and the password, then shows its address; a failure goes back to the check
-  /// with what went wrong. Where the account is made already this only closes the screen.
-  Future<void> _make({bool checked = true}) async {
-    if (_step == CreateStep.working || _step == CreateStep.done) return;
-    if (widget.made) {
-      // Written down: nothing to remind of (lib/ui/account/secure_reminder.dart).
-      if (checked) Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': true, 'made': true});
+  Future<void> _written() async {
+    final next = await _ask(core.EntryPage.writeWords);
+    if (!mounted || next == null) return;
+    if (next.action == core.EntryAction.backedUp) {
+      Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': true, 'made': true});
       wordsBackedUp(AppState.of(context));
       return Navigator.of(context).pop();
     }
-    if (checked && !_confirmed) return setState(() => _problem = _typed ? 'Those aren\'t the words in those places. Look at what you wrote down.' : 'Tap all twelve in order.');
-    if (checked) Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': true, 'made': widget.made});
+    if (next.page == core.EntryPage.checkWords) setState(() => _step = CreateStep.confirm);
+  }
+
+  Future<void> _seeWords() async {
+    if ((await _ask(core.EntryPage.checkWords, core.EntryEvent.back))?.page == core.EntryPage.writeWords && mounted) setState(() => _step = CreateStep.words);
+  }
+
+  Future<void> _later() async {
+    final step = await _ask(core.EntryPage.writeWords, core.EntryEvent.skip);
+    if (mounted && step?.action == core.EntryAction.leave) Navigator.of(context).pop();
+  }
+
+  /// Makes the account from the draft, or records whether a newly created
+  /// account's words were written down.
+  Future<void> _make({bool checked = true}) async {
+    if (_step == CreateStep.working || _step == CreateStep.done) return;
+    if (!widget.made && checked && !_confirmed) return setState(() => _problem = _typed ? 'Those aren\'t the words in those places. Look at what you wrote down.' : 'Tap all twelve in order.');
+    final step = await _ask(core.EntryPage.checkWords, checked ? core.EntryEvent.submit : core.EntryEvent.skip);
+    if (!mounted || step == null) return;
+    Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': checked, 'made': widget.made});
+    if (step.action == core.EntryAction.backedUp) wordsBackedUp(AppState.of(context));
+    if (step.action == core.EntryAction.leave || step.action == core.EntryAction.backedUp) return Navigator.of(context).pop();
+    if (step.action != core.EntryAction.make) return;
+    final path = _flow;
     setState(() {
       _problem = null;
       _step = CreateStep.working;
     });
     try {
       _restart = await Account.instance.create(_draft, _password.text);
-      if (mounted) setState(() => _step = CreateStep.done);
+      if ((await path.advance(core.EntryEvent.created))?.page == core.EntryPage.done && mounted) setState(() => _step = CreateStep.done);
     } catch (e) {
-      if (mounted) {
+      if ((await path.advance(core.EntryEvent.failed))?.page == core.EntryPage.checkWords && mounted) {
         setState(() {
           _step = CreateStep.confirm;
           _problem = e is AccountError ? e.message : 'The account could not be made just now. Try again.';
@@ -693,7 +744,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
             key: const ValueKey('words-written'),
             label: 'I\'ve written them down',
             icon: widget.made ? Lucide.check : Lucide.arrowRight,
-            onPressed: widget.made ? _make : () => setState(() => _step = CreateStep.confirm),
+            onPressed: _written,
           ),
           // Just made at sign-up (GMFB-3, @kevin: "We need to find a way to reduce friction when onboarding new users. I
           // find the seed phrase to be a frustrating hurdle"): the account is made and sealed with the password already,
@@ -706,7 +757,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
               icon: Lucide.clock,
               quiet: true,
               // The list reminds when it is due (lib/ui/account/secure_reminder.dart).
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: _later,
             ),
           ],
         ]);
@@ -744,13 +795,13 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                 _problem = null;
               }),
             ),
-            SettingRow(icon: _icon(Lucide.rotateCcw), label: 'See the words again', onPress: () => setState(() => _step = CreateStep.words)),
+            SettingRow(icon: _icon(Lucide.rotateCcw), label: 'See the words again', onPress: _seeWords),
             SettingRow(
               key: const ValueKey('skip-word-check'),
               icon: _icon(Lucide.chevronRight),
               label: 'Skip this check',
               hint: const Tr('See your words again any time in Settings › Me'),
-              onPress: _skipCheck,
+              onPress: () => _make(checked: false),
             ),
           ]),
           _gap(context, 8),
@@ -804,10 +855,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 /// Signing in on this device: username and password (and the code texted to the account's number, where it has a
 /// verified one), or the recovery words. What is found replaces this install's identity and the app starts again.
 /// The relay's host as a line names it: `relay.example.com`, with its port where it has one of its own.
-String _relayHost(String hubUrl) {
-  final u = Uri.tryParse(hubUrl);
-  return u == null || u.host.isEmpty ? hubUrl : '${u.host}${u.hasPort ? ':${u.port}' : ''}';
-}
+String _relayHost(String hubUrl) => core.accountRelayLabel(hubUrl, false);
 
 /// On the sign-in screen while the app uses a relay other than Uplink's own (GMFB-25: "Sign-in works only on
 /// the relay the account was made on", and nothing said which relay was asked): which relay is asked, and where an
@@ -895,11 +943,18 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   void dispose() {
+    _path?.close();
     for (final c in _fields) {
       c.dispose();
     }
     super.dispose();
   }
+
+  EntryFlow? _path;
+  EntryFlow get _flow => _path ??= EntryFlow(AppState.maybeOf(context));
+  core.EntryPage get _current => _enteringCode
+      ? core.EntryPage.verifyCode
+      : _needsCode ? core.EntryPage.phoneNumber : core.EntryPage.credentials;
 
   bool get _verifying => _needsCode || _waiting != null;
 
@@ -914,6 +969,8 @@ class _SignInScreenState extends State<SignInScreen> {
       }
       return;
     }
+    _path?.close();
+    _path = null;
     setState(() {
       _problem = null;
       if (_waiting != null) {
@@ -942,25 +999,31 @@ class _SignInScreenState extends State<SignInScreen> {
     try {
       await work();
     } on AccountNeedsCode catch (e) {
-      if (mounted) {
+      final step = await _path?.advance(e.automatic ? core.EntryEvent.codeAutomatic : core.EntryEvent.needsNumber);
+      if (mounted && step != null) {
         setState(() {
           _needsCode = true;
           _approves = e.approves;
-          _automatic = e.automatic;
+          _automatic = step.automatic;
           _sentTo = null;
           _code.clear();
         });
       }
     } on AccountMustWait catch (e) {
+      await _path?.advance(core.EntryEvent.failed);
       if (mounted) {
         setState(() => _problem = 'No device is signed in to this account to approve this one. Your password will sign in here after {day}, unless one of your devices refuses first. Or sign in now with your recovery words.'.tf({'day': signInAskDay(e.until)}));
       }
     } on AccountNeedsApproval catch (e) {
-      if (mounted) unawaited(_waitFor(e));
+      final ask = await _path?.advance(core.EntryEvent.needsApproval);
+      if (mounted && ask?.action == core.EntryAction.wait) unawaited(_waitFor(e));
     } catch (e) {
       if (!mounted) return;
       // The relay checks the SMS code before it checks the password.
-      if (_needsCode && e is AccountError && (e is AccountNotFound || e.message == "That password isn't right.")) {
+      final badCredentials = _needsCode && e is AccountError && (e is AccountNotFound || e.message == "That password isn't right.");
+      final step = await _path?.advance(badCredentials ? core.EntryEvent.credentialsRejected : core.EntryEvent.failed);
+      if (!mounted) return;
+      if (step?.problem == 'credentials') {
         _backToCredentials();
       } else if (_enteringCode && !texting) {
         _code.selection = TextSelection(baseOffset: 0, extentOffset: _code.text.length);
@@ -973,36 +1036,52 @@ class _SignInScreenState extends State<SignInScreen> {
 
   Future<void> _withPassword({bool approve = false, bool resend = false}) => _run(() async {
         final name = tidyHandle(_username.text);
-        if (!Me.goodUsername(name)) throw AccountError('That isn\'t a username.');
-        if (_password.text.isEmpty) throw AccountError('Type your password.');
-        final verify = _enteringCode && !approve && !resend;
-        if (verify && _code.text.length < VerificationCode.minDigits) throw AccountError('Type the code from the text.'.t);
+        final flow = _flow;
+        final next = approve && flow.step?.action == core.EntryAction.ask
+            ? flow.step
+            : await flow.submit(_current, approve ? core.EntryEvent.askDevice : resend ? core.EntryEvent.resend : core.EntryEvent.submit);
+        if (!mounted || next == null) return;
+        final verify = next.action == core.EntryAction.verify;
+        switch (core.entryCredentials(name: name, passwordEmpty: _password.text.isEmpty, verify: verify, code: _code.text)) {
+          case 'username':
+            throw AccountError('That isn\'t a username.');
+          case 'missing':
+            throw AccountError('Type your password.');
+          case 'code':
+            throw AccountError('Type the code from the text.'.t);
+        }
         final restore = await Account.instance.signInWithPassword(name, _password.text,
           number: verify ? _sentTo : null, code: verify ? _code.text : null, approve: approve, autoText: !approve);
-        if (mounted) await _finish(restore);
+        if ((await flow.advance(core.EntryEvent.opened))?.action == core.EntryAction.checkIdentity && mounted) await _finish(restore);
       }, texting: resend);
 
   /// The password was taken and a device already signed in has to approve this one: waits for its answer, and signs
   /// in once it approves.
   Future<void> _waitFor(AccountNeedsApproval asked) async {
     setState(() => _waiting = asked);
+    final flow = _flow;
     final ok = await Account.instance.answered(asked.req);
     // Stopped, or asked again, meanwhile.
     if (!mounted || !identical(_waiting, asked)) return;
+    final next = await flow.advance(ok == true ? core.EntryEvent.approved : ok == false ? core.EntryEvent.refused : core.EntryEvent.noAnswer);
+    if (!mounted || !identical(_waiting, asked) || next == null) return;
     setState(() {
       _waiting = null;
-      if (ok != true) {
-        _problem = ok == false ? 'That sign-in was refused on your other device.'.t : 'None of your devices answered. Try again, or sign in with your recovery words.'.t;
+      if (next.action != core.EntryAction.ask) {
+        _problem = next.problem == 'refused' ? 'That sign-in was refused on your other device.'.t : 'None of your devices answered. Try again, or sign in with your recovery words.'.t;
       }
     });
-    if (ok == true) await _withPassword(approve: true);
+    if (next.action == core.EntryAction.ask) await _withPassword(approve: true);
   }
 
   Future<void> _text() => _run(() async {
-        final number = _sentTo ?? tidyNumber(_number.text);
-        if (!numberFits(number)) throw AccountError('Enter a phone number with its country code.'.t);
+        final number = _sentTo ?? core.entryNumber(_number.text);
+        if (number == null) throw AccountError('Enter a phone number with its country code.'.t);
+        final flow = _flow;
+        final next = await flow.submit(_current, _sentTo == null ? core.EntryEvent.submit : core.EntryEvent.resend);
+        if (!mounted || next?.action != core.EntryAction.sendCode) return;
         await Account.instance.textCode(tidyHandle(_username.text), number);
-        if (!mounted) return;
+        if ((await flow.advance(core.EntryEvent.codeSent))?.page != core.EntryPage.verifyCode || !mounted) return;
         if (_sentTo != null) toast(context, 'A new code is on its way.'.t);
         setState(() {
           _sentTo = number;
@@ -1016,11 +1095,15 @@ class _SignInScreenState extends State<SignInScreen> {
   /// They are used here and kept nowhere but where signing in keeps them.
   Future<void> _withWords([List<String>? handed]) => _run(() async {
         final words = handed ?? AccountCrypto.tidyWords(_typedWords.text);
-        final strange = words.where((w) => !AccountCrypto.isWord(w)).toList();
-        if (strange.isNotEmpty) throw AccountError('"${strange.first}" isn\'t one of the recovery words. Check its spelling.');
-        if (words.length != 12 && words.length != 24) throw AccountError('That is ${words.length} words. There are 12.');
+        final bad = core.entryWordError(words);
+        if (bad >= 0) throw AccountError('"${words[bad]}" isn\'t one of the recovery words. Check its spelling.');
+        if (bad == -2) throw AccountError('That is ${words.length} words. There are 12.');
+        final flow = _flow;
+        if ((await flow.submit(core.EntryPage.recoveryWords))?.action != core.EntryAction.readWords || !mounted) return;
         final restore = await Account.instance.signInWithWords(words);
-        if (!restore.backedUp) {
+        final next = await flow.advance(restore.backedUp ? core.EntryEvent.opened : core.EntryEvent.needsPassword);
+        if (!mounted || next == null) return;
+        if (next.page == core.EntryPage.newPassword) {
           setState(() {
             _restored = restore;
             _needsPassword = true;
@@ -1031,7 +1114,8 @@ class _SignInScreenState extends State<SignInScreen> {
       });
 
   Future<void> _withNewPassword() => _run(() async {
-        if (_newPassword.text.length < minPassword) throw AccountError('A password is at least $minPassword characters.');
+        if (core.entryPassword(_newPassword.text, null) != null) throw AccountError('A password is at least $minPassword characters.');
+        if ((await _flow.submit(core.EntryPage.newPassword))?.action != core.EntryAction.checkIdentity || !mounted) return;
         await _finish(_restored!, password: _newPassword.text);
       });
 
@@ -1039,21 +1123,32 @@ class _SignInScreenState extends State<SignInScreen> {
   Future<void> _finish(AccountRestore restore, {String? password}) async {
     // On a computer paired with a phone this computer is the phone's identity; an account with another one splits
     // them, to everyone who writes, into two people. Asked first.
-    if (Sms.paired && await Account.instance.wouldChangeIdentity(restore)) {
-      if (!mounted) return;
-      final phones = phoneAccountHere();
+    final identity = core.entryIdentity(
+      paired: Sms.paired, changes: Sms.paired && await Account.instance.wouldChangeIdentity(restore),
+      address: restore.address, phone: Sms.paired ? phoneAccountHere()?.address : null,
+    );
+    if (!mounted) return;
+    final flow = _flow;
+    if (identity.isNotEmpty) {
+      if ((await flow.advance(core.EntryEvent.different))?.page != core.EntryPage.differentIdentity || !mounted) return;
       var go = false;
       await showChoices(
         context,
-        title: phones != null && phones.address.toLowerCase() != restore.address.toLowerCase()
+        title: identity == 'account'
             ? 'This isn\'t the account your phone is in. Signed in to it, this computer and your phone are different people to your friends: messages from each come from someone else.'
             : 'This account is someone other than your phone. Signed in to it, this computer and your phone are different people to your friends: messages from each come from someone else.',
         choices: [Choice('Sign in anyway', Lucide.keyRound, () => go = true, danger: true)],
       );
-      if (!go) return;
+      if (!go) {
+        await flow.advance(core.EntryEvent.back);
+        return;
+      }
     }
+    if ((await flow.advance(core.EntryEvent.confirmed))?.action != core.EntryAction.finish || !mounted) return;
     final again = await Account.instance.finish(restore, password: password);
-    if (!again && mounted) await Navigator.of(context).pushReplacement(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const RestartScreen()));
+    if (!mounted) return;
+    final done = await flow.advance(again ? core.EntryEvent.opened : core.EntryEvent.restart);
+    if (done?.page == core.EntryPage.restart && mounted) await Navigator.of(context).pushReplacement(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const RestartScreen()));
   }
 
   @override
@@ -1439,8 +1534,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   late final bool _first = Account.instance.noPasswordYet;
 
   Future<void> _change() async {
-    if (_next.text.length < minPassword) return setState(() => _problem = 'A password is at least $minPassword characters.');
-    if (_next.text != _again.text) return setState(() => _problem = 'The two new passwords are not the same.');
+    final problem = core.entryPassword(_next.text, _again.text);
+    if (problem == 'short') return setState(() => _problem = 'A password is at least $minPassword characters.');
+    if (problem == 'different') return setState(() => _problem = 'The two new passwords are not the same.');
     setState(() {
       _busy = true;
       _problem = null;
@@ -1495,12 +1591,10 @@ class DevicesScreen extends StatefulWidget implements UsagePage {
 
   /// A day the relay keeps (YYYY-MM-DD, its own time's), as a person says it: today, yesterday, or 3 Nov 2026.
   static String dayOf(String ymd, {DateTime? now}) {
-    final d = DateTime.tryParse(ymd);
+    final d = core.accountDeviceDay(ymd, (now ?? DateTime.now()).millisecondsSinceEpoch);
     if (d == null) return ymd;
-    final today = (now ?? DateTime.now()).toUtc();
-    final days = DateTime.utc(today.year, today.month, today.day).difference(DateTime.utc(d.year, d.month, d.day)).inDays;
-    if (days <= 0) return 'today';
-    if (days == 1) return 'yesterday';
+    if (d.days <= 0) return 'today';
+    if (d.days == 1) return 'yesterday';
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
@@ -1536,7 +1630,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
   bool _busy = false;
 
   /// The password is wanted before anything can be asked.
-  bool get _locked => _list == null && !Account.keepsWords && _keys == null;
+  bool get _locked => _list == null && core.accountProof(
+    page: 'devices', keepsWords: Account.keepsWords, noPassword: Account.instance.noPasswordYet, hasKeys: _keys != null,
+  ) == 'check';
 
   @override
   void initState() {
@@ -1595,7 +1691,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
         PairButton(label: _busy ? 'Opening…' : 'Show my devices', icon: Lucide.laptop, onPressed: _busy ? null : _open),
       ]);
     }
-    final list = [...?_list]..sort((a, b) => a.here == b.here ? 0 : (a.here ? -1 : 1));
+    final devices = _list ?? const <AccountDevice>[];
+    final list = [for (final i in core.accountDeviceOrder([for (final d in devices) d.here])) devices[i]];
     final keys = _keys;
     final strangers = StrangerWatch.instance?.devices;
     return _AccountPage(title: 'Devices', children: [
@@ -1629,7 +1726,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         ),
       PaneSection(
         title: 'Signed in on these devices',
-        description: const Tr('Each one is your account. Remove one you no longer have. A browser is signed out within a few minutes, or as soon as it is next opened; a phone or a computer the next time it starts. A browser, an iPhone or a computer of its own then deletes everything of your account from itself, its other networks\' sign-ins and call recordings included. An Android phone, or a computer linked to one, is signed out and forgets your recovery words and its keys for circles and forward secrecy, and keeps its username, friends and conversations.'),
+        description: const Tr('Remove one you no longer have. The next time it opens it is signed out, and deletes your account from itself, its call recordings and sign-ins to other networks too. An Android phone, or a computer linked to one, keeps its friends and conversations, but forgets your recovery words and keys.'),
         footer: _problem != null ? _problemText(context, _problem) : null,
         children: [
           if (_list == null && _problem == null) ...BonedRow.many(3, icon: _icon(Lucide.laptop), label: 14, hint: 28, press: true, said: 'Asking the relay server…'),
@@ -1652,15 +1749,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
       // holds a lost or stolen device may have copied them, and only starting over changes them (lib/account/recovery.dart).
       _gap(context),
       const SettingsCallout(key: ValueKey('devices-lost'), child: Tr('Lost or stolen, or a device you don\'t trust? Removing it is not enough: whoever has it may have copied your keys. Also start over with new keys, under Settings › Security.')),
-      // The last time this device handed its conversations to another of the account (GMFB-53; Friends.historyKind):
+      // The last time this device handed its conversations to another of the account (GMFB-53; Friends.historySent):
       // said here, so a handover the person didn't make is seen, and the device it went to can be removed above.
       if (Account.instance.store.choice('history_note', '').isNotEmpty) ...[
         _gap(context),
         SettingsCallout(child: Text('${Account.instance.store.choice('history_note', '')}. Your conversations with friends go to each device signed in on your account, once. If you don\'t know that device, remove it and change your password.')),
       ],
-      _gap(context),
-      // Every device signed in is connected at once since the hub keeps each of a name's devices (services/relay/lib/hub.dart).
-      const SettingsCallout(child: Tr('Every device signed in is connected as your account at once, and each gets what is sent to you. Each browser you sign in on, and each private window, is a device of its own here until it signs out or you remove it; an account has room for 20.')),
     ]);
   }
 }

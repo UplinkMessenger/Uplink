@@ -5,6 +5,8 @@ import 'package:ghost_messaging/desktop/desk_texts.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 
+import '../support/chat_words.dart';
+
 /// The phone's side of the link, as a computer sees it: one conversation of texts, and every call it is asked kept.
 class _Phone implements SmsCalls, CapableCalls {
   final asked = <String>[];
@@ -26,6 +28,10 @@ class _Phone implements SmsCalls, CapableCalls {
           'next': null,
         },
       'archivedCount' => 2,
+      'e2eList' => [
+          {'address': '+15550100'},
+          {'address': '@phoneOnly'},
+        ],
       'messages' => [
           {'id': 70, 'body': 'See you at six'},
         ],
@@ -105,6 +111,16 @@ void main() {
     expect(own.chats.ownsThread(notes!), isFalse, reason: 'and the computer\'s own deleted here');
   });
 
+  test('deleteMessage checks the stored row when no thread is supplied', () async {
+    final id = await own.chats.textOut('@ann', 'Kept here');
+    await calls.invokeMethod('deleteMessage', {'id': id, 'address': '+15550100'});
+    expect(phone.asked, isEmpty, reason: 'the row was on this computer despite its stale address');
+
+    await calls.invokeMethod('deleteMessage', {'id': id, 'address': '@ann'});
+    await calls.invokeMethod('deleteMessage', {'id': 70});
+    expect(phone.asked, ['deleteMessage', 'deleteMessage'], reason: 'the deleted row no longer belongs to this computer');
+  });
+
   test('what only the phone does is asked of it; where it stands says texts are here', () async {
     expect(await calls.invokeMethod<Map>('update'), {'phase': 'idle'});
     await calls.invokeMethod('ownNumber');
@@ -112,6 +128,26 @@ void main() {
     final status = await calls.invokeMethod<Map>('status');
     expect(status?['sms'], isTrue);
     expect(calls.caps, contains('sendPictures'));
+  });
+
+  test('the phone contributes number records and cannot deliver username messages', () async {
+    expect(await calls.invokeMethod<List>('netSmsDrain'), isEmpty);
+    expect(phone.asked, isEmpty);
+    final peers = await calls.invokeMethod<List>('e2eList');
+    final addresses = peers!.map((e) => (e as Map)['address']);
+    expect(addresses, contains('+15550100'));
+    expect(addresses, isNot(contains('@phoneOnly')));
+    expect(phone.asked, ['e2eList']);
+  });
+
+  test('an offline page keeps local conversations only on the first page', () async {
+    final away = DeskTexts(own, _Away());
+    own.chats.textIn('@ann', 'Coming tonight?', 2);
+    final first = await away.invokeMethod<Map>('conversationsPage');
+    expect((first!['items'] as List).map(_who), ['@ann']);
+    expect(first['next'], isNull);
+    final rest = await away.invokeMethod<Map>('conversationsPage', {'offset': 2});
+    expect(rest, {'items': [], 'next': null});
   });
 
   test('a list goes on without the texts where the phone can\'t be reached', () async {

@@ -31,6 +31,7 @@ import 'package:uplink_notes/src/editor/view/line.dart' show EditorLine;
 import 'package:uplink_notes/src/editor/view/syntax_tree.dart' show SyntaxWork;
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/test_plugins.dart' show TicketsPlugin;
 
@@ -114,7 +115,7 @@ Future<void> _shut(WidgetTester tester) async {
 
 /// A circle of three texting spaces, joined for the test, and their chats listened to from the start, as the app listens
 /// to every space for as long as it runs (Voice): a space's page finds its room open, and leaves it so.
-Circle _circle() {
+Future<Circle> _circle() async {
   final circle = Circle(
     seed: '7' * 64,
     owner: '',
@@ -122,7 +123,7 @@ Circle _circle() {
       for (final (i, s) in ['General', 'Lounge', 'Games'].indexed) CircleSpace(seed: '7${'abc'[i]}' * 32, name: s, kind: SpaceKind.text, order: i),
     ]),
   );
-  Circles.instance.join(circle);
+  await Circles.instance.join(circle);
   Voice.instance.testRoute = _NoRoute(NetKeys.generate().id);
   for (final c in circle.channels) {
     unawaited(Voice.instance.hold(c));
@@ -450,7 +451,7 @@ void main() {
 
     testWidgets('one space of a circle opened in place of another, the list out of sight under the circle', (tester) async {
       _phone();
-      final circle = _circle();
+      final circle = await _circle();
       final shell = await _window(tester);
       shell.openCircle(circle);
       await _twoSeconds(tester);
@@ -476,7 +477,7 @@ void main() {
 
     testWidgets('a message that comes, one marked read, one deleted: the rows, their order and the Messages badge, in sight and under a circle', (tester) async {
       final phone = _phone();
-      final circle = _circle();
+      final circle = await _circle();
       final shell = await _window(tester);
       List<ConversationRow> rows() => tester.widgetList<ConversationRow>(find.byType(ConversationRow, skipOffstage: false)).toList();
       final stood = [for (final row in rows()) row.conversation.id];

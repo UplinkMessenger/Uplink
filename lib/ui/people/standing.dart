@@ -2,6 +2,7 @@
 /// their place, and when one leaves the rest close up.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -50,9 +51,7 @@ class _StandingState extends State<Standing> {
   Widget build(BuildContext context) {
     final t = context.tokens, face = widget.face, step = _step(face), slide = Pace.time(context, Pace.medium);
     final over = widget.ids.length > widget.most;
-    var shown = over ? widget.ids.take(math.max(1, widget.most - 1)).toList() : widget.ids;
-    // You always see yourself.
-    if (over && widget.ids.contains(widget.room.me) && !shown.contains(widget.room.me)) shown = [...shown.take(shown.length - 1), widget.room.me];
+    final shown = core.screenStanding(ids: widget.ids, me: widget.room.me, most: widget.most);
     return SizedBox(
       width: standingWide(shown.length + (over ? 1 : 0), face),
       height: face,

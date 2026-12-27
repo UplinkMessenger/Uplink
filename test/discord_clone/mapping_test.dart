@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/discord_clone/mapping.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
+import '../support/circle_records.dart';
 
 // The Discord cloner's mapping (lib/discord_clone/mapping.dart): a server's layout as `clone_layout` gives it, as a
 // circle's spaces, groupings, roles and permissions, and the report of what has no place.

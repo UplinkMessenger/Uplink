@@ -2,22 +2,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Four notes from a stable account identifier and the same four drawn as arcs around a circle. Read
 /// round from the top the mark is the tune: further out is higher, longer is longer.
 class CallSign {
   CallSign(this.name) {
-    final r = _Seeded('sign $name');
-    final rhythm = (r.next() * 3.99).floor();
-    var step = (r.next() * 5).floor() + 1;
-    final pitches = <int>[];
-    for (var i = 0; i < 4; i++) {
-      pitches.add(step);
-      var by = const [-5, -4, -3, -2, 2, 3, 4, 5][(r.next() * 7.99).floor()];
-      if (step + by < 0 || step + by > 7) by = -by;
-      step = (step + by).clamp(0, 7);
-    }
-    score = '$rhythm${pitches.join()}';
+    score = core.profileScore(name);
     _read();
   }
 
@@ -26,9 +17,7 @@ class CallSign {
   /// Only the rhythm and four scale steps travel with a DM. Neither the
   /// account address nor a remote audio file is needed to play it.
   late final String score;
-  static const _beats = [[.14, .14, .14, .5], [.24, .12, .24, .46], [.12, .24, .12, .56], [.2, .2, .1, .5]];
-  static final _valid = RegExp(r'^[0-3][0-7]{4}$');
-  static String? readScore(Object? value) => value is String && value.length == 5 && _valid.hasMatch(value) ? value : null;
+  static String? readScore(Object? value) => value is String && core.profileNotes(value) != null ? value : null;
 
   static CallSign? fromScore(Object? value) {
     final score = readScore(value);
@@ -40,13 +29,10 @@ class CallSign {
   }
 
   void _read() {
-    final beats = _beats[int.parse(score[0])];
-    var at = 0.0;
-    for (final (i, duration) in beats.indexed) {
-      notes.add((at: at, long: duration, step: int.parse(score[i + 1])));
-      at += duration;
+    for (final n in core.profileNotes(score)!) {
+      notes.add((at: n.at, long: n.duration, step: n.step));
     }
-    length = at;
+    length = notes.last.at + notes.last.long;
   }
 
   /// The film also previews the mark on banners and QR codes. Those remain an experiment.
@@ -107,26 +93,4 @@ class CallSign {
   }
 
   Future<Uint8List> render() async => (await prepare()).phrase;
-}
-
-/// The same numbers for the same words on every device, so a sign is the same wherever it is heard.
-class _Seeded {
-  _Seeded(String seed) : _at = _of(seed);
-  int _at;
-  static int _of(String s) {
-    var h = 0x811c9dc5;
-    for (final c in s.codeUnits) {
-      // Split the multiply to stay exact on web, where numbers use 53 bits.
-      final x = h ^ c;
-      h = ((x << 24) + x * 403) & 0xffffffff;
-    }
-    return h | 1;
-  }
-
-  double next() {
-    _at ^= (_at << 13) & 0xffffffff;
-    _at ^= _at >> 17;
-    _at ^= (_at << 5) & 0xffffffff;
-    return _at / 0xffffffff;
-  }
 }

@@ -7,10 +7,11 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
-import '../../automod/automod.dart';
 import '../../automod/automod_ai.dart';
 import '../../ai/local_ai.dart';
 import '../../circles/circles.dart';
@@ -20,6 +21,7 @@ import '../../voice/channels.dart';
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;
 import '../circles/new_circle.dart' show askCircleWords;
+import '../common/boned.dart';
 import '../common/common.dart';
 
 /// Each level as a person reads it, and what it does.
@@ -66,8 +68,10 @@ String automodKindWords(AutomodAction? a) => switch (a) {
       AutomodAction.block => 'Blocked'.t,
     };
 
+String _reason(core.Reason it) => automodCategoryLabel(it.kind.name.toLowerCase());
+
 /// Why a message wasn't sent, for the composer's toast.
-String automodRefusalWords(AutomodVerdict v) => 'Not sent: the automod blocks this here ({why}). Change it and send again.'.tf({'why': automodCategoryLabel(v.reasons.first.category)});
+String automodRefusalWords(core.Verdict v) => 'Not sent: the automod blocks this here ({why}). Change it and send again.'.tf({'why': _reason(v.reasons.first)});
 
 /// The automod's settings: level, names, a moderator's model, and the space's own words. [onChanged] sets them for
 /// everyone (a circle's list, or a space's signed rules); null where this device may only read them.
@@ -90,15 +94,15 @@ class AutomodSettings extends StatelessWidget {
               SettingRow(
                 icon: AppIcon(Lucide.textQuote, size: 18),
                 label: w,
-                value: set == null ? null : RowAction(onPress: () => set(put([...list]..remove(w))), child: const Tr('Remove')),
+                value: set == null ? null : RowAction(onPress: () => set(put(core.spaceModWords(current: list, word: w, remove: true)!)), child: const Tr('Remove')),
               ),
-            if (set != null && list.length < automodWordsMost)
+            if (set != null && core.spaceModHasRoom(list.length))
               SettingRow(
                 icon: AppIcon(Lucide.plus, size: 18),
                 label: 'Add a word or phrase',
                 onPress: () => askCircleWords(context, title: title, then: (w) {
-                  final word = String.fromCharCodes(w.trim().runes.take(automodWordLength));
-                  if (word.isNotEmpty && !list.contains(word)) set(put([...list, word]));
+                  final words = core.spaceModWords(current: list, word: w, remove: false);
+                  if (words != null) set(put(words));
                 }),
               ),
             if (list.isEmpty && set == null) const SettingRow(label: 'None'),
@@ -178,9 +182,9 @@ class AutomodSettings extends StatelessWidget {
         ],
       ),
       gap,
-      words('Blocked words'.t, 'This space\'s own: a message with one isn\'t sent.'.t, r.block, (l) => r.copyWith(block: l)),
+      words('Blocked words'.t, 'A message with one isn\'t sent.'.t, r.block, (l) => r.copyWith(block: l)),
       gap,
-      words('Held words'.t, 'This space\'s own: a message with one waits for a moderator.'.t, r.hold, (l) => r.copyWith(hold: l)),
+      words('Held words'.t, 'A message with one waits for a moderator.'.t, r.hold, (l) => r.copyWith(hold: l)),
     ]);
   }
 }
@@ -224,11 +228,11 @@ class AutomodModelRow extends StatelessWidget {
     if (!context.mounted) return;
     if (models.isEmpty) {
       return askCircleWords(context, title: 'Model name'.t, hint: 'Its server isn\'t answering at {url}. Start it, then name the model.'.tf({'url': '$url'}), then: (m) {
-        if (m.trim().isNotEmpty) a.choose('server', url: url, model: m.trim());
+        if (core.spaceNonempty(m) case final name?) a.choose('server', url: url, model: name);
       });
     }
     await showChoices(context, title: 'Model'.t, choices: [
-      for (final m in models.take(20)) Choice(m, Lucide.bot, () => a.choose('server', url: url, model: m)),
+      for (final m in core.spaceModModels(models)) Choice(m, Lucide.bot, () => a.choose('server', url: url, model: m)),
     ]);
   }
 }
@@ -236,8 +240,11 @@ class AutomodModelRow extends StatelessWidget {
 /// What the automod held in [rooms] that this device may review, newest last; each to let through or take away. One
 /// room's alone where it is a space's; a circle's spaces each under their name.
 class AutomodReview extends StatelessWidget {
-  const AutomodReview({super.key, required this.rooms, this.spaceNames = false});
+  const AutomodReview({super.key, required this.rooms, this.spaceNames = false, this.opening = false});
   final List<HangoutRoom> rooms;
+
+  /// Whether more rooms are still to come, so what waits isn't known yet.
+  final bool opening;
 
   /// Whether each message says which space it is in (a circle's list).
   final bool spaceNames;
@@ -247,19 +254,31 @@ class AutomodReview extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([...rooms, AutomodAssistant.instance]),
       builder: (context, _) {
-        final held = [
+        final waiting = [
           for (final r in rooms)
             for (final h in r.reviewable) (room: r, held: h),
-        ]..sort((a, b) => a.held.message.at.compareTo(b.held.message.at));
+        ];
+        final held = [for (final i in core.spaceRowOrder(waiting.map((x) => x.held.message.at).toList(), false)) waiting[i]];
         final ai = AutomodAssistant.instance;
+        final review = core.pageModeration(
+          opening: opening,
+          rooms: [for (final r in rooms) (loading: r.loadingHistory, unavailable: r.historyUnavailable)],
+          reviewer: ai.reviewer != null,
+          reviews: [for (final x in held) (answered: ai.opinionOf(x.held) != null, asking: ai.asking(x.held))],
+        );
         return PaneSection(
           title: held.isEmpty ? 'Held for review'.t : '{n} held for review'.tf({'n': '${held.length}'}),
           description: const Tr('Held and blocked messages wait here. Let one through and everyone sees it; remove it and nobody does.'),
           children: [
-            if (held.isEmpty) const SettingRow(key: ValueKey('automod-held-none'), icon: AppIcon(Lucide.circleCheck, size: 18), label: 'Nothing is waiting'),
+            if (held.isEmpty)
+              bonedWhile(
+                review.loading,
+                const SettingRow(key: ValueKey('automod-held-none'), icon: AppIcon(Lucide.circleCheck, size: 18), label: 'Nothing is waiting'),
+                label: 'Loading',
+              ),
             for (final x in held) _HeldRow(key: ValueKey('automod-held-${x.held.message.id}'), room: x.room, held: x.held, spaceName: spaceNames ? x.room.channel.name : null),
             const AutomodModelRow(),
-            if (ai.reviewer != null && held.any((x) => ai.opinionOf(x.held) == null && !ai.asking(x.held)))
+            if (review.ask)
               SettingRow(
                 key: const ValueKey('automod-ask-all'),
                 icon: AppIcon(Lucide.sparkles, size: 18),
@@ -288,8 +307,8 @@ class _HeldRow extends StatelessWidget implements PaneRow {
     final m = held.message, v = held.verdict;
     final ai = AutomodAssistant.instance;
     final said = ai.opinionOf(held);
-    final why = {for (final r in v.reasons) automodCategoryLabel(r.category)}.join(', ');
-    final verdict = v.action == AutomodAction.block ? 'Blocked'.t : 'Held'.t;
+    final why = {...v.reasons.map(_reason)}.join(', ');
+    final verdict = v.action == core.Action.block ? 'Blocked'.t : 'Held'.t;
     final opinion = ai.asking(held)
         ? 'Asking your model…'.t
         : said == null
@@ -301,7 +320,7 @@ class _HeldRow extends StatelessWidget implements PaneRow {
               }}${said.why.isEmpty ? '' : ' — ${said.why}'}';
     final text = automodTextOf(m);
     return SettingRow(
-      icon: AppIcon(v.action == AutomodAction.block ? Lucide.ban : Lucide.circleAlert, size: 18),
+      icon: AppIcon(v.action == core.Action.block ? Lucide.ban : Lucide.circleAlert, size: 18),
       label: [m.name.isEmpty ? m.from.substring(0, 4) : m.name, ?spaceName].join(' · '),
       labelAfter: Text('$verdict · $why'),
       hint: Text([text.isEmpty ? m.summary : text, ?opinion].join('\n'), maxLines: 6, overflow: TextOverflow.ellipsis),
@@ -334,7 +353,7 @@ class SpaceAutomodScreen extends StatelessWidget {
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
               if (room.mayReview) ...[AutomodReview(rooms: [room]), SizedBox(height: t.space(6))],
-              AutomodSettings(rules: room.automod, onChanged: room.canManage && room.circleAutomod == null ? (r) => unawaited(room.setAutomod(r)) : null),
+              AutomodSettings(rules: room.automod, onChanged: core.spaceModerationRoom(room.canManage, room.channel.circle != null) ? (r) => unawaited(room.setAutomod(r)) : null),
             ],
           ),
         ),
@@ -357,6 +376,9 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
   final List<HangoutRoom> _rooms = [];
   final _held = <String, VoiceChannel>{};
 
+  /// The spaces whose room hasn't opened yet.
+  final _opening = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -372,16 +394,22 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
 
   void _syncRooms() {
     final c = widget.circle;
-    final spaces = {for (final s in c.spaces) if (s.kind == SpaceKind.text || s.kind.hasVoice) s.seed: s};
-    for (final seed in _held.keys.where((s) => !spaces.containsKey(s)).toList()) {
+    final changes = core.pageModeratorRooms([
+      for (final s in c.spaces) (seed: s.seed, text: s.kind == SpaceKind.text, voice: s.kind.hasVoice),
+    ], _held.keys.toList());
+    for (final seed in changes.release) {
       unawaited(Voice.instance.release(_held.remove(seed)!));
       _rooms.removeWhere((r) => r.channel.seed == seed);
+      _opening.remove(seed);
     }
-    for (final s in spaces.values) {
-      if (_held.containsKey(s.seed)) continue;
+    for (final i in changes.hold) {
+      final s = c.spaces[i];
       final ch = _held[s.seed] = c.channelOf(s);
+      _opening.add(s.seed);
       unawaited(Voice.instance.hold(ch).then((r) {
         if (r != null && mounted && identical(_held[s.seed], ch)) setState(() => _rooms.add(r));
+      }).whenComplete(() {
+        if (mounted && identical(_held[s.seed], ch)) setState(() => _opening.remove(s.seed));
       }));
     }
   }
@@ -392,6 +420,7 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
     }
     _held.clear();
     _rooms.clear();
+    _opening.clear();
   }
 
   @override
@@ -409,7 +438,7 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
       builder: (context, _) {
         final c = circles.bySeed(widget.circle.seed) ?? widget.circle;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (circles.moderates(c)) ...[AutomodReview(rooms: _rooms, spaceNames: true), SizedBox(height: t.space(6))],
+          if (circles.moderates(c)) ...[AutomodReview(rooms: _rooms, spaceNames: true, opening: _opening.isNotEmpty), SizedBox(height: t.space(6))],
           AutomodSettings(rules: circles.automodOf(c), onChanged: circles.can(c, CirclePerm.circle) ? (r) => unawaited(circles.setAutomod(c, r)) : null),
         ]);
       },

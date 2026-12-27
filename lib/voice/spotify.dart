@@ -19,14 +19,15 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../circles/circles.dart';
-import 'package:uplink_crypto/crypto.dart';
 import '../plugins/spotify.dart' show SpotifyPlugin;
 import 'channels.dart';
 import 'music_sink.dart';
@@ -60,7 +61,7 @@ class SpotifyMusic extends ChangeNotifier {
 
   void refreshAccess({bool requestState = false}) {
     _callChanged();
-    if (requestState && isOn() && _dj == null) _session?.sayMusic({'k': 'hi'});
+    if (requestState && isOn() && _dj == null) _session?.audioSignal(core.AudioSignalKind.hello);
   }
 
   /// Whether [id] may speak in the call's space, as its roles and mutes say: only they choose songs.
@@ -103,7 +104,9 @@ class SpotifyMusic extends ChangeNotifier {
 
   /// How loud the music is, under [levelId], for its rings as a voice's. Read while it plays and the app is on the
   /// screen, and only while something shows it.
-  static const levelId = 'music', levelEvery = Duration(milliseconds: 200);
+  static const levelId = 'music';
+  static final _limits = core.musicLimits();
+  static final levelEvery = Duration(milliseconds: _limits.level);
   late final ValueNotifier<Map<String, double>> levels = _Watched(_tuneLevels);
   Timer? _levelTimer;
   bool _readingLevel = false;
@@ -131,7 +134,7 @@ class SpotifyMusic extends ChangeNotifier {
     // Told as the app is put away and brought back, while anything shows the music's rings.
     AppSeen.now.removeListener(_tuneLevels);
     if (watched) AppSeen.now.addListener(_tuneLevels);
-    final want = watched && AppSeen.now.value && state?.playing == true && (mine || _ear != null);
+    final want = core.musicMeter(watched: watched, visible: AppSeen.now.value, playing: state?.playing == true, mine: mine, ear: _ear != null);
     if (want) {
       _levelTimer ??= Timer.periodic(levelEvery, (_) => unawaited(_readLevel()));
       return;
@@ -150,7 +153,7 @@ class SpotifyMusic extends ChangeNotifier {
       final l = mine ? (from == null ? 0.0 : await from.level().catchError((_) => 0.0)) : await (_ear?.level() ?? Future.value(0.0));
       if (mine) _loudest = math.max(_loudest, l);
       // Music is loud all the way through: brought down so the rings move with it and not stand at their widest.
-      if (_levelTimer != null) levels.value = {levelId: l < 0.01 ? 0 : math.min(1, l * 0.5)};
+      if (_levelTimer != null) levels.value = {levelId: core.musicLevel(l)};
     } finally {
       _readingLevel = false;
     }
@@ -158,21 +161,8 @@ class SpotifyMusic extends ChangeNotifier {
 
   // --- how often things are said and done --------------------------------------------------------------------------------
 
-  static const beatEvery = Duration(seconds: 5), pollEvery = Duration(seconds: 1);
-
-  /// Two who pressed Start at once settle it by their ids, within this long of starting.
-  static const settlesWithin = Duration(seconds: 10);
-
-  /// The DJ's: how often one person may ask for a connection, how many things of the queue's they may ask in
-  /// [askWindow], and the most listeners there may be.
-  static const linkEvery = Duration(seconds: 2), askWindow = Duration(seconds: 10);
-  static const asksMost = 12, listenersMost = 60;
-
-  /// Silence from Spotify for this many looks while it says it plays: nothing is being heard of it.
-  static const silentAfter = 10;
-
-  /// The longest description and way to connect taken from the room.
-  static const sdpMost = 24000, candidateMost = 800;
+  static final beatEvery = Duration(milliseconds: _limits.beat), pollEvery = Duration(milliseconds: _limits.poll);
+  static final asksMost = _limits.asks, silentAfter = _limits.silent;
 
   // --- the call ----------------------------------------------------------------------------------------------------------
 
@@ -218,7 +208,7 @@ class SpotifyMusic extends ChangeNotifier {
     _session = s;
     _asked.clear();
     _linkAt.clear();
-    _known = const {};
+    _known = const [];
     if (s != null) {
       s.onMusic = _heard;
       s.addListener(_callChanged);
@@ -227,7 +217,7 @@ class SpotifyMusic extends ChangeNotifier {
         Circles.instance.addListener(_circles!);
       }
       // Whoever is playing says so to this device.
-      if (isOn()) s.sayMusic({'k': 'hi'});
+      if (isOn()) s.audioSignal(core.AudioSignalKind.hello);
     } else if (_circles != null) {
       Circles.instance.removeListener(_circles!);
       _circles = null;
@@ -238,112 +228,90 @@ class SpotifyMusic extends ChangeNotifier {
   VoidCallback? _circles;
 
   /// Who was in the call as last looked: whoever is new is told what plays.
-  Set<String> _known = const {};
+  List<String> _known = const [];
 
   /// Anything in the call changed: who is in it, what they may do, this device deafened.
   void _callChanged() {
     final s = _session;
     if (s == null) return;
-    if (!isOn()) {
-      if (mine) unawaited(stop());
-      if (_dj != null) {
-        _forgetDj();
-        notifyListeners();
-      }
+    final on = isOn();
+    final here = s.members.keys.toList();
+    final speaker = mine ? s.route.me : _dj;
+    final plan = core.musicMembers(
+      here: here, known: _known, links: _links.keys.toList(), mine: mine, dj: _dj, on: on,
+      allowed: on && speaker != null && maySpeak(speaker) && (!mine || _broadcastAllowed?.call() != false),
+    );
+    if (plan.stop) {
+      unawaited(stop());
       return;
     }
-    final here = s.members.keys.toSet();
-    if (mine) {
-      // Muted for everyone, or a role that may not speak: not heard, so neither is their music.
-      if (!maySpeak(s.route.me) || _broadcastAllowed?.call() == false) {
-        unawaited(stop());
-        return;
-      }
-      for (final id in here.difference(_known)) {
-        _sayState(to: id);
-      }
-      for (final id in _links.keys.toList()) {
-        if (!here.contains(id)) unawaited(_dropLink(id));
-      }
-    } else if (_dj != null && (!here.contains(_dj) || !maySpeak(_dj!))) {
+    if (plan.forget) {
       _forgetDj();
       notifyListeners();
+    }
+    if (!on) return;
+    for (final id in plan.tell) {
+      _sayState(to: id);
+    }
+    for (final id in plan.dropLinks) {
+      unawaited(_dropLink(id));
     }
     _known = here;
     _tuneEar();
   }
 
-  /// Something said of the music by [from].
+  final Map<String, List<int>> _asked = {};
+
+  /// The core checks the speaker, recipient, DJ election and per-person limits before we touch a connection.
   void _heard(String from, Map<String, dynamic> m) {
     final s = _session;
     if (s == null || !isOn() || !s.members.containsKey(from)) return;
-    switch (m['k']) {
-      case 'state':
-        _heardState(from, m);
-      case 'stop':
-        if (from == _dj && !mine) {
-          _forgetDj();
-          notifyListeners();
-        }
-      case 'hi':
-        if (mine && _may(from)) _sayState(to: from);
-      case 'do':
-        if (mine && m['to'] == s.route.me && maySpeak(from) && _may(from)) _doAsked(from, m);
-      case 'ask':
-        if (mine && m['to'] == s.route.me) unawaited(_offerTo(from, m['n'], m['ll']));
-      case 'ans':
-        if (mine && m['to'] == s.route.me) unawaited(_answered(from, m));
-      case 'offer':
-        if (!mine && from == _dj && m['to'] == s.route.me) unawaited(_offered(m));
-      case 'ice':
-        if (m['to'] == s.route.me) unawaited(_heardIce(from, m));
-      case 'll':
-        if (m['to'] == s.route.me) _heardLossless(from, m);
-    }
-  }
-
-  /// Whether [from] may ask one more thing of this device now.
-  bool _may(String from) {
     final now = clock();
-    final list = _asked.putIfAbsent(from, () => []);
-    list.removeWhere((t) => now.difference(t) >= askWindow);
-    if (list.length >= asksMost) return false;
-    list.add(now);
-    return true;
-  }
-
-  final Map<String, List<DateTime>> _asked = {};
-
-  void _heardState(String from, Map<String, dynamic> m) {
-    final s = _session!;
-    if (!maySpeak(from)) {
-      // Who may no longer speak is no longer heard, and neither is their music.
-      if (from == _dj && !mine) {
+    final String packet;
+    try {
+      packet = jsonEncode(m);
+    } on JsonUnsupportedObjectError {
+      return;
+    }
+    final action = core.musicControl(packet, (
+      me: s.route.me, from: from, dj: _dj, mine: mine, since: _djAt?.microsecondsSinceEpoch,
+      speaker: maySpeak(from), now: now.microsecondsSinceEpoch, mark: mine ? _links[from] : _receiver.mark, times: _asked[from] ?? const [],
+    ));
+    if (action.askTimes != null) _asked[from] = action.askTimes!;
+    switch (action.task) {
+      case core.MusicTask.ignore:
+        return;
+      case core.MusicTask.tell:
+        _sayState(to: from);
+      case core.MusicTask.stop:
+        unawaited(stop());
+      case core.MusicTask.forget:
         _forgetDj();
         notifyListeners();
-      }
-      return;
+      case core.MusicTask.state:
+        if (action.replace) _forgetDj();
+        if (action.state == null) return;
+        _dj ??= from;
+        _djAt ??= now;
+        state = MusicState.of(action.state!, now);
+        _tuneEar();
+        notifyListeners();
+      case core.MusicTask.add:
+        _add(Song.of(action.addSong!), from).ignore();
+      case core.MusicTask.ask:
+        _doAsked(from, m);
+      case core.MusicTask.offer:
+        unawaited(_offerTo(from, packet));
+      case core.MusicTask.answer:
+        unawaited(_answered(from, action));
+      case core.MusicTask.listen:
+        unawaited(_offered(action));
+      case core.MusicTask.candidate:
+        final way = jsonDecode(action.candidate!) as Map<String, dynamic>;
+        unawaited((mine ? _source?.candidate(from, way) : _ear?.candidate(way))?.catchError((_) {}));
+      case core.MusicTask.quality:
+        _heardLossless(from, action);
     }
-    final now = clock();
-    if (mine) {
-      // Someone else started too: within a moment of each other the lower id stays; later, the one who was first.
-      if (now.difference(_djAt!) < settlesWithin && from.compareTo(s.route.me) < 0) unawaited(stop());
-      return;
-    }
-    final had = _dj;
-    if (had != null && had != from) {
-      if (now.difference(_djAt!) >= settlesWithin || from.compareTo(had) > 0) return;
-      _forgetDj();
-    }
-    final fresh = MusicState.fromWire(m, at: now);
-    if (fresh == null) return;
-    if (_dj == null) {
-      _dj = from;
-      _djAt = now;
-    }
-    state = fresh;
-    _tuneEar();
-    notifyListeners();
   }
 
   /// Nobody plays, as far as this device knows.
@@ -351,50 +319,76 @@ class SpotifyMusic extends ChangeNotifier {
     _dj = null;
     _djAt = null;
     state = null;
-    _tries = 0;
-    _askTimer?.cancel();
-    _askTimer = null;
-    unawaited(_dropEar());
+    unawaited(_dropEar(forget: true));
   }
 
   // --- what this device's person asks ------------------------------------------------------------------------------------
+
+  core.MusicAccess _access(VoiceSession? session, bool Function()? grant) {
+    // A plugin may have released these callbacks with its old session.
+    if (session == null || !identical(session, _session)) {
+      return (here: false, on: false, dj: null, grant: false, speaker: false);
+    }
+    final on = isOn();
+    return (
+      here: true, on: on, dj: _dj,
+      grant: on && (grant?.call() ?? true),
+      speaker: on && maySpeak(session.route.me),
+    );
+  }
 
   /// Adds the song [pasted] names. Why not, where it can't be.
   Future<String?> add(String pasted, {bool Function()? allowed}) async {
     final s = _session;
     final target = _dj;
-    if (s == null || !isOn() || _dj == null || allowed?.call() == false) return 'Nobody is playing music here yet.';
-    if (!maySpeak(s.route.me)) return 'Your role in this space can\'t speak, so it can\'t choose songs.';
-    final p = songIn(pasted);
-    if (p.id == null) return p.why;
-    final q = state?.next ?? const <QueuedSong>[];
-    if (q.length >= songsMost) return 'The queue is full: $songsMost songs.';
-    if (q.where((x) => x.by == s.route.me).length >= songsEachMost) return 'That is $songsEachMost songs from you in the queue. One more when one of them has played.';
-    final song = await lookUp(p.id!);
-    // The call was left, or the music stopped, while Spotify was asked what the song is.
-    if (!identical(s, _session) || _dj == null || _dj != target || !isOn() || !maySpeak(s.route.me) || allowed?.call() == false) {
-      return 'The music stopped.';
+    final pick = core.musicPick(
+      access: _access(s, allowed), pasted: pasted, by: s?.route.me ?? '',
+      next: [for (final song in state?.next ?? const <QueuedSong>[]) song.wire],
+    );
+    switch (pick.no) {
+      case core.MusicDenial.quiet:
+        return 'Nobody is playing music here yet.';
+      case core.MusicDenial.role:
+        return 'Your role in this space can\'t speak, so it can\'t choose songs.';
+      case null:
+        break;
     }
-    if (mine) return _add(song, s.route.me);
-    s.sayMusic({'k': 'do', 'to': _dj, 'w': 'add', 'x': song.toWire()});
+    if (s == null || pick.track == null) return noAdd(pick.why);
+    final song = await lookUp(pick.track!);
+    final access = _access(s, allowed);
+    if (!core.musicCurrent(access, target)) return 'The music stopped.';
+    final order = core.musicOrder(
+      access: access, mine: mine, command: core.MusicCommand.add, entry: 0,
+      place: 0, playing: state?.playing ?? false, song: song.wire,
+    );
+    if (order == null) return 'The music stopped.';
+    if (order.local) return _add(song, s.route.me);
+    s.sayMusic(jsonDecode(order.packet) as Map<String, dynamic>);
     return null;
   }
 
-  void remove(int id) => mine ? _remove(id, me!) : _ask({'w': 'rm', 'e': id});
-  void move(int id, int place) => mine ? _move(id, place) : _ask({'w': 'mv', 'e': id, 'i': place});
-  void skip() => mine ? unawaited(_press((d) => d.skip(clock()))) : _ask({'w': 'skip'});
-  void pause() => mine ? unawaited(_press((d) => d.pause())) : _ask({'w': 'pause'});
-  void play() => mine ? unawaited(_press((d) => d.resume(clock()))) : _ask({'w': 'play'});
-  void toggle() => (state?.playing ?? false) ? pause() : play();
+  void remove(int id) => _ask(core.MusicCommand.remove, id);
+  void move(int id, int place) => _ask(core.MusicCommand.move, id, place);
+  void skip() => _ask(core.MusicCommand.skip);
+  void pause() => _ask(core.MusicCommand.pause);
+  void play() => _ask(core.MusicCommand.play);
+  void toggle() => _ask(core.MusicCommand.toggle);
 
-  void _ask(Map<String, Object?> what) {
+  void _ask(core.MusicCommand command, [int entry = 0, int place = 0]) {
     final s = _session;
-    if (s == null || _dj == null || !isOn() || !maySpeak(s.route.me)) return;
-    s.sayMusic({'k': 'do', 'to': _dj, ...what});
+    if (s == null) return;
+    final order = core.musicOrder(
+      access: _access(s, null), mine: mine, command: command,
+      entry: entry, place: place, playing: state?.playing ?? false,
+    );
+    if (order == null) return;
+    final body = jsonDecode(order.packet) as Map<String, dynamic>;
+    if (order.local) return _doAsked(s.route.me, body);
+    s.sayMusic(body);
   }
 
   /// Whether this device's person may take [song] away: their own, or any as the DJ.
-  bool mayRemove(QueuedSong song) => mine || (mayChoose && song.by == me);
+  bool mayRemove(QueuedSong song) => core.musicRemove(mine: mine, choose: mayChoose, by: song.by, me: me);
 
   // --- the DJ --------------------------------------------------------------------------------------------------------------
 
@@ -423,7 +417,7 @@ class SpotifyMusic extends ChangeNotifier {
     final s = _session;
     if (s == null || mine || starting) return false;
     final grant = allowed ?? canStartNative ?? isOn;
-    bool current() => identical(s, _session) && isOn() && grant() && _dj == null && maySpeak(s.route.me);
+    bool current() => core.musicCurrent(_access(s, grant), null);
     if (!current()) return false;
     final spotify = app(), source = this.source();
     if (spotify == null || source == null) return false;
@@ -433,9 +427,8 @@ class SpotifyMusic extends ChangeNotifier {
     String? why;
     try {
       final able = await spotify.able();
-      if (!able.system) throw const SpotifyRefused(MusicTrouble.system);
-      if (!able.installed && !able.running) throw const SpotifyRefused(MusicTrouble.absent);
-      if (!able.running) throw const SpotifyRefused(MusicTrouble.closed);
+      final refusal = core.musicRefusal(system: able.system, installed: able.installed, running: able.running);
+      if (refusal != null) throw SpotifyRefused(refusal);
       // Asked what it is doing first: this is where the system asks the person whether the app may.
       if (!current()) throw const SpotifyRefused('');
       final now = await spotify.now();
@@ -447,7 +440,7 @@ class SpotifyMusic extends ChangeNotifier {
         why = '';
       } else {
         _broadcastAllowed = grant;
-        _begin(s, spotify, source, now);
+        await _begin(s, spotify, source, now);
       }
     } on SpotifyRefused catch (e) {
       why = e.word;
@@ -463,29 +456,29 @@ class SpotifyMusic extends ChangeNotifier {
     return why == null;
   }
 
-  void _begin(VoiceSession s, SpotifyApp spotify, MusicSource source, SpotifyNow now) {
-    final deck = _deck = SpotifyDeck(me: s.route.me, opens: spotify.opens);
+  Future<void> _begin(VoiceSession s, SpotifyApp spotify, MusicSource source, SpotifyNow now) async {
+    final deck = _deck = SpotifyDeck(s, spotify.opens);
     _spotify = spotify;
     _source = source;
     _dj = s.route.me;
     _djAt = clock();
     _trouble = '';
     _silent = 0;
-    _known = s.members.keys.toSet();
+    _known = s.members.keys.toList();
     source.onCandidate = (id, c) {
       final l = _links[id];
-      if (l != null) _session?.sayMusic({'k': 'ice', 'to': id, 'l': l, 'c': c});
+      if (l != null) _session?.audioSignal(core.AudioSignalKind.candidate, to: id, mark: l, candidate: c);
     };
     source.onState = (id, state) {
-      if (state == 'failed' || state == 'closed') unawaited(_dropLink(id));
+      if (core.shareBroken(state)) unawaited(_dropLink(id));
     };
     spotify.onQuit = () {
       if (!identical(_deck, deck)) return;
-      deck.playing = false;
-      _setTrouble(MusicTrouble.closed);
+      _setTrouble(MusicTrouble.closed, stopped: true);
     };
     // What Spotify was playing already is what the call hears first.
-    final d = deck.heard(now, clock());
+    final d = await deck.heard(now, clock());
+    if (!identical(deck, _deck)) return;
     _poll = Timer.periodic(pollEvery, (_) => unawaited(look()));
     _beat = Timer.periodic(beatEvery, (_) {
       if (deck.playing) _sayState();
@@ -505,6 +498,7 @@ class SpotifyMusic extends ChangeNotifier {
   Future<void> _stopDj() async {
     final deck = _deck, source = _source, spotify = _spotify;
     _deck = null;
+    deck?.end();
     _broadcastAllowed = null;
     _source = null;
     _spotify = null;
@@ -521,7 +515,7 @@ class SpotifyMusic extends ChangeNotifier {
     _dj = null;
     _djAt = null;
     state = null;
-    _session?.sayMusic({'k': 'stop'});
+    _session?.audioSignal(core.AudioSignalKind.stop);
     notifyListeners();
     if (deck != null && deck.oursPlaying) {
       try {
@@ -537,7 +531,7 @@ class SpotifyMusic extends ChangeNotifier {
     final deck = _deck, spotify = _spotify, source = _source;
     if (deck == null || spotify == null || source == null || _polling) return;
     // The role changed while this device's microphone was off already, or the circle turned the plugin off.
-    if (!isOn() || !maySpeak(me!) || _broadcastAllowed?.call() == false) return stop();
+    if (!core.musicCurrent(_access(_session, _broadcastAllowed), _dj)) return stop();
     _polling = true;
     try {
       final presses = _presses;
@@ -551,19 +545,17 @@ class SpotifyMusic extends ChangeNotifier {
       if (!identical(deck, _deck)) return;
       // A button was pressed while it was asked: what it said was from before it.
       if (presses != _presses) return;
-      if (_trouble == MusicTrouble.closed || _trouble == MusicTrouble.denied || _trouble == MusicTrouble.failed) _trouble = '';
-      final d = deck.heard(now, clock());
+      _trouble = core.musicClear(_trouble);
+      final d = await deck.heard(now, clock());
+      if (!identical(deck, _deck)) return;
       // The loudest since the last look: the rings' own readings take it too (_readLevel), so theirs are counted.
       final level = math.max(_loudest, await source.level().catchError((_) => 1.0));
       _loudest = 0;
       if (!identical(deck, _deck)) return;
       // Nothing at all from it for a while, though it says it plays.
-      _silent = deck.playing && now.playing && level < 0.0005 ? _silent + 1 : 0;
-      if (_silent >= silentAfter) {
-        _trouble = MusicTrouble.silent;
-      } else if (_trouble == MusicTrouble.silent && _silent == 0) {
-        _trouble = '';
-      }
+      final check = core.musicCheck(silent: _silent, trouble: _trouble, playing: deck.playing, heard: now.playing, level: level);
+      _silent = check.silent;
+      _trouble = check.trouble;
       if (d != null) await _do(d);
       _said();
       // Never waited for: WebRTC slow to say how its connections stand is nothing to the queue.
@@ -587,10 +579,10 @@ class SpotifyMusic extends ChangeNotifier {
 
   /// What Spotify's sound is taken at on this computer is less than the music is made at: a Bluetooth headset's
   /// microphone in use brings a Mac's output down to a call's, and then that is all there is to send.
-  bool get capturedLow => mine && _captured > 0 && _captured < 44100;
+  bool get capturedLow => core.musicLow(mine, _captured);
 
   bool _lookingLossless = false;
-  static const _answerWithin = Duration(seconds: 4);
+  static final _answerWithin = Duration(milliseconds: _limits.timeout);
 
   Future<void> _lookLossless(MusicSource source, SpotifyDeck deck) async {
     if (_lookingLossless) return;
@@ -629,16 +621,15 @@ class SpotifyMusic extends ChangeNotifier {
 
   void _tellLossless(String id, LosslessWhy? why) {
     final mark = _links[id];
-    if (mark != null) _session?.sayMusic({'k': 'll', 'to': id, 'l': mark, 'w': why?.word ?? ''});
+    if (mark != null) _session?.audioSignal(core.AudioSignalKind.quality, to: id, mark: mark, value: why?.word ?? '');
   }
 
   /// What [from] says of the music without loss: a listener that they take it or don't, the DJ why they don't get it.
-  void _heardLossless(String from, Map<String, dynamic> m) {
+  void _heardLossless(String from, core.MusicControl action) {
     if (mine) {
-      if (m['l'] is String && _links[from] == m['l'] && _may(from)) _desk.said(from, wants: m['w'] == 1, slow: m['s'] == 1);
-    } else if (from == _dj && m['l'] == _earMark && m['l'] != null) {
-      _djWhy = LosslessWhy.said(m['w']);
-      if (_djWhy == null) _earWhy = null;
+      _desk.said(from, wants: action.lossless, slow: action.slow);
+    } else {
+      _receive(core.MusicReceiverEvent.quality, reason: action.why);
       notifyListeners();
     }
   }
@@ -646,34 +637,30 @@ class SpotifyMusic extends ChangeNotifier {
   void _setTrouble(String word, {bool stopped = false}) {
     final deck = _deck;
     if (deck == null) return;
-    if (stopped) deck.playing = false;
     _trouble = word;
+    if (stopped) {
+      unawaited(deck.heard(null, clock()).then((_) {
+        if (identical(deck, _deck)) _said();
+      }));
+      return;
+    }
     _said();
   }
 
-  /// Presses what [of] says, for the DJ's own person or someone who asked.
-  Future<void> _press(DeckDo? Function(SpotifyDeck d) of) async {
-    final deck = _deck;
-    if (deck == null) return;
-    final d = of(deck);
-    _said();
-    if (d != null) await _do(d);
-  }
-
-  Future<void> _do(DeckDo d) async {
+  Future<void> _do(core.DeckChange d) async {
     final spotify = _spotify, deck = _deck;
-    if (spotify == null) return;
+    if (spotify == null || d.button == null) return;
     _presses++;
     try {
-      switch (d) {
-        case DeckPlay(:final track):
-          await spotify.play(track);
-        case DeckPause():
+      switch (d.button!) {
+        case core.SongButton.play:
+          await spotify.play(d.track!);
+        case core.SongButton.pause:
           await spotify.pause();
-        case DeckResume():
+        case core.SongButton.resume:
           await spotify.resume();
       }
-      if (identical(deck, _deck) && (_trouble == MusicTrouble.closed || _trouble == MusicTrouble.denied || _trouble == MusicTrouble.failed)) _trouble = '';
+      if (identical(deck, _deck)) _trouble = core.musicClear(_trouble);
     } on SpotifyRefused catch (e) {
       if (identical(deck, _deck)) _setTrouble(e.word, stopped: true);
     } finally {
@@ -684,85 +671,56 @@ class SpotifyMusic extends ChangeNotifier {
 
   /// Does what [from] asked, where it is something that can be asked.
   void _doAsked(String from, Map<String, dynamic> m) {
-    final id = m['e'], place = m['i'];
-    switch (m['w']) {
-      case 'add':
-        final song = Song.fromWire(m['x']);
-        if (song != null) _add(song, from);
-      case 'rm':
-        if (id is int) _remove(id, from);
-      case 'mv':
-        if (id is int && place is int) _move(id, place);
-      case 'skip':
-        unawaited(_press((d) => d.skip(clock())));
-      case 'pause':
-        unawaited(_press((d) => d.pause()));
-      case 'play':
-        unawaited(_press((d) => d.resume(clock())));
-    }
+    final deck = _deck;
+    if (deck == null) return;
+    unawaited(deck.ask(from, m, clock()).then((d) {
+      if (!identical(deck, _deck) || d == null) return;
+      _said();
+      unawaited(_do(d));
+    }));
   }
 
-  String? _add(Song song, String by) {
+  Future<String?> _add(Song song, String by) async {
     final deck = _deck;
     if (deck == null) return 'Nobody is playing music here yet.';
-    final why = deck.queue.add(song, by);
-    if (why != null) return why;
-    final id = deck.queue.songs.last.id;
-    unawaited(_press((d) => d.added(clock())));
+    final d = await deck.add(song, by, clock());
+    if (d == null || !identical(deck, _deck)) return 'The music stopped.';
+    if (d.why != null) return noAdd(d.why);
+    _said();
+    unawaited(_do(d));
     // Added from a browser, or where its name could not be read: read here, for everyone.
-    if (song.title.isEmpty) {
-      unawaited(lookUp(song.track).then((found) {
-        if (!identical(deck, _deck) || found.title.isEmpty) return;
-        final n = deck.now;
-        if (n != null && n.id == id && n.song.title.isEmpty) deck.now = n.withSong(found.copyWith(length: n.song.length));
-        deck.queue.say(id, found);
-        _said();
+    final missing = core.songMissing(song.title, song.track);
+    if (missing != null) {
+      unawaited(lookUp(missing).then((found) async {
+        final entry = core.songResolved(current: identical(deck, _deck), added: d.added, title: found.title);
+        if (entry == null) return;
+        await deck.known(entry, found, clock());
+        if (identical(deck, _deck)) _said();
       }).catchError((_) {}));
     }
     return null;
   }
 
-  void _remove(int id, String by) {
-    final deck = _deck;
-    if (deck != null && deck.queue.remove(id, by: by, dj: by == me)) _said();
-  }
+  core.MusicHistory? _history;
 
-  void _move(int id, int place) {
-    final deck = _deck;
-    if (deck != null && deck.queue.move(id, place)) _said();
-  }
+  void _said({bool force = false}) => _publish(force: force);
 
-  /// What was last said of it, to say it again only when it is something else.
-  String _last = '';
-  DateTime? _lastAt;
-  Duration _lastPos = Duration.zero;
+  void _sayState({String? to}) => _publish(repeat: true, to: to);
 
-  /// The state is as the deck has it now: kept, shown here, and said to the call where it is not what was last said
-  /// (its place alone is said with the beat, or where it was moved).
-  void _said({bool force = false}) {
+  /// Direct replies do not reset the room's last broadcast position. A
+  /// repeated heartbeat also leaves the visible queue untouched.
+  void _publish({bool repeat = false, bool force = false, String? to}) {
     final deck = _deck;
     if (deck == null) return;
     final now = clock();
-    final fresh = deck.state(now, trouble: _trouble);
-    state = fresh;
-    final mark = '${fresh.now?.id}|${fresh.now?.song.hashCode}|${fresh.playing}|${fresh.trouble}|${[for (final q in fresh.next) '${q.id}:${q.song.hashCode}'].join(',')}';
-    final due = _lastAt == null ? Duration.zero : _lastPos + (fresh.playing ? now.difference(_lastAt!) : Duration.zero);
-    if (force || mark != _last || (fresh.position - due).abs() > const Duration(seconds: 3)) _sayState();
-    _last = mark;
-    notifyListeners();
-  }
-
-  /// Says the whole state, to everyone or to [to].
-  void _sayState({String? to}) {
-    final deck = _deck, s = _session;
-    if (deck == null || s == null) return;
-    final now = clock();
-    final fresh = deck.state(now, trouble: _trouble);
-    if (to == null) {
-      _lastAt = now;
-      _lastPos = fresh.position;
-    }
-    s.sayMusic({'k': 'state', 'to': ?to, ...fresh.toWire()});
+    if (!repeat) state = deck.state(now, trouble: _trouble);
+    final update = core.musicAnnounce(
+      previous: _history, latest: deck.last?.state, trouble: _trouble, now: now.microsecondsSinceEpoch,
+      forced: force, repeat: repeat, to: to,
+    );
+    _history = update.history;
+    if (update.packet case final packet?) _session?.sayMusic(jsonDecode(packet) as Map<String, dynamic>);
+    if (!repeat) notifyListeners();
   }
 
   // --- the connections, the DJ's side ----------------------------------------------------------------------------------------
@@ -771,26 +729,21 @@ class SpotifyMusic extends ChangeNotifier {
   final Map<String, String> _links = {};
   final Map<String, DateTime> _linkAt = {};
 
-  Future<void> _offerTo(String id, Object? tries, [Object? lossless]) async {
+  Future<void> _offerTo(String id, String packet) async {
     final s = _session, source = _source;
     if (s == null || source == null) return;
     final now = clock();
-    final last = _linkAt[id];
-    if (last != null && now.difference(last) < linkEvery) return;
-    if (!_links.containsKey(id) && _links.length >= listenersMost) return;
-    _linkAt[id] = now;
-    final mark = _links[id] = NetCrypto.hex(NetCrypto.randomBytes(8));
     final w = ways();
-    // Through the relay alone first where there is one, as the call's own connections are; every path the next time. The
-    // other way about for who is to have it without loss, which the relay is never sent: every path first (the relay's
-    // among them), the relay alone next.
-    // And through the relay alone every time to one the call may not go straight to (GMFB-123).
-    final relay = (w.relay && (tries is! int || (lossless == 1 ? tries.isOdd : tries.isEven))) || !s.mayGoDirect(id);
-    // 1: they want it; 0: they might later. A build from before says neither.
-    final can = lossless == 0 || lossless == 1;
-    final channel = can && !relay;
+    final plan = core.musicLinkPlan(
+      packet: packet, previous: _linkAt[id]?.microsecondsSinceEpoch, now: now.microsecondsSinceEpoch,
+      linked: _links.containsKey(id), count: _links.length, relay: w.relay, direct: s.mayGoDirect(id),
+    );
+    if (plan == null) return;
+    _linkAt[id] = now;
+    final mark = _links[id] = plan.mark;
+    final can = plan.can, relay = plan.relay, channel = plan.channel;
     if (can) {
-      _desk.asked(id, wants: lossless == 1);
+      _desk.asked(id, wants: plan.wants);
       _desk.offered(id, channel: false);
     } else {
       _desk.gone(id);
@@ -803,13 +756,12 @@ class SpotifyMusic extends ChangeNotifier {
       return;
     }
     if (can) _desk.offered(id, channel: channel);
-    s.sayMusic({'k': 'offer', 'to': id, 'l': mark, 'sdp': sdp, if (relay) 'r': 1});
+    s.audioSignal(core.AudioSignalKind.offer, to: id, mark: mark, value: sdp, relay: relay);
     if (can && relay) _tellLossless(id, LosslessWhy.relay);
   }
 
-  Future<void> _answered(String from, Map<String, dynamic> m) async {
-    final mark = _links[from], sdp = m['sdp'];
-    if (mark == null || m['l'] != mark || sdp is! String || sdp.length > sdpMost) return;
+  Future<void> _answered(String from, core.MusicControl action) async {
+    final mark = action.mark!, sdp = action.description!;
     final ok = await _source?.answer(from, sdp).catchError((_) => false) ?? false;
     if (!ok && _links[from] == mark) await _dropLink(from);
   }
@@ -820,75 +772,59 @@ class SpotifyMusic extends ChangeNotifier {
     await _source?.close(id).catchError((_) {});
   }
 
-  Future<void> _heardIce(String from, Map<String, dynamic> m) async {
-    final c = m['c'];
-    if (c is! Map || m['l'] is! String) return;
-    final line = c['candidate'], mid = c['sdpMid'], at = c['sdpMLineIndex'];
-    if (line is! String || line.length > candidateMost) return;
-    final way = <String, dynamic>{'candidate': line, 'sdpMid': mid is String && mid.length < 40 ? mid : '', 'sdpMLineIndex': at is int && at >= 0 && at < 8 ? at : 0};
-    if (mine) {
-      if (_links[from] == m['l']) await _source?.candidate(from, way).catchError((_) {});
-    } else if (from == _dj && m['l'] == _earMark) {
-      try {
-        await _ear?.candidate(way);
-      } catch (_) {}
-    }
-  }
-
   // --- the listener ------------------------------------------------------------------------------------------------------------
 
   MusicEar? _ear;
-  String? _earMark;
-  bool _through = false;
-  int _tries = 0;
+  late core.MusicReceiver _receiver = core.musicReceiver();
   Timer? _askTimer;
 
   /// The music is coming to this device.
-  bool get hearing => _ear != null && _through;
+  bool get hearing => _receiver.through;
 
   static const volumeKey = 'spotify_volume';
 
   /// How loud the music is here, 0 to 100. At 0 it is not asked for at all.
-  int get volume => (int.tryParse(_store?.choice(volumeKey, '60') ?? '60') ?? 60).clamp(0, 100);
+  int get volume => core.musicVolume(_store?.choice(volumeKey, '60') ?? '60');
 
   void setVolume(int to) {
-    _store?.keep(volumeKey, '${to.clamp(0, 100)}');
+    _store?.keep(volumeKey, core.musicVolume(to.toString()).toString());
     _tuneEar();
     notifyListeners();
   }
 
-  /// Whether this device wants the music's sound: someone else plays it, and it is not turned all the way down.
-  bool get _wants => _session != null && !mine && _dj != null && state?.now != null && volume > 0 && isOn();
+  core.MusicEarPlan get _listener => core.musicListen((
+    inCall: _session != null, mine: mine, dj: _dj != null, song: state?.now != null,
+    volume: volume, on: isOn(), ear: _ear != null, pending: _askTimer != null, player: losslessCan,
+    outputKnown: _way != null, output: Voice.instance.media?.settings.outputVolume ?? 100,
+  ));
 
-  /// The connection as it should be: asked for, let go of, or as loud as it is to be.
+  bool get _wants => _listener.wants;
+
   void _tuneEar() {
-    if (!_wants) {
+    final plan = _listener;
+    if (!plan.wants) {
       _askTimer?.cancel();
       _askTimer = null;
-      if (_ear != null && (mine || _dj == null || volume == 0 || !isOn())) unawaited(_dropEar());
-    } else if (_ear == null && _askTimer == null) {
-      if (_player == null || _way != null) {
-        _askNow();
-      } else {
-        // Where the sound goes is looked at first: it is said in the asking.
-        unawaited(_lookWay().then((_) {
-          if (_wants && _way != null && _ear == null && _askTimer == null) _askNow();
-        }));
-      }
+      if (plan.dropLink) unawaited(_dropEar());
+    } else if (plan.ask) {
+      _askNow();
+    } else if (plan.check) {
+      unawaited(_lookWay().then((_) {
+        if (_listener.ask) _askNow();
+      }));
     }
-    _loud();
+    _loud(plan);
   }
 
-  void _loud() {
-    final s = _session;
-    final out = Voice.instance.media?.settings.outputVolume ?? 100;
-    _ear?.set(volume: volume / 100 * out / 100, silent: s == null || s.deafened);
+  void _loud([core.MusicEarPlan? plan]) {
+    _ear?.set(volume: (plan ?? _listener).volume, silent: _session?.deafened ?? true);
     _ear?.playing(state?.playing ?? false);
   }
 
   // --- without loss, the listener's side -----------------------------------------------------------------------------------
 
-  static const losslessKey = 'spotify_lossless', headphonesKey = 'spotify_headphones', wayEvery = Duration(seconds: 2);
+  static const losslessKey = 'spotify_lossless', headphonesKey = 'spotify_headphones';
+  static final wayEvery = Duration(milliseconds: _limits.way);
 
   /// Whether the music is to come without loss on this device, where it can.
   bool get lossless => _store?.choice(losslessKey, '1') != '0';
@@ -900,10 +836,7 @@ class SpotifyMusic extends ChangeNotifier {
   }
 
   /// This device's person says what they hear it on now is headphones, where the system can't tell.
-  bool get headphones {
-    final w = _way;
-    return w != null && w.device.isNotEmpty && _store?.choice(headphonesKey, '') == w.device;
-  }
+  bool get headphones => _output.headphones;
 
   void setHeadphones(bool on) {
     _store?.keep(headphonesKey, on ? _way?.device ?? '' : '');
@@ -915,88 +848,71 @@ class SpotifyMusic extends ChangeNotifier {
   bool get losslessCan => _player != null;
   MusicSink? get _player => player();
 
-  /// What stands in its way on this device ([_lookWay]); why the DJ's doesn't send it; why it was given up here.
-  LosslessWhy? _bar = LosslessWhy.device, _djWhy, _earWhy;
   MusicWay? _way;
 
   /// The music is heard without loss.
-  bool get hearingLossless => _ear != null && _heardLosslessNow;
-  bool _heardLosslessNow = false;
+  bool get hearingLossless => _receiver.heard;
 
-  /// The connection there is was made with room for it; what was asked for it.
-  bool _room = false;
-  int? _askedLossless;
   Timer? _wayTimer;
   ValueListenable<String>? _speakerOf;
 
   /// Why it isn't, in plain words; null where it is, or is on its way.
   String? get losslessWords {
-    if (hearingLossless) return null;
-    final why = !losslessCan ? LosslessWhy.device : _bar ?? _earWhy ?? _djWhy ?? (hearing && !_room ? LosslessWhy.old : null);
-    return why?.words;
+    final why = core.musicReason(_receiver, losslessCan);
+    return why == null ? null : LosslessWhy.values.byName(why).words;
   }
 
   /// Whether what it waits for, or has, is this person's word that these are headphones.
-  bool get asksHeadphones => lossless && _way?.to == MusicTo.unknown && _way!.device.isNotEmpty;
-
-  LosslessWhy? _barFor(MusicWay w) => !lossless
-      ? LosslessWhy.off
-      : switch (w.to) {
-          MusicTo.none => LosslessWhy.sink,
-          MusicTo.callHeadset => LosslessWhy.callHeadset,
-          MusicTo.speakers => LosslessWhy.speakers,
-          MusicTo.unknown when !headphones => LosslessWhy.unknown,
-          // Whatever it is, at a call's rate it plays no music whole.
-          _ => w.rate > 0 && w.rate < 44100 ? LosslessWhy.callHeadset : null,
-        };
-
-  bool _lookingWay = false, _lookAgain = false;
+  bool get asksHeadphones => _output.asks;
+  core.MusicOutput get _output => core.musicOutput(
+    enabled: lossless, output: _way?.to.name ?? '', rate: _way?.rate ?? 0,
+    device: _way?.device ?? '', chosen: _store?.choice(headphonesKey, '') ?? '',
+  );
 
   /// Looks at where the sound goes, and whether the music may come without loss.
   Future<void> _lookWay() async {
     final p = _player;
-    if (p == null) return;
-    if (_lookingWay) {
-      _lookAgain = true;
-      return;
-    }
-    _lookingWay = true;
+    if (p == null || !_receive(core.MusicReceiverEvent.inspect).probe) return;
     try {
       do {
-        _lookAgain = false;
-        final w = await p.way(speaker()?.value ?? '').catchError((_) => const MusicWay(MusicTo.none, 0));
-        _way = w;
-        final bar = _barFor(w);
-        if (bar != _bar) {
-          _bar = bar;
-          if (bar == null) _earWhy = null;
+        _way = await p.way(speaker()?.value ?? '').catchError((_) => const MusicWay(MusicTo.none, 0));
+        if (_receive(core.MusicReceiverEvent.output, reason: _output.bar).changed) {
           _barChanged();
           notifyListeners();
         }
-      } while (_lookAgain);
-    } finally {
-      _lookingWay = false;
+      } while (_receive(core.MusicReceiverEvent.finish).probe);
+    } catch (_) {
+      _receive(core.MusicReceiverEvent.abort);
+      rethrow;
     }
   }
 
-  /// It may come now, or no longer may.
-  void _barChanged() {
-    final ear = _ear, s = _session;
-    if (ear == null || s == null) return;
-    final take = _bar == null;
-    ear.lossless(take);
-    if (!take) _heardLosslessNow = false;
-    if (take && !_room && _askedLossless == 0) {
-      // The connection was made without room for it, when there was no use for it: made again, with it.
-      _tries = 0;
+  void _barChanged() => _receive(core.MusicReceiverEvent.apply);
+
+  /// The core owns the current request and its backoff. Only the timer and WebRTC handles live here.
+  core.MusicReaction _receive(core.MusicReceiverEvent event, {String? mark, String? reason, bool on = false}) {
+    final plan = core.musicReceive(receiver: _receiver, event: event, dj: _dj, mark: mark, reason: reason, on: on);
+    _receiver = plan.receiver;
+    if (plan.take case final take?) _ear?.lossless(take);
+    if (plan.cancel) {
       _askTimer?.cancel();
       _askTimer = null;
+    }
+    if (plan.reconnect) {
       unawaited(_dropEar().then((_) {
         if (_wants && _ear == null && _askTimer == null) _askNow();
       }));
-    } else if (_room) {
-      s.sayMusic({'k': 'll', 'to': _dj, 'l': _earMark, 'w': take ? 1 : 0});
     }
+    if (plan.packet case final packet?) _session?.sayMusic(jsonDecode(packet) as Map<String, dynamic>);
+    if (plan.wait case final seconds?) {
+      if (plan.probe) unawaited(_lookWay());
+      _askTimer = Timer(Duration(seconds: seconds), () {
+        _askTimer = null;
+        if (_ear == null && _wants) _askNow();
+      });
+    }
+    if (plan.recheck) scheduleMicrotask(_barChanged);
+    return plan;
   }
 
   void _speakerChanged() {
@@ -1006,66 +922,34 @@ class SpotifyMusic extends ChangeNotifier {
 
   /// Asks the DJ for a connection, and again, further apart each time, until it is through.
   void _askNow() {
-    final s = _session;
-    if (s == null || !_wants) return;
-    _askedLossless = losslessCan ? (_bar == null ? 1 : 0) : null;
-    s.sayMusic({'k': 'ask', 'to': _dj, 'n': _tries, 'll': ?_askedLossless});
-    if (_player != null) unawaited(_lookWay());
-    final wait = Duration(seconds: [4, 8, 16, 30][_tries.clamp(0, 3)]);
-    _tries++;
-    _askTimer = Timer(wait, () {
-      _askTimer = null;
-      if (_ear == null && _wants) _askNow();
-    });
+    if (_wants) _receive(core.MusicReceiverEvent.request, on: losslessCan);
   }
 
   /// The DJ's offer, for a connection this device asked for.
-  Future<void> _offered(Map<String, dynamic> m) async {
-    final s = _session, mark = m['l'], sdp = m['sdp'];
-    if (s == null || !_wants || mark is! String || mark.length > 40 || sdp is! String || sdp.length > sdpMost) return;
+  Future<void> _offered(core.MusicControl action) async {
+    final s = _session, mark = action.mark!, sdp = action.description!, from = _dj;
+    if (s == null || from == null || !_wants) return;
     await _dropEar();
-    if (!identical(s, _session) || !_wants) return;
-    _earMark = mark;
-    final from = _dj!;
+    if (!identical(s, _session) || from != _dj || !_wants) return;
     late final MusicEar ear;
     ear = _ear = makeEar(
       servers: ways().servers,
-      relayOnly: m['r'] == 1 || !s.mayGoDirect(from),
+      relayOnly: core.shareRelay(action.relay, s.mayGoDirect(from)),
       onCandidate: (c) {
-        if (identical(_ear, ear)) _session?.sayMusic({'k': 'ice', 'to': from, 'l': mark, 'c': c});
+        if (identical(_ear, ear)) _session?.audioSignal(core.AudioSignalKind.candidate, to: from, mark: mark, candidate: c);
       },
       onState: (up) {
         if (!identical(_ear, ear)) return;
-        _through = up;
-        if (up) {
-          _tries = 0;
-          _askTimer?.cancel();
-          _askTimer = null;
-        } else {
-          // Lost, or never through: let go of, and asked for again.
-          unawaited(_dropEar().then((_) {
-            if (_wants && _ear == null && _askTimer == null) _askNow();
-          }));
-        }
+        _receive(up ? core.MusicReceiverEvent.connected : core.MusicReceiverEvent.lost);
         notifyListeners();
       },
       onLossless: (heard, why) {
         if (!identical(_ear, ear)) return;
-        _heardLosslessNow = heard;
-        if (heard) _earWhy = null;
-        if (why != null) {
-          _earWhy = why;
-          // The DJ's device waits a while and begins again, longer each time; or not at all, where this one never could.
-          _session?.sayMusic({'k': 'll', 'to': from, 'l': mark, 'w': 0, if (why == LosslessWhy.slow) 's': 1});
-        }
+        _receive(core.MusicReceiverEvent.decoder, on: heard, reason: why?.name);
         notifyListeners();
       },
     );
-    _room = sdp.contains('m=application');
-    _djWhy = _earWhy = null;
-    ear.lossless(_bar == null);
-    // It changed since it was asked.
-    if (_askedLossless != null && (_askedLossless == 1) != (_bar == null)) scheduleMicrotask(_barChanged);
+    _receive(core.MusicReceiverEvent.offer, mark: mark, on: action.lossless);
     _loud();
     final out = speaker();
     unawaited(ear.output(out?.value ?? '').catchError((_) {}));
@@ -1076,19 +960,17 @@ class SpotifyMusic extends ChangeNotifier {
     }
     try {
       final answer = await ear.takeOffer(sdp);
-      if (identical(_ear, ear)) _session?.sayMusic({'k': 'ans', 'to': from, 'l': mark, 'sdp': answer});
+      if (identical(_ear, ear)) _session?.audioSignal(core.AudioSignalKind.answer, to: from, mark: mark, value: answer);
     } catch (e) {
       debugPrint('spotify: the music\'s offer not taken: $e');
       if (identical(_ear, ear)) await _dropEar();
     }
   }
 
-  Future<void> _dropEar() async {
+  Future<void> _dropEar({bool forget = false}) async {
     final ear = _ear;
     _ear = null;
-    _earMark = null;
-    _through = _heardLosslessNow = _room = false;
-    _djWhy = _earWhy = null;
+    _receive(forget ? core.MusicReceiverEvent.forget : core.MusicReceiverEvent.close);
     _wayTimer?.cancel();
     _wayTimer = null;
     _speakerOf?.removeListener(_speakerChanged);

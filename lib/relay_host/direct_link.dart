@@ -2,10 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../net/hub_link.dart';
 import '../net/p2p/node.dart';
 import '../net/p2p/p2p.dart';
 import 'address.dart';
+
+final _timings = core.hostingTimings();
+final _dialTimeout = Duration(milliseconds: _timings.dial);
+final _hopTimeout = Duration(milliseconds: _timings.hop);
+final _writeTimeout = Duration(milliseconds: _timings.write);
 
 /// A hub connection over the direct network (docs/network/open-network.md, section 5): to a relay hosted from someone's app,
 /// reached from anywhere by the node id of the device it runs on, on channel 1 ([P2pChannel.hub]), with no port opened
@@ -16,28 +23,39 @@ import 'address.dart';
 /// What a hub's messages are on a stream, which carries bytes alone: a text (the hub's JSON) is `[0]` then its UTF-8, a
 /// packet `[1]` then its bytes. The host's end (lib/relay_host/relay_host_io.dart) reads and writes the same.
 abstract final class DirectFrames {
-  static const text = 0, bytes = 1;
-
   /// The longest message carried: a frame is at most [P2pNode.maxFrame] bytes, one of them the kind.
   static const most = P2pNode.maxFrame - 1;
 
   /// [message] (a String or a `List<int>`) as a frame.
-  static Uint8List encode(Object message) {
+  static Uint8List encode(Object message) => _encode(message, null)!;
+
+  /// For a node stream, keep the header in its frame budget.
+  static Uint8List? outbound(Object message) => _encode(message, P2pNode.maxFrame);
+
+  static Uint8List? _encode(Object message, int? limit) {
     final body = message is String ? utf8.encode(message) : message as List<int>;
+    final tag = core.hostingOutbound(text: message is String, body: body.length, limit: limit);
+    if (tag == null) return null;
     return Uint8List(body.length + 1)
-      ..[0] = message is String ? text : bytes
+      ..[0] = tag
       ..setRange(1, body.length + 1, body);
   }
 
   /// What [frame] carries: a String or a Uint8List; null where it is neither kind, or its text is not UTF-8.
-  static Object? decode(Uint8List frame) {
-    if (frame.isEmpty) return null;
-    if (frame[0] == bytes) return Uint8List.sublistView(frame, 1);
-    if (frame[0] != text) return null;
-    try {
-      return utf8.decode(Uint8List.sublistView(frame, 1));
-    } catch (_) {
-      return null;
+  static core.HostFrame kind(Uint8List frame, {bool hello = false}) =>
+      core.hostingFrame(tag: frame.firstOrNull, length: frame.length, hello: hello);
+
+  static Object? decode(Uint8List frame, {core.HostFrame? asKind}) {
+    switch (asKind ?? kind(frame)) {
+      case core.HostFrame.binary: return Uint8List.sublistView(frame, 1);
+      case core.HostFrame.text:
+        try {
+          return utf8.decode(Uint8List.sublistView(frame, 1));
+        } on FormatException {
+          return null;
+        }
+      case core.HostFrame.invalid:
+      case core.HostFrame.tooBig: return null;
     }
   }
 }
@@ -56,16 +74,19 @@ class DirectDialError implements Exception {
 /// device's relay named (both ends on one relay's helpers find each other through it) or, on one network, as it is.
 /// Fails with a [DirectDialError] where this device has no direct route, Direct is off here, the address names no
 /// device, or the device isn't reached within [timeout].
-Future<HubLink> dialOverDirect(P2p? p2p, GhostRelayAddress address, {Duration timeout = const Duration(seconds: 10)}) async {
+Future<HubLink> dialOverDirect(P2p? p2p, GhostRelayAddress address, {Duration? timeout}) async {
   final node = address.node;
-  if (node == null) throw const DirectDialError('This relay\'s address names no device to reach it at over Direct.');
-  if (p2p == null) throw const DirectDialError('This device has no Direct route, which a relay hosted from someone\'s app is reached by.');
-  if (!p2p.on) throw const DirectDialError('Direct is switched off on this device: switch it on above to reach a relay hosted from someone\'s app.');
-  p2p.busy(true);
+  switch (core.hostingDirectDial(node: node != null, built: p2p != null, on: p2p?.on ?? false)) {
+    case core.HostDial.missing: throw const DirectDialError("This relay's address names no device to reach it at over Direct.");
+    case core.HostDial.unavailable: throw const DirectDialError("This device has no Direct route, which a relay hosted from someone's app is reached by.");
+    case core.HostDial.disabled: throw const DirectDialError("Direct is switched off on this device: switch it on above to reach a relay hosted from someone's app.");
+    case core.HostDial.open: break;
+  }
+  p2p!.busy(true);
   try {
     await p2p.up();
-    final helper = p2p.helpers.firstOrNull;
-    final stream = await p2p.node.open(node, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: timeout);
+    final helper = core.hostingHint(p2p.helpers);
+    final stream = await p2p.node.open(node!, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: timeout ?? _dialTimeout);
     return DirectHubLink(stream, onClose: () => p2p.busy(false));
   } catch (e) {
     p2p.busy(false);
@@ -102,8 +123,8 @@ class DirectHubLink implements HubLink {
   @override
   void say(Object message) {
     if (_closed) return;
-    final frame = DirectFrames.encode(message);
-    if (frame.length > P2pNode.maxFrame) return;
+    final frame = DirectFrames.outbound(message);
+    if (frame == null) return;
     // One after another: each frame put once the one before it has been taken.
     _last = _last.then((_) => _closed ? null : stream.add(frame)).catchError((Object _) => close());
   }
@@ -139,14 +160,14 @@ class _Hopped extends DirectHubLink implements HoppedHubLink {
 }
 
 Future<HubLink> dialCircleHop(P2p p2p, {required String via, required String room, required String relay, required String target}) async {
-  if (!p2p.on || p2p.helpersOnly || via == target) throw const DirectDialError('Circle route unavailable.');
+  if (!core.hostingCircleHop(on: p2p.on, helpersOnly: p2p.helpersOnly, via: via, target: target)) throw const DirectDialError('Circle route unavailable.');
   p2p.busy(true);
   P2pStream? stream;
   try {
     await p2p.up();
-    final helper = p2p.helpers.firstOrNull;
-    stream = await p2p.node.open(via, P2pChannel.relays, hint: helper == null ? null : Whereabouts(helper: helper), timeout: const Duration(seconds: 10));
-    await stream.add(utf8.encode(jsonEncode({'v': 1, 'room': room, 'relay': relay}))).timeout(const Duration(seconds: 5));
+    final helper = core.hostingHint(p2p.helpers);
+    stream = await p2p.node.open(via, P2pChannel.relays, hint: helper == null ? null : Whereabouts(helper: helper), timeout: _dialTimeout);
+    await stream.add(core.hostingHop(room, relay)).timeout(_hopTimeout);
     return _Hopped(stream, target, onClose: () => p2p.busy(false));
   } catch (_) {
     p2p.busy(false);
@@ -175,20 +196,22 @@ class CircleBridge {
     StreamIterator<Uint8List>? back;
     Future<void> pipe(StreamIterator<Uint8List> from, P2pStream to) async {
       while (!_closed && await from.moveNext()) {
-        await to.add(from.current).timeout(const Duration(seconds: 30));
+        await to.add(from.current).timeout(_writeTimeout);
       }
     }
     try {
-      if (!await source.moveNext().timeout(const Duration(seconds: 5)) || source.current.length > 256 || _closed) return;
-      final m = jsonDecode(utf8.decode(source.current)) as Map;
-      final room = m['room'] as String, relay = m['relay'] as String;
-      if (m['v'] != 1 || room.length != 64 || relay.length != 32) return;
-      final node = resolve(room, relay);
-      if (node == null || node == incoming.nodeId) return;
+      if (!await source.moveNext().timeout(_hopTimeout) || _closed) return;
+      final hop = core.hostingIncoming(source.current);
+      if (hop == null) return;
+      final room = hop.room, relay = hop.relay;
+      final from = incoming.nodeId;
+      String? peer([String? connected]) => core.hostingBridgePeer(source: from, resolved: resolve(room, relay), connected: connected);
+      final node = peer();
+      if (node == null) return;
       final next = _out = await dial(node);
-      if (_closed || resolve(room, relay) != node) return;
-      _check = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (resolve(room, relay) != node) unawaited(close());
+      if (_closed || peer(node) == null) return;
+      _check = Timer.periodic(Duration(milliseconds: _timings.recheck), (_) {
+        if (peer(node) == null) unawaited(close());
       });
       back = StreamIterator(next.frames);
       await Future.any([pipe(source, next), pipe(back, incoming)]);

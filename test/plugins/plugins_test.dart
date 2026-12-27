@@ -241,6 +241,19 @@ void main() {
       expect(known.toJson().keys, containsAll(['thread', 'senders', 'text', 'contact', 'group', 'date', 'unread', 'muted', 'outgoing']));
     });
 
+    test('the header batch preserves contact, group and last incoming words in source order', () {
+      final room = Conversation(
+        id: 7, date: DateTime(2026), people: const [Person(address: 'a'), Person(address: 'b', name: 'Bea')],
+        snippet: 'my reply', heard: '', unread: true, error: false, archived: false,
+      );
+      final single = _c(2, 'latest');
+      final rows = SmsFacts.conversations([room, single].map((c) => c));
+      expect(rows.map((r) => r.thread), [7, 2]);
+      expect(rows.first.senders, ['a', 'b']);
+      expect((rows.first.text, rows.first.outgoing, rows.first.contact, rows.first.group), ('', false, true, room.group));
+      expect((rows.last.text, rows.last.outgoing, rows.last.contact, rows.last.group), ('latest', null, false, single.group));
+    });
+
     test('a message: who sent it, and whether they are a contact', () {
       const people = [Person(address: '+15550001111', name: 'Maya'), Person(address: '+15550002222')];
       Message message(String address, {bool outgoing = false}) => Message(id: 1, kind: 'sms', address: address, body: 'ticket 9', date: DateTime(2026), outgoing: outgoing, state: 'received');
@@ -280,6 +293,21 @@ void main() {
       tags.take([_c(1, 'ticket 5522', date: 2000)]);
       expect(plugin.asked, 3);
       expect(tags.of(1).detail('ticket'), '5522');
+    });
+
+    test('new threads do not shift comparisons and a changed duplicate stays queued', () {
+      final plugin = TicketsPlugin();
+      final tags = TagStore(PluginRegistry([plugin]))..bind(MemoryStore());
+      addTearDown(tags.dispose);
+      tags.take([_c(1, 'ticket 11'), _c(2, 'ticket 22')]);
+      tags.take([
+        _c(3, 'ticket 33'), _c(1, 'ticket 11', unread: true),
+        _c(2, 'ticket 99'), _c(4, 'ticket 44'), _c(2, 'ticket 22', unread: true),
+      ]);
+      expect(plugin.asked, 5);
+      expect(tags.facts(1)!.unread, isTrue);
+      expect(tags.facts(2)!.unread, isTrue);
+      expect([for (final id in [1, 2, 3, 4]) tags.of(id).detail('ticket')], ['11', '22', '33', '44']);
     });
 
     test('the first lot is classified at once and the rest between frames, with a word when that changes something', () async {

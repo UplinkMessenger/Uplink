@@ -7,6 +7,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/account_crypto.dart';
+import 'package:ghost_messaging/app_core.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
@@ -105,6 +108,90 @@ void main() {
       stores.clear();
       await relay.stop();
       await dir.delete(recursive: true);
+    });
+
+    Map<String, Object?> kept(VoiceChannel channel, String name, {bool owned = false}) {
+      final file = fileOf(name, bytesOf(128, 3));
+      return {
+        'c': {...channel.toJson(), 'k': channel.kind.wire},
+        'p': file.path,
+        'n': name,
+        'z': file.lengthSync(),
+        'm': 'text/plain',
+        if (owned) 'own': 1,
+      };
+    }
+
+    VoiceChannel fresh(String name, SpaceKind kind) =>
+        VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: name, kind: kind, owner: NetCrypto.hex(deskKey.publicKey));
+
+    test('restored uploads, new spaces, chat and folder sync keep the same core as circles start', () async {
+      final seat = AppCore();
+      final desk = device(deskKey, 'early');
+      final drive = Drive.channelOf(Me.mineKeyOf(words));
+      final first = fresh('First', SpaceKind.files), next = fresh('Next', SpaceKind.files), chat = fresh('Chat', SpaceKind.text);
+      final queue = File('${dir.path}/early/queue.json')..parent.createSync(recursive: true);
+      queue.writeAsStringSync(jsonEncode([kept(first, 'restored.txt')]));
+      final root = Directory('${dir.path}/sync')..createSync();
+      final sync = FolderSyncEngine(
+        root: FolderSyncEngine.resolve(root.path)!,
+        drive: StoreDrive(desk, drive, tick: const Duration(milliseconds: 20)),
+        state: SyncState(File('${dir.path}/record.json')),
+        now: () => DateTime.now().add(const Duration(hours: 1)),
+      );
+      try {
+        await desk.start(seat: seat);
+        File('${root.path}/before.txt').writeAsStringSync('one');
+        final before = sync.run();
+        final circles = Circles.forTest(signer: deskKey, seat: seat);
+        await circles.running.settled;
+        desk.circleKeys = circles.keys;
+        expect((await before).stopped, isNull);
+        File('${root.path}/after.txt').writeAsStringSync('two');
+        expect((await sync.run()).up, 1);
+        desk.upload(next, [fileOf('next.txt', bytesOf(150, 4)).path]);
+        desk.upload(drive, [fileOf('mine.txt', bytesOf(150, 5)).path]);
+        final note = fileOf('chat.txt', bytesOf(64, 6));
+        final sent = await desk.uploadForChat(
+          chat, OutgoingFile(path: note.path, name: 'chat.txt', size: 64, mime: 'text/plain'),
+          byName: 'Desk', thumbMost: 0, moved: () {},
+        );
+        expect(sent.name, 'chat.txt');
+        await until(() => desk.of(first).files.isNotEmpty && desk.of(next).files.isNotEmpty && desk.of(drive).files.length == 3);
+        expect(desk.of(first).files.values.single.name, 'restored.txt');
+        expect(desk.of(next).files.values.single.name, 'next.txt');
+        expect(desk.of(drive).files.values.map((f) => f.name), unorderedEquals(['before.txt', 'after.txt', 'mine.txt']));
+      } finally {
+        await desk.clear();
+        await seat.end();
+      }
+    });
+
+    test('an offline restart preserves both uploads and a stop before sign-in removes the owned copy', () async {
+      final space = fresh('Shared', SpaceKind.files), drive = Drive.channelOf(Me.mineKeyOf(words));
+      final data = Directory('${dir.path}/waiting')..createSync();
+      final queue = File('${data.path}/queue.json');
+      final shared = kept(space, 'shared.txt', owned: true);
+      queue.writeAsStringSync(jsonEncode([shared, kept(drive, 'mine.txt')]));
+      List<String> names() => [for (final row in jsonDecode(queue.readAsStringSync()) as List) (row as Map)['n'] as String];
+      Future<FilesStore> resume() async {
+        final store = FilesStore.forTest(base: null, signer: deskKey, signerReady: () => false, data: data);
+        stores.add(store);
+        await store.start();
+        await until(() => store.transfers.every((t) => t.state == TransferState.waiting));
+        return store;
+      }
+
+      final first = await resume();
+      await first.clear();
+      expect(names(), unorderedEquals(['shared.txt', 'mine.txt']));
+      final second = await resume();
+      expect(second.transfers.map((t) => t.name), unorderedEquals(['shared.txt', 'mine.txt']));
+      await second.cancel(second.transfers.singleWhere((t) => t.name == 'shared.txt'));
+      expect(File(shared['p']! as String).existsSync(), isFalse);
+      expect(names(), ['mine.txt']);
+      await second.clear();
+      expect((await resume()).transfers.single.name, 'mine.txt');
     });
 
     test('what the phone puts in the drive the computer lists, reads, renames and removes, and the relay frees its room', () async {

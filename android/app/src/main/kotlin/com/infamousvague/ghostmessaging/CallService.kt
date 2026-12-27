@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 
@@ -41,7 +40,7 @@ class CallService : Service() {
         fun start(context: Context, name: String, video: Boolean, screen: Boolean = false) {
             val i = Intent(context, CallService::class.java).putExtra("name", name).putExtra("video", video).putExtra("screen", screen)
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i) else context.startService(i)
+                context.startForegroundService(i)
             } catch (e: Exception) {
                 DevLog.add(context, "call", "the call's service did not start: ${e.message}")
             }
@@ -68,14 +67,10 @@ class CallService : Service() {
         val screen = intent?.getBooleanExtra("screen", false) ?: false
         val n = notification(name, video, screen)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                if (video) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                if (screen) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                startForeground(NOTIFICATION, n, types)
-            } else {
-                startForeground(NOTIFICATION, n)
-            }
+            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            if (video) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            if (screen) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            startForeground(NOTIFICATION, n, types)
         } catch (e: Exception) {
             // Started from the background (Android refuses a microphone service then): the call goes on while the app
             // is in front, as it did before.
@@ -91,9 +86,7 @@ class CallService : Service() {
             }
         }
         if (wifi == null) {
-            @Suppress("DEPRECATION")
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            wifi = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).createWifiLock(mode, "GhostMessaging:call").apply {
+            wifi = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "GhostMessaging:call").apply {
                 setReferenceCounted(false)
                 acquire()
             }
@@ -103,7 +96,7 @@ class CallService : Service() {
 
     private fun notification(name: String, video: Boolean, screen: Boolean): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
+        if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Voice calls", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while you are in a voice call in a space, so it goes on with the phone locked."
                 setShowBadge(false)
@@ -111,8 +104,8 @@ class CallService : Service() {
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val leave = PendingIntent.getService(this, 1, Intent(this, CallService::class.java).setAction(LEAVE), PendingIntent.FLAG_IMMUTABLE)
-        val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
-        return b.setSmallIcon(R.drawable.ic_stat_ghost)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle(if (screen) "Sharing your screen" else if (video) "In a video call" else "In a voice call")
             .setContentText(name)
             .setOngoing(true)

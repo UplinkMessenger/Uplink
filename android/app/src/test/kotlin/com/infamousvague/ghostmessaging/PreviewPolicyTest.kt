@@ -6,6 +6,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PreviewPolicyTest {
+    @Test fun aPreviewPreferenceDoesNotChangeAnUnlock() {
+        assertEquals(AppLock.Change.Open, AppLock.change(AppLock.PREF, "open"))
+        assertEquals(AppLock.Change.Refresh, AppLock.change(AppLock.PREVIEWS, "off"))
+        assertEquals(AppLock.Change.Close, AppLock.change(AppLock.PREF, null))
+        assertEquals(AppLock.Change.Ignore, AppLock.change("theme", "open"))
+    }
+
     private fun show(lock: String, active: Boolean = false, enabled: Boolean = true, widget: Boolean = true, now: Long = 50L) =
         AppLock.previewsAllowed(enabled, lock, active, widget, now)
 

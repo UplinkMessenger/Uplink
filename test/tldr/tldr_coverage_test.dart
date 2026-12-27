@@ -22,6 +22,7 @@ import '../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../support/list_harness.dart';
 import '../support/solid_png.dart';
 import '../support/space_call_harness.dart' show OfflineVoiceRoute;
+import '../support/space_store.dart';
 
 class _CachedFilesStore extends Fake implements FilesStore {
   _CachedFilesStore(this.paths);

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
@@ -47,49 +48,44 @@ class ChatBackground {
   bool get busy => kind == 'image' || kind == 'color';
 
   /// The one word it is kept as, which [ChatBackground.parse] reads back.
-  String get raw => switch (kind) { 'none' || 'wallpaper' => kind, _ => '$kind:$value' };
+  String get raw => core.settingsBackgroundText(kind: kind, value: value)!;
 
-  /// Reads a kept choice. Anything that is not one (a preset that is gone, a colour that is no colour) is none.
-  factory ChatBackground.parse(String? raw) {
-    if (raw == null || raw.isEmpty || raw == 'none') return none;
-    if (raw == 'wallpaper') return wallpaper;
-    final at = raw.indexOf(':');
-    if (at <= 0) return none;
-    final kind = raw.substring(0, at);
-    final value = raw.substring(at + 1);
-    return switch (kind) {
-      'preset' when chatPresets.any((p) => p.id == value) => ChatBackground(kind, value),
-      'color' when _hex(value) != null => ChatBackground(kind, value),
-      'wash' when value.split(',').length == 4 && value.split(',').every((h) => _hex(h) != null) => ChatBackground(kind, value),
-      'image' when value.isNotEmpty => ChatBackground(kind, value),
-      _ => none,
-    };
-  }
+  factory ChatBackground.parse(String? raw) => ChatBackground._from(core.settingsBackground(raw));
+
+  factory ChatBackground._from(core.SettingsBackground bg) => switch (bg.kind) {
+    'none' => none,
+    'wallpaper' => wallpaper,
+    _ => ChatBackground(bg.kind, bg.value),
+  };
+
+  static final _everyKey = core.settingsChatKeys(null).background;
 
   /// The choice a conversation's own background is kept under.
-  static String threadKey(int thread) => 'chat_bg_$thread';
+  static String threadKey(int thread) => core.settingsChatKeys(thread).background;
 
   /// Every chat's.
-  static ChatBackground everyChat(AppState app) => ChatBackground.parse(app.choice('chat_bg', 'none'));
+  static ChatBackground everyChat(AppState app) => ChatBackground.parse(app.choice(_everyKey, ''));
 
   /// A conversation's own, or null where it wears every chat's.
   static ChatBackground? own(AppState app, int thread) {
-    final raw = app.choice(threadKey(thread), '');
-    return raw.isEmpty ? null : ChatBackground.parse(raw);
+    final bg = core.settingsChatBackground(app.choice(threadKey(thread), ''), null);
+    return bg == null ? null : ChatBackground._from(bg);
   }
 
   /// What [thread] wears.
-  static ChatBackground of(AppState app, int thread) => own(app, thread) ?? everyChat(app);
+  static ChatBackground of(AppState app, int thread) =>
+      ChatBackground._from(core.settingsChatBackground(app.choice(threadKey(thread), ''), app.choice(_everyKey, ''))!);
 
-  /// The form of this that another phone can wear: itself, but for "Match my wallpaper", whose colours are this
-  /// phone's own and go as the four of them. Null where there is nothing to send (no palette on this phone).
+  /// The form of this that another phone can wear, if available.
   ChatBackground? get shareable {
-    if (kind != 'wallpaper') return this;
     final light = PhonePalette.current?.wash(false);
     final dark = PhonePalette.current?.wash(true);
-    if (light == null || dark == null) return null;
-    String hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
-    return ChatBackground('wash', [light.$1, light.$2, dark.$1, dark.$2].map(hex).join(','));
+    final shared = core.settingsSharedBackground(kind: kind, value: value, palette: [
+      if (light != null) ...[light.$1.toARGB32(), light.$2.toARGB32()],
+      if (dark != null) ...[dark.$1.toARGB32(), dark.$2.toARGB32()],
+    ]);
+    if (shared == null) return null;
+    return shared.kind == kind ? this : ChatBackground._from(shared);
   }
 
   /// Its name, as Settings says it.
@@ -109,25 +105,14 @@ class ChatBackground {
         final p = chatPresets.firstWhere((p) => p.id == value, orElse: () => chatPresets.first);
         return dark ? (p.darkTop, p.darkBottom) : (p.lightTop, p.lightBottom);
       case 'color':
-        final c = _hex(value);
-        return c == null ? null : (c, c);
       case 'wash':
-        final c = value.split(',').map(_hex).toList();
-        if (c.length != 4 || c.contains(null)) return null;
-        return dark ? (c[2]!, c[3]!) : (c[0]!, c[1]!);
+        final c = core.settingsBackgroundColours(kind: kind, value: value, dark: dark);
+        return c == null ? null : (Color(c.first), Color(c.last));
       case 'wallpaper':
         return PhonePalette.current?.wash(dark) ?? (dark ? (const Color(0xFF10151C), const Color(0xFF182230)) : (const Color(0xFFEEF2F7), const Color(0xFFDFE7F1)));
     }
     return null;
   }
-}
-
-/// The colour `#RRGGBB` names (with or without the #), opaque; null where it is not six hex digits.
-Color? _hex(String text) {
-  final h = text.trim().replaceFirst('#', '');
-  if (h.length != 6) return null;
-  final v = int.tryParse(h, radix: 16);
-  return v == null ? null : Color(0xFF000000 | v);
 }
 
 /// A wash made for this app: pale in the light theme, deep in the dark, so the page's ink reads on it.
@@ -263,8 +248,8 @@ BubbleColor bubbleColor(String id) => bubbleColors.firstWhere((b) => b.id == id,
 
 /// The bubble colour [thread] wears: its own (the `bubble_<thread>` choice), else everywhere's.
 String bubbleChoice(AppState app, [int? thread]) {
-  final own = thread == null ? '' : app.choice('bubble_$thread', '');
-  return own.isNotEmpty ? own : app.bubble;
+  final key = core.settingsChatKeys(thread).bubble;
+  return core.settingsChatBubble(key == null ? null : app.choice(key, ''), app.bubble);
 }
 
 /// Black or white, whichever reads on [ground].
@@ -355,10 +340,13 @@ class BubbleSwatches extends StatelessWidget {
     // The look's own first, while a look other than Uplink is chosen, or while it is the one chosen (a conversation
     // left on 'theme' when Uplink came back showed no swatch chosen at all).
     final look = AppState.maybeOf(context)?.look ?? Look.ghost;
+    final visible = core.settingsBubbleSwatches(
+      ids: [for (final b in bubbleColors) b.id],
+      palette: PhonePalette.current != null, ghost: look == Look.ghost, chosen: chosen,
+    );
     return Wrap(spacing: compact ? 2 : t.space(1), runSpacing: compact ? 2 : t.space(3), children: [
       if (same) swatch('', 'Same', null),
-      for (final b in bubbleColors)
-        if ((b.id != 'wallpaper' || PhonePalette.current != null) && (b.id != 'theme' || look != Look.ghost || chosen == 'theme')) swatch(b.id, b.name, bubbleOf(t, b.id)),
+      for (final b in visible.map((i) => bubbleColors[i])) swatch(b.id, b.name, bubbleOf(t, b.id)),
     ]);
   }
 }

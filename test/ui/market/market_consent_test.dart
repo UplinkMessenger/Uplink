@@ -54,6 +54,8 @@ void main() {
         .whereType<CustomPaint>()
         .first
         .painter!;
+    expect(find.text('Reviewed by Uplink'), findsOneWidget);
+    expect(find.byKey(const ValueKey('market-consent-dev')), findsNothing);
     final before = rings();
     selection.value = purple();
     await settle(t);

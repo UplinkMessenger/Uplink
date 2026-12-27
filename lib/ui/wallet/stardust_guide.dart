@@ -2,7 +2,7 @@
 ///
 /// Two tabs on one sheet: **Invite friends**, the referral steps with this person's own code where it has one
 /// (services/relay/lib/referrals.dart), and **Your wallet**, the Uplink wallet made from the account linked for withdrawing
-/// (lib/stardust/stardust_bridge_api.dart's link) with what can and can't be withdrawn. Opened from the wallet
+/// (lib/stardust/stardust_v2.dart's link) with what can and can't be withdrawn. Opened from the wallet
 /// or the Stardust sheet.
 ///
 /// The wallet tab is left out where Stardust is never withdrawn: an iPhone (App Store 3.1.1 and 3.1.5(b), as the wallet
@@ -13,6 +13,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../art/app_icon.dart';
@@ -21,11 +22,9 @@ import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../platform_info.dart';
 import '../../sms.dart' show Sms;
-import '../../stardust/stardust_bridge_api.dart';
 import '../../stardust/stardust_chain.dart';
-import '../../stardust/stardust_v2.dart' show StardustV2;
+import '../../stardust/stardust_v2.dart';
 import '../../store_build.dart';
-import '../../wallet/wallet.dart';
 import '../common/common.dart';
 import '../network/network.dart' show dayWords;
 import '../people/referral_page.dart';
@@ -34,17 +33,19 @@ import 'stardust_move.dart';
 import 'wallet_screen.dart';
 
 /// Whether this device can show the wallet tab: one that withdraws Stardust.
-bool get stardustGuideHasWallet => !PlatformInfo.isWeb && !PlatformInfo.isIOS && !StoreBuild.on;
+core.StardustGuideTabs _tabs(bool requested) => core.stardustGuideTabs(
+  web: PlatformInfo.isWeb, ios: PlatformInfo.isIOS, store: StoreBuild.on, requested: requested,
+);
+bool get stardustGuideHasWallet => _tabs(false).available;
 
 /// The guide, open on [wallet]'s tab or the invite one.
-Future<void> showStardustGuide(BuildContext context, {bool wallet = false, Wallet? walletFor, StardustBridgeApi? api}) {
+Future<void> showStardustGuide(BuildContext context, {bool wallet = false, StardustV2? stardust}) {
   final nav = Navigator.of(context, rootNavigator: true);
   return showChoices(
     context,
     header: StardustGuide(
-      startOnWallet: wallet && stardustGuideHasWallet,
-      wallet: walletFor,
-      api: api,
+      startOnWallet: _tabs(wallet).wallet,
+      stardust: stardust,
       open: (page) {
         nav.pop();
         unawaited(push<void>(nav.context, (_) => page));
@@ -55,12 +56,11 @@ Future<void> showStardustGuide(BuildContext context, {bool wallet = false, Walle
 }
 
 class StardustGuide extends StatefulWidget {
-  const StardustGuide({super.key, this.startOnWallet = false, this.wallet, this.api, required this.open, this.withWallet, this.openUrl});
+  const StardustGuide({super.key, this.startOnWallet = false, this.stardust, required this.open, this.withWallet, this.openUrl});
   final bool startOnWallet;
 
   /// For a test; the app's own otherwise.
-  final Wallet? wallet;
-  final StardustBridgeApi? api;
+  final StardustV2? stardust;
 
   /// Whether the wallet tab is there; [stardustGuideHasWallet] unless a test says.
   final bool? withWallet;
@@ -77,12 +77,9 @@ class StardustGuide extends StatefulWidget {
 
 class _StardustGuideState extends State<StardustGuide> {
   late bool _onWallet = widget.startOnWallet;
-  late final Wallet _wallet = widget.wallet ?? Wallet.instance;
-  StardustBridgeApi? _apiMade;
-  StardustBridgeApi get _api => widget.api ?? (_apiMade ??= StardustBridgeApi.live());
+  late final StardustV2 _stardust = widget.stardust ?? StardustV2.instance;
 
   Map<String, dynamic>? _referral;
-  StardustStanding? _standing;
   bool _walletRead = false, _busy = false, _referralFailed = false;
   String? _said;
 
@@ -100,37 +97,27 @@ class _StardustGuideState extends State<StardustGuide> {
   }
 
   Future<void> _readWallet() async {
-    StardustStanding? s;
     // The wallet and the account's standing are asked for at once.
     await Future.wait([
-      Future.sync(_wallet.load).then((_) {}, onError: (_) {}),
-      Future.sync(_api.standing).then((v) {
-        s = v;
-      }, onError: (_) {}),
+      Future.sync(_stardust.wallet.load).then((_) {}, onError: (_) {}),
+      Future.sync(_stardust.readStanding).then((_) {}, onError: (_) {}),
     ]);
-    if (mounted) {
-      setState(() {
-        _standing = s;
-        _walletRead = true;
-      });
-    }
+    if (mounted) setState(() => _walletRead = true);
   }
 
-  String? get _address => _wallet.own?.address;
-  bool get _linked => _v2 ? Me.instance.chain!.linkedTo(_address) : _standing?.wallet != null && _address != null && _standing!.wallet == _address!.toLowerCase();
+  String? get _address => _stardust.own?.address;
 
   Future<void> _link() async {
-    final own = _wallet.own;
-    if (own == null || _busy) return;
+    if (_busy) return;
     setState(() {
       _busy = true;
       _said = null;
     });
     try {
-      final ready = await _api.link(own.address, own.signText);
-      _said = DateTime.fromMillisecondsSinceEpoch(ready).isAfter(DateTime.now()) ? 'Linked. Stardust can be withdrawn to it from {date}.'.tf({'date': dayWords(ready)}) : 'Linked.'.t;
-    } on StardustMoveError catch (e) {
-      _said = e.message;
+      final (:ready, moved: _) = await _stardust.link();
+      _said = core.stardustPending(ready, DateTime.now().millisecondsSinceEpoch) ? 'Linked. Stardust can be withdrawn to it from {date}.'.tf({'date': dayWords(ready)}) : 'Linked.'.t;
+    } on StardustSpendError catch (e) {
+      _said = stardustMoveWords(e.code);
     } catch (_) {
       _said = 'The relay server did not answer.'.t;
     }
@@ -207,20 +194,20 @@ class _StardustGuideState extends State<StardustGuide> {
     ];
   }
 
-  /// Whether the chain is the only ledger at the relay (Stardust v2), and the chain with its contracts.
-  bool get _v2 => Me.instance.chain != null;
-  StardustChain get _chain => StardustV2.instance.onChain;
+  /// Whether the chain is the only ledger at the relay (Stardust v2).
+  bool get _v2 => _stardust.on;
 
   void _openUrl(String url) => unawaited((widget.openUrl ?? Sms.instance.openLink)(url));
 
   List<Widget> _walletTab(Tokens t) {
     final address = _address;
+    final guide = core.stardustGuide(address: address != null, read: _walletRead, linked: _stardust.linkedHere, onChain: _v2);
     final short = address == null ? '' : '${address.substring(0, 6)}…${address.substring(address.length - 4)}';
     final linkWords = !_walletRead
         ? 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': '0x0000…0000'})
         : address == null
         ? 'This device has no Uplink wallet. It is made from your account\'s recovery words, on the device that has them.'.t
-        : _linked
+        : _stardust.linkedHere
         ? 'Your Uplink wallet {address} is linked.'.tf({'address': short})
         : 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': short});
     return [
@@ -234,27 +221,25 @@ class _StardustGuideState extends State<StardustGuide> {
         _step(t, 4, 'Withdraw'.t, 'On the wallet page, choose Withdraw Stardust and approve the claim. It costs a little MON, the test coin, which the wallet page shows how to get.'.t),
       ],
       SizedBox(height: t.space(1)),
-      if (address != null && _walletRead && !_linked) ...[
+      if (guide.link) ...[
         _button(t, _busy ? 'Working…'.t : 'Link my Uplink wallet'.t, Lucide.link, _busy ? null : () => unawaited(_link()), key: const ValueKey('guide-link')),
         SizedBox(height: t.space(2)),
       ],
       _button(
         t,
-        _linked && !_v2 ? 'Withdraw Stardust'.t : 'Open my wallet'.t,
+        guide.withdraw ? 'Withdraw Stardust'.t : 'Open my wallet'.t,
         LucideMore.wallet,
-        () => widget.open(_linked && !_v2 ? const StardustMoveScreen(deposit: false) : WalletScreen(wallet: _wallet)),
+        () => widget.open(guide.withdraw ? const StardustMoveScreen(deposit: false) : WalletScreen(wallet: _stardust.wallet)),
         key: const ValueKey('guide-open-wallet'),
-        strong: address == null || _linked,
+        strong: address == null || _stardust.linkedHere,
       ),
       // Stardust on the chain, for anyone to look at: the token's page, and this wallet's own Stardust transfers (v2's
       // token where the chain is the only ledger).
-      if (_chain.tokenPage case final page?) ...[
+      SizedBox(height: t.space(2)),
+      _button(t, 'View Stardust on {explorer}'.tf({'explorer': StardustChain.chain.explorerName}), Lucide.externalLink, () => _openUrl(StardustChain.tokenPage), key: const ValueKey('guide-view-token'), strong: false),
+      if (address != null) ...[
         SizedBox(height: t.space(2)),
-        _button(t, 'View Stardust on {explorer}'.tf({'explorer': _chain.explorerName}), Lucide.externalLink, () => _openUrl(page), key: const ValueKey('guide-view-token'), strong: false),
-      ],
-      if (address != null && _chain.holdingsPage(address) != null) ...[
-        SizedBox(height: t.space(2)),
-        _button(t, 'View my Stardust transactions'.t, Lucide.externalLink, () => _openUrl(_chain.holdingsPage(address)!), key: const ValueKey('guide-view-mine'), strong: false),
+        _button(t, 'View my Stardust transactions'.t, Lucide.externalLink, () => _openUrl(StardustChain.holdingsPage(address)), key: const ValueKey('guide-view-mine'), strong: false),
       ],
     ];
   }

@@ -1,5 +1,5 @@
 //
-// Since 0.13.26 each device moves itself to the relay nearest to it (lib/net/auto_relay.dart), and a relay never
+// Since 0.13.26 each device moves itself to the relay nearest to it (lib/net/official_relays.dart), and a relay never
 // passes what an account sends its own name to another relay (services/relay/lib/hub.dart: `to != from.id`). So a phone on one
 // of Uplink's relays and a computer on another shared nothing: the copies of every message, the read marks and the
 // catching up each sat in a mailbox on a relay the other device never signs in on. Seen on the live relays on
@@ -57,7 +57,8 @@ void main() {
   // relay itself and the app's own routes: test/support/fake_friends.dart stands in for exactly these three answers.
   // By the relay alone, as a copy went before the account's own room: what the room adds is the test after these.
   group('on one relay, the routes say of a copy to the account\'s own name', () {
-    Envelope copyOf(String words) => Envelope(kind: 'mine', body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
+    // The test's reader receives RelayApp.words. The core handles actual own-words in the inbox.
+    Envelope copyOf(String words) => Envelope(kind: RelayApp.words, body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
     // Sent again under one name, as the app sends a copy again ([Friends._sendCopy]).
     Future<Delivery> sendOwn(OwnDevice d, Envelope e) => d.board!.send(d.self, Envelope(id: e.id, kind: e.kind, body: e.body, at: e.at), only: const {'hub'});
 
@@ -136,10 +137,10 @@ void main() {
     for (var i = 0; i < 300 && desk.heard.isEmpty; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn('ro:${OwnRoom.namesOf(mine, phone.keys.public).room}')} in its room'].join(', ')} (${d.handed})');
-    expect(desk.came.last.device, 'phone', reason: 'and which of the account\'s devices sent it');
+    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn('ro:${phone.own.room}')} in its room'].join(', ')} (${d.handed})');
+    expect(desk.all.last.device, 'phone', reason: 'and which of the account\'s devices sent it');
     // What the relay keeps for the account's name stayed on New Jersey, as ever: it came by the room.
-    expect([desk.came.last.via, w.box.hub.keptIn('ro:${phone.own.room}')], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);
+    expect([desk.all.last.via, w.box.hub.keptIn('ro:${phone.own.room}')], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);
     await phone.stop();
     await desk.stop();
   });

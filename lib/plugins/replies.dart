@@ -15,6 +15,8 @@
 /// All of it is worked out on the device. Nothing is sent anywhere.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -27,86 +29,54 @@ import '../kit/settings_type.dart';
 import '../ai/local_ai.dart';
 import '../ai/summary_language.dart';
 import '../sms.dart';
-import '../ai/summaries.dart';
 import '../ui/dialup/dialup.dart';
 import '../ui/common/common.dart';
-import 'actions.dart' show whenIn, whenLabel;
+import 'actions.dart' show pluginWallTime, pluginLocalTime, whenLabel;
 import 'conversation.dart' show PluginThread;
 
 /// Whether [text] asks something of whoever reads it.
-bool asksSomething(String text) {
-  final s = text.trim().toLowerCase();
-  if (s.isEmpty) return false;
-  if (s.contains('?')) return true;
-  return RegExp(r'^(?:are|is|can|could|will|would|do|does|did|have|has|should|shall|want|wanna|when|where|what|who|why|how)\b').hasMatch(s) ||
-      RegExp(r'(?<![a-z])(?:let me know|lmk|get back to me|text me back|call me back|thoughts\b|rsvp)').hasMatch(s);
-}
+bool asksSomething(String text) => core.messageOffers(text, 0).asks;
 
-/// Three replies that fit [text], the shortest first.
-List<String> repliesFor(String text) {
-  final s = text.trim().toLowerCase();
-  bool has(String pattern) => RegExp(pattern).hasMatch(s);
-  if (has(r'(?<![a-z])(?:thanks|thank you|thx|ty|appreciate)(?![a-z])')) return const ['You\'re welcome!', 'Anytime 😊', 'No problem'];
-  if (has(r'how (?:are|r) (?:you|u)|how\x27s it going|how have you been|what\x27s up|wyd')) return const ['Good, you?', 'Doing well!', 'Busy but good'];
-  if (has(r'(?<![a-z])(?:where are you|where r u|eta|how long|how far|almost here|you close)(?![a-z])')) return const ['On my way', '5 minutes away', 'Running late, sorry!'];
-  if (has(r'(?<![a-z])(?:call me|can you call|give me a call|ring me)(?![a-z])')) return const ['Calling now', 'Can\'t talk, text me?', 'Call you soon'];
-  if (has(r'(?<![a-z])(?:love you|miss you|luv u|ily)(?![a-z])')) return const ['❤️', 'Love you too', 'Miss you too'];
-  if (has(r'(?<![a-z])(?:happy birthday|congrats|congratulations)(?![a-z])')) return const ['Thank you! 🎉', 'Thanks so much!', '😊'];
-  if (has(r'(?<![a-z])(?:sorry|my bad|apologi)')) return const ['No worries!', 'All good', 'It\'s okay'];
-  if (asksSomething(text) && has(r'^(?:are|is|can|could|will|would|do|does|did|have|has|should|want|wanna)\b')) return const ['Yes', 'No', 'Let me check'];
-  if (whenIn(text, DateTime.now()) != null && asksSomething(text)) return const ['Sounds good!', 'Works for me', 'Can we do later?'];
-  if (asksSomething(text)) return const ['Let me check', 'Not sure', 'I\'ll get back to you'];
-  if (whenIn(text, DateTime.now()) != null) return const ['Sounds good!', 'See you then', 'Perfect'];
-  return const ['👍', 'Sounds good', 'Haha'];
-}
+List<String> repliesFor(String text) => switch (core.messageOffers(text, pluginWallTime(DateTime.now())).replies) {
+  core.SuggestedReplies.thanks => const ['You\'re welcome!', 'Anytime 😊', 'No problem'],
+  core.SuggestedReplies.how => const ['Good, you?', 'Doing well!', 'Busy but good'],
+  core.SuggestedReplies.where => const ['On my way', '5 minutes away', 'Running late, sorry!'],
+  core.SuggestedReplies.call => const ['Calling now', 'Can\'t talk, text me?', 'Call you soon'],
+  core.SuggestedReplies.love => const ['❤️', 'Love you too', 'Miss you too'],
+  core.SuggestedReplies.birthday => const ['Thank you! 🎉', 'Thanks so much!', '😊'],
+  core.SuggestedReplies.sorry => const ['No worries!', 'All good', 'It\'s okay'],
+  core.SuggestedReplies.yesNo => const ['Yes', 'No', 'Let me check'],
+  core.SuggestedReplies.plan => const ['Sounds good!', 'Works for me', 'Can we do later?'],
+  core.SuggestedReplies.question => const ['Let me check', 'Not sure', 'I\'ll get back to you'],
+  core.SuggestedReplies.date => const ['Sounds good!', 'See you then', 'Perfect'],
+  core.SuggestedReplies.other => const ['👍', 'Sounds good', 'Haha'],
+};
 
-/// What a lot that came in at once says, for the model to sum up: the texts since the person last wrote, where there
-/// are [catchUpFewest] or more of them, or the one text where it is [catchUpLong] characters or longer, as the model
-/// reads them (`<name>: <words>` a line, or the message alone); null where there is little enough to read. Only the
-/// newest [Summaries.most] are read.
-({String text, bool message, int count})? catchUpOf(List<AiLine> recent) {
-  final run = <AiLine>[];
-  for (final l in recent.reversed.take(Summaries.most)) {
-    if (l.mine) break;
-    run.add(l);
-  }
-  if (run.isEmpty) return null;
-  if (run.length == 1 || run.length < catchUpFewest) {
-    final longest = run.reduce((a, b) => a.text.length >= b.text.length ? a : b);
-    return longest.text.length >= catchUpLong ? (text: longest.text, message: true, count: 1) : null;
-  }
-  return (text: [for (final l in run.reversed) '${l.who.isEmpty ? 'Them' : l.who}: ${l.text.replaceAll('\n', ' ')}'].join('\n'), message: false, count: run.length);
-}
+/// Returns the recent unanswered messages for a summary, or null if they are short enough to read.
+({String text, bool message, int count})? catchUpOf(List<AiLine> recent) => core.replySummary([
+  for (final line in recent) (mine: line.mine, who: line.who, text: line.text),
+]);
 
-const catchUpFewest = 4;
 const catchUpLong = 400;
 
 /// When a text of the person's own promises something ("I'll send it tonight", "will call you tomorrow"), and the
 /// time it said; null where it promises nothing.
 ({DateTime at, String label})? promiseIn(String text, DateTime now) {
-  final s = text.toLowerCase();
-  if (!RegExp(r"(?<![a-z])(?:i['’]ll|i will|will do|i can|let me|i['’]m going to|gonna)(?![a-z])|^(?:will|gonna) ").hasMatch(s.trim())) return null;
-  if (!RegExp(r'(?<![a-z])(?:send|call|text|check|look|get back|email|bring|pay|book|ask|find|share|grab|pick up|drop off)').hasMatch(s)) return null;
-  final when = whenIn(text, now);
-  if (when != null && when.at.isAfter(now)) {
-    final at = when.allDay ? DateTime(when.at.year, when.at.month, when.at.day, 9) : when.at.subtract(const Duration(minutes: 15));
-    return (at: at.isAfter(now) ? at : when.at, label: whenLabel(when.at, when.allDay, now));
-  }
-  if (RegExp(r'(?<![a-z])(?:later|soon|in a bit|after work)(?![a-z])').hasMatch(s)) {
-    final at = now.add(const Duration(hours: 3));
-    return (at: at, label: 'Later');
-  }
-  return null;
+  final offers = core.messageOffers(text, pluginWallTime(now));
+  if (offers.remind == null) return null;
+  if (offers.later) return (at: now.add(Duration(milliseconds: offers.remind! - pluginWallTime(now))), label: 'Later');
+  final event = offers.event!;
+  return (at: pluginLocalTime(offers.remind!), label: whenLabel(pluginLocalTime(event.at), event.allDay, now));
 }
 
-/// The times a reminder can be for, from [now]: an hour from now, this evening at six (or tomorrow's, past five),
-/// tomorrow morning at nine.
 List<({String label, DateTime at})> remindTimes(DateTime now) {
-  final evening = now.hour < 17 ? DateTime(now.year, now.month, now.day, 18) : DateTime(now.year, now.month, now.day + 1, 18);
+  final wall = pluginWallTime(now);
+  final times = core.messageReminders(wall);
+  final evening = pluginLocalTime(times[1]);
   return [
-    (label: 'In an hour', at: now.add(const Duration(hours: 1))),
-    (label: now.hour < 17 ? 'This evening' : 'Tomorrow evening', at: evening),
-    (label: 'Tomorrow morning', at: DateTime(now.year, now.month, now.day + 1, 9)),
+    (label: 'In an hour', at: now.add(Duration(milliseconds: times.first - wall))),
+    (label: now.day == evening.day ? 'This evening' : 'Tomorrow evening', at: evening),
+    (label: 'Tomorrow morning', at: pluginLocalTime(times[2])),
   ];
 }
 
@@ -158,11 +128,19 @@ class RepliesPlugin extends UplinkPlugin {
   List<SlotFill> get slots => [
         // Over the composer: replies to choose from, or a reminder after a promise.
         Slots.aboveComposer.fill((context, place, prefs) {
-          if (place.text.isNotEmpty) return const [];
-          final last = place.lastIn;
-          if (last != null && prefs.flag('suggest') && last.trim().isNotEmpty) {
-            final smart = prefs.flag('smart');
-            final newest = place.recent.isEmpty ? null : place.recent.last;
+          final choice = core.pluginReplyChoice((
+            typed: place.text.isNotEmpty,
+            incoming: place.lastIn,
+            outgoing: place.lastOut != null,
+            suggest: prefs.flag('suggest'),
+            smart: prefs.flag('smart'),
+            nudge: prefs.flag('nudge'),
+            remote: Sms.remote,
+          ));
+          final smart = choice == core.PluginReplyChoice.smart;
+          if (smart || choice == core.PluginReplyChoice.quick) {
+            final last = place.lastIn!;
+            final newest = place.recent.lastOrNull;
             return [
               SmartReplyChips(
                 key: ValueKey('replies:${place.thread}:${newest?.at}:${last.hashCode}'),
@@ -172,15 +150,15 @@ class RepliesPlugin extends UplinkPlugin {
               ),
             ];
           }
-          final mine = place.lastOut;
-          if (mine != null && prefs.flag('nudge') && !Sms.remote) {
+          if (choice == core.PluginReplyChoice.promise) {
+            final mine = place.lastOut!;
             final promise = promiseIn(mine, _now());
             if (promise != null) return [_PromiseChip(thread: place.thread, who: place.title, words: mine, at: promise.at, label: promise.label)];
           }
           return const [];
         }),
         // A message's menu: Remind me.
-        Slots.messageMenu.fill((place, prefs) => Sms.remote || !prefs.flag('nudge')
+        Slots.messageMenu.fill((place, prefs) => !core.pluginReminders(prefs.flag('nudge'), Sms.remote)
             ? const []
             : [
                 for (final t in remindTimes(_now()))
@@ -282,23 +260,29 @@ class SmartReplyChips extends StatefulWidget {
 class _SmartReplyChipsState extends State<SmartReplyChips> {
   LocalAi get _ai => LocalAi.instance;
   List<String>? _smart;
-  bool _canSum = false;
+  String? _status;
   bool _summing = false;
   String? _summary;
   bool _shut = false;
+
+  core.PluginReplyStrip get _strip => core.pluginReplyStrip(
+    recent: widget.recent.isNotEmpty, catchUp: widget.catchUp != null, status: _status,
+    summary: _summary != null, dismissed: _shut, pending: _summing,
+  );
 
   @override
   void initState() {
     super.initState();
     SummaryLanguage.changes.addListener(_languageChanged);
-    if (widget.recent.isNotEmpty) {
+    final plan = _strip;
+    if (plan.request) {
       unawaited(_ai.replies(widget.recent, wanted: () => mounted).then((r) {
         if (mounted && r != null && r.isNotEmpty) setState(() => _smart = r);
       }));
     }
-    if (widget.catchUp != null) {
+    if (plan.check) {
       unawaited(_ai.status().then((s) {
-        if (mounted && s == 'available') setState(() => _canSum = true);
+        if (mounted) setState(() => _status = s);
       }));
     }
   }
@@ -316,7 +300,7 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
   Future<void> _sum() async {
     final target = SummaryLanguage.code;
     final c = widget.catchUp;
-    if (c == null || _summing) return;
+    if (c == null || !_strip.summarize) return;
     setState(() => _summing = true);
     final said = await _ai.summarize(c.text, kind: c.message ? SummaryKind.message : SummaryKind.conversation);
     if (!mounted) return;
@@ -331,10 +315,11 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = widget.catchUp;
+    final plan = _strip;
     final summary = _summary;
     final replies = _smart ?? widget.rules;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (summary != null && !_shut)
+      if (plan.show && summary != null)
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
           child: Container(
@@ -363,8 +348,8 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
           key: ValueKey(replies.join('\u0000')),
           replies: replies,
           lead: [
-            if (c != null && _canSum && summary == null)
-              replyChip(context, _summing ? 'Summing up…' : c.message ? 'Summarize' : 'Summarize ${c.count} messages', _summing ? null : _sum, icon: Lucide.sparkles, semantic: 'Summarize what came in'),
+            if (plan.offer && c != null)
+              replyChip(context, _summing ? 'Summing up…' : c.message ? 'Summarize' : 'Summarize ${c.count} messages', plan.summarize ? _sum : null, icon: Lucide.sparkles, semantic: 'Summarize what came in'),
           ],
         ),
       ),

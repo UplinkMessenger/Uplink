@@ -1,6 +1,9 @@
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../app/finding.dart' show Writing;
 import '../../app_state.dart';
 import '../../emoji/emoji.dart';
 import '../../kit/settings_type.dart';
@@ -37,16 +40,16 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
   bool _asked = false;
   bool _disposed = false;
 
-  ShortcodeQuery? _query;
-  List<ShortcodeMatch> _found = const [];
+  Writing? _query;
+  List<EmojiOffered> _found = const [];
   int _chosen = 0;
 
   /// The query Escape closed the list on: it stays closed until the query changes.
-  ShortcodeQuery? _closedOn;
+  Writing? _closedOn;
 
   /// Whether the list is open.
   bool get open => _query != null && _found.isNotEmpty;
-  List<ShortcodeMatch> get found => open ? _found : const [];
+  List<EmojiOffered> get found => open ? _found : const [];
   int get chosen => _chosen;
 
   List<String> _recent() {
@@ -77,9 +80,8 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
     final s = now.selection;
     final cursor = s.isValid && s.isCollapsed ? s.baseOffset : -1;
     // The list of names is read from the app's assets the first time a colon is written before letters.
-    final data = EmojiData.loaded;
-    if (data == null) {
-      if (!_asked && cursor > 0 && now.text.substring(0, cursor).contains(':')) {
+    if (EmojiData.loaded == null) {
+      if (core.chatEmojiWarm(text: now.text, cursor: cursor, asked: _asked)) {
         _asked = true;
         EmojiData.load().then((_) {
           if (!_disposed) _changed();
@@ -88,8 +90,7 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
       _show(null, const []);
       return;
     }
-    final codes = EmojiShortcodes.of(data);
-    final expanded = codes.expand(was, now);
+    final expanded = expandCode(was, now);
     if (expanded != null) {
       _busy = true;
       try {
@@ -101,9 +102,9 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
       _show(null, const []);
       return;
     }
-    final q = cursor < 0 ? null : ShortcodeQuery.at(now.text, cursor);
+    final q = cursor < 0 ? null : Writing.code(now.text, cursor);
     if (q != _closedOn) _closedOn = null;
-    final found = q == null || q == _closedOn ? const <ShortcodeMatch>[] : codes.match(q.text, recent: _recent());
+    final found = q == null || q == _closedOn ? const <EmojiOffered>[] : offeredEmoji(q.text, recent: _recent());
     _show(found.isEmpty ? null : q, found);
   }
 
@@ -124,9 +125,8 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
 
   /// Sets what the list shows, telling listeners only where it changed. The chosen row goes back to the first where
   /// the query starts somewhere else or the list grew shorter than it.
-  void _show(ShortcodeQuery? q, List<ShortcodeMatch> found) {
-    final same = q == _query && found.length == _found.length && [for (var i = 0; i < found.length; i++) found[i].entry == _found[i].entry].every((b) => b);
-    if (same) return;
+  void _show(Writing? q, List<EmojiOffered> found) {
+    if (q == _query && listEquals(found, _found)) return;
     if (_chosen >= found.length || q?.start != _query?.start) _chosen = 0;
     _query = q;
     _found = found;
@@ -134,14 +134,13 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
   }
 
   /// [m] in place of the ":jo" being written, the cursor after it.
-  void pick(ShortcodeMatch m) {
+  void pick(EmojiOffered m) {
     final q = _query;
     if (q == null) return;
     final text = controller.text;
-    // 0x3A is the colon: where the query no longer starts on one, the words changed under it.
-    if (q.end > text.length || text.codeUnitAt(q.start) != 0x3A) return;
-    final out = text.replaceRange(q.start, q.end, m.emoji);
-    controller.value = TextEditingValue(text: out, selection: TextSelection.collapsed(offset: q.start + m.emoji.length));
+    final edit = core.chatEmojiPick(text: text, start: q.start, end: q.end, emoji: m.emoji);
+    if (edit == null) return;
+    controller.value = TextEditingValue(text: edit.text, selection: TextSelection.collapsed(offset: edit.cursor));
     final a = app?.call();
     if (a != null) EmojiChoices(a).used(m.emoji);
     _show(null, const []);
@@ -215,13 +214,13 @@ class EmojiSuggestions extends StatelessWidget {
     );
   }
 
-  Widget _row(Tokens t, ShortcodeMatch m, bool chosen) {
+  Widget _row(Tokens t, EmojiOffered m, bool chosen) {
     return GlacierPressable(
       key: ValueKey('emoji-suggestion-${m.code}'),
       // The field keeps the keyboard and the cursor: a press here must not take the focus from it.
       canRequestFocus: false,
       onPressed: () => suggester.pick(m),
-      semanticLabel: '${m.entry.label}, :${m.code}:',
+      semanticLabel: '${m.label}, :${m.code}:',
       builder: (context, state) => SuggestionMark(chosen: chosen, state: state,
         child: Row(children: [
           ExcludeSemantics(child: SizedBox(width: 26, child: Text(m.emoji, textAlign: TextAlign.center, style: pageText(t, 20, height: 1.1)))),

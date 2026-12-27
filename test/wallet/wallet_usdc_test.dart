@@ -6,6 +6,7 @@ import 'package:ghost_messaging/wallet/pay_card.dart';
 import 'package:ghost_messaging/wallet/payments.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 
+import '../support/still_clock.dart';
 import '../support/wallet_harness.dart';
 
 /// USDC on Monad: one USDC, named with its network
@@ -13,10 +14,9 @@ import '../support/wallet_harness.dart';
 void main() {
   group('USDC on Monad', () {
     test('is Circle\'s contract, 6 places, never named without its network, and the only token besides MON', () {
-      const ethereumUsdc = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
       expect(WalletAsset.usdcMonad.contract, '0x754704Bc059F8C67012fEd69BC8A327a5aafb603');
       final a = WalletAsset.usdcMonad;
-      expect(EthAddress.tidy(a.contract!), a.contract, reason: 'its checksum is its own');
+      expect(readAddress(a.contract!), a.contract, reason: 'its checksum is its own');
       expect(a.places, 6);
       expect(a.symbol, 'USDC');
       expect(WalletAsset.usdcMonad.label, 'USDC on Monad');
@@ -26,9 +26,7 @@ void main() {
       expect(WalletAsset.all.map((a) => a.id), ['143', '143:usdc'], reason: 'Monad, USDC on Monad, and nothing on Ethereum, Base or Solana');
       expect(WalletChain.all, [WalletChain.monad]);
       expect(WalletAsset.on(WalletChain.monad), [WalletAsset.mon, WalletAsset.usdcMonad]);
-      expect(WalletAsset.token(143, ethereumUsdc), isNull, reason: 'Ethereum\'s USDC is no token on Monad');
-      expect(WalletAsset.token(1, ethereumUsdc), isNull, reason: 'nor is anything on Ethereum known');
-      expect(WalletAsset.token(143, WalletAsset.usdcMonad.contract!.toLowerCase()), WalletAsset.usdcMonad);
+      expect(WalletAsset.on(WalletChain.monadTestnet), isEmpty, reason: 'the built-in wallet alone has testnet assets');
       for (final gone in ['1', '1:usdc', '8453', '8453:usdc', '101', '101:usdc']) {
         expect(WalletAsset.ofId(gone), isNull, reason: '$gone was Ethereum, Base or Solana');
       }
@@ -40,88 +38,81 @@ void main() {
       expect(parseCoins('0.000001', places: 6), BigInt.one);
       expect(parseCoins('0.0000001', places: 6), isNull);
     });
-
-    test('the call that moves them is ERC-20\'s transfer, to the friend, of the amount', () {
-      expect(
-        erc20Transfer(mayaAddress, BigInt.from(25000000)),
-        '0xa9059cbb${mayaAddress.substring(2).toLowerCase().padLeft(64, '0')}${'17d7840'.padLeft(64, '0')}',
-      );
-      expect(addressWord(mayaAddress), '0x${'0' * 24}${mayaAddress.substring(2).toLowerCase()}');
-    });
   });
 
   group('a USDC payment card', () {
-    final card = WalletPayment(chain: WalletChain.monad, value: BigInt.from(25000000), to: mayaAddress, tx: txHash(4), note: 'rent', asset: WalletAsset.usdcMonad);
+    final card = paymentCard(asset: WalletAsset.usdcMonad, value: BigInt.from(25000000), tx: txHash(4), note: 'rent');
 
     test('says which USDC in the words anyone reads, and names its contract for the app', () {
       expect(card.words.split('\n').first, 'I sent you 25 USDC on Monad.');
       expect(card.words.split('\n').last, 'Wallet payment: {"c":143,"t":"${WalletAsset.usdcMonad.contract}","to":"$mayaAddress","tx":"${txHash(4)}","v":"25000000"}');
-      final back = WalletPayment.of(card.words)!;
+      final back = WalletCard.of(card.words)! as WalletPayment;
       expect((back.asset, back.value, back.to, back.note), (WalletAsset.usdcMonad, BigInt.from(25000000), mayaAddress, 'rent'));
       expect(back.label, '25 USDC on Monad');
       expect(walletPreview(card.words), 'I sent you 25 USDC on Monad.\nrent');
-      expect(card.claim, isNot(WalletPayment(chain: WalletChain.monad, value: BigInt.from(25000000), to: mayaAddress, tx: txHash(4)).claim), reason: 'MON and USDC are two claims');
+      expect(card.claim, isNot(paymentCard(value: BigInt.from(25000000), tx: txHash(4)).claim), reason: 'MON and USDC are two claims');
     });
 
     test('words that mix the two networks up are words', () {
       String mk(String first, Map<String, Object?> j) => '$first\nWallet payment: ${jsonEncode(j)}';
       final j = {'c': 143, 't': WalletAsset.usdcMonad.contract, 'to': mayaAddress, 'tx': txHash(4), 'v': '25000000'};
-      expect(WalletPayment.of(mk('I sent you 25 USDC on Monad.', j)), isNotNull);
-      expect(WalletPayment.of(mk('I sent you 25 USDC on Ethereum.', j)), isNull, reason: 'the words say Ethereum, the card Monad');
-      expect(WalletPayment.of(mk('I sent you 25 USDC on Monad.', {...j, 't': '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'})), isNull, reason: 'Ethereum\'s contract on Monad');
-      expect(WalletPayment.of(mk('I sent you 25 USDC on Monad.', {...j, 't': WalletAsset.usdcMonad.contract!.toLowerCase()})), isNull);
-      expect(WalletPayment.of(mk('I sent you 25 MON on Monad.', j)), isNull);
-      expect(WalletPayment.of(mk('I sent you 25000000 USDC on Monad.', j)), isNull, reason: 'six places, not eighteen');
-      expect(WalletPayment.of(mk('I sent you 25 USDC on Monad.', {...j, 't': '0x${'1' * 40}'})), isNull, reason: 'a token this app doesn\'t send');
+      expect(WalletCard.of(mk('I sent you 25 USDC on Monad.', j)), isNotNull);
+      expect(WalletCard.of(mk('I sent you 25 USDC on Ethereum.', j)), isNull, reason: 'the words say Ethereum, the card Monad');
+      expect(WalletCard.of(mk('I sent you 25 USDC on Monad.', {...j, 't': '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'})), isNull, reason: 'Ethereum\'s contract on Monad');
+      expect(WalletCard.of(mk('I sent you 25 USDC on Monad.', {...j, 't': WalletAsset.usdcMonad.contract!.toLowerCase()})), isNull);
+      expect(WalletCard.of(mk('I sent you 25 MON on Monad.', j)), isNull);
+      expect(WalletCard.of(mk('I sent you 25000000 USDC on Monad.', j)), isNull, reason: 'six places, not eighteen');
+      expect(WalletCard.of(mk('I sent you 25 USDC on Monad.', {...j, 't': '0x${'1' * 40}'})), isNull, reason: 'a token this app doesn\'t send');
     });
   });
 
   group('checked against the chain by its Transfer event', () {
     late FakeChain chain;
-    late Payments payments;
-    late DateTime now;
+    late StillClock clock;
+    late Wallet wallet;
     final contract = WalletAsset.usdcMonad.contract!;
-    WalletPayment usdc(int n, BigInt value) => WalletPayment(chain: WalletChain.monad, value: value, to: mayaAddress, tx: txHash(n), asset: WalletAsset.usdcMonad);
+    WalletPayment usdc(int n, BigInt value) => paymentCard(asset: WalletAsset.usdcMonad, value: value, tx: txHash(n));
 
     setUp(() {
-      chain = FakeChain(WalletChain.monad);
-      now = DateTime(2026, 11, 28, 12);
-      payments = Payments(now: () => now, rpc: (_) => chain.rpc);
+      chain = FakeChain();
+      clock = StillClock(DateTime(2026, 11, 28, 12));
+      wallet = Wallet(seat: clock.core(), config: testConfig, vault: MemoryVault(), post: chain.post);
     });
+    tearDown(() => wallet.shut());
 
     test('the contract\'s own event to that address for that amount, deep enough: confirmed', () async {
       final c = usdc(1, BigInt.from(25000000));
       chain.putToken(c.tx, contract: contract, to: mayaAddress, value: c.value, block: 100);
       chain.head = 101;
-      expect(await payments.check(c), PaymentState.pending);
-      now = now.add(const Duration(seconds: 5));
+      expect(await standsOf(wallet, c), PaymentState.pending);
       chain.head = 103;
-      expect(await payments.check(c), PaymentState.confirmed);
+      await clock.pass(const Duration(seconds: 5));
+      expect(await standsOf(wallet, c), PaymentState.confirmed);
     });
 
     test('a call made by a contract wallet still counts: the event is what is read', () async {
       final c = usdc(2, BigInt.from(5000000));
       chain.putToken(c.tx, contract: contract, to: mayaAddress, value: c.value, block: 100);
       chain.txs[c.tx] = (from: myAddress, to: '0x${'9' * 40}', value: BigInt.zero, block: 100, ok: true);
-      expect(await payments.check(c), PaymentState.confirmed);
+      expect(await standsOf(wallet, c), PaymentState.confirmed);
     });
 
     test('no event, an event to someone else, for less, or from the other USDC: not confirmed', () async {
       final none = usdc(3, BigInt.from(1000000));
       chain.putToken(none.tx, contract: contract, to: mayaAddress, value: none.value, block: 10, event: false);
-      expect(await payments.check(none), PaymentState.unmatched);
+      expect(await standsOf(wallet, none), PaymentState.unmatched);
       final elsewhere = usdc(4, BigInt.from(1000000));
       chain.putToken(elsewhere.tx, contract: contract, to: mayaAddress, value: elsewhere.value, block: 10, eventTo: myAddress);
-      expect(await payments.check(elsewhere), PaymentState.unmatched);
+      expect(await standsOf(wallet, elsewhere), PaymentState.unmatched);
       final less = usdc(5, BigInt.from(1000000));
       chain.putToken(less.tx, contract: contract, to: mayaAddress, value: less.value, block: 10, eventValue: BigInt.one);
-      expect(await payments.check(less), PaymentState.unmatched);
+      expect(await standsOf(wallet, less), PaymentState.unmatched);
       final otherToken = usdc(6, BigInt.from(1000000));
       chain.putToken(otherToken.tx, contract: '0x${'7' * 40}', to: mayaAddress, value: otherToken.value, block: 10);
-      expect(await payments.check(otherToken), PaymentState.unmatched);
+      expect(await standsOf(wallet, otherToken), PaymentState.unmatched);
       final failed = usdc(7, BigInt.from(1000000));
       chain.putToken(failed.tx, contract: contract, to: mayaAddress, value: failed.value, block: 10, ok: false);
-      expect(await payments.check(failed), PaymentState.failed);
+      expect(await standsOf(wallet, failed), PaymentState.failed);
     });
   });
 
@@ -134,7 +125,7 @@ void main() {
     setUp(() {
       relay = FakeWcRelay();
       theirs = FakeWallet(relay);
-      chain = FakeChain(WalletChain.monad);
+      chain = FakeChain();
     });
     tearDown(() async {
       for (final w in wallets) {
@@ -144,22 +135,20 @@ void main() {
     });
 
     Future<Wallet> connected() async {
-      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, rpc: (_) => chain.rpc, write: (a, b) async => true);
+      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, post: chain.post, write: (a, b) async => true);
       wallets.add(w);
       await w.startConnecting();
       theirs.pair(w.connectUri!);
-      for (var i = 0; i < 12; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await settleWallet();
       return w;
     }
 
     test('as a call to Monad\'s USDC contract, carrying no coin, the wallet working out the gas', () async {
       final w = await connected();
       theirs.onRequest = (chainId, method, params) => txHash(8);
-      expect(await w.send(asset: WalletAsset.usdcMonad, to: mayaAddress, value: BigInt.from(25000000), address: '@maya'), txHash(8));
+      expect((await w.send(asset: WalletAsset.usdcMonad, to: mayaAddress, value: BigInt.from(25000000), address: '@maya')).hash, txHash(8));
       expect(theirs.requests.last.chain, 'eip155:143');
-      expect((theirs.requests.last.params as List).single, {'from': myAddress, 'to': WalletAsset.usdcMonad.contract, 'value': '0x0', 'data': erc20Transfer(mayaAddress, BigInt.from(25000000))});
+      expect((theirs.requests.last.params as List).single, {'from': myAddress, 'to': WalletAsset.usdcMonad.contract, 'value': '0x0', 'data': '0xa9059cbb${mayaAddress.substring(2).toLowerCase().padLeft(64, '0')}${'17d7840'.padLeft(64, '0')}'});
     });
 
     test('never to the contract itself', () async {
@@ -181,34 +170,28 @@ void main() {
 
     test('an approval that comes late writes a card for the USDC that was asked for', () async {
       final written = <String>[];
-      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, rpc: (_) => chain.rpc, write: (a, words) async {
+      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, post: chain.post, write: (a, words) async {
         written.add(words);
         return true;
       });
       wallets.add(w);
       await w.startConnecting();
       theirs.pair(w.connectUri!);
-      for (var i = 0; i < 12; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await settleWallet();
       final sending = w.send(asset: WalletAsset.usdcMonad, to: mayaAddress, value: BigInt.from(3000000), address: '@maya');
-      for (var i = 0; i < 12; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await settleWallet();
       w.stopWaiting();
       await expectLater(sending, throwsA(isA<WalletError>()));
       theirs.answer(theirs.requests.single.id, txHash(9));
-      for (var i = 0; i < 12; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      final card = WalletPayment.of(written.single)!;
+      await settleWallet();
+      final card = WalletCard.of(written.single)! as WalletPayment;
       expect((card.asset, card.value), (WalletAsset.usdcMonad, BigInt.from(3000000)));
     });
   });
 
   test('an address card says what it receives on Monad, and an old card naming Ethereum too says only Monad', () {
     expect(const WalletAddress(address: mayaAddress, chains: [143]).receiveWords, 'MON and USDC on Monad');
-    final old = WalletAddress.of('My wallet address is $mayaAddress.\nWallet address: ${jsonEncode({'a': mayaAddress, 'c': [1, 143]})}')!;
+    final old = WalletCard.of('My wallet address is $mayaAddress.\nWallet address: ${jsonEncode({'a': mayaAddress, 'c': [1, 143]})}')! as WalletAddress;
     expect(old.chains, [143]);
     expect(old.receiveWords, 'MON and USDC on Monad');
   });

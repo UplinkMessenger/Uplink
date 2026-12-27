@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -40,13 +41,15 @@ class BlockTarget {
   String get where => network?.name ?? 'Texts';
 
   /// What blocking them does, in a sentence.
-  String get does => switch (network?.id) {
-        null => '${Sms.remote ? 'Your phone' : 'Android'} will stop their texts and calls before they reach you.',
-        'telegram' => 'Telegram will stop their messages and calls, on all your devices.',
-        'signal' => 'Signal will stop their messages and calls, on your phone too.',
-        'matrix' => 'Uplink will hide them here; Matrix itself is not told.',
-        _ => 'Their messages won\'t show here.',
-      };
+  core.PersonBlock plan(bool on) => core.friendBlockChoice(network: network?.id, remote: Sms.remote, on: on, thread: thread != null);
+  String get does => switch (plan(true).effect) {
+    'phone' => 'Your phone will stop their texts and calls before they reach you.',
+    'android' => 'Android will stop their texts and calls before they reach you.',
+    'telegram' => 'Telegram will stop their messages and calls, on all your devices.',
+    'signal' => 'Signal will stop their messages and calls, on your phone too.',
+    'matrix' => 'Uplink will hide them here; Matrix itself is not told.',
+    _ => 'Their messages won\'t show here.',
+  };
 
   /// Whether they are blocked now, where that is known without asking (a network's; a number's from its conversation).
   bool get blocked => network?.isBlocked(id) ?? false;
@@ -104,13 +107,13 @@ void confirmUnblock(BuildContext context, BlockTarget who, {VoidCallback? done})
 /// Blocks or unblocks [who] where they live, and says so. A block archives the chat with them, for every kind.
 Future<void> setBlock(BuildContext context, BlockTarget who, bool on, {VoidCallback? done}) async {
   try {
-    final n = who.network;
+    final n = who.network, plan = who.plan(on);
     if (n == null) {
       await Sms.instance.setBlocked(who.id, on);
-      if (on && who.thread != null) await Sms.instance.archive(who.thread!, true);
+      if (plan.archive) await Sms.instance.archive(who.thread!, true);
     } else {
       await n.block(who.id, name: who.name, on: on);
-      if (on) await n.archive(who.id, true);
+      if (plan.archive) await n.archive(who.id, true);
     }
     if (context.mounted) toast(context, on ? 'Blocked and archived' : 'Unblocked');
   } catch (e) {
@@ -164,7 +167,12 @@ class _BlockedListState extends State<BlockedList> {
       listenable: Listenable.merge([Inbox.instance.changes, Buddies.instance]),
       builder: (context, _) {
         final ghosts = Buddies.instance.blocked;
-        final networks = [for (final n in Inbox.instance.networks) if (!n.soon && (n.state == InboxState.ready || n.blockedPeople.isNotEmpty)) n];
+        final sources = Inbox.instance.networks.toList();
+        final plan = core.screenBlocked(
+          sources: [for (final n in sources) (soon: n.soon, ready: n.state == InboxState.ready, blocked: n.blockedPeople.isNotEmpty)],
+          capable: Sms.can('setBlocked'), failed: _numbersFailed, numbers: _numbers?.isNotEmpty ?? false,
+        );
+        final networks = [for (final i in plan.networks) sources[i]];
         final groups = <(String, List<Widget>, String?)>[
           // Uplink people blocked with a report (GMFB-40): kept here, unblocked here.
           if (ghosts.isNotEmpty)
@@ -182,7 +190,7 @@ class _BlockedListState extends State<BlockedList> {
               ],
               null,
             ),
-          if (Sms.can('setBlocked') && (_numbersFailed || (_numbers?.isNotEmpty ?? false)))
+          if (plan.numbers)
             (
               'Texts',
               [
@@ -281,13 +289,8 @@ Future<void> showPersonBlock(BuildContext context, BlockTarget who) async {
   var blocked = who.blocked;
   if (who.network == null) {
     // A number's block is the phone's: asked for as the menu opens.
-    String digits(String a) {
-      final d = a.replaceAll(RegExp(r'\D'), '');
-      return d.length > 10 ? d.substring(d.length - 10) : d;
-    }
-
     try {
-      blocked = (await Sms.instance.blockedNumbers()).any((p) => digits(p.address) == digits(who.id));
+      blocked = core.screenPhoneBlocked(who.id, [for (final p in await Sms.instance.blockedNumbers()) p.address]);
     } catch (_) {}
   }
   // A new chat with them the other ways they can be reached, above Block.

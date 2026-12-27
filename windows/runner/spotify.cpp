@@ -3,7 +3,7 @@
 //
 // - A song is played by opening its own address, `spotify:track:` and a track's id of 22 letters and digits, which is all
 //   that is ever opened. Spotify may only show it: lib/voice/spotify_deck.dart sees to that.
-// - Pause, go on, seek, and what is playing are Windows' media controls (GlobalSystemMediaTransportControls), of the
+// - Pause, go on, and what is playing are Windows' media controls (GlobalSystemMediaTransportControls), of the
 //   session that is Spotify's. No other player's is read or pressed.
 // - Its sound is spotify_sound.cpp's.
 //
@@ -289,14 +289,6 @@ bool Flag(const EncodableMap* args, const char* name) {
   return b && *b;
 }
 
-int64_t Number(const EncodableMap* args, const char* name) {
-  const auto* v = Arg(args, name);
-  if (!v) return 0;
-  if (const auto* i = std::get_if<int32_t>(v)) return *i;
-  if (const auto* l = std::get_if<int64_t>(v)) return *l;
-  return 0;
-}
-
 void Handle(const flutter::MethodCall<EncodableValue>& call, std::unique_ptr<flutter::MethodResult<EncodableValue>> given) {
   Result result(std::move(given));
   const auto* args = std::get_if<EncodableMap>(call.arguments());
@@ -335,10 +327,6 @@ void Handle(const flutter::MethodCall<EncodableValue>& call, std::unique_ptr<flu
     Press(result, [](auto const& s) { return s.TryPauseAsync(); });
   } else if (method == "resume") {
     Press(result, [](auto const& s) { return s.TryPlayAsync(); });
-  } else if (method == "seek") {
-    // In hundreds of nanoseconds, as Windows has it.
-    const int64_t to = (std::max)(int64_t{0}, Number(args, "ms")) * 10000;
-    Press(result, [to](auto const& s) { return s.TryChangePlaybackPositionAsync(to); });
   } else if (method == "begin") {
     if (!CanHearOneProgram()) {
       result->Error("system", "Windows 10 version 2004");

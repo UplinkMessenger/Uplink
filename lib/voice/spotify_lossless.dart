@@ -9,14 +9,14 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:uplink_voice/flac.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'music_sink.dart';
 
 /// The label of the channel it goes on.
-const losslessLabel = 'music';
+final losslessLabel = core.musicTransport().label;
 
 /// Frames a second.
 const losslessRate = 48000;
@@ -26,7 +26,7 @@ const losslessRate = 48000;
 class MusicChunk {
   const MusicChunk._(this.at, this.frames, this.flac, this.payload);
 
-  static const head = 12, now = 1, _flac = 1;
+  static const head = 12, now = 1;
 
   /// The longest there may be.
   static const most = head + Flac.most * 4 + 64;
@@ -40,60 +40,23 @@ class MusicChunk {
   static int? version(Uint8List bytes) => bytes.isEmpty ? null : bytes[0];
 
   static MusicChunk? read(Uint8List bytes) {
-    if (bytes.length <= head || bytes.length > most || bytes[0] != now) return null;
-    final d = ByteData.sublistView(bytes);
-    final flags = d.getUint8(1), frames = d.getUint16(2, Endian.little);
-    if (flags & ~_flac != 0 || frames < 16 || frames > Flac.most) return null;
-    final flac = flags & _flac != 0, length = d.getUint16(10, Endian.little);
-    if (length != bytes.length - head || (!flac && length != frames * 4)) return null;
-    return MusicChunk._(d.getUint32(4, Endian.little) + d.getUint16(8, Endian.little) * 0x100000000, frames, flac, Uint8List.sublistView(bytes, head));
+    if (bytes.length > most) return null;
+    final chunk = core.musicHeader(bytes, Flac.most);
+    return chunk == null ? null : MusicChunk._(chunk.at, chunk.frames, chunk.flac, Uint8List.sublistView(bytes, head));
   }
 
   /// Its samples, interleaved; null where they are broken.
   Int16List? samples() {
     if (flac) return Flac.read(payload, frames);
-    final d = ByteData.sublistView(payload);
-    return Int16List.fromList([for (var i = 0; i < frames * 2; i++) d.getInt16(i * 2, Endian.little)]);
+    return core.musicSamples(payload) as Int16List;
   }
 }
 
 /// Takes one frame out of [lr], or puts one in, where it is heard least: at the smallest step between neighbours. The
 /// DJ's clock and this device's are never quite the same, and this is all that is ever done about it.
 abstract final class Drift {
-  static int _step(Int16List x, int a, int b) => (x[a * 2] - x[b * 2]).abs() + (x[a * 2 + 1] - x[b * 2 + 1]).abs();
-
-  static Int16List fewer(Int16List x) {
-    final n = x.length ~/ 2;
-    if (n < 4) return x;
-    var best = 1, least = 1 << 30;
-    for (var i = 1; i < n - 1; i++) {
-      final s = _step(x, i - 1, i + 1);
-      if (s < least) {
-        least = s;
-        best = i;
-      }
-    }
-    return Int16List((n - 1) * 2)
-      ..setRange(0, best * 2, x)
-      ..setRange(best * 2, (n - 1) * 2, x, (best + 1) * 2);
-  }
-
-  static Int16List more(Int16List x) {
-    final n = x.length ~/ 2;
-    if (n < 4) return x;
-    var best = 0, least = 1 << 30;
-    for (var i = 0; i < n - 1; i++) {
-      final s = _step(x, i, i + 1);
-      if (s < least) {
-        least = s;
-        best = i;
-      }
-    }
-    final out = Int16List((n + 1) * 2)..setRange(0, (best + 1) * 2, x);
-    out[(best + 1) * 2] = (x[best * 2] + x[best * 2 + 2]) ~/ 2;
-    out[(best + 1) * 2 + 1] = (x[best * 2 + 1] + x[best * 2 + 3]) ~/ 2;
-    return out..setRange((best + 2) * 2, (n + 1) * 2, x, (best + 1) * 2);
-  }
+  static Int16List fewer(Int16List x) => core.musicDrift(x, false) as Int16List;
+  static Int16List more(Int16List x) => core.musicDrift(x, true) as Int16List;
 }
 
 /// The listener's side: chunks in ([take]), the player fed, and said when it may be heard in the Opus's place ([onHeard])
@@ -109,242 +72,111 @@ class LosslessEar {
   final void Function(LosslessWhy why) onGiveUp;
   final DateTime Function() clock;
 
-  /// What waits before any of it is played: 600 ms. Past [most] of it waiting, what comes is let go of.
-  static const start = losslessRate * 6 ~/ 10, most = losslessRate * 2;
+  static final _limits = core.musicThresholds();
+  static final start = _limits.start, most = _limits.most, proving = _limits.proving;
+  static final low = _limits.low, strikes = _limits.strikes, strikeWindow = Duration(microseconds: _limits.window);
 
-  /// How long it plays, unheard, before it is heard in the Opus's place.
-  static const proving = losslessRate;
-
-  /// A gap no longer than this is played as silence, so what comes after keeps its time; past it everything starts again.
-  static const gapMost = losslessRate;
-
-  /// How far what waits may be from [start], and how near it is brought back to, before the clocks are evened out.
-  static const driftMost = losslessRate ~/ 12, driftNear = losslessRate ~/ 50;
-
-  /// Left waiting when nothing has come: the Opus is heard from here, before the player runs out.
-  static const low = losslessRate * 12 ~/ 100;
-
-  /// This many times in trouble within [strikeWindow], and it isn't tried any more for now.
-  static const strikes = 3, strikeWindow = Duration(seconds: 60);
-
-  bool _opened = false, _opening = false, _closed = false, _priming = true, _heard = false;
-  int? _next;
+  core.MusicBuffer _buffer = core.musicBuffer();
   final List<Int16List> _held = [];
-  int _heldFrames = 0;
-
-  /// What the player had waiting when it last said, what has been given to it since, and how often it had run out (-1:
-  /// not known since it last began).
-  int _waiting = 0, _flying = 0, _dry = -1;
-
-  /// What was written to it since it last began, for the second it has to prove.
-  int _given = 0;
-  double? _fill;
-  int _evening = 0;
   Timer? _lowTimer;
-  final List<DateTime> _troubles = [];
 
-  /// Whether the DJ plays: while they don't, nothing coming is no trouble.
-  bool get playing => _playing;
-  bool _playing = true, _paused = false;
-  set playing(bool on) {
-    _playing = on;
-    if (!on) _paused = true;
-  }
+  bool get playing => _buffer.playing;
+  set playing(bool on) => _step(on ? core.MusicBufferEvent.play : core.MusicBufferEvent.pause);
+  bool get heard => _buffer.heard;
 
-  bool get heard => _heard;
-
-  /// For whoever wants to know: the frames written, the chunks that were broken, gaps, repeats, and frames put in or out.
-  int written = 0, broken = 0, gaps = 0, repeats = 0, evened = 0;
+  /// What the player was given and what the connection skipped or corrected.
+  int written = 0;
+  int get broken => _buffer.broken;
+  int get gaps => _buffer.gaps;
+  int get repeats => _buffer.repeats;
+  int get evened => _buffer.evened;
 
   final List<({int to, double peak})> _peaks = [];
 
   /// How loud what plays now is, 0 to 1.
   double level() {
-    final at = written - (_waiting + _flying);
-    while (_peaks.length > 1 && _peaks.first.to < at) {
-      _peaks.removeAt(0);
-    }
-    return _priming || _peaks.isEmpty ? 0 : _peaks.first.peak;
+    final step = core.musicMeterAt(written: written, buffer: _buffer, ends: [for (final p in _peaks) p.to]);
+    _peaks.removeRange(0, step.discard);
+    return step.silent ? 0 : _peaks.first.peak;
   }
 
-  /// A message of the channel's.
+  /// A message of the channel's. Decode the PCM locally, leaving its timing to the core.
   void take(Uint8List bytes) {
-    if (_closed) return;
+    if (_buffer.closed) return;
     final c = MusicChunk.read(bytes);
     if (c == null) {
       final v = MusicChunk.version(bytes);
-      if (v != null && v != MusicChunk.now) return _giveUp(LosslessWhy.version);
-      return _bad();
-    }
-    if (_playing) _paused = false;
-    final next = _next;
-    if (next != null && c.at < next) {
-      // Come before, or come late: what is played is never gone back on.
-      repeats++;
-      return;
-    }
-    // More than the player may hold: someone sends faster than it plays, or it does not play.
-    if (_waiting + _flying + _heldFrames + c.frames > most) {
-      _reset();
-      _trouble();
-      return;
+      return _step(core.musicInvalid(v));
     }
     final lr = c.samples();
-    if (lr == null) return _bad();
-    if (next != null && c.at > next) {
-      gaps++;
-      final gap = c.at - next;
-      _trouble();
-      if (_closed) return;
-      if (gap > gapMost) {
-        _reset();
-      } else if (!_priming) {
-        _give(Int16List(gap * 2));
-      }
-    }
-    _next = c.at + c.frames;
-    if (_priming) {
-      _held.add(lr);
-      _heldFrames += c.frames;
-      unawaited(_begin());
-      return;
-    }
-    _give(_even(lr));
+    _step(lr == null ? core.MusicBufferEvent.corrupt : core.MusicBufferEvent.data, at: c.at, frames: c.frames, samples: lr);
   }
 
-  void _bad() {
-    broken++;
-    _trouble();
-  }
-
-  Future<void> _begin() async {
-    if (_heldFrames < start || _opening) return;
-    if (!_opened) {
-      _opening = true;
-      final ok = await sink.open(device).catchError((_) => false);
-      _opening = false;
-      if (_closed) {
-        if (ok) unawaited(sink.close().catchError((_) {}));
-        return;
-      }
-      if (!ok) return _giveUp(LosslessWhy.sink);
-      _opened = true;
-      await sink.set(volume: _volume, silent: true).catchError((_) {});
-      if (_closed || _heldFrames < start) return;
+  /// The PCM stays here until the core asks for it to be written or let go.
+  void _step(core.MusicBufferEvent event, {int at = 0, int frames = 0, Int16List? samples, SinkNow? report}) {
+    final action = core.musicPlayout(
+      buffer: _buffer, event: event, now: clock().microsecondsSinceEpoch, at: at,
+      frames: frames, waiting: report?.waiting ?? 0, dry: report?.dry ?? 0,
+    );
+    _buffer = action.buffer;
+    if (action.restart || _buffer.closed) {
+      _lowTimer?.cancel();
+      _held.clear();
     }
-    _priming = false;
-    _given = 0;
-    _fill = null;
-    _dry = -1;
-    _paused = !_playing;
-    final held = _held.toList();
-    _held.clear();
-    _heldFrames = 0;
-    for (final lr in held) {
-      _give(lr);
+    // Overflow discards the old buffer immediately. When a new batch replaces
+    // it after a gap, silence the player first, then clear it before queuing.
+    if (action.clear && !action.hold) unawaited(sink.clear().catchError((_) {}));
+    if (action.hear case final on?) {
+      onHeard(on);
+      _tune(closing: action.close);
+    }
+    if (action.close) unawaited(sink.close().catchError((_) {}));
+    if (action.why case final word?) onGiveUp(LosslessWhy.values.byName(word));
+    if (_buffer.closed) return;
+    if (action.hold) {
+      if (action.clear) unawaited(sink.clear().catchError((_) {}));
+      _held.add(samples!);
+    }
+    if (action.open) unawaited(_open());
+    if (action.silence) unawaited(_silence());
+    if (action.flush) {
+      final held = _held.toList();
+      _held.clear();
+      held.forEach(_give);
+    }
+    if (action.gap != 0) _give(Int16List(action.gap * 2));
+    if (action.write) {
+      _give(switch (_buffer.adjust) {
+        1 => Drift.fewer(samples!),
+        -1 => Drift.more(samples!),
+        _ => samples!,
+      });
+    }
+    if (action.watch case final ms?) {
+      _lowTimer?.cancel();
+      _lowTimer = Timer(Duration(milliseconds: ms), () => _step(core.MusicBufferEvent.low));
     }
   }
 
-  Int16List _even(Int16List lr) {
-    final fill = _fill;
-    if (fill == null) return lr;
-    final off = fill - start;
-    if (_evening == 0 && off.abs() > driftMost) _evening = off > 0 ? 1 : -1;
-    if (_evening != 0 && off * _evening < driftNear) _evening = 0;
-    if (_evening == 0) return lr;
-    evened++;
-    return _evening > 0 ? Drift.fewer(lr) : Drift.more(lr);
+  Future<void> _open() async {
+    final ok = await sink.open(device).catchError((_) => false);
+    _step(ok ? core.MusicBufferEvent.opened : core.MusicBufferEvent.failed);
+  }
+
+  Future<void> _silence() async {
+    await sink.set(volume: _volume, silent: true).catchError((_) {});
+    _step(core.MusicBufferEvent.ready);
   }
 
   void _give(Int16List lr) {
-    final n = lr.length ~/ 2;
+    final step = core.musicStereo(lr, _peaks.length);
+    final n = step.frames;
     written += n;
-    _given += n;
-    _flying += n;
-    var peak = 0;
-    for (final v in lr) {
-      peak = math.max(peak, v.abs());
-    }
-    _peaks.add((to: written, peak: peak / 32768));
-    if (_peaks.length > 200) _peaks.removeAt(0);
-    final bytes = ByteData(lr.length * 2);
-    for (var i = 0; i < lr.length; i++) {
-      bytes.setInt16(i * 2, lr[i], Endian.little);
-    }
-    unawaited(sink.write(bytes.buffer.asUint8List()).then((now) => _said(n, now)).catchError((_) => _said(n, null)));
-  }
-
-  void _said(int frames, SinkNow? now) {
-    _flying = math.max(0, _flying - frames);
-    if (_closed) return;
-    if (now == null) return _giveUp(LosslessWhy.sink);
-    // What ran out while it waited to begin is no trouble.
-    final ran = _dry >= 0 && now.dry > _dry;
-    if (_priming) return;
-    _dry = now.dry;
-    _waiting = now.waiting;
-    if (ran) {
-      // It ran out though it was not foreseen ([_runLow]): begun again.
-      _restart();
-      _trouble(quiet: _paused);
-      return;
-    }
-    // Smoothed over some seconds, as what comes does not come evenly; with what was given and not answered for yet.
-    final f = _fill, fill = (_waiting + _flying).toDouble();
-    _fill = f == null ? fill : f + (fill - f) * 0.02;
-    _watchLow();
-    if (!_heard && _given - _waiting - _flying >= proving) _hear(true);
-  }
-
-  /// Told when no more has come and little is left: [low] frames before the player runs out.
-  void _watchLow() {
-    _lowTimer?.cancel();
-    final ms = (_waiting + _flying - low) * 1000 ~/ losslessRate;
-    _lowTimer = Timer(Duration(milliseconds: math.max(0, ms)), _runLow);
-  }
-
-  void _runLow() {
-    if (_closed || _priming) return;
-    _restart();
-    // Nothing coming is trouble only where something should be: paused, the Opus has nothing in it either.
-    _trouble(quiet: _paused || !_playing);
-  }
-
-  /// Waits for [start] again, with what the player has left played out.
-  void _restart() {
-    _lowTimer?.cancel();
-    _priming = true;
-    _given = 0;
-    _fill = null;
-    _evening = 0;
-    _held.clear();
-    _heldFrames = 0;
-  }
-
-  /// Everything from the beginning: nothing that came is kept.
-  void _reset() {
-    _restart();
-    _next = null;
-    _waiting = 0;
-    unawaited(sink.clear().catchError((_) {}));
-  }
-
-  /// Not clean: the Opus is heard at once, and the second to prove begins again. [quiet]: it counts for nothing more.
-  void _trouble({bool quiet = false}) {
-    _hear(false);
-    _given = 0;
-    if (quiet) return;
-    final now = clock();
-    _troubles.removeWhere((t) => now.difference(t) >= strikeWindow);
-    _troubles.add(now);
-    if (_troubles.length >= strikes) _giveUp(LosslessWhy.slow);
-  }
-
-  void _hear(bool on) {
-    if (_heard == on) return;
-    _heard = on;
-    onHeard(on);
-    _tune();
+    _peaks.removeRange(0, step.discard);
+    _peaks.add((to: written, peak: step.peak));
+    unawaited(sink.write(step.pcm).then<void>((now) {
+      _step(now == null ? core.MusicBufferEvent.failed : core.MusicBufferEvent.report, frames: n, report: now);
+    }, onError: (Object _) => _step(core.MusicBufferEvent.failed)));
   }
 
   // --- how loud, and where ---------------------------------------------------------------------------------------------
@@ -360,32 +192,19 @@ class LosslessEar {
     _tune();
   }
 
-  void _tune() {
-    if (_opened && !_closed) unawaited(sink.set(volume: _volume, silent: _silent || !_heard).catchError((_) {}));
+  void _tune({bool closing = false}) {
+    final silent = core.musicSink(buffer: _buffer, silent: _silent, closing: closing);
+    if (silent != null) unawaited(sink.set(volume: _volume, silent: silent).catchError((_) {}));
   }
 
   void output(String to) {
     if (to == device) return;
     device = to;
-    if (_opened && !_closed) unawaited(sink.output(to).catchError((_) {}));
-  }
-
-  void _giveUp(LosslessWhy why) {
-    if (_closed) return;
-    close();
-    onGiveUp(why);
+    if (_buffer.opened && !_buffer.closed) unawaited(sink.output(to).catchError((_) {}));
   }
 
   /// Ends it: the Opus is heard, and the player is let go of.
-  void close() {
-    if (_closed) return;
-    _hear(false);
-    _closed = true;
-    _lowTimer?.cancel();
-    _held.clear();
-    _heldFrames = 0;
-    if (_opened) unawaited(sink.close().catchError((_) {}));
-  }
+  void close() => _step(core.MusicBufferEvent.close);
 }
 
 /// Why a listener has the Opus and not the music without loss; [word] is what is said of it between devices.
@@ -454,49 +273,41 @@ class LosslessWay {
   final Future<void> Function(Uint8List chunk) send;
   final Future<int> Function() buffered;
 
-  static const mostChunks = 5, mostWaiting = 48 * 1024;
+  static final mostChunks = LosslessEar._limits.chunks, mostWaiting = LosslessEar._limits.bytes;
 
   /// The channel is open; and it is known that the connection goes through no relay.
   bool isOpen = false, allowed = false;
-  int sent = 0, bytes = 0, dropped = 0;
+  core.MusicOutbox? _outbox;
+  int get sent => _outbox?.sent ?? 0;
+  int get bytes => _outbox?.bytes ?? 0;
+  int get dropped => _outbox?.dropped ?? 0;
   final List<Uint8List> _held = [];
-  int _waiting = 0;
-  bool _asking = false;
 
   void push(Uint8List chunk) {
-    if (!isOpen || !allowed) {
-      _held.clear();
-      return;
-    }
     _held.add(chunk);
-    _drain();
-    while (_held.length > mostChunks) {
-      _held.removeAt(0);
-      dropped++;
-    }
-    unawaited(_ask());
+    _batch(push: true);
   }
 
-  void _drain() {
-    while (_held.isNotEmpty && _waiting + _held.first.length <= mostWaiting) {
-      final c = _held.removeAt(0);
-      _waiting += c.length;
-      sent++;
-      bytes += c.length;
+  void _batch({required bool push, int? waiting}) {
+    final plan = core.musicBatch(
+      previous: _outbox, sizes: [for (final chunk in _held) chunk.length],
+      open: isOpen, allowed: allowed, push: push, buffered: waiting,
+    );
+    _outbox = plan.outbox;
+    final sending = _held.take(plan.send).toList();
+    _held.removeRange(0, plan.send + plan.discard);
+    for (final c in sending) {
       unawaited(send(c).catchError((_) {}));
     }
+    if (plan.ask) unawaited(_ask());
   }
 
   Future<void> _ask() async {
-    if (_asking) return;
-    _asking = true;
+    int? waiting;
     try {
-      _waiting = await buffered();
-      if (isOpen && allowed) _drain();
-    } catch (_) {
-    } finally {
-      _asking = false;
-    }
+      waiting = await buffered();
+    } catch (_) {}
+    _batch(push: false, waiting: waiting);
   }
 }
 
@@ -534,169 +345,36 @@ class LosslessDesk {
   /// How many it begins with, and never more.
   static const begins = 6;
 
-  /// This many chunks dropped within [dropWindow], and the listener has the Opus for a while: [rests], and longer each time.
-  static const dropsMost = 10, dropWindow = Duration(seconds: 10);
-  static const rests = [Duration(minutes: 1), Duration(minutes: 2), Duration(minutes: 4), Duration(minutes: 8)];
+  core.MusicDistribution? _state;
+  bool get isEmpty => _state?.listeners.isEmpty ?? true;
+  int get cap => _state?.cap ?? begins;
+  int get having => _state?.having ?? 0;
+  double get bitsPerSecond => _state?.bits ?? 0;
 
-  /// Kept up with for this long and the next rest is a short one again.
-  static const wellAfter = Duration(minutes: 10);
-
-  /// With no such trouble for this long, one more may have it than the last left.
-  static const growsEvery = Duration(minutes: 5);
-
-  /// A connection often begins through the relay and goes on directly a moment later: said only past this.
-  static const relayedFor = Duration(seconds: 10);
-
-  final Map<String, _Desked> _all = {};
-  bool get isEmpty => _all.isEmpty;
-
-  /// How many may have it now: fewer once several at a time could not be kept up with, which is this device's own
-  /// connection and not theirs.
-  int cap = begins;
-  DateTime? _capAt, _lookedAt;
-
-  /// How many have it, and what it takes, in bits a second, over the last look.
-  int get having => _all.values.where((d) => d.has && d.open && d.relaySince == null).length;
-  double bitsPerSecond = 0;
-
-  /// [id] asked for the music: [wants] it without loss, or only might ([LosslessEnd] follows).
-  void asked(String id, {required bool wants}) => (_all[id] ??= _Desked()).wants = wants;
-
-  /// [id]'s connection has been made, with a channel or without one.
-  void offered(String id, {required bool channel}) {
-    final d = _all[id] ??= _Desked();
-    d
-      ..room = channel
-      ..has = channel
-      ..open = false
-      ..full = false
-      ..bytes = 0
-      ..dropped = 0
-      ..since = clock()
-      ..relaySince = null
-      ..relaySaid = false;
-    d.drops.clear();
+  void _update(String action, {String id = '', bool on = false, bool slow = false,
+      Map<String, LosslessState> reports = const {}}) {
+    _state = core.musicDistribute(state: _state, action: action, id: id, on: on, slow: slow,
+      now: clock().millisecondsSinceEpoch, reports: [
+        for (final entry in reports.entries)
+          (id: entry.key, bytes: entry.value.bytes, dropped: entry.value.dropped, open: entry.value.open, relay: entry.value.relay),
+      ]);
   }
 
-  /// [id] said it is not to be sent it, or is again; [slow] where it could not keep up.
-  void said(String id, {required bool wants, bool slow = false}) {
-    final d = _all[id];
-    if (d == null) return;
-    d.wants = wants || slow;
-    if (slow && d.has) _rest(d);
-  }
+  void asked(String id, {required bool wants}) => _update('ask', id: id, on: wants);
+  void offered(String id, {required bool channel}) => _update('offer', id: id, on: channel);
+  void said(String id, {required bool wants, bool slow = false}) => _update('say', id: id, on: wants, slow: slow);
+  void gone(String id) => _update('leave', id: id);
+  void clear() => _state = null;
 
-  void gone(String id) => _all.remove(id);
-
-  void clear() {
-    _all.clear();
-    cap = begins;
-    _capAt = _lookedAt = null;
-    bitsPerSecond = 0;
-  }
-
-  void _rest(_Desked d) {
-    final now = clock();
-    if (d.since != null && now.difference(d.since!) > wellAfter) d.rested = 0;
-    d.until = now.add(rests[math.min(d.rested, rests.length - 1)]);
-    d.rested++;
-  }
-
-  /// Looks at how it goes, [now] for each who is sent it, and says what is to be done. Once a second.
   List<LosslessDo> look(Map<String, LosslessState> now) {
-    final at = clock();
-    final out = <LosslessDo>[];
-    final passed = _lookedAt == null ? 0.0 : at.difference(_lookedAt!).inMilliseconds / 1000;
-    _lookedAt = at;
-    var bytes = 0;
-    final struggling = <String>[];
-    bool resting(_Desked d) => d.until != null && at.isBefore(d.until!);
-
-    for (final MapEntry(key: id, value: d) in _all.entries) {
-      final s = now[id];
-      d.open = s?.open ?? false;
-      if (s == null) continue;
-      bytes += math.max(0, s.bytes - d.bytes);
-      d.bytes = s.bytes;
-      if (s.dropped > d.dropped) d.drops.add((at: at, n: s.dropped - d.dropped));
-      d.dropped = s.dropped;
-      d.drops.removeWhere((x) => at.difference(x.at) >= dropWindow);
-      if (d.has && d.drops.fold(0, (sum, x) => sum + x.n) >= dropsMost) struggling.add(id);
-      if (s.relay == true) {
-        d.relaySince ??= at;
-      } else if (s.relay == false) {
-        d.relaySince = null;
-      }
-    }
-    if (passed > 0) bitsPerSecond = bytes * 8 / passed;
-
-    // Several at once: what goes out of here is too much, and the one who began last is let go of (below). One: theirs is.
-    if (struggling.length > 1) {
-      cap = math.max(1, math.min(cap, _all.values.where((d) => d.has).length) - 1);
-      _capAt = at;
-      for (final id in struggling) {
-        _all[id]!.drops.clear();
-      }
-    } else if (struggling.length == 1) {
-      _rest(_all[struggling.single]!);
-    } else if (cap < begins && at.difference(_capAt!) >= growsEvery) {
-      cap++;
-      _capAt = at;
-    }
-
-    for (final MapEntry(key: id, value: d) in _all.entries) {
-      if (!d.has) continue;
-      if (!d.wants || resting(d)) {
-        d
-          ..has = false
-          ..since = at;
-        out.add(LosslessEnd(id, d.wants ? LosslessWhy.slow : LosslessWhy.off));
-        continue;
-      }
-      final relayed = d.relaySince != null && at.difference(d.relaySince!) >= relayedFor;
-      if (relayed != d.relaySaid) {
-        d.relaySaid = relayed;
-        out.add(LosslessTell(id, relayed ? LosslessWhy.relay : null));
-      }
-    }
-    // Past the cap: the newest go. One whose connection goes through the relay is sent nothing, and takes no place.
-    final has = _all.entries.where((e) => e.value.has && e.value.relaySince == null).toList()..sort((a, b) => a.value.since!.compareTo(b.value.since!));
-    while (has.length > cap) {
-      final last = has.removeLast();
-      last.value
-        ..has = false
-        ..full = true
-        ..since = at;
-      out.add(LosslessEnd(last.key, LosslessWhy.full));
-    }
-    // And room: whoever may have it and doesn't, the one waiting longest first.
-    final waiting = _all.entries.where((e) => !e.value.has && e.value.room && e.value.wants && !resting(e.value)).toList()..sort((a, b) => a.value.since!.compareTo(b.value.since!));
-    for (final e in waiting) {
-      final d = e.value;
-      if (has.length >= cap) {
-        if (!d.full) out.add(LosslessTell(e.key, LosslessWhy.full));
-        d.full = true;
-        continue;
-      }
-      d
-        ..has = true
-        ..full = false
-        ..since = at
-        ..bytes = 0
-        ..dropped = 0;
-      d.drops.clear();
-      has.add(e);
-      out.add(LosslessBegin(e.key));
-    }
-    return out;
+    _update('look', reports: now);
+    return [
+      for (final command in _state!.instructions)
+        switch (command.action) {
+          'begin' => LosslessBegin(command.id),
+          'end' => LosslessEnd(command.id, LosslessWhy.values.byName(command.why!)),
+          _ => LosslessTell(command.id, LosslessWhy.said(command.why)),
+        },
+    ];
   }
-}
-
-class _Desked {
-  bool wants = false, room = false, has = false, open = false, full = false, relaySaid = false;
-  int bytes = 0, dropped = 0, rested = 0;
-  final List<({DateTime at, int n})> drops = [];
-
-  /// When it began, or was last ended: since when it has had it, or waited for it.
-  DateTime? since, until, relaySince;
 }

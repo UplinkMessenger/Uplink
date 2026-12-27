@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -21,23 +22,20 @@ import '../../l10n/words.dart';
 /// fetch it by itself (automatic updates off, or a copy that can't replace itself). [short] leaves the app's name out,
 /// for a column too narrow for it.
 String? updateWords(UpdateState u, {bool short = false}) {
-  final version = u.available;
-  if (version == null || version.isEmpty) return null;
-  final what = short ? version : 'Uplink $version';
-  final fetchedByItself = u.auto && u.canInstall;
-  return switch (u.phase) {
-    'available' || 'downloading' when fetchedByItself => null,
-    'available' => '$what is out',
-    'ready' => '$what is ready',
-    'downloading' => 'Getting $what${u.progress == null ? '' : ' · ${(u.progress! * 100).round()}%'}',
-    'installing' => 'Installing $what…',
-    _ => null,
+  final kind = core.updateNotice(version: u.available, phase: u.phase, automatic: u.auto, canInstall: u.canInstall);
+  final what = short ? u.available : 'Uplink ${u.available}';
+  return switch (kind) {
+    core.UpdateNoticeKind.available => '$what is out',
+    core.UpdateNoticeKind.ready => '$what is ready',
+    core.UpdateNoticeKind.getting => 'Getting $what${u.progress == null ? '' : ' · ${(u.progress! * 100).round()}%'}',
+    core.UpdateNoticeKind.installing => 'Installing $what…',
+    core.UpdateNoticeKind.hidden => null,
   };
 }
 
 /// Where the app's update stands, heard once for every place that shows it: the card at the top of the list
 /// ([UpdateCard]) and, on a computer, the banner across the top of the window ([UpdateUnder]).
-class UpdateNotice extends ChangeNotifier {
+class UpdateNotice extends ChangeNotifier with WidgetsBindingObserver {
   UpdateNotice._();
   static final instance = UpdateNotice._();
 
@@ -46,35 +44,70 @@ class UpdateNotice extends ChangeNotifier {
   StreamSubscription<UpdateState>? _sub;
 
   Object? _from;
+  bool _watching = false;
+
+  /// The version told of so far, and whether it stood in the window when that was last asked ([shownIn]).
+  String? _told;
+  bool _stands = false;
 
   /// Begins hearing it (once for the app's updates), and asks where it stands now, as each card or banner comes.
   void listen() {
+    if (!_watching) {
+      _watching = true;
+      WidgetsBinding.instance.addObserver(this);
+    }
     final updates = Sms.instance.updates;
     if (!identical(_from, updates)) {
       unawaited(_sub?.cancel());
       _from = updates;
       _sub = updates.stream.listen(_heard);
     }
-    Sms.instance.update().then(_heard).catchError((_) {});
+    Sms.instance.update().then((u) {
+      _heard(u);
+      tell();
+    }).catchError((_) {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) tell();
   }
 
   void _heard(UpdateState u) {
+    // What stands there already goes on, whatever comes of it.
+    if (_stands) _told = u.available ?? _told;
     _update = u;
+    notifyListeners();
+  }
+
+  /// A moment for a new version to come in, which moves everything under it: the app coming to the front, or a page
+  /// opened ([UpdateWatch]). One found in between waits for the next, so nothing moves under a finger.
+  void tell() {
+    final version = _update.available;
+    if (version == null || version == _told) return;
+    _told = version;
     notifyListeners();
   }
 
   /// Puts it away for this version ([AppState] `update_dismissed`): it comes back for the next.
   void dismiss(AppState app) => app.set('update_dismissed', _update.available ?? '');
 
-  /// Whether there is something to say that hasn't been put away.
-  bool shownIn(AppState app) => updateWords(_update) != null && app.choice('update_dismissed', '') != _update.available;
+  /// Whether there is something to say that hasn't been put away, and has come in ([tell]).
+  bool shownIn(AppState app) => _stands = core.windowBanner(visible: updateWords(_update) != null, told: _told, available: _update.available, dismissed: app.choice('update_dismissed', ''));
 
   /// Update now, or Relaunch now once it is in place.
   void act() => _update.phase == 'ready' ? Sms.instance.updateInstall() : Sms.instance.updateCheck(install: true);
 
   /// A test's or a picture's: as if the app had said [u].
   @visibleForTesting
-  void debugSet(UpdateState u) => _heard(u);
+  void debugSet(UpdateState u) {
+    _heard(u);
+    tell();
+  }
+
+  /// As [debugSet], with nobody opening a page or coming to the window just then.
+  @visibleForTesting
+  void debugHear(UpdateState u) => _heard(u);
 }
 
 /// The indigo to violet to pink the update is drawn in: the one thing on the page that is not the page's own colours.
@@ -194,11 +227,15 @@ class _UpdateCardState extends State<UpdateCard> {
   }
 }
 
-/// Asks for a look for a newer version each time a page opens or is come back to. Android answers no oftener than
-/// every five minutes (Updater.pageCheck), so walking through the app is one question to the site, not one a page.
+/// Asks for a look for a newer version each time a page opens or is come back to, and lets one found before in
+/// ([UpdateNotice.tell]). Android answers no oftener than every five minutes (Updater.pageCheck), so walking through the
+/// app is one question to the site, not one a page.
 class UpdateWatch extends NavigatorObserver {
   void _look(Route<dynamic>? route) {
-    if (route is PageRoute) Sms.instance.updateOnPage().catchError((_) {});
+    if (route is! PageRoute) return;
+    Sms.instance.updateOnPage().catchError((_) {});
+    // A navigator can open its first page while everything is being built.
+    scheduleMicrotask(UpdateNotice.instance.tell);
   }
 
   @override
@@ -211,7 +248,8 @@ class UpdateWatch extends NavigatorObserver {
 /// A computer's window under its title bar: [child], and while there is an update to tell of, a banner over it across
 /// the whole window, the rail, the list and the page alike: the card's gradient and sparkles, what version and where it
 /// stands, Relaunch now once it is in place (Update now before), and a cross that puts it away for that version. It
-/// moves what is under it down, whichever page is open, and is the one place in the window that says it.
+/// moves what is under it down, whichever page is open, and so comes in only at a moment for it ([UpdateNotice.tell]). It
+/// is the one place in the window that says it.
 class UpdateUnder extends StatefulWidget {
   const UpdateUnder({super.key, required this.child});
   final Widget child;

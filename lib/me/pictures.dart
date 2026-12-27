@@ -1,7 +1,5 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
-import 'package:pointycastle/export.dart' show SHA256Digest;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Profile pictures of people on Uplink, by their id on the hub: a friend's comes with their profile; someone in a
 /// space says only their picture's [hashOf] when they come in, and the picture itself is asked of them when someone
@@ -12,36 +10,36 @@ import 'package:pointycastle/export.dart' show SHA256Digest;
 class ProfilePictures extends ChangeNotifier {
   ProfilePictures._();
   static final ProfilePictures instance = ProfilePictures._();
+  static final _layout = core.profileLayout();
 
   /// The longest a picture may be, as base64: a sharp one ([sharpMost]) with room to spare. A friend's profile
   /// carries the sharp one (`pp`) and the small (`p`) together in one packet of the hub's 60 KB.
-  static const most = 48000;
+  static final most = _layout.most;
 
   /// The longest builds from before 0.10.4 take (`p`); what a picture was made at until then.
-  static const oldMost = 24000;
+  static final oldMost = _layout.oldMost;
 
   /// What this person's own pictures are made at most: the one shown, and the stand-in for builds from before.
-  static const sharpMost = 40000;
-  static const smallMost = 14000;
+  static final sharpMost = _layout.sharpMost;
+  static final smallMost = _layout.smallMost;
   // The sharp one's side in pixels, at its largest.
-  static const sharpSide = 256;
+  static final sharpSide = _layout.sharpSide;
 
   /// This person's own picture as it is kept for their own screens alone (never sent): large enough for a profile's
   /// big face on a sharp screen (the one sent is at most [sharpSide] across and squeezed under [sharpMost]).
-  static const fullSide = 640;
-  static const fullMost = 280000;
+  static final fullSide = _layout.fullSide;
+  static final fullMost = _layout.fullMost;
 
   /// A profile's banner picture (GMFB-34: a banner of your own, where there were ten ready-made ones): three wide to
   /// one high, [bannerWide] pixels across at its largest, a base64 JPEG of at most [bannerMost] characters. It rides in
   /// the same packet as the pictures above where there is room (lib/friends/buddies.dart), so it is kept small: drawn
   /// some 90 points high under a face and a name, it needs no more.
-  static const bannerWide = 480;
-  static const bannerShape = 3.0;
-  static const bannerMost = 12000;
+  static final bannerWide = _layout.bannerWidths.first;
+  static final bannerShape = _layout.bannerShape;
+  static final bannerMost = _layout.bannerMost;
 
   /// Whether [picture] can be a banner as sent or kept: base64, and no longer than [bannerMost].
-  static bool goodBanner(String picture) => picture.isNotEmpty && picture.length <= bannerMost && _b64.hasMatch(picture);
-  static final _b64 = RegExp(r'^[A-Za-z0-9+/=]+$');
+  static bool goodBanner(String picture) => core.profileBannerFits(picture);
 
   // Each person's picture here, by their id, with the mark a greeting would name it by; `marked` where that mark is
   // another picture's (the small one's, [keep]'s `markOf`), not this one's own.
@@ -51,8 +49,7 @@ class ProfilePictures extends ChangeNotifier {
   static String hashOf(String picture) {
     if (picture.isEmpty) return '';
     hashesMade++;
-    final d = SHA256Digest().process(Uint8List.fromList(utf8.encode(picture)));
-    return [for (final b in d.take(6)) b.toRadixString(16).padLeft(2, '0')].join();
+    return core.profileMark(picture);
   }
 
   /// [hashOf] this person's own [picture], which a space's greeting carries: the same picture is said in every room
@@ -82,20 +79,18 @@ class ProfilePictures extends ChangeNotifier {
   /// Keeps [picture] as [id]'s, marked as [markOf] (the small one a space's greeting names by [hashOf]) where given.
   /// An empty one forgets theirs; one too long, or not base64, is not kept.
   void keep(String id, String picture, {String? markOf}) {
-    if (id.isEmpty) return;
-    if (picture.isEmpty) {
+    final had = _by[id];
+    final change = core.profilePhotoChange(
+      id: id, empty: picture.isEmpty, same: had?.picture == picture, marked: had?.marked ?? false, hasMark: markOf?.isNotEmpty ?? false, selfMark: markOf == picture,
+    );
+    if (change == core.PhotoChange.skip) return;
+    if (change == core.PhotoChange.forget) {
       if (_by.remove(id) != null) notifyListeners();
       return;
     }
-    // Someone with no sharper picture than the small one says that one alone: named by itself, not by another.
-    final marked = markOf != null && markOf.isNotEmpty && markOf != picture;
-    final had = _by[id];
-    // The one kept already, under its own mark (a friend's packet with their picture as it was): it was read through
-    // when it was kept and its mark is the one had, with no need to read and hash up to 48,000 characters again to
-    // find that out.
-    if (!marked && had != null && !had.marked && had.picture == picture) return;
-    if (picture.length > most || !RegExp(r'^[A-Za-z0-9+/=]+$').hasMatch(picture)) return;
-    final hash = hashOf(marked ? markOf : picture);
+    if (!core.profilePhotoFits(picture)) return;
+    final marked = change == core.PhotoChange.small;
+    final hash = hashOf(marked ? markOf! : picture);
     if (had?.hash == hash && had?.picture == picture) return;
     _by[id] = (hash: hash, picture: picture, marked: marked);
     notifyListeners();

@@ -8,19 +8,12 @@ import '../../relay_host/relay_stats.dart';
 
 /// The same device choice in a circle and in Settings. The switch reflects
 /// intent. Approval and link status are separate, even while the app is offline.
-class LocalRelaySwitch extends StatelessWidget {
-  const LocalRelaySwitch({super.key, required this.host, required this.offers, required this.room, required this.name});
-
-  final RelayHosting host;
-  final RelayOffers offers;
-  final String room, name;
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
-    valueListenable: offers.switching,
-    builder: (context, busy, _) => GlacierSwitch(
+/// A row with it is pressed anywhere, so it is drawn again by whoever listens to
+/// [RelayOffers.switching].
+GlacierSwitch localRelaySwitch(BuildContext context, {Key? key, required RelayHosting host, required RelayOffers offers, required String room, required String name}) => GlacierSwitch(
+      key: key,
       checked: host.circlesChosen.contains(room),
-      disabled: busy != null || host.state == HostState.starting,
+      disabled: offers.switching.value != null || host.state == HostState.starting,
       ariaLabel: 'Host a relay for {circle}'.tf({'circle': name}),
       onCheckedChange: (enabled) async {
         // The dashboard replaces this row while the first launch is in progress.
@@ -28,9 +21,7 @@ class LocalRelaySwitch extends StatelessWidget {
         final problem = await offers.setLocalCircle(host, room, enabled);
         if (problem != null) toasts.toast(message: Text(problem.t), tone: GlacierToastTone.danger);
       },
-    ),
-  );
-}
+    );
 
 String localRelayStatus(RelayHosting host, HostCircleState state) {
   if (state == HostCircleState.declined) return 'Declined'.t;

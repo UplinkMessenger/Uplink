@@ -31,6 +31,7 @@ import 'package:ghost_messaging/voice/channels.dart' show SpaceThreadEntry;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/circle_sample.dart';
 
 void main() {

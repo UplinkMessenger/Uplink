@@ -58,7 +58,7 @@ Seven independent product defects have regression tests. For each check, we rest
 | Public Files viewer | The image extension list omitted `.apng`. | [File kinds](../../../test/files/deal_link_test.dart) |
 | Circle chat | Two messages sent in the same millisecond appeared in reverse order. | [Same-tick sends](../../../test/circles/claude_circle_test.dart) |
 | Assistant DMs | An instant reply and the next prompt could share a timestamp and sort by random ID. | [Reply order after reload and out-of-order delivery](../../../test/claude/claude_dm_test.dart) |
-| Polls | A withdrawal in the same clock tick as the vote was ignored. | [Vote and withdrawal across two devices](../../../test/voice/space_votes_test.dart) |
+| Polls | A withdrawal in the same clock tick as the vote was ignored. | [Vote and withdrawal across two devices](https://github.com/UplinkMessenger/core/blob/main/src/spaces/room/tests.rs) |
 | Marketplace | The app tried to read the first segment of an empty path when decoding a response from `GET /market`. | [Root responses and refusals](../../../test/market/market_state_test.dart) |
 | Friends | A pending save notified a disposed friends list after account closure. | [Account closure during a save](../../../test/friends/relay_journey_test.dart) |
 | Reminders | The reminder text overflowed its row on a phone. | [Composer reminder](../../../test/plugins/plugin_surfaces_test.dart) |

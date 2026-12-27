@@ -5,17 +5,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import '../support/direct_world.dart' show PlainCarrier;
 import '../support/fake_friends.dart';
 
 /// The copies an account's devices pass each other of what is said with friends by username (GMFB-21;
-/// lib/friends/friends.dart, copyKind), as a device that has only just opened takes them: Matt, 2026-11-23, "messages
+/// native/core/src/friends/copies.rs), as a device that has only just opened takes them: Matt, 2026-11-23, "messages
 /// are not in sync across mobile and desktop". The phone under it is a stand-in channel, as test/net/p2p_net_test.dart's.
 
 /// Waits for [ok], however long the machine takes (five seconds at most), not for a length of time.
@@ -33,13 +35,14 @@ void main() {
   final samKey = NetCrypto.netKey(NetCrypto.conversationKey(me, sam.public)!);
   late Map<String, String> secrets;
 
-  /// What the phone was asked to keep with the conversations: (method, address, words).
-  late List<(String, String, String)> kept;
+  /// The conversations of the app.
+  late UsernameChats chats;
 
-  setUp(() {
+  setUp(() async {
     HttpOverrides.global = null;
     secrets = {};
-    kept = [];
+    UsernameChats.app = chats = UsernameChats(buddies: () => [Buddy.fromJson({'u': 'sam', 'i': sam.id, 'k': base64Encode(sam.public), 's': 'yes'})!]);
+    await chats.open();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       final a = call.arguments is Map ? call.arguments as Map : const {};
       switch (call.method) {
@@ -67,9 +70,6 @@ void main() {
           return null;
         case 'secretRead':
           return secrets['${a['name']}'];
-        case 'netTextOut' || 'netTextIn':
-          kept.add((call.method, '${a['address']}', '${a['body']}'));
-          return kept.length;
       }
       return null;
     });
@@ -78,11 +78,13 @@ void main() {
     await Friends.instance.shutdown();
     Friends.instance = null;
     await Net.instance.shutdown();
+    await chats.close();
+    UsernameChats.app = null;
   });
 
   /// A copy as the account's other device sends it: to the account's own name, sealed with the account's key.
   Uint8List copyOf(Uint8List mineKey, {required String id, required String words, required bool out}) {
-    final e = Envelope(kind: Friends.copyKind, body: {'a': '@sam', 't': words, 'i': id, 'at': 1700000000000, 'o': out});
+    final e = Envelope(kind: Own.copy, body: {'a': '@sam', 't': words, 'i': id, 'at': 1700000000000, 'o': out});
     return Packet.wrap(from: me.id, sealed: true, payload: NetCrypto.seal(mineKey, e.encode()));
   }
 
@@ -99,8 +101,9 @@ void main() {
     // What the relay kept for this device, handed over as it signs in: what the phone wrote to Sam, and his answer.
     hub.take(copyOf(mineKey, id: 'a' * 32, words: 'on my way', out: true), from: me.id);
     hub.take(copyOf(mineKey, id: 'b' * 32, words: 'see you at 7', out: false), from: me.id);
-    await _until(() => kept.length == 2, 'both copies are kept with the conversation');
-    expect(kept, [('netTextOut', '@sam', 'on my way'), ('netTextIn', '@sam', 'see you at 7')]);
+    await _until(() => chats.withAddress('@sam')?.last?.body == 'see you at 7', 'both copies are kept with the conversation');
+    final kept = await chats.messages(chats.withAddress('@sam')!.id, 0);
+    expect([for (final row in kept.reversed) (row['body'], row['outgoing'])], [('on my way', true), ('see you at 7', false)]);
   });
 
   test('the account\'s key goes with the routes: the next account signed in here does not open copies with the last one\'s', () async {
@@ -128,8 +131,8 @@ void main() {
     await first.start(app);
     expect(await first.sendText('@ben', 'Dinner at 8?'), isTrue);
     // (Beside it, the device's one asking for its account's history, GMFB-53.)
-    await _until(() => phone.mineSent.any((e) => e.kind == Friends.copyKind), 'the copy went to the account\'s other devices');
-    final copy = phone.mineSent.where((e) => e.kind == Friends.copyKind).single;
+    await _until(() => phone.mineSent.any((e) => e.kind == Own.copy), 'the copy went to the account\'s other devices');
+    final copy = phone.mineSent.where((e) => e.kind == Own.copy).single;
     await first.shutdown();
 
     // The app opened again, with the choices it kept; the relay hands over what the Mac passed on meanwhile.

@@ -8,6 +8,7 @@ import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
+import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
 
 Future<void> until(bool Function() done) async {
@@ -19,33 +20,34 @@ Future<void> until(bool Function() done) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    Friends.historyPace = Duration.zero;
-    Friends.sinceSettle = Duration.zero;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
   });
 
   group('the list', () {
-    test('a device with an account has Notes, pinned at the top, empty or not; one without has none', () {
+    test('a device with an account has Notes, pinned at the top, empty or not; one without has none', () async {
       var account = true;
-      final chats = UsernameChats(save: () {}, buddies: () => const [], notes: () => account);
-      final shown = chats.sorted();
-      expect(shown.map((t) => t.address), [notesAddress]);
-      expect(shown.single.pinned, isTrue, reason: 'pinned to the top when first made');
-      expect(chats.person(notesAddress)['name'], 'Notes');
-      expect(chats.conversation(shown.single)['snippet'], '');
+      final chats = UsernameChats(buddies: () => const [], notes: () => account);
+      await chats.open();
+      final shown = (await chats.sorted()).single;
+      expect(shown.address, notesAddress);
+      expect(shown.pinned, isTrue, reason: 'pinned to the top when first made');
+      expect(chats.friends.person(notesAddress)['name'], 'Notes');
+      expect(chats.conversation(shown)['snippet'], '');
       // Unpinned by the person, it stays unpinned.
-      shown.single.pinned = false;
-      expect(chats.sorted().single.pinned, isFalse);
+      await chats.flag('pinned', shown.id, false);
+      expect((await chats.sorted()).single.pinned, isFalse);
       account = false;
-      expect(chats.sorted(), isEmpty);
-      expect(UsernameChats(save: () {}, buddies: () => const []).sorted(), isEmpty, reason: 'a store told nothing keeps none');
+      expect(await chats.sorted(), isEmpty);
+      final untold = UsernameChats(buddies: () => const []);
+      await untold.open();
+      expect(await untold.sorted(), isEmpty, reason: 'a store told nothing keeps none');
     });
 
-    test('notes are listed by their words, never "You:"', () {
-      final chats = UsernameChats(save: () {}, buddies: () => const [], notes: () => true);
-      final t = chats.threadWith(notesAddress);
-      chats.textOut(notesAddress, 'Buy oat milk', at: 1000);
-      expect(chats.conversation(t)['snippet'], 'Buy oat milk');
+    test('notes are listed by their words, never "You:"', () async {
+      final chats = UsernameChats(buddies: () => const [], notes: () => true);
+      await chats.open();
+      await chats.textOut(notesAddress, 'Buy oat milk', at: 1000);
+      expect(chats.conversation(chats.withAddress(notesAddress)!)['snippet'], 'Buy oat milk');
     });
 
     test('no username can be the notes\' address', () {

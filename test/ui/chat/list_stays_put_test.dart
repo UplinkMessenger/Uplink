@@ -4,14 +4,14 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart';
-import 'package:ghost_messaging/ui/chat/list_order.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:glacier/glacier.dart' show GlacierSearchField;
 
 import '../../support/list_harness.dart';
 
 /// The list on the screen: an old unread conversation stands near the top; read, it stays where it is for as long as the
-/// list is looked at, and goes to where its date puts it once the app is left (lib/ui/chat/list_order.dart).
+/// list is looked at, and goes to where its date puts it once the app is left (native/core/src/list/hold.rs).
 
 List<Map<String, Object?>> _phone() => [
       ListPhone.conversation(1, '+15551230001', 'See you at 7', name: 'Maya Chen', minutes: 2),
@@ -124,8 +124,8 @@ void main() {
 
   testWidgets('left alone, what was held goes to its place by itself; a finger on the list puts that off', (tester) async {
     var now = DateTime(2026, 12, 2, 9);
-    ListHold.clock = () => now;
-    addTearDown(() => ListHold.clock = DateTime.now);
+    AppCore.clock = () => now;
+    addTearDown(() => AppCore.clock = DateTime.now);
     final phone = ListPhone(_phone())..install();
     parcel(phone);
     final sheet = await loadSheet(tester);
@@ -141,17 +141,25 @@ void main() {
 
     // A finger comes down on the list and stays: its time comes and goes, and nothing moves under it.
     final finger = await tester.startGesture(tester.getCenter(find.text('Maya Chen')));
+    // Hold a scroll. A stationary long press on this row opens a menu, whose
+    // route cancels the pointer before the core's two-minute alarm.
+    await finger.moveBy(const Offset(0, -32));
+    await tester.pump();
     now = now.add(const Duration(minutes: 3));
     await tester.pump(const Duration(minutes: 3));
     await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Chat settings'), findsNothing);
     expect(_drawn(tester), held, reason: 'never under a hand');
     await finger.cancel();
     await tester.pump();
 
     // Left alone for the whole time after that: put straight, with nothing else asked of the phone.
     final asked = phone.lots.length;
-    now = now.add(const Duration(minutes: 2, seconds: 1));
-    await tester.pump(const Duration(minutes: 2, seconds: 1));
+    now = now.add(const Duration(minutes: 1, seconds: 59));
+    await tester.pump(const Duration(minutes: 1, seconds: 59));
+    expect(_drawn(tester), held, reason: 'the full delay begins when the finger lifts');
+    now = now.add(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
     await tester.pump(const Duration(milliseconds: 100));
     expect(_drawn(tester), ['Dad', 'Maya Chen', 'Priya Natarajan', 'Parcel Desk', 'Jo Park']);
     expect(phone.lots.length, asked);

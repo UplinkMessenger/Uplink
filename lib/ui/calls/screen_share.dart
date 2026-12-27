@@ -8,6 +8,7 @@
 /// cropped or mirrored.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -40,7 +41,7 @@ import '../../l10n/words.dart';
 /// Opening Discord is also available on devices without Uplink screen capture.
 bool canOfferScreenShare(VoiceSession s) {
   final route = s.route;
-  return s.canShareScreen || (route is DiscordVoiceRoute && !route.stage);
+  return core.controlsOffer(s.canShareScreen, route is DiscordVoiceRoute ? route.stage : null);
 }
 
 /// What the button says: "Share screen", or "Stop sharing" while this device shares.
@@ -189,12 +190,12 @@ class ScreenChoices extends StatefulWidget {
 
   /// How many times an empty answer is asked again before saying nothing was found, and how long between: the
   /// system's list can come a moment after it is first asked for (flutter_webrtc reports screens as it finds them).
-  static const tries = 4;
-  static const soon = Duration(milliseconds: 500);
+  static final tries = core.filmLimits().tries;
+  static final soon = Duration(milliseconds: core.filmLimits().soon);
 
   /// How often the list is asked for again while the sheet is open: a window opened since, a picture that was not
   /// ready the first time, the permission just given.
-  static const again = Duration(seconds: 2);
+  static final again = Duration(milliseconds: core.filmLimits().again);
 
   @override
   State<ScreenChoices> createState() => _ScreenChoicesState();
@@ -207,7 +208,8 @@ class _ScreenChoicesState extends State<ScreenChoices> {
   Timer? _next;
   bool _asking = false;
 
-  bool _canSound = false;
+  /// Whether the sound can go with the screen; null until the device has said, its switch keeping its place meanwhile.
+  late bool? _canSound = widget.canSound == null ? false : null;
 
   @override
   void initState() {
@@ -215,8 +217,10 @@ class _ScreenChoicesState extends State<ScreenChoices> {
     ScreenList.changed.addListener(_changed);
     unawaited(_look());
     unawaited(widget.canSound?.then((can) {
-      if (mounted && can) setState(() => _canSound = true);
-    }).catchError((_) {}));
+      if (mounted) setState(() => _canSound = can);
+    }).catchError((_) {
+      if (mounted) setState(() => _canSound = false);
+    }));
   }
 
   @override
@@ -246,13 +250,10 @@ class _ScreenChoicesState extends State<ScreenChoices> {
     }
     _asking = false;
     if (!mounted) return;
-    _asked++;
-    // An empty answer is not believed until it has been given [ScreenChoices.tries] times.
-    final sure = list.isNotEmpty || _asked >= ScreenChoices.tries;
-    // Once something was found, a later empty answer (a list asked for mid-change) does not blank the sheet.
-    final keep = list.isEmpty && (_found?.isNotEmpty ?? false);
-    if (sure && !keep) setState(() => _found = list);
-    _next = Timer(sure ? ScreenChoices.again : ScreenChoices.soon, () => unawaited(_look()));
+    final next = core.filmSources(previous: _asked, nonempty: list.isNotEmpty, held: _found?.isNotEmpty ?? false);
+    _asked = next.asked;
+    if (next.update) setState(() => _found = list);
+    _next = Timer(Duration(milliseconds: next.wait), () => unawaited(_look()));
   }
 
   void _retry() {
@@ -304,7 +305,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
     );
     final sound = widget.sound;
     final list = bonedWhile(found == null, picker, label: 'Loading…');
-    if (sound == null || !_canSound) return list;
+    if (sound == null || _canSound == false) return list;
     final mac = widget.mac ?? PlatformInfo.isMacOS;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Padding(
@@ -320,7 +321,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
               ]),
             ),
             SizedBox(width: t.space(3)),
-            GlacierSwitch(key: const ValueKey('share-sound'), checked: on, ariaLabel: shareSoundLabel, onCheckedChange: (v) => sound.value = v),
+            GlacierSwitch(key: const ValueKey('share-sound'), checked: on, disabled: _canSound == null, ariaLabel: shareSoundLabel, onCheckedChange: (v) => sound.value = v),
           ]),
         ),
       ),
@@ -405,10 +406,11 @@ class _SourceTile extends StatelessWidget {
 /// have started, as the members are listed.
 ({String id, String name, MediaStream? stream})? sharerIn(VoiceSession s) {
   final v = Voice.instance;
-  for (final m in s.members.values) {
-    if (m.screen) return (id: m.id, name: v.nameOf(m.id), stream: v.media?.remote.value[m.id]);
-  }
-  return null;
+  final members = s.members.values.toList();
+  final i = core.pageFirst([for (final m in members) m.screen]);
+  if (i == null) return null;
+  final m = members[i];
+  return (id: m.id, name: v.nameOf(m.id), stream: v.media?.remote.value[m.id]);
 }
 
 /// Whose picture this device keeps large in a call (GMFB-27: "Viewers see the share as its own large tile, can pin
@@ -428,8 +430,7 @@ abstract final class CallPin {
 
   /// Whether [id] has a picture in [s] to keep large: their camera or their screen.
   static bool canPin(VoiceSession s, String id) {
-    if (id == 'me') return s.video || s.screen;
-    return s.members[id]?.video ?? false;
+    return core.pagePinnable(id: id, video: s.video, screen: s.screen, remote: s.members[id]?.video);
   }
 }
 
@@ -440,15 +441,19 @@ abstract final class CallPin {
   final v = Voice.instance;
   final media = v.media;
   final pin = CallPin.inCall(s);
-  if (pin == 'me' && CallPin.canPin(s, 'me')) {
+  final members = s.members.values.toList();
+  final plan = core.pageStage(
+    items: [for (final m in members) (id: m.id, screen: m.screen, video: m.video)],
+    pin: pin, putAway: putAway, local: CallPin.canPin(s, 'me'),
+  );
+  if (plan.local) {
     final screen = media?.localScreen.value;
     return (id: 'me', name: 'You', stream: screen ?? media?.localVideo.value, screen: s.screen, pinned: true, mirror: !s.screen && !s.backCamera);
   }
-  final m = pin == null ? null : s.members[pin];
-  if (m != null && m.video) return (id: m.id, name: v.nameOf(m.id), stream: media?.remote.value[m.id], screen: m.screen, pinned: true, mirror: false);
-  final sharer = sharerIn(s);
-  if (sharer == null || sharer.id == putAway) return null;
-  return (id: sharer.id, name: sharer.name, stream: sharer.stream, screen: true, pinned: false, mirror: false);
+  final i = plan.remote;
+  if (i == null) return null;
+  final m = members[i];
+  return (id: m.id, name: v.nameOf(m.id), stream: media?.remote.value[m.id], screen: m.screen, pinned: plan.pinned, mirror: false);
 }
 
 /// Someone's screen, large: the whole of it on black, their name over it, and a way back to the call. A camera kept
@@ -489,7 +494,7 @@ class ScreenStage extends StatefulWidget {
   final Widget? picture;
 
   /// How long the mouse is still over the screen before the bar over it goes (GMFB-104).
-  static const barStays = Duration(milliseconds: 2500);
+  static final barStays = Duration(milliseconds: core.pageTimers().stage);
 
   @override
   State<ScreenStage> createState() => _ScreenStageState();
@@ -829,7 +834,7 @@ class ScreenShareBanner extends StatelessWidget {
   final VoidCallback? onView;
 
   /// Whether there is anything to say: this device shares, or someone else does and can be viewed.
-  static bool shows(VoiceSession s, {bool viewing = false}) => s.screen || (!viewing && sharerIn(s) != null);
+  static bool shows(VoiceSession s, {bool viewing = false}) => core.pageShared(screen: s.screen, viewing: viewing, other: sharerIn(s) != null);
 
   @override
   Widget build(BuildContext context) {
@@ -839,27 +844,32 @@ class ScreenShareBanner extends StatelessWidget {
     final mine = s.screen;
     if (!mine && (other == null || onView == null)) return const SizedBox.shrink();
     const blue = Color(0xFF2F6FDE);
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+    Widget pill(String word, PressState state) => Container(
+          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          decoration: BoxDecoration(color: state.bannerButton(), borderRadius: BorderRadius.circular(999)),
+          child: Text(word, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: blue)),
+        );
+    Widget line(String words, Widget end) => Container(
       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
       decoration: BoxDecoration(color: blue, borderRadius: BorderRadius.circular(t.radius('lg'))),
       child: Row(children: [
         const AppIcon(LucideMore.screenShare, size: 16, wash: false, color: Color(0xFFFFFFFF)),
         SizedBox(width: t.space(2)),
         Expanded(
-          child: Text(mine ? (s.screenSound ? 'You\'re sharing your screen and its sound' : 'You\'re sharing your screen') : '${other!.name} is sharing their screen',
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: const Color(0xFFFFFFFF))),
+          child: Text(words, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: const Color(0xFFFFFFFF))),
         ),
-        GlacierPressable(
-          onPressed: mine ? () => unawaited(s.setScreen(false)) : onView,
-          semanticLabel: mine ? 'Stop sharing' : 'View their screen',
-          builder: (context, state) => Container(
-            padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-            decoration: BoxDecoration(color: state.bannerButton(), borderRadius: BorderRadius.circular(999)),
-            child: Text(mine ? 'Stop' : 'View', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: blue)),
-          ),
-        ),
+        end,
       ]),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+      // Your own is stopped by its button alone: a stray press on the line doesn't end the sharing.
+      child: mine
+          ? line(
+              s.screenSound ? 'You\'re sharing your screen and its sound' : 'You\'re sharing your screen',
+              GlacierPressable(onPressed: () => unawaited(s.setScreen(false)), semanticLabel: 'Stop sharing', builder: (context, state) => pill('Stop', state)),
+            )
+          : GlacierPressable(onPressed: onView, semanticLabel: 'View their screen', builder: (context, state) => line('${other!.name} is sharing their screen', ExcludeSemantics(child: pill('View', state)))),
     );
   }
 }

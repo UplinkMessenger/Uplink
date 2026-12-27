@@ -18,14 +18,14 @@ const galaxyTop = 5;
 /// The id the Galaxy plate is worn as at [level], with [wings] and [frame].
 String galaxyId(int level, GalaxyWings wings, GalaxyFrame frame) => 'galaxy-$level-${wings.name}-${frame.name}';
 
-final _galaxyShape = RegExp(r'^galaxy-([1-5])-(prismatic|moonfae)-(uplink|filigree)$');
 final _galaxyMade = <String, NameplateStyle>{};
 
 /// The Galaxy plate [id] is worn as; null where [id] is no Galaxy plate.
 NameplateStyle? galaxyNameplateOf(String id) {
-  final m = _galaxyShape.firstMatch(id);
-  if (m == null) return null;
-  return galaxyNameplate(int.parse(m.group(1)!), GalaxyWings.values.byName(m.group(2)!), GalaxyFrame.values.byName(m.group(3)!));
+  final style = _tagStyle('galaxy', id);
+  if (!style.valid) return null;
+  return galaxyNameplate(style.level, style.moonfae ? GalaxyWings.moonfae : GalaxyWings.prismatic,
+      style.filigree ? GalaxyFrame.filigree : GalaxyFrame.uplink);
 }
 
 /// The Galaxy plate at [level] (1 to [galaxyTop]) with [wings] and [frame], made once and kept.

@@ -1,4 +1,4 @@
-// What a circle shows until its history has come from the relay (lib/voice/initial_replay.dart): one steady loading
+// What a circle shows until its history has come from the relay (spaces/kept/history.rs): one steady loading
 // view, never half a list of members, and never longer than a set time.
 import 'dart:async';
 import 'dart:ui' show FrameTiming;
@@ -6,10 +6,13 @@ import 'dart:ui' show FrameTiming;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_routes/carrier.dart' show CarrierError;
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
@@ -22,11 +25,12 @@ import 'package:ghost_messaging/ui/chat/skeleton.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/initial_replay.dart';
-import 'package:ghost_messaging/voice/roles.dart' show Roster;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
+import '../support/space_store.dart';
 
 final general = VoiceChannel(
   seed: 'ab' * 32,
@@ -62,14 +66,58 @@ Future<Circle> signedCircle({bool empty = false, bool twoRooms = false}) async {
 Finder bones(String label) =>
     find.byWidgetPredicate((w) => w is BonedList && w.label == label);
 
+class _RefreshRoute extends FakeRoute {
+  _RefreshRoute() : super(FakeHub(), 'reader');
+
+  Future<List<String>> Function()? nextJoin;
+
+  @override
+  Future<List<String>> join(String room, String token) => nextJoin?.call() ?? super.join(room, token);
+}
+
+void _useWidgetClock(WidgetTester tester) {
+  final previous = AppCore.clock;
+  AppCore.clock = tester.binding.clock.now;
+  addTearDown(() => AppCore.clock = previous);
+}
+
+ValueNotifier<int> _completions(HangoutRoom room) {
+  var loading = room.loadingHistory;
+  final ready = ValueNotifier(0);
+  void changed() {
+    if (loading && !room.loadingHistory) ready.value++;
+    loading = room.loadingHistory;
+  }
+
+  room.addListener(changed);
+  addTearDown(() {
+    room.removeListener(changed);
+    ready.dispose();
+  });
+  return ready;
+}
+
 void main() {
   final circles = Circles.instance;
   final voice = Voice.instance;
+
+  // A device with the signed circle already on the account can draw it
+  // immediately, without waiting for a friend's invite or a room reply.
+  Future<Circle> restoredCircle({bool empty = false, bool twoRooms = false}) async {
+    final saved = await signedCircle(empty: empty, twoRooms: twoRooms);
+    expect(await circles.fromAccount([saved.toJson()]), 1);
+    await circles.settled;
+    final circle = circles.bySeed(saved.seed)!;
+    expect(circle.manifest.isSigned, isTrue);
+    expect(circle.manifest.body, saved.manifest.body);
+    return circle;
+  }
 
   setUp(() => ListPhone(const []).install());
   tearDown(() async {
     voice.testRoute = null;
     voice.own = [];
+    circles.signerOverride = null;
     await circles.clear();
     voice.clearHangouts();
     openCircleSpaceSeed.value = null;
@@ -79,7 +127,9 @@ void main() {
     'an invite holds space for the list, chat and members until the manifest arrives',
     (tester) async {
       final circle = await signedCircle();
-      final link = circles.join(Circle.fromLink(circle.link)!);
+      final link = (await circles.joinLink(circle.link))!;
+      expect(link.seed, circle.seed);
+      expect(link.awaitingManifest, isTrue);
       final sheet = await loadSheet(tester);
       await pumpScreen(
         tester,
@@ -112,7 +162,7 @@ void main() {
         );
       }
 
-      circles.join(circle);
+      await circles.heard(link, circle.manifest.by!, {'t': 'circle', 'm': circle.manifest.toJson()});
       await settle(tester);
       expect(tester.getRect(banner), before);
       expect(bones('Loading spaces…'), findsNothing);
@@ -128,8 +178,10 @@ void main() {
 
   testWidgets('historical greetings arrive together and never reveal a partial roster', (tester) async {
     final sheet = await loadSheet(tester);
-    final circle = circles.join(await signedCircle());
-    voice.testRoute = FakeRoute(FakeHub(), 'reader');
+    final reader = KeysSigner(NetKeys.generate());
+    circles.signerOverride = reader;
+    final circle = await restoredCircle();
+    voice.testRoute = FakeRoute(FakeHub(), reader.id);
     final channel = circle.channels.first;
     final room = (await voice.hold(channel))!;
     expect(room.receivingHistory, isTrue);
@@ -137,12 +189,12 @@ void main() {
     void count() => updates++;
     circles.addListener(count);
     addTearDown(() => circles.removeListener(count));
-    circles.heardJoined(circle, 'author', 'Jo', 1);
-    circles.heardJoined(circle, 'reader2', 'Ada', 2);
-    expect(circles.seenIn(circle)['author'], 'Jo');
+    await circles.heardJoined(circle, 'author', 'Jo', 1);
+    await circles.heardJoined(circle, 'reader2', 'Ada', 2);
     expect(updates, 0);
     await pumpScreen(tester, sheet, CircleMembersList(seed: circle.seed), AppState());
     expect(updates, 1);
+    expect(circles.seenIn(circle)['author'], 'Jo');
     expect(bones('Loading members…'), findsOneWidget);
     await tester.pump(InitialReplay.firstReply);
     await tester.pump();
@@ -154,7 +206,7 @@ void main() {
 
   testWidgets('space previews stay grouped while the second room is receiving history', (tester) async {
     final sheet = await loadSheet(tester);
-    final circle = circles.join(await signedCircle(twoRooms: true));
+    final circle = await restoredCircle(twoRooms: true);
     voice.testRoute = FakeRoute(FakeHub(), 'reader');
     final channels = circle.channels.toList();
     final first = (await voice.hold(channels.first))!;
@@ -176,13 +228,19 @@ void main() {
   testWidgets('the first circle replaces its rail placeholder in place', (tester) async {
     final reply = Completer<void>();
     final read = circles.readInitialList(() => reply.future);
-    final sheet = await loadSheet(tester);
-    await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1440, 820), platform: 'desktop');
     final slot = find.byKey(const ValueKey('rail-circle-loading'));
-    final before = tester.getRect(slot);
-    final circle = circles.join(await signedCircle());
-    reply.complete();
-    await read;
+    late final Rect before;
+    late final Circle circle;
+    try {
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1440, 820), platform: 'desktop');
+      before = tester.getRect(slot);
+      circle = await restoredCircle();
+    } finally {
+      // A failed assertion must not leave the singleton waiting in later tests.
+      reply.complete();
+      await read;
+    }
     await settle(tester);
     expect(slot, findsNothing);
     final face = find.byKey(ValueKey('rail-circle-${circle.seed}'));
@@ -190,23 +248,8 @@ void main() {
     expect(tester.getSize(face).height, closeTo(before.height, .001));
   });
 
-  testWidgets('saving room metadata does not invalidate the app during replay', (tester) async {
-    final app = AppState();
-    var rebuilds = 0;
-    app.addListener(() => rebuilds++);
-    final store = AppHangoutStore(app);
-    for (var i = 0; i < 16; i++) {
-      store.keepVotes('room$i:n', '{"member":"name"}');
-      store.keepVotes('room$i:cx', '{}');
-      store.keepRoster('room$i', Roster.first('owner'));
-    }
-    expect(rebuilds, 0);
-    expect(store.votesOf('room15:n'), '{"member":"name"}');
-    expect(app.choice('hangout_room15_r', ''), isNotEmpty);
-  });
-
   testWidgets('a signed empty circle is really empty', (tester) async {
-    final circle = circles.join(await signedCircle(empty: true));
+    final circle = await restoredCircle(empty: true);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState());
     AppShellState.live!.openCircle(circle, land: true);
@@ -223,27 +266,32 @@ void main() {
         circles.readInitialList(() => phone.future),
         circles.readInitialList(() => account.future),
       ]);
-      final sheet = await loadSheet(tester);
-      await pumpScreen(
-        tester,
-        sheet,
-        const AppShell(),
-        AppState()..set(NavStyle.pref, NavStyle.dock.name),
-      );
-      await tester.tap(
-        find
-            .byWidgetPredicate(
-              (w) => w is AppIcon && w.icon == Lucide.circleDot,
-            )
-            .first,
-      );
-      await settle(tester);
-      phone.complete();
-      await tester.pump();
-      expect(find.byType(SkeletonCards), findsOneWidget);
-      expect(find.text('No circles yet'), findsNothing);
-      account.complete();
-      await reads;
+      try {
+        final sheet = await loadSheet(tester);
+        await pumpScreen(
+          tester,
+          sheet,
+          const AppShell(),
+          AppState()..set(NavStyle.pref, NavStyle.dock.name),
+        );
+        await tester.tap(
+          find
+              .byWidgetPredicate(
+                (w) => w is AppIcon && w.icon == Lucide.circleDot,
+              )
+              .first,
+        );
+        await settle(tester);
+        phone.complete();
+        await tester.pump();
+        expect(find.byType(SkeletonCards), findsOneWidget);
+        expect(find.text('No circles yet'), findsNothing);
+      } finally {
+        if (!phone.isCompleted) phone.complete();
+        account.complete();
+        await reads;
+      }
+      expect(circles.loadingList, isFalse);
       await settle(tester);
       expect(find.text('No circles yet'), findsOneWidget);
       expect(find.byType(SkeletonCards), findsNothing);
@@ -253,6 +301,9 @@ void main() {
   testWidgets(
     'late route and successive batches keep a single loading view and a steady composer',
     (tester) async {
+      // Both 180 ms gaps and the core's 250 ms quiet timer must use the
+      // same clock, regardless of how long it takes to render a frame.
+      _useWidgetClock(tester);
       final hub = FakeHub();
       final peer = HangoutRoom(
         channel: general,
@@ -278,7 +329,7 @@ void main() {
       final composer = find.byType(ComposerBox);
       final before = tester.getRect(composer);
       for (final line in ['first batch', 'second batch']) {
-        expect(peer.send(line), isTrue);
+        expect(await peer.send(line), isTrue);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 180));
         expect(room.messages.last.text, line);
@@ -319,11 +370,12 @@ void main() {
       final writer = make();
       await writer.open();
       expect(writer.loadingHistory, isTrue);
-      expect(writer.send('hello'), isTrue);
+      expect(await writer.send('hello'), isTrue);
       expect(writer.loadingHistory, isFalse);
       unawaited(writer.close());
       final cached = make();
       final join = cached.open();
+      await tester.pump();
       expect(cached.messages.single.text, 'hello');
       expect(cached.loadingHistory, isFalse);
       await join;
@@ -332,36 +384,61 @@ void main() {
   );
 
   testWidgets('a busy room still appears at the deadline', (tester) async {
-    var ready = 0;
-    final replay = InitialReplay(() => ready++)..start();
+    _useWidgetClock(tester);
+    final hub = FakeHub();
+    final peer = HangoutRoom(channel: general, route: FakeRoute(hub, 'peer'), name: 'Grace');
+    final room = HangoutRoom(channel: general, route: FakeRoute(hub, 'reader'), name: 'Reader');
+    addTearDown(peer.close);
+    addTearDown(room.close);
+    await peer.open();
+    await room.open();
+    final ready = _completions(room);
     const step = Duration(milliseconds: 200);
     for (var t = Duration.zero; t < InitialReplay.maximum; t += step) {
-      expect(ready, 0);
-      replay.received();
+      expect(ready.value, 0);
+      expect(await peer.send('batch ${t.inMilliseconds}'), isTrue);
+      await tester.pump();
+      expect(room.messages.last.text, 'batch ${t.inMilliseconds}');
+      expect(room.loadingHistory, isTrue);
       await tester.pump(step);
     }
-    expect(ready, 1);
+    expect(room.loadingHistory, isFalse);
+    expect(ready.value, 1);
     await tester.pump(InitialReplay.maximum);
-    expect(ready, 1);
+    expect(ready.value, 1);
   });
 
   testWidgets(
     'a stalled or failed refresh restores the saved view and reports failure',
     (tester) async {
-      var ready = 0;
-      final delayed = Completer<void>();
-      final pending = InitialReplay(
-        () => ready++,
-      ).refresh(() => delayed.future);
+      _useWidgetClock(tester);
+      final route = _RefreshRoute();
+      final room = HangoutRoom(channel: general, route: route, name: 'Reader');
+      addTearDown(room.close);
+      await room.open();
+      expect(await room.send('saved'), isTrue);
+      final ready = _completions(room);
+      final delayed = Completer<List<String>>();
+      route.nextJoin = () => delayed.future;
+      final pending = room.resyncHistory();
+      await tester.pump();
+      expect(room.loadingHistory, isTrue);
       await tester.pump(InitialReplay.maximum);
       expect(await pending, isFalse);
-      delayed.complete();
-      final failed = InitialReplay(
-        () => ready++,
-      ).refresh(() async => throw StateError('offline'));
+      expect(room.loadingHistory, isFalse);
+      expect(room.messages.single.text, 'saved');
+      expect(ready.value, 1);
+      delayed.complete(const []);
+      await tester.pump();
+      // The room host reports a failed carrier request to the waiting core.
+      // A Dart Error would also report a programming fault to the widget zone.
+      route.nextJoin = () async => throw CarrierError('offline');
+      final failed = room.resyncHistory();
       await tester.pump();
       expect(await failed, isFalse);
-      expect(ready, 2);
+      expect(room.loadingHistory, isFalse);
+      expect(room.messages.single.text, 'saved');
+      expect(ready.value, 2);
     },
   );
 
@@ -372,7 +449,7 @@ void main() {
       voice.testRoute = FakeRoute(hub, 'reader');
       voice.own = [general];
       final room = (await voice.hold(general))!;
-      expect(room.send('kept'), isTrue);
+      expect(await room.send('kept'), isTrue);
       final sheet = await loadSheet(tester);
       final state = AppState()..setFlag('dev_mode', true);
       await pumpScreen(
@@ -427,7 +504,7 @@ void main() {
         name: 'Grace',
       );
       await peer.open();
-      expect(peer.send('late batch'), isTrue);
+      expect(await peer.send('late batch'), isTrue);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(packets(), greaterThan(first));

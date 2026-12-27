@@ -37,6 +37,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_core/uplink_core.dart' as rust;
+import 'package:uplink_core/uplink_core.dart' show TunnelWay;
+import '../../app_core.dart';
 import '../../app_state.dart';
 import '../net.dart' show Net;
 import 'give_up.dart';
@@ -45,7 +48,7 @@ import 'socks.dart';
 import 'tor_core.dart';
 
 /// How the app's connections leave this device.
-enum TunnelWay { off, hop, tor }
+export 'package:uplink_core/uplink_core.dart' show TunnelWay;
 
 /// HttpClient as dart:io makes it, every connection through [Tunnel.connect].
 class TunnelHttpOverrides extends HttpOverrides {
@@ -64,7 +67,7 @@ class _Plain extends HttpOverrides {
   HttpClient createHttpClient(SecurityContext? context) {
     final client = super.createHttpClient(context);
     client.connectionFactory = (uri, proxyHost, proxyPort) {
-      final secure = uri.scheme == 'https' || uri.scheme == 'wss';
+      final secure = rust.tunnelSecure(uri.scheme);
       final host = uri.host, port = Tunnel.portOf(uri);
       return givingUpCloses(() => secure ? SecureSocket.startConnect(host, port, context: context) : Socket.startConnect(host, port));
     };
@@ -83,10 +86,11 @@ class Tunnel extends ChangeNotifier {
 
   /// The choices it is kept as: the way (`hop`, `tor`, nothing for off), the hop's address, and the relays' onion
   /// addresses as their hellos said them (a JSON object, host to onion).
-  static const wayName = 'net_tunnel', hopName = 'net_hop', onionsName = 'net_onions';
+  static final _keys = rust.tunnelKeys();
+  static final wayName = _keys.way, hopName = _keys.hop, onionsName = _keys.onions;
 
   /// Two hops, where the way is a hop (`net_hops`, `2` or nothing): see [HopBridge.twoHops].
-  static const hopsName = 'net_hops';
+  static final hopsName = _keys.hops;
 
   /// The host of the relay in use: what a hop always carries. The relay chosen (`net_hub`, as lib/net/net.dart reads
   /// it), or Uplink's; a test gives its own.
@@ -94,8 +98,8 @@ class Tunnel extends ChangeNotifier {
   String relayHost() {
     final given = relayHostForTest;
     if (given != null) return given();
-    final own = _app?.choice('net_hub', '').trim() ?? '';
-    return Uri.tryParse(own.isEmpty ? Net.homeHub : own)?.host.toLowerCase() ?? '';
+    final hub = rust.tunnelRelay(_app?.choice(_keys.hub, '') ?? '', Net.homeHub);
+    return Uri.tryParse(hub)?.host.toLowerCase() ?? '';
   }
 
   /// Told when the way changes, after it has: the routes dial their relay again, and Direct follows (net.dart).
@@ -105,6 +109,9 @@ class Tunnel extends ChangeNotifier {
   static Future<({int port, TorCore? core})> Function()? torStarter;
 
   AppState? _app;
+  AppState? get app => _app;
+  rust.Core? _core;
+  rust.CorePart? _part;
 
   /// Done once the way chosen has been read and started ([useForApp]): a connection asked for before then waits for
   /// it (ten seconds at most), so nothing a tunnel would carry goes straight in the moments before.
@@ -116,9 +123,10 @@ class Tunnel extends ChangeNotifier {
   int? _port;
   HopBridge? _bridge;
   TorCore? _tor;
-  Timer? _watch;
-  Set<String> _hopTo = {};
-  final Map<String, String> _onions = {};
+  StreamSubscription<bool>? _watch;
+  static final _timing = rust.tunnelTiming();
+  List<String> _hopTo = const [];
+  final Map<String, rust.OnionName> _onions = {};
 
   /// Why the way chosen isn't working, in words to show; null where it is, or is off.
   String? problem;
@@ -145,6 +153,7 @@ class Tunnel extends ChangeNotifier {
     if (port == _vpnPort && user == _vpnUser) return;
     _vpnPort = port;
     _vpnUser = port == null ? null : user;
+    _core?.waysOpen(_way, vpnOn).ignore();
     notifyListeners();
     unawaited(onChanged?.call());
   }
@@ -160,7 +169,7 @@ class Tunnel extends ChangeNotifier {
     if (on == _twoHops) return;
     _twoHops = on;
     _bridge?.twoHops = on;
-    _app?.keep(hopsName, on ? '2' : '');
+    unawaited(_core?.waysTwoHops(on));
     notifyListeners();
     unawaited(onChanged?.call());
   }
@@ -174,80 +183,87 @@ class Tunnel extends ChangeNotifier {
   static TorCore? _openTor() => (torLoaderForTest ?? TorCore.open)();
 
   /// Where Tor stands, and how far it has found its way in (out of 100).
-  TorState get torState => _tor?.state ?? (_way == TunnelWay.tor && _port != null ? TorState.ready : TorState.off);
-  int get torProgress => _tor?.progress ?? (torState == TorState.ready ? 100 : 0);
+  rust.TunnelProgress get _progress =>
+      rust.tunnelReady(way: _way, open: _port != null, problem: problem != null, state: _tor?.state.name, progress: _tor?.progress);
+  TorState get torState => TorState.values.byName(_progress.state);
+  int get torProgress => _progress.progress;
 
   /// Whether connections it carries can go now.
-  bool get ready => switch (_way) {
-    TunnelWay.off => false,
-    TunnelWay.hop => _port != null && problem == null,
-    TunnelWay.tor => _port != null && torState == TorState.ready,
-  };
+  bool get ready => _progress.ready;
 
   /// Reads the way chosen, and starts it ([wayName]). Installs [TunnelHttpOverrides] where dart:io is, once: from here
   /// on every connection the app makes asks [connect].
   Future<void> useForApp(AppState app, {bool install = true}) async {
     _app = app;
     if (install && !kIsWeb) HttpOverrides.global = TunnelHttpOverrides();
-    _hop = app.choice(hopName, '');
-    _twoHops = app.choice(hopsName, '') == '2';
+    if (_part case final part?) _core?.remove(part);
+    final kept = {
+      for (final name in [wayName, hopName, hopsName, onionsName]) name: app.choice(name, ''),
+    };
+    final read = rust.tunnelChoices(way: kept[wayName]!, hop: kept[hopName]!, hops: kept[hopsName]!, onions: kept[onionsName]!);
+    _hop = read.hop;
+    _twoHops = read.twoHops;
     _onions
       ..clear()
-      ..addAll(_readOnions(app.choice(onionsName, '')));
-    final way = switch (app.choice(wayName, '')) {
-      'hop' => TunnelWay.hop,
-      'tor' => TunnelWay.tor,
-      _ => TunnelWay.off,
-    };
-    if (way != TunnelWay.off) await _start(way);
+      ..addAll({for (final name in read.onions) name.host: name});
+    _way = read.way;
+    _core = AppCore.of(app).running;
+    _core!.add(_part = rust.CorePart(kept: kept, keep: app.keep, begin: (core) {
+      core.waysOpen(_way, vpnOn).ignore();
+      if (_watch != null) core.waysTorWatch(_progress.poll).ignore();
+    }));
+    final opening = rust.tunnelOpening(way: _way, kept: _hop, relay: '');
+    if (opening.enabled) await _start(opening);
     if (!_read.isCompleted) _read.complete();
   }
 
-  /// Chooses how the app's connections leave this device, and starts it: null where it did, else why not (the choice
-  /// is kept as it was). For [TunnelWay.hop], [hop] is the relay to go through: it is asked first where it goes.
+  String _words(rust.TunnelNo why) => switch (why) {
+    rust.TunnelNo.address => "Type a relay's address, like relay.example.com.",
+    rust.TunnelNo.sameRelay => "That's the relay you already use. A hop has to be another one.",
+    rust.TunnelNo.noHop => "That relay doesn't carry hops.",
+    rust.TunnelNo.noRoute => "That relay doesn't carry hops to yours.",
+    rust.TunnelNo.noTor => "Tor isn't in this build of Uplink.",
+  };
+
   Future<String?> choose(TunnelWay way, {String? hop}) async {
-    if (way == TunnelWay.hop) {
-      final at = hopAddress(hop ?? _hop);
-      if (at == null) return 'Type a relay\'s address, like relay.example.com.';
-      final relay = relayHost().toLowerCase();
-      if (at.split(':').first == relay) return 'That\'s the relay you already use. A hop has to be another one.';
-      final to = await _askHop(at);
-      if (to == null) return 'That relay doesn\'t carry hops.';
-      if (relay.isNotEmpty && !to.contains(relay)) return 'That relay doesn\'t carry hops to yours.';
-      _hop = at;
-      _hopTo = to;
-      _app?.keep(hopName, at);
+    final relay = relayHost();
+    final opening = rust.tunnelOpening(way: way, typed: hop, kept: _hop, relay: relay);
+    final choice = opening.hop;
+    if (choice?.no case final why?) return _words(why);
+    final to = choice == null ? null : await _askHop(choice.address);
+    final problem = rust.tunnelCheck(way: way, tor: opening.tor && torOffered, relay: relay, destinations: to);
+    if (problem != null) return _words(problem);
+    if (choice != null) {
+      _hop = choice.address;
+      _hopTo = to!;
     }
-    if (way == TunnelWay.tor && !torOffered) return 'Tor isn\'t in this build of Uplink.';
     await _stop();
     _way = TunnelWay.off;
-    final problem = way == TunnelWay.off ? null : await _start(way);
-    _app?.keep(wayName, switch (_way) {
-      TunnelWay.hop => 'hop',
-      TunnelWay.tor => 'tor',
-      TunnelWay.off => '',
-    });
+    final trouble = opening.enabled ? await _start(opening) : null;
+    await _core?.waysChoose(_way, _hop);
     notifyListeners();
     await onChanged?.call();
-    return problem;
+    return trouble;
   }
 
-  Future<String?> _start(TunnelWay way) async {
-    _way = way;
+  Future<String?> _start(rust.TunnelOpening opening) async {
+    _way = opening.way;
     problem = null;
     try {
-      if (way == TunnelWay.hop) {
-        final at = hopAddress(_hop);
-        if (at == null) throw StateError('no hop chosen');
-        final bridge = _bridge = await HopBridge.open(at, dial: directDial, plain: _plainHop(at));
+      if (opening.hop case final hop?) {
+        if (hop.no != null) throw StateError('no hop chosen');
+        final at = hop.address;
+        final bridge = _bridge = await HopBridge.open(at, dial: directDial, plain: hop.plain);
         bridge
           ..onProblem = notifyListeners
           ..twoHops = _twoHops;
         _port = bridge.port;
         // Where else it goes, asked again each start; the relay in use is carried whatever it answers.
-        unawaited(_askHop(at).then((to) {
-          if (to != null) _hopTo = to;
-        }));
+        unawaited(
+          _askHop(at).then((to) {
+            if (to != null) _hopTo = to;
+          }),
+        );
       } else {
         final starter = torStarter;
         if (starter != null) {
@@ -270,7 +286,8 @@ class Tunnel extends ChangeNotifier {
   }
 
   Future<void> _stop() async {
-    _watch?.cancel();
+    _core?.waysTorWatch(false).ignore();
+    await _watch?.cancel();
     _watch = null;
     final bridge = _bridge, tor = _tor;
     _bridge = null;
@@ -282,153 +299,104 @@ class Tunnel extends ChangeNotifier {
 
   /// Says how Tor is coming along while it finds its way in, then once it is in (or has failed).
   void _watchTor() {
-    _watch?.cancel();
-    var last = (torState, torProgress);
-    _watch = Timer.periodic(const Duration(milliseconds: 500), (t) {
-      final now = (torState, torProgress);
+    unawaited(_watch?.cancel());
+    var last = _progress;
+    _watch = _core?.waysTorDue().listen((_) {
+      final now = _progress;
       if (now != last) {
         last = now;
-        if (now.$1 == TorState.failed) {
+        if (now.failed) {
           final said = _tor?.problem ?? '';
-          problem = said.isEmpty ? 'Tor couldn\'t find its way into the network.' : said;
+          problem = said.isEmpty ? "Tor couldn't find its way into the network." : said;
         }
         notifyListeners();
       }
-      if (now.$1 == TorState.ready || now.$1 == TorState.failed) t.cancel();
+      _core?.waysTorWatch(now.poll).ignore();
     });
+    _core?.waysTorWatch(last.poll).ignore();
+  }
+
+  rust.DialPlan _plan(String host, {String scheme = 'https', int port = 0, bool vpn = true, Duration? direct}) {
+    return rust.tunnelDial(
+      exits: (way: _way, relay: relayHost(), hop: _hop, destinations: _hopTo, onions: _onions.values.toList(), open: _port != null, vpn: vpn && _vpnPort != null),
+      host: host,
+      scheme: scheme,
+      port: port,
+      direct: (direct ?? dialDirect).inMilliseconds,
+    );
   }
 
   /// Whether a connection to [host] goes through the tunnel: never one on this device or its own network; through
   /// Tor, anything else; through a hop, the relay in use and the relays the hop goes to.
-  bool carries(String host) {
-    if (_way == TunnelWay.off) return false;
-    final h = host.toLowerCase();
-    if (isLocal(h)) return false;
-    if (_way == TunnelWay.tor) return true;
-    final hop = hopAddress(_hop)?.split(':').first;
-    if (h == hop) return false;
-    return h == relayHost().toLowerCase() || _hopTo.contains(h);
-  }
+  bool carries(String host) => _plan(host).carries;
 
-  /// How long a connection to [host] may take to be made, the WebSocket to a hub among them (lib/net/hub_link_io.dart):
-  /// [direct] (where not given, [dialDirect], ten seconds) any way but Tor or the VPN. Through Tor (it is chosen and
-  /// carries [host], or [host] is an onion address), as long as Tor itself is given ([socksWithin]) and [direct] again
-  /// for TLS and the WebSocket's own handshake after: a relay's onion address reached cold (its descriptor fetched, a
-  /// rendezvous made) often takes more than ten seconds. Cut at ten, the box's onion was reached on the first dial in
-  /// three runs of seven (2026-12-11, test/live/network_tor_live_test.dart); each dial cut short came to "The relay
-  /// server could not be reached" and a wait of 3, 6, 12 s before the next, 16 to 54 s in all.
-  ///
-  /// Through the VPN (it is up and Tor or a hop doesn't carry [host]: [connect]), as long as its proxy is given
-  /// ([vpnWithin]) and [direct] again. Cut at ten, as it was until 2026-12-11 (found with the live suite), a
-  /// connection the proxy was still making was given up on with twenty of its thirty
-  /// seconds left.
-  ///
-  /// [direct] is a caller's own time for a way with nothing in between, kept as it is there: asking another relay a
-  /// username (lib/net/relay_ask.dart) or whether an Uplink relay answers at an address (lib/net/relay_choice.dart).
-  Duration dialWithin(String host, {Duration? direct}) {
-    final d = direct ?? dialDirect;
-    final h = host.toLowerCase();
-    if (h.endsWith('.onion') || (_way == TunnelWay.tor && carries(h))) return socksWithin + d;
-    if (_vpnPort != null && !carries(h) && !isLocal(h)) return vpnWithin + d;
-    return d;
-  }
+  Duration dialWithin(String host, {Duration? direct}) => Duration(milliseconds: _plan(host, direct: direct).within);
 
-  /// How long a dial is given any way but through Tor or the VPN ([dialWithin]); a test makes it shorter.
   @visibleForTesting
-  static Duration dialDirect = const Duration(seconds: 10);
+  static Duration dialDirect = Duration(milliseconds: _timing.dial);
 
-  /// How long the VPN's proxy is given to make a connection ([connect]): its node is one more hop, and makes the
-  /// connection itself, so it is given longer than a direct dial, though not Tor's two minutes.
-  static const vpnWithin = Duration(seconds: 30);
+  static int portOf(Uri uri) => rust.tunnelPort(uri.scheme, uri.port);
 
-  /// The port [uri] is dialled on: its own, or the scheme's. dart:io's WebSocket hands the connection factory a
-  /// `wss://host/hub` as `https://host:0/hub` (a ws or wss address has no default port in Dart's Uri, and the 0 is
-  /// kept), which HttpClient itself would dial on 443 but a factory must make 443 itself. Dialled as 0, it failed at
-  /// once on every phone and computer from 0.13.15 to 0.13.18 ("The relay server could not be reached").
-  static int portOf(Uri uri) {
-    if (uri.port != 0) return uri.port;
-    return uri.scheme == 'https' || uri.scheme == 'wss' ? 443 : 80;
-  }
-
-  /// A connection to [uri] for HttpClient ([TunnelHttpOverrides]): through the tunnel where it carries the host,
-  /// TLS spoken to the host itself inside for https; else through the VPN while it is up (unless [vpn] is false: the
-  /// VPN's own asks); else as dart:io would make it. Nothing carried goes any other way. Whichever way, one given up on
-  /// is closed ([givingUpCloses]).
   Future<ConnectionTask<Socket>> connect(Uri uri, {SecurityContext? context, bool vpn = true}) async {
-    final secure = uri.scheme == 'https' || uri.scheme == 'wss';
-    final host = uri.host, port = portOf(uri);
-    if (!_read.isCompleted && !isLocal(host)) await _read.future.timeout(const Duration(seconds: 10), onTimeout: () {});
-    if (!carries(host)) {
-      final through = _vpnPort;
-      if (vpn && through != null && !isLocal(host)) {
-        return givingUpCloses(() async => ConnectionTask.fromSocket(socksConnect(through, host, port, secure: secure, isolation: _vpnUser, context: context, timeout: vpnWithin), () {}));
-      }
-      return givingUpCloses(() => secure ? SecureSocket.startConnect(host, port, context: context) : Socket.startConnect(host, port));
+    final host = uri.host;
+    if (rust.tunnelNeedsChoices(host, _read.isCompleted)) await _read.future.timeout(Duration(milliseconds: _timing.startup), onTimeout: () {});
+    final plan = _plan(host, scheme: uri.scheme, port: uri.port, vpn: vpn);
+    switch (plan.way) {
+      case rust.WayOut.direct:
+        return givingUpCloses(() => plan.secure ? SecureSocket.startConnect(host, plan.port, context: context) : Socket.startConnect(host, plan.port));
+      case rust.WayOut.hopClosed:
+        throw const SocketException("the hop isn't open", osError: OSError('tunnel not ready'));
+      case rust.WayOut.torClosed:
+        throw const SocketException("Tor isn't running", osError: OSError('tunnel not ready'));
+      case rust.WayOut.tlsOnly:
+        throw const SocketException('a hop carries only TLS to a relay');
+      case rust.WayOut.hop:
+      case rust.WayOut.tor:
+      case rust.WayOut.vpn:
+        final throughVpn = plan.way == rust.WayOut.vpn;
+        final proxy = throughVpn ? _vpnPort! : _port!;
+        return givingUpCloses(
+          () async => ConnectionTask.fromSocket(
+            socksConnect(
+              proxy,
+              plan.host,
+              plan.port,
+              secure: plan.secure,
+              tlsHost: host,
+              isolation: throughVpn ? _vpnUser : plan.isolation,
+              context: context,
+              timeout: Duration(milliseconds: plan.proxyWithin),
+            ),
+            () {},
+          ),
+        );
     }
-    final proxy = _port;
-    if (proxy == null) {
-      throw SocketException(_way == TunnelWay.tor ? 'Tor isn\'t running' : 'the hop isn\'t open', osError: const OSError('tunnel not ready'));
-    }
-    if (_way == TunnelWay.hop && !secure) throw const SocketException('a hop carries only TLS to a relay');
-    final onion = _way == TunnelWay.tor ? _onions[host.toLowerCase()] : null;
-    final isolation = _way == TunnelWay.tor ? host.toLowerCase() : null;
-    return givingUpCloses(() async => ConnectionTask.fromSocket(socksConnect(proxy, onion ?? host, port, secure: secure, tlsHost: host, isolation: isolation, context: context), () {}));
   }
 
-  /// The onion address a relay's hello gave for [host] (services/relay/lib/hub.dart, `GHOST_ONION`): kept, and gone to through
-  /// Tor from then on. Only an onion address as Tor names them (56 letters and digits) is taken; TLS is still spoken to
-  /// the relay's own name over it, so a wrong one would reach nobody.
   void learnOnion(String host, Object? onion) {
-    final h = host.toLowerCase();
-    if (h.isEmpty || h.endsWith('.onion')) return;
-    if (onion is! String || !RegExp(r'^[a-z2-7]{56}\.onion$').hasMatch(onion)) return;
-    if (_onions[h] == onion) return;
-    _onions[h] = onion;
-    _app?.keep(onionsName, jsonEncode(_onions));
+    final name = onion is String ? rust.tunnelLearn(host, onion) : null;
+    if (name == null || _onions[name.host] == name) return;
+    _onions[name.host] = name;
+    unawaited(_core?.waysOnion(name.host, name.address));
   }
 
-  /// The onion address kept for [host], where there is one.
-  String? onionOf(String host) => _onions[host.toLowerCase()];
+  String? onionOf(String host) => rust.tunnelOnion(host, _onions.values.toList());
 
-  /// A hop's address as typed, made plain: `relay.example`, or with a port where one was given; null where it is
-  /// none.
   static String? hopAddress(String typed) {
-    var t = typed.trim().toLowerCase();
-    if (t.isEmpty) return null;
-    if (!t.contains('://')) t = 'https://$t';
-    final u = Uri.tryParse(t);
-    if (u == null || u.host.isEmpty || !RegExp(r'^[a-z0-9.\-\[\]:]+$').hasMatch(u.host)) return null;
-    return u.hasPort && u.port != 443 && u.port != 80 ? '${u.host}:${u.port}' : u.host;
+    final hop = rust.tunnelHop(typed, '');
+    return hop.no == null ? hop.address : null;
   }
 
-  /// Whether [host] is this device or on its own network: loopback, a private or link-local address, `localhost`, a
-  /// `.local` name.
-  static bool isLocal(String host) {
-    final h = host.startsWith('[') && host.endsWith(']') ? host.substring(1, host.length - 1) : host;
-    if (h == 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
-    final a = InternetAddress.tryParse(h);
-    if (a == null) return false;
-    if (a.isLoopback || a.isLinkLocal) return true;
-    final b = a.rawAddress;
-    if (a.type == InternetAddressType.IPv4) {
-      return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] < 128);
-    }
-    return (b[0] & 0xfe) == 0xfc;
-  }
+  static bool isLocal(String host) => rust.tunnelLocal(host);
 
-  /// A hop on this machine (a test's, or a developer's) is reached without TLS.
-  static bool _plainHop(String at) => isLocal(at.replaceFirst(RegExp(r':\d+$'), ''));
-
-  /// Where the hop at [at] says it goes (`GET /hop`): the hosts, or null where it carries no hops or didn't answer.
-  Future<Set<String>?> _askHop(String at) async {
-    final client = directClient()..connectionTimeout = const Duration(seconds: 8);
+  Future<List<String>?> _askHop(String at) async {
+    final client = directClient()..connectionTimeout = Duration(milliseconds: _timing.hopConnect);
+    final timeout = Duration(milliseconds: _timing.hopRequest);
     try {
-      final req = await client.getUrl(Uri.parse('${_plainHop(at) ? 'http' : 'https'}://$at/hop')).timeout(const Duration(seconds: 10));
-      final res = await req.close().timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) return null;
-      final j = jsonDecode(await utf8.decodeStream(res).timeout(const Duration(seconds: 10)));
-      if (j is! Map || j['hop'] != true || j['to'] is! List) return null;
-      return {for (final t in j['to'] as List) if (t is String) t.toLowerCase()};
+      final req = await client.getUrl(Uri.parse(rust.tunnelProbe(at))).timeout(timeout);
+      final res = await req.close().timeout(timeout);
+      if (!rust.tunnelProbeAccepts(res.statusCode)) return null;
+      return rust.tunnelDestinations(await utf8.decodeStream(res).timeout(timeout));
     } catch (_) {
       return null;
     } finally {
@@ -438,7 +406,7 @@ class Tunnel extends ChangeNotifier {
 
   /// A WebSocket to the hop itself, straight: never through the tunnel it is part of.
   static Future<WebSocket> directDial(Uri hop) async {
-    final client = directClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = directClient()..connectionTimeout = Duration(milliseconds: _timing.direct);
     var ok = false;
     try {
       final ws = await WebSocket.connect(hop.toString(), customClient: client, compression: CompressionOptions.compressionOff);
@@ -449,14 +417,6 @@ class Tunnel extends ChangeNotifier {
     }
   }
 
-  static Map<String, String> _readOnions(String kept) {
-    try {
-      final j = jsonDecode(kept);
-      if (j is Map) return {for (final e in j.entries) if (e.key is String && e.value is String) e.key as String: e.value as String};
-    } catch (_) {}
-    return {};
-  }
-
   /// Back to nothing chosen (a test).
   @visibleForTesting
   Future<void> resetForTest() async {
@@ -465,9 +425,12 @@ class Tunnel extends ChangeNotifier {
     _vpnPort = null;
     _vpnUser = null;
     _hop = '';
-    _hopTo = {};
+    _hopTo = const [];
     _onions.clear();
     problem = null;
+    if (_part case final part?) _core?.remove(part);
+    _part = null;
+    _core = null;
     _app = null;
   }
 }

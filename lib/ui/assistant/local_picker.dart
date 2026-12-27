@@ -1,5 +1,6 @@
 // Picks and downloads the models Ollama runs on this computer, for the assistant's chat and its settings.
 // The list of models and the downloads are in lib/claude/local_models.dart.
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -67,7 +68,10 @@ class _PickerState extends State<_Picker> {
       final tag = model.tag;
       final ready = lib.installed.contains(tag);
       final active = tag == lib.pulling;
-      final selected = ready && tag == widget.pick.value;
+      final controls = core.screenModelControls(
+        ready: ready, active: active, picked: tag == widget.pick.value, checking: lib.checking, confirm: confirm == tag,
+      );
+      final selected = controls.selected;
       return Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
@@ -93,7 +97,7 @@ class _PickerState extends State<_Picker> {
                   })
                 else if (active)
                   action('Cancel'.t, lib.api.cancel)
-                else if (!lib.checking && confirm != tag)
+                else if (controls.download)
                   action('Download'.t, () => setState(() => confirm = tag)),
               ],
             ),
@@ -108,7 +112,7 @@ class _PickerState extends State<_Picker> {
               ].join('  ·  '),
               style: pageText(t, 12, weight: 'medium', color: muted),
             ),
-            if (confirm == tag && !lib.checking && !ready)
+            if (controls.confirmation)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Wrap(

@@ -13,6 +13,7 @@ import 'package:ghost_messaging/ui/calls/soundboard_screen.dart';
 import 'package:ghost_messaging/voice/soundboard.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 
@@ -61,7 +62,7 @@ void main() {
     final signed = (await t.runAsync(() => initial.signedBy(signer.id, signer.publicKey, signer.sign)))!;
     circle = Circle(seed: '5' * 64, owner: owner, manifest: signed, mine: true);
     circles.signerOverride = signer;
-    circles.join(circle);
+    await circles.join(circle);
     addTearDown(() async {
       circles.signerOverride = null;
       await circles.clear();

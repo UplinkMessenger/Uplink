@@ -13,10 +13,11 @@ import 'package:ghost_messaging/ui/network/network_warning.dart';
 import 'package:ghost_messaging/ui/inbox/sign_in_page.dart';
 
 import '../support/space_call_harness.dart';
+import 'map_helper.dart';
 
 /// Signing in on a service's own page inside the app (lib/ui/inbox/sign_in_page.dart), with a made-up page in the view's place.
 /// Drawn to build/shots/page-* with --update-goldens.
-class _Helper implements HelperLink {
+class _Helper with MapHelper {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();
   Object? Function(Map<String, Object?> r) signIn = (_) => {'me': '1', 'name': 'Matt', 'handle': 'matt'};
@@ -95,7 +96,7 @@ void main() {
     final h = await SpaceHarness.load(t);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     final helper = _Helper();
-    final n = AccountHelper(s, link: () async => helper, folder: dir.path);
+    final n = AccountHelper(s, link: () async => helper.lines, folder: dir.path);
     addTearDown(n.dispose);
     await t.runAsync(() => n.start(AppState()));
     await h.shoot(t, HelperSignInScreen(network: n, onOpenPrivate: (_) async => true, synced: () async => null), 'page-warning');

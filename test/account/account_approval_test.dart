@@ -55,6 +55,10 @@ class _OverHub extends Device implements AccountTold {
 /// the new device waits, a device already signed in is asked and approves or refuses, each against the relay's own
 /// accounts in this process with approvals on (services/relay/lib/accounts.dart, GHOST_ACCT_APPROVAL=1).
 void main() {
+  test('the device approval window matches the relay', () {
+    expect(Account.askFor, Accounts.askFor);
+  });
+
   late FakeTexts texts;
   late Handles handles;
   late Accounts accounts;

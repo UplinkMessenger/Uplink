@@ -2,6 +2,7 @@
 /// reads it, or, for one that would run something, its folder and a word on why.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -19,7 +20,7 @@ import '../common/common.dart';
 /// Opens the file at [path], sent as [name]. A program, a script or the like ([programEndingOf], [programInside]) is not opened: anyone
 /// who can write to the person could have sent it. It can be shown in its folder, saved or shared.
 Future<void> openReceivedFile(BuildContext context, String path, String? name, {bool mine = false}) async {
-  final shown = (name ?? '').trim().isEmpty ? path.split(RegExp(r'[/\\]')).last : name!.trim();
+  final shown = core.chatReceivedName(path, name);
   // Marked here as well as when it came: one fetched before 0.13.63 has no mark.
   if (!mine) await markFromInternet(path);
   if (!context.mounted) return;

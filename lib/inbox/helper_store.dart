@@ -16,13 +16,13 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show helperAndroid, HelperTask, HelperFault, Turns, HelperLocal, helperLocal, helperPick, helperDevice, helperPermissions, helperFetchProgress, helperRetire;
 
+import '../app_core.dart';
 import '../ai/qwen.dart' show fetchFileInto;
-import '../desktop/platform.dart';
 import '../desktop/profile.dart' show DeskProfile;
-import '../desktop/update_native.dart';
+import '../files/file_digest.dart';
 import '../platform_info.dart';
 import '../site.dart' show backendUrl;
 import 'helper_pins.g.dart';
@@ -46,10 +46,9 @@ class HelperPin {
 /// The helpers built with this Android release, as tool/release/release.mjs names them to the build:
 /// `<name>:<file>:<version>:<sha256>:<bytes>`, one after another with commas. Anything else in it is left out.
 Map<String, HelperPin> androidPins([String words = const String.fromEnvironment('UPLINK_ANDROID_HELPERS')]) {
-  final one = RegExp(r'^([a-z]+):(lib[a-z]+\.so):([0-9a-f]{12}):([0-9a-f]{64}):([1-9][0-9]*)$');
   return {
-    for (final w in words.split(','))
-      if (one.firstMatch(w) case final m?) 'android-arm64/${m[1]}': HelperPin(file: m[2]!, version: m[3]!, sha256: m[4]!, bytes: int.parse(m[5]!)),
+    for (final it in helperAndroid(words))
+      'android-arm64/${it.name}': HelperPin(file: it.pin.file, version: it.pin.version, sha256: it.pin.sha, bytes: it.pin.bytes),
   };
 }
 
@@ -81,13 +80,7 @@ class HelperStore extends ChangeNotifier {
   final _errors = <String, String>{};
 
   /// What kind of device this is, as a pin's key names it; null on an iPhone or in a browser, where nothing is fetched.
-  static String? get here {
-    if (kIsWeb) return null;
-    final os = PlatformInfo.isMacOS ? 'mac' : (PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isLinux ? 'linux' : (PlatformInfo.isAndroid ? 'android' : null)));
-    if (os == null) return null;
-    // The Dart runtime says what it was built for ('... on "macos_arm64"'): the processor this copy of the app runs as.
-    return '$os-${PlatformInfo.runtimeVersion.contains('arm64') ? 'arm64' : 'x64'}';
-  }
+  static final String? here = helperDevice(PlatformInfo.operatingSystem, PlatformInfo.runtimeVersion).platform;
 
   String? get _here => _platform ?? here;
 
@@ -115,15 +108,19 @@ class HelperStore extends ChangeNotifier {
   }
 
   /// [name]'s file where it is here whole, by its size (its SHA-256 is checked before every start: [ensure]).
+  HelperLocal _local(String name, String? path) {
+    if (path == null) return helperLocal(null, null);
+    final file = File(path);
+    return helperLocal(pin(name)?.bytes, file.existsSync() ? file.lengthSync() : null);
+  }
+
   String? kept(String name) {
-    final path = _pathOf(name), p = pin(name);
-    if (path == null || p == null) return null;
-    final f = File(path);
-    return f.existsSync() && f.lengthSync() == p.bytes ? path : null;
+    final path = _pathOf(name);
+    return _local(name, path).kept ? path : null;
   }
 
   /// [name] is offered and not here yet: switching its network on fetches it first.
-  bool wanting(String name) => offers(name) && kept(name) == null;
+  bool wanting(String name) => _local(name, _pathOf(name)).wanting;
 
   /// The part of [name] in hand while it is being fetched, 0 to 1; null where it is not.
   double? progress(String name) => _going.containsKey(name) ? (_part[name] ?? 0) : null;
@@ -142,7 +139,6 @@ class HelperStore extends ChangeNotifier {
         _part.remove(name);
         notifyListeners();
       });
-
   }
 
   void cancel(String name) {
@@ -154,82 +150,92 @@ class HelperStore extends ChangeNotifier {
     final p = pin(name), path = _pathOf(name);
     if (p == null || path == null) return null;
     _errors.remove(name);
-    try {
-      if (kept(name) == null) {
-        _part[name] = 0;
-        notifyListeners();
-        var told = DateTime.fromMillisecondsSinceEpoch(0);
-        await _fetch('$_base/$name/${p.sha256}/${p.file}', path, most: p.bytes, stop: () => _cancelled.contains(name), got: (got, _) {
-          _part[name] = p.bytes == 0 ? 0 : (got / p.bytes).clamp(0, 1).toDouble();
-          // Told a few times a second: the bar has no more to draw.
-          final now = DateTime.now();
-          if (now.difference(told) > const Duration(milliseconds: 200)) {
-            told = now;
-            notifyListeners();
+    return AppCore.use((device) async {
+      final core = device.running;
+      var active = false;
+      try {
+        final file = File(path), part = File('$path.part');
+        var work = await core.helperWant(
+          name: name, pin: (file: p.file, version: p.version, bytes: p.bytes, sha: p.sha256),
+          size: await file.exists() ? await file.length() : null,
+        );
+        active = work.steps.isNotEmpty;
+        while (!_cancelled.contains(name)) {
+          var advanced = false;
+          for (final step in work.steps) {
+            if (_cancelled.contains(name)) return null;
+            var size = 0, sha = '';
+            switch (step.task) {
+              case HelperTask.fetch:
+                _part[name] = 0;
+                notifyListeners();
+                var told = DateTime.fromMillisecondsSinceEpoch(0);
+                await _fetch('$_base/${step.place}', path, most: step.bytes, stop: () => _cancelled.contains(name), got: (got, _) {
+                  final now = DateTime.now();
+                  final progress = helperFetchProgress(got: got, bytes: step.bytes, elapsed: now.difference(told).inMicroseconds);
+                  _part[name] = progress.part;
+                  if (progress.tell) {
+                    told = now;
+                    notifyListeners();
+                  }
+                });
+              case HelperTask.check:
+              case HelperTask.checkPart:
+                final target = step.task == HelperTask.check ? file : part;
+                size = await target.length();
+                if (helperLocal(step.bytes, size).kept) sha = await shaOfFile(target.path);
+              case HelperTask.place:
+                await _mayRun(part.path);
+                await part.rename(path);
+              case HelperTask.drop:
+                await file.delete();
+                continue;
+              case HelperTask.dropPart:
+                await part.delete();
+                continue;
+              case HelperTask.dropOthers:
+                unawaited(_prune(name, keep: p.sha256));
+                continue;
+              case HelperTask.clear:
+                return null;
+            }
+            advanced = true;
+            work = await core.helperDid(name: name, task: step.task, size: size, sha: sha);
           }
-        });
-        if (_cancelled.contains(name)) return null;
-        final part = File('$path.part');
-        // Held to the pin before it is given its name: what is not the file is thrown away, so the next try starts
-        // again rather than going on from it.
-        if (await part.length() != p.bytes || await _sha256(part.path) != p.sha256) {
-          await part.delete();
-          throw const FormatException('What came was not the file this version of Uplink asks for');
+          if (advanced) continue;
+          if (work.ready != null) {
+            await _mayRun(path);
+            return _cancelled.contains(name) ? null : path;
+          }
+          if (work.fault == HelperFault.wrongFile) throw const FormatException('What came was not the file this version of Uplink asks for');
+          throw const FileSystemException();
         }
-        // Made to run before it has its name: one named first and not yet made so, as the app was quit, could never be
-        // started, and passed every later check.
-        await _mayRun(part.path);
-        await part.rename(path);
-        unawaited(_prune(name, keep: p.sha256));
-      } else {
-        // Here already: read whole before every start, since the folder is one any program of this person's may write
-        // to. Changed, it goes, and is fetched again.
-        if (await _sha256(path) != p.sha256) {
-          await File(path).delete();
-          return await _ensure(name);
+        return null;
+      } catch (e) {
+        if (!_cancelled.contains(name)) {
+          _errors[name] = e is FormatException ? e.message : "Couldn't download it. Check the connection and try again.";
         }
-        await _mayRun(path);
+        return null;
+      } finally {
+        if (active) await core.helperCancel(name);
       }
-      return _cancelled.contains(name) ? null : path;
-    } catch (e) {
-      if (_cancelled.contains(name)) return null;
-      _errors[name] = e is FormatException ? e.message : 'Couldn\'t download it. Check the connection and try again.';
-      return null;
-    }
+    });
   }
 
   /// Lets the file at [path] be run, where it can't be yet. Windows asks nothing of a file for that.
   static Future<void> _mayRun(String path) async {
-    if (PlatformInfo.isWindows || (await FileStat.stat(path)).mode & 0x49 == 0x49) return;
-    // By its whole path: the bare name is looked for wherever PATH says. Android is moving to load only libraries no
-    // one can write to, so there it is read-only as well.
-    final r = PlatformInfo.isAndroid
-        ? await Process.run('/system/bin/chmod', ['555', path])
-        : await Process.run('/bin/chmod', ['755', path]);
+    final permissions = helperPermissions(PlatformInfo.operatingSystem, (await FileStat.stat(path)).mode);
+    if (permissions == null) return;
+    final r = await Process.run(permissions.command, [permissions.mode, path]);
     if (r.exitCode != 0) throw FileSystemException('Could not be made to run', path);
   }
-
-  /// A file's SHA-256 in lower-case hex, read off the thread that draws: a helper is tens of megabytes. By a Mac's own
-  /// code there, and on Windows and Linux by the library the app's updates are checked with; by Dart's, several times
-  /// slower, where there is neither.
-  Future<String> _sha256(String path) async {
-    final at = _here ?? '';
-    final native = await MacPlatform.helperSha256(path) ?? (at.startsWith('windows-') || at.startsWith('linux-') ? await nativeUpdateDigest(path) : null);
-    if (native != null) return native;
-    assert(++hashedInDart > 0);
-    return compute(_sha256Of, path);
-  }
-
-  /// How many files were read through Dart's own SHA-256, for a test that counts them.
-  @visibleForTesting
-  static int hashedInDart = 0;
 
   /// Deletes the copies of [name] this build no longer asks for: an update's new helper leaves the old one behind.
   Future<void> _prune(String name, {required String keep}) async {
     try {
       final dir = Directory('${root.path}${PlatformInfo.pathSeparator}$name');
       await for (final e in dir.list()) {
-        if (e is Directory && !e.path.endsWith(keep)) await e.delete(recursive: true);
+        if (e is Directory && helperRetire(e.path, keep)) await e.delete(recursive: true);
       }
     } catch (_) {}
   }
@@ -253,14 +259,13 @@ class HelperStore extends ChangeNotifier {
   /// Null where it is nowhere and cannot be fetched.
   Future<String?> locate(String name, {required List<String> beside, bool fetch = true}) async {
     if (_cancelled.contains(name)) return null;
-    if (kReleaseMode && name != 'gm') return offers(name) && (fetch || kept(name) != null) ? ensure(name) : null;
-    for (final c in beside) {
-      if (c.isNotEmpty && File(c).existsSync()) return c;
-    }
-    if (!offers(name) || (!fetch && kept(name) == null)) return null;
-    // Here already, it is still read against its pin before it is run.
-    return ensure(name);
+    final local = beside.where((path) => path.isNotEmpty && File(path).existsSync()).firstOrNull;
+    final plan = helperPick(name: name, release: kReleaseMode, beside: local, offered: offers(name), fetch: fetch, kept: !fetch && kept(name) != null);
+    return switch (plan.place) {
+      .beside => plan.binary,
+      .pin => await ensure(name),
+      .none => null,
+    };
   }
 }
 
-Future<String> _sha256Of(String path) async => (await sha256.bind(File(path).openRead()).first).toString();

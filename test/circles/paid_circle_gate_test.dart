@@ -8,13 +8,14 @@ import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/moves.dart';
-import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
 
-/// Paid circles' gate (docs/payments/paid-circles.md): who is handed a paid circle's key (Circles.mayHaveKey through
-/// Circles.paidMay), whose posts are billed where (Circles.billsIn), and when a new key is due for time that ran out
-/// (Circles.paidLapsed).
+import '../support/circle_records.dart';
+import '../support/pass_chain.dart';
+import '../support/still_clock.dart';
+
+/// Paid circles' gate (docs/payments/paid-circles.md): who is handed a paid circle's key, whose posts are billed
+/// where (Circles.billsIn), and when a new key is due for time that ran out.
 
 class _Hub {
   final Map<String, List<_Route>> rooms = {};
@@ -74,51 +75,43 @@ Future<void> _until(bool Function() ok, {int seconds = 5}) async {
   }
 }
 
-final _pass = OwnChain.circlePass;
-
-Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
+Circle _copy(Circle c) => circleOf(jsonDecode(jsonEncode(c.toJson())))!;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  CircleKeys.enabled = true;
-  CircleKeys.makes = true;
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
-  final one = StardustUnits.one;
+  final one = BigInt.from(10).pow(18);
   late _Hub hub;
   late KeysSigner owner, maya, sam;
   late Circles mine, hers;
   late Circle c;
-  late int now;
+  late StillClock clock;
+  late PassChain chain;
   final devices = <Circles>[];
 
-  CirclePay terms({BigInt? price, int days = 30, BigInt? post}) => CirclePay(
+  CirclePay terms({BigInt? price, int days = 30, BigInt? post}) => CirclePay.make(
     owner: '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf',
-    tag: CirclePay.newTag(),
-    chain: 10143,
-    contract: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
     price: price ?? one * BigInt.from(10),
-    periodDays: days,
+    days: days,
     postPrice: post ?? BigInt.zero,
   );
 
   setUp(() async {
     Moves.instance = Moves();
-    now = DateTime.now().millisecondsSinceEpoch;
-    // Nothing asked of a chain here: every answer is held by hand.
-    PaidAccess.instance = PaidAccess(call: (_, _, _) async => List.filled(32, 0), clock: () => now);
-    OwnChain.circlePass = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+    clock = StillClock();
+    chain = PassChain(now: () => clock.now().millisecondsSinceEpoch ~/ 1000);
     hub = _Hub();
     owner = KeysSigner(NetKeys.generate());
     maya = KeysSigner(NetKeys.generate());
     sam = KeysSigner(NetKeys.generate());
-    mine = Circles.forTest(signer: owner, route: _Route(hub, owner.id));
+    mine = Circles.forTest(signer: owner, route: _Route(hub, owner.id), seat: clock.core()..chainPost = chain.post);
     devices.add(mine);
     c = (await mine.make(name: 'Trades'))!;
-    hers = Circles.forTest(signer: maya, route: _Route(hub, maya.id));
+    hers = Circles.forTest(signer: maya, route: _Route(hub, maya.id), seat: clock.core()..chainPost = chain.post);
     devices.add(hers);
-    hers.join(_copy(mine.bySeed(c.seed)!));
-    await _until(() => mine.roomOf(c)!.inboxes.isNotEmpty);
+    await hers.join(_copy(mine.bySeed(c.seed)!));
+    await _until(() => mine.presentIn(c).contains(maya.id));
     mine.noteSeen(mine.bySeed(c.seed)!, {maya.id: 'Maya', sam.id: 'Sam'});
   });
 
@@ -127,34 +120,34 @@ void main() {
       await d.clear();
     }
     devices.clear();
-    PaidAccess.instance = PaidAccess();
-    OwnChain.circlePass = _pass;
   });
 
-  test('a free circle hands its key as before', () {
-    expect(mine.mayHaveKey(c.seed, maya.id), isTrue);
-  });
+  bool reads(String id) => mine.paidMay(mine.bySeed(c.seed)!.manifest, id);
 
-  test('a paid circle hands its key only to who paid, the owner and admins, and who is let in free', () async {
+  test('a paid circle is read only by who paid, the owner and admins, and who is let in free', () async {
     final pay = terms();
     expect(await mine.setPay(mine.bySeed(c.seed)!, pay), isTrue);
     expect(mine.bySeed(c.seed)!.manifest.pay?.tag, pay.tag, reason: 'the owner\'s own terms, signed');
-    expect(mine.keys!.current(c.seed)!.epoch, 1, reason: 'made paid: a new key');
-    expect(mine.mayHaveKey(c.seed, maya.id), isFalse, reason: 'nothing held of her yet: no until it is');
-    PaidAccess.instance.hold(pay, maya.id, until: now ~/ 1000 + 3600);
-    expect(mine.mayHaveKey(c.seed, maya.id), isTrue, reason: 'paid for an hour more');
-    now += 2 * 3600 * 1000;
-    expect(mine.mayHaveKey(c.seed, maya.id), isFalse, reason: 'ran out');
-    PaidAccess.instance.hold(pay, sam.id, until: -1);
-    expect(mine.mayHaveKey(c.seed, sam.id), isTrue, reason: 'forever');
-    expect(mine.mayHaveKey(c.seed, owner.id), isTrue, reason: 'the owner');
+    expect(mine.keyOf(c), 1, reason: 'made paid: a new key');
+    expect(reads(maya.id), isFalse, reason: 'nothing known of her yet: no until it is');
+    chain.paid(pay, maya.id, clock.now().millisecondsSinceEpoch ~/ 1000 + 3600);
+    await clock.jump(const Duration(minutes: 6));
+    await _until(() => reads(maya.id));
+    expect(reads(maya.id), isTrue, reason: 'asked about again: paid for an hour more');
+    await clock.jump(const Duration(hours: 2));
+    expect(reads(maya.id), isFalse, reason: 'ran out');
+    chain.paid(pay, sam.id, -1);
+    await _until(() => reads(sam.id));
+    expect(reads(sam.id), isTrue, reason: 'forever');
+    expect(reads(owner.id), isTrue, reason: 'the owner');
     expect(await mine.setComped(mine.bySeed(c.seed)!, maya.id), isTrue);
-    expect(mine.mayHaveKey(c.seed, maya.id), isTrue, reason: 'let in free');
+    expect(reads(maya.id), isTrue, reason: 'let in free');
+    final key = mine.keyOf(c);
     expect(await mine.setComped(mine.bySeed(c.seed)!, maya.id, off: true), isTrue);
-    expect(mine.mayHaveKey(c.seed, maya.id), isFalse);
-    expect(mine.keys!.current(c.seed)!.epoch, 2, reason: 'no longer free: a new key');
+    expect(reads(maya.id), isFalse);
+    expect(mine.keyOf(c), greaterThan(key), reason: 'no longer free: a new key');
     expect(await mine.setPay(mine.bySeed(c.seed)!, null), isTrue);
-    expect(mine.mayHaveKey(c.seed, maya.id), isTrue, reason: 'free again');
+    expect(reads(maya.id), isTrue, reason: 'free again');
   });
 
   // Review M-3: an admin may sign the manifest, but not name where payments go.
@@ -177,8 +170,8 @@ void main() {
 
   test('a circle that bills posts only, reads free', () async {
     expect(await mine.setPay(mine.bySeed(c.seed)!, terms(price: BigInt.zero, post: one ~/ BigInt.from(10))), isTrue);
-    expect(mine.mayHaveKey(c.seed, maya.id), isTrue);
-    expect(mine.keys!.current(c.seed), isNull, reason: 'nothing sold to read: no new key');
+    expect(reads(maya.id), isTrue);
+    expect(mine.keyOf(c), 0, reason: 'nothing sold to read: no new key');
   });
 
   test('posts are billed in a chat space, not in an announcement space, and never the owner\'s', () async {
@@ -191,20 +184,5 @@ void main() {
     expect(mine.billsIn(have.channelOf(have.space(chat.seed)!), maya.id)?.tag, pay.tag);
     expect(mine.billsIn(have.channelOf(have.space(news.seed)!), maya.id), isNull, reason: 'replies in announcements are free');
     expect(mine.billsIn(have.channelOf(have.space(chat.seed)!), owner.id), isNull);
-  });
-
-  test('a new key is due where someone\'s time ran out under the newest, at most once an hour', () async {
-    final pay = terms();
-    await mine.setPay(mine.bySeed(c.seed)!, pay);
-    final made = mine.keys!.newest(c.seed)!.at;
-    PaidAccess.instance.hold(pay, maya.id, until: (made + 30 * 60 * 1000) ~/ 1000);
-    now = made + 40 * 60 * 1000;
-    expect(mine.paidLapsed(mine.bySeed(c.seed)!), isFalse, reason: 'the key is less than an hour old');
-    now = made + 2 * 3600 * 1000;
-    expect(mine.paidLapsed(mine.bySeed(c.seed)!), isTrue, reason: 'her time ran out under it');
-    PaidAccess.instance.hold(pay, maya.id, until: (made - 1000) ~/ 1000);
-    expect(mine.paidLapsed(mine.bySeed(c.seed)!), isFalse, reason: 'ran out before it was made: she was never given it');
-    PaidAccess.instance.hold(pay, maya.id, until: -1);
-    expect(mine.paidLapsed(mine.bySeed(c.seed)!), isFalse, reason: 'forever');
   });
 }

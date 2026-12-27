@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
@@ -11,9 +12,7 @@ import '../../friends/buddies.dart';
 import '../../kit/settings_kit.dart';
 import '../../inbox/inbox.dart' show InboxPresence;
 import '../../me/me.dart';
-import '../../me/name_chain.dart' show NameChainVerdict;
 import '../../me/picture_make.dart';
-import '../../me/pictures.dart';
 import '../circles/circle_picture.dart' show pickProfilePicture;
 import '../dialup/bevel.dart' show isBevelChrome;
 import 'add_me.dart';
@@ -26,7 +25,7 @@ import '../look/cosmetics_picker.dart';
 import '../shell/shell.dart' show AppShell;
 import '../../me/cosmetics.dart' show CosmeticKind;
 import '../shop/shop_page.dart' show ShopCta;
-import 'profile_card.dart' show ProfileFace;
+import 'profile_card.dart' show ProfileFace, ProfileSubject, showProfile;
 import 'your_callsign.dart';
 import '../settings/settings_profile.dart';
 import '../account/sign_up_from.dart';
@@ -82,9 +81,13 @@ Future<void> openProfileEditor(BuildContext context) async {
 
 /// Your profile in a window of its own over the app (openProfileEditor, in a wide window): the page on one side, Your
 /// look beside it where the window has room, a cross to close it, and a press outside or Escape closing it too. What
-/// the page opens (the shop, a kind's pieces) opens in its place in the window, with the way back to it.
+/// the page opens (the shop, a kind's pieces, changing the username, placing a picture) opens in its place in the
+/// window, with the way back to it: never a window over this one.
 class ProfileModal extends StatefulWidget {
   const ProfileModal({super.key});
+
+  /// The window's own pages where [context] is in it, Your look beside them included; null anywhere else.
+  static NavigatorState? pagesOf(BuildContext context) => context.findAncestorStateOfType<_ProfileModalState>()?._pages.currentState;
 
   /// How wide the window must be to have Your look beside the page.
   static const lookFrom = 900.0;
@@ -218,6 +221,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    // After this frame: the page goes while what is under it is being built, and keeping them tells that to build again.
+    final (name, bio, status) = (_name.text, _bio.text, _status.text);
+    scheduleMicrotask(() => _keep(name, bio, status));
     _name.dispose();
     _bio.dispose();
     _status.dispose();
@@ -230,42 +236,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _suggestion = p.username.isEmpty ? null : tidyHandle(p.username);
       if (p.name.isNotEmpty) _name.text = p.name;
       if (p.status.isNotEmpty) _status.text = p.status;
-      if (p.bio.isNotEmpty && _bio.text.trim().isEmpty) _bio.text = p.bio;
+      if (p.bio.isNotEmpty && core.spaceNonempty(_bio.text) == null) _bio.text = p.bio;
     });
     if (p.picture != null) Me.instance.setPicture(p.picture);
-    toast(context, 'Filled in from ${p.from}. Save your profile and choose your username separately.');
+    _save();
+    toast(context, 'Filled in from {name}. Now choose your username.'.tf({'name': p.from}));
   }
 
-  void _saveProfile() {
+  /// Keeps what was written here and tells friends; false where nothing was.
+  Future<bool> _keep(String nameField, String bioField, String statusField) async {
     final me = Me.instance;
     // Apply only fields edited here. Another device can update the rest
     // while this editor is open, including a status set from the rail.
-    String? change(String input, String saved, String current) => input == saved || input == current ? null : input;
-    final name = change(_name.text.trim(), _savedName, me.displayName);
-    final bio = change(_bio.text.trim(), _savedBio, me.bio);
-    final status = change(_status.text.trim().replaceAll(RegExp(r'\s+'), ' '), _savedStatus, me.status);
-    final changed = name != null || bio != null || status != null;
-    if (changed) me.setProfile(displayName: name, bio: bio, status: status);
-    _name.text = _savedName = me.displayName;
-    _bio.text = _savedBio = me.bio;
-    _status.text = _savedStatus = me.status;
-    if (!changed) return;
-    Buddies.instance.shareProfile();
-    toast(context, 'Saved. Your friends will see it.');
+    final edit = core.screenProfileChange(
+      name: (text: nameField, saved: _savedName, current: me.displayName),
+      bio: (text: bioField, saved: _savedBio, current: me.bio),
+      status: (text: statusField, saved: _savedStatus, current: me.status),
+    );
+    if (edit == null) return false;
+    await me.setProfile(displayName: edit.name, bio: edit.bio, status: edit.status);
+    return true;
+  }
+
+  /// Keeps the fields and has them show what was kept; true where something was.
+  Future<bool> _save() async {
+    final before = (_name.text, _bio.text, _status.text);
+    final kept = await _keep(before.$1, before.$2, before.$3);
+    if (!mounted || before != (_name.text, _bio.text, _status.text)) return kept;
+    String shown(TextEditingController field, String words) {
+      if (field.text != words) field.text = words;
+      return words;
+    }
+
+    final me = Me.instance;
+    _savedName = shown(_name, me.displayName);
+    _savedBio = shown(_bio, me.bio);
+    _savedStatus = shown(_status, me.status);
+    return kept;
+  }
+
+  /// A field was left, or Enter pressed in it.
+  Future<void> _left() async {
+    if (await _save() && mounted) toast(context, 'Saved. Your friends will see it.');
   }
 
   /// A picture chosen, made square and sharp (lib/me/picture_make.dart), kept and sent to friends at once.
   Future<void> _choosePicture() async {
     final picked = await pickProfilePicture(context);
     if (picked == null) return;
-    Me.instance.setPicture(picked);
-    Buddies.instance.shareProfile();
+    await Me.instance.setPicture(picked);
     if (mounted) toast(context, 'Your picture is set. Your friends will see it.');
   }
 
   void _removePicture() {
     Me.instance.setPicture(null);
-    Buddies.instance.shareProfile();
   }
 
   @override
@@ -284,6 +308,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             autoCorrect: false,
             autoCapitalize: TextCapitalization.sentences,
             size: GlacierFieldSize.md,
+            onSubmitted: (_) => _left(),
+            onBlur: _left,
           ),
         );
     return GhostPage(
@@ -329,7 +355,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         SizedBox(height: t.space(6)),
                       ],
                       // Before a username is claimed, the profile can be filled in from an account the person has:
-                      // the username, name and status put in the fields to look over, the picture set.
+                      // its name, status and picture set, its username offered.
                       if (me.username == null) ...[
                         SignUpFromSection(onFilled: _fill),
                         SizedBox(height: t.space(6)),
@@ -360,12 +386,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               checked: me.shareLinks,
                               onCheckedChange: (v) {
                                 me.setShareLinks(v);
-                                Buddies.instance.shareProfile();
                               },
                               ariaLabel: 'Show friends my number and linked accounts',
                             ),
                           ),
-                          SettingRow(icon: AppIcon(Lucide.check, size: 18), label: 'Save profile', onPress: _saveProfile),
                         ],
                       ),
                       SizedBox(height: t.space(6)),
@@ -376,15 +400,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         children: [
                           for (final (mode, label, hint) in const [
                             ('online', 'Online', 'Green while you use the app, away when you put it away'),
-                            ('away', 'Away', 'Away all the time'),
+                            ('away', 'Away', null),
                             ('busy', 'Busy', 'A red mark, so people know you\'re heads down'),
-                            ('invisible', 'Invisible', 'Shown as offline'),
+                            ('invisible', 'Invisible', null),
                           ])
                             SettingRow(
                               key: ValueKey('presence-mode-$mode'),
                               icon: ModeMark(mode: mode),
                               label: label,
-                              hint: Text(hint),
+                              hint: hint == null ? null : Text(hint),
                               control: me.presenceMode == mode ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null,
                               onPress: () => me.setPresenceMode(mode),
                             ),
@@ -568,9 +592,8 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
                     SettingRow(
                       icon: AppIcon(Lucide.userRound, size: 18),
                       label: f.shown,
-                      hint: Text(f.name.isEmpty ? (f.bio.isEmpty ? 'Friends' : f.bio) : '@${f.username}${f.bio.isEmpty ? '' : ' · ${f.bio}'}'),
-                      pressIsMenu: true,
-                      onPress: () => showChoices(context, title: f.shown, choices: [
+                      hint: f.name.isEmpty && f.bio.isEmpty ? null : Text([if (f.name.isNotEmpty) '@${f.username}', if (f.bio.isNotEmpty) f.bio].join(' · ')),
+                      onPress: () => showProfile(context, ProfileSubject.ghost(id: f.id, username: f.username, name: f.shown), more: [
                         Choice('Remove friend', Lucide.userX, () => b.remove(f), danger: true),
                       ]),
                     ),
@@ -583,7 +606,6 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
                     SettingRow(
                       icon: AppIcon(Lucide.clock, size: 18),
                       label: a.shown,
-                      hint: const Tr('Asked'),
                       onPress: () => showChoices(context, title: 'Take back your request to @${a.username}?', choices: [
                         Choice('Take it back', Lucide.x, () => b.remove(a), danger: true),
                       ]),
@@ -607,8 +629,8 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
 String usernameWords(String? username, {({String name, String relay})? taken}) {
   if (username != null) return 'People add you as @$username.';
   if (taken == null) return 'How people find you to add you as a friend. Nobody sees your number.';
-  final u = Uri.tryParse(taken.relay);
-  final host = u == null || u.host.isEmpty ? 'this relay' : u.host;
+  final relay = core.screenTakenRelay(taken.relay);
+  final host = relay.isEmpty ? 'this relay' : relay;
   return '@${taken.name} belongs to someone else on $host, so you have no username on this relay yet: choose one for it here. On the relay you came from you are still @${taken.name}.';
 }
 
@@ -663,8 +685,7 @@ class PastPictures extends StatelessWidget {
       return;
     }
     // What friends are sent is made from it again; this person's own screens keep it as it was.
-    Me.instance.setPicture(ProfilePicture(sharp: made.sharp, small: made.small, full: kept.length <= ProfilePictures.fullMost ? kept : made.full));
-    Buddies.instance.shareProfile();
+    await Me.instance.setPicture(ProfilePicture(sharp: made.sharp, small: made.small, full: core.screenProfilePicture(kept.length) ? kept : made.full));
     if (context.mounted) toast(context, 'Your earlier picture is back. Your friends will see it.');
   }
 
@@ -741,6 +762,6 @@ String chainWords(String state) => switch (state) {
 /// Says so where Monad named another key for [name] than the relay did: the chain wins, and its key is the one the
 /// friend request went to (lib/me/me.dart, _chainWins).
 void chainWarning(BuildContext context, String name) {
-  if (Me.instance.chainSaid(name)?.verdict != NameChainVerdict.differs) return;
+  if (Me.instance.chainSaid(name)?.stands != core.NameStands.differs) return;
   toast(context, 'Uplink\'s relay and Monad disagree about who @{name} is. Uplink uses the key on Monad.'.tf({'name': tidyHandle(name)}), tone: GlacierToastTone.warning);
 }

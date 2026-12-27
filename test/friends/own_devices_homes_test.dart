@@ -8,25 +8,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/home_record.dart';
-import 'package:ghost_messaging/net/homes.dart';
-import 'package:ghost_messaging/net/own_room.dart' show sendToOwn;
-import 'package:uplink_crypto/packet.dart';
 
+import '../support/home_records.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
-
-/// A device of the account as the app has it: its friends by username tell the account's other devices what they
-/// need to (Buddies.toOwnDevices), by the relay and by the account's own room.
-class _Device extends OwnDevice implements BuddiesMine {
-  _Device(super.net, super.name, super.relay, {super.keys, super.kept, required super.mine, required super.device});
-
-  @override
-  Future<bool> sendMine(Envelope envelope, {bool keep = true}) async => (await sendToOwn(board!, self, envelope, room: keep ? 'kept' : 'live', own: own)).sent;
-
-  @override
-  bool get handingOver => own.handingOver;
-}
 
 void main() {
   const boxUrl = 'wss://home.test/hub', ewrUrl = 'wss://ewr.test/hub', ytoUrl = 'wss://yto.test/hub', lhrUrl = 'wss://lhr.test/hub';
@@ -49,14 +34,14 @@ void main() {
     await until(() => net.feds[ewrUrl]!.roomsAway && net.feds[ytoUrl]!.roomsAway && net.feds[lhrUrl]!.roomsAway, 'the relays never linked to the box');
     final mine = NetCrypto.randomBytes(32);
     // The phone and Ben, friends already: each opened again with the other in its list, and the other's record.
-    final phoneWas = _Device(net, 'matt', ewr, mine: mine, device: 'phone'), benWas = RelayApp(net, 'ben', lhr);
+    final phoneWas = OwnDevice(net, 'matt', ewr, mine: mine, device: 'phone'), benWas = RelayApp(net, 'ben', lhr);
     await phoneWas.open();
     await benWas.start();
     String friendOf(RelayApp who, String name) => jsonEncode([Buddy(username: name, id: who.id, key: base64Encode(who.keys.public), state: 'yes', at: 1, home: who.homes.mine!.toJson()).toJson()]);
     final phoneList = friendOf(benWas, 'ben@lhr.test'), benList = friendOf(phoneWas, 'matt@ewr.test');
     await phoneWas.stop();
     await benWas.stop();
-    final phone = _Device(net, 'matt', ewr, keys: phoneWas.keys, kept: phoneWas.choices, mine: mine, device: 'phone')..list = phoneList;
+    final phone = OwnDevice(net, 'matt', ewr, keys: phoneWas.keys, kept: phoneWas.choices, mine: mine, device: 'phone')..list = phoneList;
     final ben = RelayApp(net, 'ben', lhr, keys: benWas.keys, kept: benWas.choices)..list = benList;
     apps.addAll([phone, ben]);
     await phone.open();
@@ -65,13 +50,13 @@ void main() {
     // The computer opens on another relay, with the account's friends, and signs the account's newest record: a count
     // is never below the seconds since 1970, so it opens once the clock is past the phone's.
     await until(() => DateTime.now().millisecondsSinceEpoch ~/ 1000 > phoneSigned, 'the clock never passed the phone\'s count');
-    final computer = _Device(net, 'matt', yto, keys: phone.keys, mine: mine, device: 'computer')..list = phoneList;
+    final computer = OwnDevice(net, 'matt', yto, keys: phone.keys, mine: mine, device: 'computer')..list = phoneList;
     apps.add(computer);
     await computer.open();
     await until(() => (computer.homes.mine?.n ?? 0) > phoneSigned, 'the computer never signed a record of its own');
     // Each device's record names its own relay first, and after it the other device's, as each hears of the other in
     // the account's own room. Not waited on past a moment: what is asserted is what follows.
-    bool both() => computer.homes.mine!.names(ewrUrl) && phone.homes.mine!.names(ytoUrl);
+    bool both() => computer.homes.mine!.h.contains(ewrUrl) && phone.homes.mine!.h.contains(ytoUrl);
     for (var i = 0; i < 100 && !both(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
@@ -106,21 +91,24 @@ void main() {
     await alex.start();
     expect(alex.homes.mine!.h, [ewrUrl]);
     // Another device of the account, on another relay, says its record.
-    final theirs = await HomeRecord.make(alex.signer, addresses: [ytoUrl, ewrUrl], count: alex.homes.count + 1, now: clock);
-    alex.homes.fromOwnDevice(theirs.toJson());
+    final theirs = await homeRecord(alex.signer, addresses: [ytoUrl, ewrUrl], count: alex.homes.count + 1, now: clock);
+    alex.ownHome(theirs);
     await until(() => alex.homes.mine!.n > theirs.n, 'no record was made naming the other device\'s relay');
     expect(alex.homes.mine!.h, [ewrUrl, ytoUrl], reason: 'its own relay first, then the other device\'s');
     // Told it again: nothing new.
     final made = alex.homes.mine!.n;
-    alex.homes.fromOwnDevice(theirs.toJson());
+    alex.ownHome(theirs);
     await alex.homes.ensure();
     expect(alex.homes.mine!.n, made);
     // Kept with the app's choices: opened again, it still names it.
-    final again = Homes(signer: alex.signer, read: (k) => alex.choices[k] ?? '', write: (_, _) {}, now: () => clock);
-    expect(again.others.keys, [ytoUrl]);
-    again.dispose();
+    final again = RelayApp(net, 'alex', ewr, keys: alex.keys, kept: {...alex.choices}..remove('net_home'), now: () => clock);
+    await alex.away();
+    await again.start();
+    expect(again.homes.mine!.h, [ewrUrl, ytoUrl]);
+    await again.stop();
+    await alex.back();
     // Nothing more from that device, and a month on, this one's next record no longer names its relay.
-    clock = clock.add(HomeRecord.goodFor + const Duration(days: 1));
+    clock = clock.add(const Duration(days: 31));
     await alex.homes.ensure();
     expect(alex.homes.mine!.h, [ewrUrl]);
   });
@@ -134,7 +122,7 @@ void main() {
     final n = alex.homes.mine!.n;
     // A newer record naming another relay first, given to this relay by another device of the account: the relay says
     // it holds a newer one, it is asked back, and this device's own still names this relay first.
-    final theirs = await HomeRecord.make(alex.signer, addresses: [ytoUrl, ewrUrl], count: n + 5);
+    final theirs = await homeRecord(alex.signer, addresses: [ytoUrl, ewrUrl], count: n + 5);
     alex.hub.sayHandles({'dir': 'home', 'rec': theirs.toJson()});
     await until(() => alex.homes.count > n + 5, 'the newer record was never asked back, nor one made after it');
     await until(() => alex.homes.mine!.n > n + 5, 'no newer record was made');

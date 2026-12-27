@@ -59,13 +59,10 @@ class ChatSpine {
 
   /// How much was said along it, in [count] parts from the newest: 0 to 1, the fullest part 1.
   Float64List levels(int count) {
-    final sum = Float64List(count);
-    if (count == 0) return sum;
-    for (var i = 0; i < of.length; i++) {
-      if (!marks[i].quiet) sum[(of[i] * (count - 1)).round()]++;
-    }
+    final bins = core.railDensity(positions: of, quiet: [for (final m in marks) m.quiet], count: count);
+    final sum = Float64List.fromList([for (final n in bins) n.toDouble()]);
     final most = sum.fold(1.0, math.max);
-    for (var i = 0; i < count; i++) {
+    for (var i = 0; i < sum.length; i++) {
       sum[i] = math.sqrt(sum[i] / most);
     }
     return sum;
@@ -74,9 +71,9 @@ class ChatSpine {
   /// What a place is called: its month in a chat of many months, its day in one of days, else its time.
   ({String title, String under}) named(double place) {
     final d = DateTime.fromMillisecondsSinceEpoch(marks[at(place).round().clamp(0, marks.length - 1)].at);
-    final days = (marks.first.at - marks.last.at) / Duration.millisecondsPerDay;
-    if (days > 45) return (title: monthName(d), under: '${d.year}');
-    if (days > 2) return (title: dayHeading(d).split(',').first, under: longDay(d));
+    final scale = core.railScale(marks.first.at, marks.last.at);
+    if (scale == 'month') return (title: monthName(d), under: '${d.year}');
+    if (scale == 'day') return (title: dayHeading(d).split(',').first, under: longDay(d));
     return (title: clock(d), under: longDay(d));
   }
 }
@@ -176,7 +173,9 @@ class _SpineBarState extends State<_SpineBar> with TickerProviderStateMixin {
         Pace.still(context) ? _open.value = 1 : unawaited(_open.forward());
       }
       // Stayed a moment, or pressed: the rest of the chat is read in, so that the bar is all of it.
-      _wait = Timer(const Duration(milliseconds: 350), _ask);
+      if (core.railHistoryDelay(_asked, widget.whole != null) case final delay?) {
+        _wait = Timer(Duration(milliseconds: delay), _ask);
+      }
     } else if (_open.isForwardOrCompleted) {
       Pace.still(context) ? _open.value = 0 : unawaited(_open.reverse());
     }

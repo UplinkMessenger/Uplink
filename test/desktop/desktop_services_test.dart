@@ -1,6 +1,7 @@
 // What a computer brings up once its storage is read (startDesktopServices in lib/desktop/main.dart): a service that
 // fails must not stop the others, and optional work waits. Runs once for each kind of profile.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -8,8 +9,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/circles/circles.dart' show Circles;
+import 'package:ghost_messaging/circles/circles.dart' show Circle, CircleManifest, Circles;
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/notices.dart';
@@ -40,6 +42,7 @@ import 'package:ghost_messaging/voice/remote_call.dart';
 import 'package:ghost_messaging/voice/space_groups.dart';
 
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 
 class _LocalLink extends PhoneLink {
   _LocalLink(DeskStore store, this.started) : super(store: store, name: 'Offline desktop');
@@ -52,7 +55,7 @@ class _PluginLoader extends Fake implements InstalledPlugins {
   _PluginLoader(this.events);
   final List<String> events;
   @override
-  Future<void> load(AppState app, {required String appVersion, Duration within = const Duration(seconds: 3)}) async {
+  Future<void> load(AppState app, {required String appVersion, Duration? within}) async {
     events.add('plugins');
   }
 }
@@ -71,8 +74,6 @@ class _Packs extends Fake implements ResourcePacks {
   Future<void> start(AppState app) async => events.add('packs');
 }
 
-class _Port extends Fake implements BuddiesPort {}
-
 class _CallPresence extends Fake implements RemoteCall {
   int watches = 0;
   @override
@@ -80,7 +81,7 @@ class _CallPresence extends Fake implements RemoteCall {
 }
 
 class _PhoneFriends extends Buddies {
-  _PhoneFriends(this.events) : super(_Port());
+  _PhoneFriends(this.events) : super(ListedFriends());
   final List<String> events;
   @override
   Future<void> start() async => events.add('phone friends');
@@ -99,7 +100,7 @@ void _session(_Profile profile) {
     final local = profile == _Profile.localSpaces;
     final paired = profile == _Profile.paired || profile == _Profile.adopted || local;
     final returning = profile != _Profile.firstSync;
-    final events = <String>[];
+    final events = <String>[], seed = 'c' * 64;
     final dir = Directory.systemTemp.createTempSync('uplink-offline-session-');
     final store = DeskStore(dir, keychain: false);
     final link = _LocalLink(store, events);
@@ -128,7 +129,8 @@ void _session(_Profile profile) {
       ..setFlag(Analytics.shareKey, false)
       ..setFlag('chat_map_summaries', false)
       ..setFlag('push_to_talk', true)
-      ..set('circles_joined', '{"past":1740000000000}')
+      ..set('circles', jsonEncode([if (local) Circle(seed: seed, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Past')).toJson()]))
+      ..set('circles_joined', '{"$seed":1740000000000}')
       ..set('space_groups', '{"groups":[{"id":"work","n":"Work"}]}');
     final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
     for (final channel in ['ghost_desktop/links', 'ghost_desktop/system']) {
@@ -195,21 +197,26 @@ void _session(_Profile profile) {
       pullSignIns: () async => events.add('pull sign-ins'),
       syncFolders: () => events.add('folders'),
     );
-    // The local spaces services live for the life of the process. This
-    // isolated session has no joined channels or hub. Retire its periodic
-    // maintenance with the session instead of leaving it on the test clock.
+    // What looks whether the computer slept, and the local spaces services, live for the life of the process. This
+    // isolated session has no joined channels or hub. Retire its periodic maintenance with the session instead of
+    // leaving it on the test clock.
     final periodic = <Timer>[];
-    final starting = local ? runZoned(start, zoneSpecification: ZoneSpecification(
+    final starting = runZoned(start, zoneSpecification: ZoneSpecification(
       createPeriodicTimer: (_, parent, zone, duration, callback) {
         final timer = parent.createPeriodicTimer(zone, duration, callback);
         periodic.add(timer);
         return timer;
       },
-    )) : start();
+    ));
     await t.pump();
     if (returning) {
       expect(step.value.words, 'Starting Uplink');
       expect(DeskHandover.retry, paired ? isNotNull : isNull);
+      // AgentsManager.start cancels the previous session's stream subscription. The completed
+      // cancellation future resumes in the root zone. Let that turn finish before pumping the
+      // new session's work, without advancing the clock that measures the optional services.
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump();
     } else {
       expect(step.value.words, 'Syncing your account…');
       await t.pump(const Duration(seconds: 14));
@@ -230,7 +237,16 @@ void _session(_Profile profile) {
     ]);
     expect(KeptLists.instance.shares(ChatLinks.key), isTrue);
     expect(KeptLists.instance.shares('inbox_slack_pinned'), app.choice('acct_address', '').isNotEmpty);
-    expect(CurlSync.instance.app, same(app));
+    final shares = KeptLists.instance.shares;
+    final previousAccount = app.choice('acct_address', '');
+    app.keep('acct_address', 'local-fixture');
+    expect(shares('inbox_slack_pinned'), isTrue);
+    app.keep('acct_address', '');
+    expect(shares('inbox_slack_pinned'), isFalse);
+    expect(shares(ChatLinks.key), isTrue);
+    expect(shares('${ChatLinks.key} '), isFalse);
+    app.keep('acct_address', previousAccount);
+    expect(AppCore.of(app).signIns, same(CurlSync.instance));
     expect(HumanCheck.instance, isNotNull);
     expect(InboxNetwork.holding, HumanCheck.instance!.held);
     expect(Keys.instance.pushToTalk, isTrue);
@@ -253,8 +269,8 @@ void _session(_Profile profile) {
       expect(callPresence.watches, 1);
       expect(Voice.instance.app, same(app));
       expect(Voice.instance.channels, isEmpty);
-      expect(Circles.instance.joinedAt('past'), 1740000000000);
-      expect(Circles.instance.all, isEmpty);
+      expect(Circles.instance.joinedAt(seed), 1740000000000);
+      expect(Circles.instance.all.single.name, 'Past');
     }
     for (final timer in periodic) {
       timer.cancel();
@@ -263,7 +279,7 @@ void _session(_Profile profile) {
     closed = true;
     expect(DeskHandover.retry, isNull);
     expect(t.takeException(), isNull);
-    // Stop the recurring sign-in check before the test clock is torn down.
-    CurlSync.instance.app = null;
+    // What the core wakes for ends before the test's clock does.
+    await AppCore.of(app).running.end();
   });
 }

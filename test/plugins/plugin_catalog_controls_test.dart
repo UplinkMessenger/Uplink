@@ -31,6 +31,7 @@ import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:uplink_plugin_kit/sdk.dart' show starterBoard;
 
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart';
+import '../support/circle_records.dart';
 import '../support/mcp_images.dart';
 import '../support/list_harness.dart';
 import '../support/market_fakes.dart' show approvalOf;
@@ -140,7 +141,7 @@ void main() {
     final owner = NetKeys.generate();
     Circles.instance.signerOverride = KeysSigner(owner);
     final m = CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Garden team', hue: 'green');
-    Circles.instance.join(Circle(seed: 'a1' * 32, owner: m.owner, manifest: m));
+    await Circles.instance.join(Circle(seed: 'a1' * 32, owner: m.owner, manifest: m));
     await open(t, pluginsScreen(registry));
     await tap(t, key('plugins-add-notion'));
     expect(find.text('Choose a circle'), findsOneWidget);

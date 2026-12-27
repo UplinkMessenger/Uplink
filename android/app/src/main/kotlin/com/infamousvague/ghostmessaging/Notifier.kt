@@ -25,7 +25,6 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.provider.Telephony
 import java.io.File
 
 /** Notifications: one per conversation, its newest messages in it, with Reply and Mark as read. */
@@ -47,11 +46,7 @@ object Notifier {
         }
     }
 
-    fun inboxTone(key: String) = when (key.substringBefore(':')) {
-        "space", "circle", "snooze" -> Tone.ACTIVITY
-        "account" -> Tone.PROBLEM
-        else -> Tone.MESSAGE
-    }
+    fun inboxTone(key: String): Tone = Core.inboxTone(key)
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
@@ -103,9 +98,7 @@ object Notifier {
     const val CHAT_BASE = 1L shl 40
 
     /** The name a friend's conversation's notification is kept under, apart from a text's of the same number. */
-    private const val CHAT_TAG = "chat"
-
-    fun tagOf(thread: Long): String? = if (thread >= CHAT_BASE) CHAT_TAG else null
+    fun tagOf(thread: Long): String? = PhoneActions.route(thread).tag
 
     /**
      * The conversation's shortcut, which makes its notification a conversation's (Matt, 2026-11-14: "can we make it
@@ -184,7 +177,7 @@ object Notifier {
     private fun open(context: Context, thread: Long): PendingIntent =
         PendingIntent.getActivity(context, thread.toInt(), Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            if (thread >= CHAT_BASE) data = Uri.fromParts("uplink-chat", thread.toString(), null)
+            if (tagOf(thread) != null) data = Uri.fromParts("uplink-chat", thread.toString(), null)
             putExtra(EXTRA_THREAD, thread)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -193,41 +186,50 @@ object Notifier {
 
     /** Shows [thread]'s unread messages; true where a notification is up for it (GmListener waits on this). */
     fun incoming(context: Context, thread: Long): Boolean =
-        away.making(thread, unread = { try { Store(context).unread(thread, 8) > 0 } catch (_: Exception) { true } }) { say(context, thread) }
+        away.making(thread, unread = { try { Store(context).unread(thread, PhoneActions.lineLimit) > 0 } catch (_: Exception) { true } }) { say(context, thread) }
 
     private fun say(context: Context, thread: Long): Boolean {
-        // -1 is "the list", never a conversation. A bridged conversation below that (GmBridge) is notified like any.
-        if (thread == -1L) return false
-        // Open on the screen now: nothing to notify, and nothing is missed; the message sound says it came.
-        if (MainActivity.openThread == thread && MainActivity.inFront) {
-            if (!Store(context).isMuted(thread)) Sounds.messageIn(context)
-            return true
-        }
         val store = Store(context)
-        if (store.isMuted(thread)) return true
+        val open = MainActivity.openThread == thread && MainActivity.inFront
+        when (Core.textNotice(thread, open, thread != -1L && store.isMuted(thread))) {
+            Core.TextNotice.IGNORE -> return false
+            Core.TextNotice.HELD -> return true
+            Core.TextNotice.OPEN -> {
+                Sounds.messageIn(context)
+                return true
+            }
+            else -> Unit
+        }
         // Open in its bubble (Bubbles.kt): the notification is brought up to date for the bubble, kept out of the shade
         // and without its alert, and the message sound says it came, as with the conversation open in the app.
         val inBubble = thread in Bubbles.showing
         if (inBubble) Sounds.messageIn(context)
         // Before who it is with, which can mean reading every contact: what came is not to be marked read before it is said.
-        val unread = store.messages(thread, 8).filter { !(it["outgoing"] as Boolean) && !(it["read"] as Boolean) }.reversed()
+        val unread = PhoneActions.unread(store.messages(thread, PhoneActions.lineLimit))
         if (unread.isEmpty()) { seen(context, thread); return false }
         val people = store.threadPeople(thread)
         val ui = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
         // A text the list hides (a kind the filter has unticked, or Spam) makes no notification, the app open or not; it
         // still arrives and is kept (GMFB-18, Matt, Android 0.12.3: "If we dont have a specific kind of message enabled
-        // like political messages we shouldn't get notified via sms for those messages"). NotifyHush.kt says how.
+        // like political messages we shouldn't get notified via sms for those messages"). lib/plugins/notify_hush.dart
+        // writes what the person has chosen; before its first start nothing is held back.
         // A member of a group shown under a stand-in (Groups.memberName) is called "Someone" and is still nobody's contact.
-        val strangers = people.all { val a = it["address"] as String; Groups.memberName(a) != null || store.contact(a)["name"] == null }
-        if (!inBubble && NotifyHush.hushes(ui.getString(NotifyHush.PREF, null), thread, people.map { it["address"] as String }, people.size > 1, strangers, unread.last()["body"] as String)) return true
+        val bridgedGroup = if (thread >= 0) null else try {
+            GmBridge.Db.get(context).conversations().firstOrNull { it.thread == thread && it.group }
+        } catch (_: Exception) { null }
+        val conversation = PhoneActions.conversation(thread, people, store.threadName(thread), bridgedGroup != null, bridgedGroup?.title) {
+            store.contact(it)["name"] != null
+        }
+        val strangers = conversation.strangers
+        val notice = Core.textNotice(thread, open, false, inBubble, unread.last()["body"] as String,
+            ui.getString("notify_hush", null) ?: "", people.map { it["address"] as String }, strangers)
+        if (notice == Core.TextNotice.HELD) return true
         // (Nor while the app's own lock is on: AppLock.kt, GMFB-46.)
         val previews = AppLock.showWords(ui)
         // A group only the bridge has (its people named only as they write): still a group, under the name Google
         // Messages gave it, never titled as the one who wrote.
-        val bridgedGroup = if (thread >= 0) null else try { GmBridge.Db.get(context).conversations().firstOrNull { it.thread == thread && it.group } } catch (_: Exception) { null }
-        val googleGroup = bridgedGroup != null || people.any { it["gmGroup"] != null || GmGroup.placeholder(it["address"] as String) }
-        val group = people.size > 1 || googleGroup
-        val title = store.threadName(thread) ?: bridgedGroup?.title?.takeIf { it.isNotBlank() } ?: people.joinToString(", ") { Store.shown(it) }
+        val group = conversation.group
+        val title = conversation.title
         val me = Person.Builder().setName("You").build()
         val senders = LinkedHashMap<String, Person>()
         val style = Notification.MessagingStyle(me).setGroupConversation(group)
@@ -237,17 +239,12 @@ object Notifier {
             val c = store.contact(addr)
             val sender = Person.Builder().setName(Store.shown(c).ifEmpty { addr }).setKey(addr).build()
             senders[addr] = sender
-            var body = m["body"] as String
-            when (m["notice"]) {
-                "key" -> body = if (E2e.isOn(context, addr)) "Texts with them are now encrypted." else "Sent an encryption key. Open to turn encryption on."
-                "undecryptable" -> body = "Encrypted message"
-                "background" -> body = "Changed the chat background"
-            }
-            // Formatting markers are drawn in the app, not said here (GMFB-35).
-            if (m["notice"] == null) body = MarkdownPlain.strip(body)
-            if (!previews) body = "New message"
             @Suppress("UNCHECKED_CAST") val parts = m["parts"] as List<Map<String, Any?>>? ?: emptyList()
-            if (body.isBlank()) body = if (parts.any { (it["type"] as String).startsWith("image/") }) "📷 Picture" else "Attachment"
+            val body = PhoneActions.body(
+                m["body"] as String, previews, m["notice"] as? String,
+                encrypted = m["notice"] == "key" && E2e.isOn(context, addr),
+                picture = parts.any { (it["type"] as? String)?.startsWith("image/") == true }
+            )
             style.addMessage(Notification.MessagingStyle.Message(body, m["date"] as Long, sender))
         }
 
@@ -268,7 +265,7 @@ object Notifier {
         ).setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
 
         // A sign-in code in the newest message gets a button that copies it.
-        val code = if (previews && ui.getString("notif_code", "on") != "off") otp(unread.last()["body"] as String) else null
+        val code = PhoneActions.code(ui.getString("notif_code", null), previews, unread.last()["body"] as String)
 
         // Quiet hours (lib/plugins/quiet.dart): from ten at night to seven in the morning a text from someone who is not a
         // contact, or from anyone where the person chose so, arrives without a sound; a contact's urgent words still do.
@@ -302,7 +299,7 @@ object Notifier {
             ).build())
         }
         // Only Google Messages can offer a reply to an unresolved group.
-        if (!googleGroup) builder.addAction(reply)
+        if (!conversation.googleGroup) builder.addAction(reply)
         builder.addAction(read)
         val n = builder.build()
         // The home screen's widgets count it too (GhostWidgets.kt).
@@ -324,31 +321,16 @@ object Notifier {
         return CHANNEL_QUIET
     }
 
-    private val urgent = Regex("(?i)(?<![a-z])(?:urgent|emergency|asap|911|call me|hospital|help)(?![a-z])")
-
     /// Whether a text arriving now is quiet: the Quiet hours plugin on, its hours chosen, the time between ten at night
     /// and seven in the morning, and the text from a stranger (or from anyone, where everyone was chosen and the words
     /// are not urgent).
     fun quietNow(context: Context, ui: android.content.SharedPreferences, stranger: Boolean, words: String, hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): Boolean {
-        if (ui.getString("plugin_quiet", "on") == "off" || ui.getString("plugin_quiet_hours", "off") != "on") return false
-        if (hour in 7..21) return false
-        if (stranger) return true
-        return ui.getString("plugin_quiet_everyone", "off") == "on" && !urgent.containsMatchIn(words)
-    }
-
-    // A word of its own: "pin" is in "shipping", "shopping" and "opinion", and "code" in "barcode", and a text with one
-    // of those and an order's number is not a sign-in code. "verif" starts verify, verification, verified.
-    private val codeWord = Regex("(?i)(?<![A-Za-z0-9_])(?:(?:code|passcode|password|pin|otp|one[- ]time|2fa|login|log in|sign in|security)(?![A-Za-z0-9_])|verif)")
-    private val codeDigits = Regex("(?<![\\w.,/-])(\\d{3}[- ]\\d{3}|\\d{4,8})(?![\\w/-]|[.,]\\d)")
-
-    /**
-     * The sign-in code in [body], if it reads like one: 4 to 8 digits (or 123-456) in a text that speaks of a code.
-     * The list's Codes section (lib/plugins/codes.dart, `signInCode`) is these two rules written again in Dart, and
-     * both are held to test/code_vectors.json: change one, change the other.
-     */
-    fun otp(body: String): String? {
-        if (body.length > 400 || !codeWord.containsMatchIn(body)) return null
-        return codeDigits.find(body)?.value?.filter { it.isDigit() }
+        return Core.quiet(
+            ui.getString("plugin_quiet", "on") != "off",
+            ui.getString("plugin_quiet_hours", "off") == "on",
+            ui.getString("plugin_quiet_everyone", "off") == "on",
+            stranger, hour, words,
+        )
     }
 
     /**
@@ -401,9 +383,13 @@ object Notifier {
         val avatar = face(context, who, null, picture)
         val sender = Person.Builder().setName(who).setKey(who).setIcon(avatar).build()
         val shortcutId = shortcut(context, thread, who, listOf(sender), avatar)
-        val tune = callsign?.takeIf { previews && canPlayCallsign(context, channelId, shortcutId) }
-        if (MainActivity.openThread == thread && MainActivity.inFront) {
-            if (callsign == null || !previews || tune != null) Sounds.messageIn(context, tune)
+        val chime = PhoneActions.chime(
+            MainActivity.openThread == thread && MainActivity.inFront, previews, callsign != null,
+            callsign != null && previews && canPlayCallsign(context, channelId, shortcutId)
+        )
+        val tune = callsign?.takeIf { chime.callsign }
+        if (!chime.notifyUser) {
+            if (chime.sound) Sounds.messageIn(context, tune)
             return
         }
         val style = Notification.MessagingStyle(Person.Builder().setName("You").build())
@@ -433,19 +419,11 @@ object Notifier {
         } catch (_: SecurityException) {}
     }
 
-    /** The most lines one notification lists, as a text's does. */
-    private const val MOST_LINES = 8
-
-    /**
-     * What a friend's notification lists: the newest [MOST_LINES] of [lines] (their words, when written), or [body]
-     * alone where there are none; "New message" once, at the newest one's time, where [previews] are off. Words with
-     * nothing to read in them once their formatting is off (a picture alone) are "New message" too.
-     */
-    fun chatLines(body: String, lines: List<Pair<String, Long>>, previews: Boolean, now: Long, plain: (String) -> String = MarkdownPlain::strip): List<Pair<String, Long>> {
-        val all = if (lines.isEmpty()) listOf(body to now) else lines.takeLast(MOST_LINES)
-        if (!previews) return listOf("New message" to all.last().second)
-        return all.map { (words, at) -> plain(words).ifBlank { "New message" } to at }
-    }
+    /** Hidden previews and lines without words use the same label. */
+    fun chatLines(body: String, lines: List<Pair<String, Long>>, previews: Boolean, now: Long, plain: (String) -> String = MarkdownPlain::strip): List<Pair<String, Long>> =
+        Core.phoneLines(body, lines, previews, now).map { (words, at) ->
+            (if (words.isEmpty()) "New message" else plain(words).ifBlank { "New message" }) to at
+        }
 
     /** One of a friend's notification's buttons ([chat]): [reply] takes words typed in the notification. */
     private fun chatAction(context: Context, thread: Long, action: String, label: String, icon: Int, reply: Boolean = false): Notification.Action {
@@ -484,7 +462,7 @@ object Notifier {
         val previews = wordsShown(context)
         val who = Person.Builder().setName(title).setKey(key).build()
         val style = Notification.MessagingStyle(Person.Builder().setName("You").build())
-            .addMessage(Notification.MessagingStyle.Message(if (previews) MarkdownPlain.strip(body).ifBlank { "New message" } else "New message", System.currentTimeMillis(), who))
+            .addMessage(Notification.MessagingStyle.Message(PhoneActions.body(body, previews, inbox = true), System.currentTimeMillis(), who))
         if (group) style.setConversationTitle(title).setGroupConversation(true)
         val open = PendingIntent.getActivity(context, key.hashCode(), Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -515,8 +493,9 @@ object Notifier {
      * (GhostWidgets.publish), which this changes nothing of.
      */
     fun cancel(context: Context, thread: Long, redraw: Boolean = true) {
-        context.getSystemService(NotificationManager::class.java).cancel(tagOf(thread), thread.toInt())
-        if (redraw && thread < CHAT_BASE) GhostWidgets.refresh(context)
+        val route = PhoneActions.route(thread, redraw)
+        context.getSystemService(NotificationManager::class.java).cancel(route.tag, thread.toInt())
+        if (route.redraw) GhostWidgets.refresh(context)
     }
 
     /**
@@ -526,7 +505,7 @@ object Notifier {
      */
     fun seen(context: Context, thread: Long, redraw: Boolean = true) {
         // A friend by username's conversation has no bubble; a text conversation of the same number may ([CHAT_BASE]).
-        if (thread >= CHAT_BASE || !Bubbles.quieten(context, thread)) cancel(context, thread, redraw)
+        if (!PhoneActions.route(thread).bubble || !Bubbles.quieten(context, thread)) cancel(context, thread, redraw)
     }
 
     /**
@@ -560,14 +539,32 @@ object Notifier {
         try { manager(context).notify(5200 + (thread % 1000).toInt(), n) } catch (_: SecurityException) {}
     }
 
+    /** No words or contact lookup. This also works while the chat store is unavailable.
+     * Keep it separate from the incoming notification that the button just dismissed. */
+    fun chatReplyFailed(context: Context, thread: Long) {
+        val notice = Notification.Builder(context, channel(context, Tone.PROBLEM))
+            .setSmallIcon(R.drawable.ic_stat_ghost)
+            .setContentTitle("Reply not sent")
+            .setContentText("Open Uplink to check the conversation and try again.")
+            .setContentIntent(open(context, thread))
+            .setAutoCancel(true)
+            .build()
+        try { manager(context).notify("chat-reply-failed", thread.toInt(), notice) } catch (_: SecurityException) {}
+    }
+
     /** A message in [thread] did not go: says to whom, and opens the conversation to try again. */
-    fun failed(context: Context, thread: Long, groupReply: Boolean = false) {
+    fun failed(context: Context, thread: Long, groupReply: Boolean = false, replySaved: Boolean = true) {
         if (thread < 0 && !groupReply) return
-        val who = if (groupReply) "" else Store(context).threadPeople(thread).joinToString(", ") { Store.shown(it) }
+        val who = if (groupReply || !replySaved) "" else Store(context).threadPeople(thread).joinToString(", ") { Store.shown(it) }
         val n = Notification.Builder(context, channel(context, Tone.PROBLEM))
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle("Message not sent")
-            .setContentText(if (groupReply) GmGroup.unavailable else if (who.isEmpty()) "Open the chat to retry." else "Open your chat with $who to retry.")
+            .setContentText(when {
+                !replySaved -> "The reply could not be saved. Open the chat to try again."
+                groupReply -> GmGroup.unavailable
+                who.isEmpty() -> "Open the chat to retry."
+                else -> "Open your chat with $who to retry."
+            })
             .setContentIntent(open(context, thread))
             .setAutoCancel(true)
             .build()
@@ -606,25 +603,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val thread = intent.getLongExtra(Notifier.EXTRA_THREAD, -1)
-        if (thread == -1L || (thread < 0 && intent.action != REPLY)) return
-        val chat = when (intent.action) { CHAT_REPLY -> "reply"; CHAT_READ -> "read"; CHAT_MUTE -> "mute"; else -> null }
-        if (chat != null) {
-            val text = if (chat == "reply") RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()?.trim() else null
-            if (chat == "reply" && text.isNullOrEmpty()) return
-            ChatActions.deliver(context, mapOf("type" to "chatAction", "do" to chat, "thread" to thread, "text" to text))
-            // Answered, read or muted: the notification goes, as a text's does.
-            Notifier.seen(context, thread)
-            // The app does it, and may be closed, or held back by Android with its connection gone: started with no
-            // screen where it has to be, and let run until the reply has left (HubPeek.soon). A reply typed under a
-            // closed app's notification used to wait until the app was next opened.
-            if (!MainActivity.inFront) HubPeek.soon(context.applicationContext)
-            return
-        }
-        val store = Store(context)
-        when (intent.action) {
-            REPLY -> {
-                val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()?.trim()
-                if (text.isNullOrEmpty()) return
+        val input = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
+        val button = PhoneActions.button(intent.action.orEmpty(), thread, input, intent.getStringExtra("code"), MainActivity.inFront) ?: return
+        val store by lazy { Store(context) }
+        when (button.tap) {
+            PhoneActions.Tap.Chat -> {
+                ChatActions.deliver(context, PhoneActions.chat(button.action, thread, button.words))
+                Notifier.seen(context, thread)
+                if (button.wake) HubPeek.soon(context.applicationContext)
+                return
+            }
+            PhoneActions.Tap.Reply -> {
+                val text = checkNotNull(button.words)
                 // A notification from before an upgrade may still have an address-only Reply button.
                 val pending = goAsync()
                 Thread {
@@ -632,13 +622,13 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         var group = thread < 0
                         try {
                             val people = store.threadPeople(thread)
-                            group = group || people.any { it["gmGroup"] != null || GmGroup.placeholder(it["address"] as String) }
-                            check(!group && people.isNotEmpty())
+                            val conversation = PhoneActions.conversation(thread, people, bridged = group)
+                            group = conversation.googleGroup
+                            check(conversation.reply)
                             Sender.send(context, people.map { it["address"] as String }, text, sourceThread = thread)
                         } catch (_: Exception) {
-                            val draft = store.draft(thread).orEmpty()
-                            store.setDraft(thread, if (draft.isBlank()) text else "$draft\n$text")
-                            Notifier.failed(context, thread, groupReply = group)
+                            val saved = store.keepFailedReply(thread, text)
+                            Notifier.failed(context, thread, groupReply = group, replySaved = saved)
                             return@Thread
                         }
                         store.markRead(thread)
@@ -652,12 +642,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 }.start()
                 return
             }
-            READ -> {
+            PhoneActions.Tap.Read -> {
                 store.markRead(thread)
                 Notifier.putAway(context, thread)
             }
-            COPY -> {
-                val code = intent.getStringExtra("code") ?: return
+            PhoneActions.Tap.Copy -> {
+                val code = checkNotNull(button.words)
                 val clip = context.getSystemService(android.content.ClipboardManager::class.java)
                 clip.setPrimaryClip(android.content.ClipData.newPlainText("Code", code))
                 store.markRead(thread)
@@ -738,20 +728,16 @@ object ChatActions {
         if (l != null) { main.post { l(action) }; return }
         synchronized(this) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val list = org.json.JSONArray(prefs.getString("waiting", "[]"))
-            if (list.length() < 50) list.put(org.json.JSONObject(action.filterValues { it != null }))
-            prefs.edit().putString("waiting", list.toString()).apply()
+            val queued = PhoneActions.append(prefs.getString("waiting", null).orEmpty(), action)
+            prefs.edit().putString("waiting", queued).apply()
         }
     }
 
     /** What was kept while nothing listened, taken: each as [deliver] would have handed it. */
     fun drain(context: Context): List<Map<String, Any?>> = synchronized(this) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val list = org.json.JSONArray(prefs.getString("waiting", "[]"))
+        val list = PhoneActions.queued(prefs.getString("waiting", null).orEmpty())
         prefs.edit().remove("waiting").apply()
-        (0 until list.length()).map { i ->
-            val o = list.getJSONObject(i)
-            mapOf("type" to "chatAction", "do" to o.optString("do"), "thread" to o.optLong("thread", -1), "text" to (if (o.has("text")) o.getString("text") else null))
-        }
+        list
     }
 }

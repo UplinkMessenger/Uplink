@@ -20,7 +20,7 @@ class _Approval implements DiscordOAuth {
   final result = Completer<String>();
   bool cancelled = false;
   @override
-  Future<String> authorize(Future<bool> Function(String) open, {Duration timeout = const Duration(minutes: 5)}) =>
+  Future<String> authorize(Future<bool> Function(String) open, {Duration? timeout}) =>
       result.future;
   @override
   void cancel() => cancelled = true;

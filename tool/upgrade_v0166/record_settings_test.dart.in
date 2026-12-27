@@ -1,0 +1,51 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/inbox/helper_start.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('record the released desktop choices and helper session', () async {
+    final dir = Directory('test/upgrade_v0166/recording/settings')..createSync(recursive: true);
+    File file(String name) => File('${dir.path}/$name');
+    final store = DeskStore(dir, keychain: false);
+    final base = {
+      'theme': 'dark',
+      'plugin_translate_to': 'it',
+      'inbox_on_slack': 'on',
+      'fs_seen': 'before',
+      'hub_room_at|maya': '42',
+      'voice_read': '1',
+      'bookmarks': jsonEncode(List.generate(32, (i) => 'Maya’s trip #$i · 雪 ❄️')),
+    };
+    await store.savePrefs(base);
+    final latest = {...base, 'fs_seen': 'after', 'summary_42': 'Snow', 'hub_room_at|maya': '81', 'voice_read': '2'};
+    await store.savePrefs(latest);
+    for (final name in ['prefs.json', 'prefs.activity.json', 'prefs.marks.json']) {
+      expect(file(name).existsSync(), isTrue, reason: name);
+    }
+    expect(await DeskStore(dir, keychain: false).prefs(), latest);
+    file('choices.json').writeAsStringSync(jsonEncode(latest));
+
+    final secrets = <String, String>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      final args = call.arguments as Map;
+      final name = args['name'] as String;
+      if (call.method == 'secretKeep') secrets[name] = args['value'] as String;
+      if (call.method == 'secretRead') return secrets[name];
+      return null;
+    });
+    final key = (await HelperSeal.keyFor('slack', dir.path))!;
+    final process = await HelperSeal.start('test/upgrade_v0166/helper/record', dir.path, key: key);
+    await process.stdin.close();
+    expect(await process.exitCode, 0, reason: await process.stderr.transform(utf8.decoder).join());
+    final data = file('sessions.json').readAsBytesSync();
+    expect(HelperSeal.isSealed(data), isTrue);
+    final json = HelperSeal.open(data, name: 'sessions.json', key: key)!;
+    expect(jsonDecode(json), hasLength(2));
+    file('secrets.json').writeAsStringSync(jsonEncode(secrets));
+  });
+}

@@ -9,9 +9,6 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import org.json.JSONArray
-import org.json.JSONObject
-import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -26,8 +23,8 @@ import java.util.concurrent.TimeUnit
  * "new message from tintin" with a message preview or anything", "they're all hid behind "someone has sent you a
  * message""; MainActivity.startScreenless, Screenless.kt): it signs in as it does when opened, is handed what was
  * held, opens it and says it itself, with who wrote, their words and Reply, Mark as read and Mute (Notifier.chat), and
- * says nothing of what it wouldn't have said open (a muted conversation). Only where the app could not be started, or
- * did not reach the hub in time, is the old line shown: "New message. A friend wrote. Open Uplink to read it."
+ * says nothing of what it wouldn't have said open (a muted conversation). Where the app cannot start, open its
+ * chats or reach the hub in time, the old line is shown: "New message. A friend wrote. Open Uplink to read it."
  *
  * No Google services, no library: Android's own JobScheduler, which keeps the schedule across restarts, and the
  * app's own WebSocket client ([WsClient]). Nothing is done while there is no friend by username, or while the app is
@@ -37,30 +34,12 @@ object HubPeek {
     private const val JOB = 0x6870 // "hp"
     const val JOB_NOW = 0x6871
     private const val NOTIFICATION = 0x68706b
-    const val DEFAULT_HUB = "wss://deepspaceshipping.co/hub"
-    private const val GREETING = "ghost-hub v1 "
+    private enum class Step { IGNORE, CLOSE, SIGN, HELD }
 
-    /**
-     * What is signed to a hub that takes it (services/relay/lib/hub.dart greetingV2, as lib/net/hub_carrier.dart signs it): the
-     * words, the host dialled (its length, then it), then the hub's number. A relay that has seen this account sign in
-     * so takes no v1 signature from it again, so a hub that says `v2` is always answered with v2.
-     */
-    private const val GREETING_V2 = "ghost-hub v2 "
+    /** What Dart reported for this engine. Unknown while starting, including when waiting for a screen. */
+    @Volatile var chatsOpen: Boolean? = null
 
-    /** The host a v2 sign-in names for [url]: lower case, with its port where it is not the scheme's own. */
-    fun hostOf(url: String): String {
-        val u = java.net.URI(url)
-        val host = (u.host ?: "").lowercase().removePrefix("[").removeSuffix("]")
-        val shown = if (host.contains(':')) "[$host]" else host
-        val usual = if (u.scheme == "wss") 443 else 80
-        return if (u.port != -1 && u.port != usual) "$shown:${u.port}" else shown
-    }
-
-    /** What is signed with v2 to the hub reached at [host], for its number [nonce]. */
-    fun signedV2(host: String, nonce: ByteArray): ByteArray {
-        val h = host.toByteArray(Charsets.UTF_8).take(255).toByteArray()
-        return GREETING_V2.toByteArray() + byteArrayOf(h.size.toByte()) + h + nonce
-    }
+    fun hostOf(url: String): String = with(Core) { String(ask("peek_host") { text(url) }.bytes()) }
 
     /** Asks Android for the check, once; already asked, it is left as it is so its clock is not reset. */
     fun schedule(context: Context) {
@@ -76,18 +55,13 @@ object HubPeek {
     }
 
     /** Whether anyone is a friend by username: no one, nothing can be held for this phone by them. */
-    fun anyFriends(context: Context): Boolean {
-        val list = runCatching { JSONArray(Buddies.kept(context)) }.getOrNull() ?: return false
-        for (i in 0 until list.length()) {
-            val o = list.optJSONObject(i) ?: continue
-            if (o.optString("s") == "yes" || o.optString("s") == "asked" || o.optString("s") == "invited") return true
-        }
-        return false
-    }
+    fun anyFriends(context: Context): Boolean = Core.peekFriends(Buddies.kept(context))
 
     /** The hub the app uses: its own setting (lib/net/net.dart `net_hub`) or ours. */
-    fun hubUrl(context: Context): String =
-        context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("net_hub", "")?.trim()?.ifEmpty { null } ?: DEFAULT_HUB
+    fun hubUrl(context: Context): String = with(Core) {
+        val saved = context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("net_hub", "").orEmpty()
+        String(ask("peek_hub") { text(saved) }.bytes())
+    }
 
     /**
      * Signs in to [url] as this phone, only to look; how many packets are held, or null where the hub could not be
@@ -106,24 +80,30 @@ object HubPeek {
             override fun onBinary(bytes: ByteArray) {}
             override fun onClosed(code: Int?) { done.countDown() }
             override fun onText(text: String) {
-                val m = runCatching { JSONObject(text) }.getOrNull() ?: return
-                if (m.has("hello")) {
-                    // A hub that does not say it knows a look would hand over what it holds: not signed in to.
-                    if (!m.optBoolean("peek")) return ws.close()
-                    val nonce = m.getString("hello").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-                    // To a hub that takes it, bound to the host dialled; to one from before, as ever.
-                    val v2 = m.optBoolean("v2")
-                    val host = runCatching { hostOf(url) }.getOrNull() ?: return ws.close()
-                    val sig = runCatching { sign(if (v2) signedV2(host, nonce) else GREETING.toByteArray() + nonce) }.getOrNull() ?: return ws.close()
-                    val hello = JSONObject().put("id", id).put("key", Base64.getEncoder().encodeToString(key))
-                        .put("sig", Base64.getEncoder().encodeToString(sig)).put("peek", true)
-                    if (v2) hello.put("v", 2).put("host", host)
-                    ws.sendText(hello.toString())
-                } else if (m.has("ok")) {
-                    // Only an answer that says it was a look is believed.
-                    if (m.optBoolean("ok") && m.optBoolean("peek")) held = Pair(m.optInt("held", 0), m.optBoolean("here"))
-                    ws.close()
-                    done.countDown()
+                with(Core) {
+                    val frame = ask("peek_frame") { text(url); text(text) }
+                    val step = Step.entries[frame.get().toInt()]
+                    val toSign = frame.bytes()
+                    val host = frame.optional { String(bytes()) }
+                    when (step) {
+                        Step.IGNORE -> return
+                        Step.CLOSE -> ws.close()
+                        Step.SIGN -> {
+                            val signature = runCatching { sign(toSign) }.getOrNull() ?: return ws.close()
+                            val reply = ask("peek_reply") {
+                                text(id)
+                                bytes(key)
+                                bytes(signature)
+                                optionalText(host)
+                            }
+                            ws.sendText(String(reply.bytes()))
+                        }
+                        Step.HELD -> {
+                            held = Pair(frame.int, frame.flag())
+                            ws.close()
+                            done.countDown()
+                        }
+                    }
                 }
             }
         })
@@ -147,18 +127,14 @@ object HubPeek {
         val (held, here) = look(20) ?: return
         val state = context.getSharedPreferences("hub_peek", Context.MODE_PRIVATE)
         val told = state.getInt("told", 0)
-        if (held == 0) {
-            // All taken (the app opened): the next one is new again.
-            if (told != 0) state.edit().putInt("told", 0).apply()
-            return
-        }
-        if (held <= told || here) {
-            // Signed in, and the app is running here: it may be the app itself, which Android lets reach the relay
-            // only while this look runs (it is cut off seconds after it leaves the screen, and tries again the moment
-            // it is let). Left to finish taking and saying what it was handed before the look ends and it is cut off
-            // again part way.
-            if (here && MainActivity.running()) settle()
-            return
+        when (Core.peekAction(held, told, here, here && MainActivity.running(), chatsOpen)) {
+            Core.Peek.RESET -> {
+                if (told != 0) state.edit().putInt("told", 0).apply()
+                return
+            }
+            Core.Peek.WAIT -> return
+            Core.Peek.SETTLE -> return settle()
+            Core.Peek.FETCH -> Unit
         }
         state.edit().putInt("told", held).apply()
         // Each look for whether the app has them yet waits less than the first: there are many, and the job is Android's
@@ -178,9 +154,10 @@ object HubPeek {
      */
     private fun fetch(context: Context, look: () -> Pair<Int, Boolean>?): Boolean {
         val before = Notifier.said
+        if (Core.peekTaken(false, null, false, chatsOpen) == false) return false
         if (!MainActivity.startScreenless(context)) return false
-        if (!taken(look, said = { Notifier.said != before })) {
-            DevLog.add(context, "wake", "the app did not reach the hub in time: said as New message")
+        if (!taken(look, said = { Notifier.said != before }, open = { chatsOpen })) {
+            DevLog.add(context, "wake", "the app could not take the message: said as New message")
             return false
         }
         settle()
@@ -198,17 +175,18 @@ object HubPeek {
     }
 
     /**
-     * Whether the app took what was held, looked for every [every] ms, [tries] times at most: a look that finds
-     * nothing held, or the account signed in (the app itself: [check] goes no further while a computer is), says it
-     * has; so does the app putting a message's notification up ([said]), which it can only have done with what it was
-     * handed (it may use another relay than the look does). A look that could not be made is tried again.
+     * The phone can sign in without being able to take the messages. Read [open] again after each
+     * look, since Dart can finish opening its conversations while the hub is answering.
      */
-    fun taken(look: () -> Pair<Int, Boolean>?, said: () -> Boolean = { false }, tries: Int = 15, every: Long = 3000, pause: (Long) -> Unit = { Thread.sleep(it) }): Boolean {
+    fun taken(
+        look: () -> Pair<Int, Boolean>?, said: () -> Boolean = { false }, open: () -> Boolean? = { chatsOpen },
+        tries: Int = 15, every: Long = 3000, pause: (Long) -> Unit = { Thread.sleep(it) }
+    ): Boolean {
         repeat(tries) {
             pause(every)
-            if (said()) return true
+            Core.peekTaken(said(), null, false, open())?.let { return it }
             val found = look() ?: return@repeat
-            if (found.first == 0 || found.second) return true
+            Core.peekTaken(said(), found.first, found.second, open())?.let { return it }
         }
         return false
     }
@@ -222,8 +200,7 @@ object HubPeek {
         val began = now()
         while (true) {
             val at = now()
-            if (at - began >= most) return
-            if (at - began >= least && at - lastSaid() >= quiet) return
+            if (Core.peekDone(at - began, at - lastSaid(), least, most, quiet)) return
             pause(500)
         }
     }
@@ -282,6 +259,8 @@ object HubPeek {
 
     /** The app opened and is connected: what was held is its now, and "New message" from a look is taken down. */
     fun opened(context: Context) {
+        // Opening a screen does not mean that the chat store is available yet.
+        if (chatsOpen != true) return
         context.getSharedPreferences("hub_peek", Context.MODE_PRIVATE).edit().putInt("told", 0).apply()
         runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(NOTIFICATION) }
     }

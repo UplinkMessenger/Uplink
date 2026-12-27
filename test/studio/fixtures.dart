@@ -18,12 +18,15 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/circles/circle_picture.dart' show circleBannerOf;
+import '../support/circle_records.dart';
 import 'media.dart';
 import 'package:ghost_messaging/ui/shell/rail_order.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../inbox/map_helper.dart';
+import '../support/space_store.dart';
 
 const names = ['Maya Chen', 'Sam Rivera', 'Zoe Ellis', 'Jordan Lee', 'David Park', 'Ella Brooks', 'Alex Kim', 'Nina Patel'];
 final _images = <String, dynamic>{};
@@ -304,7 +307,7 @@ class LocalRoute implements VoiceRoute {
 }
 
 /// Feeds the normal workspace parser and chat UI without starting a helper.
-class WorkspaceFixture implements HelperLink {
+class WorkspaceFixture with MapHelper {
   WorkspaceFixture(this.discord);
   final bool discord;
   final stream = StreamController<Map<String, Object?>>.broadcast();
@@ -493,10 +496,10 @@ class StudioData {
     for (final (i, _) in names.indexed) {
       if (_images['$i'] case final String p) ProfilePictures.instance.keep('p$i', p);
     }
-    seedCircle();
+    await seedCircle();
     final work = WorkspaceFixture(false), orbit = WorkspaceFixture(true);
-    slack = AccountHelper(slackService, link: () async => work, folder: 'studio-slack');
-    discord = AccountHelper(discordService, link: () async => orbit, folder: 'studio-discord');
+    slack = AccountHelper(slackService, link: () async => work.lines, folder: 'studio-slack');
+    discord = AccountHelper(discordService, link: () async => orbit.lines, folder: 'studio-discord');
     final networks = <InboxNetwork>[
       SampleChat('whatsapp', 'WhatsApp', 1, 'I booked the room for Friday.', 13),
       SampleChat('signal', 'Signal', 2, 'Can we try a tighter crop?', 18),
@@ -511,14 +514,14 @@ class StudioData {
     }
     final items = [RailOrder.circleKey(circle.seed), RailOrder.workspaceKey('slack:T1'), RailOrder.workspaceKey('discord:100')];
     final order = RailOrder.of(state);
-    final folder = order.combine(items, items.last, items[1]);
-    if (folder != null) order.toggle(folder);
+    final folder = await order.change.railCombine(present: items, key: items.last, onto: items[1]);
+    if (folder != null) await order.change.railToggle(folder);
   }
 
-  void seedCircle() {
+  Future<void> seedCircle() async {
     if (Circles.instance.bySeed(circle.seed) != null) return;
     Circles.instance.signerOverride = KeysSigner(keys);
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     for (final ch in circle.channels) {
       if (ch.kind == SpaceKind.files) continue;
       final launch = ch.name == 'Launch room';
@@ -546,8 +549,8 @@ class StudioData {
       final chat = HangoutRoom(channel: ch, route: LocalRoute(keys.id), name: names[3], signer: KeysSigner(keys), store: store);
       for (final i in [0, 1, 2, 4, 5]) {
         final photo = ProfilePictures.instance.of('p$i');
-        chat.present['p$i'] = HangoutPerson('p$i', name: names[i], inVoice: ch.hasVoice && i < 2,
-            pictureHash: photo == null ? '' : ProfilePictures.hashOf(photo));
+        await chat.greets(HangoutPerson('p$i', name: names[i], inVoice: ch.hasVoice && i < 2,
+            pictureHash: photo == null ? '' : ProfilePictures.hashOf(photo)));
       }
       Voice.instance.putHangout(chat);
       if (launch) room = chat;

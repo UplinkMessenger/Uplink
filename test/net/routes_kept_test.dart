@@ -11,7 +11,7 @@ import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/routes_kept.dart';
@@ -30,11 +30,55 @@ import '../support/direct_world.dart' show PlainCarrier;
 /// Every piece of text drawn in the row keyed [key].
 List<String> _words(WidgetTester tester, String key) => [for (final t in tester.widgetList<Text>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Text)))) ?t.data];
 
+class _Unreadable extends MemoryFsStore {
+  @override
+  Future<String?> read(String name) async => throw const FileSystemException('cannot read');
+}
+
 class _Book implements PeerBook {
   _Book(this.peers);
   final Map<String, Peer> peers;
   @override
   Peer? byId(String id) => peers[id];
+  @override
+  Iterable<Peer> get people => peers.values;
+}
+
+/// Each reader has a switchboard of its own and the same in-memory file.
+class _Routes {
+  _Routes({required MemoryFsStore store, required String me, required DateTime Function() now}) {
+    board = Switchboard(me: me, peers: _Book({}), now: now);
+    kept = RoutesKept(store: store, host: board.core);
+    writes = kept.read();
+    addTearDown(() async {
+      kept.dispose();
+      await board.dispose();
+    });
+  }
+
+  late final Switchboard board;
+  late final RoutesKept kept;
+  late Future<void> writes;
+  Future<Map<String, RouteUse>> read() async {
+    await writes;
+    await board.core.running.settled;
+    return board.used;
+  }
+
+  void changed(Map<String, RouteUse> Function() now) {
+    final snapshot = now();
+    writes = writes.then((_) => board.seedUsed(snapshot));
+  }
+
+  Future<void> flush() async {
+    await writes;
+    await kept.flush();
+  }
+
+  Future<void> wipe() async {
+    await writes;
+    await kept.wipe();
+  }
 }
 
 void main() {
@@ -47,7 +91,7 @@ void main() {
   group('what is kept', () {
     test('each person\'s routes and times, read back the longest quiet first; written a moment after a change, once', () async {
       final store = MemoryFsStore();
-      final kept = RoutesKept(store: store, me: me.id, now: () => now, after: const Duration(milliseconds: 20));
+      final kept = _Routes(store: store, me: me.id, now: () => now);
       var used = {
         sam.id: RouteUse(sentBy: 'hub', sentAt: ago(const Duration(minutes: 5)), cameBy: 'lan', cameAt: ago(const Duration(minutes: 2))),
         nell.id: RouteUse(cameBy: 'sms', cameAt: ago(const Duration(hours: 30))),
@@ -60,7 +104,7 @@ void main() {
       expect(store.writes, 1, reason: 'many changes, one write; and nothing more to write');
       final text = store.kept[RoutesKept.name]!;
       expect(text, isNot(anyOf(contains('text'), contains('@'))), reason: 'names of installs, names of routes and times: nothing else');
-      final back = await RoutesKept(store: store, me: me.id, now: () => now).read();
+      final back = await _Routes(store: store, me: me.id, now: () => now).read();
       expect(back.keys, [nell.id, sam.id], reason: 'the longest quiet first, as the switchboard keeps them');
       expect([back[sam.id]!.sentBy, back[sam.id]!.cameBy, back[sam.id]!.sentAt, back[sam.id]!.cameAt], ['hub', 'lan', ago(const Duration(minutes: 5)).toLocal(), ago(const Duration(minutes: 2)).toLocal()]);
       expect([back[nell.id]!.sentBy, back[nell.id]!.cameBy], [null, 'sms']);
@@ -69,26 +113,26 @@ void main() {
       kept.changed(() => used);
       await kept.flush();
       expect(store.writes, 2);
-      expect((await RoutesKept(store: store, me: me.id, now: () => now).read()).keys, [nell.id, sam.id, zed.id]);
+      expect((await _Routes(store: store, me: me.id, now: () => now).read()).keys, [nell.id, sam.id, zed.id]);
     });
 
     test('another account\'s is not read; someone not sent to or heard from in a week is left out; what is no such file is nothing', () async {
       final store = MemoryFsStore();
-      final kept = RoutesKept(store: store, me: me.id, now: () => now);
+      final kept = _Routes(store: store, me: me.id, now: () => now);
       kept.changed(() => {
             sam.id: RouteUse(sentBy: 'hub', sentAt: ago(const Duration(days: 6))),
             nell.id: RouteUse(sentBy: 'hub', sentAt: ago(const Duration(days: 8))),
           });
       await kept.flush();
-      expect((await RoutesKept(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
+      expect((await _Routes(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
       expect(jsonDecode(store.kept[RoutesKept.name]!)['u'], hasLength(1), reason: 'and is not written again either');
       // Read a day later, Sam's is a week old too.
-      expect(await RoutesKept(store: store, me: me.id, now: () => now.add(const Duration(days: 2))).read(), isEmpty);
+      expect(await _Routes(store: store, me: me.id, now: () => now.add(const Duration(days: 2))).read(), isEmpty);
       // Signed in as someone else on this device: nothing of the account before.
-      expect(await RoutesKept(store: store, me: sam.id, now: () => now).read(), isEmpty);
+      expect(await _Routes(store: store, me: sam.id, now: () => now).read(), isEmpty);
       for (final junk in ['', 'not json', '[]', '{"v":2}', jsonEncode({'v': 1, 'me': me.id, 'u': 'x'})]) {
         store.kept[RoutesKept.name] = junk;
-        expect(await RoutesKept(store: store, me: me.id, now: () => now).read(), isEmpty, reason: junk);
+        expect(await _Routes(store: store, me: me.id, now: () => now).read(), isEmpty, reason: junk);
       }
       // An entry that is not one is passed over, and the rest read: a name that is no install's, a route's name that is
       // no route's, a time from a clock two days ahead, a list of the wrong length.
@@ -104,12 +148,27 @@ void main() {
           me.id: ['hub', at],
         },
       });
-      expect((await RoutesKept(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
+      expect((await _Routes(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
+    });
+
+    test('an unreadable route history still keeps later changes and a wipe survives the next flush', () async {
+      final store = _Unreadable();
+      final kept = _Routes(store: store, me: me.id, now: () => now);
+      expect(await kept.read(), isEmpty);
+      kept.changed(() => {sam.id: RouteUse(sentBy: 'hub', sentAt: now)});
+      await kept.flush();
+      final saved = jsonDecode(store.kept[RoutesKept.name]!) as Map;
+      expect(saved['u'][sam.id][0], 'hub');
+      await kept.wipe();
+      kept.changed(() => {sam.id: RouteUse(sentBy: 'lan', sentAt: now)});
+      await kept.flush();
+      expect(store.kept[RoutesKept.name], '');
+      expect(store.writes, 2);
     });
 
     test('signing out deletes it, and nothing is written after', () async {
       final store = MemoryFsStore();
-      final kept = RoutesKept(store: store, me: me.id, now: () => now, after: const Duration(milliseconds: 10));
+      final kept = _Routes(store: store, me: me.id, now: () => now);
       kept.changed(() => {sam.id: RouteUse(sentBy: 'hub', sentAt: now)});
       await kept.flush();
       expect(store.kept[RoutesKept.name], isNotEmpty);
@@ -128,21 +187,21 @@ void main() {
     final hub = PlainCarrier('hub');
     final board = Switchboard(me: me.id, peers: _Book({sam.id: Peer(id: sam.id, key: key)}), carriers: [hub]);
     await board.start();
-    await board.send(Peer(id: sam.id, key: key), Envelope(kind: 'text', ack: false));
+    await board.send(Peer(id: sam.id, key: key), Envelope(kind: 'words', ack: false));
     var changes = 0;
     board.usedChanged.addListener(() => changes++);
-    board.seedUsed({
+    await board.seedUsed({
       nell.id: RouteUse(cameBy: 'sms', cameAt: ago(const Duration(hours: 3))),
       sam.id: RouteUse(sentBy: 'lan', sentAt: ago(const Duration(hours: 1)), cameBy: 'lan', cameAt: ago(const Duration(hours: 1))),
     });
     expect(changes, 1);
     expect(board.used.keys, [nell.id, sam.id], reason: 'the one from before is let go first');
     expect([board.used[sam.id]!.sentBy, board.used[sam.id]!.cameBy], ['hub', 'lan'], reason: 'what went this run by the relay; what last came is still what was kept');
-    expect(board.used[sam.id]!.cameAt, ago(const Duration(hours: 1)));
+    expect(board.used[sam.id]!.cameAt!.toUtc(), ago(const Duration(hours: 1)));
     expect(board.used[nell.id]!.cameBy, 'sms');
-    board.seedUsed(const {});
+    await board.seedUsed(const {});
     expect(changes, 1);
-    board.clearUsed();
+    await board.clearUsed();
     expect([board.used, changes], [isEmpty, 2]);
     await board.dispose();
   });
@@ -179,7 +238,7 @@ void main() {
     test('which route a person was on is there again after the app is closed and opened, and gone after signing out', () async {
       await Net.instance.start(AppState(), carriers: [PlainCarrier('hub'), PlainCarrier('sms')]);
       expect(Net.instance.board!.used, isEmpty);
-      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
       expect(Net.instance.board!.used[sam.id]!.sentBy, 'hub');
       // Put away: written at once, since the app may not come back.
       Net.instance.setAway(true);
@@ -195,7 +254,7 @@ void main() {
       // Signing out: nothing of it here or where it is kept.
       await Net.instance.forgetRoutesUsed();
       expect([Net.instance.board!.used, store.kept[RoutesKept.name], drawn], [isEmpty, '', 1]);
-      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
       Net.instance.setAway(true);
       await Net.instance.shutdown();
       expect(store.kept[RoutesKept.name], '', reason: 'and nothing is kept after, until the next account\'s routes are set up');
@@ -204,7 +263,7 @@ void main() {
     test('with nowhere to keep it (a browser), the routes work as before and keep nothing', () async {
       Net.routesStore = () => null;
       await Net.instance.start(AppState(), carriers: [PlainCarrier('hub'), PlainCarrier('sms')]);
-      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
       expect(Net.instance.board!.used[sam.id]!.sentBy, 'hub');
       Net.instance.setAway(true);
       await Net.instance.forgetRoutesUsed();

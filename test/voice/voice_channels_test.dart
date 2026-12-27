@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/net.dart';
+import 'package:uplink_core/uplink_core.dart' show CoreFault;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -69,6 +70,30 @@ class _Route implements VoiceRoute {
   Stream<({String room, String from, Uint8List bytes})> get packets => _packets.stream;
   @override
   Stream<({String room, List<String> members})> get looks => _looks.stream;
+}
+
+/// Like the relay, two joins of the same room share the answer until the room is left.
+class _WaitingRoute extends _Route {
+  _WaitingRoute(super.hub, super.me);
+  Completer<List<String>>? pending;
+  int exits = 0;
+
+  @override
+  Future<List<String>> join(String room, String token) => (pending ??= Completer<List<String>>()).future;
+
+  Future<void> answer(VoiceChannel channel) async {
+    final asked = pending!;
+    pending = null;
+    asked.complete(await super.join(channel.room, channel.token));
+  }
+
+  @override
+  void leave(String room) {
+    exits++;
+    pending?.completeError(StateError('not in that room'));
+    pending = null;
+    super.leave(room);
+  }
 }
 
 class _Media implements VoiceMedia {
@@ -203,6 +228,52 @@ class _Engine extends VideoEngine {
 }
 
 void main() {
+  test('leaving finishes local work when a queued turn restarts the core', () async {
+    final hub = _Hub(), c = VoiceChannel.make('Friday');
+    final other = _Route(hub, 'a');
+    await other.join(c.room, c.token);
+    final media = _Media();
+    final call = VoiceSession(channel: c, route: _Route(hub, 'b'), media: media, name: 'Ben');
+    await call.join();
+    await _settle();
+    expect(media.started, isTrue);
+    expect(media.log, contains('offer to a'));
+    final failed = expectLater(call.deckHost.core.debugFail(), throwsA(isA<CoreFault>()));
+    await call.leave();
+    await failed;
+    expect(hub.rooms[c.room]!.keys, ['a']);
+    expect(media.log.where((item) => item == 'closed a'), hasLength(1));
+    expect(media.started, isFalse);
+    expect(call.joined, isFalse);
+  });
+
+  testWidgets('a second join after a timeout owns the next relay answer', (tester) async {
+    final hub = _Hub(), c = VoiceChannel.make('Friday');
+    final route = _WaitingRoute(hub, 'b');
+    VoiceSession session() => VoiceSession(channel: c, route: route, media: _Media(), name: 'Ben');
+    final first = session();
+    final timedOut = expectLater(first.join(), throwsA(isA<StateError>().having((e) => e.message, 'message', 'the relay server did not answer')));
+    await tester.pump();
+    final old = route.pending;
+    expect(old, isNotNull);
+    await tester.pump(const Duration(seconds: 15));
+    await timedOut;
+    expect(route.exits, 1);
+    expect(route.pending, isNull);
+
+    final second = session();
+    final joined = second.join();
+    await tester.pump();
+    expect(route.pending, isNot(same(old)));
+    await route.answer(c);
+    await joined;
+    expect(second.joined, isTrue);
+    expect(hub.rooms[c.room]!['b'], same(route));
+    expect(route.exits, 1);
+    await second.leave();
+    expect(route.exits, 2);
+  });
+
   test('a player with no track controls ignores saved language choices while watching', () async {
     final engine = _Engine();
     addTearDown(engine.dispose);
@@ -268,7 +339,7 @@ void main() {
     await _settle();
     expect(maya.anyoneWantsCaptions, isFalse);
 
-    sam.setWantsCaptions(true);
+    await sam.setWantsCaptions(true);
     await _settle();
     expect(maya.members['sam-id']!.captions, isTrue);
     expect(maya.anyoneWantsCaptions, isTrue, reason: 'Maya\'s device writes out her voice for Sam');
@@ -280,7 +351,7 @@ void main() {
     await _settle();
     expect(heard, ['maya-id the troll is false', 'maya-id the troll is under the bridge true']);
 
-    sam.setWantsCaptions(false);
+    await sam.setWantsCaptions(false);
     await _settle();
     expect(maya.anyoneWantsCaptions, isFalse);
     await maya.leave();
@@ -299,8 +370,8 @@ void main() {
     expect(maya.members['sam-id']!.notices, isTrue, reason: 'this build says it shows recordings and asks');
     expect(sam.recordingsByOthers, isEmpty);
 
-    maya.setRecording('rec1', destination: 'Band › Takes › Recordings');
-    maya.answerRecording('rec1', true);
+    await maya.setRecording('rec1', destination: 'Band › Takes › Recordings');
+    await maya.answerRecording('rec1', true);
     await _settle();
     expect(sam.members['maya-id']!.recording, 'rec1');
     expect(sam.recordingsByOthers, {'rec1': 'maya-id'});
@@ -308,25 +379,25 @@ void main() {
     expect(sam.unanswered, ['rec1'], reason: 'asked, and not in it until answered');
     expect(maya.members['sam-id']!.agreed, isEmpty);
 
-    sam.answerRecording('rec1', true);
+    await sam.answerRecording('rec1', true);
     await _settle();
     expect(maya.members['sam-id']!.agreed, {'rec1'});
     expect(maya.members['sam-id']!.shareApproved, {'rec1'});
     expect(sam.unanswered, isEmpty);
 
-    sam.answerRecording('rec1', false);
+    await sam.answerRecording('rec1', false);
     await _settle();
     expect(maya.members['sam-id']!.agreed, isEmpty, reason: 'taking it back takes the voice out');
     expect(maya.members['sam-id']!.declined, {'rec1'});
     expect(maya.members['sam-id']!.shareApproved, isEmpty);
-    sam.answerRecording('rec1', true);
+    await sam.answerRecording('rec1', true);
     await _settle();
-    maya.setRecording('rec1', destination: 'Another circle › New folder');
+    await maya.setRecording('rec1', destination: 'Another circle › New folder');
     await _settle();
     expect(sam.agreed, isEmpty, reason: 'a wider audience needs new consent');
     expect(maya.members['sam-id']!.shareApproved, isEmpty);
 
-    maya.setRecording(null);
+    await maya.setRecording(null);
     await _settle();
     expect(sam.recordingsByOthers, isEmpty);
     await maya.leave();
@@ -343,31 +414,31 @@ void main() {
     await _settle();
 
     // Sound only, as every recording was before: a yes is to the voice, and no picture follows from it.
-    maya.setRecording('rec1');
+    await maya.setRecording('rec1');
     await _settle();
     expect(sam.members['maya-id']!.recordsVideo, isFalse);
     expect(sam.takesVideo('rec1'), isFalse);
-    sam.answerRecording('rec1', true);
+    await sam.answerRecording('rec1', true);
     await _settle();
     expect(maya.members['sam-id']!.agreed, {'rec1'});
     expect(maya.members['sam-id']!.pictured, isEmpty);
     expect(maya.members['sam-id']!.picturedIn('rec1'), isFalse);
 
     // With pictures: said beside the recording's id, and the yes then covers both.
-    maya.setRecording('rec2', video: true);
-    maya.answerRecording('rec2', true);
+    await maya.setRecording('rec2', video: true);
+    await maya.answerRecording('rec2', true);
     await _settle();
     expect(maya.pictured, {'rec2'}, reason: 'its maker is in their own picture');
     expect(sam.members['maya-id']!.recordsVideo, isTrue);
     expect(sam.takesVideo('rec2'), isTrue);
     expect(sam.unanswered, ['rec2']);
     expect(maya.members['sam-id']!.picturedIn('rec2'), isFalse, reason: 'not until answered; the yes to rec1 is not one to rec2');
-    sam.answerRecording('rec2', true);
+    await sam.answerRecording('rec2', true);
     await _settle();
     expect(maya.members['sam-id']!.picturedIn('rec2'), isTrue);
 
     // Taken back: voice and picture both go.
-    sam.answerRecording('rec2', false);
+    await sam.answerRecording('rec2', false);
     await _settle();
     expect(maya.members['sam-id']!.pictured, isEmpty);
     expect(maya.members['sam-id']!.picturedIn('rec2'), isFalse);
@@ -377,7 +448,7 @@ void main() {
     // And a picture never outlasts a no, whatever is said beside it.
     expect(const VoiceMember('odd', notices: true, agreed: {'rec2'}, declined: {'rec2'}, pictured: {'rec2'}).picturedIn('rec2'), isFalse);
 
-    maya.setRecording(null);
+    await maya.setRecording(null);
     await _settle();
     expect(maya.recordingVideo, isFalse);
     expect(sam.takesVideo('rec2'), isFalse);
@@ -437,11 +508,11 @@ void main() {
     expect(samMedia.isVideo, isTrue);
 
     // Muted, deafened, video: said to the others.
-    maya.setMuted(true);
+    await maya.setMuted(true);
     await _settle();
     expect(mayaMedia.isMuted, isTrue);
     expect(sam.members['maya-id']!.muted, isTrue);
-    sam.setDeafened(true);
+    await sam.setDeafened(true);
     await _settle();
     expect(samMedia.isDeaf, isTrue);
     expect(samMedia.isMuted, isTrue, reason: 'deafened is muted too');
@@ -530,8 +601,8 @@ void main() {
   test('the phone answers its computer: every channel with its group, a name to go by; and keeps one the computer made', () async {
     final v = Voice.instance;
     final mine = VoiceChannel.make('Friday hang');
-    v.own = [mine];
-    addTearDown(() => v.own = []);
+    addTearDown(v.clearTestSpaces);
+    await v.takeShared(mine);
     final list = await v.answerDesk({'op': 'list'}) as Map;
     expect([for (final c in list['channels'] as List) (c as Map)['s']], [mine.seed]);
     expect(((list['channels'] as List).first as Map)['m'], 1);
@@ -572,15 +643,15 @@ void main() {
   test('a computer that asks again is answered in a word while nothing has changed, and in full once something has', () async {
     final v = Voice.instance;
     final mine = VoiceChannel.make('Friday hang');
-    v.own = [mine];
-    addTearDown(() => v.own = []);
+    addTearDown(v.clearTestSpaces);
+    await v.takeShared(mine);
     final first = await v.answerDesk({'op': 'list'}) as Map;
     final stamp = first['stamp'] as String;
     expect(first['channels'], isNotEmpty);
     expect(await v.answerDesk({'op': 'list', 'have': stamp}), {'same': 1, 'stamp': stamp});
     // A space made on the phone since: the whole list, and a new mark.
     final more = VoiceChannel.make('Movie night');
-    v.own = [mine, more];
+    await v.takeShared(more);
     final after = await v.answerDesk({'op': 'list', 'have': stamp}) as Map;
     expect([for (final c in after['channels'] as List) (c as Map)['s']], [mine.seed, more.seed]);
     expect(after['stamp'], isNot(stamp));
@@ -591,8 +662,8 @@ void main() {
   test('a channel removed on the phone stays removed: its computer is told, and cannot hand it back', () async {
     final v = Voice.instance;
     final hang = VoiceChannel.make('Friday hang');
-    v.own = [hang];
-    addTearDown(() => v.own = []);
+    addTearDown(v.clearTestSpaces);
+    await v.takeShared(hang);
     await v.forget(hang);
     expect(v.own, isEmpty);
     // The computer, which had it and had not heard, offers it to the phone again: refused.

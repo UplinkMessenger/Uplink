@@ -2,23 +2,34 @@
 // Part of lib/ui/people/username_friends.dart.
 part of 'username_friends.dart';
 
-class _IntroductionsRow extends StatelessWidget {
-  const _IntroductionsRow(this.buddies);
-  final Buddies buddies;
+core.ScreenIntroPage _introPage(List<Introduction> items, String? editing, bool available) => core.screenIntroPage(
+  items: [for (final i in items) (id: i.id, needs: i.needsAnswer, connected: i.connected, mutual: i.role == IntroRole.mutual, offered: i.offered)],
+  editing: editing, available: available,
+);
 
-  Future<void> _show(BuildContext context) async {
-    final id = await push<String>(context, (_) => IntroductionsPage(buddies: buddies));
-    if (id == null || !context.mounted) return;
-    final peer = buddies.introductions.chatPeer(id);
-    if (peer == null) return;
-    await openReach(context, peer.shown, Reach.phone('@${peer.username}'));
-  }
+/// The page over [context]'s, and then the chat it was left for.
+Future<void> openIntroductions(BuildContext context, Buddies buddies) async {
+  final id = await push<String>(context, (_) => IntroductionsPage(buddies: buddies));
+  if (id == null || !context.mounted) return;
+  final peer = buddies.introductions.chatPeer(id);
+  if (peer == null) return;
+  await openReach(context, peer.shown, Reach.phone('@${peer.username}'));
+}
+
+/// The way to them: first in Contacts while there is an introduction to answer or read, and in the Add a friend drawer
+/// to ask for one.
+class IntroductionsRow extends StatelessWidget {
+  const IntroductionsRow({super.key, required this.buddies, required this.onPress});
+  final Buddies buddies;
+  final VoidCallback onPress;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final flow = buddies.introductions;
-    final ready = flow.items.where((i) => i.connected).firstOrNull;
+    final items = flow.items;
+    final first = _introPage(items, null, flow.available).first;
+    final ready = first == null ? null : items[first];
     return _Row(
       key: const ValueKey('introductions'),
       icon: Lucide.messageCircleQuestionMark,
@@ -30,7 +41,7 @@ class _IntroductionsRow extends StatelessWidget {
           : flow.items.isNotEmpty
           ? 'View your introductions'.t
           : 'Ask friends who they know'.t,
-      onPress: () => _show(context),
+      onPress: onPress,
       trailing: AppIcon(Lucide.chevronRight, size: 18, color: t.color('app-ink-3')),
     );
   }
@@ -61,7 +72,7 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+    _clock = Timer.periodic(Duration(milliseconds: core.screenTimers().minute), (_) => setState(() {}));
   }
 
   @override
@@ -144,7 +155,7 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
         _title('You and @${i.username} are now friends.')
       else if (i.needsAnswer && !mutual) ...[
         _line(
-          'If you both accept, you’ll share @${i.mine} and your public messaging key and become Uplink friends. Your usual friend profile settings will apply.',
+          'If you both accept, you’ll share @${flow.myName} and your public messaging key and become Uplink friends. Your usual friend profile settings will apply.',
         ),
         if (sharedLinks.isNotEmpty) ...[_line('Your profile shares these details with friends'.t), _line(sharedLinks.join('\n'))],
       ] else if (i.approved)
@@ -177,21 +188,23 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
     ]);
   }
 
-  List<Widget> _inbox(List<Introduction> items) => [
+  List<Widget> _inbox(List<Introduction> items, List<int> order) => [
     _line('Ask selected friends privately. Each can suggest one person. Usernames stay hidden until both people accept. Declines are silent.'.t),
     Align(alignment: AlignmentDirectional.centerStart, child: _button('Ask friends', () => _edit(''), primary: true)),
-    for (final i in items.where((i) => i.needsAnswer)) _item(i),
-    for (final i in items.where((i) => i.connected)) _item(i),
-    for (final i in items.where((i) => !i.needsAnswer && !i.connected)) _item(i),
+    for (final i in order) _item(items[i]),
   ];
 
   List<Widget> _editor(Introduction? request) {
     final asking = request == null;
-    final choices = flow.choices.where((b) => b.id != request?.friend).toList();
-    final selected = choices.where((b) => _chosen.contains(b.id)).toList();
-    final q = _search.text.trim().toLowerCase();
+    final friends = flow.choices;
+    final plan = core.screenIntroEditor(
+      friends: [for (final b in friends) (id: b.id, name: b.shown, username: b.username)],
+      exclude: request?.friend, chosen: _chosen.toList(), query: _search.text, message: _text.text,
+    );
+    final selected = [for (final i in plan.selected) friends[i]];
+    final choices = [for (final i in plan.shown) friends[i]];
     final t = context.tokens;
-    final ready = selected.isNotEmpty && selected.length == _chosen.length && _text.text.trim().isNotEmpty;
+    final ready = plan.ready;
     if (_review) {
       final names = selected.map((b) => '@${b.username}').join(', ');
       return [
@@ -239,9 +252,9 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
             ? 'Choose up to ${Introductions.maxFriends} Uplink friends. Leave out private details.'
             : 'Choose one friend. Keep names and contact details out of the note.'.t,
       ),
-      if (choices.length > 5)
+      if (plan.count > 5)
         GlacierInput(controller: _search, placeholder: 'Search friends'.t, ariaLabel: 'Search friends', onChange: (_) => setState(() {})),
-      if (choices.isEmpty) _line('There are no other friends on this network to choose from.'.t),
+      if (plan.count == 0) _line('There are no other friends on this network to choose from.'.t),
       if (selected.isNotEmpty) _line(selected.map((b) => '@${b.username}').join(', ')),
       Wrap(
         spacing: 8,
@@ -261,7 +274,6 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
         ],
       ),
       for (final b in choices)
-        if (q.isEmpty || '${b.shown} @${b.username}'.toLowerCase().contains(q))
           _Row(
             key: ValueKey('intro-friend-${b.id}'),
             name: b.shown,
@@ -273,9 +285,8 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
               color: t.color(_chosen.contains(b.id) ? 'app-ink' : 'app-ink-3'),
             ),
             onPress: () => setState(() {
-              if (_chosen.remove(b.id)) return;
-              if (!asking) _chosen.clear();
-              if (_chosen.length < Introductions.maxFriends) _chosen.add(b.id);
+              final chosen = core.screenIntroPick(chosen: _chosen.toList(), id: b.id, asking: asking, limit: Introductions.maxFriends);
+              _chosen..clear()..addAll(chosen);
             }),
           ),
     ];
@@ -287,7 +298,8 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
     builder: (context, _) {
       final t = context.tokens;
       final items = flow.items;
-      final request = items.where((i) => i.id == _editing && i.role == IntroRole.mutual && !i.offered).firstOrNull;
+      final page = _introPage(items, _editing, flow.available);
+      final request = page.request == null ? null : items[page.request!];
       return GhostPage(
         title: 'Friends of friends',
         actions: [
@@ -309,10 +321,10 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
               children:
                   [
                         if (_problem != null) _line(_problem!),
-                        if (!flow.available || (_editing != null && _editing!.isNotEmpty && request == null))
+                        if (page.missing)
                           _line('This introduction is no longer available.'.t)
                         else if (_editing == null)
-                          ..._inbox(items)
+                          ..._inbox(items, page.order)
                         else
                           ..._editor(request),
                       ]

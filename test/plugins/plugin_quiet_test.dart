@@ -4,6 +4,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/quiet.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/strangers.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 
 /// Quiet hours and Unknown numbers.
@@ -20,10 +21,10 @@ void main() {
   });
 
   test('Unknown numbers: a guess from the number and the words', () {
-    expect(strangerGuess('+15559870000', 'Congratulations! You\'ve won a gift card. Claim now: http://prize.example/win'), 'spam');
-    expect(strangerGuess('28777', 'USPS: your package is out for delivery'), 'business');
-    expect(strangerGuess('+15559870000', 'Thanks for choosing us. Reply STOP to opt out'), 'business');
-    expect(strangerGuess('+15559870000', 'hey it\'s Sam from the gym, got your number from Jess'), 'person');
+    expect(core.strangerGuess('+15559870000', 'Congratulations! You\'ve won a gift card. Claim now: http://prize.example/win'), core.StrangerGuess.spam);
+    expect(core.strangerGuess('28777', 'USPS: your package is out for delivery'), core.StrangerGuess.business);
+    expect(core.strangerGuess('+15559870000', 'Thanks for choosing us. Reply STOP to opt out'), core.StrangerGuess.business);
+    expect(core.strangerGuess('+15559870000', 'hey it\'s Sam from the gym, got your number from Jess'), core.StrangerGuess.person);
     for (final p in [QuietPlugin, StrangersPlugin]) {
       expect(shippedPlugins.where((s) => s.runtimeType == p), hasLength(1), reason: '$p ships');
     }

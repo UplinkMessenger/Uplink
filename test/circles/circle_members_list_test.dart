@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,7 +8,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show Avatar;
@@ -20,9 +18,12 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceMember, VoiceSession;
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show pumpScreen, settle;
+import '../support/listed_friends.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Admins, custom roles and regular members, with online and offline people in each group.
 const _people = [
@@ -35,32 +36,6 @@ const _people = [
   CirclePerson(id: 't3', name: 'Ana Silva', hue: 'green', roleName: 'Testers'),
   CirclePerson(id: 'm2', name: 'Kevin Wu'),
 ];
-
-/// Friends as this device keeps them, and nothing sent anywhere.
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 void main() {
   setUp(() {
@@ -99,7 +74,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final owner = NetKeys.generate(), me = NetKeys.generate();
     final key = NetCrypto.hex(owner.public);
-    final base = CircleManifest(owner: key, name: 'Night Owls', adminGrants: {'kevin': NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, 'kevin')))});
+    final base = CircleManifest(owner: key, name: 'Night Owls', adminGrants: {'kevin': NetCrypto.hex(NetCrypto.sign(owner, grantMessage(key, 'kevin')))});
     const leads = CircleRole(id: 'leads', name: 'Leads', hue: 'rose'), testers = CircleRole(id: 'testers', name: 'Testers', hue: 'amber');
     final manifest = base.next(extra: base.withRoles(roles: [leads, testers], assignments: {
       'kevin': [testers.id],
@@ -113,7 +88,7 @@ void main() {
       circles.signerOverride = null;
       await circles.clear();
     });
-    final c = circles.join(Circle(seed: 'af' * 32, owner: key, manifest: manifest));
+    final c = await circles.join(Circle(seed: 'af' * 32, owner: key, manifest: manifest));
     circles.noteSeen(c, {'kevin': 'Kevin', owner.id: 'Jordan', 'sam': 'Sam', 'zoe': 'Zoe', 'alex': 'Alex', 'nina': 'Nina'});
     await h.shoot(tester, CircleMembersList(seed: c.seed), 'circle-members-highest-role');
     final t = tester.element(find.byType(CircleMembersList)).tokens;
@@ -139,7 +114,7 @@ void main() {
       name: 'Night Owls',
       spaces: [CircleSpace.make('Lounge')],
       adminGrants: {
-        for (final id in ['maya', 'ella']) id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, id))),
+        for (final id in ['maya', 'ella']) id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(key, id))),
       },
     );
     const designers = CircleRole(id: 'design', name: 'Designers', hue: 'rose');
@@ -147,25 +122,29 @@ void main() {
       for (final id in ['sam', 'zoe', 'alex']) id: [designers.id],
     }));
     final circles = Circles.instance..signerOverride = KeysSigner(me);
-    final c = circles.join(Circle(seed: 'ae' * 32, owner: key, manifest: manifest));
+    final c = await circles.join(Circle(seed: 'ae' * 32, owner: key, manifest: manifest));
     final channel = c.channels.single;
     final media = FakeMedia()..levels.value = {'maya': .5, 'sam': .8};
     final route = FakeRoute(FakeHub(), me.id);
-    final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore());
-    room.present.addAll({
-      owner.id: HangoutPerson(owner.id, name: 'Jordan Lee', status: 'Back at 3'),
-      'ella': const HangoutPerson('ella', name: 'Ella Brooks', status: 'On a walk'),
-      'maya': const HangoutPerson('maya', name: 'Maya Chen', status: 'In the studio'),
-      'sam': const HangoutPerson('sam', name: 'Sam Rivera'),
-      'zoe': const HangoutPerson('zoe', name: 'Zoe Ellis', status: 'Sketching icons'),
-    });
+    final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore(circles.seat));
+    for (final p in <HangoutPerson>[
+      HangoutPerson(owner.id, name: 'Jordan Lee', status: 'Back at 3'),
+      const HangoutPerson('ella', name: 'Ella Brooks', status: 'On a walk'),
+      const HangoutPerson('maya', name: 'Maya Chen', status: 'In the studio'),
+      const HangoutPerson('sam', name: 'Sam Rivera'),
+      const HangoutPerson('zoe', name: 'Zoe Ellis', status: 'Sketching icons'),
+    ]) {
+      await room.greets(p);
+    }
     circles.noteSeen(c, {'alex': 'Alex Kim', 'nina': 'Nina Patel'});
     final s = VoiceSession(channel: channel, route: route, media: media, name: 'Me')
       ..members['maya'] = const VoiceMember('maya')
       ..members['sam'] = const VoiceMember('sam', muted: true);
     final voice = Voice.instance
       ..putHangout(room)
-      ..session = s;
+      ..session = s
+      ..notifyListeners();
+    await circles.settled;
     addTearDown(() async {
       voice.session = null;
       voice.putLook(channel.room, []);
@@ -240,11 +219,13 @@ void main() {
     await settle(tester);
     voice.session = null;
     voice.putLook(channel.room, ['sam']);
+    await circles.settled;
     await tester.pump();
     expect(find.text('In Lounge'), findsOneWidget);
     expect(find.text('In the studio'), findsOneWidget);
     expect(byKey('circle-member-muted-sam'), findsNothing, reason: 'the relay only reports room membership');
     voice.putLook(channel.room, ['sam', 'alex']);
+    await circles.settled;
     await tester.pump();
     expect(find.descendant(of: offline, matching: find.text('1')), findsOneWidget);
     expect(tester.getTopLeft(find.text('Alex Kim')).dy, lessThan(tester.getTopLeft(offline).dy));
@@ -313,7 +294,7 @@ void main() {
   testWidgets('a friend away from a space is drawn with the picture they sent, not their initial', (tester) async {
     final h = await SpaceHarness.load(tester);
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-    final buddies = Buddies(_KeptBuddies(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen', picture: png)]));
+    final buddies = Buddies(ListedFriends(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen', picture: png)]));
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
     addTearDown(() => Buddies.instance = null);

@@ -1,46 +1,41 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io' show File;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/chain_stardust.dart';
-import 'package:ghost_messaging/me/cosmetics.dart';
-import 'package:ghost_messaging/me/me.dart';
-import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/official_relays.dart' show soulsKeptElsewhere;
-import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/net/official_relays.dart' show soulsKeptElsewhere;
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/stardust/stardust_here.dart';
-import 'package:ghost_messaging/stardust/stardust_typed.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
-import 'package:ghost_messaging/stardust/stardust_voucher.dart' show Eip712;
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_onchain.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:ghost_relay/eip712.dart';
 import 'package:ghost_relay/secp256k1.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns, WebSaid, moneyContracts, stardustAfterFee, stardustKept, stardustOnChain;
 import 'package:ghost_messaging/art/app_icon.dart';
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/stardust_relay.dart';
+import '../support/still_clock.dart';
+import '../support/vpn_harness.dart' show MemoryVpnVault;
 import '../support/wallet_harness.dart';
 
 /// Stardust v2 in the app (lib/stardust/stardust_v2.dart): the souls message's `chain`, the Uplink wallet linking
 /// itself, spends and sends asked of a stand-in relay that answers as the stardust-v2 protocol note says, checked,
 /// signed and followed, and the pages.
 const _words = 'test test test test test test test test test test test junk';
-const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
-// The token this build knows: no other is signed for (the contracts' audit, 2026-12-11, L7).
-const _token = '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab';
-const _bridge = '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512';
-const _friend = '0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF';
-// The relay's hold wallet for tips and paid first messages (GMFB-161).
-const _hold = '0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69';
+const _address = StardustRelay.holder, _token = StardustRelay.token, _bridge = StardustRelay.bridge, _friend = StardustRelay.treasury;
 final _e18 = BigInt.from(10).pow(18);
 
 Finder _key(String k) => find.byKey(ValueKey(k));
@@ -53,119 +48,58 @@ Future<void> _reveal(WidgetTester tester, String k) async {
   await tester.pump();
 }
 
-class _Signer implements NetSigner {
-  @override
-  String get id => 'u1234';
-  @override
-  Uint8List get publicKey => Uint8List(33)..[0] = 2;
-  @override
-  Future<Uint8List> sign(List<int> message) async => Uint8List(64);
-}
-
-/// A relay with Stardust v2 on, as its `/stardust` routes answer.
-class _Relay {
-  final asked = <({String path, Map body})>[];
-  bool v2 = true;
-  String? wallet = _address.toLowerCase();
-  bool refuseLink = false;
-
-  /// What /stardust/spend refuses with, once each, and what /stardust/sign does.
-  final refuse = <String>[];
-  final refuseSign = <String>[];
-
-  /// What it gets wrong in the typed data it asks for: another price, another wallet, another chain.
-  int? price;
-  String? from;
-  int chain = 10143;
-  String? thing;
-
-  /// The friend's wallet, where they have one: a send to them is a Transfer.
-  String? friendWallet;
-
-  /// The hold wallet GET /stardust names (none: tips off), and where a tip's Transfer really goes, if elsewhere.
-  String? hold = _hold;
-  String? holdTo;
-
-  /// What /stardust/spent says, in turn; the last again once they're used.
-  List<String> states = ['done'];
-  int _state = 0;
-
-  /// Called as a signature comes in (a test's websocket).
-  void Function(String ask)? onSigned;
-
-  final signed = <({String ask, StardustTyped typed, String sig})>[];
-  final _asks = <String, StardustTyped>{};
-  int _n = 0;
-
-  ({int status, Map<String, String> headers, Uint8List body}) _json(Object j, [int status = 200]) => (status: status, headers: const <String, String>{}, body: Uint8List.fromList(utf8.encode(jsonEncode(j))));
-
-  Future<({int status, Map<String, String> headers, Uint8List body})> call(String method, Uri url, Map<String, String> headers, List<int> body, {required int most}) async {
-    if (method == 'GET') {
-      return _json({'on': true, 'chain': 10143, 'signer': _friend, if (v2) 'v2': {'chain': 10143, 'token': _token, 'bridge': _bridge, 'spender': _friend, 'deep': 1, if (hold != null) 'hold': {'wallet': hold, 'treasury': _friend, 'feeBps': 500, 'refundDays': 7, 'tip': [1, 1000], 'dm': [5, 1000]}}});
-    }
-    final j = jsonDecode(utf8.decode(body)) as Map;
-    final what = url.pathSegments.last;
-    asked.add((path: url.path, body: j));
-    switch (what) {
-      case 'wallet':
-        if (refuseLink) return _json({'ok': false, 'error': 'bad_wallet'}, 409);
-        wallet = (j['address'] as String).toLowerCase();
-        return _json({'ok': true, 'wallet': wallet, 'ready': 0, 'moved': 300});
-      case 'spend':
-        if (refuse.isNotEmpty) return _json({'ok': false, 'error': refuse.removeAt(0)}, 409);
-        final kind = j['kind'];
-        final n = price ?? switch (kind) { 'shop' => 5000, 'vpn' => (j['gb'] as int) * 10, _ => j['n'] as int };
-        final held = kind == 'tip' || kind == 'dm';
-        final transfer = (kind == 'send' && friendWallet != null) || held;
-        final id = kind == 'shop' ? 'shop:${j['item']}' : '$kind:${j['id']}';
-        final message = {
-          'from': from ?? EthAddress.checksummed(wallet!),
-          if (transfer) 'to': held ? (holdTo ?? hold ?? _friend) : friendWallet,
-          'amount': '${_e18 * BigInt.from(n)}',
-          if (!transfer) 'what': '0x${NetCrypto.hex(StardustTypes.what(thing ?? id))}',
-          'nonce': '${_n++}',
-          'deadline': 4102444800,
-        };
-        final ask = NetCrypto.hex(List.filled(16, _n));
-        final typed = {'domain': {'name': 'Stardust', 'version': '2', 'chainId': chain, 'verifyingContract': _token}, 'primaryType': transfer ? 'Transfer' : 'Spend', 'message': message};
-        _asks[ask] = StardustTyped.fromJson(typed)!;
-        return _json({'ok': true, 'ask': ask, 'n': n, 'says': 'Shop', 'typed': typed});
-      case 'sign':
-        if (refuseSign.isNotEmpty) return _json({'ok': false, 'error': refuseSign.removeAt(0)}, 409);
-        final ask = j['ask'] as String, sig = j['sig'] as String;
-        final typed = _asks[ask]!;
-        // The relay's own check: the signature is the wallet's, over the digest itself.
-        if (Eip712.signer(typed.digest, NetCrypto.unhex(sig.substring(2)))?.toLowerCase() != wallet) return _json({'ok': false, 'error': 'bad_wallet'}, 409);
-        signed.add((ask: ask, typed: typed, sig: sig));
-        onSigned?.call(ask);
-        return _json({'ok': true, 'state': 'sent', 'tx': '0x${'ab' * 32}'});
-      case 'spent':
-        final s = states[_state < states.length ? _state++ : states.length - 1];
-        return _json({'ok': true, 'state': s, 'tx': '0x${'ab' * 32}', 'kind': 'shop'});
-    }
-    return _json({'ok': false, 'error': 'bad_request'}, 404);
-  }
-}
-
 Map<String, Object?> _chain({String? wallet = _address, int balance = 900, int locked = 0, int coming = 0, int spending = 0, List<Map<String, int>> held = const []}) =>
     {'chain': 10143, 'token': _token, 'wallet': wallet?.toLowerCase(), 'balance': balance, 'coming': coming, 'spending': spending, 'locked': locked, 'held': held};
 
 /// A chain that answers every balance with nothing, so a page that reads one never dials out.
-ChainRpc _rpc(WalletChain c) => ChainRpc(c, post: (url, body) async => (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': '0x0'})));
+Future<WebSaid> _empty(Uri server, String body) async => chainSaid({'jsonrpc': '2.0', 'id': 1, 'result': '0x0'});
 
 void main() {
+  test('the contracts are those of the deployment record (tool/vectors/contracts-fixture.mjs)', () {
+    final said = jsonDecode(File('test/fixtures/contracts/monad-testnet.json').readAsStringSync()) as Map, app = moneyContracts();
+    String at(Object? it) => (it! as Map)['address'] as String;
+    expect(OwnChain.chain.id, said['chain']);
+    expect([StardustChain.token, app.bridge, app.passes, app.names], [at(said['v2']['token']), at(said['v2']['bridge']), at(said['circlePass']), at(said['names'])]);
+  });
+
   late FakeWcRelay wc;
+  late StillClock clock;
   final wallets = <Wallet>[];
 
-  Wallet newWallet({bool words = true}) {
-    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: wc.dial, open: (_) async => true, rpc: _rpc, write: (_, _) async => true, words: () async => words ? _words.split(' ') : null);
+  Wallet newWallet({bool words = true, AppCore? seat}) {
+    final w = Wallet(seat: seat ?? AppCore(), config: testConfig, vault: MemoryVault(), dial: wc.dial, open: (_) async => true, post: _empty, write: (_, _) async => true, words: () async => words ? _words.split(' ') : null);
     wallets.add(w);
     return w;
   }
 
-  StardustV2 v2For(_Relay r, Wallet w) => StardustV2(wallet: w, api: () => StardustBridgeApi(hubUrl: 'wss://satellite.im/hub', signer: _Signer(), transport: r.call), wait: (_) async {}, tries: 5);
+  StardustV2 v2For(StardustRelay r, Wallet w) => StardustV2(wallet: w, api: r.api());
 
-  setUp(() => wc = FakeWcRelay());
+  /// Lets time go by until [it] is there.
+  Future<T> soon<T>(Future<T> it) async {
+    var isThere = false;
+    it.whenComplete(() => isThere = true).ignore();
+    while (!isThere) {
+      await clock.pass(const Duration(seconds: 1));
+    }
+    return it;
+  }
+
+  // Both kinds of shop now review the wallet, the price and the relay's actual balance in the same core.
+  Future<void> openShop(StardustV2 v, int balance, {bool chain = false}) async {
+    final core = v.seat.running;
+    await v.wallet.load();
+    await core.signedIn(v.api.me);
+    await core.shopBegin(store: false, spends: true, hub: v.api.hubUrl);
+    await core.shopHeard(v.api.hubUrl, jsonEncode({'dir': 'souls', 'n': balance, 'owned': [], if (chain) 'chain': _chain()}));
+    expect((await core.shopBalance().first).count, balance);
+  }
+
+  Matcher refused(String code) => throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', code));
+
+  setUp(() {
+    wc = FakeWcRelay();
+    clock = StillClock();
+  });
   tearDown(() async {
     for (final w in wallets) {
       await w.shut();
@@ -187,24 +121,30 @@ void main() {
       });
       final c = Me.instance.chain!;
       expect([c.chain, c.token, c.wallet, c.balance, c.coming, c.spending, c.locked, c.heldN], [10143, _token, _address.toLowerCase(), 900, 50, 50, 0, 25]);
+      expect(c.heldUntil!.isUtc, isTrue);
       expect(c.heldUntil, DateTime.utc(2026, 1, 1));
       expect(Me.instance.souls, 850);
-      expect(c.linkedTo(_address), isTrue);
-      expect(ChainStardust.from(c.toJson()), c);
+      expect(stardustKept(stardustOnChain(stardustKept(c))!), stardustKept(c), reason: 'read back as it is kept');
     });
 
     test('with no wallet, all of it is locked; a souls message with no chain is v2 off', () {
       Me.instance.hear({'dir': 'souls', 'n': 0, 'chain': _chain(wallet: null, balance: 0, locked: 1200)});
       expect(Me.instance.chain!.wallet, isNull);
       expect(Me.instance.chain!.locked, 1200);
+      expect(Me.instance.chain!.heldN, 0);
+      expect(Me.instance.chain!.heldUntil, isNull);
       Me.instance.hear({'dir': 'souls', 'n': 40});
       expect(Me.instance.chain, isNull);
     });
 
     test('what isn\'t a chain map is not read as one', () {
-      expect(ChainStardust.from({'chain': 10143}), isNull);
-      expect(ChainStardust.from({'chain': '10143', 'token': _token}), isNull);
-      expect(ChainStardust.from({'chain': 10143, 'token': _token, 'wallet': 'maya', 'balance': -4, 'held': [{'n': 'x'}]}), const ChainStardust(chain: 10143, token: _token));
+      for (final it in [{'chain': 10143}, {'chain': '10143', 'token': _token}]) {
+        Me.instance.seedChain(it);
+        expect(Me.instance.chain, isNull);
+      }
+      Me.instance.seedChain({'chain': 10143, 'token': _token, 'wallet': 'maya', 'balance': -4, 'held': [{'n': 'x'}]});
+      final read = Me.instance.chain!;
+      expect([read.chain, read.token, read.wallet, read.balance, read.held], [10143, _token, null, 0, isEmpty]);
     });
 
     test('the websocket\'s stardust-spent is handed on', () async {
@@ -225,117 +165,127 @@ void main() {
     });
 
     test('what the box says of the account is taken as its souls message is (POST /stardust/souls)', () async {
-      final me = Me.instance;
-      me.soulsAsk = () async => {'ok': true, 'n': 62122, 'special': ['founder', 'alpha'], 'chain': _chain(balance: 62122)};
-      addTearDown(() => me.soulsAsk = null);
-      await me.soulsFromBox(now: true);
-      expect(me.souls, 62122);
-      expect(me.chain?.balance, 62122);
-      expect(me.special, ['founder', 'alpha']);
-      // The box unreachable: what was kept stays.
-      me.soulsAsk = () async => throw StardustMoveError.of('unreachable');
-      await me.soulsFromBox(now: true);
-      expect(me.souls, 62122);
+      const hub = 'wss://yto.deepspaceshipping.co/hub';
+      final asked = <String>[];
+      final api = StardustBridgeApi(
+        hubUrl: 'wss://deepspaceshipping.co/hub',
+        signer: const NamedSigner('u1234'),
+        transport: (method, url, headers, body, {required most}) async {
+          asked.add('$method ${url.path}');
+          if (asked.length > 1) throw StardustSpendError.of('unreachable');
+          final answer = {'ok': true, 'n': 62122, 'special': ['founder', 'alpha'], 'chain': _chain(balance: 62122)};
+          return (status: 200, headers: const <String, String>{}, body: utf8.encode(jsonEncode(answer)));
+        },
+      );
+      final v = StardustV2(wallet: newWallet(seat: clock.core()), api: api);
+      final core = v.seat.running;
+      await core.signedIn(api.me);
+      await core.shopBegin(store: false, spends: true, hub: hub);
+      for (var request = 1; request <= 2; request++) {
+        await core.shopRefresh(hub);
+        await clock.pass(const Duration(seconds: 61));
+        expect(asked, List.filled(request, 'POST /stardust/souls'));
+        // The second request failed. The last good balance and its badges must survive.
+        final account = await core.shopBalance().first;
+        expect(account.count, 62122);
+        expect(account.chain?.balance, 62122);
+        expect(account.special, ['founder', 'alpha']);
+      }
     });
   });
 
   group('linking itself', () {
     test('v2 on and no wallet linked: the Uplink wallet links with one personal-sign, no prompt, once', () async {
-      final r = _Relay()..wallet = null;
-      final v = v2For(r, newWallet());
+      final r = StardustRelay()..wallet = null;
       Me.instance.seedChain(_chain(wallet: null, balance: 0, locked: 300));
-      expect(await v.autoLink(), isTrue);
+      v2For(r, newWallet(seat: clock.core())).watch();
+      await clock.pass(const Duration(seconds: 5));
       final b = r.asked.single.body;
       expect(r.asked.single.path, '/stardust/wallet');
       expect(b['address'], _address);
       final words = 'Uplink Stardust: link ${_address.toLowerCase()} to u1234 at ${b['at']}';
-      expect(Secp256k1.signer(utf8.encode(words), NetCrypto.unhex((b['sig'] as String).substring(2))), _address.toLowerCase());
-      expect(await v.autoLink(), isFalse, reason: 'tried once in ten minutes');
-      expect(r.asked, hasLength(1));
+      expect(Secp256k1.signer(utf8.encode(words), Eip712.unhex(b['sig'] as String)), _address.toLowerCase());
+      Me.instance.seedChain(_chain(wallet: null, balance: 0, locked: 400));
+      await clock.pass(const Duration(minutes: 1));
+      expect(r.asked, hasLength(1), reason: 'tried once in ten minutes');
     });
 
     test('not where the relay says no v2, a wallet is linked already, or the device has no recovery words', () async {
-      final off = _Relay()..v2 = false;
-      Me.instance.seedChain(_chain(wallet: null));
-      expect(await v2For(off, newWallet()).autoLink(), isFalse);
-      expect(off.asked, isEmpty);
-      final r = _Relay();
-      expect(await v2For(r, newWallet(words: false)).autoLink(), isFalse);
-      Me.instance.seedChain(_chain());
-      expect(await v2For(r, newWallet()).autoLink(), isFalse);
-      Me.instance.seedChain(null);
-      expect(await v2For(r, newWallet()).autoLink(), isFalse, reason: 'v2 off');
-      expect(r.asked, isEmpty);
+      for (final (words, chain, hasV2) in [(true, _chain(wallet: null), false), (false, _chain(wallet: null), true), (true, _chain(), true), (true, null, true)]) {
+        final r = StardustRelay()..hasV2 = hasV2;
+        Me.instance.seedChain(chain);
+        final v = v2For(r, newWallet(words: words, seat: clock.core()))..watch();
+        await v.wallet.load();
+        await clock.pass(const Duration(seconds: 5));
+        expect(r.asked, isEmpty);
+        v.dispose();
+      }
     });
 
     test('another wallet linked: nothing is spent from here, and one press links this one instead', () async {
-      final r = _Relay()..wallet = _friend.toLowerCase();
-      final w = newWallet();
-      await w.load();
-      final v = v2For(r, w);
+      final r = StardustRelay()..wallet = _friend.toLowerCase();
       Me.instance.seedChain(_chain(wallet: _friend));
+      final v = v2For(r, newWallet(seat: clock.core()))..watch();
+      await v.wallet.load();
+      await clock.pass(Duration.zero);
       expect([v.linkedHere, v.otherLinked], [false, true]);
-      await expectLater(v.buy('np:galaxy', 5000), throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'other_wallet')));
+      await expectLater(soon(v.buy('np:galaxy', 5000)), refused('other_wallet'));
       expect(r.asked, isEmpty);
-      expect(await v.link(), 300);
+      expect((await soon(v.link())).moved, 300);
       expect(r.wallet, _address.toLowerCase());
     });
   });
 
   group('spending', () {
-    Future<(StardustV2, _Relay)> ready({_Relay? relay}) async {
-      final r = relay ?? _Relay();
-      final w = newWallet();
-      await w.load();
+    Future<(StardustV2, StardustRelay)> ready({StardustRelay? relay}) async {
+      final r = relay ?? StardustRelay();
       Me.instance.seedChain(_chain());
-      return (v2For(r, w), r);
+      return (v2For(r, newWallet(seat: clock.core())), r);
     }
 
     test('the shop: asked, checked, signed as EIP-712 by the wallet, and followed until final', () async {
       final (v, r) = await ready();
       r.states = ['sent', 'done'];
-      final done = await v.buy('np:galaxy', 5000);
+      final done = await soon(v.buy('np:galaxy', 5000));
       expect(done.done, isTrue);
       expect(done.tx, '0x${'ab' * 32}');
       expect(r.asked.map((a) => a.path), ['/stardust/spend', '/stardust/sign', '/stardust/spent', '/stardust/spent']);
       expect(r.asked.first.body, {'kind': 'shop', 'item': 'np:galaxy'});
-      final s = r.signed.single;
-      expect(s.sig, matches(RegExp(r'^0x[0-9a-f]{130}$')));
-      expect(Eip712.signer(s.typed.digest, NetCrypto.unhex(s.sig.substring(2))), _address);
-      expect(s.typed.amount, _e18 * BigInt.from(5000));
+      expect(r.signed.single.what, 'shop:np:galaxy');
+      expect(r.signed.single.amount, _e18 * BigInt.from(5000));
     });
 
     test('the websocket\'s word that it is final is enough', () async {
       final (v, r) = await ready();
       r.states = ['sent'];
-      r.onSigned = (ask) => v.hear({'dir': 'stardust-spent', 'ask': ask, 'state': 'done', 'kind': 'shop'});
-      expect((await v.buy('np:galaxy', 5000)).done, isTrue);
+      r.onSigned = (ask) => Me.instance.hear({'dir': 'stardust-spent', 'ask': ask, 'state': 'done', 'kind': 'shop'});
+      expect((await soon(v.buy('np:galaxy', 5000))).done, isTrue);
       expect(r.asked.map((a) => a.path), isNot(contains('/stardust/spent')));
     });
 
     test('still on its way after a while: said as sent, not as a failure', () async {
       final (v, r) = await ready();
       r.states = ['sent'];
-      final done = await v.buy('np:galaxy', 5000);
-      expect([done.done, done.state], [false, 'sent']);
+      final done = await soon(v.buy('np:galaxy', 5000));
+      expect([done.done, done.tx], [false, '0x${'ab' * 32}']);
     });
 
     test('failed on the chain: said, and nothing is said to be bought', () async {
       final (v, r) = await ready();
       r.states = ['failed'];
-      await expectLater(v.buy('np:galaxy', 5000), throwsA(isA<StardustSpendError>().having((e) => e.message, 'message', contains('didn\'t go through'))));
+      await expectLater(soon(v.buy('np:galaxy', 5000)), throwsA(isA<StardustSpendError>().having((e) => e.message, 'message', contains('didn\'t go through'))));
     });
 
     for (final (what, wrong) in [
-      ('another price than shown', (_Relay r) => r.price = 4000),
-      ('another wallet\'s', (_Relay r) => r.from = _friend),
-      ('another chain', (_Relay r) => r.chain = 143),
-      ('another thing than the one bought', (_Relay r) => r.thing = 'shop:np:squiggle'),
+      ('another price than shown', (StardustRelay r) => r.price = 4000),
+      ('another wallet\'s', (StardustRelay r) => r.from = _friend),
+      ('another chain', (StardustRelay r) => r.chain = 143),
+      ('another thing than the one bought', (StardustRelay r) => r.thing = 'shop:np:squiggle'),
     ]) {
       test('typed data for $what is never signed', () async {
         final (v, r) = await ready();
         wrong(r);
-        await expectLater(v.buy('np:galaxy', 5000), throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'bad_ask')));
+        await expectLater(soon(v.buy('np:galaxy', 5000)), refused('bad_ask'));
         expect(r.asked.map((a) => a.path), ['/stardust/spend']);
         expect(r.signed, isEmpty);
       });
@@ -351,77 +301,68 @@ void main() {
         ('no_wallet', 'Link your Uplink wallet first. It links itself on a device that has your recovery words.'),
       ]) {
         r.refuse.add(code);
-        await expectLater(v.buy('np:galaxy', 5000), throwsA(isA<StardustSpendError>().having((e) => e.message, 'message', words)), reason: code);
+        await expectLater(soon(v.buy('np:galaxy', 5000)), throwsA(isA<StardustSpendError>().having((e) => e.message, 'message', words)), reason: code);
       }
       r.refuse.add('owned');
-      final owned = await v.buy('np:galaxy', 5000);
+      final owned = await soon(v.buy('np:galaxy', 5000));
       expect([owned.done, owned.owned], [true, true]);
       expect(r.signed, isEmpty);
       for (final code in ['no_wallet', 'not_enough', 'item', 'needs', 'pack', 'buy_cap', 'amount', 'yourself', 'no_receiver', 'daily_limit', 'id_used', 'paused', 'off', 'stale', 'bad_wallet', 'expired']) {
         expect(stardustSpendWords(code), isNot('The relay didn\'t do it.'), reason: code);
       }
+      expect(stardustMoveWords('chain_only'), 'Your Stardust is in your wallet already.');
     });
 
     test('stale (another spend went first): asked again once, with the next nonce', () async {
       final (v, r) = await ready();
       r.refuseSign.add('stale');
-      expect((await v.buy('np:galaxy', 5000)).done, isTrue);
+      expect((await soon(v.buy('np:galaxy', 5000))).done, isTrue);
       expect(r.asked.where((a) => a.path == '/stardust/spend'), hasLength(2));
-      expect(r.signed.single.typed.nonce, BigInt.one);
+      expect(r.signed.single.nonce, 1);
     });
 
     test('a send to a friend with a wallet is a Transfer; to one without, a Spend kept for them under send:<id>', () async {
       final (v, r) = await ready();
       final id = 'cd' * 16;
       r.friendWallet = _friend;
-      await v.send('f' * 32, 20, id);
+      await soon(v.send('f' * 32, 20, id));
       expect(r.asked.first.body, {'kind': 'send', 'to': 'f' * 32, 'n': 20, 'id': id});
-      expect([r.signed.last.typed.transfer, r.signed.last.typed.to], [true, _friend]);
+      expect(r.signed.last.to, _friend);
       r.friendWallet = null;
-      await v.send('f' * 32, 20, id);
-      expect(r.signed.last.typed.transfer, isFalse);
-      expect(r.signed.last.typed.what, StardustTypes.what('send:$id'));
+      await soon(v.send('f' * 32, 20, id));
+      expect([r.signed.last.to, r.signed.last.what], [null, 'send:$id']);
     });
 
     test('a send to a friend who signed which wallet is theirs goes nowhere else, nor to the relay to keep', () async {
       final (v, r) = await ready();
       final id = 'ce' * 16;
       r.friendWallet = _bridge;
-      final refused = throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'friend_wallet'));
-      await expectLater(v.send('f' * 32, 20, id, wallet: _friend), refused);
+      await expectLater(soon(v.send('f' * 32, 20, id, wallet: _friend)), refused('friend_wallet'));
       r.friendWallet = null;
-      await expectLater(v.send('f' * 32, 20, id, wallet: _friend), refused);
+      await expectLater(soon(v.send('f' * 32, 20, id, wallet: _friend)), refused('friend_wallet'));
       expect(r.signed, isEmpty);
       r.friendWallet = _friend;
-      await v.send('f' * 32, 20, id, wallet: _friend);
-      expect(r.signed.single.typed.to, _friend);
+      await soon(v.send('f' * 32, 20, id, wallet: _friend));
+      expect(r.signed.single.to, _friend);
     });
 
     test('a tip and a paid first message are a Transfer to the hold wallet GET /stardust names, and nowhere else', () async {
       final (v, r) = await ready();
-      await v.tip('f' * 32, 25, 'ab' * 16, '1' * 64);
+      await soon(v.tip('f' * 32, 25, 'ab' * 16, '1' * 64));
       expect(r.asked.first.body, {'kind': 'tip', 'to': 'f' * 32, 'n': 25, 'id': 'ab' * 16, 'm': '1' * 64});
-      expect([r.signed.last.typed.transfer, r.signed.last.typed.to], [true, _hold]);
-      expect(v.hold!.afterFee(25), 24, reason: '5% kept: 1.25, so 24 reaches them');
-      await v.payToReach('f' * 32, 50, 'ac' * 16);
-      expect(r.signed.last.typed.to, _hold);
+      expect(r.signed.last.to, r.hold);
+      expect(stardustAfterFee((await soon(v.holdInfo()))!, 25), 24, reason: '5% kept: 1.25, so 24 reaches them');
+      await soon(v.payToReach('f' * 32, 50, 'ac' * 16));
+      expect(r.signed.last.to, r.hold);
       r.holdTo = _friend;
-      await expectLater(v.tip('f' * 32, 25, 'ad' * 16, '1' * 64), throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'bad_ask')));
+      await expectLater(soon(v.tip('f' * 32, 25, 'ad' * 16, '1' * 64)), refused('bad_ask'));
       expect(r.signed, hasLength(2), reason: 'a Transfer to any other wallet is never signed');
     });
 
     test('no tips where the relay names no hold wallet', () async {
-      final (v, r) = await ready(relay: _Relay()..hold = null);
-      await expectLater(v.tip('f' * 32, 25, 'ab' * 16, '1' * 64), throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'off')));
+      final (v, r) = await ready(relay: StardustRelay()..hold = null);
+      await expectLater(soon(v.tip('f' * 32, 25, 'ab' * 16, '1' * 64)), refused('off'));
       expect(r.signed, isEmpty);
-    });
-
-    test('this account\'s wallet is told while it is the one linked and held here', () async {
-      final (v, _) = await ready();
-      final told = <String>[];
-      v.onLinkedHere = (chain, address) => told.add('$chain $address');
-      v.watch();
-      expect(told.toSet(), {'10143 $_address'});
     });
 
     test('VPN data: a Spend at the price shown, then the usage asked again', () async {
@@ -429,7 +370,7 @@ void main() {
       final asked = <String>[];
       final vpn = Vpn(
         authority: Uri.parse('https://auth.test/vpn'),
-        signer: () => _Signer(),
+        signer: () => const NamedSigner('u1234'),
         vault: MemoryVpnVault(),
         offered: false,
         stardust: v,
@@ -438,33 +379,37 @@ void main() {
         transport: (method, url, headers, body, {required int most}) async {
           asked.add('$method ${url.path}');
           final j = url.path.endsWith('nodes') ? {'ok': true, 'nodes': [], 'stardustPerGb': 10, 'packs': [5, 20]} : {'ok': true, 'usage': null};
-          return (status: 200, headers: const <String, String>{}, body: Uint8List.fromList(utf8.encode(jsonEncode(j))));
+          return (status: 200, headers: const <String, String>{}, body: utf8.encode(jsonEncode(j)));
         },
       );
       await vpn.loadNodes();
-      expect(await vpn.buy(5), isTrue);
+      expect(await soon(vpn.buy(5)), isTrue);
       expect(r.asked.first.body['kind'], 'vpn');
       expect(r.asked.first.body['gb'], 5);
-      expect(r.signed.single.typed.amount, _e18 * BigInt.from(50));
+      expect(r.signed.single.amount, _e18 * BigInt.from(50));
       expect(asked, ['GET /vpn/nodes', 'POST /vpn/usage'], reason: 'never /vpn/buy');
       r.refuse.add('buy_cap');
-      expect(await vpn.buy(20), isFalse);
+      expect(await soon(vpn.buy(20)), isFalse);
       expect(vpnProblemWords(vpn.buyProblem!), 'That\'s more VPN data than a wallet can buy in 30 days.');
     });
 
     test('a relay without v2: the old way, and its word that the chain has it now asks again', () async {
-      final r = _Relay();
-      final v = v2For(r, newWallet());
+      final r = StardustRelay();
+      final v = v2For(r, newWallet(seat: clock.core()));
+      await openShop(v, 5000);
       final asked = <Map>[];
       Me.instance.asking = (what) async {
+        if (what['dir'] == 'state') return {'dir': 'state'};
         asked.add(what);
         return {'dir': 'shop-buy', 'ok': true, 'n': 0, 'owned': ['np:galaxy']};
       };
       expect((await buyWithStardust('np:galaxy', 5000, v2: v)).done, isTrue);
       expect(asked.single, {'dir': 'shop-buy', 'item': 'np:galaxy'});
       expect(r.asked, isEmpty);
-      Me.instance.asking = (what) async => {'dir': 'shop-buy', 'ok': false, 'err': 'chain'};
-      await expectLater(buyWithStardust('np:galaxy', 5000, v2: v), throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'moving')));
+      // Start another review before this relay announces that the chain has taken over.
+      await openShop(v, 5000);
+      Me.instance.asking = (what) async => what['dir'] == 'state' ? {'dir': 'state'} : {'dir': 'shop-buy', 'ok': false, 'err': 'chain'};
+      await expectLater(buyWithStardust('np:galaxy', 5000, v2: v), refused('moving'));
       Me.instance.forgetOwned();
     });
   });
@@ -473,7 +418,6 @@ void main() {
     final was = StardustV2.instance;
     tearDown(() {
       StardustV2.instance = was;
-      CosmeticCatalog.testPieces = [];
     });
 
     Future<void> pump(WidgetTester tester, Widget page, {TextDirection? direction, Size size = const Size(412, 892)}) async {
@@ -485,11 +429,11 @@ void main() {
 
     testWidgets('a rejected link stays on its original card and the next wallet can still link', (t) async {
       final wallet = newWallet();
-      await t.runAsync(wallet.load);
-      final rejected = _Relay()
+      await wallet.load();
+      final rejected = StardustRelay()
         ..wallet = null
-        ..refuseLink = true;
-      final next = _Relay()..wallet = null;
+        ..refusesLink = true;
+      final next = StardustRelay()..wallet = null;
       final first = v2For(rejected, wallet);
       final current = ValueNotifier(first);
       addTearDown(current.dispose);
@@ -514,9 +458,9 @@ void main() {
     });
 
     testWidgets('no wallet yet: locked, saying why, with linking at a press', (tester) async {
-      final r = _Relay()..wallet = null;
+      final r = StardustRelay()..wallet = null;
       final w = newWallet();
-      await tester.runAsync(w.load);
+      await w.load();
       final v = v2For(r, w);
       Me.instance.seedChain(_chain(wallet: null, balance: 0, locked: 1200, held: [{'n': 20, 'until': 1767225600000}]));
       await pump(tester, card(Me.instance.chain!, v));
@@ -525,17 +469,15 @@ void main() {
       expect(_key('souls-chain-held'), findsOneWidget);
       expect(_key('souls-chain-balance'), findsNothing);
       expect(find.text('Link your Uplink wallet'), findsOneWidget);
-      await tester.runAsync(() async {
-        await tester.tap(_key('souls-chain-link'));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
+      await tester.tap(_key('souls-chain-link'));
+      await settle(tester);
       expect(r.asked.single.path, '/stardust/wallet');
     });
 
     testWidgets('another wallet linked: says spends can\'t be signed here, and offers this one instead', (tester) async {
       final w = newWallet();
-      await tester.runAsync(w.load);
-      final v = v2For(_Relay(), w);
+      await w.load();
+      final v = v2For(StardustRelay(), w)..watch();
       Me.instance.seedChain(_chain(wallet: _friend, balance: 400, coming: 30));
       await pump(tester, card(Me.instance.chain!, v));
       expect(_key('souls-chain-balance'), findsOneWidget);
@@ -546,8 +488,8 @@ void main() {
 
     testWidgets('right to left, each line\'s icon is at the right and its words to its left', (tester) async {
       final w = newWallet();
-      await tester.runAsync(w.load);
-      final v = v2For(_Relay(), w);
+      await w.load();
+      final v = v2For(StardustRelay(), w);
       Me.instance.seedChain(_chain(balance: 400, coming: 30, spending: 10));
       await pump(tester, card(Me.instance.chain!, v), direction: TextDirection.rtl);
       for (final k in ['souls-chain-balance', 'souls-chain-coming']) {
@@ -564,8 +506,8 @@ void main() {
         testWidgets('the card drawn ${dark ? 'dark' : 'light'}${rtl ? ' rtl' : ''}', (tester) async {
           if (!autoUpdateGoldenFiles) return;
           final w = newWallet();
-          await tester.runAsync(w.load);
-          final v = v2For(_Relay(), w);
+          await w.load();
+          final v = v2For(StardustRelay(), w);
           Me.instance.seedChain(_chain(wallet: _friend, balance: 400, coming: 30, spending: 10, held: [{'n': 20, 'until': 1767225600000}]));
           final sheet = await loadSheet(tester);
           final state = AppState()..setTheme(dark ? 'dark' : 'light');
@@ -576,52 +518,46 @@ void main() {
     }
 
     testWidgets('the shop on an iPhone: pieces shown, nothing to buy them with', (tester) async {
-      const aurora = Cosmetic(CosmeticKind.name, 'test-aurora', 'Test Aurora', Color(0xFF46AAFF), style: NameStyle.gradient, price: 500);
-      CosmeticCatalog.testPieces = [aurora];
       Me.instance.seedSouls(700);
       final h = await SpaceHarness.load(tester);
       await h.shoot(tester, const ShopPage(), 'shop-v2-off-iphone', dir: '../build/shots');
-      await _reveal(tester, 'shop-action-test-aurora');
-      expect(_key('shop-action-test-aurora'), findsOneWidget, reason: 'Buy, off an iPhone');
+      await _reveal(tester, 'shop-action-prism');
+      expect(_key('shop-action-prism'), findsOneWidget, reason: 'Buy, off an iPhone');
       StardustHere.testAsIPhone(true);
       await h.shoot(tester, const ShopPage(), 'shop-v2-iphone', dir: '../build/shots');
-      await _reveal(tester, 'shop-item-test-aurora');
-      expect(_key('shop-item-test-aurora'), findsOneWidget);
-      expect(_key('shop-action-test-aurora'), findsNothing);
-      await tester.tap(_key('shop-item-test-aurora'));
+      await _reveal(tester, 'shop-item-prism');
+      expect(_key('shop-item-prism'), findsOneWidget);
+      expect(_key('shop-action-prism'), findsNothing);
+      await tester.tap(_key('shop-item-prism'));
       await settle(tester);
       expect(find.text('Buy for {price} Stardust'.replaceAll('{price}', '500')), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('the shop with v2 on: Buy asks the relay for a Spend and signs it', (tester) async {
-      const aurora = Cosmetic(CosmeticKind.name, 'test-aurora', 'Test Aurora', Color(0xFF46AAFF), style: NameStyle.gradient, price: 500);
-      CosmeticCatalog.testPieces = [aurora];
-      final r = _Relay()..price = 500;
+      final r = StardustRelay()..price = 500;
       final w = newWallet();
-      await tester.runAsync(w.load);
+      await w.load();
       StardustV2.instance = v2For(r, w);
+      await openShop(StardustV2.instance, 900, chain: true);
       Me.instance.seedChain(_chain());
       Me.instance.seedSouls(900);
       final h = await SpaceHarness.load(tester);
       await h.shoot(tester, const ShopPage(), 'shop-v2', dir: '../build/shots');
-      await _reveal(tester, 'shop-action-test-aurora');
-      await tester.tap(_key('shop-action-test-aurora'));
+      await _reveal(tester, 'shop-action-prism');
+      await tester.tap(_key('shop-action-prism'));
       await settle(tester);
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Buy').last);
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      });
+      await tester.tap(find.text('Buy').last);
       await settle(tester);
-      expect(r.asked.first.body, {'kind': 'shop', 'item': 'ne:test-aurora'});
+      expect(r.asked.first.body, {'kind': 'shop', 'item': 'ne:prism'});
       expect(r.signed, hasLength(1));
       await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('Settings › Wallet with v2 on: the chain\'s Stardust, no Withdraw or Deposit, links to v2\'s token', (tester) async {
       final w = newWallet();
-      await tester.runAsync(w.load);
-      StardustV2.instance = v2For(_Relay(), w);
+      await w.load();
+      StardustV2.instance = v2For(StardustRelay(), w);
       Me.instance.seedChain(_chain(balance: 900));
       final opened = <String>[];
       await pump(tester, SingleChildScrollView(child: WalletScreen(wallet: w, pane: true, open: (url) async {
@@ -640,7 +576,7 @@ void main() {
       expect(_key('wallet-own-withdraw'), findsNothing);
       expect(_key('wallet-own-deposit'), findsNothing);
       expect(find.text('0xaeeA…D7ab'), findsOneWidget, reason: 'v2\'s token, not v1\'s');
-      await pump(tester, StardustMoveScreen(deposit: false, wallet: w));
+      await pump(tester, const StardustMoveScreen(deposit: false));
       expect(_key('stardust-move-chain-only'), findsOneWidget);
       expect(_key('stardust-move-go'), findsNothing);
       await tester.pumpWidget(const SizedBox());
@@ -649,8 +585,8 @@ void main() {
 
     testWidgets('Settings › Wallet, the Uplink wallet\'s page with another wallet linked: no Stardust of its own shown', (tester) async {
       final w = newWallet();
-      await tester.runAsync(w.load);
-      StardustV2.instance = v2For(_Relay(), w);
+      await w.load();
+      StardustV2.instance = v2For(StardustRelay(), w);
       // Linked to a WalletConnect wallet (MetaMask), not this one.
       Me.instance.seedChain(_chain(wallet: '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc', balance: 62122));
       await pump(tester, SingleChildScrollView(child: WalletScreen(wallet: w, pane: true, open: (url) async => true)), size: const Size(412, 3000));
@@ -676,7 +612,7 @@ void main() {
 
     testWidgets('Settings › Wallet with another wallet connected: the linked wallet\'s Stardust, opening the explorer', (tester) async {
       final w = newWallet();
-      await tester.runAsync(w.load);
+      await w.load();
       final theirs = FakeWallet(wc);
       await tester.runAsync(() async {
         await w.startConnecting();
@@ -686,7 +622,7 @@ void main() {
         }
       });
       expect(w.usingOwn, isFalse);
-      StardustV2.instance = v2For(_Relay(), w);
+      StardustV2.instance = v2For(StardustRelay(), w);
       Me.instance.seedChain(_chain(balance: 900));
       final opened = <String>[];
       await pump(tester, SingleChildScrollView(child: WalletScreen(wallet: w, pane: true, open: (url) async {
@@ -723,15 +659,5 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 1));
     });
-  });
-
-  test('GET /stardust\'s v2 is read, and none is v2 off', () async {
-    final r = _Relay();
-    final api = StardustBridgeApi(hubUrl: 'wss://satellite.im/hub', signer: _Signer(), transport: r.call);
-    final info = (await api.v2())!;
-    expect([info.chain, info.token, info.bridge, info.deep], [10143, _token, _bridge, 1]);
-    expect(info.onChain.tokenPage, 'https://testnet.monadscan.com/token/$_token');
-    expect(await StardustBridgeApi(hubUrl: 'wss://satellite.im/hub', signer: _Signer(), transport: (_Relay()..v2 = false).call).v2(), isNull);
-    expect(StardustMoveError.wordsFor('chain_only'), 'Your Stardust is in your wallet already.');
   });
 }

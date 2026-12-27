@@ -46,7 +46,7 @@ SpaceCall _with(SpaceCall c, {VoidCallback? onFlip, void Function(BuildContext)?
       chatBuilder: c.chatBuilder,
     );
 
-const _menu = 'More: invite, devices, settings, leave';
+const _menu = 'More: invite, devices, settings';
 
 const _list = {CallLayout.pref: 'list'};
 

@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'package:uplink_voice/call_sound.dart';
@@ -75,7 +76,8 @@ class RtcMusicEar implements MusicEar {
   static MusicSink? Function() makeSink = MusicSink.here;
 
   /// Not through this long after it began, or lost for this long: given up on, and asked for again.
-  static const connectWithin = Duration(seconds: 15), lostFor = Duration(seconds: 6);
+  static final _transport = core.musicTransport();
+  static final connectWithin = Duration(seconds: _transport.connect), lostFor = Duration(seconds: _transport.lost);
 
   Future<RTCPeerConnection>? _pc;
   final List<RTCIceCandidate> _early = [];
@@ -149,11 +151,14 @@ class RtcMusicEar implements MusicEar {
   @override
   Future<void> candidate(Map<String, dynamic> m) async {
     final c = RTCIceCandidate(m['candidate'] as String?, m['sdpMid'] as String?, (m['sdpMLineIndex'] as num?)?.toInt());
-    if (!_described) {
-      if (_early.length < 64) _early.add(c);
-      return;
+    switch (core.musicIce(_described, _early.length)) {
+      case core.MusicIce.hold:
+        _early.add(c);
+      case core.MusicIce.send:
+        await (await _made).addCandidate(c);
+      case core.MusicIce.ignore:
+        return;
     }
-    await (await _made).addCandidate(c);
   }
 
   @override
@@ -186,7 +191,7 @@ class RtcMusicEar implements MusicEar {
 
   /// The DJ opened a channel on the connection: the music without loss, where it is to be taken. The newest is the one.
   void _opened(RTCDataChannel channel) {
-    if (_closed || channel.label != losslessLabel || !_take) {
+    if (!core.musicChannel(closed: _closed, label: channel.label, take: _take)) {
       unawaited(channel.close().catchError((_) {}));
       return;
     }
@@ -252,9 +257,10 @@ class RtcMusicEar implements MusicEar {
     final made = _pc;
     if (made == null || _closed || _tracks.isEmpty) return 0;
     try {
-      for (final r in await (await made).getStats()) {
-        if ((r.type == 'inbound-rtp' || r.type == 'track') && r.values['audioLevel'] is num) return (r.values['audioLevel'] as num).toDouble().clamp(0.0, 1.0);
-      }
+      return core.musicAudio([
+        for (final r in await (await made).getStats())
+          (kind: r.type, level: r.values['audioLevel'] is num ? (r.values['audioLevel'] as num).toDouble() : null),
+      ]);
     } catch (_) {}
     return 0;
   }

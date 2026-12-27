@@ -1,11 +1,10 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/compute/native_search.dart' as native;
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart' show FilesStore, SpaceFile;
@@ -15,7 +14,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart' show FileCard;
 import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/l10n/words.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -37,7 +35,9 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
 
 // The command palette (lib/ui/command_palette/command_palette.dart): the quick switcher's field, grown to go anywhere
@@ -69,32 +69,6 @@ List<Map<String, Object?>> _phone() => [
       ListPhone.conversation(8, '+15550109', 'Happy birthday', name: 'Jo Park', minutes: 8),
       ListPhone.conversation(9, '+15550110', 'Your parcel is at the depot, don’t forget it', name: 'Parcel Desk', minutes: 9),
     ];
-
-/// Friends by username as the app keeps them.
-class _Kept implements BuddiesPort {
-  _Kept(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 /// Calls that write down who was rung and reach nobody.
 class _Calls extends FriendCalls {
@@ -178,13 +152,13 @@ void main() {
         {'address': '+15550199', 'name': 'Danielle Moss', 'photo': null, 'label': 'Mobile'},
       ])
       ..install();
-    final buddies = Buddies(_Kept(const [
+    final buddies = Buddies(ListedFriends(const [
       Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen'),
       Buddy(username: 'kev', id: 'b', key: 'k', name: 'Kevin Wu'),
     ]));
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final state = AppState()..setTheme(graphite ? 'dark' : 'light');
     if (graphite) {
       state.set(NavStyle.pref, NavStyle.rail.name);
@@ -361,6 +335,12 @@ void main() {
   });
 
   testWidgets('Saved command previews a rule before applying and undoing it', (tester) async {
+    // The search alarm checks the core's clock when it wakes. Advance it
+    // with the widget timer, starting in the same day as the phone fixture.
+    final previous = AppCore.clock;
+    final start = previous(), origin = tester.binding.clock.now();
+    AppCore.clock = () => start.add(tester.binding.clock.now().difference(origin));
+    addTearDown(() => AppCore.clock = previous);
     final shell = await open(tester, graphite: true, size: const Size(720, 635));
     shell.quickSwitch();
     await settle(tester);
@@ -402,7 +382,7 @@ void main() {
     await settle(tester);
     expect(shell.paletteOpen, isFalse);
     phone.conversations.first
-      ..['date'] = DateTime.now().add(const Duration(seconds: 1)).millisecondsSinceEpoch
+      ..['date'] = AppCore.clock().add(const Duration(seconds: 1)).millisecondsSinceEpoch
       ..['snippet'] = 'A parcel has arrived';
     Sms.instance.changes.add(1);
     for (var i = 0; i < 8; i++) {
@@ -620,24 +600,6 @@ void main() {
     await settle(tester);
     expect(shell.paletteOpen, isFalse);
     expect(_palette.rows, isEmpty);
-  });
-
-  testWidgets('classic results disappear on native failure and recover on the next edit', (tester) async {
-    final shell = await open(tester);
-    shell.quickSwitch();
-    await settle(tester);
-    await type(tester, 'Mina');
-    expect(_one('c:2'), isNotNull);
-    native.debugRejectPalette = true;
-    addTearDown(() => native.debugRejectPalette = false);
-    await type(tester, 'Min');
-    expect(_palette.rows, isEmpty);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await settle(tester);
-    expect(shell.paletteOpen, isTrue);
-    native.debugRejectPalette = false;
-    await type(tester, 'Mina');
-    expect(_one('c:2'), isNotNull);
   });
 
   testWidgets('typed: people, circles, spaces, friends and contacts by name, a name that starts with it first; then what answers among the rest', (tester) async {
@@ -945,7 +907,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     Future<void> shot(String name, {String? typed, bool dark = false, TextDirection? direction}) async {
       phone = ListPhone(_phone())..install();
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       final app = AppState()..setTheme(dark ? 'dark' : 'light');
       await pumpScreen(tester, h.sheet, KeyedSubtree(key: ValueKey(name), child: const AppShell()), app, size: const Size(1280, 800), platform: 'desktop', direction: direction);
       await settle(tester);
@@ -959,7 +921,7 @@ void main() {
       await Circles.instance.clear();
     }
 
-    final buddies = Buddies(_Kept(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen'), Buddy(username: 'kev', id: 'b', key: 'k', name: 'Kevin Wu')]));
+    final buddies = Buddies(ListedFriends(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen'), Buddy(username: 'kev', id: 'b', key: 'k', name: 'Kevin Wu')]));
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
     await shot('empty-light');

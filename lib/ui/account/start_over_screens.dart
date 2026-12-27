@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:math';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -13,6 +14,7 @@ import 'package:glacier/glacier.dart';
 import '../../account/account.dart';
 import '../../analytics/analytics.dart';
 import '../../app_lock/app_lock.dart';
+import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
@@ -22,6 +24,7 @@ import 'account_screens.dart' show RecoveryWordsGrid, RestartScreen, minPassword
 import 'app_lock_ui.dart' show PinPad;
 import '../common/common.dart';
 import 'computers.dart' show PairButton;
+import 'entry_flow.dart';
 
 Widget _icon(LucideIcon icon, {Color? color}) => AppIcon(icon, size: 18, color: color);
 
@@ -81,11 +84,48 @@ class StartOverScreen extends StatefulWidget implements UsagePage {
 
 class _StartOverScreenState extends State<StartOverScreen> {
   late StartOverStep _step = widget.step;
+  EntryFlow? _path;
+
+  Future<core.EntryPageStep?> _event(core.EntryEvent event) async {
+    final path = _path ??= EntryFlow(AppState.maybeOf(context));
+    // A preview may open directly on a later page. The normal sequence
+    // begins at the introduction and only advances with a lock result.
+    if (path.step == null) {
+      await path.begin(core.EntryPage.startOver);
+      if (widget.step != StartOverStep.what) {
+        await path.advance(core.EntryEvent.submit);
+        await path.advance(widget.step == StartOverStep.lock ? core.EntryEvent.passwordRequired : core.EntryEvent.authenticated);
+        if (widget.step.index >= StartOverStep.check.index) await path.advance(core.EntryEvent.submit);
+        if (widget.step.index >= StartOverStep.password.index) await path.advance(core.EntryEvent.submit);
+      }
+    }
+    return path.advance(event);
+  }
+
+  Future<void> _advance(core.EntryEvent event) async {
+    final step = await _event(event);
+    if (!mounted || step == null) return;
+    _pin = step.page == core.EntryPage.checkPin;
+    switch (step.page) {
+      case core.EntryPage.checkPin:
+      case core.EntryPage.checkPassword:
+        _go(StartOverStep.lock);
+      case core.EntryPage.writeWords:
+        _go(StartOverStep.words);
+      case core.EntryPage.checkWords:
+        _go(StartOverStep.check);
+      case core.EntryPage.newPassword:
+        _go(StartOverStep.password);
+      default:
+        break;
+    }
+  }
+
   late final AccountDraft _draft = widget.draft ?? Account.instance.draft();
   final _now = TextEditingController();
   final _password = TextEditingController();
   final _again = TextEditingController();
-  late final List<int> _asked = (List.generate(12, (i) => i)..shuffle(Random())).take(3).toList()..sort();
+  late final List<int> _asked = core.entryAskWords(List.generate(12, (i) => i)..shuffle(Random()));
   late final _three = [for (var i = 0; i < 3; i++) TextEditingController()];
   String? _problem;
   bool _busy = false;
@@ -96,6 +136,7 @@ class _StartOverScreenState extends State<StartOverScreen> {
 
   @override
   void dispose() {
+    _path?.close();
     for (final c in [_now, _password, _again, ..._three]) {
       c.dispose();
     }
@@ -116,16 +157,22 @@ class _StartOverScreenState extends State<StartOverScreen> {
     final lock = _lock;
     setState(() => _busy = true);
     try {
-      if (lock != null) {
-        final canAsk = (!lock.isSet || lock.biometric) && await lock.askCanBiometric();
-        if (!mounted) return;
-        if (canAsk) {
-          if (!await lock.askBiometric('Start over with new keys'.t) || !mounted) return;
-        } else if (lock.isSet) {
-          _pin = true;
-        }
-      }
-      _go(Account.instance.noPasswordYet && !_pin ? StartOverStep.words : StartOverStep.lock);
+      if ((await _event(core.EntryEvent.submit))?.action != core.EntryAction.authenticate || !mounted) return;
+      final available = await lock?.askCanBiometric() ?? false;
+      if (!mounted) return;
+      String prompt([bool? answer]) => core.lockPrompt(
+        replacing: true, hasPin: lock?.isSet ?? false, biometric: lock?.biometric ?? false,
+        available: available, answer: answer, noPassword: Account.instance.noPasswordYet,
+      );
+      var next = prompt();
+      if (next == 'biometric') next = prompt(await lock!.askBiometric('Start over with new keys'.t));
+      if (!mounted) return;
+      await _advance(switch (next) {
+        'continue' => core.EntryEvent.authenticated,
+        'pin' => core.EntryEvent.pinRequired,
+        'password' => core.EntryEvent.passwordRequired,
+        _ => core.EntryEvent.failed,
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -135,12 +182,14 @@ class _StartOverScreenState extends State<StartOverScreen> {
     if (_busy || !_pin) return;
     setState(() => _busy = true);
     try {
+      if ((await _event(core.EntryEvent.submit))?.action != core.EntryAction.checkPin || !mounted) return;
       final accepted = await _lock!.check(pin);
       if (!mounted) return;
       if (accepted) {
-        _pin = false;
-        _go(Account.instance.noPasswordYet ? StartOverStep.words : StartOverStep.lock);
+        await _advance(Account.instance.noPasswordYet ? core.EntryEvent.authenticated : core.EntryEvent.passwordRequired);
       } else {
+        await _event(core.EntryEvent.failed);
+        if (!mounted) return;
         setState(() => _problem = 'That PIN isn\'t right.'.t);
       }
     } finally {
@@ -152,29 +201,43 @@ class _StartOverScreenState extends State<StartOverScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      if ((await _event(core.EntryEvent.submit))?.action != core.EntryAction.checkPassword || !mounted) return;
       await Account.instance.keysWith(_now.text);
-      if (mounted) _go(StartOverStep.words);
+      if (mounted) await _advance(core.EntryEvent.authenticated);
     } on AccountError catch (e) {
+      await _path?.advance(core.EntryEvent.failed);
       if (mounted) setState(() => _problem = e.message.t);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  bool get _checked => [for (var i = 0; i < 3; i++) _three[i].text.trim().toLowerCase() == _draft.words[_asked[i]]].every((ok) => ok);
+  bool get _checked => core.entryWordsMatch(
+    draft: _draft.words, positions: _asked, answers: [for (final field in _three) field.text], typed: true,
+  );
 
   Future<void> _make() async {
     if (_step != StartOverStep.password) return;
-    if (_password.text.length < minPassword) return setState(() => _problem = 'A password is at least {n} characters.'.tf({'n': minPassword}));
-    if (_password.text != _again.text) return setState(() => _problem = 'The two passwords are not the same.'.t);
+    final problem = core.entryPassword(_password.text, _again.text);
+    if (problem == 'short') return setState(() => _problem = 'A password is at least {n} characters.'.tf({'n': minPassword}));
+    if (problem == 'different') return setState(() => _problem = 'The two passwords are not the same.'.t);
+    if (_busy) return;
+    _busy = true;
+    final ask = await _event(core.EntryEvent.submit);
+    _busy = false;
+    if (!mounted || ask?.action != core.EntryAction.replace) return;
     _go(StartOverStep.working);
     try {
       final again = await Recovery.instance.begin(_draft, _password.text);
-      if (!again && mounted) await push<void>(context, (_) => const RestartScreen());
+      if (!mounted || again) return;
+      if ((await _event(core.EntryEvent.restart))?.page == core.EntryPage.restart && mounted) await push<void>(context, (_) => const RestartScreen());
     } catch (e) {
       // Begun, and stopped on the way (the relay out of reach): it goes on by itself, so where it stands is shown, not
       // that nothing has changed, and not a button that would be refused.
-      if (mounted && Recovery.instance.underway) {
+      if (!mounted) return;
+      final step = await _event(Recovery.instance.underway ? core.EntryEvent.underway : core.EntryEvent.failed);
+      if (!mounted || step == null) return;
+      if (step.page == core.EntryPage.progress) {
         final pages = Navigator.of(context);
         pages.pop();
         unawaited(pushOn<void>(pages, context, (_) => const StartOverProgressScreen()));
@@ -274,7 +337,7 @@ class _StartOverScreenState extends State<StartOverScreen> {
             children: [Padding(padding: EdgeInsets.all(t.space(3)), child: RecoveryWordsGrid(words: _draft.words))],
           ),
           gap(8),
-          PairButton(key: const ValueKey('start-over-written'), label: 'I\'ve written them down', icon: Lucide.arrowRight, onPressed: () => _go(StartOverStep.check)),
+          PairButton(key: const ValueKey('start-over-written'), label: 'I\'ve written them down', icon: Lucide.arrowRight, onPressed: () => _advance(core.EntryEvent.submit)),
         ]);
       case StartOverStep.check:
         return page('Check your words'.t, [
@@ -284,12 +347,12 @@ class _StartOverScreenState extends State<StartOverScreen> {
             children: [for (var i = 0; i < 3; i++) _field(_three[i], 'Word {n}'.tf({'n': _asked[i] + 1}))],
           ),
           gap(3),
-          PaneSection(children: [SettingRow(icon: _icon(Lucide.rotateCcw), label: 'See the words again', onPress: () => _go(StartOverStep.words))]),
+          PaneSection(children: [SettingRow(icon: _icon(Lucide.rotateCcw), label: 'See the words again', onPress: () => _advance(core.EntryEvent.back))]),
           gap(8),
           PairButton(
             label: 'Next',
             icon: Lucide.arrowRight,
-            onPressed: () => _checked ? _go(StartOverStep.password) : setState(() => _problem = 'Those aren\'t the words in those places. Look at what you wrote down.'.t),
+            onPressed: () => _checked ? _advance(core.EntryEvent.submit) : setState(() => _problem = 'Those aren\'t the words in those places. Look at what you wrote down.'.t),
           ),
         ]);
       case StartOverStep.password:

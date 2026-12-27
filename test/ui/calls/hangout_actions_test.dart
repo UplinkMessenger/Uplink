@@ -38,11 +38,14 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show TokenSheet;
+import 'package:uplink_routes/carrier.dart' show CarrierError;
 
 import '../../plugins/translate_test.dart' show FakeHost;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 class _Computer implements SmsCalls {
   @override
@@ -53,7 +56,7 @@ class _DroppedRoute extends FakeRoute {
   _DroppedRoute(String me) : super(FakeHub(), me);
 
   @override
-  Future<List<String>> join(String room, String token) async => throw StateError('disconnected');
+  Future<List<String>> join(String room, String token) async => throw CarrierError('disconnected');
 }
 
 void main() {
@@ -71,9 +74,9 @@ void main() {
   late SpaceHarness h;
   late HangoutRoom room;
 
-  Future<void> prepare(WidgetTester t, {bool threaded = false}) async {
+  Future<void> prepare(WidgetTester t, {bool threaded = false, SpaceKind kind = SpaceKind.voice}) async {
     h = await SpaceHarness.load(t);
-    room = h.room(threaded: threaded);
+    room = h.room(threaded: threaded, kind: kind);
     addTearDown(room.close);
   }
 
@@ -89,7 +92,8 @@ void main() {
         spaces: [CircleSpace.make('General', kind: SpaceKind.text)],
       ),
     ))!;
-    room.channel = circle.channels.first;
+    room = h.room(of: circle.channels.first, usernames: const {'a': 'maya', 'c': 'maya'});
+    addTearDown(room.close);
     return circle;
   }
 
@@ -131,7 +135,7 @@ void main() {
 
   testWidgets('a requested reply whose parent has expired shows an explanation', (t) async {
     await prepare(t);
-    room.messages.add(HangoutMessage(id: 'reply', from: 'c', name: 'Riley', text: 'See you!', thread: 'gone', at: room.messages.last.at + 100));
+    await room.says(HangoutMessage(id: 'reply', from: 'c', name: 'Riley', text: 'See you!', thread: 'gone', at: DateTime(2026, 11, 16, 19, 42).millisecondsSinceEpoch));
     await show(t, HangoutChat(room: room, showMessage: 'reply'));
     for (var i = 0; i < 12; i++) {
       await t.pump(const Duration(milliseconds: 65));
@@ -167,8 +171,7 @@ void main() {
     await prepare(t);
     final circle = await make(t);
     expect(await cs.setPlugin(circle, 'claude', on: true, choices: {'h': owner.id, 'ci': 'actor'}), isTrue);
-    room.usernames.addAll({'a': 'maya', 'c': 'maya'});
-    room.present['actor'] = const HangoutPerson('actor', name: 'Unknown');
+    await room.greets(const HangoutPerson('actor', name: 'Unknown'));
     await show(t, Center(child: SpaceComposer(room: room)));
     await t.enterText(find.byType(EditableText).first, '@');
     await settle(t);
@@ -217,20 +220,21 @@ void main() {
   testWidgets('the composer counts down until the last post ages out of slow mode', (t) async {
     await prepare(t);
     final space = CircleSpace(seed: '7b' * 32, name: 'General', kind: SpaceKind.text, extra: const {'slow': 30});
-    final admin = NetKeys.generate().id;
+    final admin = NetCrypto.hex(NetKeys.generate().public);
     final circle = Circle(
       seed: '7' * 64,
       owner: admin,
       manifest: CircleManifest(owner: admin, version: 1, name: 'Club', spaces: [space]),
     );
-    cs.join(circle);
-    room.channel = circle.channelOf(space);
-    room.messages.clear();
-    room.messages.add(HangoutMessage(id: 'latest', from: room.me, name: 'Me', text: 'A recent post', at: DateTime.now().millisecondsSinceEpoch));
+    await cs.join(circle);
+    room = h.room(of: circle.channelOf(space));
+    addTearDown(room.close);
+    final latest = HangoutMessage(id: 'latest', from: room.me, name: 'Me', text: 'A recent post', at: DateTime.now().millisecondsSinceEpoch);
+    await room.holds([latest]);
     await show(t, Center(child: SpaceComposer(room: room)));
     const wait = ValueKey('slow-mode-wait');
     expect(find.byKey(wait), findsOneWidget);
-    room.messages.removeLast();
+    await room.takesAway(latest);
     await t.pump(const Duration(seconds: 1));
     expect(find.byKey(wait), findsNothing);
     expect(find.byKey(const ValueKey('slow-mode-on')), findsOneWidget);
@@ -239,15 +243,16 @@ void main() {
   testWidgets('unverified paid terms keep the composer locked for members', (t) async {
     await prepare(t);
     final space = CircleSpace.make('General', kind: SpaceKind.text);
-    final admin = NetKeys.generate().id;
+    final owner = NetKeys.generate(), admin = NetCrypto.hex(owner.public);
     final circle = Circle(
       seed: '7' * 64,
       owner: admin,
-      manifest: CircleManifest(owner: admin, version: 1, name: 'Club', spaces: [space], extra: const {'pay': {}}),
+      manifest: await CircleManifest(owner: admin, version: 1, name: 'Club', spaces: [space], extra: const {'pay': {}, 'ke': 2}).signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b)),
     );
-    cs.join(circle);
-    room.channel = circle.channelOf(space);
-    room.circleKeys = CircleKeys.fresh()..hint(circle.seed, 2);
+    await cs.join(circle);
+    room = h.room(of: circle.channelOf(space));
+    addTearDown(room.close);
+    room.circleKeys = cs.keys;
     expect(room.waitingForKey, isTrue);
     v.putHangout(room);
     await show(t, HangoutScreen(channel: room.channel));
@@ -367,8 +372,7 @@ void main() {
 
   for (final kind in [SpaceKind.voice, SpaceKind.open]) {
     testWidgets('joining an already connected ${kind.name} call keeps the active session', (t) async {
-      await prepare(t);
-      room.channel = room.channel.copyWith(kind: kind);
+      await prepare(t, kind: kind);
       v.putHangout(room);
       await show(t, HangoutScreen(channel: room.channel), bevel: true);
       // The session can arrive after Join was drawn and before that press is handled.
@@ -385,6 +389,13 @@ void main() {
 
   testWidgets('changing a role from a stale moderation menu is rejected', (t) async {
     await prepare(t);
+    // An admin here, until the owner says otherwise.
+    final mine = NetKeys.generate(), channel = VoiceChannel.make('Friday hang', owner: NetCrypto.hex(owner.public));
+    final grant = NetCrypto.hex(NetCrypto.sign(owner, Roster.grantMessage(channel.owner, mine.id)));
+    final before = Roster.first(channel.owner).next(assigned: {mine.id: Role.admin, 'a': Role.moderator}, adminGrants: {mine.id: grant});
+    final after = await before.next(assigned: {'a': Role.moderator}, adminGrants: {}).signedBy(owner.id, owner.public, KeysSigner(owner).sign);
+    room = HangoutRoom(channel: channel, route: OfflineVoiceRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: MemoryHangoutStore()..keepRoster(channel.chatRoom, before));
+    addTearDown(room.close);
     await show(
       t,
       Center(
@@ -394,11 +405,11 @@ void main() {
     await t.tap(find.text('Role'));
     await settle(t);
     expect(find.text("Maya's role"), findsOneWidget);
-    room.roster = Roster.first('');
-    await t.tap(find.text('Admin'));
+    await room.debugHear([(owner.id, {'t': 'roster', 'r': after.toJson()})]);
+    await t.tap(find.text('Member'));
     await settle(t);
     expect(find.textContaining("Couldn't change their role"), findsOneWidget);
-    expect(room.roster.roleOf('a').id, Role.member);
+    expect(room.roster.roleOf('a').id, Role.moderator);
   });
 
   testWidgets('switching rooms closes the outgoing thread in the shell aside', (t) async {

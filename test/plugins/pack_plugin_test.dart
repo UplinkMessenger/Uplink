@@ -160,6 +160,27 @@ void main() {
       }
     }
 
+    test('a slice keeps each conversation’s tags, details and section beside both packs and the built-ins', () {
+      final registry = PluginRegistry([...shippedPlugins, for (final pack in [bills, parcels]) PackPlugin(pack, source: PluginSource.reviewed, now: _still)]);
+      final store = MemoryStore({'plugin_xbills': 'on', 'plugin_xparcels': 'on', 'plugin_xbills_extra': 'council tax'});
+      final texts = [
+        for (final (i, sample) in packSamples.indexed) textOf(sample.text, thread: i, from: sample.from),
+        textOf(sample('s01'), contact: true),
+        textOf(sample('s07'), outgoing: true),
+      ];
+      final batch = registry.classifyMany(texts, store);
+      expect(batch, hasLength(texts.length));
+      for (final (i, text) in texts.indexed) {
+        final section = registry.sectionOf(text, batch[i], store)?.id;
+        final single = registry.classify(text, store);
+        expect(batch[i].same(single), isTrue, reason: 'tags of text $i');
+        expect(section, registry.sectionOf(text, single, store)?.id, reason: 'section of text $i');
+      }
+      expect(batch.first.detail('xbills.bill'), r'$45.20');
+      expect(batch[texts.length - 2].has('xbills.bill'), isFalse);
+      expect(batch.last.has('xparcels.track'), isFalse);
+    });
+
     test('Bills at its defaults', () => corpus(bills, const {}, billsTable));
     test('Bills with extra = "council tax, water rates"', () => corpus(bills, const {'extra': 'council tax, water rates'}, {...billsTable, 's06': ({'bill': null}, 'bills')}));
     test('Parcels at its defaults', () => corpus(parcels, const {}, parcelsTable));

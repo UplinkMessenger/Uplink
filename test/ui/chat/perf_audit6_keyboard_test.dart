@@ -26,6 +26,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
+import '../../support/space_store.dart';
 
 /// What a phone's keyboard costs while it comes up and goes, and what the command palette costs while it is used and
 /// while it is only open (performance audit 6, batch "keyboard"): the conversation drawn again at every frame the
@@ -101,8 +102,9 @@ List<HangoutMessage> _said(int n, {String by = 'm', String? thread}) {
   ];
 }
 
-HangoutRoom _room(SpaceHarness h, List<HangoutMessage> said) {
-  final room = h.room()..messages = said;
+Future<HangoutRoom> _room(SpaceHarness h, List<HangoutMessage> said) async {
+  final room = h.room();
+  await room.holds(said);
   addTearDown(room.close);
   return room;
 }
@@ -224,7 +226,7 @@ void main() {
   group('keyboard1: a conversation while the keyboard comes up and goes', () {
     testWidgets('a space\'s chat, on its page', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = _room(h, _said(300));
+      final room = await _room(h, _said(300));
       Voice.instance.putHangout(room);
       addTearDown(Voice.instance.clearHangouts);
       await _draw(tester, h.sheet, HangoutScreen(channel: room.channel));
@@ -238,7 +240,7 @@ void main() {
       final h = await SpaceHarness.load(tester);
       final made = h.call();
       addTearDown(made.room!.close);
-      final room = _room(h, _said(300));
+      final room = await _room(h, _said(300));
       final call = SpaceCall(channel: room.channel, people: made.people, levels: made.levels, changes: made.changes, room: room, since: made.since, onMute: () {}, onLeave: () {}, onPerson: (_, _) {},
           chatBuilder: ({double bottom = 0}) => HangoutChat(room: room, bottom: bottom));
       await _draw(tester, h.sheet, TelegramCall(call: call));
@@ -257,7 +259,7 @@ void main() {
 
     testWidgets('a thread in a space', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = _room(h, [..._said(1), ..._said(30, by: 'r', thread: 'm0')]);
+      final room = await _room(h, [..._said(1), ..._said(30, by: 'r', thread: 'm0')]);
       await _draw(tester, h.sheet, SpaceThreadScreen(room: room, root: room.messages.first));
       _perf('keyboard1', 'messages held of a space\'s thread of 30', find.byType(SpaceLine).evaluate().length, 'messages');
       final n = await _typing(tester, 'a space\'s thread', view: SpaceThreadView, composer: SpaceComposer, line: 'SpaceLine', newest: 'r29');
@@ -277,7 +279,7 @@ void main() {
 
     testWidgets('what is written, said and kept clear while the keyboard is up is drawn as it was', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = _room(h, _said(300));
+      final room = await _room(h, _said(300));
       final bottom = ValueNotifier<double>(0);
       addTearDown(bottom.dispose);
       await _draw(tester, h.sheet, ValueListenableBuilder(valueListenable: bottom, builder: (_, b, _) => HangoutChat(room: room, bottom: b)));

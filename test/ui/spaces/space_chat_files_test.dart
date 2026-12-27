@@ -23,6 +23,7 @@ import 'package:ghost_messaging/chat/stickers.dart' show stickerPacks;
 import 'package:ghost_messaging/ui/chat/message_hover_bar.dart';
 import '../../support/mcp_images.dart';
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 
 /// A space's chat with files, stickers and voice messages: the composer's buttons for someone who may write,
 /// and what a message with files, a sticker or a voice message, and one on its way, look like.
@@ -43,9 +44,8 @@ void main() {
     expect(button(tester, 'composer-stickers').onPressed, isNotNull);
     expect(button(tester, 'composer-mic').onPressed, isNotNull, reason: 'the phone itself records voice messages');
 
-    room.roster = room.roster.next(roles: [for (final r in room.roster.ranked) r.id == Role.member ? r.copyWith(perms: {...r.perms}..remove(Perm.chat)) : r]);
-    room.updateChannel(room.channel);
-    await settle(tester);
+    final reader = _room(const [], (first) => first.next(roles: [for (final r in first.ranked) r.id == Role.member ? r.copyWith(perms: {...r.perms}..remove(Perm.chat)) : r]));
+    await pumpScreen(tester, sheet, HangoutChat(room: reader, uploads: _Uploads()), AppState());
     expect(find.byKey(const ValueKey('composer-plus')), findsNothing);
     expect(find.text('Your role can\'t send messages here.'), findsOneWidget);
   });
@@ -54,17 +54,14 @@ void main() {
     // Matt, 2026-12-10, for a trading app built on the SDK whose leaders post and whose members talk under each post:
     // "yes" to a comment permission (Perm.comment).
     final sheet = await loadSheet(tester);
-    final room = _room();
     final post = HangoutMessage(id: 'post', from: 'maya', name: 'Maya', text: 'Long BTC at 64k', at: DateTime(2026, 12, 10).millisecondsSinceEpoch);
-    room.store.keepMessages(room.channel.chatRoom, [post]);
-    room.store.keepRoster(room.channel.chatRoom, room.roster.next(roles: [for (final r in room.roster.ranked) r.id == Role.member ? r.copyWith(perms: ({...r.perms}..remove(Perm.chat))..add(Perm.comment)) : r]));
-    final fresh = HangoutRoom(channel: room.channel, route: room.route, name: 'Me', signer: room.signer, store: room.store);
-    await pumpScreen(tester, sheet, HangoutChat(room: fresh, uploads: _Uploads()), AppState());
+    final room = _room([post], (first) => first.next(roles: [for (final r in first.ranked) r.id == Role.member ? r.copyWith(perms: ({...r.perms}..remove(Perm.chat))..add(Perm.comment)) : r]));
+    await pumpScreen(tester, sheet, HangoutChat(room: room, uploads: _Uploads()), AppState());
     expect(find.byKey(const ValueKey('space-comment-only')), findsOneWidget);
     expect(find.text('You can reply in threads here, not post.'), findsOneWidget);
     expect(find.byKey(const ValueKey('composer-plus')), findsNothing);
 
-    await pumpScreen(tester, sheet, SpaceThreadView(room: fresh, root: post, uploads: _Uploads()), AppState());
+    await pumpScreen(tester, sheet, SpaceThreadView(room: room, root: post, uploads: _Uploads()), AppState());
     expect(find.byKey(const ValueKey('space-comment-only')), findsNothing);
     expect(button(tester, 'composer-plus').onPressed, isNotNull, reason: 'files go in a comment too');
     expect(button(tester, 'composer-stickers').onPressed, isNotNull);
@@ -99,8 +96,7 @@ void main() {
   testWidgets('image plugin lets a member preview stickers and prepare a reaction in a space', (t) async {
     pictureDirectory();
     await t.runAsync(stickerPacks);
-    final room = _room();
-    room.store.keepMessages(room.channel.chatRoom, [
+    final room = _room([
       HangoutMessage(
         id: 'note',
         from: 'maya',
@@ -117,8 +113,7 @@ void main() {
         files: [_file('ghost-sticker-mcp-reaction-123456789012345678901234.png', 1000)],
       ),
     ]);
-    final fresh = HangoutRoom(channel: room.channel, route: room.route, name: 'Me', signer: room.signer, store: room.store);
-    await pumpScreen(t, await loadSheet(t), HangoutChat(room: fresh, uploads: _Uploads()), chatWithImagePlugin());
+    await pumpScreen(t, await loadSheet(t), HangoutChat(room: room, uploads: _Uploads()), chatWithImagePlugin());
     await t.tap(find.byKey(const ValueKey('composer-plus')));
     await settle(t);
     await t.tap(find.text('Create with Art Room'));
@@ -136,17 +131,15 @@ void main() {
     await settle(t);
     await t.tap(find.text('Create a reaction image'));
     await finishImage(t, McpImageKind.reaction);
-    expect(fresh.messages.length, 2);
+    expect(room.messages.length, 2);
   });
 
   testWidgets('a picture pressed opens full screen over the chat; Escape or the cross takes it away', (tester) async {
     final sheet = await loadSheet(tester);
-    final room = _room();
-    room.store.keepMessages(room.channel.chatRoom, [
+    final room = _room([
       HangoutMessage(id: 'p', from: 'maya', name: 'Maya', text: '', at: DateTime(2026, 11, 19).millisecondsSinceEpoch, files: [_file('beach.jpg', 9000000)]),
     ]);
-    final fresh = HangoutRoom(channel: room.channel, route: room.route, name: 'Me', signer: room.signer, store: room.store);
-    await pumpScreen(tester, sheet, HangoutChat(room: fresh, uploads: _Uploads()), AppState());
+    await pumpScreen(tester, sheet, HangoutChat(room: room, uploads: _Uploads()), AppState());
     final picture = find.bySemanticsLabel(RegExp(r'^Picture beach\.jpg'));
     expect(picture, findsOneWidget);
     await tester.tap(picture);
@@ -165,16 +158,14 @@ void main() {
 
   testWidgets('a file, a voice message and a sticker are drawn in place of words; one on its way shows why it stopped, and Try again', (tester) async {
     final sheet = await loadSheet(tester);
-    final room = _room();
     final up = _Uploads()..failing = true;
     final at = DateTime(2026, 11, 18, 10).millisecondsSinceEpoch;
-    room.store.keepMessages(room.channel.chatRoom, [
+    final room = _room([
       HangoutMessage(id: 'f', from: 'maya', name: 'Maya', text: 'The agenda', at: at, files: [_file('agenda.pdf', 120000)]),
       HangoutMessage(id: 'v', from: 'maya', name: 'Maya', text: '', at: at + 1000, files: [_file('voice.m4a', 30000)], voice: true),
       HangoutMessage(id: 's', from: 'maya', name: 'Maya', text: '', at: at + 2000, sticker: 'nopack-01'),
     ]);
-    final fresh = HangoutRoom(channel: room.channel, route: room.route, name: 'Me', signer: room.signer, store: room.store);
-    await pumpScreen(tester, sheet, HangoutChat(room: fresh, uploads: up), AppState());
+    await pumpScreen(tester, sheet, HangoutChat(room: room, uploads: up), AppState());
     expect(find.text('agenda.pdf'), findsOneWidget);
     expect(find.text('The agenda'), findsOneWidget);
     expect(find.text('Voice message'), findsOneWidget);
@@ -182,17 +173,17 @@ void main() {
     await settle(tester);
     expect(find.text('Sticker'), findsOneWidget, reason: 'a sticker this app doesn\'t carry says so');
 
-    fresh.outgoing.add(OutgoingMessage(id: 'o', text: 'Here', at: at + 3000, files: [OutgoingFile(path: '/nowhere/plan.pdf', name: 'plan.pdf', size: 10, mime: 'application/pdf')..error = 'Can\'t reach the files server.']));
-    fresh.updateChannel(fresh.channel);
+    room.outgoing.add(OutgoingMessage(id: 'o', text: 'Here', at: at + 3000, files: [OutgoingFile(path: '/nowhere/plan.pdf', name: 'plan.pdf', size: 10, mime: 'application/pdf')..error = 'Can\'t reach the files server.']));
+    room.updateChannel(room.channel);
     await settle(tester);
     expect(find.textContaining('Not sent: Can\'t reach the files server.'), findsOneWidget);
     up.failing = false;
     await tester.tap(find.byKey(const ValueKey('space-outgoing-retry')));
     await settle(tester);
     expect(up.asked, 1);
-    expect(fresh.outgoing, isEmpty);
-    expect(fresh.messages.last.files.single.name, 'plan.pdf');
-    expect(fresh.messages.last.text, 'Here');
+    expect(room.outgoing, isEmpty);
+    expect(room.messages.last.files.single.name, 'plan.pdf');
+    expect(room.messages.last.text, 'Here');
   });
 
   // GMFB-60 (Matt, Android, 0.12.25): ".heic files don't render an image preview". A HEIC was a file's chip on every
@@ -203,12 +194,10 @@ void main() {
       readsHeic = () => reads;
       addTearDown(() => readsHeic = had);
       final sheet = await loadSheet(tester);
-      final room = _room();
-      room.store.keepMessages(room.channel.chatRoom, [
+      final room = _room([
         HangoutMessage(id: 'h', from: 'maya', name: 'Maya', text: '', at: DateTime(2026, 11, 25).millisecondsSinceEpoch, files: [_file('IMG_0042.HEIC', 9000000)]),
       ]);
-      final fresh = HangoutRoom(channel: room.channel, route: room.route, name: 'Me', signer: room.signer, store: room.store);
-      await pumpScreen(tester, sheet, HangoutChat(room: fresh, uploads: _Uploads()), AppState());
+      await pumpScreen(tester, sheet, HangoutChat(room: room, uploads: _Uploads()), AppState());
       expect(find.bySemanticsLabel(RegExp(r'^Picture IMG_0042\.HEIC')), reads ? findsOneWidget : findsNothing);
       expect(find.text('IMG_0042.HEIC'), reads ? findsNothing : findsOneWidget, reason: 'the chip names the file');
     });
@@ -218,11 +207,13 @@ void main() {
 SpaceFile _file(String name, int size) => SpaceFile(id: NetCrypto.hex(NetCrypto.randomBytes(16)), name: name, size: size, mime: '', sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: 'maya', byName: 'Maya', at: 0);
 
 /// A space someone else owns, this device a member in it.
-HangoutRoom _room() {
+HangoutRoom _room([List<HangoutMessage> messages = const [], Roster Function(Roster first)? changed]) {
   final keys = NetKeys.generate(), owner = NetKeys.generate();
   final channel = VoiceChannel.make('Lounge', owner: NetCrypto.hex(owner.public));
   final store = MemoryHangoutStore();
-  store.keepRoster(channel.chatRoom, Roster.first(channel.owner));
+  final first = Roster.first(channel.owner);
+  store.keepRoster(channel.chatRoom, changed?.call(first) ?? first);
+  store.keepMessages(channel.chatRoom, messages);
   return HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
 }
 

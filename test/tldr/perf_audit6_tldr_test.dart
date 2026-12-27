@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_language.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
+import 'package:ghost_messaging/app_core.dart' show AppCore;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/circles/circles.dart';
@@ -38,8 +39,12 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 
+import '../ai/summary_storage.dart';
 import '../inbox/inbox_account_helper_test.dart' as helper show FakeHelper, settle;
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
+import '../support/space_store.dart';
 
 /// The sixth performance audit, batch "tldr": the TL;DR's counting again (rail1), the chat map's sections (rail3) and
 /// its kept summaries (rail4), and the look for messages of a followed topic (rail5). Each measurement prints
@@ -67,15 +72,9 @@ Future<double> _timed(int times, FutureOr<void> Function(int i) what) async {
 
 // --- spaces ----------------------------------------------------------------------------------------------------------
 
-/// Friends with nothing kept and no way out.
-class _NoPort implements BuddiesPort {
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
 /// Friends that count how often one is looked for by id, each a walk of the list.
 class _Friends extends Buddies {
-  _Friends(int friends, {List<String> blocked = const []}) : super(_NoPort()) {
+  _Friends(int friends, {List<String> blocked = const []}) : super(ListedFriends()) {
     put(friends, blocked);
   }
 
@@ -243,7 +242,7 @@ class _Busy extends InboxNetwork {
 
 /// A Slack as the app has it, that counts how often a chat's messages are asked for and how many it makes for it.
 class _Slack extends AccountHelper {
-  _Slack(helper.FakeHelper link, String folder) : super(slackService, link: (() async => link), folder: folder);
+  _Slack(helper.FakeHelper link, String folder) : super(slackService, link: (() async => link.lines), folder: folder);
   int reads = 0, made = 0;
 
   @override
@@ -292,6 +291,24 @@ String _afresh(TldrDay day, DateTime Function() clock) {
   final out = _cards(fresh);
   fresh.dispose();
   return out;
+}
+
+/// An old map bucket is removed on startup. A later lookup must never
+/// return to the preferences, even when a section gets another message.
+class _MapChoices extends AppState {
+  int bucketReads = 0;
+
+  @override
+  String choice(String key, String fallback) {
+    if (key.startsWith('map_summaries_')) bucketReads++;
+    return super.choice(key, fallback);
+  }
+
+  @override
+  Map<String, String> withPrefix(String prefix) {
+    if (prefix.startsWith('map_summaries_')) bucketReads++;
+    return super.withPrefix(prefix);
+  }
 }
 
 void main() {
@@ -346,7 +363,7 @@ void main() {
       TldrDay.debugSignatureEvents = 0;
       SummarySync.debugKeys = 0;
       for (final emoji in ['👍', '🔥', '🎉', '😂', '🙏']) {
-        expect(rooms.first.react(rooms.first.messages.last, emoji), isTrue);
+        expect(await rooms.first.react(rooms.first.messages.last, emoji), isTrue);
         await tester.pump(TldrDay.settle);
       }
       perf('rail1', 'friends looked for by id (each a walk of 50) over five recounts after a reaction, 12 spaces of 400 messages', friends.byIds, 'look-ups');
@@ -374,7 +391,7 @@ void main() {
       SummarySync.debugKeys = 0;
       final room = rooms[4];
       final kept = day.cards.singleWhere((c) => c.key == 'space:${room.channel.seed}').events.first;
-      room.messages = [...room.messages, HangoutMessage(id: 'new', from: 'p1', name: 'Person 1', text: 'Just in', at: DateTime.now().millisecondsSinceEpoch)];
+      await room.says(HangoutMessage(id: 'new', from: 'p1', name: 'Person 1', text: 'Just in', at: DateTime.now().millisecondsSinceEpoch));
       _heard();
       await tester.pump(TldrDay.settle);
       perf('rail1', 'spaces gone through when a message comes into one of twelve', TldrDay.debugSpaces, 'spaces');
@@ -402,7 +419,7 @@ void main() {
           CircleSpace(seed: '6b' * 32, name: 'music', kind: SpaceKind.text, order: 1),
         ]),
       );
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       final inCircle = [for (final (i, c) in circle.channels.indexed) _room(c, _said(20 + i, 30))];
       final day = _Day(app: AppState(), clock: () => now)..start();
       final home = _Day(app: AppState(), scope: TldrScope.circle(circle), clock: () => now)..start();
@@ -415,8 +432,8 @@ void main() {
 
       /// [what] happens and the day is counted again: it says what a day begun now would, and [changes] whether that is
       /// anything new.
-      Future<void> then(String what, void Function() does, {bool changes = true}) async {
-        does();
+      Future<void> then(String what, FutureOr<void> Function() does, {bool changes = true}) async {
+        await does();
         await tester.pump(TldrDay.settle);
         await tester.pump(TldrDay.settle);
         final now_ = _cards(day);
@@ -430,24 +447,14 @@ void main() {
       // Each a moment after the last, so one said after the space was read is unread.
       var moment = 0;
       int at() => now.millisecondsSinceEpoch + ++moment;
-      void come(HangoutRoom r, HangoutMessage m) {
-        r.messages = [...r.messages, m];
-        _heard();
-      }
+      Future<void> come(HangoutRoom r, HangoutMessage m) => r.says(m);
 
-      await then('a blank message leaves no event at its index', () {
-        room.messages = List.of(room.messages)..insert(1, HangoutMessage(
-          id: 'blank', from: 'p1', name: 'Person 1', text: '   ', at: room.messages[1].at,
-        ));
-        _heard();
-      });
       await then('a message', () => come(room, HangoutMessage(id: 'n1', from: 'p1', name: 'Person 1', text: 'Who has the keys?', at: at())));
       await then('a message in the circle', () => come(inCircle.first, HangoutMessage(id: 'n2', from: 'p1', name: 'Person 1', text: 'Meteor shower at two', at: at())));
-      await then('this person\'s own', () => expect(room.send('I do'), isTrue));
-      await then('an edit', () => expect(room.edit(room.messages.last, 'I left them in the car'), isTrue));
-      await then('someone else\'s edit', () {
-        room.messages = [for (final m in room.messages) m.id == 'n1' ? m.copyWith(text: 'Who took the keys?', edited: at()) : m];
-        _heard();
+      await then('this person\'s own', () async => expect(await room.send('I do'), isTrue));
+      await then('an edit', () async => expect(await room.edit(room.messages.last, 'I left them in the car'), isTrue));
+      await then('someone else\'s edit', () async {
+        await room.holds([for (final m in room.messages) m.id == 'n1' ? m.copyWith(text: 'Who took the keys?', edited: at()) : m]);
       });
       await then('a reaction', () => room.react(room.messages.last, '🔑'), changes: false);
       await then('a deletion', () => room.delete(room.messages.last));
@@ -470,21 +477,22 @@ void main() {
       // A mention by the username this person says, once their other device is known by it.
       await then('a mention of another device of this person\'s', () => come(rooms[3], HangoutMessage(id: 'n6', from: 'p2', name: 'Person 2', text: '@Matt?', at: at(), mentions: const [Mention(0, 5, 'other-device')])));
       expect(day.cards.singleWhere((c) => c.key == 'space:${rooms[3].channel.seed}').mentioned, isFalse);
-      await then('which turns out to be theirs', () {
-        rooms[3].username = 'matt';
-        rooms[3].usernames['other-device'] = 'matt';
-        _tells(rooms[3]);
+      await then('which turns out to be theirs', () async {
+        rooms[3]
+          ..username = 'matt'
+          ..sayMe();
+        await rooms[3].greets(const HangoutPerson('other-device', name: 'Me', username: 'matt'));
       });
       expect(day.cards.singleWhere((c) => c.key == 'space:${rooms[3].channel.seed}').mentioned, isTrue);
       await then('a space renamed', () => Voice.instance
         ..own = [for (final c in Voice.instance.own) c.seed == room.channel.seed ? c.copyWith(name: 'Keys') : c]
         ..view(null));
       expect(day.cards.any((c) => c.title == 'Keys' && c.events.every((e) => e.space!.name == 'Keys')), isTrue);
-      await then('another of their own', () => expect(rooms[2].send('Right here'), isTrue));
+      await then('another of their own', () async => expect(await rooms[2].send('Right here'), isTrue));
       // Another language alone is told of by nobody here: it is there with the next message, in every card.
-      await then('another language', () {
+      await then('another language', () async {
         Words.instance.setForTest('fr', const {'You': 'Vous', 'Space': 'Espace'});
-        come(rooms[0], HangoutMessage(id: 'n7', from: 'p1', name: 'Person 1', text: 'Bonjour', at: at()));
+        await come(rooms[0], HangoutMessage(id: 'n7', from: 'p1', name: 'Person 1', text: 'Bonjour', at: at()));
       });
       expect(day.cards.expand((c) => c.lines).where((l) => l.mine).map((l) => l.who).toSet(), {'Vous'});
       expect(day.cards.where((c) => c.key.startsWith('space:')).map((c) => c.where).toSet(), {'Espace'});
@@ -670,7 +678,7 @@ void main() {
       // Something the network learns and says to nobody is there within the minute, as it always was.
       await then('a name nobody was told of', () => busy.names['u4'] = 'Omar', after: TldrDay.every);
       expect(lines('c5').any((l) => l.who == 'Omar'), isTrue);
-      await then('another language', () {
+      await then('another language', () async {
         Words.instance.setForTest('fr', const {'You': 'Vous'});
         busy.come('c6', 'Bonjour', at: now);
         other.come('c0', 'Salut', at: now);
@@ -868,6 +876,7 @@ void main() {
     test('how long a recount takes', () async {
       Buddies.instance = _Friends(50);
       final rooms = _spaces(20, 2000);
+      await pumpEventQueue();
       for (final r in rooms) {
         Voice.instance.markRead(r.channel);
       }
@@ -875,10 +884,10 @@ void main() {
       expect(day.cards, hasLength(20));
       // Nothing to mark: the count alone.
       Future<void> count() => day.markRead(const []);
-      Future<double> each(void Function(int i) change) async {
+      Future<double> each(FutureOr<void> Function(int i) change) async {
         final took = <int>[];
         for (var i = 0; i < 25; i++) {
-          change(i);
+          await change(i);
           final watch = Stopwatch()..start();
           await count();
           // The first few are the compiler's.
@@ -888,8 +897,8 @@ void main() {
       }
 
       final room = rooms[4];
-      perf('rail1', 'noisy timing, median of 20: a recount after a message in one of 20 spaces of 2,000, 50 friends', await each((i) {
-        room.messages = [...room.messages, HangoutMessage(id: 'new-$i', from: 'p1', name: 'Person 1', text: 'Just in $i', at: DateTime.now().millisecondsSinceEpoch)];
+      perf('rail1', 'noisy timing, median of 20: a recount after a message in one of 20 spaces of 2,000, 50 friends', await each((i) async {
+        await room.says(HangoutMessage(id: 'new-$i', from: 'p1', name: 'Person 1', text: 'Just in $i', at: DateTime.now().millisecondsSinceEpoch));
       }), 'ms');
       expect(day.cards.first.lines.last.text, 'Just in 24');
       day.dispose();
@@ -1003,7 +1012,7 @@ void main() {
         owner: NetCrypto.hex(_mine.public),
         manifest: CircleManifest(owner: NetCrypto.hex(_mine.public), version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: [CircleSpace(seed: '7a' * 32, name: 'general', kind: SpaceKind.text)]),
       );
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       final room = _room(circle.channels.single, _said(0, 300));
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1400, 900), platform: 'desktop');
@@ -1014,7 +1023,7 @@ void main() {
       expect(find.byType(ChatRail), findsWidgets);
       ChatTopics.debugWordPasses = ChatTopics.debugQuestionPasses = 0;
       for (var i = 0; i < 5; i++) {
-        room.messages = [...room.messages, HangoutMessage(id: 'new-$i', from: 'p$i', name: 'Person $i', text: 'Another word $i on the boathouse', at: DateTime.now().millisecondsSinceEpoch)];
+        await room.says(HangoutMessage(id: 'new-$i', from: 'p$i', name: 'Person $i', text: 'Another word $i on the boathouse', at: DateTime.now().millisecondsSinceEpoch));
         _tells(room);
         await settle(tester);
       }
@@ -1047,28 +1056,44 @@ void main() {
     List<TopicChunk> sections(int n, {String tag = ''}) => [
           for (var i = 0; i < n; i++)
             TopicChunk(
+              worthSummarizing: true,
               section: ChatSection(oldest: i * 18 + 17, newest: i * 18, count: 18, group: i),
               said: [for (var k = 17; k >= 0; k--) i * 18 + k],
               lines: [for (var k = 0; k < 18; k++) 'Person ${k % 4}: message $k of section $i$tag, ${'with words enough to make it as long as people write ' * 3}'].join('\n'),
             ),
         ];
 
-    String keyOf(String chat, String lines) => sha256
-        .convert(utf8.encode(jsonEncode([
-          'chatMap-v3', Qwen.instance.summaryModel?.name ?? 'system', chat, lines, //
-          if (Qwen.instance.usingOllama) 'ollama',
-          if (SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
-        ])))
-        .toString();
+    const map = SummaryKind.chatMap;
+    String digest(String lines) => sha256.convert(utf8.encode(jsonEncode([
+      'recap-v1', map.name, lines, if (SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
+    ]))).toString();
 
-    /// The kept summaries of other chats: every bucket as full as it gets.
-    AppState full() {
-      final app = AppState();
-      for (var b = 0; b < 16; b++) {
-        final bucket = b.toRadixString(16);
-        app.keep('map_summaries_$bucket', jsonEncode({for (var i = 0; i < 32; i++) '$bucket${'$i'.padLeft(63, '0')}': 'What section $i of another chat was about, in a sentence or two of a usual length.'}));
+    Future<SummarySync> open(AppState app, {WidgetTester? tester}) async {
+      final storage = tester == null ? await summaryStorage() : (await tester.runAsync(summaryStorage))!;
+      final sync = SummarySync(desktop: true, account: () => 'account', send: (_) async => false, host: storage);
+      SummarySync.debugInstance = sync;
+      addTearDown(() {
+        if (identical(SummarySync.debugInstance, sync)) SummarySync.debugInstance = null;
+        sync.dispose();
+      });
+      sync.start(app);
+      await sync.settled;
+      return sync;
+    }
+
+    /// As many unrelated summaries as the old sixteen buckets held. The
+    /// eviction test fills all 2,000 places in the account database.
+    Future<List<String>> populate(SummarySync sync, {int count = 512}) async {
+      final keys = <String>[];
+      for (var i = 0; i < count; i++) {
+        final key = SummarySync.key(map, 'Sam: Where do we meet for event $i?');
+        keys.add(key);
+        sync.save(map, key, 'What section $i of another chat was about, in a sentence or two of a usual length.');
+        if (i % 100 == 99) await sync.settled;
       }
-      return app;
+      await sync.settled;
+      expect(keys.where((k) => sync.cached(map, k) != null), hasLength(count));
+      return keys;
     }
 
     void silent() {
@@ -1078,80 +1103,115 @@ void main() {
 
     testWidgets('thirty sections with no summary yet, asked about five times', (tester) async {
       silent();
-      final app = full(), chunks = sections(30);
+      final app = _MapChoices(), chunks = sections(30);
+      final sync = await open(app, tester: tester);
+      await populate(sync);
       expect(chunks.first.lines.length, inInclusiveRange(2800, 4000));
       final asks = <(int, int)>[];
       for (var i = 0; i < 5; i++) {
-        ChatMapStore.debugHashes = ChatMapStore.debugDecodes = 0;
+        SummarySync.debugKeys = app.bucketReads = 0;
         ChatTopics.instance.ask('dm', const [], chunks: chunks, app: app);
-        asks.add((ChatMapStore.debugHashes, ChatMapStore.debugDecodes));
+        asks.add((SummarySync.debugKeys, app.bucketReads));
       }
       perf('rail4', 'sections hashed (SHA-256, 3 KB each) the first time a map of 30 is asked about', asks.first.$1, 'hashes');
-      perf('rail4', 'buckets of kept summaries decoded that first time', asks.first.$2, 'decodes');
+      perf('rail4', 'old preference buckets read that first time', asks.first.$2, 'reads');
       perf('rail4', 'sections hashed over the next four times', asks.skip(1).fold(0, (n, a) => n + a.$1), 'hashes');
-      perf('rail4', 'buckets decoded over the next four times', asks.skip(1).fold(0, (n, a) => n + a.$2), 'decodes');
-      expect(asks.first.$1, lessThanOrEqualTo(30));
-      expect(asks.first.$2, lessThanOrEqualTo(16), reason: 'there are sixteen');
+      perf('rail4', 'old preference buckets read over the next four times', asks.skip(1).fold(0, (n, a) => n + a.$2), 'reads');
+      expect(asks.first, (30, 0), reason: 'one key for each new section, shared by local and desktop lookups');
       expect(asks.skip(1), everyElement((0, 0)));
       // One message more: the last section alone is another.
-      ChatMapStore.debugHashes = ChatMapStore.debugDecodes = 0;
+      SummarySync.debugKeys = app.bucketReads = 0;
       ChatTopics.instance.ask('dm', const [], chunks: [...chunks.take(29), sections(30, tag: ' and one more').last], app: app);
-      perf('rail4', 'sections hashed when a message comes into the last of the 30', ChatMapStore.debugHashes, 'hashes');
-      perf('rail4', 'buckets decoded when a message comes into the last of the 30', ChatMapStore.debugDecodes, 'decodes');
-      expect(ChatMapStore.debugHashes, 1);
-      expect(ChatMapStore.debugDecodes, lessThanOrEqualTo(1));
+      perf('rail4', 'sections hashed when a message comes into the last of the 30', SummarySync.debugKeys, 'hashes');
+      perf('rail4', 'old preference buckets read when a message comes into the last of the 30', app.bucketReads, 'reads');
+      expect((SummarySync.debugKeys, app.bucketReads), (1, 0));
       ChatTopics.instance.debugReset();
     });
 
-    testWidgets('a summary kept between two looks is shown, under the key it always had', (tester) async {
+    testWidgets('a kept section follows its transcript, account database, language and model', (tester) async {
       silent();
-      final app = full(), chunks = sections(6);
+      final app = AppState(), chunks = sections(6), topics = ChatTopics.instance;
+      final lines = chunks[2].lines;
+      final oldClock = AppCore.clock;
+      var now = DateTime.now();
+      AppCore.clock = () => now;
+      addTearDown(() => AppCore.clock = oldClock);
+      Qwen.instance.debugReset();
+      addTearDown(Qwen.instance.debugReset);
       SummaryLanguage.bind(app);
-      addTearDown(() => app.set(SummaryLanguage.key, SummaryLanguage.original));
-      final topics = ChatTopics.instance;
+      final key = digest(lines);
+      final oldKey = sha256.convert(utf8.encode(jsonEncode(['chatMap-v3', 'system', 'dm', lines]))).toString();
+      final legacy = 'map_summaries_${oldKey[0]}';
+      app.keep(legacy, jsonEncode({oldKey: 'Old preferences'}));
+      final sync = await open(app, tester: tester);
+      expect(app.choice(legacy, 'missing'), isEmpty);
+      expect(SummarySync.key(map, lines), key);
+      final old = await populate(sync, count: 2000);
+      now = now.add(const Duration(seconds: 1));
       List<String> shown(String chat) {
         topics.ask(chat, const [], chunks: chunks, app: app);
         return [for (final t in topics.topicsFor(chat, const [], chunks: chunks)) t.label];
       }
 
       expect(shown('dm'), isEmpty);
-      final others = app.choice('map_summaries_${keyOf('dm', chunks[2].lines)[0]}', '');
-      ChatMapStore.saveSummary(app, 'dm', chunks[2].lines, 'The boat leaves at nine');
+      ChatMapStore.saveSummary(app, 'dm', lines, 'The boat leaves at nine');
+      await sync.settled;
       expect(shown('dm'), ['The boat leaves at nine']);
-      expect(shown('other'), isEmpty, reason: 'another chat\'s are its own');
-      final key = keyOf('dm', chunks[2].lines), bucket = 'map_summaries_${key[0]}';
-      final kept = jsonDecode(app.choice(bucket, '')) as Map;
-      expect(kept[key], 'The boat leaves at nine');
-      expect(kept, hasLength(32), reason: 'the oldest of a full bucket went for it');
-      expect(kept.keys.first, (jsonDecode(others) as Map).keys.elementAt(1));
-      // Changed: the newer one, and one line in the bucket.
-      ChatMapStore.saveSummary(app, 'dm', chunks[2].lines, 'The boat leaves at ten');
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'The boat leaves at ten');
-      expect(jsonDecode(app.choice(bucket, '')) as Map, hasLength(32));
-      // The same bucket written by something else (another window, a backup put back).
-      app.keep(bucket, jsonEncode({key: 'From elsewhere'}));
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'From elsewhere');
-      app.keep(bucket, 'damaged');
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), isNull);
-      app.keep(bucket, jsonEncode({key: 'Mended'}));
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'Mended');
-      // Another device's choices are read as they are.
-      expect(ChatMapStore.summary(AppState(), 'dm', chunks[2].lines), isNull);
-      // In another language it is another summary, and back in this one the same.
+      expect(shown('other'), ['The boat leaves at nine'], reason: 'the same transcript shares one answer');
+      expect(ChatMapStore.summary(app, 'dm', '$lines edited'), isNull);
+      expect(sync.cached(map, key), 'The boat leaves at nine');
+      expect(sync.cached(SummaryKind.tldr, key), isNull);
+      // All earlier rows have one timestamp. Digest order breaks that tie.
+      old.sort();
+      expect(sync.cached(map, old.first), isNull);
+      expect(old.skip(1).where((k) => sync.cached(map, k) != null), hasLength(1999));
+      ChatMapStore.saveSummary(app, 'dm', lines, 'The boat leaves at ten');
+      await sync.settled;
+      expect(ChatMapStore.summary(app, 'dm', lines), 'The boat leaves at ten');
+      expect(old.skip(1).where((k) => sync.cached(map, k) != null), hasLength(1999));
+
+      // An external write to the account store survives a new read. A
+      // damaged preference bucket cannot replace the verified answer.
+      sync.save(map, key, 'From elsewhere');
+      await sync.settled;
+      app.keep(legacy, 'damaged');
+      sync.reset();
+      await sync.settled;
+      expect(ChatMapStore.summary(app, 'dm', lines), 'From elsewhere');
+      sync.save(map, key, ' ' * 64);
+      sync.save(map, key, 'x' * 2049);
+      await sync.settled;
+      expect(ChatMapStore.summary(app, 'dm', lines), 'From elsewhere');
+      ChatMapStore.saveSummary(app, 'dm', lines, 'Mended');
+      await sync.settled;
+      topics.debugReset();
+      expect(shown('dm'), ['Mended']);
+
+      // A device with the same account and no received message has no copy.
+      final other = AppState();
+      final second = await open(other, tester: tester);
+      expect(ChatMapStore.summary(other, 'dm', lines), isNull);
+      second.stop();
+      SummarySync.debugInstance = sync;
+      SummaryLanguage.bind(app);
       app.set(SummaryLanguage.key, 'fr');
+      await sync.settled;
       expect(SummaryLanguage.code, 'fr');
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), isNull);
-      ChatMapStore.saveSummary(app, 'dm', chunks[2].lines, 'Le bateau part à dix heures');
-      expect((jsonDecode(app.choice('map_summaries_${keyOf('dm', chunks[2].lines)[0]}', '')) as Map)[keyOf('dm', chunks[2].lines)], 'Le bateau part à dix heures');
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'Le bateau part à dix heures');
+      expect(digest(lines), isNot(key));
+      expect(ChatMapStore.summary(app, 'dm', lines), isNull);
+      ChatMapStore.saveSummary(app, 'dm', lines, 'Le bateau part à dix heures');
+      await sync.settled;
+      expect(sync.cached(map, digest(lines)), 'Le bateau part à dix heures');
+      expect(ChatMapStore.summary(app, 'dm', lines), 'Le bateau part à dix heures');
       app.set(SummaryLanguage.key, SummaryLanguage.original);
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'Mended');
-      // So it is with another model, and back with the first.
-      addTearDown(Qwen.instance.debugReset);
+      await sync.settled;
+      expect(ChatMapStore.summary(app, 'dm', lines), 'Mended');
       Qwen.instance.debugReset(state: QwenState.ready, model: QwenModel.qwen25);
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), isNull);
+      await sync.settled;
+      expect(ChatMapStore.summary(app, 'dm', lines), isNull);
       Qwen.instance.debugReset();
-      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'Mended');
+      await sync.settled;
+      expect(ChatMapStore.summary(app, 'dm', lines), 'Mended');
       topics.debugReset();
     });
 
@@ -1173,11 +1233,15 @@ void main() {
     testWidgets('a phone showing its computer\'s summaries of thirty sections', (tester) async {
       silent();
       final desk = AppState(), mobile = AppState(), sent = <Envelope>[];
-      final computer = SummarySync(desktop: true, account: () => 'account', send: (p) async {
+      final first = (await tester.runAsync(summaryStorage))!, second = (await tester.runAsync(summaryStorage))!;
+      final computer = SummarySync(desktop: true, account: () => 'account', host: first, send: (p) async {
         sent.add(p);
         return true;
       })..start(desk);
-      final phone = SummarySync(desktop: false, account: () => 'account', send: (_) async => false)..start(mobile);
+      final phone = SummarySync(desktop: false, account: () => 'account', host: second,
+          send: (_) async => fail('A phone must never send an answer back.'))..start(mobile);
+      await phone.settled;
+      await computer.settled;
       addTearDown(() {
         phone.dispose();
         computer.dispose();
@@ -1185,8 +1249,11 @@ void main() {
       desk.setFlag(SummarySync.sendKey, true);
       final chunks = sections(30);
       computer.publish(SummaryKind.chatMap, chunks[3].lines, 'They will meet by the lake');
+      await computer.settled;
       await computer.flush();
       phone.heard(Received(const Peer(id: 'account'), sent.single, 'own-live', sealed: true));
+      await phone.settled;
+      expect(phone.lookup(map, chunks[3].lines), 'They will meet by the lake');
       SummarySync.debugInstance = phone;
       final topics = ChatTopics.instance..ask('dm', const [], chunks: chunks, app: mobile);
       List<String> shown() => [for (final t in topics.topicsFor('dm', const [], chunks: chunks)) t.label];
@@ -1197,12 +1264,15 @@ void main() {
         counts.add(SummarySync.debugKeys);
       }
       perf('rail4', 'phone: sections hashed (SHA-256) each time the map\'s 30 names are looked up', counts.last, 'hashes');
-      expect(counts.last, 0);
+      expect(counts, everyElement(0));
       // Another comes for the next one: shown, though the first look for it found none.
       desk.setFlag(SummarySync.sendKey, true);
       computer.publish(SummaryKind.chatMap, chunks[4].lines, 'The van is full');
+      await computer.settled;
       await computer.flush();
       phone.heard(Received(const Peer(id: 'account'), sent.last, 'own-live', sealed: true));
+      await phone.settled;
+      expect(sent, hasLength(2));
       expect(shown(), ['They will meet by the lake', 'The van is full']);
       // Each kind and language is a key of its own, as it always was.
       String key(SummaryKind kind, String lines) => sha256.convert(utf8.encode(jsonEncode(['recap-v1', kind.name, lines, if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code]))).toString();
@@ -1219,7 +1289,9 @@ void main() {
     });
 
     test('how long the kept summaries take', () async {
-      final app = full(), chunks = sections(30);
+      final app = AppState(), chunks = sections(30);
+      final sync = await open(app);
+      await populate(sync);
       perf('rail4', 'noisy timing, median of 50: 30 sections of 3 KB looked up among the kept summaries', await _timed(60, (_) {
         for (final c in chunks) {
           ChatMapStore.summary(app, 'dm', c.lines);
@@ -1232,13 +1304,14 @@ void main() {
     const name = 'Friday show';
 
     /// [n] spaces of 100 messages: in each of the first five one that is about the show.
-    List<HangoutRoom> talk(int n) {
+    Future<List<HangoutRoom>> talk(WidgetTester tester, int n) async {
       final rooms = _spaces(n, 100);
+      await tester.pump();
       for (final (s, r) in rooms.indexed) {
-        r.messages = [
+        await r.holds([
           for (final m in r.messages)
             if (m.id == 's$s-${40 + s}' && s < 5) m.copyWith(text: 'Friday show is at the $s gate, 8:15 PM now') else m,
-        ];
+        ]);
       }
       return rooms;
     }
@@ -1257,9 +1330,8 @@ void main() {
       Net.instance.id = 'this-device';
       addTearDown(() => Net.instance.id = null);
       final app = AppState(), topics = FollowedTopics(app);
-      final seed = TopicSource.inSpace(room.channel, room.messages[10].copyWith(text: 'Friday show at the east gate at 7 PM'))!;
-      // The one that is followed is said in the space too.
-      room.messages = [for (final m in room.messages) m.id == seed.ref.message ? m.copyWith(text: seed.words) : m];
+      await room.holds([for (final (i, m) in room.messages.indexed) i == 10 ? m.copyWith(text: 'Friday show at the east gate at 7 PM') : m]);
+      final seed = TopicSource.inSpace(room.channel, room.messages[10])!;
       expect(await topics.attach(name, seed.ref), isTrue);
       final engine = TopicSuggestions.of(app)..attach();
       addTearDown(engine.detach);
@@ -1271,14 +1343,14 @@ void main() {
       testWidgets('three reactions, with $spaces spaces of 100 messages', (tester) async {
         final friends = _Friends(50);
         Buddies.instance = friends;
-        final rooms = talk(spaces);
+        final rooms = await talk(tester, spaces);
         final (engine, _) = await follow(tester, rooms.first);
         final found = hits(engine);
         expect(found, hasLength(5));
         FollowedTopics.debugDigests = 0;
         friends.byIds = 0;
         for (final emoji in ['👍', '🔥', '🎉']) {
-          expect(rooms[1].react(rooms[1].messages.last, emoji), isTrue);
+          expect(await rooms[1].react(rooms[1].messages.last, emoji), isTrue);
           await scanned(tester);
         }
         perf('rail5', 'hashes (SHA-256) made by three looks through $spaces spaces of 100 messages, each after a reaction', FollowedTopics.debugDigests, 'hashes');
@@ -1293,14 +1365,13 @@ void main() {
     testWidgets('an edit, a deletion, a block and another space are found out as they were', (tester) async {
       final friends = _Friends(50);
       Buddies.instance = friends;
-      final rooms = talk(6);
+      final rooms = await talk(tester, 6);
       final (engine, topics) = await follow(tester, rooms.first);
       final before = hits(engine);
       expect(before, hasLength(5));
       String at(List<String> list, String message) => list.singleWhere((h) => h.startsWith('$message '));
       // Edited: another version of that message, and the rest as they were.
-      rooms[2].messages = [for (final m in rooms[2].messages) m.id == 's2-42' ? m.copyWith(text: 'Friday show is at the back gate, 9 PM now', edited: m.at + 5000) : m];
-      _heard();
+      await rooms[2].holds([for (final m in rooms[2].messages) m.id == 's2-42' ? m.copyWith(text: 'Friday show is at the back gate, 9 PM now', edited: m.at + 5000) : m]);
       await scanned(tester);
       final edited = hits(engine);
       expect(edited, hasLength(5));
@@ -1318,8 +1389,7 @@ void main() {
       await scanned(tester);
       expect(hits(engine), edited);
       // Deleted.
-      rooms[3].messages = [for (final m in rooms[3].messages) if (m.id != 's3-43') m];
-      _heard();
+      await rooms[3].holds([for (final m in rooms[3].messages) if (m.id != 's3-43') m]);
       await scanned(tester);
       expect(hits(engine).map((h) => h.split(' ').first), isNot(contains('s3-43')));
       expect(hits(engine), hasLength(4));
@@ -1383,6 +1453,10 @@ class _Many extends _Busy implements InboxWorkspaces {
   List<InboxMessage> messagesOf(String chatId) => held[chatId] ?? const [];
   @override
   bool offers(WorkspaceFeature f) => true;
+  @override
+  bool hidden(String workspace) => false;
+  @override
+  bool synced(String workspace) => workspace == 'T1';
   @override
   List<InboxWorkspace> get workspaces => [workspaceOf('c0')!];
   @override

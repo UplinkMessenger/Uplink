@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/painting.dart' show Color;
 import 'package:glacier/glacier.dart';
 
@@ -38,7 +39,7 @@ class CustomCss {
   static String used(AppState app) => on(app) ? text(app) : '';
 
   static void save(AppState app, String css, {required bool on}) {
-    app.set(textPref, css.length > mostText ? css.substring(0, mostText) : css);
+    app.set(textPref, core.lookCssText(css));
     app.setFlag(onPref, on);
   }
 
@@ -54,23 +55,25 @@ class CustomCss {
   /// most) and than the bubble colour's (six).
   static final _boost = ':root' * 8;
 
-  /// A selector the token sheet reads: `:root`, `[data-x='y']`, `:not([data-x])`, `.class`, and spaces between.
-  static final _selector = RegExp(r'''^(?:\s+|:root|:not\(\[data-[\w-]+(?:=['"]?[^'"\]]*['"]?)?\]\)|\[data-[\w-]+(?:=['"]?[^'"\]]*['"]?)?\]|\.[A-Za-z_][\w-]*)+$''');
-  static final _name = RegExp(r'^--[A-Za-z0-9_-]+$');
-
   /// [css] read into the declarations the app can use, each tried against [under] (the stylesheets with the look
   /// and bubble colour in use) on every page in [pages] (the page's `data-` attributes, light and dark).
   static CustomCssResult check(String css, TokenSheet under, List<Map<String, String>> pages) {
-    final problems = <String>[];
-    if (css.length > mostText) {
-      problems.add('Only the first $mostText characters are read.');
-      css = css.substring(0, mostText);
-    }
-    final entries = _read(css, problems);
-    if (entries.length > mostDeclarations) {
-      problems.add('Only the first $mostDeclarations declarations are read.');
-      entries.removeRange(mostDeclarations, entries.length);
-    }
+    final sheet = core.lookCss(css);
+    final problems = [
+      for (final issue in sheet.issues)
+        switch (issue.kind) {
+          'length' => 'Only the first $mostText characters are read.',
+          'count' => 'Only the first $mostDeclarations declarations are read.',
+          'stray' => '"${issue.text}" is not a rule: a rule is a selector and { }.',
+          'close' => 'A { is never closed.',
+          'at' => '${issue.text} is passed over: @ rules are not read here.',
+          'nested' => '${issue.text} is passed over: rules inside rules are not read here.',
+          'selector' => '"${issue.text}" is passed over: the app has no elements to match. Use :root, [data-theme=\'dark\'] or one of the app\'s classes.',
+          'empty' => '${issue.text} has no value.',
+          _ => '"${issue.text}" does nothing here: only variables (--name: value) are read.',
+        },
+    ];
+    final entries = [for (final e in sheet.entries) _Entry(e.selector, e.name, e.value)];
     if (entries.isEmpty) return CustomCssResult('', problems, 0);
     final probe = _Probe(under, pages);
     var kept = entries;
@@ -89,64 +92,6 @@ class CustomCss {
     return CustomCssResult(_write(kept), problems, kept.length);
   }
 
-  /// The declarations in [css], top-level rules only, with what is passed over said in [problems].
-  static List<_Entry> _read(String css, List<String> problems) {
-    final out = <_Entry>[];
-    final clean = css.replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '');
-    var i = 0;
-    while (i < clean.length) {
-      final open = clean.indexOf('{', i);
-      if (open < 0) {
-        if (clean.substring(i).trim().isNotEmpty) problems.add('"${_short(clean.substring(i))}" is not a rule: a rule is a selector and { }.');
-        break;
-      }
-      var depth = 1, close = open + 1;
-      while (close < clean.length && depth > 0) {
-        if (clean[close] == '{') depth++;
-        if (clean[close] == '}') depth--;
-        close++;
-      }
-      final prelude = clean.substring(i, open).trim();
-      final body = depth == 0 ? clean.substring(open + 1, close - 1) : clean.substring(open + 1);
-      i = close;
-      if (depth != 0) problems.add('A { is never closed.');
-      if (prelude.startsWith('@')) {
-        problems.add('${_short(prelude)} is passed over: @ rules are not read here.');
-        continue;
-      }
-      if (body.contains('{')) {
-        problems.add('${_short(prelude)} is passed over: rules inside rules are not read here.');
-        continue;
-      }
-      final selectors = <String>[];
-      for (final s in splitTop(prelude, ',')) {
-        if (s.isEmpty) continue;
-        if (_selector.hasMatch(s)) {
-          selectors.add(s);
-        } else {
-          problems.add('"${_short(s)}" is passed over: the app has no elements to match. Use :root, [data-theme=\'dark\'] or one of the app\'s classes.');
-        }
-      }
-      if (selectors.isEmpty) continue;
-      for (final part in splitTop(body, ';')) {
-        if (part.isEmpty) continue;
-        final colon = part.indexOf(':');
-        final name = colon < 0 ? part : part.substring(0, colon).trim();
-        final value = colon < 0 ? '' : part.substring(colon + 1).trim().replaceAll(RegExp(r'\s+'), ' ').replaceAll(RegExp(r'\s*!important$'), '');
-        if (!_name.hasMatch(name)) {
-          problems.add('"${_short(part)}" does nothing here: only variables (--name: value) are read.');
-        } else if (value.isEmpty || value.contains('}') || value.contains('{')) {
-          problems.add('$name has no value.');
-        } else {
-          for (final s in selectors) {
-            out.add(_Entry(s, name, value));
-          }
-        }
-      }
-    }
-    return out;
-  }
-
   /// [entries] as rules above everything else: the same selectors, each more specific than the app's own.
   static String _write(List<_Entry> entries) {
     final b = StringBuffer();
@@ -156,10 +101,7 @@ class CustomCss {
     return b.toString();
   }
 
-  static String _short(String s) {
-    final one = s.trim().replaceAll(RegExp(r'\s+'), ' ');
-    return one.length > 60 ? '${one.substring(0, 57)}...' : one;
-  }
+
 }
 
 /// What [CustomCss.check] made of a person's CSS: the rules to lay over the app's ([css], empty where none can be

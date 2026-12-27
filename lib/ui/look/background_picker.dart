@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -54,13 +55,16 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
 
   /// Sharing what a conversation wears is the phone's to do: a computer's choice is its own.
   // Background sharing sends an ordinary text. A group notice may identify only its last writer.
-  bool get _canSync => widget.thread != null && widget.people.isNotEmpty && gmGroupOf(widget.people) == null && !Sms.remote;
-  // The choices kept for this conversation: whether it syncs, and the background its people were last sent.
-  String get _syncKey => 'chat_bg_sync_${widget.thread}';
-  String get _syncedKey => 'chat_bg_synced_${widget.thread}';
-
-  /// Syncing: as the person set it for this conversation, else on where everyone is known to have the app.
-  bool _syncOn(AppState app) => _canSync && app.flag(_syncKey, fallback: _known ?? false);
+  core.ScreenBackground get _plan => core.screenBackground(
+    thread: widget.thread, people: widget.people.isNotEmpty,
+    group: widget.people.isNotEmpty && gmGroupOf(widget.people) != null, remote: Sms.remote, known: _known,
+  );
+  bool get _canSync => _plan.canSync;
+  String get _syncKey => _plan.sync;
+  bool _syncOn(AppState app) {
+    final plan = _plan;
+    return plan.canSync && app.flag(plan.sync, fallback: plan.known);
+  }
 
   /// Who the background is shared with, as the toast names them.
   String get _them => widget.people.length > 1 ? 'everyone here' : widget.people.first.label;
@@ -90,9 +94,9 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
   void dispose() {
     final app = _app;
     final thread = widget.thread;
-    if (app != null && thread != null && _dirty && _syncOn(app)) {
+    if (app != null && thread != null) {
       final send = ChatBackground.of(app, thread).shareable;
-      if (send != null && send.raw != app.choice(_syncedKey, '')) {
+      if (send != null && core.screenBackgroundSend(sync: _syncOn(app), dirty: _dirty, raw: send.raw, sent: app.choice(_plan.sent, ''))) {
         final toasts = _toasts;
         final them = _them;
         Sms.instance.shareBackground([for (final p in widget.people) p.address], thread, send.raw).then((_) {
@@ -106,10 +110,10 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
   }
 
   /// The choice this page writes: every chat's background, or this conversation's own.
-  String get _key => widget.thread == null ? 'chat_bg' : ChatBackground.threadKey(widget.thread!);
+  String get _key => _plan.key;
 
   /// The name the app keeps this one's picture under.
-  String get _file => widget.thread == null ? 'all' : 't${widget.thread}';
+  String get _file => _plan.file;
 
   /// [next] null is "the same as every chat" (a conversation's only).
   void _set(ChatBackground? next) {
@@ -119,7 +123,7 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
     app.set(_key, next?.raw ?? '');
     _dirty = true;
     // A picture no longer worn is not kept.
-    if (before.kind == 'image' && next?.kind != 'image' && !Sms.remote) Sms.instance.deleteBackground(_file);
+    if (core.screenBackgroundDelete(before: before.kind, next: next?.kind, remote: Sms.remote)) Sms.instance.deleteBackground(_file);
   }
 
   /// A picture from the phone as the background: the first one picked is copied into the app's own files and worn.
@@ -209,7 +213,6 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
                       ),
                     SettingRow(
                       label: 'None',
-                      hint: const Tr('The plain page.'),
                       control: Pick(checked: chosen(ChatBackground.none), label: 'No background', onPress: () => _set(ChatBackground.none)),
                     ),
                     // The phone's wallpaper is the phone's: a computer has none of Android's to match.
@@ -276,7 +279,6 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
                     SettingRow(
                       icon: const AppIcon(Lucide.imagePlus, size: 18),
                       label: own?.kind == 'image' ? 'Choose another picture' : 'Choose a picture',
-                      hint: const Tr('From your photos.'),
                       onPress: _pickPicture,
                     ),
                   ],
@@ -329,7 +331,7 @@ class BackgroundPreview extends StatelessWidget {
               borderRadius: BorderRadius.circular(lookCorner(t, '1.15rem', most: 1)),
               border: t.messageStroke(out) ?? (background.isNone && bubbleNeedsRim(out ? mine : theirs, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null),
             ),
-            child: Text(text, style: pageText(t, t.fontSize('md') * app.textScale, color: out ? onMine : t.color('app-ink'), height: 1.35)),
+            child: Text(text, style: pageText(t, t.fontSize('md'), color: out ? onMine : t.color('app-ink'), height: 1.35)),
           ),
         );
     return Semantics(

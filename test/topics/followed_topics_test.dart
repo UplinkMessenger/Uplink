@@ -34,6 +34,7 @@ import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import '../support/drawn_ink.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import '../support/space_store.dart';
 
 const _name = 'Friday’s show';
 const _before = 'East gate at 7 PM';
@@ -143,6 +144,51 @@ void main() {
     expect(await topics.confirm(_name, a, b), isTrue);
     return topics.all.single.change!;
   }
+
+  testWidgets('the local references, shared join and suggestions agree with the Dart recording', (tester) async {
+    final recorded = <Object?>[];
+    phone.messages[1]!.first['date'] = 1000;
+    final text = (await FollowedTopics.readText(1, 'sms:1'))!.ref;
+    final link = TopicSource.linked(signal, 'chat', InboxMessage(
+      id: 'm1', text: 'Show @ East gate, 7 PM', date: DateTime.fromMillisecondsSinceEpoch(2000),
+      mine: true, senderId: 'test', edited: true,
+    ))!.ref;
+    for (final ref in [text, link]) {
+      recorded.add([ref.toJson(), ref.id, ref.version]);
+    }
+    expect(await topics.attach('Shared', text), isTrue);
+    topics.take({'Shared': [link], 'Second': [link]}, {'Shared': false}, (_, _) => false);
+    recorded.add(topics.snapshot);
+    topics.take({}, {}, (name, ref) => name == 'Shared' && ref.id == link.id);
+    recorded.add(topics.snapshot);
+    topics.remove('Shared');
+    topics.remove('Second');
+    signal.edit = 'Friday show at 7 PM east gate';
+    expect(await topics.attach(_name, signal.source!.ref), isTrue);
+    final engine = TopicSuggestions.of(app)..attach();
+    addTearDown(engine.detach);
+    for (final next in [
+      'Friday show at 19:00 east gate',
+      'Friday show at 7 east gate',
+      'Friday show at 7 am east gate',
+      'Saturday show at 7 PM east gate',
+      'Friday show at 7 PM north gate',
+      'Friday show at 7:05 p.m. north gate',
+      'Maybe Friday show at 8 PM north gate?',
+      'Friday show has not moved to Saturday',
+      'Friday show cancelled',
+      'Friday show - never cancelled',
+      'Friday only',
+      'Friday show at   7 PM east  gate',
+    ]) {
+      telegram.edit = next;
+      telegram.change();
+      await settle(tester);
+      recorded.add([engine.changeCount, for (final hit in engine.forTopic(_name))
+        [hit.ref.provider, hit.score, hit.flag, hit.before?.provider]]);
+    }
+    expect(recorded, jsonDecode(File('test/topics/followed_topics_before.json').readAsStringSync()));
+  });
 
   test('private local Uplink and linked refs resolve in order without marking read or storing quotes', () async {
     final earlier = await FollowedTopics.readText(1, 'sms:1');
@@ -515,7 +561,8 @@ void main() {
     );
     final room = HangoutRoom(
       channel: channel, route: FakeRoute(FakeHub(), 'this-device'), store: MemoryHangoutStore(), name: 'You',
-    )..messages = [message];
+    );
+    await room.says(message);
     Voice.instance
       ..own = [channel]
       ..putHangout(room);
@@ -524,14 +571,14 @@ void main() {
         ..own = previous
         ..clearHangouts();
     });
-    final source = TopicSource.inSpace(channel, message)!;
+    final source = TopicSource.inSpace(channel, room.messages.single)!;
     expect(await topics.attach(_name, source.ref), isTrue);
     await openList(tester);
     await press(tester, find.text('Open original'));
     final original = tester.widget<HangoutScreen>(find.byType(HangoutScreen));
     expect(original.channel.room, channel.room);
     expect(original.showMessage, message.id);
-    expect(room.messages, [message]);
+    expect(room.messages.single.id, message.id);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
   });

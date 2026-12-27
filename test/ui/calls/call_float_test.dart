@@ -40,14 +40,16 @@ import 'package:ghost_messaging/ui/calls/tile_grid.dart' show VideoShapes;
 import 'package:ghost_messaging/ui/calls/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice, VoiceRing;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutPerson;
+import 'package:ghost_messaging/voice/space_facts.dart';
 import 'package:ghost_messaging/voice/leveler.dart' show AutoLeveler;
-import 'package:ghost_messaging/voice/roles.dart' show Roster;
 import 'package:uplink_voice/rtc.dart' show RtcMedia;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart' show ListPhone, pumpScreen;
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
+import '../../support/space_store.dart';
 
 /// The call's picture floating over the app (GMFB-64, Kevin, Android 0.12.29: "Streaming or video calling would be nice
 /// if there were a pop out option"),
@@ -196,10 +198,8 @@ class _NoMedia implements VoiceMedia {
   void setPeerMuted(String id, bool muted) {}
 }
 
-class _NoPort extends Fake implements BuddiesPort {}
-
 class _CallFriends extends Buddies {
-  _CallFriends() : super(_NoPort());
+  _CallFriends() : super(ListedFriends());
 
   final requested = <String>[];
 
@@ -1102,7 +1102,7 @@ void main() {
         platform: 'desktop',
       );
       expect(_tile, findsOneWidget);
-      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(CallFloat.instance.shown, isTrue);
       expect(CallFloat.instance.picture.toString(), 'CallPicture(camera:a)');
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -1169,9 +1169,8 @@ void main() {
         h.sheet,
         Center(
           child: Builder(
-            builder: (context) => VoiceRow(
-              channel: film,
-              onPress: () {
+            builder: (context) => GestureDetector(
+              onTap: () {
                 Navigator.of(context).push(
                   PageRouteBuilder<void>(
                     pageBuilder: (_, _, _) => CallPageMark(
@@ -1180,21 +1179,27 @@ void main() {
                   ),
                 );
               },
+              child: Text(film.name),
             ),
           ),
         ),
         AppState(),
         size: SpaceHarness.computer,
       );
-      expect(find.textContaining("You're in"), findsOneWidget);
+      // Followed, as the floating picture's layer follows it.
+      void followed() {}
+      CallFloat.instance.addListener(followed);
+      addTearDown(() => CallFloat.instance.removeListener(followed));
+      await _settle(tester);
+      expect(CallFloat.instance.shown, isTrue);
       await tester.tap(find.text(film.name));
       await _settle(tester);
-      expect(CallFloat.instance.onCallPage, isTrue);
+      expect(CallFloat.instance.shown, isFalse, reason: 'the call\'s page is on the screen');
       await _press(tester, MiniWords.enter);
       expect(find.text(MiniWords.cant), findsOneWidget);
       await _press(tester, FloatWords.popOut);
-      expect(find.byType(VoiceRow), findsOneWidget);
-      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(find.text(film.name), findsOneWidget);
+      expect(CallFloat.instance.shown, isTrue);
       expect(Voice.instance.session, s);
     });
 
@@ -1250,11 +1255,11 @@ void main() {
 
   group('call navigation and accessibility', () {
     final v = Voice.instance;
-    tearDown(() {
+    tearDown(() async {
       v.ringing = null;
       v.clearHangouts();
       v.viewing = null;
-      v.own = [];
+      await v.clearTestSpaces();
     });
     for (final voice in [false, true]) {
       testWidgets('the shell opens a new ${voice ? 'voice' : 'text'} space after saving', (tester) async {
@@ -1274,7 +1279,12 @@ void main() {
         expect(v.own.single.name, 'Trip');
         expect(v.own.single.hasVoice, voice);
         expect(find.byType(VoiceScreen), findsOneWidget);
-        expect(v.viewing, voice ? isNull : v.own.single);
+        if (voice) {
+          expect(v.viewing, isNull);
+        } else {
+          final saved = v.own.single;
+          expect((v.viewing!.wire, v.viewing!.web), (saved.wire, saved.web));
+        }
       });
     }
 
@@ -1337,11 +1347,8 @@ void main() {
 
     testWidgets('a regular member sees a moderator mute without permission to reverse it', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = h.room();
+      final room = h.room(of: VoiceChannel.make('Friday hang', owner: NetCrypto.hex(NetKeys.generate().public)), muted: {'a'});
       addTearDown(room.close);
-      final other = h.room();
-      addTearDown(other.close);
-      room.roster = Roster.first(other.channel.owner).next(muted: {'a'});
       v.putHangout(room);
       final s = _call(room.channel, video: const {});
       addTearDown(() => v.putLook(room.channel.room, const []));
@@ -1376,8 +1383,7 @@ void main() {
     for (final open in [false, true]) {
       testWidgets('a ${open ? 'floor' : 'regular'} call shows the shared screen above its chat', (tester) async {
         final h = await SpaceHarness.load(tester);
-        final room = h.room();
-        if (open) room.channel = room.channel.copyWith(kind: SpaceKind.open);
+        final room = h.room(kind: open ? SpaceKind.open : SpaceKind.voice);
         final c = room.channel;
         addTearDown(room.close);
         v.putHangout(room);
@@ -1422,15 +1428,12 @@ void main() {
       guest = cs.bySeed(guest.seed)!;
       final c = host.channelOf(host.space(space.seed)!);
       cs.blends.speakFrom(host, space.seed);
-      final room = h.room()
-        ..channel = c
-        ..blendTag = () => cs.blends.tagFor(c);
+      final room = h.room(of: c)..facts = () => factsFrom(cs, c);
       addTearDown(room.close);
       v.putHangout(room);
       addTearDown(v.clearHangouts);
       final guestTag = cs.blends.tagFor(guest.channelOf(guest.space(space.seed)!))!;
-      room.blendTags['a'] = guestTag;
-      room.present['a'] = const HangoutPerson('a', name: 'Maya', inVoice: true);
+      await room.greets(HangoutPerson('a', name: 'Maya', inVoice: true, circle: guestTag));
       final s = _call(c, video: const {});
       addTearDown(() => v.putLook(c.room, const []));
       await pumpScreen(tester, h.sheet, CallPanel(session: s), AppState(), size: const Size(810, 1010));
@@ -1481,7 +1484,7 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
   });
 
-  testWidgets('the waiting room drops its invitation and then its subtitle in a shallow pane', (tester) async {
+  testWidgets('the waiting room drops its line in a shallow pane', (tester) async {
     final h = await SpaceHarness.load(tester);
     final call = h.call(people: 0, withChat: false);
     for (final height in [80.0, 36.0, 12.0]) {
@@ -1498,7 +1501,6 @@ void main() {
         AppState(),
       );
       expect(find.byKey(const ValueKey('call-alone')), findsOneWidget);
-      expect(find.textContaining('Invite people, and'), height >= 80 ? findsOneWidget : findsNothing);
       expect(find.byKey(const ValueKey('call-waiting')), height >= 36 ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);
     }

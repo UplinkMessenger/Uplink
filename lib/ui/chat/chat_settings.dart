@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -84,7 +85,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
 
   /// The group of friends this conversation is, where it is one (lib/friends/groups.dart).
   Group? get _ghost => Groups.instance.ofThread(widget.thread);
-  bool get _group => widget.people.length > 1 || _ghost != null || gmGroupOf(widget.people) != null;
+  bool get _group => core.chatGroupKind(count: widget.people.length, ghost: _ghost != null, google: gmGroupOf(widget.people) != null);
 
   void _groupsChanged() {
     if (mounted) setState(() {});
@@ -106,8 +107,9 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
 
   /// Add people: the friends who are not in it yet.
   void _addPeople(Group g) {
-    final inIt = {for (final m in g.members) Friends.digits(m.shown)};
-    final can = Friends.instance.friends.where((f) => !inIt.contains(Friends.digits(f.address))).toList();
+    final friends = Friends.instance.friends;
+    final additions = core.chatGroupMembers([for (final m in g.members) m.shown], [for (final f in friends) f.address]);
+    final can = [for (final i in additions) friends[i]];
     if (can.isEmpty) {
       toast(context, 'Every friend of yours is in it already');
       return;
@@ -244,22 +246,24 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     final thread = widget.thread;
     final people = widget.people;
     // A username can be copied, but it isn't a telephone number.
-    bool copies(Person person) => Sms.remote || person.address.startsWith('@');
+    bool copies(Person person) => core.chatParticipant(person.address, Sms.remote).copy;
     final c = _conversation;
     final waiting = !_readConversation;
     final own = ChatBackground.own(app, thread);
     final ghost = _ghost;
     final title = ghost != null ? ghost.title : (people.isEmpty ? (c?.name ?? 'Conversation') : (c?.name ?? Conversation.peopleTitle(people)));
     // The Uplink friend a one-to-one conversation is with (an `@username` one): blocked from here as from their card.
-    final withGhost = !_group && people.isNotEmpty && people.first.address.startsWith('@');
+    final withGhost = !_group && people.isNotEmpty && core.chatParticipant(people.first.address, Sms.remote).username;
     final buddy = withGhost ? Buddies.instance.standingFor(people.first.address) : null;
     final blockedGhost = withGhost && buddy == null ? Buddies.instance.blockedFor(people.first.address) : null;
     // Friends (lib/friends/friends.dart): offered where both have the app and a relay server answers; where the two
     // already stand somewhere it is always said. Asked and answered on the phone, which holds the keys and the routes.
-    final offersFriend = blockedGhost == null && !Sms.paired && (_e2e.friend.isNotEmpty || (Friends.instance.available && (_e2e.on || _e2e.offerable)));
-    // Keys for texts are the phone's: a device of its own has none to show, and its friends' messages are always sealed
-    // (the Friends row says so). With nothing left to show, no Privacy heading over nothing.
-    final privacy = !_group && people.isNotEmpty && (!Sms.standalone || offersFriend || buddy != null || blockedGhost != null);
+    final options = core.conversationOptions((
+      group: _group, people: people.isNotEmpty, paired: Sms.paired, standalone: Sms.standalone,
+      blocked: blockedGhost != null, buddy: buddy != null, known: _e2e.friend.isNotEmpty,
+      available: Friends.instance.available, encrypted: _e2e.on, offerable: _e2e.offerable,
+    ));
+    final offersFriend = options.offer, privacy = options.privacy;
     return GlacierScope(
       attrs: const {'hue': 'indigo'},
       child: Builder(builder: (context) {
@@ -276,14 +280,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   SizedBox(height: t.space(3)),
                   bonedWhile(waiting && people.isEmpty && ghost == null, label: 'Loading…',
                     Text(title, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink')))),
-                  if (_e2e.on) ...[
-                    SizedBox(height: t.space(1)),
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3')),
-                      const SizedBox(width: 4),
-                      Text(_e2e.isFriend ? (_e2e.verified ? 'Friend · verified' : 'Friend · encrypted') : (_e2e.verified ? 'Encrypted · verified' : 'Encrypted'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-                    ]),
-                  ],
                 ]),
                 SizedBox(height: t.space(5)),
                 // A group can be given a name. It is this phone's own: a group text has nowhere to carry one. On a
@@ -353,7 +349,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                       onPress: copies(p)
                           ? () async {
                               await Clipboard.setData(ClipboardData(text: p.address));
-                              if (context.mounted) toast(context, p.address.startsWith('@') ? 'Copied' : 'Number copied');
+                              if (context.mounted) toast(context, core.chatParticipant(p.address, Sms.remote).username ? 'Copied' : 'Number copied');
                             }
                           : () => const MethodChannel('ghost_messaging/sms').invokeMethod('dial', {'address': p.address}),
                     ),
@@ -361,9 +357,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                 SizedBox(height: t.space(5)),
                 PaneSection(
                   title: 'Look',
-                  footer: Text(Sms.paired
-                      ? 'For this conversation alone, on this computer. The phone keeps what it wears there.'
-                      : 'For this conversation alone. Every other conversation keeps what it wears.'),
+                  footer: Sms.paired ? const Tr('On this device only') : null,
                   children: [
                     SettingRow(
                       icon: const AppIcon(Lucide.image, size: 18),
@@ -401,13 +395,13 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                     )),
                     if (offersFriend)
                       SettingRow(
-                        icon: AppIcon(_e2e.isFriend ? Lucide.userCheck : Lucide.userPlus, size: 18),
-                        label: switch (_e2e.friend) { 'yes' => 'Friends', 'invited' => 'Accept friend request', 'want' || 'asked' => 'Friend request sent', _ => 'Add friend' },
+                        icon: AppIcon(switch (_e2e.friend) { 'yes' || 'want' || 'asked' => Lucide.userMinus, _ => Lucide.userPlus }, size: 18),
+                        label: switch (_e2e.friend) { 'yes' => 'Remove friend', 'invited' => 'Accept friend request', 'want' || 'asked' => 'Take back friend request'.t, _ => 'Add friend'.t },
                         hint: Text(switch (_e2e.friend) {
-                          'yes' when Sms.standalone => 'What you write to {name} goes over the internet, sealed end to end. Tap to stop being friends.'.tf({'name': people.first.label}),
-                          'yes' => 'What you write to ${people.first.label} goes over the internet, encrypted, and as a text only where it can\'t. Tap to stop being friends.',
+                          'yes' when Sms.standalone => 'What you write to {name} goes over the internet, sealed end to end.'.tf({'name': people.first.label}),
+                          'yes' => 'What you write to {name} goes over the internet, encrypted, and as a text only where it can\'t.'.tf({'name': people.first.label}),
                           'invited' => '${people.first.label} asked. Friends chat over the internet, encrypted, not by text.',
-                          'want' || 'asked' => 'Waiting for ${people.first.label} to accept. Tap to take it back.',
+                          'want' || 'asked' => 'Waiting for {name} to accept.'.tf({'name': people.first.label}),
                           _ => '${people.first.label} has Uplink too. Friends chat over the internet, encrypted, not by text.',
                         }),
                         onPress: () => _friend(people.first),
@@ -448,7 +442,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   bonedWhile(waiting, label: 'Loading…', SettingRow(
                     icon: const AppIcon(GhostIcons.bellOff, size: 18),
                     label: 'Mute notifications',
-                    hint: Text(Sms.paired ? 'On the phone: messages still arrive, quietly.' : 'Messages still arrive, quietly.'),
+                    hint: Sms.paired ? const Tr('On the phone') : null,
                     control: _switch('muted', c?.muted, 'Mute notifications'),
                   )),
                   bonedWhile(waiting, SettingRow(
@@ -476,7 +470,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   SettingRow(
                     icon: const AppIcon(Lucide.download, size: 18),
                     label: 'Export conversation',
-                    hint: const Tr('Every message as Markdown or JSON, with its pictures and files if you like.'),
                     onPress: () => exportTexts(context, thread, c?.title ?? widget.people.map((p) => p.label).join(', '), widget.people),
                   ),
                 ]),
@@ -518,8 +511,8 @@ class _GroupNameState extends State<_GroupName> {
   Future<void> _save() async {
     // Done also blurs the editor. Submit a shared rename at most once.
     if (_saving || !mounted) return;
-    final typed = _text.text.trim();
-    if (typed == (widget.name ?? '')) return;
+    final typed = core.chatChangedName(_text.text, widget.name);
+    if (typed == null) return;
     setState(() => _saving = true);
     try {
       final own = widget.save;

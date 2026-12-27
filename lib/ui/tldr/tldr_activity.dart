@@ -3,8 +3,7 @@ part of 'tldr_dashboard.dart';
 /// Reuse the local summaries engine. Messages are numbered in chronological
 /// order, and the only output we use is indices into that exact input.
 class _Decisions extends StatefulWidget {
-  const _Decisions(this.app, this.items, this.options, this.enabled);
-  final AppState app;
+  const _Decisions(this.items, this.options, this.enabled);
   final List<DashboardMessage> items;
   final TldrOptions options;
   final bool enabled;
@@ -30,18 +29,11 @@ class _DecisionsState extends State<_Decisions> {
     _sync();
   }
 
-  List<DashboardMessage> get recent => widget.items.take(Summaries.most).toList().reversed.toList();
+  List<DashboardMessage> get recent => [for (final i in core.tileRecent(widget.items.length)) widget.items[i]];
   void _sync() {
-    final next = !widget.enabled || widget.items.isEmpty
-        ? null
-        : [
-            for (final (i, m) in recent.indexed)
-              '${i + 1}. ${m.event.space?.name ?? m.card.title} · ${_line(m.event.line)}'
-                  .replaceAll(RegExp(r'[\n\r]+'), ' ')
-                  .characters
-                  .take(240)
-                  .toString(),
-          ].join('\n');
+    final next = core.panelTranscript(widget.enabled, [
+      for (final m in recent) '${m.event.space?.name ?? m.card.title} · ${_line(m.event.line)}',
+    ]);
     final q = Qwen.instance;
     if (next == transcript && model == q.summaryModel && ollama == q.usingOllama) return;
     model = q.summaryModel;
@@ -59,14 +51,14 @@ class _DecisionsState extends State<_Decisions> {
     final sync = SummarySync.instance;
     const kind = SummaryKind.actions;
     if (sync.byKey(kind, id) != null || await local.status() != 'available' || !wanted()) return;
-    final cache = TldrCache(widget.app, 'decisions:$id', id);
-    var picked = cache.read();
+    // The cache keeps decision indices under their own summary kind.
+    var picked = sync.cached(kind, id);
     if (picked == null) {
       picked = await local.summarize(text, kind: kind, task: ProfileTask.dashboard, wanted: wanted);
       if (!wanted() || picked == null || sync.byKey(kind, id) != null) return;
       // Only persist and share indices, never free-form output from a model.
-      if (!RegExp(r'^(?:NONE|\d+(?:\s*,\s*\d+)*)$').hasMatch(picked)) return;
-      cache.save(picked);
+      if (!core.panelIndices(picked)) return;
+      sync.save(kind, id, picked);
     } else {
       ProfileSession.cacheHit();
     }
@@ -116,22 +108,19 @@ class _PulseState extends State<_Pulse> {
     final t = context.tokens;
     final o = widget.options;
     final ink = o.ink(t);
-    final hours = o.hours == 0 ? 24 : o.hours;
-    final since = widget.now.subtract(Duration(hours: hours));
-    final items = widget.items.where((m) => m.event.line.at.isAfter(since) && !m.event.line.at.isAfter(widget.now)).toList();
-    String key(DashboardMessage m) => byChat ? m.card.sourceId : m.card.networkId;
-    final names = {
-      for (final m in items) key(m): byChat ? m.card.title : m.card.network?.name ?? (m.card.networkId == 'text' ? 'Messages'.t : 'Uplink'),
-    };
-    final counts = <String, int>{};
-    for (final m in items) {
-      counts.update(key(m), (n) => n + 1, ifAbsent: () => 1);
-    }
+    final entries = [
+      for (final m in widget.items) (key: byChat ? m.card.sourceId : m.card.networkId, time: m.event.line.at.microsecondsSinceEpoch),
+    ];
+    String pulseLabel(DashboardMessage m) => byChat ? m.card.title : m.card.network?.name ?? (m.card.networkId == 'text' ? 'Messages'.t : 'Uplink');
     return LayoutBuilder(
       builder: (context, box) {
         final large = _large(box), small = _small(box);
-        final active = large && names.containsKey(source) ? source : null;
-        final data = active == null ? items : items.where((m) => key(m) == active).toList();
+        final pulse = core.panelPulse(entries: entries, now: widget.now.microsecondsSinceEpoch, hours: o.hours, source: large ? source : null);
+        final names = {for (final g in pulse.groups) g.key: pulseLabel(widget.items[g.last])};
+        final counts = {for (final g in pulse.groups) g.key: g.count};
+        final active = pulse.active, hours = pulse.hours;
+        final since = DateTime.fromMicrosecondsSinceEpoch(pulse.since, isUtc: widget.now.isUtc);
+        final data = [for (final i in pulse.rows) widget.items[i]];
         final buckets = activityBuckets(data, widget.now, hours);
         final rtl = Directionality.of(context) == TextDirection.rtl;
         final step = Duration(minutes: hours * 60 ~/ buckets.length);

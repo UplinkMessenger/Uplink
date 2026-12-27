@@ -16,6 +16,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/perf/memory_policy.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_relay/relay.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 
 import '../support/fake_phone.dart';
 
@@ -83,7 +84,7 @@ void main() {
   /// and "They match" on both.
   Future<void> pair(PhoneLink link, String mode, {String? phoneMode}) async {
     await link.start();
-    final attempt = link.beginPairing(mode: mode, relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: mode, relay: relayUrl))!;
     expect(attempt.phase, 'showing');
     phone.scan(attempt.offer.text, mode: phoneMode);
     if (mode != 'local') await phone.joinPairingRelay();
@@ -624,6 +625,8 @@ void main() {
     expect(bridge.residentForTest, contains(1));
     expect(bridge.residentForTest, isNot(contains(2)));
     MemoryPolicy.recordPressure();
+    // The memory listener asks the running core to trim in its next turn.
+    await until(() => bridge.residentForTest.length == LinkCalls.ahead, what: 'pressure did not evict the oldest rows');
     expect(bridge.residentForTest, hasLength(LinkCalls.ahead));
     expect(bridge.residentForTest, contains(1));
     await phone.leaveLocal();
@@ -631,6 +634,7 @@ void main() {
     await Future.wait([for (var id = 1; id <= count; id++)
       Sms.instance.messages(id, localOnly: true).then((rows) => expect(rows, hasLength(id)))]);
     expect(phone.askedMessages, hasLength(requests));
+    await until(() => bridge.residentForTest.length == LinkCalls.ahead, what: 'completed reads remained pinned');
     expect(bridge.residentForTest, hasLength(LinkCalls.ahead));
     expect(bridge.residentForTest, contains(1));
     expect((await bridge.cache.size()).conversations, count);
@@ -999,10 +1003,29 @@ void main() {
     expect(again.online, isFalse);
   });
 
+  test('cancelling or replacing a pending offer cannot display it later', () async {
+    final link = mac(MemoryStore(), local: false);
+    final pending = link.beginPairing(mode: 'local', relay: '');
+    await link.cancelPairing();
+    expect(await pending, isNull);
+    expect(link.attempt, isNull);
+    expect(await link.running.pairPending(), isNull);
+
+    final old = link.beginPairing(mode: 'local', relay: '');
+    final fresh = link.beginPairing(mode: 'both', relay: '   ');
+    expect(await old, isNull);
+    final next = (await fresh)!;
+    expect(next.offer.mode, 'local');
+    expect(link.attempt, same(next));
+    expect(await link.running.pairPending(), isNotNull);
+    await link.cancelPairing();
+    expect(await link.running.pairPending(), isNull);
+  });
+
   test('a phone that scanned another code, or none, is not paired with', () async {
     final link = mac(MemoryStore());
     await link.start();
-    final attempt = link.beginPairing(mode: 'local', relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: 'local', relay: relayUrl))!;
     // The phone is listening and has scanned nothing: it knows no such pairing.
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(attempt.phase, 'showing');
@@ -1010,7 +1033,7 @@ void main() {
     // Another Mac's code.
     final other = PhoneLink(store: MemoryStore(), name: 'Another Mac');
     links.add(other);
-    phone.scan(other.beginPairing(mode: 'local', relay: '').offer.text);
+    phone.scan((await other.beginPairing(mode: 'local', relay: ''))!.offer.text);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(attempt.phase, 'showing');
     expect(link.phone, isNull);
@@ -1027,7 +1050,7 @@ void main() {
     var dialedPaired = 0;
 
     await link.start();
-    final attempt = link.beginPairing(mode: 'both', relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: 'both', relay: relayUrl))!;
     phone.scan(attempt.offer.text);
     await phone.joinPairingRelay();
     await until(() => attempt.phase == 'code', what: 'the two never met');
@@ -1113,7 +1136,7 @@ void main() {
     final pairedDialStarted = Completer<void>();
     final releasePairedDial = Completer<void>();
     await link.start();
-    final firstAttempt = link.beginPairing(mode: 'both', relay: relayUrl);
+    final firstAttempt = (await link.beginPairing(mode: 'both', relay: relayUrl))!;
     phone.scan(firstAttempt.offer.text);
     await phone.joinPairingRelay();
     await until(() => firstAttempt.phase == 'code');
@@ -1145,7 +1168,7 @@ void main() {
     expect(relay.channelCount, 0, reason: 'late dial reopened the relay channel');
     RelaySocket.dial = null;
 
-    // Part 2: phone unpairs while a slow save holds the store queue; a new pairing completes before the stale clear runs.
+    // Part 2: phone unpairs while a slow save holds the store queue; a new pairing supersedes it before the stale clear runs.
     final second = mac(store);
     await pair(second, 'local');
     final oldId = second.phone!.id;
@@ -1158,6 +1181,7 @@ void main() {
         await releaseSave.future;
       }
     };
+    final clearsBefore = store.clears;
     final modeChange = second.setMode('local');
     await saveStarted.future;
 
@@ -1166,18 +1190,23 @@ void main() {
     await until(() => !second.online, what: 'Mac never closed forgotten session');
 
     // Pair anew while the old save + stale clear are still pending on the store queue.
-    final nextAttempt = second.beginPairing(mode: 'local', relay: relayUrl);
+    final nextAttempt = (await second.beginPairing(mode: 'local', relay: relayUrl))!;
     phone.scan(nextAttempt.offer.text);
     await until(() => nextAttempt.phase == 'code', what: 're-pairing never met');
     second.confirmPairing();
     phone.confirm();
-    await until(() => nextAttempt.phase == 'done' && second.phone != null && second.phone!.id != oldId, what: 'new pairing never finished');
+    // The core only reports a completed pairing after its durable write.
+    // Both confirmations must stage the new generation while the old save
+    // still holds the queue. Then unblock the writes and require completion.
+    await until(() => second.phone != null && second.phone!.id != oldId, what: 'new pairing was never staged');
     final newId = second.phone!.id;
-    second.pairingShown();
-
-    // Release the old slow save: the stale clear must NOT delete the new pairing.
+    expect(nextAttempt.phase, isNot('done'));
+    expect(store.kept?.id, oldId);
     releaseSave.complete();
     await modeChange;
+    await until(() => nextAttempt.phase == 'done' && second.phone?.id == newId, what: 'new pairing never finished');
+    second.pairingShown();
+    expect(store.clears, clearsBefore, reason: 'a stale forget cleared an unrelated generation');
     await until(() => store.kept?.id == newId, what: 'new pairing was lost or deleted by stale clear');
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(second.phone?.id, newId);
@@ -1210,7 +1239,7 @@ void main() {
   test('the phone saying the digits differ ends the pairing on the Mac', () async {
     final link = mac(MemoryStore());
     await link.start();
-    final attempt = link.beginPairing(mode: 'local', relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: 'local', relay: relayUrl))!;
     phone.scan(attempt.offer.text);
     await until(() => attempt.phase == 'code');
     link.confirmPairing();
@@ -1228,6 +1257,7 @@ bool _same(List<int> a, List<int> b) => a.length == b.length && Iterable<int>.ge
 class _ControllableStore implements LinkStore {
   PairedPhone? kept;
   bool failClear = false;
+  int clears = 0;
   Future<void> Function()? onSave;
 
   @override
@@ -1241,6 +1271,7 @@ class _ControllableStore implements LinkStore {
 
   @override
   Future<void> clear() async {
+    clears++;
     if (failClear) throw StateError('clear failed');
     kept = null;
   }

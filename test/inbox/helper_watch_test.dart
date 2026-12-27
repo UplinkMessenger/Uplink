@@ -11,14 +11,15 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/helper_watch.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/inbox/kept_writer.dart';
+import 'package:ghost_messaging/inbox/linked_account.dart';
 import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'package:ghost_messaging/platform_info.dart';
+import 'map_helper.dart';
 
 /// A helper that can end: signed in where [signedIn] says, which its ends and starts share.
-class _Helper implements HelperLink, SignalLink, WhatsAppLink, MatrixLink {
+class _Helper with MapHelper {
   _Helper(this.session);
   final Set<String> session;
   final asked = <String>[];
@@ -86,8 +87,7 @@ List<Map<String, Object?>> _said(String network) => [
       {'ev': 'message', 'chat': 'jo', 'room': '!a:x', 'group': false, 'id': 'M1', 'from': 'jo', 'name': 'Jo Park', 'mine': false, 'ts': 1763200200000, 'text': 'hello', 'kind': 'm.text', 'media': const []},
     ];
 
-/// What [network] keeps of 40 chats of 50 messages: enough for it to be read on another isolate as the network starts
-/// ([KeptAhead]).
+/// What [network] keeps of 40 chats of 50 messages, as an older Uplink left it.
 String _manyKept(String network) {
   final matrix = network == 'Matrix';
   return jsonEncode({
@@ -143,20 +143,26 @@ void main() {
     return h;
   }
 
-  final networks = <String, InboxNetwork Function()>{
-    'Discord': () => AccountHelper(discordService, link: start, folder: dir.path),
-    'Signal': () => Signal(link: start, folder: dir.path),
-    'WhatsApp': () => WhatsApp(link: start, folder: dir.path),
-    'Matrix': () => Matrix(link: start, folder: dir.path),
+  /// What is on the disk of the account, as an older Uplink reads it.
+  String kept() {
+    final it = File('${dir.path}/chats.json');
+    return it.existsSync() ? it.readAsStringSync() : '';
+  }
+
+  final networks = <String, LinkedAccount Function()>{
+    'Discord': () => AccountHelper(discordService, link: () async => (await start()).lines, folder: dir.path),
+    'Signal': () => Signal(link: () async => (await start()).lines, folder: dir.path),
+    'WhatsApp': () => WhatsApp(link: () async => (await start()).lines, folder: dir.path),
+    'Matrix': () => Matrix(link: () async => (await start()).lines, folder: dir.path),
   };
-  InboxNetwork restarted(String name, Future<_Helper?> Function() start) => switch (name) {
-        'Discord' => AccountHelper(discordService, link: start, folder: dir.path),
-        'Signal' => Signal(link: start, folder: dir.path),
-        'WhatsApp' => WhatsApp(link: start, folder: dir.path),
-        _ => Matrix(link: start, folder: dir.path),
+  LinkedAccount restarted(String name, Future<_Helper?> Function() start) => switch (name) {
+        'Discord' => AccountHelper(discordService, link: () async => (await start())?.lines, folder: dir.path),
+        'Signal' => Signal(link: () async => (await start())?.lines, folder: dir.path),
+        'WhatsApp' => WhatsApp(link: () async => (await start())?.lines, folder: dir.path),
+        _ => Matrix(link: () async => (await start())?.lines, folder: dir.path),
       };
   for (final MapEntry(key: name, value: make) in networks.entries) {
-    InboxNetwork again(Future<_Helper?> Function() start) => restarted(name, start);
+    LinkedAccount again(Future<_Helper?> Function() start) => restarted(name, start);
     group(name, () {
       test('a helper that ends is started again, the network signed in all the while; after a few it is said', () async {
         final n = make();
@@ -182,6 +188,50 @@ void main() {
         made.last.end();
         await _until(() => said != null);
         expect(said, contains('keeps stopping'));
+      });
+
+      test('released while its helper starts, it closes the late helper before starting another', () async {
+        final finding = Completer<void>(), found = Completer<void>();
+        final n = again(() async {
+          final helper = await start();
+          if (made.length == 1) {
+            finding.complete();
+            await found.future;
+          } else {
+            expect(made.first.closed, isTrue, reason: 'only one helper may use the folder at a time');
+          }
+          return helper;
+        });
+        addTearDown(n.dispose);
+        final app = AppState()..set('inbox_on_${n.id}', 'on');
+        final first = n.start(app);
+        await finding.future;
+        await n.releaseRuntime();
+        expect(n.state, InboxState.unavailable);
+        final second = n.start(app);
+        found.complete();
+        await Future.wait([first, second]);
+        expect(made, hasLength(2));
+        expect(made.first.asked, isEmpty);
+        expect(made.last.asked, contains('status'));
+        expect(n.state, InboxState.ready);
+      });
+
+      test('disposed while its helper starts, it closes it without reading the account', () async {
+        final finding = Completer<void>(), found = Completer<void>();
+        final n = again(() async {
+          final helper = await start();
+          finding.complete();
+          await found.future;
+          return helper;
+        });
+        final first = n.start(AppState());
+        await finding.future;
+        n.dispose();
+        found.complete();
+        await first;
+        expect(made.single.closed, isTrue);
+        expect(made.single.asked, isEmpty);
       });
 
       test('switched off, it is left ended', () async {
@@ -232,6 +282,7 @@ void main() {
         addTearDown(n.dispose);
         final app = AppState()..set('inbox_on_${n.id}', 'on');
         await n.start(app);
+        HelperWatch.wait = (_) => const Duration(milliseconds: 100);
         made.last.end();
         await n.signOut();
         born = true;
@@ -271,6 +322,8 @@ void main() {
         await _until(() => n.chats.isNotEmpty);
         n.dispose();
         await Future<void>.delayed(const Duration(milliseconds: 50));
+        // Its sign-in, where a helper keeps it.
+        File('${dir.path}/session.json').writeAsStringSync('{}');
         // Uplink started again, with a helper that doesn't start.
         var broken = true;
         final later = again(() async => broken ? null : await start());
@@ -298,11 +351,10 @@ void main() {
           made.last.event(e);
         }
         await _until(() => n.chats.isNotEmpty);
-        final kept = File('${dir.path}/chats.json');
-        void flush() => switch (n) { AccountHelper a => a.flush(), Signal s => s.flush(), WhatsApp w => w.flush(), Matrix m => m.flush(), _ => null };
-        flush();
-        expect(kept.readAsStringSync(), contains('Jo Park'));
-        if (name == 'Signal' || name == 'WhatsApp') expect(kept.readAsStringSync(), contains('+15550123'));
+        await n.flush();
+        // Matrix's server gives it all again.
+        if (name != 'Matrix') expect(kept(), contains('Jo Park'));
+        if (name == 'Signal' || name == 'WhatsApp') expect(kept(), contains('+15550123'));
         // Asked again as it is signed out of, and answered after.
         made.last.slow = true;
         made.last.event({'ev': 'linked', 'number': '+15550100', 'name': 'Matt', 'handle': 'matt'});
@@ -310,8 +362,8 @@ void main() {
         await n.signOut();
         made.last.late();
         await Future<void>.delayed(const Duration(milliseconds: 30));
-        flush();
-        final left = kept.readAsStringSync();
+        await n.flush();
+        final left = kept();
         for (final word in ['Jo Park', '+15550123', 'hello', 'Crew', 'Matt', 'matt']) {
           expect(left, isNot(contains(word)));
         }
@@ -329,12 +381,11 @@ void main() {
         await _until(() => n.chats.isNotEmpty);
         await n.signOut();
         // Not flushed: what is on the disk as the sign-out ends.
-        expect(File('${dir.path}/chats.json').readAsStringSync(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
+        expect(kept(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
       });
 
       test('signed out of as it starts, its helper still being found: the many chats kept here go, and don\'t come back', () async {
-        final kept = File('${dir.path}/chats.json')..writeAsStringSync(_manyKept(name));
-        expect(kept.lengthSync(), greaterThan(KeptAhead.least));
+        File('${dir.path}/chats.json').writeAsStringSync(_manyKept(name));
         final asked = Completer<void>(), found = Completer<void>();
         final n = again(() async {
           asked.complete();
@@ -349,14 +400,11 @@ void main() {
         await going;
         await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(n.chats, isEmpty);
-        expect([for (var c = 0; c < 40; c++) ...n.messagesOf('c$c')], isEmpty);
-        switch (n) {
-          case AccountHelper a: a.flush();
-          case Signal s: s.flush();
-          case WhatsApp w: w.flush();
-          case Matrix m: m.flush();
-        }
-        expect(kept.readAsStringSync(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
+        // The first synchronous read of a chat is empty even when the core still has messages.
+        final held = await Future.wait([for (var c = 0; c < 40; c++) n.heldMessages('c$c')]);
+        expect(held, everyElement(isEmpty));
+        await n.flush();
+        expect(kept(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
       });
 
       test('what its helper says first is heard, however many chats are kept here', () async {
@@ -371,34 +419,9 @@ void main() {
         });
         addTearDown(n.dispose);
         await n.start(AppState()..set('inbox_on_${n.id}', 'on'));
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        expect(n.messagesOf(name == 'Matrix' ? '!a:x' : 'jo').single.text, 'hello');
+        await _until(() => n.chats.length == 41);
+        expect((await n.opened(name == 'Matrix' ? '!a:x' : 'jo')).single.text, 'hello');
         expect(n.chats, hasLength(41));
-      });
-
-      test('a write under way as it is signed out of doesn\'t bring it back', () async {
-        final n = make();
-        addTearDown(n.dispose);
-        final begun = Completer<void>(), let = Completer<void>();
-        KeptWriter.holdForTest = () {
-          if (!begun.isCompleted) begun.complete();
-          return let.future;
-        };
-        addTearDown(() => KeptWriter.holdForTest = null);
-        await n.start(AppState()..set('inbox_on_${n.id}', 'on'));
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        for (final e in _said(name)) {
-          made.last.event(e);
-        }
-        // It begins two seconds after the last change, with the message in it, and is held there.
-        await begun.future;
-        final out = n.signOut();
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        let.complete();
-        await out;
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        // Before the write two seconds after, which would put it right.
-        expect(File('${dir.path}/chats.json').readAsStringSync(), isNot(contains('hello')));
       });
 
       group('what an earlier sign-out left', () {
@@ -509,7 +532,7 @@ void main() {
   }
 
   test('what waited on a helper that ended fails at once', () async {
-    final n = AccountHelper(discordService, link: start, folder: dir.path);
+    final n = AccountHelper(discordService, link: () async => (await start()).lines, folder: dir.path);
     addTearDown(n.dispose);
     session.clear();
     await n.start(AppState()..set('inbox_on_discord', 'on'));
@@ -588,17 +611,15 @@ done
       expect(fetched, 3, reason: 'the changed one went, and was fetched again');
     });
 
-    test('Signal\'s is started once the many chats kept here have been read elsewhere, and they are there', () async {
+    test('Signal\'s is started once the many chats kept here have been read, and they are there', () async {
       HelperStore.instance = store('signal');
       HelperWatch.wait = (_) => const Duration(milliseconds: 5);
       final own = Directory('${dir.path}/signal')..createSync();
       File('${own.path}/chats.json').writeAsStringSync(_manyKept('Signal'));
       final n = Signal(folder: own.path);
       addTearDown(n.dispose);
-      debugKeptRead = 0;
       await n.start(AppState()..set('inbox_on_signal', 'on'));
       expect(n.chats, hasLength(40));
-      expect(debugKeptRead, 0);
       await _until(() => runs(own) == 3 && n.state == InboxState.ready && n.error == null);
       expect(n.chats, hasLength(40));
     });

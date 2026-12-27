@@ -38,8 +38,9 @@ Future<FilesAnswer> pageFetch(String method, Uri url, Map<String, String> header
         abort.abort();
         throw TimeoutException('Waiting for files response');
       });
+  final wait = res.headers.get('retry-after');
   final stream = res.body;
-  if (stream == null) return (status: res.status, body: const Stream<List<int>>.empty());
+  if (stream == null) return (status: res.status, body: FilesWait.withHeader(const Stream<List<int>>.empty(), wait));
   final reader = stream.getReader() as web.ReadableStreamDefaultReader;
   late final StreamController<List<int>> out;
   var reading = false, stopped = false;
@@ -79,7 +80,7 @@ Future<FilesAnswer> pageFetch(String method, Uri url, Map<String, String> header
       } catch (_) {}
     },
   );
-  return (status: res.status, body: out.stream);
+  return (status: res.status, body: FilesWait.withHeader(out.stream, wait));
 }
 
 /// The way to the relay in a page: its fetch.

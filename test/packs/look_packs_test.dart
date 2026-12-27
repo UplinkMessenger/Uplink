@@ -2,9 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/ui/look/look_picker.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsSectionScreen;
@@ -160,13 +160,13 @@ void main() {
     expect(app.choice(ResourcePacks.pref, ''), 'old-stone');
   });
 
-  testWidgets('Textures under Sharp: the look\'s own, and a line that no pack has been made yet', (tester) async {
+  testWidgets('no Textures under Sharp, which has no packs to choose from', (tester) async {
     await appearance(tester, AppState()..setLook(Look.sharp));
-    expect(words(tester, 'none').first, 'Sharp');
-    expect(find.text('Nobody has made a pack for Sharp yet.'), findsOneWidget);
-    expect([row('mist'), row('lamplight'), find.byKey(const ValueKey('pack-get'))].map((f) => f.evaluate().length), [0, 0, 0]);
+    expect(find.byType(LookPicker), findsOneWidget);
+    expect(find.text('TEXTURES'), findsNothing);
+    expect([row('none'), row('mist'), row('lamplight'), find.byKey(const ValueKey('pack-get'))].map((f) => f.evaluate().length), [0, 0, 0, 0]);
   });
 }
 
-/// Whether the row at [row] shows its tick: the check drawn as its value.
-bool _ticked(Finder row) => find.descendant(of: row, matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.check)).evaluate().isNotEmpty;
+/// Whether the row at [row] is the one chosen.
+bool _ticked(Finder row) => find.descendant(of: row, matching: find.byWidgetPredicate((w) => w is Pick && w.checked)).evaluate().isNotEmpty;

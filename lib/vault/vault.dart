@@ -1,35 +1,24 @@
-// The Vault plugin's own model: logins, PINs and notes, whom each is shared with, and the password generator.
-// lib/vault/device_store.dart writes it to disk and lib/vault/exchange.dart shares from it.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../app_core.dart';
+import 'exchange.dart';
 
 typedef Json = Map<String, dynamic>;
-final _id = RegExp(r'^[a-f0-9]{32}$');
-bool vaultId(Object? s) => s is String && s.length == 32 && _id.hasMatch(s);
-String newVaultId() => NetCrypto.hex(NetCrypto.randomBytes(16));
-int nowMs() => DateTime.now().millisecondsSinceEpoch;
+bool vaultId(Object? s) => s is String && core.vaultName(s) != null;
+String newVaultId() => core.vaultId();
+int nowMs() => AppCore.clock().millisecondsSinceEpoch;
 Never denied() => throw const VaultUnavailable();
 
 class VaultUnavailable implements Exception {
   const VaultUnavailable();
 }
 
-String generatePassword({int length = 24, bool numeric = false}) {
-  const digits = '0123456789';
-  const chars =
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#%*-_=+?';
-  final alphabet = numeric ? digits : chars;
-  if (length < 6 || length > 128) denied();
-  final rng = Random.secure();
-  return List.generate(
-    length,
-    (_) => alphabet[rng.nextInt(alphabet.length)],
-  ).join();
-}
+String generatePassword({int length = 24, bool numeric = false}) =>
+    core.vaultPassword(length, numeric) ?? denied();
 
 enum SecretKind {
   login('Login'),
@@ -49,28 +38,10 @@ class Secret {
     this.value, {
     String? id,
     this.folder,
-  }) : id = id ?? newVaultId() {
-    if (!vaultId(this.id) ||
-        title.trim().isEmpty ||
-        title.length > 80 ||
-        user.length > 160 ||
-        value.isEmpty ||
-        utf8.encode(value).length > 2048 ||
-        (folder != null && !vaultId(folder))) {
-      denied();
-    }
-  }
+  }) : id = id ?? newVaultId();
   final String id, title, user, value;
   final SecretKind kind;
   final String? folder;
-  Json toJson({bool local = false}) => {
-    'id': id,
-    'title': title,
-    'kind': kind.name,
-    'user': user,
-    'value': value,
-    if (local) 'folder': folder,
-  };
   factory Secret.read(Json m) => Secret(
     m['title'],
     SecretKind.values.byName(m['kind']),
@@ -82,13 +53,14 @@ class Secret {
 }
 
 enum Lifetime {
-  short('10 minutes', 600000),
-  day('1 day', 86400000),
-  forever('Until revoked', 0);
+  short('10 minutes'),
+  day('1 day'),
+  forever('Until revoked');
 
-  const Lifetime(this.label, this.ms);
+  const Lifetime(this.label);
   final String label;
-  final int ms;
+  static final _durations = core.vaultLifetimes();
+  int get ms => _durations[index];
 }
 
 class Grant {
@@ -103,15 +75,7 @@ class Grant {
   final String id, peer, target;
   final bool collection, once;
   final int expires;
-  bool active(int at) => expires == 0 || expires > at;
-  Json toJson() => {
-    'id': id,
-    'peer': peer,
-    'target': target,
-    'collection': collection,
-    'once': once,
-    'expires': expires,
-  };
+  bool active(int at) => core.vaultActive(expires, at);
   factory Grant.read(Json m) => Grant(
     m['id'],
     m['peer'],
@@ -127,18 +91,8 @@ class DeliveryView {
   final List<Secret> items;
   final int expires;
   final bool once;
-  Json toJson() => {
-    'items': [for (final s in items) s.toJson()],
-    'expires': expires,
-    'once': once,
-  };
   factory DeliveryView.read(Json m) {
     final rows = m['items'] as List;
-    if (rows.isEmpty ||
-        rows.length > 12 ||
-        (m['once'] == true && rows.length != 1)) {
-      denied();
-    }
     return DeliveryView(
       [for (final r in rows) Secret.read(r)],
       m['expires'],
@@ -147,159 +101,186 @@ class DeliveryView {
   }
 }
 
-Uint8List sealJson(Uint8List key, Json value) {
-  final clear = Uint8List.fromList(utf8.encode(jsonEncode(value)));
-  try {
-    return NetCrypto.seal(key, clear);
-  } finally {
-    clear.fillRange(0, clear.length, 0);
-  }
-}
-
-Json openJson(Uint8List key, List<int> box) {
-  final clear = NetCrypto.open(key, box);
-  if (clear == null) denied();
-  try {
-    return jsonDecode(utf8.decode(clear)) as Json;
-  } finally {
-    clear.fillRange(0, clear.length, 0);
-  }
-}
+typedef VaultKept = ({String? record, Uint8List? file});
 
 abstract interface class VaultStore {
-  Future<Json> load(String account);
-  Future<void> commit(Json document);
+  Future<VaultKept> load(String account);
+  Future<void> commit(int slot, Uint8List sealed, String record);
+  Future<String?> read();
+  Future<void> delete(int slot);
   Future<void> close();
 }
 
-/// One session exclusively owns the backing store. The only durable representation
-/// of item keys is inside the authenticated, account-bound document.
+mixin VaultDevice implements core.Host {
+  Vault? openVault;
+
+  @override
+  void vaultWrite({
+    required int slot,
+    required Uint8List sealed,
+    required String record,
+  }) => openVault?._write(slot, sealed, record);
+  @override
+  void vaultDeleteFile(int slot) => openVault?._delete(slot);
+  @override
+  Future<bool> vaultSend({
+    required String to,
+    required String kind,
+    required String body,
+  }) async {
+    final exchange = openVault?.exchange;
+    if (exchange == null) return false;
+    return exchange.deliver(to, jsonDecode(body) as Json);
+  }
+
+  @override
+  void vaultDone({required int number, required bool went, String? made}) =>
+      openVault?._done(number, went, made);
+  @override
+  void vaultShut(String why) => openVault?._shut(why);
+}
+
+/// A mirror of one open vault. The file lock is held until the last write and its receipt are done.
 class Vault {
-  Vault._(this.account, this._store, this._doc, this._now);
+  Vault._(this.account, this._store, this._app, this._own);
+
   final String account;
   final VaultStore _store;
-  final int Function() _now;
-  Json _doc;
+  final AppCore _app;
+  final bool _own;
+  core.Core get running => _app.running;
   bool closed = false;
-  Future<void> _tail = Future.value();
+  VaultExchange? exchange;
+  Map<String, String> folders = const {};
+  List<Grant> grants = const [];
+  List<Secret> items = const [];
 
   static Future<Vault> unlock(
     String account,
     VaultStore store, {
     int Function() now = nowMs,
+    AppCore? app,
   }) async {
-    if (!vaultId(account)) denied();
+    if (!core.vaultAvailable(account, app?.openVault != null)) denied();
+    final it = Vault._(
+      account,
+      store,
+      app ?? AppCore(now: () => DateTime.fromMillisecondsSinceEpoch(now())),
+      app == null,
+    );
     try {
-      final doc = await store.load(account);
-      return Vault._(account, store, doc, now);
+      final held = await store.load(account);
+      if (it._app.openVault != null) denied();
+      it._app.openVault = it;
+      it.running.add(it._part);
+      it._items = it.running.vaultItems().listen(it._show);
+      if (!await it.running.vaultOpen(
+        account: account,
+        record: held.record,
+        file: held.file,
+      )) {
+        denied();
+      }
+      return it;
     } catch (_) {
-      await store.close();
+      await it.close();
       rethrow;
     }
   }
 
-  static Json empty() => {
-    'items': <String, dynamic>{},
-    'folders': <String, dynamic>{},
-    'grants': <String, dynamic>{},
-  };
-  Map<String, String> get folders => Map<String, String>.from(_doc['folders']);
-  List<Grant> get grants => [
-    for (final row in (_doc['grants'] as Json).values) Grant.read(row),
-  ];
-  List<Secret> get items => [
-    for (final id in (_doc['items'] as Json).keys) _item(id),
-  ];
-  Secret _item(String id) {
-    final row = _doc['items'][id];
-    if (closed || row == null) denied();
-    final key = base64Decode(row['key']);
-    try {
-      final item = Secret.read(openJson(key, base64Decode(row['box'])));
-      if (item.id != id) denied();
-      return item;
-    } finally {
-      key.fillRange(0, key.length, 0);
-    }
-  }
-
-  // Serialize reads that issue secrets with mutations. A failed durable write
-  // invalidates this session, including all queued requests.
-  Future<T> _serial<T>(Future<T> Function() action) {
-    final op = _tail.then((_) {
-      if (closed) denied();
-      return action();
-    });
-    _tail = op.then<void>((_) {}, onError: (Object _) {});
-    return op;
-  }
-
-  Future<void> _commit(void Function(Json doc) change) async {
-    final next = <String, dynamic>{
-      for (final k in _doc.keys) k: Map<String, dynamic>.from(_doc[k]),
-    };
-    change(next);
-    try {
-      await _store.commit(next);
-    } catch (_) {
-      unawaited(close());
-      denied();
-    }
-    if (closed) denied();
-    _doc = next;
-  }
-
-  // A failed write can initiate close before its caller learns of the error.
-  // Every caller must wait for the same store cleanup and file lock release.
-  Future<void>? _closing;
-  Future<void> close() => _closing ??= _close();
-
-  Future<void> _close() async {
-    closed = true;
-    _doc = empty();
-    await _tail;
-    await _store.close();
-  }
-
-  Future<String> createFolder(String name) => _serial(() async {
-    final title = name.trim();
-    if (title.isEmpty || title.length > 60 || folders.values.contains(title)) {
-      denied();
-    }
-    final id = newVaultId();
-    await _commit((d) => d['folders'][id] = title);
-    return id;
-  });
-
-  Future<void> save(Secret item) => _serial(() async {
-    if (item.folder != null &&
-        (!folders.containsKey(item.folder) ||
-            items
-                    .where((s) => s.folder == item.folder && s.id != item.id)
-                    .length >=
-                12)) {
-      denied();
-    }
-    final key = NetCrypto.randomBytes(32);
-    try {
-      final row = {
-        'key': base64Encode(key),
-        'box': base64Encode(sealJson(key, item.toJson(local: true))),
-      };
-      await _commit((d) => d['items'][item.id] = row);
-    } finally {
-      key.fillRange(0, key.length, 0);
-    }
-  });
-
-  Future<void> delete(String id) => _serial(
-    () => _commit((d) {
-      d['items'].remove(id);
-      (d['grants'] as Json).removeWhere(
-        (_, g) => !g['collection'] && g['target'] == id,
-      );
-    }),
+  bool _begun = false;
+  late final _part = core.CorePart(
+    begin: (_) {
+      if (_begun) scheduleMicrotask(() => _shut('left'));
+      _begun = true;
+    },
   );
+  StreamSubscription<String>? _items;
+
+  void _show(String text) {
+    if (closed || text.isEmpty) return;
+    final data = jsonDecode(text) as Json;
+    folders = Map<String, String>.from(data['folders']);
+    items = [for (final row in data['items']) Secret.read(row)];
+    grants = [for (final row in data['grants']) Grant.read(row)];
+    exchange?.onSpent?.call();
+  }
+
+  Future<void> _writing = Future.value();
+
+  Future<void> get settled async {
+    Future<void> write;
+    do {
+      write = _writing;
+      await write;
+    } while (write != _writing);
+  }
+
+  void _write(int slot, Uint8List sealed, String record) {
+    _writing = _writing.then((_) async {
+      var went = false, read = false;
+      String? receipt;
+      try {
+        await _store.commit(slot, sealed, record);
+        went = true;
+      } catch (_) {}
+      try {
+        receipt = await _store.read();
+        read = true;
+      } catch (_) {}
+      await running.vaultSaved(went: went, read: read, record: receipt);
+    });
+  }
+
+  void _delete(int slot) {
+    _writing = _writing
+        .then((_) => _store.delete(slot))
+        .catchError((Object _) {});
+  }
+
+  final _pending = <int, Completer<({bool went, Grant? grant})>>{};
+  void _done(int number, bool went, String? made) {
+    if (closed) return;
+    final result = _pending.putIfAbsent(number, Completer.new);
+    if (!result.isCompleted) {
+      result.complete((
+        went: went,
+        grant: made == null ? null : Grant.read(jsonDecode(made)),
+      ));
+    }
+  }
+
+  Future<Grant?> _act(Future<int> Function() begin) async {
+    if (closed || !identical(_app.openVault, this)) denied();
+    final number = await begin();
+    if (number == 0 || closed) denied();
+    final result = await _pending.putIfAbsent(number, Completer.new).future;
+    _pending.remove(number);
+    if (!result.went || closed) denied();
+    return result.grant;
+  }
+
+  Future<String> createFolder(String name) async {
+    late final core.VaultCollection collection;
+    await _act(() async {
+      collection = await running.vaultCollect(name);
+      return collection.number;
+    });
+    return collection.id;
+  }
+
+  Future<void> save(Secret item) async {
+    await _act(
+      () => running.vaultSave(
+        id: item.id,
+        title: item.title,
+        kind: item.kind.name,
+        user: item.user,
+        value: item.value,
+        folder: item.folder,
+      ),
+    );
+  }
 
   Future<Grant> share(
     String target,
@@ -307,48 +288,65 @@ class Vault {
     Lifetime duration, {
     bool collection = false,
     bool once = false,
-  }) => _serial(() async {
-    if (!vaultId(peer) ||
-        peer == account ||
-        !vaultId(target) ||
-        (collection && once) ||
-        (collection
-            ? !folders.containsKey(target) ||
-                  !items.any((s) => s.folder == target)
-            : _doc['items'][target] == null)) {
-      denied();
+  }) async {
+    return await _act(
+          () => running.vaultShare(
+            target: target,
+            friend: peer,
+            lasts: duration.ms,
+            collection: collection,
+            once: once,
+          ),
+        ) ??
+        denied();
+  }
+
+  Future<void> delete(String id) async {
+    await _act(() => running.vaultDelete(id));
+  }
+
+  Future<void> revoke(String id) async {
+    await _act(() => running.vaultRevoke(id));
+  }
+
+  void touch() {
+    if (!closed) unawaited(running.vaultTouch());
+  }
+
+  void _shut(String why) {
+    if (closed) return;
+    final notify = exchange?.onShut;
+    unawaited(close());
+    notify?.call(why);
+  }
+
+  Future<void>? _closing;
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    closed = true;
+    exchange?.close();
+    items = const [];
+    folders = const {};
+    grants = const [];
+    for (final done in _pending.values) {
+      if (!done.isCompleted) done.complete((went: false, grant: null));
     }
-    final grant = Grant(
-      newVaultId(),
-      peer,
-      target,
-      collection,
-      once,
-      duration.ms == 0 ? 0 : _now() + duration.ms,
-    );
-    await _commit((d) => d['grants'][grant.id] = grant.toJson());
-    return grant;
-  });
-
-  Future<void> revoke(String id) =>
-      _serial(() => _commit((d) => d['grants'].remove(id)));
-
-  Future<DeliveryView> redeem(
-    String id,
-    String peer, {
-    required bool Function() verified,
-  }) => _serial(() async {
-    final row = _doc['grants'][id];
-    if (row == null || !verified()) denied();
-    final grant = Grant.read(row);
-    if (grant.peer != peer || !grant.active(_now())) denied();
-    final result = grant.collection
-        ? items.where((s) => s.folder == grant.target).toList()
-        : [_item(grant.target)];
-    if (result.isEmpty) denied();
-    // Spend before releasing any bytes. A lost response consumes the grant.
-    if (grant.once) await _commit((d) => d['grants'].remove(id));
-    if (closed || !verified() || !grant.active(_now())) denied();
-    return DeliveryView(result, grant.expires, grant.once);
-  });
+    _pending.clear();
+    try {
+      if (identical(_app.openVault, this)) {
+        running.remove(_part);
+        await _items?.cancel();
+        await running.vaultClose();
+        await settled;
+      }
+    } finally {
+      if (identical(_app.openVault, this)) _app.openVault = null;
+      try {
+        if (_own) await _app.end();
+      } finally {
+        await _store.close();
+      }
+    }
+  }
 }

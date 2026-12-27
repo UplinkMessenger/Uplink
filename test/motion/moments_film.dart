@@ -14,7 +14,7 @@ import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show push;
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
-import 'package:ghost_messaging/ui/people/souls_send.dart';
+import '../support/gift_doubles.dart';
 import 'package:ghost_messaging/ui/calls/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
@@ -22,6 +22,8 @@ import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../studio/fixtures.dart';
+import '../support/stardust_relay.dart' show noStardustRelay;
+import '../support/circle_records.dart';
 import '../support/spotify_stand_ins.dart' as spotify;
 import 'film.dart';
 
@@ -43,7 +45,10 @@ class _Calls extends FriendCalls {
     other = VoiceSession(channel: c, route: spotify.FakeRoute(hub, buddy.id), media: spotify.FakeMedia(), name: buddy.shown, username: buddy.username);
     await me.join();
     Voice.instance.session = me;
-    me.addListener(() => me.members.isEmpty ? null : joined(c));
+    // This stand-in sets the ringing banner directly, without placing a core call.
+    me.addListener(() {
+      if (me.members.isNotEmpty && rung.value?.channel.room == c.room) rung.value = null;
+    });
   }
 
   void over() {
@@ -179,7 +184,7 @@ void main() {
     await f.open();
     await f.tester.tap(find.text(names[0]).first);
     await f.rest();
-    unawaited(push<void>(f.tester.element(find.byKey(const ValueKey('call-friend'))), (_) => SendSoulsScreen(
+    unawaited(push<void>(f.tester.element(find.byKey(const ValueKey('call-friend'))), (_) => testGiftScreen(
       to: 'maya',
       name: names[0],
       api: _Souls(),
@@ -266,14 +271,14 @@ void main() {
 
 /// Everything asked for is had at once.
 class _Ledger extends StardustV2 {
-  _Ledger() : super(api: () => throw StateError('offline'));
+  _Ledger() : super(api: noStardustRelay);
   @override
   bool get on => true;
   @override
   Future<StardustSpent> buy(String item, int price) async {
     final me = Me.instance;
     me.hear({'dir': 'souls', 'n': me.souls - price, 'owned': [...me.owned, item]});
-    return const StardustSpent(state: 'done');
+    return const StardustSpent(done: true);
   }
 }
 

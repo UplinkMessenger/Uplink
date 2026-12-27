@@ -22,9 +22,6 @@ void perf(String finding, String what, num number, String unit) {
 
 typedef Json = Map<String, Object?>;
 
-/// How much of TDLib's JSON [kept] is.
-int _bytes(Iterable<Object?> kept) => kept.fold(0, (n, x) => n + utf8.encode(jsonEncode(x)).length);
-
 // --- what TDLib says, with the fields its JSON carries (td_api.tl), those nothing here reads too: what is kept is then
 // the size it is in the app ------------------------------------------------------------------------------------------
 
@@ -178,7 +175,7 @@ Json _private(int user) => {'@type': 'chatTypePrivate', 'user_id': user};
 Json _supergroup(int id) => {'@type': 'chatTypeSupergroup', 'supergroup_id': id.abs(), 'is_channel': false};
 
 // Everyone and everywhere here: a person's chat has their own id, as Telegram has it, and a group's is below zero.
-const _me = 1, _ann = 1001, _bo = 1002, _group = -2001, _busy = -3001;
+const _me = 1, _ann = 1001, _bo = 1002, _group = -2001;
 
 Json _comes(Json message) => {'@type': 'updateNewMessage', 'message': message};
 Json _tells(Json user) => {'@type': 'updateUser', 'user': user};
@@ -252,23 +249,6 @@ Map<String, Object?> _all(InboxMessage m) => {
       'via': m.via,
     };
 
-/// A map of TDLib's that notes each field read of it by its path, within its own maps too ("reply_to.quote.text.text").
-class _Noted extends MapView<String, Object?> {
-  _Noted(super.map, this.read, [this.at = '']);
-  final Set<String> read;
-  final String at;
-
-  @override
-  Object? operator [](Object? key) {
-    final v = super[key];
-    if (v != null) read.add('$at$key');
-    return v is Json ? _Noted(v, read, '$at$key.') : v;
-  }
-
-  @override
-  Map<K, V> cast<K, V>() => Map.castFrom<String, Object?, K, V>(this);
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
@@ -289,7 +269,7 @@ void main() {
           'loadChats' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
           _ => {'@type': 'ok'},
         };
-    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '${dir.path}/$as', transport: () async => td)..listStore = AppState();
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '${dir.path}/$as', link: () async => td.lines)..listStore = AppState();
     addTearDown(tg.dispose);
     await tg.start(AppState());
     await tg.begin();
@@ -311,82 +291,6 @@ void main() {
   }
 
   InboxMessage held(Telegram tg, int chat, int id) => tg.messagesOf('$chat').singleWhere((m) => m.id == '$id');
-
-  group('tele21: what stays of each message beside what is shown of it', () {
-    test('100 messages with a picture, and 100 of words', () async {
-      final (tg, td) = await signedIn();
-      for (final (what, chat, content) in <(String, int, Json Function(int))>[
-        ('with a picture', _group, (i) => _picture(10000 + i * 10, caption: 'the view number $i, from the roof of the old mill')),
-        ('of words', _ann, (i) => _words('the words of message $i, about as many as most have')),
-      ]) {
-        for (var i = 0; i < 100; i++) {
-          td.say(_comes(_message(10 + i, chat, from: _ann, at: i, content: content(i), seen: _seen(likes: i % 4 == 0 ? 3 : 0))));
-        }
-        await settle();
-        final kept = [for (final MapEntry(key: id, value: m) in tg.debugRaw.entries) if (id.startsWith('$chat/')) m];
-        expect((kept.length, tg.messagesOf('$chat').length), (100, 100));
-        final whole = kept.where((m) => m.containsKey('content')).length, bytes = _bytes(kept) / 100;
-        perf('tele21', 'messages $what, of 100, whose whole content stays beside what is shown of it', whole, 'messages');
-        perf('tele21', 'TDLib\'s JSON that stays of each message $what, beside what is shown of it', bytes, 'bytes');
-        expect(whole, 0);
-        expect(bytes, lessThan(250));
-      }
-    });
-
-    test('a busy day: 5,000 messages in 40 groups, three in ten with a picture, from 1,000 people', () async {
-      final (tg, td) = await signedIn();
-      for (var i = 0; i < 1000; i++) {
-        td.say(_tells(_user(5001 + i, first: 'Person $i', last: 'Of the crowd', names: ['person_$i'], photo: 100000 + i * 10)));
-      }
-      for (var i = 0; i < 5000; i++) {
-        final chat = _busy - i % 40;
-        td.say(_comes(_message(1 + i, chat,
-            from: 5001 + i % 1000,
-            at: i,
-            content: i % 10 < 3 ? _picture(200000 + i * 10, caption: 'picture $i') : _words('the words of message $i, about as many as most have'),
-            seen: _seen(likes: i % 4 == 0 ? 3 : 0),
-            reply: i % 5 == 1 && i > 40 ? _answering(chat, i - 39) : null)));
-      }
-      await settle();
-      expect([for (var c = 0; c < 40; c++) tg.messagesOf('${_busy - c}').length], everyElement(125));
-      expect(tg.debugRaw, hasLength(5000));
-      final messages = _bytes(tg.debugRaw.values), people = _bytes([for (var i = 0; i < 1000; i++) tg.debugPeople[5001 + i]]);
-      perf('tele21', 'TDLib\'s JSON that stays of a busy day\'s 5,000 messages, 1,500 of them pictures, beside what is shown of them', messages, 'bytes');
-      perf('tele21', 'TDLib\'s JSON that stays of the 1,000 people who wrote them', people, 'bytes');
-      expect(messages, lessThan(1200000));
-      expect(people, lessThan(450000));
-    });
-
-    // Whatever is read of a message as it comes is read again when it is edited: each field must still be there, in full.
-    // Not so its content, which an edit brings or leaves as it is shown, nor its reactions, which it leaves.
-    test('every field read of a message as it comes is there for its edit', () async {
-      final (tg, td) = await signedIn();
-      final read = <String>{};
-      for (final (i, content) in _everyKind(1000).values.indexed) {
-        final whole = _message(100 + i, _group,
-            from: i % 3 == 0 ? _me : _bo,
-            as: i % 3 == 1 ? _group : null,
-            content: content,
-            seen: _seen(likes: 1),
-            reply: _answering(_group, 100, quote: i.isEven ? 'a part' : null),
-            edited: i.isEven ? _t0 : 0,
-            more: {'sending_state': {'@type': 'messageSendingStatePending', 'sending_id': 1}, 'can_be_deleted_for_all_users': true, 'self_destruct_in': 9.0});
-        final these = <String>{};
-        td.say(_comes(_Noted(whole, these)));
-        await settle();
-        read.addAll(these);
-        final kept = tg.debugRaw['$_group/${100 + i}']!;
-        for (final path in [...these]) {
-          if (path == 'interaction_info' || path == 'content' || path.startsWith('interaction_info.') || path.startsWith('content.')) continue;
-          Object? at(Json m) => path.split('.').fold<Object?>(m, (in_, k) => (in_ as Map?)?[k]);
-          final was = at(whole), now = at(kept);
-          expect(now, was is Map ? isA<Map>() : was, reason: '$path of message ${100 + i}');
-        }
-      }
-      expect(read, containsAll(['id', 'chat_id', 'sender_id.user_id', 'sender_id.chat_id', 'is_outgoing', 'date', 'edit_date', 'sending_state.@type', 'can_be_deleted_for_all_users', 'reply_to.@type', 'reply_to.message_id', 'reply_to.quote.text.text']),
-          reason: 'what this looks at is read at all');
-    });
-  });
 
   // An edit makes the message again as it would have been had it come so: it is held against the same message, come to
   // another Telegram that has heard the same of everyone.
@@ -555,7 +459,7 @@ void main() {
       expect(_all(held(tg, _group, 10)), {
         'id': '10', 'localId': null, 'text': 'here with @amy', 'date': DateTime.fromMillisecondsSinceEpoch((_t0 + 7) * 1000), 'mine': false,
         'sender': 'Anna', 'senderId': '$_ann', 'state': 'sent',
-        'media': [('photo', 502, null, '/tg/photos/502.jpg', null, 60000, 1280, 960, 0, null, null)],
+        'media': [('photo', held(tg, _group, 10).media.single.fileId, 'image/jpeg', '/tg/photos/502.jpg', null, 60000, 1280, 960, 0, null, null)],
         'reactions': [('👍', 3, false)],
         'replyTo': '5', 'replyText': 'come along', 'replySender': null,
         'event': false, 'edited': true, 'versions': ['with @amy'],
@@ -573,7 +477,7 @@ void main() {
         td.say(e);
       }
       await settle();
-      expect((held(tg, _group, 10), tg.messagesOf('$_group').length, tg.messagesOf('$_ann').length, tg.debugRaw.length), (was, 1, 0, 1));
+      expect((held(tg, _group, 10), tg.messagesOf('$_group').length, tg.messagesOf('$_ann').length), (was, 1, 0));
     });
 
     test('followed in a topic after an edit as before it', () async {
@@ -601,9 +505,9 @@ void main() {
 
     test('deleted, sent under its real id, gone with its chat, or with the account', () async {
       final (tg, td) = await signedIn();
-      Future<List<InboxMessage>> come() async {
+      Future<List<InboxMessage>> come({int from = 10}) async {
         for (var i = 0; i < 40; i++) {
-          td.say(_comes(message(10 + i)));
+          td.say(_comes(message(from + i)));
         }
         await settle();
         expect(tg.messagesOf('$_group'), hasLength(40));
@@ -611,8 +515,9 @@ void main() {
       }
 
       final all = await come();
-      int noted(Iterable<InboxMessage> gone) => gone.where((m) => tg.canDeleteForEveryone('$_group', m)).length;
-      int kept(Iterable<InboxMessage> gone) => gone.where((m) => tg.debugRaw.containsKey('$_group/${m.id}')).length;
+      // Of those that are held.
+      int noted(Iterable<InboxMessage> of) => tg.messagesOf('$_group').where((m) => of.any((it) => it.id == m.id) && tg.canDeleteForEveryone('$_group', m)).length;
+      int kept(Iterable<InboxMessage> gone) => gone.where((m) => tg.messagesOf('$_group').any((it) => it.id == m.id)).length;
       expect((noted(all), kept(all)), (40, 40));
       // Ten deleted here, of which TDLib then says so too; ten elsewhere; ten sent.
       for (var i = 0; i < 10; i++) {
@@ -642,13 +547,13 @@ void main() {
       await tg.deleteChat('$_group');
       perf('tele22', 'messages gone with their chat, of 20, still noted as ones to delete for everyone', noted(still), 'messages');
       expect((tg.messagesOf('$_group').length, kept([...all, ...still]), noted([...all, ...still])), (0, 0, 0));
-      expect((tg.canDeleteForEveryone('$like', tg.messagesOf('$like').single), tg.debugRaw.keys.join()), (true, '$like/10'));
+      expect(tg.canDeleteForEveryone('$like', tg.messagesOf('$like').single), isTrue);
 
-      final again = await come();
+      final again = await come(from: 2000);
       expect((noted(again), kept(again)), (40, 40), reason: 'the chat back, and its messages');
       await tg.signOut();
       perf('tele22', 'messages of an account signed out of, of 40, still noted as ones to delete for everyone', noted(again), 'messages');
-      expect((tg.debugRaw.length, noted(again)), (0, 0));
+      expect((kept(again), noted(again)), (0, 0));
     });
 
     test('not sent, or not to be deleted: here, so with all it had', () async {
@@ -686,28 +591,16 @@ void main() {
     List<Object?> card(InboxProfile? p) => [p?.network, p?.id, p?.name, p?.username, p?.bio, p?.status, p?.avatar, p?.number, p?.bot, p?.seen];
     int asked(FakeTd td, String type) => td.types.where((t) => t == type).length;
 
-    /// However each person came, none is kept whole: neither what is read of them nowhere here nor the rest of their
-    /// picture.
-    void trimmed(Telegram tg) {
-      expect(tg.debugPeople.values.expand((u) => u.keys), isNot(contains('language_code')));
-      expect(tg.debugPeople.values.expand((u) => (u['profile_photo'] as Json? ?? const {}).keys), everyElement('small'));
-    }
-
     test('1,000 people with a picture', () async {
       final (tg, td) = await signedIn();
       for (var i = 0; i < 1000; i++) {
         td.say(_tells(_user(5001 + i, first: 'Person $i', last: 'Of the crowd', names: ['person_$i'], photo: 100000 + i * 10)));
       }
       await settle();
-      double each() => _bytes([for (var i = 0; i < 1000; i++) tg.debugPeople[5001 + i]]) / 1000;
-      perf('tele21', 'TDLib\'s JSON that stays of each of 1,000 people with a picture', each(), 'bytes');
-      expect(each(), lessThan(450));
       for (var i = 0; i < 1000; i++) {
         td.say(_down(100000 + i * 10, '/tg/profile_photos/$i.jpg'));
       }
       await settle();
-      perf('tele21', 'TDLib\'s JSON that stays of each of them once their picture has come down', each(), 'bytes');
-      expect(each(), lessThan(450));
       expect([for (var i = 0; i < 1000; i++) tg.faceOf('${5001 + i}')], [for (var i = 0; i < 1000; i++) '/tg/profile_photos/$i.jpg']);
     });
 
@@ -717,7 +610,6 @@ void main() {
       final row = tg.chatById('$_ann')!;
       var told = 0;
       tg.addListener(() => told++);
-      Telegram.debugRows = 0;
       for (var i = 0; i < 100; i++) {
         td.say(_tells(_user(_ann, first: 'Ann', more: switch (i % 5) {
           0 => {'accent_color_id': 100 + i},
@@ -730,9 +622,8 @@ void main() {
         tg.chats;
       }
       perf('tele21', 'tellings of the whole network for 100 updates of a person in what is read nowhere here (colours, premium, stars)', told, 'notifications');
-      perf('tele21', 'chats\' rows made for them, the list read after each', Telegram.debugRows, 'rows');
-      expect((told, Telegram.debugRows), (0, 0));
       final now = tg.chatById('$_ann')!;
+      expect((told, identical(now, row)), (0, true));
       expect((now.title, now.stranger, now.flag, now.service, now.avatar), (row.title, row.stranger, row.flag, row.service, row.avatar));
     });
 
@@ -764,6 +655,9 @@ void main() {
         told = 0;
         td.say(_tells(user));
         await settle();
+        // Looked at, a picture that isn't here is asked for.
+        there();
+        await settle();
         expect((told, there()), (1, true), reason: what);
         // The same said again, but for when they were on: told to nobody.
         td.say(_tells({...user, 'status': {'@type': 'userStatusOffline', 'was_online': _t0}}));
@@ -778,7 +672,9 @@ void main() {
       people.map(_tells).forEach(td.say);
       await settle();
       // Ann's face is asked for by the list and comes down; Bo's is asked for, and waited for, by his card.
-      expect((tg.faceOf('$_ann'), td.sent.last['file_id']), (null, 700));
+      expect(tg.faceOf('$_ann'), isNull);
+      await settle();
+      expect(td.sent.last['file_id'], 700);
       td.say(_down(700, '/tg/profile_photos/700.jpg'));
       expect((await tg.profileOf(user: '$_bo'))!.avatar, '/tg/profile_photos/710.jpg');
       await settle();
@@ -825,12 +721,11 @@ void main() {
               });
       expect(card(await tg.profileOf(user: '11')), cards.first);
       expect(asked(td, 'getUser'), 1);
-      expect([for (final p in (await tg.groupDetails('$_group'))!.people) (p.id, p.name, p.number)], [('12', 'Kim', null), ('11', 'Jo Park', '+1 555 000 1111'), ('14', 'Lee', null)]);
+      expect([for (final p in (await tg.groupDetails('$_group'))!.people) (p.id, p.name, p.number)], [('12', 'Kim', null), ('11', 'Jo Park', '+15550001111'), ('14', 'Lee', null)]);
       expect(asked(td, 'getUser'), 3, reason: 'those not known yet');
       expect([for (final u in people) card(await tg.profileOf(user: '${u['id']}'))], cards);
       expect([for (final u in people) tg.faceOf('${u['id']}')], ['/tg/profile_photos/720.jpg', '/tg/profile_photos/kim.jpg', null, null]);
       expect(asked(td, 'getUser'), 4);
-      trimmed(tg);
     });
 
     test('a search finds someone known already, and asks for the rest', () async {
@@ -851,8 +746,8 @@ void main() {
       List<Object?> all() => [for (final c in tg.contacts) (c.network, c.id, c.name, c.number, c.avatar, c.handle)];
       const there = [('telegram', '12', '@kim', null, null, '@kim'), ('telegram', '11', 'Jo Park', '+15551230001', '/tg/profile_photos/720.jpg', '@jopark')];
       expect(all(), there);
+      await settle();
       expect(asked(td, 'getUser'), 2);
-      trimmed(tg);
       expect(td.sent.where((r) => r['@type'] == 'downloadFile').map((r) => r['file_id']), [730], reason: 'the picture not here yet, once');
       people.map(_tells).forEach(td.say);
       await settle();

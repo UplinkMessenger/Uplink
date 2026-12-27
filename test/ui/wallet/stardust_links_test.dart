@@ -13,16 +13,13 @@ const _wallet = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const _tx = '0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060';
 
 void main() {
-  const chain = StardustChain.monadTestnet;
+  final chain = StardustChain.chain;
 
   test('the explorer\'s pages: a transaction, an address, the token and one wallet\'s Stardust', () {
     expect(chain.txPage(_tx), 'https://testnet.monadscan.com/tx/$_tx');
-    expect(chain.addressPage(chain.bridge!), 'https://testnet.monadscan.com/address/0x792F43eF83F90c3577ee06D5C96921568E7e948D');
-    expect(chain.tokenPage, 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab');
-    expect(chain.holdingsPage(_wallet), 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab?a=$_wallet');
-    // Not deployed on Monad's main network yet: no token page to offer.
-    expect(StardustChain.monad.tokenPage, isNull);
-    expect(StardustChain.monad.explorer, 'https://monadscan.com');
+    expect(chain.addressPage(StardustChain.bridge), 'https://testnet.monadscan.com/address/0x792F43eF83F90c3577ee06D5C96921568E7e948D');
+    expect(StardustChain.tokenPage, 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab');
+    expect(StardustChain.holdingsPage(_wallet), 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab?a=$_wallet');
   });
 
   for (final direction in TextDirection.values) {
@@ -44,7 +41,7 @@ void main() {
         await tester.tap(find.byKey(ValueKey(key)));
         await tester.pump();
       }
-      expect(opened, [chain.txPage(_tx), chain.holdingsPage(_wallet), chain.tokenPage, chain.addressPage(chain.bridge!)]);
+      expect(opened, [chain.txPage(_tx), StardustChain.holdingsPage(_wallet), StardustChain.tokenPage, chain.addressPage(StardustChain.bridge)]);
 
       // The hash reads left to right either way; the row's mark sits at its start, the right when mirrored.
       final hash = find.text('0x5c50…2060');

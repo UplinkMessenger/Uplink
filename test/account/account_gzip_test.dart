@@ -1,16 +1,14 @@
 import 'dart:convert';
+import 'dart:io' as io;
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
-import 'package:uplink_crypto/gzip.dart';
-import 'package:uplink_crypto/gzip_io.dart' as io;
-import 'package:uplink_crypto/gzip_web.dart' as web;
 import 'package:uplink_crypto/crypto.dart';
 
-/// gzip for the account's backup (packages/uplink_crypto/lib/gzip.dart): a backup packed on a phone is
-/// opened in a browser and one packed in a browser on a phone, so each half must open what the other packed.
+/// gzip for the account's backup, by the core: held to dart:io's own, which packed every backup made before it.
 void main() {
   final rnd = Random(7);
   final samples = <String, List<int>>{
@@ -22,46 +20,29 @@ void main() {
     'one byte over and over': List<int>.filled(300000, 0x61),
   };
 
-  test('where this runs, the backup\'s gzip is dart:io\'s own', () {
-    expect(identical(gzip, io.gzip), isTrue);
-    expect(identical(gzip, web.gzip), isFalse);
-  });
-
-  for (final MapEntry(key: name, value: clear) in samples.entries) {
-    test('each half opens what the other packed: $name', () {
-      final byIo = io.gzip.encode(clear), byWeb = web.gzip.encode(clear);
-      // Both are gzip: its two magic bytes, and deflate.
-      expect(byIo.sublist(0, 3), [0x1f, 0x8b, 8]);
-      expect(byWeb.sublist(0, 3), [0x1f, 0x8b, 8]);
-      expect(web.gzip.decode(byIo), clear);
-      expect(io.gzip.decode(byWeb), clear);
-      expect(web.gzip.decode(byWeb), clear);
-      expect(io.gzip.decode(byIo), clear);
-      // And neither is the worse packer by much: the relay keeps a limited size.
-      expect(byWeb.length, lessThan(byIo.length * 1.1 + 32));
+  for (final MapEntry(key: name, value: said) in samples.entries) {
+    test('each opens what the other packed: $name', () {
+      final clear = Uint8List.fromList(said), theirs = Uint8List.fromList(io.gzip.encode(clear)), ours = core.gzip(clear);
+      expect(ours.sublist(0, 3), [0x1f, 0x8b, 8]);
+      expect(core.gunzip(theirs), clear);
+      expect(core.gunzip(ours), clear);
+      expect(io.gzip.decode(ours), clear);
+      // And it is no worse a packer by much: the relay keeps a limited size.
+      expect(ours.length, lessThan(theirs.length * 1.1 + 32));
     });
   }
 
-  test('a pack that was changed is refused by both, and one cut short by the browser\'s', () {
-    final clear = samples['friends and circles that pack well']!;
-    for (final packed in [io.gzip.encode(clear), web.gzip.encode(clear)]) {
-      final bent = Uint8List.fromList(packed)..[packed.length ~/ 2] ^= 0x10;
-      // The last eight bytes say what the whole should hash to and how long it is.
-      final wrongSum = Uint8List.fromList(packed)..[packed.length - 6] ^= 1;
-      final wrongLength = Uint8List.fromList(packed)..[packed.length - 2] ^= 1;
-      for (final bad in [bent, wrongSum, wrongLength, utf8.encode('not gzip at all')]) {
-        expect(() => io.gzip.decode(bad), throwsA(anything));
-        expect(() => web.gzip.decode(bad), throwsA(anything));
-      }
-      // dart:io's hands back what it could read of one cut short, or with more after it; the browser's refuses those
-      // too. A backup is unpacked only after its seal has shown it whole, so neither is ever asked.
-      for (final bad in [packed.sublist(0, packed.length - 3), packed.sublist(0, packed.length ~/ 2), [...packed, 0], const <int>[]]) {
-        expect(() => web.gzip.decode(bad), throwsA(anything));
-      }
+  test('one that was changed or cut short is refused', () {
+    final packed = core.gzip(Uint8List.fromList(samples['friends and circles that pack well']!));
+    for (final at in [packed.length ~/ 2, packed.length - 6, packed.length - 2]) {
+      expect(core.gunzip(Uint8List.fromList(packed)..[at] ^= 1), isNull, reason: 'changed at $at');
+    }
+    for (final length in [0, 5, packed.length ~/ 2, packed.length - 3]) {
+      expect(core.gunzip(packed.sublist(0, length)), isNull, reason: 'cut to $length');
     }
   });
 
-  test('a backup packed by either half is the same backup to the other', () {
+  test('a backup packed before opens now, and what can\'t be read is no backup', () {
     final backup = AccountBackup(
       words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'.split(' '),
       identity: NetCrypto.hex(NetKeys.generate().scalar),
@@ -74,16 +55,8 @@ void main() {
       circles: const [{'s': 'seed', 'n': 'Family'}],
       at: DateTime.fromMillisecondsSinceEpoch(1790000000000),
     );
-    // As AccountBackup.pack and unpack do it, with the browser's gzip in place of this device's.
-    final packedByWeb = Uint8List.fromList(web.gzip.encode(utf8.encode(jsonEncode(backup.toJson()))));
-    final here = AccountBackup.unpack(packedByWeb);
-    expect(here, isNotNull);
-    expect(here!.toJson(), backup.toJson());
-    final there = AccountBackup.fromJson(jsonDecode(utf8.decode(web.gzip.decode(backup.pack()))));
-    expect(there, isNotNull);
-    expect(there!.toJson(), backup.toJson());
-    // And what can't be read is no backup, as before.
-    expect(AccountBackup.unpack(Uint8List.fromList(packedByWeb)..[packedByWeb.length ~/ 2] ^= 0x10), isNull);
+    expect(AccountBackup.unpack(Uint8List.fromList(io.gzip.encode(utf8.encode(jsonEncode(backup.toJson())))))?.toJson(), backup.toJson());
+    expect(jsonDecode(utf8.decode(io.gzip.decode(backup.pack()))), backup.toJson());
     expect(AccountBackup.unpack(utf8.encode('not gzip at all')), isNull);
   });
 }

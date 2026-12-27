@@ -14,6 +14,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:uplink_icons/svg_path.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// One badge beside a name, the one its holder chose.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -76,9 +77,11 @@ void main() {
     expect(b.shownOf('z'), isNull);
   });
 
-  test('your own: the one the relay says you chose', () {
+  test('your own: the one the relay says you chose', () async {
     final me = Me.forTest();
-    me.hear({'dir': 'souls', 'n': 5, 'special': ['alpha', 'bughunter'], 'show': 'alpha'});
+    await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    addTearDown(me.seat.end);
+    await me.hear({'dir': 'souls', 'n': 5, 'special': ['alpha', 'bughunter'], 'show': 'alpha'});
     expect(me.showcase, 'alpha');
   });
 

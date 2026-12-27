@@ -93,8 +93,8 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         DeskSecurityKey.make(args) { result($0) }
       case "lockKeyAsk":
         DeskSecurityKey.ask(args) { result($0) }
-      // What the message field has on a Mac that the phone has from Android: pictures to choose, the Mac's own
-      // emoji, and a voice message to record and to play (DeskSound.swift).
+      // What the message field has on a Mac that the phone has from Android: pictures to choose, and a voice
+      // message to record and to play (DeskSound.swift).
       case "pickPictures":
         self?.pickPictures(most: args["most"] as? Int ?? 5) { result($0) }
       // Waking the app while it is closed (lib/standalone/wake.dart): asked once, then Apple's token comes to
@@ -106,9 +106,6 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
             result(granted)
           }
         }
-      case "emoji":
-        // The iPhone's keyboard has its own emoji key.
-        result(nil)
       case "voiceStart":
         DeskSound.shared.start(most: args["bytes"] as? Int ?? 0) { result($0) }
       case "voiceLevel":
@@ -128,7 +125,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         result(nil)
       case "voiceLength":
         result((args["bytes"] as? FlutterStandardTypedData).map { DeskSound.length(of: $0.data) } ?? 0)
-      // A video in a message (DeskVideo.swift): a picture of where it starts, and a window that plays it.
+      // A video in a message (DeskVideo.swift): a picture of where it starts.
       case "videoPreview":
         guard let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data else { return result(nil) }
         let id = args["id"] as? Int ?? 0, ext = args["ext"] as? String ?? "mp4"
@@ -136,9 +133,6 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
           let made = DeskVideo.preview(data: bytes, id: id, ext: ext)
           DispatchQueue.main.async { result(made) }
         }
-      case "videoPlay":
-        guard let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data else { return result("no video") }
-        result(DeskVideo.shared.play(data: bytes, id: args["id"] as? Int ?? 0, ext: args["ext"] as? String ?? "mp4", title: args["title"] as? String ?? "Video"))
       case "browse":
         self?.browse()
         result(nil)

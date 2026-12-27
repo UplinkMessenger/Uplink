@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 
 import 'disk_cache.dart';
@@ -7,17 +7,16 @@ import 'disk_cache.dart';
 export 'disk_cache.dart' show DiskGroup, DiskUsage;
 
 /// Supported cache size limits in MiB; null means Off.
-const fileCacheSizeChoices = <int?>[null, 256, 1024, 2048, 5120];
+final fileCacheSizeChoices = List<int?>.unmodifiable(_choices.sizes);
 
 /// Supported cache expiry windows in days since last written; null means Off.
-const fileCacheExpiryChoices = <int?>[null, 7, 14, 30, 90];
+final fileCacheExpiryChoices = List<int?>.unmodifiable(_choices.expiry);
+final _choices = core.filesCacheChoices();
 
 /// Whether changing from [current] to [next] enables or tightens eviction,
 /// which may remove cached files immediately when applied.
 bool cachePolicyTightens(CacheLimits current, CacheLimits next) {
-  final tighterLimit = next.limitMiB != null && (current.limitMiB == null || next.limitMiB! < current.limitMiB!);
-  final tighterDays = next.days != null && (current.days == null || next.days! < current.days!);
-  return tighterLimit || tighterDays;
+  return core.filesCacheTighter(current._value, next._value);
 }
 
 /// Per-profile limits for files that can be downloaded again. Both are opt-in
@@ -27,11 +26,12 @@ class CacheLimits {
 
   final int? limitMiB;
   final int? days;
-  bool get enabled => limitMiB != null || days != null;
-  int? get _bytes => limitMiB == null ? null : limitMiB! << 20;
-  Duration? get _age => days == null ? null : Duration(days: days!);
+  bool get enabled => _schedule(running: true).every != null;
 
-  bool get _valid => fileCacheSizeChoices.contains(limitMiB) && fileCacheExpiryChoices.contains(days);
+  core.FileCacheSchedule _schedule({required bool running, bool streams = false}) =>
+      core.filesCacheSchedule(limits: _value, running: running, streams: streams);
+
+  core.FilesLimits get _value => (mib: limitMiB, days: days);
 }
 
 /// Owns maintenance for one FilesStore. Never point this at the whole profile
@@ -74,12 +74,9 @@ class FileCacheManager {
     final type = await FileSystemEntity.type(file.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return _limits = const CacheLimits();
     if (type != FileSystemEntityType.file) throw const FormatException();
-    final json = jsonDecode(await file.readAsString());
-    if (json case {'version': 1, 'limitMiB': final int? limit, 'days': final int? days}) {
-      final limits = CacheLimits(limitMiB: limit, days: days);
-      if (limits._valid) return _limits = limits;
-    }
-    throw const FormatException();
+    final found = core.filesCacheRead(await file.readAsString());
+    if (found == null) throw const FormatException();
+    return _limits = CacheLimits(limitMiB: found.mib, days: found.days);
   }
 
   Future<DiskUsage> inspect() => _queue(() => _scan());
@@ -87,14 +84,15 @@ class FileCacheManager {
 
   Future<DiskUsage> configure(CacheLimits limits) => _queue(() async {
     if (_browser) return const DiskUsage();
-    if (!limits._valid) throw ArgumentError.value(limits);
+    final policy = core.filesCacheWrite(limits._value);
+    if (policy == null) throw ArgumentError.value(limits);
     final file = _file;
     await file.parent.create(recursive: true);
     final tmp = File('${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.new');
     // Keep an interrupted write separate from the last working policy.
     await tmp.create(exclusive: true);
     try {
-      await tmp.writeAsString(jsonEncode({'version': 1, 'limitMiB': limits.limitMiB, 'days': limits.days}), flush: true);
+      await tmp.writeAsString(policy, flush: true);
       await tmp.rename(file.path);
     } catch (_) {
       if (await tmp.exists()) await tmp.delete();
@@ -121,17 +119,19 @@ class FileCacheManager {
 
   void _schedule() {
     _daily?.cancel();
-    if (_running && _limits?.enabled == true) {
-      _daily = Timer.periodic(const Duration(days: 1), (_) => unawaited(_maintain()));
+    final every = _limits?._schedule(running: _running).every;
+    if (every != null) {
+      _daily = Timer.periodic(Duration(milliseconds: every), (_) => unawaited(_maintain()));
     }
   }
 
   /// Coalesce bursts of transfers and give the caller time to use a newly
   /// returned path. A long transfer or live player stays protected by _busy.
   void added() {
-    if (!_running || _limits?.enabled != true) return;
+    final quiet = _limits?._schedule(running: _running).quiet;
+    if (quiet == null) return;
     _pending?.cancel();
-    _pending = Timer(const Duration(minutes: 1), () {
+    _pending = Timer(Duration(milliseconds: quiet), () {
       _pending = null;
       unawaited(_maintain());
     });
@@ -141,7 +141,7 @@ class FileCacheManager {
     try {
       await _queue(() async {
         final limits = await _read();
-        if (_running && limits.enabled) await _scan(limits: limits, automatic: true);
+        if (limits._schedule(running: _running).every != null) await _scan(limits: limits, automatic: true);
       });
     } catch (_) {
       // An unreadable policy must never default to destructive eviction.
@@ -161,12 +161,13 @@ class FileCacheManager {
     bool streamsOnly = false,
   }) async {
     if (_browser) return const DiskUsage();
+    final policy = limits._schedule(running: _running, streams: streamsOnly);
     final result = await sweepDiskCache(
       _cache(),
       busy: (id) => (automatic && !_running) || _busy(id),
       clear: clear,
-      limitBytes: streamsOnly ? 1 << 30 : limits._bytes,
-      maxAge: streamsOnly ? const Duration(days: 14) : limits._age,
+      limitBytes: policy.bytes,
+      maxAge: policy.age == null ? null : Duration(milliseconds: policy.age!),
       streamsOnly: streamsOnly,
     );
     if (result.removed > 0) _changed();

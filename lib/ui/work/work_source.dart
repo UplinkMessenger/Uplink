@@ -2,6 +2,7 @@
 /// in it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 
 import '../../app_state.dart';
@@ -109,7 +110,7 @@ class CircleWork extends WorkSource {
   final Notion circle;
   final MyWork? mine;
 
-  static NotionLink _link(WorkLink l) => NotionLink.of(l.url) ?? NotionLink(id: l.id, url: l.url, board: l.kind == WorkKind.board);
+  static NotionLink _link(WorkLink l) => NotionLink(id: l.id, url: l.source, board: l.kind == WorkKind.board);
 
   @override
   Listenable get changes => mine?.changes ?? const _Never();
@@ -133,11 +134,11 @@ class CircleWork extends WorkSource {
       // The circle's token needs none of theirs: a vault that can't be read doesn't stand in its way.
       await mine?.prepare();
     } on WorkError catch (_) {}
-    if (mine != null && mine.reads(link)) {
+    if (mine != null && core.workCircleSource(mine.reads(link), null) == 'mine') {
       try {
         return await mine.read(link, fresh: fresh);
       } on WorkError catch (e) {
-        if (e.trouble == WorkTrouble.cancelled) rethrow;
+        if (core.workCircleSource(true, e.trouble.name) == 'stop') rethrow;
         // None of theirs opens it: the circle's may.
       }
     }
@@ -179,11 +180,18 @@ abstract final class WorkHere {
 
   /// Who would be asked about [link] here; null where there is nobody to ask, as in a browser, which none of the apps but
   /// GitHub answers.
-  static WorkSource? source(AppState app, WorkLink link) {
-    if (link.service == WorkService.github) return gitHub(app) ? GitHubWork(GitHub.forUser(app.choice('acct_address', ''))) : null;
-    return PlatformInfo.isWeb ? null : MyWork(of(app));
-  }
+  static String _reader(AppState app, WorkService service) =>
+      core.workPageSource(service: service.name, web: PlatformInfo.isWeb, github: gitHub(app));
 
-  /// Whether an account of [s] is connected, or GitHub's plugin is on.
-  static bool reads(AppState app, WorkService s) => s == WorkService.github ? gitHub(app) : !PlatformInfo.isWeb && of(app).of(s).isNotEmpty;
+  static WorkSource? source(AppState app, WorkLink link) => switch (_reader(app, link.service)) {
+    'github' => GitHubWork(GitHub.forUser(app.choice('acct_address', ''))),
+    'mine' => MyWork(of(app)),
+    _ => null,
+  };
+
+  static bool reads(AppState app, WorkService s) => switch (_reader(app, s)) {
+    'github' => true,
+    'mine' => of(app).of(s).isNotEmpty,
+    _ => false,
+  };
 }

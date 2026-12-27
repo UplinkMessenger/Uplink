@@ -1,5 +1,4 @@
-// The Dart side of a contract with the Rust search: both must give the answers in
-// native/uplink_compute/fixtures/search_v1.json, which native/uplink_compute/tests/search_v1.rs reads too.
+// Messages found on the screen as native/core/vectors/search_v1.json says, which the core is held to as well.
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,7 +10,7 @@ import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import '../../support/search_pilot.dart';
 
 void main() {
-  final data = jsonDecode(File('native/uplink_compute/fixtures/search_v1.json').readAsStringSync()) as Map;
+  final data = jsonDecode(File('native/core/vectors/search_v1.json').readAsStringSync()) as Map;
   test('v1 limits and malformed UTF-16 round trips', () {
     expect(data['version'], 1);
     expect(data['limit'], CommandPalette.peopleMost);
@@ -20,6 +19,12 @@ void main() {
       expect(fold(raw).codeUnits, row['folded']);
       expect(utf8.decode(utf8.encode(raw)), isNot(raw), reason: 'conversion would silently replace a code unit');
     }
+  });
+
+  test('fold keeps isolated surrogates between valid pairs and folds each surrounding span', () {
+    const input = 'A\ud800B🚀\udfff\ud800’’\udfffZ';
+    expect(fold(input).codeUnits, "a\ud800b🚀\udfff\ud800''\udfffz".codeUnits);
+    expect(fold('A\u{10400}B'), 'a\u{10428}b');
   });
 
   testWidgets('a source edit during typing refreshes the latest query, then deletion removes the match', (t) async {

@@ -41,7 +41,7 @@ extension _DriveNavigation on _FilesSpaceScreenState {
           returnToFiles();
           openDealLinks(context, _c, store: _store);
         },
-        onNewFolder: !canFolder || SpaceFile.folderNames(_folder).length >= SpaceFile.maxDepth
+        onNewFolder: !canFolder || !core.filesCanNest(_folder)
             ? null
             : () {
                 returnToFiles();
@@ -79,10 +79,10 @@ class _DriveSidebar extends StatefulWidget {
 }
 
 class _DriveSidebarState extends State<_DriveSidebar> {
-  final _expanded = <String>{};
-  final _children = <String?, List<String>>{};
-  final _types = <FileKind, int>{};
-  final _visible = <String>[];
+  late core.FileDriveIndex _indexData;
+  late Set<String?> _parents;
+  Set<String> _expanded = {};
+  late List<String> _visible;
 
   @override
   void initState() {
@@ -102,37 +102,17 @@ class _DriveSidebarState extends State<_DriveSidebar> {
 
   // Build this once per files snapshot. A folder disclosure only walks visible branches.
   void _index() {
-    _children.clear();
-    for (final path in widget.space.folders) {
-      (_children[SpaceFile.folderParent(path)] ??= []).add(path);
-    }
-    for (final paths in _children.values) {
-      paths.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    }
-    _types.clear();
-    for (final file in widget.snapshot.values) {
-      _types.update(file.kind, (n) => n + 1, ifAbsent: () => 1);
-    }
-    _expanded.removeWhere((p) => !_children.containsKey(p));
-    _reveal();
+    _indexData = core.filesDriveIndex(widget.space.folders.toList(), [for (final file in widget.snapshot.values) file.kind.index]);
+    _parents = {for (final branch in _indexData.branches) branch.parent};
+    _reveal(refresh: true);
   }
 
-  void _reveal() {
-    final folder = widget.folder;
-    if (folder != null) _expanded.addAll(SpaceFile.folderLine(folder));
-    _flatten();
-  }
-
-  void _flatten() {
-    _visible.clear();
-    void append(String? parent) {
-      for (final path in _children[parent] ?? const <String>[]) {
-        _visible.add(path);
-        if (_expanded.contains(path)) append(path);
-      }
-    }
-
-    append(null);
+  void _reveal({String? toggle, bool refresh = false}) {
+    final rows = core.filesDriveRows(
+      branches: _indexData.branches, open: _expanded.toList(), show: toggle == null ? widget.folder : null, toggle: toggle, refresh: refresh,
+    );
+    _expanded = rows.open.toSet();
+    _visible = rows.visible;
   }
 
   @override
@@ -141,6 +121,7 @@ class _DriveSidebarState extends State<_DriveSidebar> {
     final quota = widget.space.info;
     final folder = widget.folder;
     final kind = widget.kind;
+    final types = core.filesDriveTypes(_indexData.counts, kind?.index).map((i) => FileKind.values[i]);
     Widget section(String label, [Widget? action]) => Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(1)),
       child: SizedBox(
@@ -214,7 +195,7 @@ class _DriveSidebarState extends State<_DriveSidebar> {
                     selected: path == folder,
                     count: widget.space.countsUnder(path).$1,
                     depth: SpaceFile.folderNames(path).length - 1,
-                    disclosure: !_children.containsKey(path)
+                    disclosure: !_parents.contains(path)
                         ? null
                         : IconTap(
                             key: ValueKey('drive-toggle-$path'),
@@ -223,30 +204,26 @@ class _DriveSidebarState extends State<_DriveSidebar> {
                             label: open ? 'Collapse $name' : 'Expand $name',
                             box: 26,
                             size: 14,
-                            onPressed: () => setState(() {
-                              if (!_expanded.remove(path)) _expanded.add(path);
-                              _flatten();
-                            }),
+                            onPressed: () => setState(() => _reveal(toggle: path)),
                           ),
                     onPressed: () => widget.onBrowse(path, null),
                     onMenu: () => widget.onMenu(path),
                   ));
                 },
               ),
-              if (_types.isNotEmpty || kind != null)
+              if (types.isNotEmpty)
                 SliverList.list(
                   children: [
                     section('File types'),
-                    for (final type in FileKind.values)
-                      if (_types.containsKey(type) || kind == type)
-                        _DriveRow(
-                          key: ValueKey('drive-type-${type.name}'),
-                          label: type.plural,
-                          icon: FileBadge(kind: type, size: 24),
-                          count: _types[type] ?? 0,
-                          selected: type == kind,
-                          onPressed: () => widget.onBrowse(null, type),
-                        ),
+                    for (final type in types)
+                      _DriveRow(
+                        key: ValueKey('drive-type-${type.name}'),
+                        label: type.plural,
+                        icon: FileBadge(kind: type, size: 24),
+                        count: _indexData.counts[type.index],
+                        selected: type == kind,
+                        onPressed: () => widget.onBrowse(null, type),
+                      ),
                   ],
                 ),
             ],

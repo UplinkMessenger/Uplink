@@ -40,7 +40,8 @@ void main() {
   });
 
   test('each model uses different instructions and cached answers for the dashboard, chat map and ordinary summaries', () async {
-    const text = 'You: Dinner tonight?\nMaya: I found a place near the station\nMaya: Still on for 7?';
+    // A map checks numbers against its transcript. Include both call markers.
+    const text = 'You: Dinner tonight?\nMaya: I found 2 places near the station, 1 is open\nMaya: Still on for 7?';
     Qwen.debugAsk = (system, user, {json = false}) async {
       asked.add((system: system, user: user, json: json));
       return '**Recap:** Maya asks\nabout dinner. (${asked.length})';

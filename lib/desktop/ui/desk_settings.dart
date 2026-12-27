@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapita
 import '../../ui/common/boned.dart';
 import '../../ui/shell/whats_new.dart' show showWhatsNew;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../platform.dart';
 import 'package:glacier/glacier.dart';
@@ -51,14 +52,14 @@ class DeskSettings extends ChangeNotifier {
   ({int conversations, int bytes})? kept;
 
   /// When it was last counted; and this has been disposed of, so a count that comes late tells nobody.
-  DateTime _counted = DateTime.fromMillisecondsSinceEpoch(0);
+  int _counted = 0;
   bool _gone = false;
 
   /// Counts what is kept. Asked each time its row or its page is drawn, so it is counted no oftener than every few
   /// seconds unless [now].
   void countKept({bool now = false}) {
-    final at = DateTime.now();
-    if (!now && at.difference(_counted) < const Duration(seconds: 3)) return;
+    final at = core.deskCountAt(prior: _counted, now: DateTime.now().microsecondsSinceEpoch, force: now);
+    if (at == null) return;
     _counted = at;
     calls.cache.size().then((k) {
       if (_gone || k == kept) return;
@@ -462,18 +463,16 @@ class _AddressFieldState extends State<_AddressField> {
   void _save() {
     final d = widget.settings;
     final app = AppState.of(context);
-    final text = _address.text.trim();
-    // Left as it was (the field is left each time another row is pressed): nothing to say.
-    if (text == app.choice('peer', '')) return;
-    final peer = Peer.parse(text);
-    if (text.isNotEmpty && peer == null) {
+    final edit = core.deskPeerEdit(_address.text, app.choice('peer', ''));
+    if (edit.action == core.DeskPeerAction.keep) return;
+    if (edit.action == core.DeskPeerAction.reject) {
       toast(context, 'That isn\'t an address and a port, like 192.168.1.20:47811', tone: GlacierToastTone.danger);
       return;
     }
-    app.set('peer', text);
-    d.link.given = [...d.envPeers, ?peer];
+    app.set('peer', edit.text);
+    d.link.given = [...d.envPeers, if (edit.peer case final peer?) Peer(peer.host, peer.port)];
     d.link.look();
-    toast(context, text.isEmpty ? 'The phone is looked for by itself' : 'Saved. Trying it now.');
+    toast(context, edit.peer == null ? 'The phone is looked for by itself' : 'Saved. Trying it now.');
   }
 
   @override
@@ -536,8 +535,9 @@ List<Widget> _updatesPage(BuildContext context, DeskSettings d) {
   final u = d.updates;
   final here = u?.installed;
   if (u == null || here == null) return const [];
-  final ready = u.phase == MacUpdatePhase.ready;
-  final busy = u.phase == MacUpdatePhase.checking || u.phase == MacUpdatePhase.downloading || u.phase == MacUpdatePhase.restarting;
+  final action = core.deskUpdateButton(u.phase.name);
+  final ready = action == core.DeskUpdateButton.install;
+  final busy = action == core.DeskUpdateButton.busy;
   return [
     PaneSection(
       title: 'Uplink for $desktopName',
@@ -577,8 +577,8 @@ List<Widget> _aboutPage(BuildContext context, DeskSettings d, AppState app) {
     PaneSection(title: 'Uplink for $desktopName', children: [
       SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(d.link.app), onPress: () => versionTapped(context, app, updateRow: 'Look for an update', check: d.updates?.installed == null ? null : d.updates!.check)),
       // The release notes again (lib/ui/shell/whats_new.dart).
-      SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
-      SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
+      SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', onPress: () => showWhatsNew(context)),
+      SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', onPress: openDocs),
       // Only with a phone linked: a computer of its own sends and receives itself.
       if (d.link.phone != null) SettingRow(
         icon: _icon(LucideMore.smartphone),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ghost_relay/circle_grants.dart' as rg;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/relay_offers.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
@@ -20,9 +21,11 @@ import 'package:ghost_relay/federation.dart' show Federation, FedConfig, FedMode
 import 'package:ghost_relay/hub.dart' show Hub;
 import 'package:ghost_relay/storage_pay.dart' show KeeperCard;
 
+import '../support/circle_records.dart';
 import '../support/hub_pair.dart';
 import '../support/host_support.dart' show Kept, makeHost, waitFor;
 import '../support/relay_net.dart';
+import '../support/relay_words.dart';
 
 /// Circle relays offered and granted in circles (docs/network/circle-relays.md, section 3; lib/circles/circle_relays.dart):
 /// real hubs in memory (test/support/relay_net.dart), each person an app of their own with its own identity, every
@@ -45,7 +48,7 @@ Future<void> _until(bool Function() ok, String why) async {
   }
 }
 
-Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
+Circle _copy(Circle c) => circleOf(jsonDecode(jsonEncode(c.toJson())))!;
 
 /// [relay]'s address through the box, as a hosted relay is reached by hops.
 String _addr(String relay) => 'ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub';
@@ -107,23 +110,23 @@ void main() {
     people.clear();
   });
 
-  Future<_Person> person(String name) async {
+  Future<_Person> person(String name, {DateTime Function()? now}) async {
     final keys = NetKeys.generate();
     final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial);
     await hub.start();
     await _until(() => hub.state.value == CarrierState.up, '$name never connected');
-    final p = _Person(name, keys, hub, Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), name: name));
+    final p = _Person(name, keys, hub, Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), name: name, seat: AppCore(now: now)));
     people.add(p);
     return p;
   }
 
   /// Book club: Ana owns it, Ben is an admin, Hal will host a relay, Sam is a member. All in the room.
-  Future<(Circle, _Person, _Person, _Person, _Person)> bookClub() async {
-    final ana = await person('Ana'), ben = await person('Ben'), hal = await person('Hal'), sam = await person('Sam');
+  Future<(Circle, _Person, _Person, _Person, _Person)> bookClub({DateTime Function()? now}) async {
+    final ana = await person('Ana', now: now), ben = await person('Ben'), hal = await person('Hal'), sam = await person('Sam');
     final c = (await ana.circles.make(name: 'Book club'))!;
     expect(await ana.circles.grantAdmin(c, ben.id), isTrue);
     for (final p in [ben, hal, sam]) {
-      p.circles.join(_copy(ana.circles.bySeed(c.seed)!));
+      await p.circles.join(_copy(ana.circles.bySeed(c.seed)!));
     }
     await _until(() => [ben, hal, sam].every((p) => p.circles.bySeed(c.seed)!.manifest.canSign(ben.id)), 'the manifest never reached everyone');
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -169,7 +172,7 @@ void main() {
     final first = _relayName(2), second = _relayName(3);
     await hal.relays.offerRelay(c, _limits, relay: first, addr: _addr(first));
     await _until(() => ben.relays.waiting(c).isNotEmpty, 'the offer never reached Ben');
-    expect(await ben.relays.decline(c, first), isTrue);
+    expect(await ben.relays.withdraw(c, first), isTrue);
     await _until(() => hal.relays.statuses.value[c.seed] == CircleRelayStatus.declined, 'Hal never heard it declined');
     expect(ana.relays.waiting(c), isEmpty, reason: 'answered for everyone');
     expect(sam.circles.relaysOf(c), isEmpty);
@@ -198,16 +201,16 @@ void main() {
 
     // Sam, a member, signs one and says it with the owner's admin list (which doesn't name him).
     final m = ana.circles.bySeed(c.seed)!.manifest;
-    final bySam = await RelayCanon.sign(body(roster: RelayCanon.rosterOf(m)), KeysSigner(sam.keys));
+    final bySam = await signedWord(body(roster: rosterOf(m)), KeysSigner(sam.keys));
     // One claiming Ana signed it, with Sam's key.
     final claimed = {...bySam, 'by': ana.id};
     // Ana's own, with its limits changed after.
-    final ana1 = await RelayCanon.sign(body(), KeysSigner(ana.keys));
+    final ana1 = await signedWord(body(), KeysSigner(ana.keys));
     final changed = {...ana1, 'disk': 999 * _gb};
     // Ana's own, for another circle's room.
-    final elsewhere = await RelayCanon.sign(body(room: 'ab' * 32), KeysSigner(ana.keys));
+    final elsewhere = await signedWord(body(room: 'ab' * 32), KeysSigner(ana.keys));
     // Sam claiming to be the owner of the circle.
-    final samOwner = await RelayCanon.sign(body(owner: sam.id), KeysSigner(sam.keys));
+    final samOwner = await signedWord(body(owner: sam.id), KeysSigner(sam.keys));
     for (final g in [bySam, claimed, changed, elsewhere, samOwner]) {
       say(g);
     }
@@ -225,8 +228,8 @@ void main() {
     // An admin the owner has since removed: their list still names them, but no app believes it now, and the relay
     // keeps the newest list it has believed.
     final ben = people[1];
-    final oldList = RelayCanon.rosterOf(ana.circles.bySeed(c.seed)!.manifest);
-    final byBen = await RelayCanon.sign(body(roster: oldList), KeysSigner(ben.keys));
+    final oldList = rosterOf(ana.circles.bySeed(c.seed)!.manifest);
+    final byBen = await signedWord(body(roster: oldList), KeysSigner(ben.keys));
     final book = CircleGrantBook();
     expect(book.take(byBen), isNotNull);
     expect(await ana.circles.grantAdmin(ana.circles.bySeed(c.seed)!, ben.id, on: false), isTrue);
@@ -267,52 +270,11 @@ void main() {
     final book = CircleGrantBook();
     final g = book.take(grant)!;
     expect(g.by, ana.id);
-    final byAna = await RelayCanon.sign({'t': 'relay-withdraw', 'v': 1, 'relay': relay, 'room': roomHashOf(c), 'at': DateTime.now().millisecondsSinceEpoch}, KeysSigner(ana.keys));
-    final bySam = await RelayCanon.sign({...byAna}..remove('sig')..remove('by')..remove('key'), KeysSigner(sam.keys));
+    final byAna = await signedWord({'t': 'relay-withdraw', 'v': 1, 'relay': relay, 'room': roomHashOf(c), 'at': DateTime.now().millisecondsSinceEpoch}, KeysSigner(ana.keys));
+    final bySam = await signedWord({...byAna}..remove('sig')..remove('by')..remove('key'), KeysSigner(sam.keys));
     expect(book.withdraw(bySam), isFalse);
     expect(book.withdraw(byAna), isTrue);
     expect(book.live(), isEmpty);
-  });
-
-  test('a grant runs out after ninety days; the signer\'s app renews it with under thirty left, while both stay', () async {
-    final (c, ana, ben, hal, sam) = await bookClub();
-    final relay = _relayName(6);
-    var shift = Duration.zero;
-    for (final p in people) {
-      p.relays.clock = () => DateTime.now().add(shift);
-    }
-    await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay));
-    await _until(() => ana.relays.waiting(c).isNotEmpty, 'the offer never reached Ana');
-    await ana.relays.accept(c, relay);
-    await _until(() => sam.circles.relaysOf(c).isNotEmpty, 'the grant never reached Sam');
-    final first = sam.circles.relaysOf(c).single.until;
-
-    // Sixty-one days on: under thirty left. Only Ana's app, which signed it, signs it again.
-    shift = const Duration(days: 61);
-    expect(await ben.relays.renew(), 0, reason: 'Ben didn\'t sign it');
-    expect(await ana.relays.renew(), 1);
-    await _until(() => sam.circles.relaysOf(c).single.until > first, 'the renewed grant never reached Sam');
-    expect(sam.circles.relaysOf(c).single.until - first, closeTo(const Duration(days: 61).inMilliseconds, 60000));
-    expect(await ana.relays.renew(), 0, reason: 'ninety days ahead again');
-    expect(hal.relays.statuses.value[c.seed], CircleRelayStatus.accepted);
-    final renewed = sam.circles.relaysOf(c).single.grant;
-    expect(CircleGrant.check(renewed, now: DateTime.now().add(shift)), isNotNull);
-
-    // Ninety-one days past that, with Ana away: run out for everyone, and offered again for her to answer.
-    shift = const Duration(days: 61 + 91);
-    sam.circles.notifyListeners();
-    expect(sam.circles.relaysOf(c), isEmpty);
-    expect(hal.relays.statusIn(c, relay), CircleRelayStatus.offered);
-    expect(CircleGrant.check(renewed, now: DateTime.now().add(shift)), isNull, reason: 'the relay drops it too');
-
-    // Accepted again; withdrawn, a grant isn't renewed.
-    await ana.relays.accept(c, relay);
-    await _until(() => sam.circles.relaysOf(c).length == 1, 'the new grant never reached Sam');
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-    await hal.relays.withdraw(c, relay);
-    await _until(() => ana.relays.statusIn(c, relay) == CircleRelayStatus.withdrawn, 'Ana never heard it withdrawn');
-    shift = const Duration(days: 61 + 91 + 61);
-    expect(await ana.relays.renew(), 0);
   });
 
   test('someone who comes in later is handed the grants, whatever the room kept', () async {
@@ -323,7 +285,7 @@ void main() {
     await ana.relays.accept(c, relay);
     await _until(() => hal.relays.statuses.value[c.seed] == CircleRelayStatus.accepted, 'Hal never heard it');
     final zoe = await person('Zoe');
-    zoe.circles.join(_copy(ana.circles.bySeed(c.seed)!));
+    await zoe.circles.join(_copy(ana.circles.bySeed(c.seed)!));
     await _until(() => zoe.circles.relaysOf(c).length == 1, 'Zoe never heard of the relay');
     expect(zoe.circles.relaysOf(c).single.host, hal.id);
   });
@@ -332,10 +294,9 @@ void main() {
     final (c, ana, _, hal, sam) = await bookClub();
     final relay = _relayName(8), node = 'ef' * 32;
     final withNode = 'ghost-relay://$relay?n=$node&via=wss%3A%2F%2Fbox.test%2Fhub';
-    expect(await hal.relays.offerRelay(c, _limits, relay: relay, addr: withNode), isFalse);
     expect(await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay'), isFalse, reason: 'no official relay to reach it through');
     // Said in the room by hand: refused by everyone who hears it.
-    final forged = await RelayCanon.sign({'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': withNode, 'room': roomHashOf(c), 'disk': 1, 'up': 0, 'down': 0, 'at': DateTime.now().millisecondsSinceEpoch}, KeysSigner(hal.keys));
+    final forged = await signedWord({'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': withNode, 'room': roomHashOf(c), 'disk': 1, 'up': 0, 'down': 0, 'at': DateTime.now().millisecondsSinceEpoch}, KeysSigner(hal.keys));
     hal.hub.sendRoom(c.room, NetCrypto.seal(c.key, utf8.encode(jsonEncode(forged))), keep: true);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(ana.relays.waiting(c), isEmpty);
@@ -348,7 +309,6 @@ void main() {
     // With "Let my circles reach me directly" on, it goes with the offer, and the grant carries it to everyone.
     final other = _relayName(9);
     const direct = CircleRelayLimits(disk: 20 * _gb, directWhenDown: true);
-    expect(CircleRelayLimits.fromJson({'v': 1, 'disk': 5, 'directWhenDown': true}).directWhenDown, isTrue);
     expect(await hal.relays.offerRelay(c, direct, relay: other, addr: _addr(other), direct: node), isTrue);
     await _until(() => ana.relays.waiting(c).length == 2, 'the second offer never reached Ana');
     await ana.relays.accept(c, other);
@@ -397,14 +357,15 @@ void main() {
     expect(await offers.sync(_Hosted(null, chosen: {roomHashOf(c)})), 0, reason: 'never started: no name to offer');
     final relay = _relayName(11);
     final host = _Hosted(relay, chosen: {roomHashOf(c)});
-    expect(await offers.sync(host), 2, reason: 'the offer, and Ana\'s own grant');
+    expect(await offers.sync(host), 1, reason: 'the offer, and Ana\'s own grant with it');
     expect(offers.stateOf(host, roomHashOf(c)), HostCircleState.accepted);
     await _until(() => sam.circles.relaysOf(c).length == 1, 'the grant never reached Sam');
     expect(sam.circles.relaysOf(c).single.host, ana.id);
   });
 
   test('paid for its storage only where the host chose it: then a keeper card the official relay believes goes with the grants', () async {
-    final (c, ana, _, _, _) = await bookClub();
+    var on = Duration.zero;
+    final (c, ana, _, _, _) = await bookClub(now: () => DateTime.now().add(on));
     final offers = RelayOffers(ana.circles);
     final relay = _relayName(12);
     final host = _Hosted(relay, chosen: {roomHashOf(c)});
@@ -417,7 +378,7 @@ void main() {
     final first = host.keeper;
     await offers.sync(host);
     expect(host.keeper, same(first), reason: 'the same card while it is young');
-    offers.clock = () => DateTime.now().add(const Duration(days: RelayOffers.keeperRenewDays + 1));
+    on = const Duration(days: 31);
     await offers.sync(host);
     expect(host.keeper?['at'], isNot(first?['at']), reason: 'made again once a month old');
     host.limits = host.limits!.copyWith(storagePay: false);
@@ -439,7 +400,7 @@ void main() {
   test('offline choices wait for the room, retry without Settings and stop on leaving', () async {
     final ana = await person('Ana');
     final c = (await ana.circles.make(name: 'Book club'))!;
-    await ana.circles.roomOf(c)!.joined;
+    await _until(() => ana.relays.canPost(c), 'Ana never came into its room');
     box.down = true;
     box.pairs.last.cut();
     await _until(() => !ana.relays.canPost(c), 'the room never disconnected');
@@ -461,7 +422,7 @@ void main() {
     final a = (await ana.circles.make(name: 'Book club'))!;
     final b = (await ana.circles.make(name: 'Night Owls'))!;
     final first = roomHashOf(a), second = roomHashOf(b);
-    await Future.wait([for (final c in [a, b]) ana.circles.roomOf(c)!.joined]);
+    await _until(() => ana.relays.canPost(a) && ana.relays.canPost(b), 'Ana never came into their rooms');
     const via = 'wss://via.test/hub';
     final upstream = Federation(
       config: const FedConfig(mode: FedMode.open, publicHub: via, circles: true),

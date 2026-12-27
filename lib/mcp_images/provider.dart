@@ -1,8 +1,7 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_plugin_sdk/plugin_manifest.dart';
 
 /// Derived only from a checked module. The package supplies public values.
 /// Changes to the service identity require a fresh connection, including
@@ -22,24 +21,22 @@ final class McpImageProvider {
   Uint8List? get cover => profile.cover;
   String get createLabel => 'Create with $title';
   String get accountLabel => '$title account';
-  late final String identity = sha256
-      .convert(
-        utf8.encode(
-          jsonEncode([
-            name,
-            pack.developer,
-            title,
-            endpoint.toString(),
-            mediaDomain,
-            issuer,
-            codexClient,
-            clientId,
-            profile.tool,
-            profile.statusTools,
-          ]),
-        ),
-      )
-      .toString();
+  static int _next = 0;
+  int open() => _next = (_next + 1) & 0xffffffff;
+
+  core.PictureService service({String? id}) => (
+    name: name,
+    developer: pack.developer,
+    title: title,
+    endpoint: endpoint.toString(),
+    domain: mediaDomain,
+    issuer: issuer,
+    codexClient: codexClient,
+    clientId: id ?? clientId,
+    tool: profile.tool,
+    statusTools: profile.statusTools,
+  );
+  late final String identity = core.pictureIdentity(service());
 
   @override
   bool operator ==(Object other) => other is McpImageProvider && identical(other.pack, pack);

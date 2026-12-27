@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,13 +6,13 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/me/me.dart' show tidyHandle;
 import 'package:ghost_messaging/net/net.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/ui/common/common.dart';
 
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 
 // The sixth performance audit, batch "presence": what a face costs to ask who is on (lib/friends/presence.dart, and how
 // Avatar listens to it).
@@ -88,30 +87,6 @@ class _Net extends InboxNetwork {
 
   @override
   InboxPresence? presenceOfNumber(String digits) => presenceOf(digits);
-}
-
-/// Friends kept nowhere and sent nowhere: the list is put in by the test ([Buddies.all]).
-class _NoPort implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => '';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
 /// [n] people a request has passed with, most of them friends, with what a real list has here and there: one person
@@ -236,7 +211,7 @@ const _pictureB = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkY
 void main() {
   late Buddies buddies;
   setUp(() {
-    buddies = Buddies(_NoPort());
+    buddies = Buddies(ListedFriends());
     Buddies.instance = buddies;
   });
   tearDown(() {
@@ -294,7 +269,7 @@ void main() {
     test('each list of friends answers for itself', () {
       buddies.all = _crowd();
       expect(Presence.ghostIdOf('@pal1000050'), 'id-50');
-      final other = Buddies(_NoPort())..all = const [Buddy(username: 'pal1000050', id: 'theirs', key: 'k')];
+      final other = Buddies(ListedFriends())..all = const [Buddy(username: 'pal1000050', id: 'theirs', key: 'k')];
       Buddies.instance = other;
       expect(Presence.ghostIdOf('@pal1000050'), 'theirs');
       expect(Presence.ghostIdOf('@pal1000051'), isNull);
@@ -349,7 +324,7 @@ void main() {
       Inbox.instance = Inbox.of([net]);
       buddies.all = _crowd();
       final sheet = await loadSheet(tester);
-      final people = [for (var i = 50; i < 80; i++) Person(address: '@pal${1000000 + i}', name: 'Pal $i', photo: '${UsernameChats.photoPrefix}id-$i')];
+      final people = [for (var i = 50; i < 80; i++) Person(address: '@pal${1000000 + i}', name: 'Pal $i', photo: '${FriendDirectory.photoPrefix}id-$i')];
 
       Buddies.debugPasses = 0;
       Buddies.debugIdScans = 0;
@@ -420,7 +395,7 @@ void main() {
       Inbox.instance = Inbox.of([_Net()]);
       buddies.all = [..._crowd(), const Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya', picture: _pictureA)];
       final sheet = await loadSheet(tester);
-      const person = Person(address: '@maya', name: 'Maya', photo: '${UsernameChats.photoPrefix}maya-id');
+      const person = Person(address: '@maya', name: 'Maya', photo: '${FriendDirectory.photoPrefix}maya-id');
       await pumpScreen(tester, sheet, const _Faces([person]), AppState());
       MemoryImage shown() {
         final image = tester.widget<Image>(find.byType(Image)).image;

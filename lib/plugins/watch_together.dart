@@ -5,6 +5,7 @@
 /// A plugin a whole circle can hold: in a circle's spaces it is there when the circle has it on, for everyone.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
@@ -18,7 +19,7 @@ import '../ui/calls/video_screen.dart';
 import '../voice/channels.dart';
 import '../voice/voice.dart';
 import '../voice/watch_together.dart';
-import 'registry.dart';
+import 'call_switch.dart';
 
 class WatchTogetherPlugin extends UplinkPlugin {
   const WatchTogetherPlugin()
@@ -53,15 +54,7 @@ class WatchTogetherPlugin extends UplinkPlugin {
       ];
 
   /// Whether it is on in the call there is now.
-  static bool onInCall() {
-    final s = Voice.instance.session;
-    final app = Voice.instance.app;
-    if (s == null || app == null) return false;
-    final reg = PluginRegistry.instance;
-    final p = reg.plugins.whereType<WatchTogetherPlugin>().firstOrNull;
-    if (p == null) return false;
-    return reg.isOnIn(p, AppStore(app), inCircle: s.channel.circle != null, circleOn: Circles.instance.pluginOnIn(s.channel, p.id));
-  }
+  static bool onInCall() => pluginOnInCall<WatchTogetherPlugin>();
 
   @override
   List<SlotFill> get slots => [
@@ -71,12 +64,18 @@ class WatchTogetherPlugin extends UplinkPlugin {
 
 /// The Files space a seed names, among the spaces this device has.
 VoiceChannel? filesSpaceOf(String seed) {
-  for (final c in Circles.instance.all) {
-    for (final s in c.spaces) {
-      if (s.seed == seed) return c.channelOf(s);
-    }
+  final circles = Circles.instance.all;
+  final device = Voice.instance.channels;
+  final where = core.pluginMediaSpace(
+    seed: seed, circles: [for (final c in circles) [for (final s in c.spaces) s.seed]],
+    device: [for (final ch in device) ch.seed],
+  );
+  if (where == null) return null;
+  if (where.circle case final i?) {
+    final c = circles[i];
+    return c.channelOf(c.spaces[where.index]);
   }
-  return [for (final c in Voice.instance.channels) if (c.seed == seed) c].firstOrNull;
+  return device[where.index];
 }
 
 /// Opens what the call is watching, in step.

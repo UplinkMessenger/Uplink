@@ -12,7 +12,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person;
-import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/ui/wallet/engraved.dart';
 import 'package:ghost_messaging/ui/people/person_light.dart';
 import 'package:ghost_messaging/ui/look/picture_light.dart';
@@ -23,6 +23,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import '../../support/list_harness.dart';
 import '../../support/solid_png.dart';
 import '../../support/space_call_harness.dart' show OfflineVoiceRoute;
+import '../../support/space_store.dart';
 
 class _RecordedCanvas implements Canvas {
   final paths = <Rect>[];
@@ -54,7 +55,7 @@ void main() {
 
       await tester.pumpWidget(Column(children: [
         LitBy(picture: null, bytes: bytes, builder: capture),
-        LitByPerson(person: const Person(address: '@missing', photo: '${UsernameChats.photoPrefix}missing'), builder: capture),
+        LitByPerson(person: const Person(address: '@missing', photo: '${FriendDirectory.photoPrefix}missing'), builder: capture),
       ]));
       expect(lights, [learned, PersonLight.plain]);
     });

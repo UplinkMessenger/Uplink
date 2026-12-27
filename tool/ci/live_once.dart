@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'journey_step.dart';
-import 'live_e2e.dart' show Went, completePairs, firstWithin, mediaPath, pairedSuites, relaysIn, runBatch;
+import 'live_e2e.dart' show Went, completePairs, firstWithin, mediaPath, pairedSuites, relayList, relaysIn, runBatch;
 
 Map<String, List<String>> cases() {
   final manifest = jsonDecode(File('tool/ci/live_cases.json').readAsStringSync()) as Map;
@@ -118,7 +118,7 @@ Future<void> main(List<String> args) async {
   }
   final inventory = cases();
   final manifest = deferFiles ? withoutFiles(inventory) : inventory;
-  final fleet = relaysIn(File('lib/net/official_relays.dart').readAsStringSync()).keys.toSet();
+  final fleet = relaysIn(File(relayList).readAsStringSync()).keys.toSet();
   final expected = [
     for (final e in manifest.entries)
       for (final name in e.value) Went(e.key, name, 'passed'),

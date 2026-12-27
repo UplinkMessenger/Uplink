@@ -17,12 +17,14 @@ import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/network/network_warning.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
 
-import '../plugins/plugin_sync_test.dart' show FakeDevice, FakeRelay;
+import '../support/plugin_device.dart';
+import '../support/shared_record.dart';
 import '../support/space_call_harness.dart';
+import 'map_helper.dart';
 
 /// Signing in to Messenger, Instagram and LinkedIn (lib/ui/inbox/inbox_signin_helper.dart) and their place in Settings, drawn
 /// to build/shots/helper-* with --update-goldens.
-class _Helper implements HelperLink {
+class _Helper with MapHelper {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();
   Object? Function(Map<String, Object?> r) answer = (_) => null;
@@ -59,7 +61,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     for (final dark in [false, true]) {
       final helper = _Helper();
-      final n = AccountHelper(instagramService, link: () async => helper, folder: '${dir.path}/$dark');
+      final n = AccountHelper(instagramService, link: () async => helper.lines, folder: '${dir.path}/$dark');
       await tester.runAsync(() => n.start(AppState()));
       final opened = <String>[];
       await h.shoot(tester, HelperSignInScreen(network: n, onOpenPrivate: (url) async {
@@ -107,7 +109,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     final helper = _Helper();
-    final signedOut = AccountHelper(messengerService, link: () async => helper, folder: '${dir.path}/m');
+    final signedOut = AccountHelper(messengerService, link: () async => helper.lines, folder: '${dir.path}/m');
     final none = AccountHelper(linkedInService, link: () async => null, folder: '${dir.path}/l');
     final insta = AccountHelper(instagramService, link: () async => null, folder: '${dir.path}/i');
     Inbox.instance = Inbox.of([signedOut, insta, none]);
@@ -132,7 +134,7 @@ void main() {
       store.set('inbox_on_messenger', 'off'); // the shared store carries a switch between the two runs; start each off
       await h.shoot(tester, const SettingsSectionScreen('inbox-messenger'), 'helper-settings', dark: dark);
       // A plugin is off until switched on; then its warning and sign-in show.
-      expect(find.text('Connect Messenger'), findsOneWidget);
+      expect(find.text('Use Messenger'), findsOneWidget);
       expect(find.text('Sign in'), findsNothing);
       await tester.tap(find.descendant(of: find.byKey(const ValueKey('plugin-switch')), matching: find.byType(GlacierSwitch)));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
@@ -149,7 +151,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: '${dir.path}/discord');
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: '${dir.path}/discord');
     await tester.runAsync(() => n.start(AppState()));
     await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => const SyncedSignIn({'token': 'synced-token'}, at: 1)), 'helper-synced');
     expect(find.textContaining('Android phones'), findsNothing, reason: 'the session its code makes stays on this computer');
@@ -180,7 +182,7 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
       for (final dark in [false, true]) {
         final helper = _Helper()..answer = (r) => {'linked': true, 'me': '1', 'name': 'Matt'};
-        final n = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/phone-$dark');
+        final n = AccountHelper(slackService, link: () async => helper.lines, folder: '${dir.path}/phone-$dark');
         await tester.runAsync(() => n.start(AppState()));
         await h.shoot(tester, HelperSignInScreen(key: UniqueKey(), network: n, synced: () async => null), 'helper-phone-warning', dark: dark);
         await tester.tap(find.byKey(const ValueKey('helper-agree')));
@@ -212,10 +214,11 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
       final was = PluginSync.instance;
       addTearDown(() => PluginSync.instance = was);
-      final sync = PluginSync.instance = PluginSync(host: FakeDevice(FakeRelay(Uint8List(32))));
+      final sync = PluginDevice(FakeRecord())..open();
+      PluginSync.instance = sync;
       final app = AppState()..set('inbox_on_slack', 'off')..set('inbox_on_messenger', 'off');
       final helper = _Helper()..answer = (r) => {'linked': true, 'me': '1', 'name': 'Matt'};
-      final slack = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/c-slack'), messenger = AccountHelper(messengerService, link: () async => _Helper(), folder: '${dir.path}/c-messenger');
+      final slack = AccountHelper(slackService, link: () async => helper.lines, folder: '${dir.path}/c-slack'), messenger = AccountHelper(messengerService, link: () async => _Helper().lines, folder: '${dir.path}/c-messenger');
       Inbox.instance = Inbox.of([slack, messenger]);
       addInboxSettings();
       addTearDown(() => SettingsSources.remove(inboxSettingsSections));
@@ -235,21 +238,22 @@ void main() {
       await h.again(tester, 'helper-phone-connections-window');
       await tester.tap(find.byKey(const ValueKey('helper-agree')));
       await h.again(tester, 'helper-phone-connections-waits');
-      expect(sync.saidOn('netslack', null), isFalse);
+      expect(sync.saidOn('netslack'), isFalse);
       await tester.runAsync(() => slack.signInSynced(const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-1'}, at: 1)));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await done;
-      expect(sync.saidOn('netslack', null), isTrue);
+      expect(sync.saidOn('netslack'), isTrue);
       await tester.pump(const Duration(seconds: 7));
+      await sync.close();
     });
 
     testWidgets('X waits the same way, then asks for its passcode alone; a sign-in that is there already is offered first', (tester) async {
       final h = await SpaceHarness.load(tester);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
       SyncedSignIn? kept;
-      final n = AccountHelper(xService, link: () async => _Helper(), folder: '${dir.path}/phone-x');
+      final n = AccountHelper(xService, link: () async => _Helper().lines, folder: '${dir.path}/phone-x');
       await tester.runAsync(() => n.start(AppState()));
       await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => kept), 'helper-phone-x-warning');
       await tester.tap(find.byKey(const ValueKey('helper-agree')));
@@ -262,7 +266,7 @@ void main() {
       expect(find.byKey(const ValueKey('helper-passcode')), findsOneWidget);
       expect(find.byKey(const ValueKey('helper-waits')), findsNothing);
 
-      final slack = AccountHelper(slackService, link: () async => _Helper(), folder: '${dir.path}/phone-slack');
+      final slack = AccountHelper(slackService, link: () async => _Helper().lines, folder: '${dir.path}/phone-slack');
       await tester.runAsync(() => slack.start(AppState()));
       await h.shoot(tester, HelperSignInScreen(key: UniqueKey(), network: slack, synced: () async => const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-1'}, at: 1)), 'helper-phone-kept-warning');
       await tester.tap(find.byKey(const ValueKey('helper-agree')));
@@ -276,7 +280,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     final helper = _Helper();
-    final n = AccountHelper(xService, link: () async => helper, folder: '${dir.path}/x');
+    final n = AccountHelper(xService, link: () async => helper.lines, folder: '${dir.path}/x');
     await tester.runAsync(() => n.start(AppState()));
     n.waitsForPasscode = true;
     await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => const SyncedSignIn({'auth_token': 'a', 'ct0': 'c'}, at: 1, agent: 'Browser/1')), 'helper-x-passcode');
@@ -294,7 +298,7 @@ void main() {
 
     // Another way, for a person who would rather: the ways there have always been.
     n.waitsForPasscode = false;
-    final again = AccountHelper(xService, link: () async => _Helper(), folder: '${dir.path}/x2');
+    final again = AccountHelper(xService, link: () async => _Helper().lines, folder: '${dir.path}/x2');
     await tester.runAsync(() => again.start(AppState()));
     again.waitsForPasscode = true;
     await h.shoot(tester, HelperSignInScreen(key: UniqueKey(), network: again, synced: () async => const SyncedSignIn({'auth_token': 'a', 'ct0': 'c'}, at: 1)), 'helper-x-passcode-2');

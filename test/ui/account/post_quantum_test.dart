@@ -18,14 +18,14 @@ void main() {
     expect(Net.instance.postQuantum, isTrue, reason: 'the default, nothing chosen');
     expect(app.choice(Net.postQuantumName, ''), '');
     expect(encryptionMethodSummary(), 'Post-quantum');
-    final fs = Net.instance.board?.fs;
-    if (fs != null) expect(fs.wantsPq, isTrue);
+    final board = Net.instance.board;
+    if (board != null) expect(board.postQuantum, isTrue);
     Net.instance.setPostQuantum(false);
     expect([Net.instance.postQuantum, app.choice(Net.postQuantumName, ''), encryptionMethodSummary()], [false, 'off', 'Standard']);
-    if (fs != null) expect(fs.wantsPq, isFalse);
+    if (board != null) expect(board.postQuantum, isFalse);
     Net.instance.setPostQuantum(true);
     expect([Net.instance.postQuantum, app.choice(Net.postQuantumName, ''), encryptionMethodSummary()], [true, 'on', 'Post-quantum']);
-    if (fs != null) expect(fs.wantsPq, isTrue);
+    if (board != null) expect(board.postQuantum, isTrue);
     await Net.instance.shutdown();
   });
 
@@ -34,8 +34,8 @@ void main() {
     final standard = AppState()..keep(Net.postQuantumName, 'off');
     await Net.instance.start(standard, carriers: [PlainCarrier('hub')]);
     expect([Net.instance.postQuantum, encryptionMethodSummary()], [false, 'Standard']);
-    final fs = Net.instance.board?.fs;
-    if (fs != null) expect(fs.wantsPq, isFalse);
+    final board = Net.instance.board;
+    if (board != null) expect(board.postQuantum, isFalse);
     await Net.instance.shutdown();
   });
 

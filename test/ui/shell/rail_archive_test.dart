@@ -35,7 +35,7 @@ class _IncompleteArchive implements SmsCalls, PhoneSide {
 }
 
 class _NetworkArchive extends FakeNetwork {
-  _NetworkArchive() : super('signal', 'Signal', [], {});
+  _NetworkArchive([String account = 'signal']) : super(account, 'Signal', [], {});
   final pending = Completer<void>();
   @override
   List<InboxChat> get archivedChats => [
@@ -383,6 +383,21 @@ void main() {
     await settle(tester);
     expect(find.textContaining('1 could not be'), findsOneWidget);
     expect(shell.archivedUnread.value, 1);
+  });
+
+  testWidgets('linked accounts with the same archived chat ids each get a read', (tester) async {
+    final first = _NetworkArchive(), second = _NetworkArchive('signal:second');
+    Inbox.instance = Inbox.of([first, second]);
+    addTearDown(() => Inbox.instance = null);
+    await frame(tester);
+    first.pending.complete();
+    second.pending.complete();
+    await AppShellState.live!.markArchiveRead();
+    await settle(tester);
+    expect(first.read, ['one', 'two']);
+    expect(second.read, ['one', 'two']);
+    expect(phone.asked, contains('markRead 3'));
+    expect(find.textContaining('3 marked as read; 2 could not be'), findsOneWidget);
   });
 
   testWidgets('archive read waits for every network, counts only successes and skips already read chats', (tester) async {

@@ -4,14 +4,14 @@
 library;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' show OnCircle;
 
 import '../../art/app_icon.dart';
 import '../../l10n/words.dart';
-import '../../net/circle_fallback.dart';
 import '../common/common.dart';
 
 /// "On Book club's relays": the pill's words, and Settings › Routes › Relay server's, while on a circle's relays.
-String onCircleRelaysWords(OnCircleRelays on) => 'On {circle}\'s relays'.tf({'circle': on.circleName});
+String onCircleRelaysWords(OnCircle on) => 'On {circle}\'s relays'.tf({'circle': on.name});
 
 /// What doesn't work while on a circle's relays, in the language drawn now.
 String circleRelaysLimits() =>

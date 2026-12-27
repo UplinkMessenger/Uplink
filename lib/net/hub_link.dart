@@ -3,6 +3,8 @@
 /// [HubDial] makes: a hub in this very app, another relay, a peer-to-peer stream. Nothing here knows which.
 library;
 
+import 'package:uplink_core/uplink_core.dart' show relayIsHosted;
+
 import 'hub_link_io.dart' if (dart.library.js_interop) 'hub_link_web.dart' as platform;
 
 /// One connection to a hub, whatever carries it.
@@ -39,21 +41,21 @@ typedef HubDial = Future<HubLink> Function(String url);
 /// relay hosted from someone's app (`ghost-relay://…`, lib/relay_host/address.dart) is no WebSocket's: it is dialled
 /// as [HubDials.hosted] says.
 Future<HubLink> dialHub(String url) {
-  if (url.trim().toLowerCase().startsWith('ghost-relay://')) {
+  if (relayIsHosted(url)) {
     final dial = HubDials.hosted;
     return dial == null ? Future.error(const HubDialRefused('A relay hosted from someone\'s app can\'t be reached from here.')) : dial(url);
   }
   return platform.dialHub(url);
 }
 
-/// How long a caller that dials [url] itself and asks one thing there (another relay's username, lib/net/relay_ask.dart;
-/// whether a relay answers, lib/net/relay_choice.dart) gives the dial and the answer: [direct], its own time, where
+/// How long a caller that dials [url] itself and asks one thing there (a username, lib/net/homes.dart; whether a relay
+/// answers, lib/net/relay_choice.dart) gives the dial and the answer: [direct], its own time, where
 /// nothing is in between; through Tor or the VPN, as much longer as [dialHub] gives the way there
 /// (hub_link_io.dart, Tunnel.dialWithin), so the caller doesn't give up on a dial still under way. Cut at their own ten
 /// and eight seconds, both gave up on a relay's onion reached cold through Tor, which takes 17 to 85 s (found with the
 /// live suite, 2026-12-11). A relay hosted from someone's app is dialled
 /// over Direct, never through either: [direct].
-Duration dialGiven(String url, Duration direct) => url.trim().toLowerCase().startsWith('ghost-relay://') ? direct : platform.dialGiven(url, direct);
+Duration dialGiven(String url, Duration direct) => relayIsHosted(url) ? direct : platform.dialGiven(url, direct);
 
 /// Why a [dialHub] failed, in the platform's own few words: what Settings › Routes says after "Couldn't connect"
 /// (relay_choice.dart).

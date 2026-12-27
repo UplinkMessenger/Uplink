@@ -205,8 +205,8 @@ void main() {
       expect(hits.map((h) => h.section.id), contains('file-cache'));
       final limitHits = searchSettings(ctx, model, settingsSections, 'size limit');
       expect(limitHits.any((h) => h.section.id == 'file-cache' && h.setting == 'Size limit'), isTrue);
-      final streamHits = searchSettings(ctx, model, settingsSections, 'partial streams');
-      expect(streamHits.any((h) => h.section.id == 'file-cache' && h.setting == 'Partial streams'), isTrue);
+      final streamHits = searchSettings(ctx, model, settingsSections, 'streamed videos');
+      expect(streamHits.any((h) => h.section.id == 'file-cache' && h.setting == 'Parts of streamed videos and music'), isTrue);
       final expireHits = searchSettings(ctx, model, settingsSections, 'expire after');
       expect(expireHits.any((h) => h.section.id == 'file-cache' && h.setting == 'Expire after'), isTrue);
 
@@ -308,7 +308,7 @@ void main() {
       expect(find.descendant(of: keyed('cache-expiry'), matching: find.text('Off')), findsOneWidget);
       expect(find.textContaining('does not delete messages or saved files'), findsOneWidget);
       expect(find.textContaining('opening them again may require a connection'), findsOneWidget);
-      expect(find.textContaining('1 GiB and 14 days'), findsOneWidget);
+      expect(find.textContaining('kept for 14 days at most, up to 1 GiB'), findsOneWidget);
     });
 
     testWidgets('manual clear per category requires confirmation and updates remaining usage', (tester) async {
@@ -333,8 +333,8 @@ void main() {
 
       // Confirm streams clear: clears streams and updates total to 0 B.
       await press(tester, keyed('cache-clear-streams'));
-      expect(find.textContaining('Clear partial streams from cache?'), findsOneWidget);
-      await selectText(tester, 'Clear partial streams');
+      expect(find.textContaining('Clear the parts of streamed videos and music'), findsOneWidget);
+      await selectText(tester, 'Clear');
       expect(fake.cleared, [DiskGroup.downloads, DiskGroup.streams]);
       expect(find.descendant(of: keyed('cache-streams'), matching: find.text('0 B')), findsOneWidget);
       expect(find.descendant(of: keyed('cache-total'), matching: find.text('0 B')), findsOneWidget);
@@ -360,14 +360,14 @@ void main() {
         ..usage = const DiskUsage(downloads: 500000, streams: 900000);
       final inspectBefore = fake.inspectCalls;
       await press(tester, keyed('cache-clear-streams'));
-      await selectText(tester, 'Clear partial streams');
+      await selectText(tester, 'Clear');
 
       expect(fake.inspectCalls, inspectBefore + 1);
       expect(find.textContaining('FileSystemException'), findsNothing);
       expect(find.textContaining('EACCES'), findsNothing);
       expect(find.textContaining('/private/var/secret/path'), findsNothing);
       expect(find.descendant(of: keyed('cache-total'), matching: find.text(fileSize(1400000))), findsOneWidget);
-      expect(find.descendant(of: keyed('cache-error'), matching: find.text('Could not clear partial streams. Try again.')), findsOneWidget);
+      expect(find.descendant(of: keyed('cache-error'), matching: find.text('Some cached files could not be removed.')), findsOneWidget);
     });
 
     testWidgets('enabling or tightening quota and expiry confirms first; relaxing or disabling applies directly', (tester) async {

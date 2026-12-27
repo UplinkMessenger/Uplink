@@ -101,7 +101,8 @@ class SidebarVoicePeople extends StatelessWidget {
               style: pageText(t, t.graphite ? t.lenOf('0.8125rem') : t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
             if (p.deafened) icon('$key-deaf', 'Deafened'.t, LucideMore.headphoneOff)
             else if (p.muted) icon('$key-muted', 'Muted'.t, LucideMore.micOff)
-            else if (t.graphite) icon('$key-mic', talking ? 'Speaking'.t : 'Microphone'.t, talking ? Lucide.audioLines : Lucide.mic),
+            // Its room is kept: a long name is not cut shorter each time its person speaks.
+            else if (t.graphite) talking ? icon('$key-mic', 'Speaking'.t, Lucide.audioLines) : SizedBox(width: t.space(1) + 14),
             if (p.screen) icon('$key-screen', 'Sharing a screen'.t, LucideMore.screenShare)
             else if (p.camera) icon('$key-camera', 'Camera on'.t, Lucide.video),
           ]);

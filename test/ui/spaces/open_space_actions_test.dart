@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 Finder _key(String value) => find.byKey(ValueKey(value));
 
@@ -218,7 +219,6 @@ void main() {
         await t.longPress(jo);
       }
       await settle(t);
-      expect(find.text('In the call'), findsOneWidget);
       expect(find.text('Whisper'), findsOneWidget);
     });
   }

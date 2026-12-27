@@ -1,17 +1,14 @@
-import 'dart:convert';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsSectionRow;
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/eth_tx.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/still_clock.dart';
 import '../../support/wallet_harness.dart';
 
 /// The wallet's own page from the rail (lib/ui/wallet/wallet_home.dart): its
@@ -19,27 +16,10 @@ import '../../support/wallet_harness.dart';
 const _words = 'test test test test test test test test test test test junk';
 const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 
-/// Monad holding 12,345.678 MON and 42 SDUST for the address.
-/// Transactions it is handed go into [sent].
-ChainRpc _monad([List<String>? sent]) => ChainRpc(OwnChain.chain, post: (url, body) async {
-      final j = jsonDecode(body) as Map;
-      final params = (j['params'] as List?) ?? const [];
-      final result = switch (j['method']) {
-        'eth_getBalance' => hexQuantity(BigInt.parse('12345678000000000000000')),
-        'eth_call' => hexQuantity(BigInt.parse('42000000000000000000')),
-        'eth_getBlockByNumber' => {'baseFeePerGas': hexQuantity(BigInt.from(50000000000))},
-        'eth_maxPriorityFeePerGas' => hexQuantity(BigInt.from(2000000000)),
-        'eth_estimateGas' => hexQuantity(BigInt.from(21000)),
-        'eth_getCode' => '0x',
-        'eth_getTransactionByHash' => null,
-        'eth_sendRawTransaction' => () {
-            sent?.add(params[0] as String);
-            return txHashOf(hexBytes(params[0] as String));
-          }(),
-        _ => '0x0',
-      };
-      return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
-    });
+/// Monad holding 12,345.678 MON and 42 Stardust for the address.
+FakeChain _monad() => FakeChain()
+  ..balances[_address.toLowerCase()] = BigInt.parse('12345678000000000000000')
+  ..tokens[WalletAsset.stardust.contract!.toLowerCase()] = {_address.toLowerCase(): BigInt.parse('42000000000000000000')};
 
 void main() {
   late FakeWcRelay relay;
@@ -49,14 +29,15 @@ void main() {
   tearDown(() async {
     for (final w in wallets) {
       await w.shut();
+      await w.seat.running.end();
     }
     wallets.clear();
   });
 
-  Future<Wallet> built(WidgetTester tester, {List<String>? sent}) async {
-    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => _monad(sent), write: (_, _) async => true, words: () async => _words.split(' '));
+  Future<Wallet> built(WidgetTester tester, [FakeChain? chain]) async {
+    final w = Wallet(seat: pumpedCore(), config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, post: (chain ?? _monad()).post, write: (_, _) async => true, words: () async => _words.split(' '));
     wallets.add(w);
-    await tester.runAsync(w.load);
+    await w.load();
     return w;
   }
 
@@ -84,7 +65,6 @@ void main() {
 
       await pumpScreen(tester, h.sheet, WalletHome(wallet: w, open: open), AppState()..setTheme(dark ? 'dark' : 'light'),
           size: const Size(1280, 800), platform: 'desktop');
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await settle(tester);
       await h.again(tester, 'wallet-home', dark: dark, dir: '../build/shots');
       expect(find.byKey(const ValueKey('wallet-home-side')), findsOneWidget);
@@ -98,8 +78,7 @@ void main() {
       // Each place, from the sidebar.
       for (final p in WalletPlace.values) {
         await tester.tap(find.byKey(ValueKey('wallet-home-place-${p.name}')));
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-        await settle(tester);
+          await settle(tester);
         expect(tester.state<WalletHomeState>(find.byType(WalletHome)).place, p);
         expect(tester.takeException(), isNull, reason: p.name);
         await h.again(tester, 'wallet-home-${p.name}', dark: dark, dir: '../build/shots');
@@ -144,8 +123,8 @@ void main() {
 
   // Matt, 2026-12-10, asked whether to add withdrawing to any outside address: "carry on".
   testWidgets('Withdraw to an address: a wrong one, your own and the token contract are refused; a right one is asked about, then sent', (tester) async {
-    final sent = <String>[];
-    final w = await built(tester, sent: sent);
+    final chain = _monad();
+    final w = await built(tester, chain);
     final h = await SpaceHarness.load(tester);
     final opened = <String>[];
     await h.shoot(
@@ -162,7 +141,6 @@ void main() {
       size: const Size(1280, 800),
       dir: '../build/shots'
     );
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     expect(find.byKey(const ValueKey('wallet-home-out')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-home-out-bad')), findsNothing, reason: 'nothing typed yet');
@@ -172,7 +150,7 @@ void main() {
     expect(find.text('That isn\'t an address on ${OwnChain.chain.name}.'), findsWidgets);
     await typeIn(tester, 'wallet-home-out-to', _address.toLowerCase());
     expect(find.text('That is your own address.'), findsWidgets);
-    await typeIn(tester, 'wallet-home-out-to', OwnChain.stardustToken!);
+    await typeIn(tester, 'wallet-home-out-to', WalletAsset.stardust.contract!);
     expect(find.byKey(const ValueKey('wallet-home-out-bad')), findsNothing, reason: 'MON is chosen, so the token contract is an address like any');
 
     const to = '0x3535353535353535353535353535353535353535';
@@ -186,25 +164,17 @@ void main() {
     expect(find.textContaining('Review and send 1.5 MON'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('wallet-home-out-send')));
-    for (var i = 0; i < 20 && find.text('Approve and send').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump(const Duration(milliseconds: 50));
-    }
     await settle(tester);
     expect(find.text(to), findsWidgets, reason: 'the whole address, on the approval sheet');
     await tester.tap(find.text('Approve and send'));
-    for (var i = 0; i < 20 && find.byKey(const ValueKey('wallet-home-out-sent')).evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump(const Duration(milliseconds: 50));
-    }
     await settle(tester);
-    expect(sent, hasLength(1));
+    expect(chain.raw, hasLength(1));
     expect(find.byKey(const ValueKey('wallet-home-out-sent')), findsOneWidget);
     expect(find.textContaining('Sent 1.5 MON'), findsWidgets);
     await h.again(tester, 'wallet-home-withdraw-sent', dir: '../build/shots');
     await tester.tap(find.byKey(const ValueKey('wallet-home-out-tx')));
     await settle(tester);
-    expect(opened, [OwnChain.chain.txPage(txHashOf(hexBytes(sent.single)))]);
+    expect(opened, [OwnChain.chain.txPage(chain.raw.keys.single)]);
     await done(tester);
   });
 
@@ -226,7 +196,7 @@ void main() {
     expect(chips, findsAtLeastNWidgets(2));
     await tester.tap(chips.at(1));
     await settle(tester);
-    await typeIn(tester, 'wallet-home-out-to', OwnChain.stardustToken!);
+    await typeIn(tester, 'wallet-home-out-to', WalletAsset.stardust.contract!);
     expect(find.byKey(const ValueKey('wallet-home-out-bad')), findsOneWidget);
     expect(find.textContaining('contract itself'), findsWidgets);
     await done(tester);
@@ -236,7 +206,6 @@ void main() {
     final w = await built(tester);
     final h = await SpaceHarness.load(tester);
     await h.shoot(tester, WalletHome(wallet: w, open: (_) async => true), 'wallet-home-phone', dir: '../build/shots');
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     await h.again(tester, 'wallet-home-phone', dir: '../build/shots');
     expect(find.byKey(const ValueKey('wallet-home-chips')), findsOneWidget);

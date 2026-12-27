@@ -242,7 +242,7 @@ class _StudioState extends State<Studio> {
     await WidgetsBinding.instance.endOfFrame;
     try {
       await active.sample?.after?.call();
-      widget.data.seedCircle();
+      await widget.data.seedCircle();
       final sample = next.sample;
       app = sample == null
           ? widget.data.state

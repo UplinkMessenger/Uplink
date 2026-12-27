@@ -5,13 +5,13 @@ import 'dart:io';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/look/cosmetics_picker.dart';
 import 'package:ghost_messaging/ui/look/shader_cosmetics.dart';
@@ -23,42 +23,13 @@ import 'package:ghost_messaging/ui/motion/motion.dart' show RollText;
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/vouch_world.dart';
 
 /// Profile cosmetics (GMFB-34): what is sent, what a friend's card wears, and the
 /// picker that puts a piece on.
 // Maya as the harness's space has her ('a'), and as a friend by the same id.
 const _maya = 'a';
 const _dressed = {'d': 'wisp-halo', 'r': 'neon-tube', 'bn': 'aurora', 'ne': 'rainbow', 'pe': 'embers'};
-
-class _Friends implements BuddiesPort {
-  final sent = <Envelope>[];
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([
-        {'u': 'maya', 'i': _maya, 'k': 'k', 'n': 'Maya Chen', 's': 'yes', 'st': 'Out walking', 'cx': _dressed},
-      ]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent.add(envelope);
-    return true;
-  }
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 void main() {
   group('what is sent', () {
@@ -88,10 +59,7 @@ void main() {
       expect(Cosmetics.fromJson({'ne': 42})!.name, '');
     });
 
-    test('a friend\'s profile carries it, and a friend\'s kept record keeps it', () {
-      final said = Buddies.saidOf({'st': '', 'cx': _dressed});
-      expect(said.cosmetics, Cosmetics.fromJson(_dressed));
-      expect(Buddies.saidOf({'st': ''}).cosmetics, isNull, reason: 'a build from before: what was known stays');
+    test('a friend\'s kept record keeps it', () {
       final b = Buddy(username: 'maya', id: _maya, key: 'k', cosmetics: Cosmetics.fromJson(_dressed)!);
       expect(Buddy.fromJson(b.toJson())!.cosmetics, b.cosmetics);
       expect(Buddy(username: 'maya', id: _maya, key: 'k').toJson().containsKey('cx'), isFalse, reason: 'nothing worn, nothing kept');
@@ -147,21 +115,38 @@ void main() {
   });
 
   group('on screen', () {
-    late _Friends friends;
+    late VouchPort friends;
     setUp(() async {
-      friends = _Friends();
-      Buddies.instance = Buddies(friends);
-      await Buddies.instance.start();
+      final world = VouchWorld(), sam = VouchPort(world, 'sam');
+      // The screen and its friends share the app's clock and the lifetime
+      // of its alarms. This suite never advances a separate network clock.
+      friends = VouchPort(world, 'me', core: AppCore())
+        ..list = jsonEncode([
+          Buddy(username: 'maya', id: _maya, key: sam.key, name: 'Maya Chen', status: 'Out walking', cosmetics: Cosmetics.fromJson(_dressed)!).toJson(),
+          friendOf(sam).toJson(),
+        ]);
+      Buddies.instance = await friends.start();
       CosmeticArt.instance.reset();
     });
-    tearDown(() => Buddies.instance = null);
+    tearDown(() async {
+      Buddies.instance.dispose();
+      Buddies.instance = null;
+      await friends.leave();
+      await friends.seat.end();
+    });
+
+    // The same device that changes the profile tells its friends about the change.
+    Future<void> openProfile(WidgetTester tester, MemoryMeStore store) async {
+      final me = Me.instance;
+      await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null, core: friends.seat));
+      addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    }
 
     testWidgets('Crystal Valley purchases can be worn separately from Your look and shared with friends', (tester) async {
       final h = await SpaceHarness.load(tester);
       final me = Me.instance;
       final store = MemoryMeStore()..set('me_username', 'echo')..set('me_owned', 'np:crystal-valley');
-      await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       addTearDown(me.forgetOwned);
       await h.shoot(tester, const LookAside(), 'valley-wardrobe', dir: '../build/profile-plate');
       Finder tile(String slot, [String piece = 'crystal-valley']) => find.byKey(ValueKey('look-$slot-$piece'));
@@ -171,7 +156,7 @@ void main() {
       await tester.tap(tile('nameplate'));
       await tester.pump();
       expect(me.cosmetics, const Cosmetics(nameplate: 'crystal-valley'));
-      me.hear({'dir': 'souls', 'n': 0, 'owned': ['np:crystal-valley', 'd:crystal-valley', 'fr:crystal-valley']});
+      await me.hear({'dir': 'souls', 'n': 0, 'owned': ['np:crystal-valley', 'd:crystal-valley', 'fr:crystal-valley']});
       await tester.pump();
       for (final slot in ['decoration', 'frame']) {
         await tester.ensureVisible(tile(slot));
@@ -183,7 +168,7 @@ void main() {
       expect(me.cosmetics, full);
       expect(jsonDecode(store.kept['me_cosmetics']!), full.toJson());
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-      expect(friends.sent.map((e) => e.body['cx']), contains(equals(full.toJson())));
+      expect(friends.sent.map((it) => it.envelope.body['cx']), contains(equals(full.toJson())));
       await tester.ensureVisible(tile('nameplate', 'none'));
       await tester.pump();
       await tester.tap(tile('nameplate', 'none'));
@@ -221,9 +206,8 @@ void main() {
           ..set('me_username', 'matt')
           ..set('me_display', 'Matt')
           ..set('me_cosmetics', jsonEncode(const Cosmetics(decoration: 'frost-crystals', banner: 'deep-space', name: 'shimmer').toJson()));
-        await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-        addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
-        Me.instance.hear({'dir': 'souls', 'n': 5, 'special': ['alpha', 'bughunter'], 'show': 'alpha'});
+        await openProfile(tester, store);
+        await Me.instance.hear({'dir': 'souls', 'n': 5, 'special': ['alpha', 'bughunter'], 'show': 'alpha'});
         addTearDown(() => Me.instance.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'show': ''}));
         await h.shoot(tester, const ProfileScreen(), 'profile-look', dark: dark, size: const Size(412, 1900));
         expect(find.byKey(const ValueKey('look-preview')), findsOneWidget);
@@ -259,8 +243,7 @@ void main() {
     testWidgets('in a wide window the profile opens in a window of its own with Your look beside it: every kind with the pieces you have, worn with a press', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'matt')..set('me_display', 'Matt');
-      await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       ListPhone(const []).install();
       await pumpScreen(tester, h.sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: const Size(1280, 832));
       await settle(tester);
@@ -291,7 +274,7 @@ void main() {
       expect(Me.instance.cosmetics.banner, 'aurora');
       expect(store.kept['me_cosmetics'], contains('aurora'), reason: 'kept');
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      expect(friends.sent.where((e) => (e.body['cx'] as Map?)?['bn'] == 'aurora'), isNotEmpty, reason: 'friends told');
+      expect(friends.sent.where((it) => (it.envelope.body['cx'] as Map?)?['bn'] == 'aurora'), isNotEmpty, reason: 'friends told');
       await tester.ensureVisible(find.byKey(const ValueKey('look-banner-none')));
       await tester.tap(find.byKey(const ValueKey('look-banner-none')));
       await tester.pump(const Duration(milliseconds: 100));
@@ -332,15 +315,14 @@ void main() {
     testWidgets('the picker puts a piece on, tells friends, and None takes it off', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'me')..set('me_display', 'Matt');
-      await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       await h.shoot(tester, const CosmeticPickerScreen(kind: CosmeticKind.banner), 'cosmetics-picker-banner');
       await tester.tap(find.byKey(const ValueKey('piece-aurora')));
       await tester.pump(const Duration(milliseconds: 100));
       expect(Me.instance.cosmetics.banner, 'aurora');
       expect(store.kept['me_cosmetics'], contains('aurora'), reason: 'kept');
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      expect(friends.sent.where((e) => (e.body['cx'] as Map?)?['bn'] == 'aurora'), isNotEmpty, reason: 'friends told');
+      expect(friends.sent.where((it) => (it.envelope.body['cx'] as Map?)?['bn'] == 'aurora'), isNotEmpty, reason: 'friends told');
       await h.again(tester, 'cosmetics-picker-banner-worn');
       await tester.tap(find.byKey(const ValueKey('piece-none')));
       await tester.pump(const Duration(milliseconds: 100));
@@ -354,8 +336,7 @@ void main() {
     testWidgets('the Galaxy plate worn: its level, Level up, and its wings (from level 3) and frame chosen and worn at once', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'me')..set('me_display', 'Matt');
-      await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       addTearDown(() => Me.instance.asking = null);
       var owned = <String>['np:galaxy', 'np:galaxy-2'];
       Me.instance.asking = (what) async => {'dir': 'shop-buy', 'ok': true, 'item': what['item'], 'n': 0, 'owned': owned};

@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
-import 'package:uplink_crypto/crypto.dart';
 import 'channels.dart';
 import 'voice.dart';
 
@@ -54,34 +54,21 @@ class OpenWorld {
   static const int mostGroups = 24, longestName = 32;
 
   /// A group's radius with [people] in it.
-  static double radiusFor(int people) => math.min(radiusMost, radiusEmpty + radiusEach * math.sqrt(people.toDouble()));
+  static double radiusFor(int people) => core.floorRadius(people);
 
   /// How much of someone's sound is played, 0 to 1, [distance] away: whole in one's own group ([together]) wherever in
   /// it they stand; otherwise whole when near and falling away smoothly to nothing, and fainter still through a group's
   /// edge ([edge]).
-  static double gain(double distance, {bool together = false, bool edge = false}) {
-    if (together) return 1;
-    final double open;
-    if (distance <= near) {
-      open = 1;
-    } else if (distance >= far) {
-      open = 0;
-    } else {
-      final t = (far - distance) / (far - near);
-      // Squared: loudness falls away quickly at first, as it does across a room.
-      open = t * t;
-    }
-    return edge ? open * throughEdge : open;
-  }
-
-  static double clampX(double x) => x.clamp(0.0, width);
-  static double clampY(double y) => y.clamp(0.0, height);
+  static double gain(double distance, {bool together = false, bool edge = false}) =>
+      core.floorGain(distance: distance, together: together, edge: edge);
 }
 
 /// A point on the floor (dart:ui's Offset, without the UI: this file is used with no screen).
 @immutable
 class Offset2 {
   const Offset2(this.x, this.y);
+  core.FloorPoint get wire => (x: x, y: y);
+  factory Offset2.fromCore(core.FloorPoint it) => Offset2(it.x, it.y);
   final double x, y;
   double to(Offset2 o) => math.sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y));
   @override
@@ -105,6 +92,9 @@ class Place {
   /// False for the middle, given to someone who has said nothing.
   final bool said;
 
+  factory Place.fromCore(core.FloorPlace it) => Place(Offset2.fromCore(it.at), facing: it.facing, walking: it.walking);
+  core.FloorPlace get wire => (at: at.wire, facing: facing, walking: walking);
+
   static const Place unsaid = Place(OpenWorld.middle, said: false);
 }
 
@@ -124,24 +114,24 @@ class SpaceGroup {
 
   SpaceGroup copyWith({String? name, Offset2? at, int? changed, bool? gone}) => SpaceGroup(id: id, name: name ?? this.name, at: at ?? this.at, hue: hue, changed: changed ?? this.changed, gone: gone ?? this.gone);
 
-  Map<String, Object?> toJson() => {'i': id, 'n': name, 'x': at.x.round(), 'y': at.y.round(), 'h': hue, 'at': changed, if (gone) 'gone': 1};
+  Map<String, Object?> toJson() => jsonDecode(core.spaceFloorGroup(wire)) as Map<String, dynamic>;
 
-  /// From what another device said, or what was kept; null for anything that is not a group.
+  core.FloorGroup get wire => (id: id, name: name, at: at.wire, hue: hue, changed: changed, gone: gone);
+
+  factory SpaceGroup.fromCore(core.FloorGroup it) => SpaceGroup(
+      id: it.id, name: it.name, at: Offset2.fromCore(it.at), hue: it.hue, changed: it.changed, gone: it.gone);
+
   static SpaceGroup? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final id = j['i'], name = j['n'], x = j['x'], y = j['y'], at = j['at'];
-    if (id is! String || id.isEmpty || id.length > 32 || name is! String || x is! num || y is! num || at is! int) return null;
-    if (!x.isFinite || !y.isFinite) return null;
-    final hue = j['h'];
-    final words = name.trim();
-    return SpaceGroup(
-      id: id,
-      name: words.length > OpenWorld.longestName ? words.substring(0, OpenWorld.longestName) : words,
-      at: Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())),
-      hue: hue is String && hues.contains(hue) ? hue : hues.first,
-      changed: at,
-      gone: j['gone'] == 1,
-    );
+    final item = core.floorGroup(_encoded(j));
+    return item == null ? null : SpaceGroup.fromCore(item);
+  }
+}
+
+String _encoded(Object? value) {
+  try {
+    return jsonEncode(value);
+  } on JsonUnsupportedObjectError {
+    return '';
   }
 }
 
@@ -173,12 +163,11 @@ class OpenSpace extends ChangeNotifier {
         _now = now ?? DateTime.now {
     final r = random ?? math.Random();
     // In near the middle, a little apart from whoever else comes in.
-    final a = r.nextDouble() * math.pi * 2, d = 40 + r.nextDouble() * 110;
-    _me = Place(Offset2(OpenWorld.middle.x + math.cos(a) * d, OpenWorld.middle.y + math.sin(a) * d));
+    _motion = core.spaceArrive(r.nextDouble(), r.nextDouble());
     _readKept();
     session.onPlace = _heard;
     session.addListener(_sessionChanged);
-    _known = session.members.keys.toSet();
+    _known = session.members.keys.toList();
     _beat = Timer.periodic(beatEvery, (_) => _sayPlace());
     _settle();
     // Said once in: where this device stands and the groups it knows of.
@@ -201,10 +190,10 @@ class OpenSpace extends ChangeNotifier {
   /// A group taken away is remembered this long, so a device that was away doesn't bring it back.
   static const goneKept = Duration(days: 14);
 
-  late Place _me;
+  late core.SpaceMotion _motion;
   final Map<String, Place> _places = {};
   final Map<String, SpaceGroup> _groups = {};
-  Set<String> _known = {};
+  List<String> _known = [];
   Timer? _beat, _walk;
   bool _disposed = false;
 
@@ -215,16 +204,17 @@ class OpenSpace extends ChangeNotifier {
   static const meId = 'me';
 
   /// Where this device stands.
-  Place get me => _me;
+  Place get me => Place.fromCore(_motion.me);
 
   /// Where [id] stands ([meId] for this device): the middle for someone who has said nothing.
-  Place placeOf(String id) => id == meId ? _me : (_places[id] ?? Place.unsaid);
+  Place placeOf(String id) => id == meId ? me : (_places[id] ?? Place.unsaid);
 
   /// Everyone on the floor: this device, then the call's members.
   List<String> get people => [meId, ...session.members.keys];
 
   /// The groups there are, oldest first.
-  List<SpaceGroup> get groups => [for (final g in _groups.values) if (!g.gone) g]..sort((a, b) => a.id.compareTo(b.id));
+  List<SpaceGroup> get groups => [for (final id in _radius.keys) _groups[id]!];
+  List<core.FloorGroup> get _knownGroups => [for (final g in _groups.values) g.wire];
 
   // --- who is in which group, worked out whenever anything moves ([_settle]) ---------------------------------------------
 
@@ -235,220 +225,109 @@ class OpenSpace extends ChangeNotifier {
   String? groupOf(String id) => _in[id];
 
   /// How many stand in [group], and its circle's radius now.
-  int countIn(String group) => _in.values.where((g) => g == group).length;
+  final _counts = <String, int>{};
+  int countIn(String group) => _counts[group] ?? 0;
   double radiusOf(String group) => _radius[group] ?? OpenWorld.radiusEmpty;
 
   /// Works out who stands in which group and how big each circle is, then how loud everyone is played. A circle grows
   /// with those in it, and growing can take in someone standing just outside, so it is counted until it settles;
   /// someone inside two circles is in the one whose middle is nearer.
+  final _hearing = <String, double>{};
+
   void _settle() {
-    final live = groups;
-    final ids = people;
-    final radius = {for (final g in live) g.id: OpenWorld.radiusEmpty};
-    final inside = <String, String>{};
-    for (var round = 0; round < 6; round++) {
-      inside.clear();
-      for (final id in ids) {
-        final at = placeOf(id).at;
-        SpaceGroup? best;
-        var bestD = double.infinity;
-        for (final g in live) {
-          final d = at.to(g.at);
-          if (d <= radius[g.id]! && d < bestD) {
-            best = g;
-            bestD = d;
-          }
-        }
-        if (best != null) inside[id] = best.id;
-      }
-      var grew = false;
-      for (final g in live) {
-        final want = OpenWorld.radiusFor(inside.values.where((x) => x == g.id).length);
-        if (want > radius[g.id]!) {
-          radius[g.id] = want;
-          grew = true;
-        }
-      }
-      if (!grew) break;
+    final mix = core.spaceFloorMix(groups: _knownGroups,
+        guests: [for (final id in people) (id: id, at: placeOf(id).at.wire)], previous: _gains);
+    final room = mix.room;
+    _in.clear();
+    _hearing.clear();
+    for (final guest in room.guests) {
+      if (guest.group case final group?) _in[guest.id] = group;
+      _hearing[guest.id] = guest.gain;
     }
-    _in
-      ..clear()
-      ..addAll(inside);
     _radius
       ..clear()
-      ..addAll(radius);
-    _applyGains();
+      ..addEntries(room.groups.map((g) => MapEntry(g.id, g.radius)));
+    _counts
+      ..clear()
+      ..addEntries([for (final (i, g) in room.groups.indexed) MapEntry(g.id, mix.counts[i])]);
+    _gains = mix.levels;
+    for (final level in mix.apply) {
+      _media?.setPlaceGain(level.id, level.gain);
+    }
   }
 
-  // --- hearing -----------------------------------------------------------------------------------------------------------
-
-  final Map<String, double> _gains = {};
+  List<core.SpaceFloorLevel> _gains = [];
 
   /// How much of [id]'s sound is played here, 0 to 1.
   double gainOf(String id) {
+    if (_hearing[id] case final gain?) return gain;
     final mine = _in[meId], theirs = _in[id];
-    return OpenWorld.gain(_me.at.to(placeOf(id).at), together: mine != null && mine == theirs, edge: mine != theirs);
+    return OpenWorld.gain(me.at.to(placeOf(id).at), together: mine != null && mine == theirs, edge: mine != theirs);
   }
 
-  void _applyGains() {
-    final m = _media;
-    final ids = session.members.keys.toSet();
-    for (final id in ids) {
-      final g = gainOf(id);
-      final had = _gains[id];
-      // A hair's difference is not worth setting, but silence and whole always are: never left a hair short of either.
-      if (had == g || (had != null && g != 0 && g != 1 && (had - g).abs() < 0.01)) continue;
-      _gains[id] = g;
-      m?.setPlaceGain(id, g);
-    }
-    // Whoever left is played as anyone is the next time they are met.
-    for (final id in _gains.keys.where((id) => !ids.contains(id)).toList()) {
-      _gains.remove(id);
-      m?.setPlaceGain(id, 1);
-    }
-  }
+  bool get walking => _motion.tickMs != null;
 
-  // --- walking -----------------------------------------------------------------------------------------------------------
+  /// Walks the way ([dx], [dy]) points until told otherwise.
+  void head(double dx, double dy) => _move(core.SpaceStep.head, point: (x: dx, y: dy));
 
-  double _dx = 0, _dy = 0;
-  Offset2? _target;
-  DateTime? _stepped, _saidAt;
+  void walkTo(Offset2 to) => _move(core.SpaceStep.walk, point: to.wire);
 
-  /// Whether this device is walking.
-  bool get walking => _dx != 0 || _dy != 0 || _target != null;
+  @visibleForTesting
+  void step([double? seconds]) => _move(core.SpaceStep.tick, seconds: seconds);
 
-  /// Walks the way ([dx], [dy]) points (keys held: -1, 0 or 1 each way) until told otherwise; 0, 0 stops.
-  void head(double dx, double dy) {
+  void _sayPlace() => _move(core.SpaceStep.beat);
+
+  void _move(core.SpaceStep event, {core.FloorPoint? point, double? seconds}) {
     if (_disposed) return;
-    final len = math.sqrt(dx * dx + dy * dy);
-    _dx = len == 0 ? 0 : dx / len;
-    _dy = len == 0 ? 0 : dy / len;
-    if (len != 0) _target = null;
-    _walking();
-  }
-
-  /// Walks to [to] and stops there (a press on the floor).
-  void walkTo(Offset2 to) {
-    if (_disposed) return;
-    _dx = _dy = 0;
-    _target = Offset2(OpenWorld.clampX(to.x), OpenWorld.clampY(to.y));
-    _walking();
-  }
-
-  /// Starts or stops the clock that moves this device.
-  void _walking() {
-    if (!walking) {
+    final plan = core.spaceStep(motion: _motion, event: event, point: point, seconds: seconds,
+        now: _now().microsecondsSinceEpoch, joined: session.joined);
+    _motion = plan.motion;
+    if (_motion.tickMs case final ms?) {
+      _walk ??= Timer.periodic(Duration(milliseconds: ms), (_) => step());
+    } else {
       _walk?.cancel();
       _walk = null;
-      _stepped = null;
-      if (_me.walking) {
-        _me = Place(_me.at, facing: _me.facing);
-        _sayPlace();
-        notifyListeners();
-      }
-      return;
     }
-    _walk ??= Timer.periodic(const Duration(milliseconds: 16), (_) => step());
+    if (plan.settle) _settle();
+    if (plan.packet case final packet?) session.sayPlace(jsonDecode(packet) as Map<String, dynamic>);
+    if (plan.notify) notifyListeners();
   }
 
-  /// One step, as long as the time since the last ([seconds] in a test): moved, hearing worked out again, and the new
-  /// place said if it is time.
-  @visibleForTesting
-  void step([double? seconds]) {
-    if (_disposed || !walking) return;
-    final now = _now();
-    final dt = seconds ?? math.min(0.1, (now.difference(_stepped ?? now).inMicroseconds / 1e6));
-    _stepped = now;
-    if (dt <= 0) return;
-    var x = _me.at.x, y = _me.at.y, facing = _me.facing;
-    final reach = OpenWorld.speed * dt;
-    final t = _target;
-    if (t != null) {
-      final d = _me.at.to(t);
-      if (d <= reach) {
-        x = t.x;
-        y = t.y;
-        _target = null;
-      } else {
-        facing = math.atan2(t.y - y, t.x - x);
-        x += (t.x - x) / d * reach;
-        y += (t.y - y) / d * reach;
-      }
-    } else {
-      facing = math.atan2(_dy, _dx);
-      x += _dx * reach;
-      y += _dy * reach;
-    }
-    _me = Place(Offset2(OpenWorld.clampX(x), OpenWorld.clampY(y)), facing: facing, walking: walking);
-    _settle();
-    if (_saidAt == null || now.difference(_saidAt!) >= whileWalking) _sayPlace();
-    notifyListeners();
-    if (!walking) _walking();
-  }
-
-  // --- what is said, and heard -------------------------------------------------------------------------------------------
-
-  void _sayPlace() {
-    if (_disposed || !session.joined) return;
-    _saidAt = _now();
-    session.sayPlace({'t': 'os', 'x': _me.at.x.round(), 'y': _me.at.y.round(), 'd': (_me.facing * 180 / math.pi).round(), if (_me.walking) 'w': 1});
-  }
-
-  void _sayGroups() {
+  void _sayGroups([SpaceGroup? change]) {
     if (_disposed || !session.joined || _groups.isEmpty) return;
-    session.sayPlace({'t': 'osg', 'g': [for (final g in _groups.values) g.toJson()]});
+    final packet = core.spaceFloorGroups(change == null ? _knownGroups : [change.wire], true);
+    session.sayPlace(jsonDecode(packet) as Map<String, dynamic>);
   }
 
   void _heard(String from, Map<String, dynamic> m) {
     if (_disposed) return;
-    switch (m['t']) {
-      case 'os':
-        final x = m['x'], y = m['y'], d = m['d'];
-        if (x is! num || y is! num || !x.isFinite || !y.isFinite) return;
-        final place = Place(Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())), facing: d is num && d.isFinite ? d * math.pi / 180 : 0, walking: m['w'] == 1);
-        // Said again while they stand still ([beatEvery]), for whoever missed it: where they stood already is no news.
-        final had = _places[from];
-        if (had != null && had.at == place.at && had.facing == place.facing && had.walking == place.walking) return;
-        _places[from] = place;
-        _settle();
-        notifyListeners();
-      case 'osg':
-        final list = m['g'];
-        if (list is! List) return;
-        var changed = false;
-        for (final j in list.take(OpenWorld.mostGroups * 4)) {
-          final g = SpaceGroup.fromJson(j);
-          if (g != null && _take(g)) changed = true;
-        }
-        if (!changed) return;
-        _keep();
-        _settle();
-        notifyListeners();
+    final news = core.spaceFloorHeard(_encoded(m), _places[from]?.wire);
+    if (news == null) return;
+    if (news.place case final place?) _places[from] = Place.fromCore(place);
+    if (news.groups case final raw?) {
+      final groups = core.floorGroups(known: _knownGroups, raw: raw, restoring: false, now: _now().millisecondsSinceEpoch);
+      if (groups == null) return;
+      _replace(groups);
+      _keep();
     }
+    _settle();
+    notifyListeners();
   }
 
-  /// Takes [g] where it is news: a group not known, or a newer word about one that is (the same moment: the one taken
-  /// away wins, then the greater name, so every device ends the same). False where it is not, or the space is full.
-  bool _take(SpaceGroup g) {
-    final had = _groups[g.id];
-    if (had != null) {
-      if (g.changed < had.changed) return false;
-      if (g.changed == had.changed && (g.gone == had.gone ? g.name.compareTo(had.name) <= 0 : !g.gone)) return false;
-    } else if (!g.gone && groups.length >= OpenWorld.mostGroups) {
-      return false;
-    }
-    _groups[g.id] = g;
-    return true;
+  void _replace(List<core.FloorGroup> groups) {
+    _groups
+      ..clear()
+      ..addEntries(groups.map((g) => MapEntry(g.id, SpaceGroup.fromCore(g))));
   }
 
   /// Someone came or went: places said again for a newcomer, and hearing worked out for who is here now. A floor made
   /// before its call is in (Voice.join) says nothing until then: those already there are newcomers to it as it joins.
   void _sessionChanged() {
     if (_disposed) return;
-    final now = session.members.keys.toSet();
-    final came = now.difference(_known).isNotEmpty;
-    final went = _known.difference(now);
+    final now = session.members.keys.toList();
+    final change = core.spaceVisitors(_known, now);
     _known = now;
+    final came = change.arrived, went = change.left;
     for (final id in went) {
       _places.remove(id);
     }
@@ -464,55 +343,23 @@ class OpenSpace extends ChangeNotifier {
 
   // --- groups ------------------------------------------------------------------------------------------------------------
 
-  /// A moment for a change of this device's: never earlier than what it changes, whatever the clocks say.
-  int _stamp([SpaceGroup? over]) => math.max(_now().millisecondsSinceEpoch, (over?.changed ?? 0) + 1);
+  SpaceGroup? addGroup(String name) => _edit(core.SpaceGroupEdit.add, name: name);
+  void renameGroup(String id, String name) => _edit(core.SpaceGroupEdit.rename, id: id, name: name);
+  void moveGroupHere(String id) => _edit(core.SpaceGroupEdit.move, id: id);
+  void removeGroup(String id) => _edit(core.SpaceGroupEdit.remove, id: id);
 
-  static String _clean(String name) {
-    final words = name.trim().replaceAll(RegExp(r'\s+'), ' ');
-    return words.length > OpenWorld.longestName ? words.substring(0, OpenWorld.longestName) : words;
-  }
-
-  /// Makes a group called [name] round where this device stands. Null where the name is empty or the space is full.
-  SpaceGroup? addGroup(String name) {
+  SpaceGroup? _edit(core.SpaceGroupEdit action, {String? id, String name = ''}) {
     if (_disposed) return null;
-    final words = _clean(name);
-    if (words.isEmpty || groups.length >= OpenWorld.mostGroups) return null;
-    final id = NetCrypto.hex(NetCrypto.randomBytes(6));
-    // A colour from its id, not from how many there are: two made at once on two devices are then told apart.
-    final g = SpaceGroup(id: id, name: words, at: _me.at, hue: SpaceGroup.hues[int.parse(id.substring(0, 4), radix: 16) % SpaceGroup.hues.length], changed: _stamp());
-    _change(g);
-    return g;
-  }
-
-  void renameGroup(String id, String name) {
-    final g = _groups[id];
-    final words = _clean(name);
-    if (g == null || g.gone || words.isEmpty) return;
-    _change(g.copyWith(name: words, changed: _stamp(g)));
-  }
-
-  /// Moves [id] to where this device stands.
-  void moveGroupHere(String id) {
-    final g = _groups[id];
-    if (g == null || g.gone) return;
-    _change(g.copyWith(at: _me.at, changed: _stamp(g)));
-  }
-
-  void removeGroup(String id) {
-    final g = _groups[id];
-    if (g == null || g.gone) return;
-    _change(g.copyWith(gone: true, changed: _stamp(g)));
-  }
-
-  void _change(SpaceGroup g) {
-    // A menu or name editor may outlive its call. Never persist a change
-    // for a closed floor or notify listeners after disposal.
-    if (_disposed) return;
+    final next = core.spaceFloorEdit(action: action, old: _groups[id]?.wire, count: _radius.length,
+        at: _motion.me.at, name: name, now: _now().millisecondsSinceEpoch);
+    if (next == null) return null;
+    final g = SpaceGroup.fromCore(next);
     _groups[g.id] = g;
     _keep();
     _settle();
-    if (session.joined) session.sayPlace({'t': 'osg', 'g': [g.toJson()]});
+    _sayGroups(g);
     notifyListeners();
+    return g;
   }
 
   String get _key => 'open_${session.channel.room}_groups';
@@ -520,18 +367,11 @@ class OpenSpace extends ChangeNotifier {
   void _readKept() {
     final kept = store?.read(_key);
     if (kept == null) return;
-    try {
-      final old = _now().subtract(goneKept).millisecondsSinceEpoch;
-      for (final j in jsonDecode(kept) as List) {
-        final g = SpaceGroup.fromJson(j);
-        if (g != null && !(g.gone && g.changed < old)) _groups[g.id] = g;
-      }
-    } catch (_) {
-      // What was kept can't be read: the floor starts bare, and the others say what they know.
-    }
+    final groups = core.floorGroups(known: const [], raw: kept, restoring: true, now: _now().millisecondsSinceEpoch);
+    if (groups != null) _replace(groups);
   }
 
-  void _keep() => store?.write(_key, jsonEncode([for (final g in _groups.values) g.toJson()]));
+  void _keep() => store?.write(_key, core.spaceFloorGroups(_knownGroups, false));
 
   @override
   void dispose() {
@@ -541,10 +381,10 @@ class OpenSpace extends ChangeNotifier {
     session.removeListener(_sessionChanged);
     if (identical(session.onPlace, _heard)) session.onPlace = null;
     // Everyone is played as anyone is again, in whatever call comes next.
-    for (final id in _gains.keys) {
-      _media?.setPlaceGain(id, 1);
+    for (final level in _gains) {
+      _media?.setPlaceGain(level.id, 1);
     }
-    _gains.clear();
+    _gains = [];
     super.dispose();
   }
 }

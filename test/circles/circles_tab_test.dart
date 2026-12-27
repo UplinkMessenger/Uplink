@@ -12,6 +12,7 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// The Circles tab lists circles and nothing else (lib/ui/chat/conversations.dart). A space of one's own
@@ -39,7 +40,7 @@ void main() {
       owner: '',
       manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: [CircleSpace.make('General', kind: SpaceKind.text)]),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     Voice.instance.own = [VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public))];
 
     final sheet = await loadSheet(tester);

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
@@ -14,8 +15,10 @@ import 'package:ghost_messaging/ui/chat/thread_aside.dart' show ThreadAside;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart' show ListPhone, pumpScreen, settle;
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// Threads in a space's chat (GMFB-36, from the Uplink gap review): a thread's replies stay off the chat, a line under
 /// the message says how many and who wrote last, and pressing it opens the thread with its replies and a box: its page on
@@ -25,6 +28,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final room = h.room(threaded: true);
+    await tester.pump();
     expect(room.timeline.length, 4);
     await h.shoot(tester, HangoutChat(room: room), 'thread-chat', size: SpaceHarness.phone);
     expect(tester.takeException(), isNull);
@@ -72,22 +76,25 @@ void main() {
 
   testWidgets('a snoozed message comes back pinned at the top of the chat; pressed, it is shown and the pin goes (GMFB-36)', (tester) async {
     var now = DateTime(2026, 11, 22, 14);
-    Snoozed.now = () => now;
-    Snoozed.instance.reset();
+    AppCore.clock = () => now;
+    final app = AppState();
+    Snoozed.instance
+      ..reset()
+      ..start(app);
     addTearDown(() {
       Snoozed.instance.reset();
-      Snoozed.now = DateTime.now;
+      AppCore.clock = DateTime.now;
     });
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final room = h.room(threaded: true);
     final chat = Snoozed.space(room.channel.room);
-    Snoozed.instance.snoozeMessage(chat, '2', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Bring snacks 🍿');
-    Snoozed.instance.snoozeMessage(chat, 't1', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Which movie?');
+    await Snoozed.instance.snoozeMessage(chat, '2', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Bring snacks 🍿');
+    await Snoozed.instance.snoozeMessage(chat, 't1', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Which movie?');
     await h.shoot(tester, HangoutChat(room: room), 'snoozed-message', size: SpaceHarness.phone);
     expect(find.text('Back from snooze'), findsNothing);
     now = now.add(const Duration(hours: 2));
-    Snoozed.instance.wakeDue();
+    await AppCore.of(app).running.settled;
     await tester.pump();
     expect(find.text('Back from snooze'), findsNWidgets(2));
     expect(find.text('Bring snacks 🍿'), findsNWidgets(2), reason: 'the pin and the message');
@@ -109,8 +116,9 @@ void main() {
   });
 
   testWidgets('a message\'s menu has Snooze… with the conversation\'s times (GMFB-36)', (tester) async {
-    Snoozed.instance.reset();
-    addTearDown(Snoozed.instance.reset);
+    Snoozed.instance
+      ..reset()
+      ..start(AppState());
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final room = h.room();
@@ -124,6 +132,7 @@ void main() {
     await tester.tap(find.text('Until tomorrow (9 AM)'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(Snoozed.instance.messageUntil(Snoozed.space(room.channel.room), '3'), isNotNull);
+    Snoozed.instance.reset();
     // The toast's own timer is let run out.
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox());
@@ -137,7 +146,7 @@ void main() {
       owner: '',
       manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: [CircleSpace(seed: '7a' * 32, name: 'General', kind: SpaceKind.text)]),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     addTearDown(Circles.instance.clear);
     final room = h.room(threaded: true);
     await pumpScreen(tester, h.sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: SpaceHarness.computer);
@@ -294,7 +303,7 @@ void main() {
     testWidgets('a long thread opens at its newest reply, and follows one that comes (${wide ? 'beside the chat' : 'its page on a phone'})', (tester) async {
       final h = await SpaceHarness.load(tester);
       addTearDown(tester.view.reset);
-      final room = _longThread(h.room(threaded: true));
+      final room = await _longThread(h.room(threaded: true));
       await h.shoot(tester, HangoutChat(room: room), 'thread-long', size: wide ? SpaceHarness.computer : SpaceHarness.phone, dir: '../build/thread-shots');
       await tester.tap(find.text('30 replies'));
       for (var i = 0; i < 20; i++) {
@@ -316,9 +325,7 @@ void main() {
       expect(pos.pixels, pos.minScrollExtent, reason: 'at the newest end');
 
       // Another reply comes while the thread is at its foot: it is shown.
-      room.messages = [...room.messages, HangoutMessage(id: 't-late', from: 'c', name: 'Riley', text: 'Late reply', at: room.messages.last.at + 60000, thread: '1')];
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      room.notifyListeners();
+      await room.says(HangoutMessage(id: 't-late', from: 'c', name: 'Riley', text: 'Late reply', at: room.messages.last.at + 60000, thread: '1'));
       await tester.pumpAndSettle(const Duration(milliseconds: 50));
       expect(shown('Late reply'), isTrue);
       expect(tester.takeException(), isNull);
@@ -355,9 +362,10 @@ void main() {
 }
 
 /// [room] with its thread made 30 replies long (GMFB-36's two and 28 more), every other one long enough to wrap.
-HangoutRoom _longThread(HangoutRoom room) {
+Future<HangoutRoom> _longThread(HangoutRoom room) async {
+  await room.debugHear(const []);
   final root = room.messages.firstWhere((m) => m.id == '1');
-  room.messages = [
+  await room.holds([
     for (final m in room.messages)
       if (m.thread == null) m,
     for (var i = 0; i < 30; i++)
@@ -369,6 +377,6 @@ HangoutRoom _longThread(HangoutRoom room) {
         at: root.at + 10000 + i * 6 * 60000,
         thread: '1',
       ),
-  ]..sort((a, b) => a.at.compareTo(b.at));
+  ]);
   return room;
 }

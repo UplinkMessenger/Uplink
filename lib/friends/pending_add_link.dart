@@ -1,17 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../circles/pending_link.dart';
 import '../net/net.dart';
-import '../net/relay_choice.dart';
 import '../platform_info.dart';
-import 'add_link.dart';
 
 /// An explicit link wins over a saved invite or a download's clipboard handoff.
 /// Signup can read the code without consuming the separate friend request.
 class PendingAddLink {
-  static const _key = 'pending_friend_invite';
+  static final _key = pendingFriendKey();
   static final link = ValueNotifier<String?>(null);
   static String? acceptedCode;
   static int _revision = 0;
@@ -19,12 +18,9 @@ class PendingAddLink {
   /// Codes are local to the sender's relay. Never switch relays on the
   /// recipient's behalf or send a private relay's code to another directory.
   static String? localCode(String? value) {
-    final code = addLinkReferral(value);
-    if (code == null) return null;
+    if (value == null) return null;
     final net = Net.instance;
-    final relay = addLinkRelay(value);
-    if (relay == relayHostForLinks(net.hubUrl) || (relay != null && net.homes?.isHere(relay) == true)) return code;
-    return null;
+    return localReferral(link: value, hub: net.hubUrl, here: net.homes?.inUse);
   }
 
   static Future<void> _save(String value) async {
@@ -36,11 +32,12 @@ class PendingAddLink {
   }
 
   static Future<void> hold(String value) async {
-    if (addLinkUsername(value) == null) return;
+    final to = openText(value, OpenFrom.phone);
+    if (to.place != OpenPlace.add) return;
     _revision++;
     acceptedCode = null;
-    link.value = value.trim();
-    await _save(addLinkReferral(value) == null ? '' : value.trim());
+    link.value = to.target;
+    await _save(to.pending ?? '');
   }
 
   static Future<void> prepare({required bool fresh}) async {
@@ -48,12 +45,12 @@ class PendingAddLink {
     try {
       final prefs = await PendingCircleLink.readPrefs();
       if (revision != _revision) return;
-      final saved = prefs[_key];
-      if (link.value == null && saved != null && addLinkReferral(saved) != null) link.value = saved;
-      if (!fresh || PlatformInfo.isWeb) return;
-      final clip = await PendingCircleLink.installInvite(prefs, fresh: link.value == null);
+      final plan = pendingFriend(saved: prefs[_key] ?? '', fresh: fresh, web: PlatformInfo.isWeb, held: link.value != null);
+      if (plan.saved case final saved?) link.value = saved;
+      if (!plan.check) return;
+      final clip = await PendingCircleLink.installInvite(prefs, fresh: plan.fresh);
       if (clip == null || revision != _revision || link.value != null) return;
-      if (clip.trim().startsWith('https://') && addLinkReferral(clip) != null) {
+      if (openText(clip, OpenFrom.clipboard).place == OpenPlace.add) {
         await hold(clip);
       } else {
         await PendingCircleLink.hold(clip);
@@ -68,7 +65,7 @@ class PendingAddLink {
     final held = link.value;
     link.value = null;
     acceptedCode = null;
-    if (held != null && addLinkReferral(held) != null) unawaited(_save(''));
+    if (pendingFriendClear(held)) unawaited(_save(''));
     return held;
   }
 }

@@ -33,7 +33,6 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/unreadable.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/web/app.dart';
 import 'package:ghost_messaging/web/browser.dart';
@@ -41,6 +40,7 @@ import 'package:ghost_messaging/web/store.dart';
 import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';
+import '../support/unreadable_store.dart';
 
 void perf(String finding, String what, num number, String unit) {
   // ignore: avoid_print
@@ -325,7 +325,6 @@ void main() {
       InstalledPlugins.instance = InstalledPlugins(root: Directory('${dir.path}/plugins'), storeAllowed: false, devAllowed: false);
       ResourcePacks.instance = ResourcePacks(root: Directory('${dir.path}/packs'));
       CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-      SpaceHistory.instance.dirForTest = null;
       Vpn.instance = Vpn(offered: false);
       Analytics.instance.ownWordsForTest = const {};
       addTearDown(() => Analytics.instance.ownWordsForTest = const {});
@@ -405,7 +404,6 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), null));
       CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-      SpaceHistory.instance.dirForTest = null;
       final assets = Assets()..install();
       await tester.pumpWidget(const SizedBox());
       late int early;
@@ -414,7 +412,7 @@ void main() {
         await local.load();
         await local.invokeMethod('setPref', {'key': 'theme', 'value': 'light'});
         await local.flushed();
-        local.close();
+        await local.chats.close();
         final started = desktopMain(
           folder: dir.path,
           updates: false,
@@ -495,10 +493,7 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       keepProcess();
       CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-      // A split store with no history beside it, as test/desktop/desktop_launch_test.dart has it.
-      File('${dir.path}/standalone/standalone.json')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
+      UnreadableStore(Directory('${dir.path}/standalone'));
       final assets = Assets(missing: sheetAssets.contains)..install();
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() async {

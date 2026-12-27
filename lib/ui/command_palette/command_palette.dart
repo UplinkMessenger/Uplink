@@ -28,28 +28,25 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart' show CupertinoTextField;
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../motion/motion.dart';
-import '../../account/account.dart';
-import '../../app_lock/app_lock.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';
-import '../../app/command_search.dart';
-import '../../compute/classic.dart';
-import '../../compute/search_factory.dart';
+import '../../app/finding.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../files/drive.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
 import '../../inbox/inbox.dart';
-import '../../inbox/people.dart' show numberKey;
+import '../../inbox/linked_account.dart' show LinkedAccount;
 import '../../app/keys.dart';
+import '../../app/searches.dart';
 import '../../kit/fold.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart' show pageText;
@@ -58,14 +55,14 @@ import '../../market/listing_plugin.dart' show ListingPlugin;
 import '../../market/market_state.dart' show MarketState;
 import '../../net/net.dart' show Net;
 import '../../net/tunnel/tunnel.dart';
-import '../../plugins/codes.dart' show signInCode;
-import '../../plugins/pack/format.dart' show packMayHoldCode;
 import '../../plugins/registry.dart' show PluginRegistry;
 import '../../sms.dart';
+import '../../standalone/chats.dart' show UsernameChats;
 import '../../chat/snooze.dart';
 import '../../store_build.dart';
 import '../../topics/followed_topics.dart' show FollowedTopics;
 import '../../voice/channels.dart';
+import '../../voice/hangout_message.dart' show HangoutMessage;
 import '../../voice/voice.dart' show VoiceChannel, SpaceKind;
 import '../../vpn/vpn.dart';
 import '../common/boned.dart';
@@ -96,7 +93,6 @@ part 'command_results.dart';
 part 'command_preview.dart';
 part 'command_filters.dart';
 part 'command_tasks.dart';
-part 'command_worker.dart';
 
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
@@ -146,30 +142,40 @@ class CommandPalette extends StatefulWidget {
   final bool open;
   final ValueChanged<bool> onOpenChange;
 
+  static final _limits = core.paletteLimits();
+
   /// How many of the newest conversations are listed with nothing typed.
-  static const recentMost = 7;
+  static final recentMost = _limits.recent;
 
   /// The most rows of people, circles and spaces a search lists: more than anyone reads down, with the names that
   /// start with what was typed kept first.
-  static const peopleMost = messageLimit;
+  static final peopleMost = _limits.people;
 
+  /// Which commands answer what is typed. The kit still draws the words around a keyword, and moves the cursor.
   @visibleForTesting
-  static WorkerFactory? debugSearchWorker;
+  static List<CommandMatch<CommandDescriptor>> matches(List<CommandDescriptor> commands, String query) {
+    final words = wordsOf(query);
+    final found = core.searchRows(
+      rows: [for (final c in commands) foundBy(c.label.trim().toLowerCase(), about: '${c.group ?? ''} ${c.keywords ?? ''}'.trim().toLowerCase(), group: c.band)],
+      matching: Matching.menu, query: query, words: words, limit: 0,
+    );
+    final about = found.about.toSet();
+    return [
+      for (final (index, place) in found.places.indexed)
+        CommandMatch(item: commands[place], index: index, matchedKeyword: about.contains(place) ? commandKeywordSnippet(commands[place].keywords ?? '', words) : null),
+    ];
+  }
 
   /// The most hits in messages a search lists, and the fewest letters it looks for.
-  static const messagesMost = 5;
-  static const messagesFrom = 2;
+  static final messagesMost = _limits.messages;
+  static final messagesFrom = _limits.letters;
 
   /// The most of the phone's contacts a search adds.
-  static const contactsMost = 8;
+  static final contactsMost = _limits.contacts;
 
   /// The palette on the screen, for a test to read its rows.
   @visibleForTesting
   static CommandPaletteState? live;
-
-  /// How many messages have been gone through for its index, counted in a test (test/inbox/perf_audit6_sources_test.dart).
-  @visibleForTesting
-  static int debugMessagesRead = 0;
 
   @override
   State<CommandPalette> createState() => CommandPaletteState();
@@ -179,6 +185,9 @@ class CommandPaletteState extends State<CommandPalette> {
   /// What is typed, trimmed.
   String _query = '';
   late final _tasks = _PaletteTasks(this);
+
+  /// Looks in one place alone, while the preview is there to do it.
+  void Function(_Hit)? _searchIn;
 
   // A slow local source can span many frames. Tests advance a per-palette
   // clock without sleeping or changing the production scan budget.
@@ -235,6 +244,7 @@ class CommandPaletteState extends State<CommandPalette> {
     _pages = null;
     _plugins = null;
     if (!widget.open) _rows = const {};
+    _tasks.follow();
   }
 
   @override
@@ -249,8 +259,9 @@ class CommandPaletteState extends State<CommandPalette> {
   // --- what is typed ---------------------------------------------------------------------------------------------------
 
   void _typed(String typed, {bool contacts = true}) {
-    final q = typed.trim();
-    if (q == _query && contacts == _lookingForPeople) return;
+    final plan = core.paletteContactQuery(typed: typed, previous: _query, contacts: contacts, looking: _lookingForPeople);
+    if (!plan.changed) return;
+    final q = plan.text;
     _lookingForPeople = contacts;
     if (context.tokens.graphite || widget.search != null || _expanded) {
       // The preview already refreshed from the field. Only rebuild it for
@@ -260,14 +271,14 @@ class CommandPaletteState extends State<CommandPalette> {
       setState(() => _query = q);
     }
     _debounce?.cancel();
-    if (!contacts || q.length < CommandPalette.messagesFrom) {
+    if (plan.delay == null) {
       _asked++;
       if (_contacts.isNotEmpty) setState(() => _contacts = const []);
       return;
     }
     // The phone's contacts, once the typing has stopped for a moment (as the Contacts page asks, lib/ui/people/contacts.dart):
     // typing never waits for them.
-    _debounce = Timer(const Duration(milliseconds: 150), () => unawaited(_lookContacts(q)));
+    _debounce = Timer(Duration(milliseconds: plan.delay!), () => unawaited(_lookContacts(q)));
   }
 
   bool _lookingForPeople = true;
@@ -280,7 +291,11 @@ class CommandPaletteState extends State<CommandPalette> {
     } catch (_) {
       found = const [];
     }
-    if (!mounted || asked != _asked || !widget.open || q != _query || !_lookingForPeople) return;
+    if (!mounted || !core.paletteContactReply(
+      asked: asked, latest: _asked, open: widget.open, query: q, current: _query, looking: _lookingForPeople,
+    )) {
+      return;
+    }
     setState(() {
       _contacts = found;
       _contactsFor = q;
@@ -301,23 +316,19 @@ class CommandPaletteState extends State<CommandPalette> {
   }
 
   List<PaletteRow> _answering(List<PaletteRow> rows, List<String> terms, {int limit = 0}) =>
-      selectRows(rows, MatchMode.terms, _query,
-          (r) => MatchFields(r.command.label.toLowerCase(), other: (r.command.keywords ?? '').toLowerCase()),
-          terms: terms, limit: limit).items;
+      select(rows, Matching.words, _query,
+          (r) => foundBy(r.command.label.toLowerCase(), about: (r.command.keywords ?? '').toLowerCase()),
+          words: terms, limit: limit).items;
 
   List<PaletteRow> _list() {
-    final terms = splitTerms(_query);
+    final terms = wordsOf(_query);
     final list = ConversationsScreen.live;
     if (terms.isEmpty) return [..._recent(list), ..._actions(list, typed: false), ..._places()];
-    try {
-      return [
-        ..._people(list, terms),
-        ..._answering([..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages()), ..._pluginRows()], terms),
-        ..._inMessages(list),
-      ];
-    } on SearchUnavailable {
-      return const [];
-    }
+    return [
+      ..._people(list, terms),
+      ..._answering([..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages()), ..._pluginRows()], terms),
+      ..._inMessages(list),
+    ];
   }
 
   String get _peopleGroup => 'People and circles'.t;
@@ -349,19 +360,18 @@ class CommandPaletteState extends State<CommandPalette> {
     final group = _peopleGroup;
     final out = <PaletteRow>[];
     // Who has a conversation already, by their number's digits or their username.
-    final written = <String>{};
-    String keyOf(String address) => address.startsWith('@') ? address.toLowerCase() : numberKey(address);
+    final written = <String>[];
     if (list != null) {
       final candidates = <Conversation>[];
       for (final c in list.every) {
         if (after != null && c.date.millisecondsSinceEpoch <= after) continue;
-        if (c.people.length == 1 && !c.group) written.add(keyOf(c.people.first.address));
+        if (c.people.length == 1 && !c.group) written.add(c.people.first.address);
         candidates.add(c);
       }
-      final matching = terms.isEmpty ? candidates : selectRows(candidates, MatchMode.terms, _query, (c) {
+      final matching = terms.isEmpty ? candidates : select(candidates, Matching.words, _query, (c) {
         final hay = _hay[c] ??= '${c.title}\n${[for (final p in c.people) '${p.label} ${p.address}'].join(' ')}'.toLowerCase();
-        return MatchFields(hay);
-      }, terms: terms).items;
+        return foundBy(hay);
+      }, words: terms).items;
       for (final c in matching) {
         out.add(_conversation(list, c, group));
       }
@@ -400,9 +410,14 @@ class CommandPaletteState extends State<CommandPalette> {
       }
     }
     // Friends by username with no conversation yet: writing to one starts it.
-    for (final b in Buddies.instance.shownFriends) {
-      final address = '@${b.username}';
-      if (!written.add(keyOf(address))) continue;
+    final friends = Buddies.instance.shownFriends;
+    final contacts = limit && _contactsFor == _query ? _contacts : const <Map<String, String?>>[];
+    final add = core.palettePeople(
+      written: written, friends: [for (final b in friends) '@${b.username}'],
+      contacts: [for (final c in contacts) c['address'] ?? ''], preview: false,
+    );
+    for (final i in add.friends) {
+      final b = friends[i], address = '@${b.username}';
       out.add(PaletteRow(
         CommandDescriptor(id: 'person:$address', label: b.shown, group: group, keywords: '$address ${b.username}', detail: address),
         () => unawaited(_write(Person(address: address, name: b.shown))),
@@ -411,20 +426,14 @@ class CommandPaletteState extends State<CommandPalette> {
       ));
     }
     // The phone's contacts that answered this search, less those written to already.
-    if (limit && _contactsFor == _query) {
-      var n = 0;
-      for (final c in _contacts) {
-        final address = c['address'] ?? '';
-        if (address.isEmpty || n >= CommandPalette.contactsMost || !written.add(keyOf(address))) continue;
-        n++;
-        final name = c['name'];
-        out.add(PaletteRow(
-          CommandDescriptor(id: 'person:$address', label: name == null || name.isEmpty ? address : name, group: group, keywords: address, detail: 'Contacts'.t),
-          () => unawaited(_write(Person(address: address, name: name, photo: c['photo']))),
-          icon: Lucide.userRound,
-          person: Person(address: address, name: name, photo: c['photo']),
-        ));
-      }
+    for (final i in add.contacts) {
+      final c = contacts[i], address = c['address']!, name = c['name'];
+      out.add(PaletteRow(
+        CommandDescriptor(id: 'person:$address', label: name == null || name.isEmpty ? address : name, group: group, keywords: address, detail: 'Contacts'.t),
+        () => unawaited(_write(Person(address: address, name: name, photo: c['photo']))),
+        icon: Lucide.userRound,
+        person: Person(address: address, name: name, photo: c['photo']),
+      ));
     }
     if (!limit && terms.isEmpty) return out;
     return _answering(out, terms, limit: limit ? CommandPalette.peopleMost : 0);
@@ -450,70 +459,65 @@ class CommandPaletteState extends State<CommandPalette> {
         PaletteRow(CommandDescriptor(id: id, label: label, group: group, band: 1, detail: detail, keywords: keywords, shortcut: on == null ? null : keys.of(on)?.label, disabled: disabled), run, icon: icon);
     PaletteRow key(KeyCommand c, LucideIcon icon) => row('key:${c.name}', keyCommandLabel(c), icon, () => shell.runCommand(c), on: c);
 
-    final out = <PaletteRow>[row('do:new-message', 'New message'.t, Lucide.messageSquarePlus, shell.compose, keywords: 'New chat'.t)];
-    if (FollowedTopics.owner != null) {
-      final topics = FollowedTopics(AppState.of(context));
-      out.add(row('do:topics', 'Followed topics'.t, Lucide.bookmark, () => openFollowedTopics(shell.context, store: topics),
-          keywords: ['TL;DR', for (final t in topics.all) t.name].join(' ')));
-    }
     final unread = shell.workspaceUnread ?? list?.unreadShown;
-    if (unread != null) {
-      out.add(row('do:mark-read', 'Mark all read'.t, Lucide.checkCheck, () => shell.runCommand(KeyCommand.markRead),
-          detail: unread > 0 ? '{n} unread'.tf({'n': unread}) : null, keywords: 'Mark all as read'.t, on: KeyCommand.markRead, disabled: unread == 0));
-    }
-    if (list != null) {
-      // The plugins' rows under the list's search: the cleaner's Clean up, while there is something to clean.
-      for (final a in list.quickActions) {
-        out.add(row('do:plugin:${a.label}', a.label.t, a.icon, a.press));
-      }
-    }
-    out.add(row('do:feedback', 'Share feedback'.t, LucideMore.messageSquareWarning, () => FeedbackButton.open(shell.context)));
-
-    // The conversation open: its person rung, and it archived or muted, as its own buttons and its menu do.
     final open = list == null || shell.thread == null ? null : list.every.where((c) => c.id == shell.thread).firstOrNull;
-    if (list != null && open != null) {
-      final name = open.title;
-      final friend = Sms.callsHere ? callableFriend(open.people, group: open.group) : null;
-      if (friend != null) {
-        out.add(row('do:call', 'Call {name}'.tf({'name': name}), LucideMore.phoneCall, () => unawaited(callFriend(shell.context, friend, video: false, shell: shell)), keywords: 'Voice call'.t));
-        out.add(row('do:video-call', 'Video call {name}'.tf({'name': name}), Lucide.video, () => unawaited(callFriend(shell.context, friend, video: true, shell: shell))));
-      } else if (!Sms.remote && !open.group && open.people.isNotEmpty && !open.people.first.address.startsWith('@')) {
-        // A number, on the phone itself: its dialler, as the conversation's Call button.
-        out.add(row('do:call', 'Call {name}'.tf({'name': name}), Lucide.phone, () => unawaited(Sms.instance.dial(open.people.first.address))));
+    final friend = Sms.callsHere && open != null ? callableFriend(open.people, group: open.group) : null;
+    final choices = core.menuChoices((
+      topics: FollowedTopics.owner != null, unread: unread, list: list != null, open: open != null, callable: friend != null,
+      remote: Sms.remote, group: open?.group ?? false, address: open?.people.firstOrNull?.address, muted: open?.muted ?? false,
+      inCall: Voice.instance.session != null, tor: TorChip.offered(_tunnel), vpn: _vpn.offered, typed: typed,
+      hasChats: typed && list != null && list.order.isNotEmpty, page: shell.pageOpen, sidebar: shell.canToggleSide,
+      back: shell.history.canBack, forward: shell.history.canForward,
+    ));
+    final out = <PaletteRow>[];
+    final name = open?.title ?? '';
+    for (final choice in choices) {
+      switch (choice.action) {
+        case core.MenuAction.newMessage:
+          out.add(row('do:new-message', 'New message'.t, Lucide.messageSquarePlus, shell.compose, keywords: 'New chat'.t));
+        case core.MenuAction.topics:
+          final topics = FollowedTopics(AppState.of(context));
+          out.add(row('do:topics', 'Followed topics'.t, Lucide.bookmark, () => openFollowedTopics(shell.context, store: topics),
+              keywords: ['TL;DR', for (final t in topics.all) t.name].join(' ')));
+        case core.MenuAction.markRead:
+          out.add(row('do:mark-read', 'Mark all read'.t, Lucide.checkCheck, () => shell.runCommand(KeyCommand.markRead),
+              detail: choice.disabled ? null : '{n} unread'.tf({'n': unread!}), keywords: 'Mark all as read'.t, on: KeyCommand.markRead, disabled: choice.disabled));
+        case core.MenuAction.plugins:
+          for (final a in list!.quickActions) {
+            out.add(row('do:plugin:${a.label}', a.label.t, a.icon, a.press));
+          }
+        case core.MenuAction.feedback:
+          out.add(row('do:feedback', 'Share feedback'.t, LucideMore.messageSquareWarning, () => FeedbackButton.open(shell.context)));
+        case core.MenuAction.voiceCall:
+          out.add(row('do:call', 'Call {name}'.tf({'name': name}), LucideMore.phoneCall, () => unawaited(callFriend(shell.context, friend!, video: false, shell: shell)), keywords: 'Voice call'.t));
+        case core.MenuAction.videoCall:
+          out.add(row('do:video-call', 'Video call {name}'.tf({'name': name}), Lucide.video, () => unawaited(callFriend(shell.context, friend!, video: true, shell: shell))));
+        case core.MenuAction.dial:
+          out.add(row('do:call', 'Call {name}'.tf({'name': name}), Lucide.phone, () => unawaited(Sms.instance.dial(open!.people.first.address))));
+        case core.MenuAction.archive:
+          out.add(row('do:archive', 'Archive {name}'.tf({'name': name}), Lucide.archive, () => unawaited(list!.archive(open!))));
+        case core.MenuAction.mute:
+          out.add(row('do:mute', 'Mute {name}'.tf({'name': name}), GhostIcons.bellOff, () => unawaited(list!.mute(open!)), keywords: 'Mute notifications'.t));
+        case core.MenuAction.unmute:
+          out.add(row('do:mute', 'Unmute {name}'.tf({'name': name}), Lucide.bell, () => unawaited(list!.mute(open!))));
+        case core.MenuAction.callKeys:
+          for (final (c, icon) in const [(KeyCommand.toggleMute, Lucide.mic), (KeyCommand.toggleDeafen, LucideMore.headphoneOff), (KeyCommand.leaveCall, LucideMore.phoneOff), (KeyCommand.miniWindow, LucideMore.pictureInPicture)]) {
+            if (Keys.offered(c)) out.add(key(c, icon));
+          }
+        case core.MenuAction.tor:
+          final on = _tunnel.way == TunnelWay.tor;
+          out.add(row('do:tor', on ? 'Turn Tor off'.t : 'Turn Tor on'.t, Lucide.onion, () => unawaited(_tor(!on)), keywords: on ? 'Through Tor'.t : 'Route through Tor'.t));
+        case core.MenuAction.vpn:
+          final on = _vpn.wanted || _vpn.on;
+          out.add(row('do:vpn', on ? 'Turn the VPN off'.t : 'Turn the VPN on'.t, Lucide.globe, () => unawaited(on ? _vpn.turnOff() : _vpn.turnOn())));
+        case core.MenuAction.search: out.add(key(KeyCommand.search, Lucide.search));
+        case core.MenuAction.nextChat: out.add(key(KeyCommand.nextChat, Lucide.arrowDown));
+        case core.MenuAction.previousChat: out.add(key(KeyCommand.previousChat, Lucide.arrowUp));
+        case core.MenuAction.closePage: out.add(key(KeyCommand.closePage, Lucide.x));
+        case core.MenuAction.toggleSidebar: out.add(key(KeyCommand.toggleSidebar, Lucide.panelLeft));
+        case core.MenuAction.back: out.add(key(KeyCommand.back, Lucide.arrowLeft));
+        case core.MenuAction.forward: out.add(key(KeyCommand.forward, Lucide.arrowRight));
       }
-      out.add(row('do:archive', 'Archive {name}'.tf({'name': name}), Lucide.archive, () => unawaited(list.archive(open))));
-      out.add(open.muted
-          ? row('do:mute', 'Unmute {name}'.tf({'name': name}), Lucide.bell, () => unawaited(list.mute(open)))
-          : row('do:mute', 'Mute {name}'.tf({'name': name}), GhostIcons.bellOff, () => unawaited(list.mute(open)), keywords: 'Mute notifications'.t));
-    }
-
-    // In a call: its keys' commands.
-    if (Voice.instance.session != null) {
-      for (final (c, icon) in const [(KeyCommand.toggleMute, Lucide.mic), (KeyCommand.toggleDeafen, LucideMore.headphoneOff), (KeyCommand.leaveCall, LucideMore.phoneOff), (KeyCommand.miniWindow, LucideMore.pictureInPicture)]) {
-        if (Keys.offered(c)) out.add(key(c, icon));
-      }
-    }
-
-    // Tor and the VPN, where this device has them: each row names what choosing it changes to.
-    if (TorChip.offered(_tunnel)) {
-      final on = _tunnel.way == TunnelWay.tor;
-      out.add(row('do:tor', on ? 'Turn Tor off'.t : 'Turn Tor on'.t, Lucide.onion, () => unawaited(_tor(!on)), keywords: on ? 'Through Tor'.t : 'Route through Tor'.t));
-    }
-    if (_vpn.offered) {
-      final on = _vpn.wanted || _vpn.on;
-      out.add(row('do:vpn', on ? 'Turn the VPN off'.t : 'Turn the VPN on'.t, Lucide.globe, () => unawaited(on ? _vpn.turnOff() : _vpn.turnOn())));
-    }
-
-    if (typed) {
-      out.add(key(KeyCommand.search, Lucide.search));
-      if (list != null && list.order.isNotEmpty) {
-        out.add(key(KeyCommand.nextChat, Lucide.arrowDown));
-        out.add(key(KeyCommand.previousChat, Lucide.arrowUp));
-      }
-      if (shell.pageOpen) out.add(key(KeyCommand.closePage, Lucide.x));
-      if (shell.canToggleSide) out.add(key(KeyCommand.toggleSidebar, Lucide.panelLeft));
-      if (shell.history.canBack) out.add(key(KeyCommand.back, Lucide.arrowLeft));
-      if (shell.history.canForward) out.add(key(KeyCommand.forward, Lucide.arrowRight));
     }
     return out;
   }
@@ -569,13 +573,14 @@ class CommandPaletteState extends State<CommandPalette> {
   List<PaletteRow> _settingsPages() {
     final group = 'Go to'.t;
     final model = _model;
-    final sections = [for (final s in settingsSections) if (settingsHere(s, model) && (s.listed || s.inside != null)) s];
-    // The places have these already, with their keys.
-    final said = <String>{'Settings'.t, 'Plugins'.t, 'Keyboard shortcuts'.t};
+    final sections = settingsSections;
+    final visible = core.paletteSettings(
+      [for (final s in sections) (label: s.label, inside: s.inside != null, listed: s.listed, here: settingsHere(s, model))],
+      ['Settings'.t, 'Plugins'.t, 'Keyboard shortcuts'.t],
+    );
     final out = <PaletteRow>[];
-    // A section before the parts of its page, so of two with one name the section's own row is the one kept.
-    for (final s in [...sections.where((s) => s.inside == null), ...sections.where((s) => s.inside != null)]) {
-      if (!said.add(s.label)) continue;
+    for (final i in visible) {
+      final s = sections[i];
       final icon = s.icon;
       out.add(PaletteRow(
         CommandDescriptor(id: 'settings:${s.id}', label: s.label, group: group, band: 2, keywords: 'Settings'.t, detail: 'Settings'.t),
@@ -592,7 +597,7 @@ class CommandPaletteState extends State<CommandPalette> {
     if (list == null || _query.length < CommandPalette.messagesFrom) return const [];
     final group = 'In messages'.t;
     final messages = list.saying(_query).take(CommandPalette.messagesMost).toList();
-    final snippets = selectRows(messages, MatchMode.phrase, fold(_query), (c) => MatchFields(fold(c.snippet))).items.toSet();
+    final snippets = select(messages, Matching.phrase, fold(_query), (c) => foundBy(fold(c.snippet))).items.toSet();
     return [
       for (final c in messages)
         PaletteRow(
@@ -614,13 +619,7 @@ class CommandPaletteState extends State<CommandPalette> {
   /// [said] on one line, begun a few words before where [query] is found in it, so a hit far into a long message is
   /// in sight on the row.
   @visibleForTesting
-  static String around(String said, String query) {
-    final flat = said.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final at = fold(flat).indexOf(fold(query.trim()));
-    if (at <= 32 || at >= flat.length) return flat;
-    final from = flat.lastIndexOf(' ', at - 16);
-    return '…${flat.substring(from < 0 ? at - 16 : from + 1)}';
-  }
+  static String around(String said, String query) => core.commandContext(said, query);
 
   // --- choosing --------------------------------------------------------------------------------------------------------
 
@@ -649,7 +648,7 @@ class CommandPaletteState extends State<CommandPalette> {
       onOpenChange: widget.onOpenChange,
       // Its keys are Settings' to change (lib/app/keys.dart), not the kit's own Cmd+K.
       shortcut: false,
-      matcher: classicMatches,
+      matcher: CommandPalette.matches,
       placeholder: 'Search or run a command…'.t,
       // The contacts are still being looked through: nothing found isn't known yet.
       emptyLabel: _query.length >= CommandPalette.messagesFrom && _contactsFor != _query ? BonedText(boneWords(22), label: 'Loading', textAlign: TextAlign.center) : const Tr('Nothing found'),

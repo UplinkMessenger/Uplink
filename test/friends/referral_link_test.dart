@@ -46,6 +46,15 @@ class _PendingSignup extends Fake implements Account {
   }
 }
 
+// Core replies arrive on a real port, outside the widget tester's clock.
+Future<void> _until(WidgetTester tester, bool Function() ready) async {
+  for (var i = 0; i < 500 && !ready(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(ready(), isTrue);
+}
+
 void main() {
   const key = '0123456789abcdef0123456789abcdef';
   const code = 'K7PQ2MXR';
@@ -222,6 +231,7 @@ void main() {
         asked.add(what['dir'] as String);
         return {'ok': true};
       };
+      await tester.runAsync(() => me.relayGreeted(Net.defaultHub));
       var finished = 0;
       await pumpScreen(tester, await loadSheet(tester), StandaloneWelcome(onDone: () => finished++), AppState());
       await tester.enterText(input('username'), 'robin');
@@ -232,6 +242,7 @@ void main() {
       await tester.showKeyboard(input('referral'));
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await settle(tester);
+      await _until(tester, () => account.attempts == 1);
       expect(asked, ['claim']);
       expect(me.username, 'robin');
       expect(account.attempts, 1);
@@ -284,6 +295,7 @@ void main() {
       }
       return {};
     };
+    await tester.runAsync(() => me.relayGreeted(Net.defaultHub));
     var done = 0;
     await pumpScreen(tester, await loadSheet(tester), StandaloneWelcome(onDone: () => done++), AppState());
     expect(find.byKey(const ValueKey('welcome-pass')), findsOneWidget);
@@ -292,22 +304,18 @@ void main() {
     await tester.enterText(field, 'taken');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
-    await tester.pump();
+    await _until(tester, () => find.text('@taken is taken.').evaluate().isNotEmpty);
     expect(asked.map((q) => q['dir']), ['claim']);
     taken = false;
     await tester.enterText(field, 'kevin');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
-    await tester.pump();
-    await tester.pump();
+    await _until(tester, () => PendingAddLink.acceptedCode == passCode);
     expect(asked.map((q) => q['dir']), ['claim', 'claim', 'referral-claim']);
     expect(asked.last['code'], passCode);
     expect(PendingAddLink.acceptedCode, passCode);
     expect(PendingAddLink.link.value, clip);
-    for (var i = 0; i < 500 && done == 0; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump(const Duration(milliseconds: 20));
-    }
+    await _until(tester, () => done == 1);
     expect(done, 1);
     expect(phone.account.signedIn, isTrue);
     expect(locks.lockedOf(phone.connection), Handles.welcomeSouls);
@@ -337,6 +345,7 @@ void main() {
     await tester.tap(find.text('Review invite'));
     await settle(tester);
     expect(find.byType(ReferralPage), findsOneWidget);
+    await _until(tester, () => find.text(code).evaluate().isNotEmpty);
     expect(find.text(code), findsOneWidget);
     expect(asked.map((q) => q['dir']), ['referral?']);
   });

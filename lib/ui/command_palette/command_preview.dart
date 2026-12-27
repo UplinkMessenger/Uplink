@@ -8,6 +8,9 @@ bool? debugCommandPlainBackdrop;
 
 bool get _commandGlacierPlain => debugCommandPlainBackdrop ?? _commandGlacierPlainEnv;
 
+/// A question to the core, and the app's own rows it is asked among.
+typedef _Question = ({int number, core.SearchAsk ask, List<_Hit> rows});
+
 /// Graphite's desktop search. All results and scoped history belong to a
 /// single opening of this overlay.
 class _CommandPreview extends StatefulWidget {
@@ -25,66 +28,61 @@ class _CommandPreviewState extends State<_CommandPreview> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _keys = <String, GlobalKey>{};
-  final _history = <int, Future<List<Message>>>{};
+  _PaletteTasks get _tasks => widget.owner._tasks;
+  late final Searches _searches = _tasks.searches;
+  core.SearchLibrary get _library => _searches.library;
   late _PaletteIndex _index;
+  Timer? _reload;
 
-  /// The index made anew from the latest news, read beside the one on the screen, which stays until this has read
-  /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
-  _PaletteIndex? _next;
-  _MessageSession? _session;
-  bool _windowed = false, _workerFailed = false, _retainSession = false;
+  /// What was asked of the core last, and what the answer on the screen is to; each with the app's own rows it was asked
+  /// among. Null where the core is asked nothing.
+  _Question? _asked, _told;
+  core.SearchAnswer? _answer;
+  static int _numbers = 0;
 
-  /// The rows on the screen are not the answer to what is typed: a worker has that still to give, so none of them can be
-  /// opened. Rows that are the answer stay ones to open while they are ranked again for news.
+  /// The rows on the screen are not the answer to what is typed, which has still to come, so none of them can be opened.
+  /// Rows that are the answer stay ones to open while they are asked for again for news.
   bool _ranking = false;
 
   /// Enter was pressed for what is typed before its answer came. It opens the answer's first row.
   bool _submitted = false;
-  int _requestId = 0;
-  int _nextAt = 0;
-  bool _again = false;
 
-  /// What is on the screen comes from messages and files, which take a while to read.
-  bool _reads = false;
-  late final _library = widget.owner._tasks.library;
-  late final _updates = _Sources();
-  Timer? _batch, _reload;
-  final _active = <FilterValue>{};
-  final _examples = <String, List<_Hit>>{};
-  ParsedSearch? _parsed;
+  /// Not all that is searched is here yet.
+  bool get _searching => _answer?.whole == false;
+  bool _windowed = false;
+  int _total = 0;
+
+  final _active = <core.SearchFilter>{};
+
+  /// What the core read of what is typed, where that has filters in it.
+  ({String text, List<core.SearchFilter> filters, core.SearchField? pending})? _read;
   _Panel? _panel;
-  Facet? _picker;
+  core.SearchField? _picker;
   String _base = '';
   String _error = '';
-  SavedSearch? _editing;
+
+  /// The saved search that is looked at, by its name.
+  String? _editing;
   _Hit? _tagging;
-  SearchEffect? _collection;
-  String get _plain => _parsed?.text ?? _raw;
-  Set<FilterValue> get _chosen => {..._active, ...?_parsed?.filters};
-  bool get _advanced => _scope?.results == null && (_kind == _Kind.all || _kind == _Kind.messages || _kind == _Kind.files);
-  bool get _choosing => _panel != null || _parsed?.pending != null;
-  SearchSpec get _spec => SearchSpec(_plain, _chosen, kind: _kind.name, scope: _scope?.placeId, deep: _index.deep);
-  String get _raw {
-    if (_panel != null) return _base;
-    return _original;
-  }
+  core.SearchEffect? _collection;
+
+  /// Whether more of the chats that the core has not are gone through.
+  bool _deep = false;
+  String get _plain => _inputState.plain;
+  Set<core.SearchFilter> get _chosen => {..._active, ...?_read?.filters};
+  bool get _advanced => _inputState.advanced;
+  bool get _choosing => _inputState.choosing;
+  core.SearchSpec get _spec => (text: _plain, filters: _chosen.toList(), kind: _kind, deep: _deep, scope: _scope?.id);
 
   final _opener = FocusManager.instance.primaryFocus;
   _Kind _filter = _Kind.all;
-  _Hit? _scope;
+  _Hit? get _scope => _tasks.scope;
+  set _scope(_Hit? to) => _tasks.scope = to;
   _Hit? _filesScope;
   List<_Hit> _hits = const [];
   int _cursor = -1;
   bool _provisional = false;
-  bool _waiting = false, _driveLoading = false;
-  Future<VoiceChannel?>? _drive;
-  (_PaletteIndex, int)? _driveFor;
-  String? _problem;
-  bool _unavailable = false;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
-
-  /// The row that was chosen and is not among those found while its place is still being read.
-  String? _wanted;
 
   /// The row shown as chosen, while the rows have been made again by themselves and are not on the screen yet.
   ({_Hit? hit})? _shown;
@@ -94,35 +92,41 @@ class _CommandPreviewState extends State<_CommandPreview> {
     (:final hit) when hit?.id != _selected?.id || hit?.title != _selected?.title => null,
     _ => _selected,
   };
-  String get _query => _choosing ? '' : _plain;
-  String get _original {
-    final text = _text.text.trim();
-    if (_scope?.results == null) return text.replaceFirst(RegExp(r'^[@#>]\s*'), '');
-    return _kind == _Kind.people ? text.replaceFirst(RegExp(r'^@\s*'), '') : text;
+  /// Rendering reads the same parsed text for each row.
+  core.PaletteTyped? _lastInput;
+  late core.PaletteInput _parsed;
+  core.PaletteInput get _inputState {
+    final core.PaletteTyped input = (
+      text: _text.text, kind: _filter, scoped: _scope != null, local: _scope?.results != null,
+      panel: _panel != null, pending: _read?.pending != null,
+      filters: _active.isNotEmpty || (_read?.filters.isNotEmpty ?? false),
+      collection: _collection != null, plain: _panel != null ? _base : _read?.text,
+    );
+    if (_lastInput != input) {
+      _parsed = core.paletteInput(input);
+      _lastInput = input;
+    }
+    return _parsed;
   }
 
-  String get _kindLabel => _scope?.results != null && _kind == _Kind.people ? 'Members'.t : _kind.label.t;
-  _Kind? get _prefix => _panel != null || _scope?.results != null
-      ? null
-      : switch (_text.text.trimLeft().characters.firstOrNull) {
-          '@' => _Kind.people,
-          '#' => _Kind.spaces,
-          '>' => _Kind.actions,
-          _ => null,
-        };
-  _Kind get _kind => _prefix ?? _filter;
-  bool get _home => !_choosing && _collection == null && _chosen.isEmpty && _kind == _Kind.all && _scope == null && _query.isEmpty;
+  String get _query => _inputState.query;
+  String get _original => _inputState.original;
+  _Kind? get _prefix => _inputState.prefix;
+  _Kind get _kind => _inputState.kind;
+  bool get _home => _inputState.home;
 
   @override
   void initState() {
     super.initState();
-    _index = _PaletteIndex(widget.owner)..load(_searchIn);
-    _updates.addListener(_sourceChanged);
-    _library.addListener(_libraryChanged);
+    _index = _tasks.index;
+    _tasks.onNews = _sourceChanged;
+    widget.owner._searchIn = _searchIn;
+    _searches.addListener(_libraryChanged);
+    _searches.found.addListener(_answered);
     var source = widget.owner.widget.search?._source;
     if (source?.id == 'quick:digest') {
-      _collection = SearchEffect.digest;
-      _index.deep = true;
+      _collection = core.SearchEffect.digest;
+      _deep = true;
       source = null;
     }
     if (source != null && source.results != null) {
@@ -135,7 +139,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _field.requestFocus();
-      if (source != null && source.results == null) unawaited(_searchIn(source));
+      if (source != null && source.results == null) _searchIn(source);
     });
   }
 
@@ -147,10 +151,12 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   @override
   void dispose() {
-    _retireSession();
-    _updates.dispose();
-    _library.removeListener(_libraryChanged);
-    _batch?.cancel();
+    _tasks.onNews = null;
+    _scope = null;
+    widget.owner._searchIn = null;
+    _searches.removeListener(_libraryChanged);
+    _searches.found.removeListener(_answered);
+    _searches.core.searchEnd().ignore();
     _reload?.cancel();
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
     _focus.dispose();
@@ -160,256 +166,118 @@ class _CommandPreviewState extends State<_CommandPreview> {
     super.dispose();
   }
 
-  void _redraw({bool keep = false, Set<(String, String)> left = const {}}) => setState(() => _refresh(keep: keep, left: left));
+  void _redraw({bool keep = false}) => setState(() => _refresh(keep: keep));
 
   void _sourceChanged() {
-    // A source change invalidates a pending reply immediately, before the
-    // 300 ms rebuild timer fires. One that has come is on the screen, and
-    // stays there to be opened until the news has been read.
-    if (_session != null && _session!.reply == null) _retireSession();
     if (_reload?.isActive ?? false) return;
-    _reload = Timer(const Duration(milliseconds: 300), () {
+    _reload = Timer(Duration(milliseconds: core.paletteReloadDelay()), () {
       if (!mounted || _scope?.results != null) return;
-      final scope = _scope;
-      final next = _PaletteIndex(widget.owner)
-        ..load(_searchIn)
-        ..deep = _index.deep;
-      if (scope == null) {
-        _history.clear();
-        if (_reads) return _readBeside(next);
-        _index = next;
-        _next = null;
-      } else {
-        final source = next.destinations.where((h) => h.id == scope.id && h.placeId == scope.placeId).firstOrNull;
-        if (source == null) {
-          // An explicitly opened archived thread is absent from the global list.
-          if (!(_scope?.row.conversation?.archived ?? false)) {
-            _close();
-            return;
-          }
-        } else if (scope.row.conversation == null) {
-          _scope = source..jump = scope.jump;
-          _index = next;
-        } else if (!_waiting && (source.date != scope.date || source.row.conversation!.unread != scope.row.conversation!.unread)) {
-          _scope = source..jump = scope.jump;
-          // The rows on the screen stay until the thread has been read again, and with them the one chosen.
-          _index = next
-            ..prepare(source)
-            ..total = _index.total;
-          _history.remove(source.row.conversation!.id);
-          unawaited(_loadThread(source, localOnly: true));
-          return;
-        } else {
-          _index.invalidate();
+      _index = _tasks.index;
+      if (_scope case final scope?) {
+        final now = _index.at(scope.id);
+        if (now != null && now.account == scope.account) {
+          _scope = now..jump = scope.jump;
+        } else if (!(scope.row.conversation?.archived ?? false)) {
+          // Only a chat that was put away may be in no list.
+          return _close();
         }
       }
       _redraw(keep: true);
     });
   }
 
-  /// Reads [next] beside the index on the screen, so that no row found, and not the one chosen, goes and comes back
-  /// for each piece of news. What is from a place that is gone does go, at once.
-  void _readBeside(_PaletteIndex next) {
-    final filtered = _choosing || _collection != null || _chosen.isNotEmpty;
-    final left = _index.leave(next, filtered: filtered);
-    if (_next == null && !_index.scanning) {
-      _next = next;
-      _nextAt = _index.generation;
-    } else {
-      // One is being read still. It is not begun again: this news is looked at once more after it.
-      _next?.leave(next, filtered: filtered);
-      _again = true;
-    }
-    if (left.isNotEmpty || filtered) _redraw(keep: true, left: left);
-    if (_next == next) _readNext();
-    // Someone waits for an answer: from what has been read already, not after the news, which may never stop coming.
-    if (_ranking && _next != null && _session == null) _redraw(keep: true);
-  }
-
-  /// Reads on in [_next], and puts it in the place of the one on the screen once it has all that is asked of that: the
-  /// messages and files, what the filters go by, the threads kept and My files.
-  void _readNext() {
-    final next = _next!..prepare(null);
-    if (!next.scanning && _index._facets != null) next.ensureFacets();
-    if (!next.scanning) _restoreKept(next);
-    if (next.resolving) return;
-    if (next.scanning) return _continueScan();
-    if (_driveFor == (_index, _index.generation) && !_driveLoading) {
-      if (_index.drive case final drive?) next.addDrive(drive);
-      _driveFor = (next, next.generation);
-    }
-    _index = next;
-    _next = null;
-    _redraw(keep: true);
-  }
-
   void _libraryChanged() {
-    for (final index in [_index, ?_next]) {
-      index.invalidate();
-      index.resolved = false;
-    }
     if (mounted) _redraw(keep: true);
   }
 
-  // Personal tags and collections can outlive the latest phone snippet.
-  // Query only explicitly saved threads, and only from the on-device cache.
-  void _restoreKept([_PaletteIndex? of]) {
-    final index = of ?? _index;
-    if (_scope != null || index.scanning || index.resolving || index.resolved || _library.threads.isEmpty) return;
-    if (_collection == null &&
-        _parsed?.pending != Facet.tag &&
-        !(_panel == _Panel.picker && _picker == Facet.tag) &&
-        !_chosen.any((v) => v.field == Facet.tag && v.id.startsWith('own:'))) {
-      return;
-    }
-    final missing = index.missingThreads(_library.threads.keys.toSet()).toList();
-    index.resolved = true;
-    if (missing.isEmpty) return;
-    index.resolving = true;
-    final version = index.generation;
-    bool current() =>
-        mounted && (_index == index || _next == index) && version == index.generation && _library == widget.owner._tasks.library;
-    unawaited(() async {
-      for (final h in missing) {
-        if (!current()) return;
-        try {
-          final messages = await Sms.instance.messages(h.row.conversation!.id, localOnly: true);
-          if (!current()) return;
-          if (index.destinations.contains(h)) index.restoreKept(h, messages);
-        } catch (_) {
-          // A removed or unavailable thread contributes no visible content.
-        }
-      }
-      if (current()) {
-        index.resolving = false;
-        _index == index ? _redraw(keep: true) : _continueScan();
-      }
-    }());
-  }
-
-  void _continueScan() {
-    if (_batch?.isActive ?? false) return;
-    if (!_index.scanning && _next == null) {
-      if (_again) _sourceChanged();
-      _again = false;
-      return;
-    }
-    _batch = Timer(const Duration(milliseconds: 4), () {
-      if (!mounted) return;
-      if (!_index.scanning) return _next == null ? _continueScan() : _readNext();
-      _index.prepare(_scope);
-      if (_index.scanning) {
-        _continueScan();
-      } else {
-        _redraw(keep: true);
-      }
-    });
-  }
-
   void _close() {
-    _retireSession();
     widget.owner.widget.onOpenChange(false);
     final prev = _opener;
     if (prev != null && prev.context != null && prev.canRequestFocus) prev.requestFocus();
   }
 
   void _run(_Hit? hit) {
-    if (_ranking || hit == null || !hit.enabled) return;
-    // Blocked, hidden or signed out of a moment ago, before the news of that has been read.
-    if (hit.content && !_index.visible(hit)) return;
-    if (_library != widget.owner._tasks.library || _profile != widget.owner._tasks._bound) return;
-    if (hit.id.startsWith('quick:')) {
-      hit.row.run();
-      return;
+    if (hit == null) return;
+    final place = hit.parent;
+    switch (core.paletteRun(
+      id: hit.id, ranking: _ranking, enabled: hit.enabled, present: place == null || _index.isThere(place),
+      blocked: place?.row.conversation?.blocked ?? false, same: _searches.profile == _tasks._profile,
+    )) {
+      case 'run':
+        hit.row.run();
+      case 'reset':
+        _reset();
+      case 'close':
+        _close();
+        hit.row.run();
     }
-    if (hit.id == 'key:search') {
-      _reset();
-      return;
-    }
-    if (hit.id != 'do:search-current') _close();
-    hit.row.run();
   }
 
-  /// [keep]: made again by itself, not for something the person did, so the row chosen stays that. [left]: the places
-  /// that are gone from the index since.
-  void _refresh({bool keep = false, Set<(String, String)> left = const {}}) {
-    // The person has gone on to something else with the one on the screen (one chat, older messages): the one made from
-    // the latest news is begun again for that.
-    if (_next case final next? when _scope != null || _index.generation != _nextAt) {
-      _index = next..resetContent(older: _index.deep);
-      _next = null;
-      if (_scope != null) _sourceChanged();
-    }
-    final preserve = keep && !_provisional;
-    final was = _selected, wanted = preserve ? _wanted ?? was?.id : null;
-    _examples.clear();
-    _index.asked = false;
-    // A tab or filter change may reuse the same in-flight query. An Enter
+  /// Shows what there is for what is typed and chosen: of the app's own rows at once, and else as soon as the core answers.
+  /// [keep]: made again by itself, not for something the person did, so the row chosen stays that.
+  void _refresh({bool keep = false}) {
+    // A tab or filter change may ask the same again. An Enter
     // intended for the old view must not open a row from the new one.
     if (!keep) _submitted = false;
-    _retainSession = false;
-    List<_Hit>? results;
-    _unavailable = false;
-    try {
-      results = _results(keep: keep);
-    } on SearchUnavailable {
-      _unavailable = true;
-      _index.total = 0;
-      _retainSession = false;
-      results = const [];
+    final asked = _question(again: keep && !_ranking);
+    _asked = asked;
+    if (asked == null) {
+      _told = _answer = null;
+      _ranking = false;
+      return _place(_local(), keep: keep);
     }
-    if (!_retainSession) _retireSession();
-    if (results == null) {
-      if (!keep) _ranking = true;
-      _reads = true;
-      // What is gone, or may not be shown any more, does not wait for the worker.
-      final hits = [
-        for (final h in _hits)
-          if (!left.contains(((h.parent ?? h).id, (h.parent ?? h).account)) && (_collection == null || _index.available(h))) h,
-      ];
-      if (keep && hits.length < _hits.length) _place(hits, was, wanted, keep: true, preserve: preserve);
-      _continueScan();
-      return;
-    }
-    _ranking = false;
-    _windowed = _kind == _Kind.messages && _session?.reply != null && results.length > 16;
-    _reads = _index.asked || results.any((h) => h.content);
-    _place(results, was, wanted, keep: keep, preserve: preserve);
-    final token = (_index, _index.generation);
-    if (_driveFor != token) _driveLoading = false;
-    if (_driveFor != token &&
-        _scope == null &&
-        (_kind == _Kind.files ||
-            (_kind == _Kind.all &&
-                (_plain.length >= 2 ||
-                    _chosen.isNotEmpty ||
-                    _collection != null ||
-                    _panel == _Panel.picker ||
-                    _parsed?.pending != null))) &&
-        myFilesHere()) {
-      _driveFor = token;
-      _driveLoading = true;
-      unawaited(_loadDrive(token));
+    if (!keep) _ranking = true;
+    _searches.core.searchAsk(asked.number, asked.ask).ignore();
+  }
+
+  void _answered() {
+    final answer = _searches.found.value;
+    if (answer == null) return;
+    final plan = core.paletteAnswer(asked: _asked?.number, told: _told?.number, received: answer.ask, ranking: _ranking);
+    if (plan == null) return;
+    setState(() {
+      _answer = answer;
+      if (plan.newest) {
+        final ask = (_told = _asked)!.ask;
+        _ranking = false;
+        if (_panel == null) {
+          final filters = [for (final it in answer.filters) if (!ask.spec.filters.contains(it)) it];
+          _read = filters.isEmpty && answer.picking == null ? null : (text: answer.text, filters: filters, pending: answer.picking);
+        }
+      }
+      _total = answer.total;
+      _place(_results(answer, _told!.rows), keep: plan.keep);
+    });
+    if (!_submitted || _ranking) return;
+    _submitted = false;
+    final told = _told, selected = _entered;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_ranking && _told == told && identical(selected, _entered)) _run(selected);
+    });
+  }
+
+  void _submit() {
+    if (_ranking) {
+      _submitted = true;
+    } else {
+      _run(_entered);
     }
   }
 
-  /// Puts [hits] on the screen. To [preserve] is to leave the row chosen before ([was], or [wanted] while that is being
-  /// read) the one chosen.
-  void _place(List<_Hit> hits, _Hit? was, String? wanted, {required bool keep, required bool preserve}) {
+  void _place(List<_Hit> hits, {required bool keep}) {
+    final was = _selected, kept = keep && !_provisional ? was?.id : null;
     _hits = hits;
-    _restoreKept();
-    _continueScan();
-    final visible = _hits.map((hit) => hit.id).toSet();
+    final ids = [for (final hit in hits) hit.id];
+    final position = core.palettePosition(
+      ids: ids, enabled: [for (final hit in hits) hit.enabled], keep: kept,
+      searching: _searching, answer: _answer != null, kind: _kind, choosing: _choosing,
+    );
+    _windowed = position.windowed;
+    _cursor = position.cursor;
+    _provisional = position.provisional;
+    final visible = ids.toSet();
     _keys.removeWhere((id, _) => !visible.contains(id));
     widget.owner._rows = {for (final hit in _hits) hit.id: hit.row};
-    int at(String? id) => _hits.indexWhere((h) => h.id == id && h.enabled);
-    _cursor = at(wanted);
-    _wanted = _cursor < 0 && (_index.scanning || _index.resolving || _waiting || _next != null) ? wanted : null;
-    if (_cursor < 0 && preserve) _cursor = at(was?.id);
-    // Local files can appear before the first message ranking. The automatic
-    // first choice should follow the top result until the scan finishes.
-    _provisional = _cursor < 0 && _wanted == null && _index.scanning;
-    if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
     if (!keep) {
       _shown = null;
     } else if (_shown == null) {
@@ -417,21 +285,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _shown = null);
     }
     if (!keep && _scroll.hasClients) _scroll.jumpTo(0);
-  }
-
-  Future<void> _loadDrive((_PaletteIndex, int) token) async {
-    bool current() => mounted && token == (_index, _index.generation) && _scope == null && _library == widget.owner._tasks.library;
-    try {
-      final drive = await (_drive ??= Drive.mine());
-      if (current() && drive != null) _index.addDrive(drive);
-    } catch (_) {
-      // The personal drive may be unavailable while disconnected.
-    } finally {
-      if (current()) {
-        _driveLoading = false;
-        _redraw(keep: true);
-      }
-    }
   }
 
   void _change() {
@@ -444,15 +297,11 @@ class _CommandPreviewState extends State<_CommandPreview> {
       _active.clear();
       _collection = null;
       _scope = null;
-      _waiting = false;
-      _problem = null;
       _filter = _Kind.all;
     }
+    if (_inputState.clearRead) _read = null;
     _redraw();
-    widget.owner._typed(
-      _query,
-      contacts: !_choosing && _chosen.isEmpty && _collection == null && _scope == null && (_kind == _Kind.all || _kind == _Kind.people),
-    );
+    widget.owner._typed(_query, contacts: _inputState.contacts);
   }
 
   void _filterBy(_Kind kind) {
@@ -474,14 +323,12 @@ class _CommandPreviewState extends State<_CommandPreview> {
   void _reset({bool clear = true}) {
     final query = _plain;
     _panel = null;
-    _parsed = null;
+    _read = null;
     _active.clear();
     _collection = null;
-    _index.resetContent();
+    _deep = false;
     _scope = null;
     _filesScope = null;
-    _problem = null;
-    _waiting = false;
     final text = clear ? '' : query;
     _text.value = TextEditingValue(
       text: text,
@@ -490,53 +337,20 @@ class _CommandPreviewState extends State<_CommandPreview> {
     _filterBy(_Kind.all);
   }
 
-  Future<void> _searchIn(_Hit hit, {SearchSpec? restore}) async {
+  void _searchIn(_Hit hit, {core.SearchSpec? restore}) {
     final circle = hit.row.circle;
     if (circle != null && hit.row.channel == null) {
       hit = ChatSearch.members(widget.owner.context, circle)._source;
     }
-    final c = hit.row.conversation;
     _panel = null;
-    _parsed = null;
+    _read = null;
     _collection = null;
     _active
       ..clear()
       ..addAll(restore?.filters ?? const []);
     _setText(restore?.text ?? '');
     _scope = hit;
-    _problem = null;
-    _waiting = c != null;
-    _filterBy(
-      restore != null
-          ? _Kind.values.byName(restore.kind)
-          : hit.results != null
-          ? hit.kind
-          : hit.row.channel?.kind == SpaceKind.files
-          ? _Kind.files
-          : _Kind.messages,
-    );
-    if (c != null) await _loadThread(hit);
-  }
-
-  Future<void> _loadThread(_Hit hit, {bool localOnly = false}) async {
-    final c = hit.row.conversation!;
-    _waiting = true;
-    try {
-      final messages = localOnly
-          ? await Sms.instance.messages(c.id, localOnly: true)
-          : await _history.putIfAbsent(c.id, () => Sms.instance.messages(c.id));
-      if (!mounted || _scope != hit) return;
-      _index.addThread(hit, messages);
-      _problem = null;
-    } catch (_) {
-      if (!mounted || _scope != hit) return;
-      _history.remove(c.id);
-      _problem = 'Couldn’t load recent messages'.t;
-    }
-    setState(() {
-      _waiting = false;
-      _refresh(keep: localOnly);
-    });
+    _filterBy(core.paletteScopeKind(saved: restore?.kind, local: hit.results == null ? null : hit.kind, files: hit.row.channel?.kind == SpaceKind.files));
   }
 
   /// The person chooses row [i]: one drawn before the rows were made again may be there no more.
@@ -545,30 +359,25 @@ class _CommandPreviewState extends State<_CommandPreview> {
     setState(() {
       _cursor = i;
       _provisional = false;
-      _wanted = null;
     });
   }
 
   void _move(int delta, {bool edge = false}) {
     if (_ranking) return;
-    int next = edge ? (delta > 0 ? -1 : 0) : _cursor;
-    for (var count = 0; count < _hits.length; count++) {
-      next = (next + delta) % _hits.length;
-      if (!_hits[next].enabled) continue;
-      final wrapped = delta > 0 ? next < _cursor : next > _cursor;
-      _choose(next);
-      final target = _keys[_hits[next].id]?.currentContext;
-      if (target == null && _windowed) {
-        _revealMessage(next);
-      } else if (target != null) {
-        if (edge || wrapped) {
-          Scrollable.ensureVisible(target, alignment: next == 0 ? 0 : 1);
-        } else {
-          Scrollable.ensureVisible(target, alignmentPolicy: delta > 0
-            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd : ScrollPositionAlignmentPolicy.keepVisibleAtStart);
-        }
+    final next = core.paletteMove(enabled: [for (final hit in _hits) hit.enabled], cursor: _cursor, delta: delta, edge: edge);
+    if (next == null) return;
+    final wrapped = delta > 0 ? next < _cursor : next > _cursor;
+    _choose(next);
+    final target = _keys[_hits[next].id]?.currentContext;
+    if (target == null && _windowed) {
+      _revealMessage(next);
+    } else if (target != null) {
+      if (edge || wrapped) {
+        Scrollable.ensureVisible(target, alignment: next == 0 ? 0 : 1);
+      } else {
+        Scrollable.ensureVisible(target, alignmentPolicy: delta > 0
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd : ScrollPositionAlignmentPolicy.keepVisibleAtStart);
       }
-      return;
     }
   }
 
@@ -630,6 +439,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
     // empty here, where every other change of what it is drawn from comes through.
     Widget? made;
     Object? madeFor;
+    // Crossing the preview's height threshold changes the layout. The list
+    // and filters still show the same search until the next overlay build.
+    late final results = _list(t);
+    late final tabs = _filters(t);
     return BlockSemantics(
       child: Stack(
         fit: StackFit.expand,
@@ -681,8 +494,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               _input(t, narrow),
-                              if (filters && !_choosing) _filters(t),
-                              if (quickBar && (_advanced || _choosing)) _quickBar(t, narrow),
+                              if (filters && !_choosing) tabs,
+                              if (quickBar && (_advanced && !_home || _choosing)) _quickBar(t, narrow),
                               const _Rule(),
                               Expanded(
                                 child: IgnorePointer(
@@ -691,7 +504,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                                     direction: narrow ? Axis.vertical : Axis.horizontal,
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
-                                      Expanded(flex: 57, child: _list(t)),
+                                      Expanded(flex: 57, child: results),
                                       if (selected != null && !narrow && selected.id.startsWith('quick:value:')) ...[
                                         const _Rule(vertical: true),
                                         Expanded(flex: 43, child: _filterPreview(t, selected)),
@@ -858,12 +671,11 @@ class _CommandPreviewState extends State<_CommandPreview> {
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsetsDirectional.fromSTEB(15, 0, 15, 12),
       child: Row(children: [
-        for (final k in _Kind.values)
-          if (scope == null ? k != _Kind.plugins || Keys.offered(KeyCommand.plugins) : k == _Kind.messages || k == _Kind.files || k == _Kind.all)
+        for (final k in core.paletteKinds(scope != null, Keys.offered(KeyCommand.plugins)))
             Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: _press(
-              k.label.t, () => _filterBy(k),
+              k.label, () => _filterBy(k),
               Padding(padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 11),
-                child: _line(t, k.label.t, 12.5, _kind == k ? _ink : _quiet)),
+                child: _line(t, k.label, 12.5, _kind == k ? _ink : _quiet)),
               selected: _kind == k, key: ValueKey('command-filter-${k.name}'),
             )),
       ]),
@@ -921,10 +733,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     if (_hits.isEmpty) {
       final waiting =
           _ranking ||
-          _index.scanning ||
-          _index.resolving ||
-          _waiting ||
-          (_driveLoading && _scope == null && (_kind == _Kind.files || _kind == _Kind.all)) ||
+          _searching ||
           (_query.length >= CommandPalette.messagesFrom && widget.owner._lookingForPeople && widget.owner._contactsFor != _query);
       if (waiting) {
         return BonedList(
@@ -955,15 +764,16 @@ class _CommandPreviewState extends State<_CommandPreview> {
               const SizedBox(height: 12),
               _line(
                 t,
-                _unavailable ? 'That did not work. Try again.'.t : _problem ??
-                    (_choosing
-                        ? 'No matching options'.t
-                        : _advanced && !_index.deep && _scope == null
-                        ? 'No recent matches'.t
-                        : 'Nothing found'.t),
+                _answer?.failed == true
+                    ? 'Couldn’t load recent messages'.t
+                    : _choosing
+                    ? 'No matching options'.t
+                    : _advanced && !_deep && _scope == null
+                    ? 'No recent matches'.t
+                    : 'Nothing found'.t,
                 14,
               ),
-              if (_advanced && !_choosing && _scope == null && !_index.deep && !_index.scanning) _coverage(t, extend: true),
+              if (_advanced && !_choosing && _scope == null && !_deep) _coverage(t, extend: true),
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: _press(
@@ -978,42 +788,92 @@ class _CommandPreviewState extends State<_CommandPreview> {
       );
     }
     final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
-    if (_windowed) return _messageList(t, today);
+    final display = (_query, _kind, _choosing);
+    if (_windowed) return _messageList(t, today, display);
     return SingleChildScrollView(
       controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),
+      padding: EdgeInsets.fromLTRB(9, _home ? 1 : 9, 9, 10),
       child: TravelScope(ms: Pace.small, child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (i, hit) in _hits.indexed) ...[
-            if (!_choosing && (i == 0 || (_home && i == _index.recent.length)))
+            if (_home && (i == 0 || i == _index.recent.length))
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 8, 5),
-                child: _line(
-                  t,
-                  (_home
-                          ? (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t)
-                          : (_kind == _Kind.all ? 'Top matches'.t : _kindLabel))
-                      .toUpperCase(),
-                  11,
-                ),
+                child: _line(t, (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t).toUpperCase(), 11),
               ),
-            // The cursor moving draws two rows again, the one it leaves and the one it comes to. All else a row draws
-            // comes with [_hits], a new list at every change of what is typed, chosen or searched, but for the day its
-            // time is told by and a member's face.
-            DrawnFor(
-              of: [_hits, i, i == _cursor, today, t, if (hit.member case final who?) ...CircleMemberFace.drawnFrom(who)],
-              builder: (_) => _result(t, i, hit),
-            ),
+            _drawResult(t, today, display, i, hit),
           ],
         ],
       )),
     );
   }
 
+  // Avoid constructing sixty previews, avatars and highlighted labels at
+  // every keystroke. TravelScope still owns the one moving selection mark.
+  Widget _messageList(Tokens t, DateTime today, (String, _Kind, bool) display) {
+    final hits = _hits;
+    return ClipRect(
+      child: TravelScope(
+        ms: Pace.small,
+        child: CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(9, 9, 9, 10),
+              sliver: SliverList.builder(
+                itemCount: hits.length,
+                findChildIndexCallback: (key) {
+                  final i = hits.indexWhere((hit) => ValueKey(hit.id) == key);
+                  return i < 0 ? null : i;
+                },
+                itemBuilder: (_, i) => _drawResult(t, today, display, i, hits[i], key: ValueKey(hits[i].id)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Home, End and wraparound can select a row outside the built range.
+  // Jump near it, then align the actual row after layout (including text scaling).
+  void _revealMessage(int index) {
+    if (!_scroll.hasClients) return;
+    final hits = _hits;
+    final fraction = index / (hits.length - 1);
+    _scroll.jumpTo(fraction * _scroll.position.maxScrollExtent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _hits != hits || _cursor != index || _ranking) return;
+      final target = _keys[hits[index].id]?.currentContext;
+      if (target != null) Scrollable.ensureVisible(target, alignment: fraction);
+    });
+  }
+
+  PaletteRow _faceRow(_Hit hit) => (hit.parent?.results != null ? hit : hit.parent ?? hit).row;
+
+  // A repeated search can return new hit objects for exactly the same rows.
+  // Keep the widgets until the label, face, highlight or selection changes.
+  Widget _drawResult(Tokens t, DateTime today, (String, _Kind, bool) display, int i, _Hit hit, {Key? key}) {
+    final face = _faceRow(hit);
+    return DrawnFor(
+      key: key,
+      of: [
+        hit.id, hit.kind, hit.enabled, hit.title, hit.detail, hit.row.command.shortcut, hit.date,
+        if (display.$2 == _Kind.all) hit.label,
+        display, i, i == _cursor, today, t,
+        face.icon, face.circle, face.channel != null, hit.file != null, hit.file?.thumb,
+        if (hit.member case final who?) ...CircleMemberFace.drawnFrom(who),
+        for (final p in face.conversation?.people ?? [if (face.person != null) face.person!])
+          (p.address, p.name, p.photo, p.business, p.gmGroup),
+      ],
+      builder: (_) => _result(t, i, hit),
+    );
+  }
+
   Widget _face(Tokens t, _Hit hit, double size) {
     if (hit.member case final member?) return CircleMemberFace(person: member, size: size);
-    final row = (hit.parent?.results != null ? hit : hit.parent ?? hit).row;
+    final row = _faceRow(hit);
     final people = row.conversation?.people ?? [if (row.person != null) row.person!];
     final file = hit.file;
     final focused = row.channel != null;
@@ -1053,22 +913,28 @@ class _CommandPreviewState extends State<_CommandPreview> {
   Widget _result(Tokens t, int i, _Hit hit) {
     final selected = i == _cursor;
     final cmd = hit.row.command;
-    final end = cmd.shortcut ?? (hit.kind == _Kind.messages && hit.date != null ? listWhen(hit.date!) : hit.label);
+    // Its kind only where the list holds more than one, and once.
+    final end = cmd.shortcut ?? (hit.kind == _Kind.messages && hit.date != null ? listWhen(hit.date!) : _kind == _Kind.all ? hit.label : '');
+    final detail = hit.detail == end ? '' : hit.detail;
     final label = hit.kind == _Kind.messages ? CommandPaletteState.around(hit.title, _query) : hit.title;
     final start = _query.isEmpty ? -1 : label.toLowerCase().indexOf(_query.toLowerCase());
     final stop = start + _query.length;
+    // The display can stay the same while the command or its source changes.
+    _Hit? current() => i < _hits.length && _hits[i].id == hit.id ? _hits[i] : null;
     return MenuTarget(
-      open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null,
+      open: hit.enabled && hit.kind != _Kind.actions ? () {
+        if (current() case final item? when item.enabled) _menu(item);
+      } : null,
       child: MouseRegion(
         key: _keys.putIfAbsent(hit.id, GlobalKey.new),
         onHover: (_) {
-          if (i != _cursor && hit.enabled) _choose(i);
+          if (i != _cursor && current()?.enabled == true) _choose(i);
         },
         child: GlacierPressable(
           key: ValueKey('command-hit-${hit.id}'),
-          semanticLabel: [label, hit.detail, end].where((part) => part.isNotEmpty).join(', '),
+          semanticLabel: [label, detail, end].where((part) => part.isNotEmpty).join(', '),
           selected: selected,
-          onPressed: hit.enabled ? () => _run(hit) : null,
+          onPressed: hit.enabled ? () => _run(current()) : null,
           builder: (context, state) => GlacierFocusRing(
             visible: state.focused,
             radius: 9,
@@ -1106,7 +972,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                             overflow: TextOverflow.ellipsis,
                             style: _style(t, 14, bold: true),
                           ),
-                          if (hit.detail.isNotEmpty) _line(t, hit.detail),
+                          if (detail.isNotEmpty) _line(t, detail),
                         ],
                       ),
                     ),
@@ -1149,7 +1015,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
         ? 'Search members'.t
         : 'Search this chat'.t;
     final related = _scope != null || source.searchable;
-    void search() => _scope != null ? _reset(clear: false) : unawaited(_searchIn(source));
+    void search() => _scope != null ? _reset(clear: false) : _searchIn(source);
     final heading = Row(
       children: [
         if (narrow || (!banner && thumb == null)) ...[_face(t, hit, narrow ? 36 : 45), const SizedBox(width: 12)],
@@ -1252,22 +1118,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
         child: Row(
           children: [
             if (width >= 400) ...[_kbd(t, '↑'), const SizedBox(width: 4), _kbd(t, '↓'), const SizedBox(width: 7), _line(t, 'Navigate'.t)],
-            if (width >= 770 && _scope == null && !_choosing)
-              for (final (mark, kind) in const [('@', _Kind.people), ('#', _Kind.spaces), ('>', _Kind.actions)])
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 8),
-                  child: _press(
-                    kind.label.t,
-                    () => _filterBy(kind),
-                    Padding(
-                      padding: const EdgeInsets.all(5),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [_kbd(t, mark), const SizedBox(width: 6), _line(t, kind.label.t)],
-                      ),
-                    ),
-                  ),
-                ),
             if (_advanced && !_choosing && _scope == null && width >= 300)
               Expanded(
                 child: Align(alignment: AlignmentDirectional.centerStart, child: _coverage(t)),

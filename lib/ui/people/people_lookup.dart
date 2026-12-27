@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -36,11 +37,15 @@ class _PeopleLookupState extends State<PeopleLookup> {
 
   bool _current(InboxNetwork network, String? account, int generation, String? scope) =>
       mounted &&
-      generation == _generation &&
-      network.state == InboxState.ready &&
-      account == network.account &&
-      identical(Inbox.instance.named(network.id), network) &&
-      (scope == null || network.lookupScopes.containsKey(scope));
+      core.contactCurrent(
+        generation: generation,
+        current: _generation,
+        ready: network.state == InboxState.ready,
+        sameNetwork: identical(Inbox.instance.named(network.id), network),
+        sameAccount: account == network.account,
+        scope: scope,
+        scopes: network.lookupScopes.keys.toList(),
+      );
 
   /// A menu may outlive the account or workspace that offered this search.
   VoidCallback _choose(InboxNetwork network, {String? scope}) {
@@ -52,14 +57,14 @@ class _PeopleLookupState extends State<PeopleLookup> {
   }
 
   Future<void> _lookup(InboxNetwork network, {String? scope}) async {
-    if (!mounted || _busy != null || network.state != InboxState.ready) return;
-    final q = widget.query.trim();
+    if (!mounted || !core.screenLookupReady(_busy != null, network.state == InboxState.ready)) return;
+    final q = core.screenForm(text: widget.query, busy: false, allowEmpty: true)!;
     if (!network.acceptsLookup(q)) {
       setState(() => _feedback = '${network.name} · ${network.lookupHint}');
       return;
     }
     final scopes = network.lookupScopes;
-    if (scope == null && scopes.isNotEmpty) {
+    if (core.screenLookupScopes(scope != null, scopes.isNotEmpty)) {
       unawaited(
         showChoices(
           context,
@@ -80,26 +85,28 @@ class _PeopleLookupState extends State<PeopleLookup> {
       _feedback = null;
     });
     try {
-      final matches = await network.lookupPeople(q, scope: scope).timeout(const Duration(seconds: 12));
+      final matches = await network.lookupPeople(q, scope: scope).timeout(Duration(seconds: core.screenProfileTimeout(true)));
       if (!mounted || !current()) return;
       final hidden = network.hiddenFromDirectory;
-      final people = {
-        for (final c in matches)
-          if (c.network == network.id && !hidden.contains(c.id)) c.key: c,
-      };
+      final indices = core.contactResults(
+        network: network.id,
+        found: [for (final c in matches) (network: c.network, id: c.id, workspace: c.workspace)],
+        hidden: hidden.toList(),
+      );
+      final people = [for (final i in indices) matches[i]];
       if (people.isEmpty) {
         setState(() => _feedback = 'No matches on ${network.name}');
         return;
       }
       void open(InboxContact c) {
-        if (!current() || network.hiddenFromDirectory.contains(c.id)) return;
-        if (network.id == 'matrix' && c.id.startsWith('@')) {
+        if (!current() || !core.contactOpen(network: network.id, id: c.id, hidden: network.hiddenFromDirectory.contains(c.id), confirmed: true)) return;
+        if (!core.contactOpen(network: network.id, id: c.id, hidden: false, confirmed: false)) {
           showChoices(
             context,
             title: 'Invite ${c.id} to a private Matrix chat?',
             choices: [
               Choice('Send invitation', Lucide.userPlus, () {
-                if (current() && !network.hiddenFromDirectory.contains(c.id)) widget.open(c);
+                if (current() && core.contactOpen(network: network.id, id: c.id, hidden: network.hiddenFromDirectory.contains(c.id), confirmed: true)) widget.open(c);
               }),
               Choice('Cancel', Lucide.x, () {}),
             ],
@@ -114,7 +121,7 @@ class _PeopleLookupState extends State<PeopleLookup> {
           context,
           title: '${network.name} · ${people.length} found',
           choices: [
-            for (final c in people.values)
+            for (final c in people)
               Choice(
                 c.name,
                 Lucide.messageSquare,
@@ -136,12 +143,11 @@ class _PeopleLookupState extends State<PeopleLookup> {
 
   @override
   Widget build(BuildContext context) {
-    final q = widget.query.trim();
-    if (q.isEmpty) return const SizedBox.shrink();
-    final networks = [
-      for (final n in Inbox.instance.ready)
-        if ((widget.filter == 'all' || n.id == widget.filter) && n.lookupHint != null) n,
-    ];
+    final ready = Inbox.instance.ready;
+    final choices = core.screenDirectory(
+      query: widget.query, filter: widget.filter, services: [for (final n in ready) (id: n.id, lookup: n.lookupHint != null)],
+    );
+    final networks = [for (final i in choices) ready[i]];
     if (networks.isEmpty) return const SizedBox.shrink();
     final only = networks.length == 1 ? networks.single : null;
     final t = context.tokens;

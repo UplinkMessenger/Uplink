@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/sms.dart' show OwnNetworkCalls, Sms, SmsCalls;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/spaces/open_space_view.dart';
@@ -14,6 +15,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 
@@ -59,6 +61,20 @@ Future<void> _end(WidgetTester tester) async {
   if (s != null) await tester.runAsync(s.leave);
 }
 
+/// The paired phone sees the same packet whether the writer lives in Dart or Rust.
+class _Phone implements SmsCalls, OwnNetworkCalls {
+  final added = <Map<String, Object?>>[];
+
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method == 'voice') {
+      final packet = Map<String, Object?>.from((arguments as Map)['what'] as Map);
+      if (packet['op'] == 'add') added.add(packet);
+    }
+    return null;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
@@ -75,7 +91,7 @@ void main() {
   for (final (name, size, wide) in [('a phone', const Size(412, 892), false), ('a wide window', const Size(1100, 832), true)]) {
     {
       testWidgets('on $name, an open space\'s call is its floor on every way in', (tester) async {
-        Circles.instance.join(_circle);
+        await Circles.instance.join(_circle);
         final sheet = await loadSheet(tester);
         final app = AppState();
         await pumpScreen(tester, sheet, const AppShell(), app, size: size, platform: wide ? 'desktop' : 'mobile');
@@ -127,7 +143,7 @@ void main() {
   }
 
   testWidgets('the floor is on the screen the moment a call is begun, saying it is connecting, before the relay answers', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState());
     AppShellState.live!.openCircle(_circle);
@@ -152,7 +168,7 @@ void main() {
   });
 
   testWidgets('should a frame come before the floor, it says the space is coming, never a normal call', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState());
     AppShellState.live!.openCircle(_circle);
@@ -172,7 +188,7 @@ void main() {
   if (autoUpdateGoldenFiles) {
     for (final (name, size, wide) in [('phone', const Size(412, 892), false), ('desktop', const Size(1280, 800), true)]) {
       testWidgets('picture: an open space\'s call on a $name, dark', (tester) async {
-        Circles.instance.join(_circle);
+        await Circles.instance.join(_circle);
         final sheet = await loadSheet(tester);
         final app = AppState()..set('theme', 'dark');
         await pumpScreen(tester, sheet, const AppShell(), app, size: size, platform: wide ? 'desktop' : 'mobile');
@@ -195,7 +211,7 @@ void main() {
     }
   }
 
-  test('an open space\'s kind survives every way it travels: its link, as kept, a circle\'s list, and the phone\'s', () {
+  test('an open space\'s kind survives every way it travels: its link, as kept, a circle\'s list, and the phone\'s', () async {
     final c = VoiceChannel.make('Plaza', owner: '02${'a' * 64}', kind: SpaceKind.open);
     expect(c.link, endsWith('.open'));
     // The link was refused as no link at all (its pattern knew voice, text and files only).
@@ -203,12 +219,36 @@ void main() {
     expect(VoiceChannel.fromLink(VoiceChannel.make('Plaza', kind: SpaceKind.open).link)?.kind, SpaceKind.open);
     expect(VoiceChannel.fromJson(c.toJson())?.kind, SpaceKind.open);
     final space = CircleSpace.make('Plaza', kind: SpaceKind.open, order: 0);
-    expect(CircleSpace.fromJson(space.toJson())?.kind, SpaceKind.open);
+    expect(spaceOf(space.toJson()).kind, SpaceKind.open);
     expect(_circle.channelOf(_circle.manifest.spaces.first).kind, SpaceKind.open);
-    // What a computer paired with the phone sends it of a space it made (Voice._deskAdd) carries `k`, as the phone
-    // reads it back (VoiceChannel.fromJson).
-    final desk = File('lib/voice/channels.dart').readAsStringSync();
-    expect(desk, contains("if (c.kind != SpaceKind.voice) 'k': c.kind.wire};"));
+    // Check the actual wire fields and the phone's reader, including the legacy default.
+    final before = Sms.calls, alone = Sms.standalone, phone = _Phone();
+    Sms.calls = phone;
+    Sms.standalone = false;
+    try {
+      expect(Sms.paired, isTrue);
+      expect(Sms.followsPhone, isFalse, reason: 'a paired install with its own identity needs no separate hub');
+      for (final kind in SpaceKind.values) {
+        final made = await Voice.instance.make('Plaza', kind: kind);
+        try {
+          final packet = phone.added.single;
+          expect(packet, {
+            'op': 'add',
+            's': made.seed,
+            'n': 'Plaza',
+            if (made.owner.isNotEmpty) 'o': made.owner,
+            if (kind != SpaceKind.voice) 'k': kind.wire,
+          });
+          expect(VoiceChannel.fromJson(packet)?.kind, kind);
+          phone.added.clear();
+        } finally {
+          await Voice.instance.forget(made);
+        }
+      }
+    } finally {
+      Sms.calls = before;
+      Sms.standalone = alone;
+    }
     // The browser's join page reads it too (test/site/join_page_test.dart).
   });
 

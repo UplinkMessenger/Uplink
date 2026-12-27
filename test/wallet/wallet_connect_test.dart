@@ -5,14 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/pay_card.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
-import 'package:ghost_messaging/wallet/wc/wc_client.dart';
-import 'package:ghost_messaging/wallet/wc/wc_crypto.dart';
-import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 
 import '../support/wallet_harness.dart';
 
-/// Connecting a wallet and asking it to send (lib/wallet/wallet.dart, lib/wallet/wc/), against a stand-in relay and a
-/// stand-in wallet that keep to WalletConnect's protocol (test/support/wallet_harness.dart): the pairing and what is
+const offline = 'Couldn\'t reach WalletConnect\'s relay. Check your connection and try again.';
+
+/// Connecting a wallet and asking it to send (lib/wallet/wallet.dart), against a stand-in relay and a stand-in wallet that keep to WalletConnect's protocol (test/support/wallet_harness.dart): the pairing and what is
 /// asked for in it, a refusal, a wallet with no account on Monad, the session kept and read back, a transfer approved,
 /// refused and answered late, a line that drops while the person is away in their wallet, and the session ended from
 /// the wallet's side.
@@ -34,7 +32,7 @@ void main() {
         opened?.add(url);
         return true;
       },
-      rpc: (chain) => monad.rpc,
+      post: monad.post,
       write: (address, words) async {
         written.add((address: address, words: words));
         return true;
@@ -64,7 +62,7 @@ void main() {
     relay = FakeWcRelay();
     theirs = FakeWallet(relay);
     vault = MemoryVault();
-    monad = FakeChain(WalletChain.monad);
+    monad = FakeChain();
     written = [];
   });
 
@@ -129,7 +127,7 @@ void main() {
       'methods': ['eth_sendTransaction', 'personal_sign'],
       'events': ['chainChanged', 'accountsChanged'],
     });
-    expect((asked['proposer'] as Map)['metadata'], Wallet.metadata);
+    expect((asked['proposer'] as Map)['metadata'], containsPair('name', 'Uplink'));
     expect(asked['relays'], [
       {'protocol': 'irn'},
     ]);
@@ -140,9 +138,8 @@ void main() {
     final s = w.session!;
     expect(w.connecting, isFalse);
     expect(w.connectUri, isNull);
-    expect(s.peer.name, 'Test Wallet');
-    expect(s.peer.universal, 'https://wallet.example/');
-    expect(s.topic, theirs.sessionTopic);
+    expect(s.name, 'Test Wallet');
+    expect(s.opens, isTrue);
     // The wallet shared Ethereum too, unasked, as some do: only Monad is taken.
     expect(w.chains, [WalletChain.monad]);
     expect(w.addressOn(WalletChain.monad), myAddress);
@@ -158,11 +155,10 @@ void main() {
 
     // Kept on the device, and there again for an app started afresh: nothing is paired a second time.
     final kept = jsonDecode(vault.kept!) as Map;
-    expect((kept['session'] as Map)['t'], s.topic);
+    expect((kept['session'] as Map)['t'], theirs.sessionTopic);
     final later = make();
     await later.load();
-    expect(later.session!.topic, s.topic);
-    expect(later.session!.peer.name, 'Test Wallet');
+    expect(later.session!.name, 'Test Wallet');
     expect(later.addressOn(WalletChain.monad), myAddress);
   });
 
@@ -207,8 +203,10 @@ void main() {
   test('a transfer: the wallet is asked on the right chain, for the right coins, and its hash comes back', () async {
     final w = await connected();
     theirs.onRequest = (chain, method, params) => txHash(7);
-    final hash = await w.send(chain: WalletChain.monad, to: mayaAddress, value: parseCoins('0.05')!, address: '@maya', note: 'for the pizza');
-    expect(hash, txHash(7));
+    monad.put(txHash(7), to: mayaAddress, value: parseCoins('0.05')!, block: 10);
+    final sent = await w.send(asset: WalletAsset.mon, to: mayaAddress, value: parseCoins('0.05')!, address: '@maya', note: 'for the pizza');
+    expect(sent, (hash: txHash(7), written: true));
+    expect(written, hasLength(1));
     final asked = theirs.requests.single;
     expect(asked.chain, 'eip155:143');
     expect(asked.method, 'eth_sendTransaction');
@@ -217,8 +215,9 @@ void main() {
       {'from': myAddress, 'to': mayaAddress, 'value': '0xb1a2bc2ec50000', 'data': '0x', 'gas': '0x5208'},
     ]);
     expect(asked.expiry, isNotNull);
-    expect(relay.published.where((p) => p.tag == 1108).single, (topic: w.session!.topic, tag: 1108, ttl: 300, prompt: true));
-    expect((jsonDecode(vault.kept!) as Map).containsKey('pending'), isFalse, reason: 'nothing waits once it is answered');
+    expect(relay.published.where((p) => p.tag == 1108).single, (topic: theirs.sessionTopic!, tag: 1108, ttl: 300, prompt: true));
+    await settle();
+    expect((jsonDecode(vault.kept!) as Map).containsKey('pending'), isFalse, reason: 'nothing waits once the chain has it');
     expect(w.asking, isNull);
   });
 
@@ -226,22 +225,22 @@ void main() {
     final w = await connected();
     theirs.onRequest = (chain, method, params) => txHash(1);
     monad.contracts.add(mayaAddress.toLowerCase());
-    await w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.from(5), address: '@maya');
+    await w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.from(5), address: '@maya');
     expect((theirs.requests.last.params as List).single, isNot(contains('gas')));
     monad.contracts.clear();
-    await w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.from(5), address: '@maya');
+    await w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.from(5), address: '@maya');
     expect((theirs.requests.last.params as List).single, {'from': myAddress, 'to': mayaAddress, 'value': '0x5', 'data': '0x', 'gas': '0x5208'});
     // A chain that can't be read costs the wallet's own estimate, not the transfer.
     monad.down = true;
-    await w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.from(5), address: '@maya');
+    await w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.from(5), address: '@maya');
     expect((theirs.requests.last.params as List).single, isNot(contains('gas')));
   });
 
   test('what can\'t be a transfer is refused before the wallet is asked', () async {
     final w = await connected();
-    Future<String> send(String to, BigInt value) => w.send(chain: WalletChain.monad, to: to, value: value, address: '@maya');
+    Future<Object> send(String to, BigInt value) => w.send(asset: WalletAsset.mon, to: to, value: value, address: '@maya');
     await expectLater(send(myAddress, BigInt.one), throwsA(isA<WalletError>().having((e) => e.message, 'message', 'That is your own address.')));
-    await expectLater(send(EthAddress.zero, BigInt.one), throwsA(isA<WalletError>()));
+    await expectLater(send('0x${'0' * 40}', BigInt.one), throwsA(isA<WalletError>()));
     await expectLater(send('0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed', BigInt.one), throwsA(isA<WalletError>()), reason: 'a wrong capital is a wrong address');
     await expectLater(send(mayaAddress, BigInt.zero), throwsA(isA<WalletError>()));
     expect(theirs.requests, isEmpty);
@@ -249,7 +248,7 @@ void main() {
     vault.kept = null;
     final fresh = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial);
     wallets.add(fresh);
-    await expectLater(fresh.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya'), throwsA(isA<WalletError>().having((e) => e.message, 'message', 'Connect a wallet first.')));
+    await expectLater(fresh.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya'), throwsA(isA<WalletError>().having((e) => e.message, 'message', 'Connect a wallet first.')));
     expect(none.session, isNull);
   });
 
@@ -257,14 +256,14 @@ void main() {
     final w = await connected();
     theirs.onRequest = (chain, method, params) => const FakeWalletRefusal();
     await expectLater(
-      w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya'),
+      w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya'),
       throwsA(isA<WalletError>().having((e) => e.message, 'message', 'You said no in your wallet. Nothing was sent.').having((e) => e.unsure, 'unsure', isFalse)),
     );
     theirs.onRequest = (chain, method, params) => const FakeWalletRefusal(4001, 'User denied transaction signature.');
-    await expectLater(w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya'), throwsA(isA<WalletError>().having((e) => e.message, 'message', startsWith('You said no'))));
+    await expectLater(w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya'), throwsA(isA<WalletError>().having((e) => e.message, 'message', startsWith('You said no'))));
     theirs.onRequest = (chain, method, params) => const FakeWalletRefusal(-32000, 'insufficient funds for gas * price + value');
     await expectLater(
-      w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya'),
+      w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya'),
       throwsA(isA<WalletError>().having((e) => e.message, 'message', 'Test Wallet couldn\'t send it: insufficient funds for gas * price + value')),
     );
     expect((jsonDecode(vault.kept!) as Map).containsKey('pending'), isFalse);
@@ -274,10 +273,10 @@ void main() {
   test('the line drops while the person is in their wallet: the answer left meanwhile is heard on coming back', () async {
     final w = await connected();
     w.hold();
-    final sending = w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.from(9), address: '@maya');
+    final sending = w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.from(9), address: '@maya');
     await settle();
     final id = theirs.requests.single.id;
-    expect(w.asking, id);
+    expect(w.asking, isNotNull);
     // The app goes to the background and its connection dies; the wallet approves while nobody listens.
     relay.dropAll();
     await settle();
@@ -285,40 +284,43 @@ void main() {
     await settle();
     expect(relay.held, 1, reason: 'the answer waits on the relay');
     // Back in front: the relay is dialled again, the topic heard again, and the answer handed over.
-    expect(await w.wake(), isTrue);
-    expect(await sending, txHash(3));
+    await w.wake();
+    await settle();
+    expect((await sending).hash, txHash(3));
     w.release();
   });
 
   test('a relay that held a message back gives it when asked for what waits', () async {
     final w = await connected();
-    final sending = w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.from(9), address: '@maya');
+    final sending = w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.from(9), address: '@maya');
     await settle();
     relay.lazy = true;
     theirs.answer(theirs.requests.single.id, txHash(4));
     await settle();
     expect(relay.held, 1);
-    expect(await w.wake(), isTrue);
-    expect(await sending, txHash(4));
+    await w.wake();
+    await settle();
+    expect((await sending).hash, txHash(4));
   });
 
   test('an approval that comes after the page stopped waiting still writes its card into the chat', () async {
     final w = await connected();
-    final sending = w.send(chain: WalletChain.monad, to: mayaAddress, value: parseCoins('1.5')!, address: '@maya', note: 'thanks');
+    final sending = w.send(asset: WalletAsset.mon, to: mayaAddress, value: parseCoins('1.5')!, address: '@maya', note: 'thanks');
     await settle();
     final id = theirs.requests.single.id;
     expect(((jsonDecode(vault.kept!) as Map)['pending'] as List).single['i'], id, reason: 'what was asked is kept while it waits');
     w.stopWaiting();
     await expectLater(sending, throwsA(isA<WalletError>().having((e) => e.unsure, 'unsure', isTrue)));
     expect(written, isEmpty);
+    monad.put(txHash(5), to: mayaAddress, value: parseCoins('1.5')!, block: 10);
     theirs.answer(id, txHash(5));
     await settle();
-    final card = WalletPayment.of(written.single.words)!;
+    final card = WalletCard.of(written.single.words)! as WalletPayment;
     expect(written.single.address, '@maya');
     expect((card.chain, card.value, card.to, card.tx, card.note), (WalletChain.monad, parseCoins('1.5'), mayaAddress, txHash(5), 'thanks'));
     expect((jsonDecode(vault.kept!) as Map).containsKey('pending'), isFalse);
     // A refusal that comes late writes nothing.
-    final again = w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya');
+    final again = w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya');
     await settle();
     w.stopWaiting();
     await expectLater(again, throwsA(isA<WalletError>()));
@@ -329,7 +331,7 @@ void main() {
 
   test('asked before the app closed, approved while it was closed: the card is written when it is next opened', () async {
     final w = await connected();
-    final sending = w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.from(2), address: '@maya');
+    final sending = w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.from(2), address: '@maya');
     await settle();
     final id = theirs.requests.single.id;
     // The app is closed: nothing of it is left but what the vault holds.
@@ -342,7 +344,7 @@ void main() {
     final later = make();
     await later.load();
     await settle();
-    expect(WalletPayment.of(written.single.words)!.tx, txHash(6));
+    expect((WalletCard.of(written.single.words)! as WalletPayment).tx, txHash(6));
     expect(written.single.address, '@maya');
   });
 
@@ -350,10 +352,10 @@ void main() {
     final opened = <String>[];
     final w = await connected(phone: true, opened: opened);
     expect(w.walletLink, 'https://wallet.example');
-    final sending = w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya');
+    final sending = w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya');
     await settle();
     final id = theirs.requests.single.id;
-    expect(w.walletLink, 'https://wallet.example/wc?requestId=$id&sessionTopic=${w.session!.topic}');
+    expect(w.walletLink, 'https://wallet.example/wc?requestId=$id&sessionTopic=${theirs.sessionTopic}');
     expect(await w.openWallet(), isTrue);
     expect(opened.single, w.walletLink);
     theirs.answer(id, txHash(8));
@@ -368,7 +370,7 @@ void main() {
 
   test('the wallet ends the session, or changes what it shares, and the app follows', () async {
     final w = await connected();
-    final other = EthAddress.checksummed('0xd1220a0cf47c7b9be7a2e6ba89f429762e7b9adb');
+    final other = readAddress('0xd1220a0cf47c7b9be7a2e6ba89f429762e7b9adb')!;
     theirs.tell('wc_sessionUpdate', {
       'namespaces': {
         'eip155': {'accounts': ['eip155:143:$myAddress', 'eip155:143:$other'], 'methods': ['eth_sendTransaction'], 'events': <String>[]},
@@ -386,8 +388,10 @@ void main() {
     expect((jsonDecode(vault.kept!) as Map)['session']['c'], other);
 
     final sending = expectLater(
-      w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya'),
-      throwsA(isA<WalletError>().having((e) => e.message, 'message', 'The wallet isn\'t connected any more. Nothing was sent.')),
+      w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya'),
+      throwsA(isA<WalletError>()
+          .having((e) => e.message, 'message', "The wallet isn't connected any more. Look in your wallet before sending again.")
+          .having((e) => e.unsure, 'unsure', isTrue)),
     );
     await settle();
     theirs.tell('wc_sessionDelete', {'code': 6000, 'message': 'User disconnected.'});
@@ -412,67 +416,36 @@ void main() {
     relay.down = true;
     final w = make();
     await w.startConnecting();
+    await settle();
     expect(w.connectUri, isNull);
-    expect(w.connectProblem, WcRelayError.offline.message);
+    expect(w.connectProblem, offline);
     relay.down = false;
     final ok = await connected();
     relay.dropAll();
     relay.down = true;
     await settle();
     await expectLater(
-      ok.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya'),
-      throwsA(isA<WalletError>().having((e) => e.message, 'message', '${WcRelayError.offline.message} Nothing was sent.').having((e) => e.unsure, 'unsure', isFalse)),
+      ok.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya'),
+      throwsA(isA<WalletError>().having((e) => e.message, 'message', '$offline Nothing was sent.').having((e) => e.unsure, 'unsure', isFalse)),
     );
     expect(theirs.requests, isEmpty);
     expect((jsonDecode(vault.kept!) as Map).containsKey('pending'), isFalse);
-  });
-
-  test('what a wallet says of itself is shown and trusted no further; only well-formed accounts are taken', () {
-    final p = WcPeer.ofMetadata({
-      'name': '  Meta\u202EMask\n ',
-      'url': 'javascript:alert(1)',
-      'icons': ['http://wallet.example/i.png'],
-      'redirect': {'universal': 'https://metamask.app.link/', 'native': 'metamask://'},
-    });
-    expect(p.name, 'Meta Mask', reason: 'no mark that turns text round, no line break');
-    expect(p.url, '', reason: 'only an https address is kept');
-    expect(p.icon, '');
-    expect(p.universal, 'https://metamask.app.link/');
-    expect(WcPeer.ofMetadata({'redirect': {'universal': 'metamask://wc'}}).universal, '', reason: 'never a link that starts another app by a scheme of its own');
-    expect(WcPeer.ofMetadata({'redirect': {'universal': 'https://user@bank.example/'}}).universal, '');
-    expect(WcPeer.ofMetadata(null).name, 'Wallet');
-    expect(WcPeer.ofMetadata({'name': 'x' * 200}).name.length, 60);
-    expect(WcPeer.fromJson(p.toJson()).universal, 'https://metamask.app.link/');
-    expect(
-      WcSession.accountsOf({
-        'eip155': {
-          'accounts': ['eip155:1:$myAddress', 'eip155:1:$myAddress', 'eip155:143:$myAddress', 'solana:abc:def', 'eip155:1:0x12', 'eip155:01:$myAddress', 7],
-        },
-        // A Solana account a wallet shares unasked is left out.
-        'solana': {
-          'accounts': ['solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:Dz9e2cM3pKnSGGRtEhWyZ6RbtJ2Fq6m2hUHyHNPxB9jq'],
-        },
-        'other': 'nothing',
-      }),
-      ['eip155:1:$myAddress', 'eip155:143:$myAddress'],
-    );
-    expect(WcSession.accountsOf(null), isEmpty);
-    expect(const WcError(4001, 'no').rejected, isTrue);
-    expect(const WcError(5002, 'no').rejected, isTrue);
-    expect(const WcError(-32000, 'insufficient funds').rejected, isFalse);
   });
 
   test('a session kept from another key, or past its time, is not read back', () async {
     final w = await connected();
     final kept = jsonDecode(vault.kept!) as Map;
     final session = Map<String, Object?>.of((kept['session'] as Map).cast<String, Object?>());
-    expect(WcSession.fromJson(session), isNotNull);
-    expect(WcSession.fromJson({...session, 'k': WcCrypto.hex(List.filled(32, 1))}), isNull, reason: 'a topic is its key\'s own');
-    expect(WcSession.fromJson({...session, 'a': <String>[]}), isNull);
-    vault.kept = jsonEncode({...kept, 'session': {...session, 'e': 1000}});
-    final later = make();
-    await later.load();
-    expect(later.session, isNull);
+    for (final bad in [
+      {'k': '01' * 32},
+      {'a': <String>[]},
+      {'e': 1000},
+    ]) {
+      vault.kept = jsonEncode({...kept, 'session': {...session, ...bad}});
+      final later = make();
+      await later.load();
+      expect(later.session, isNull, reason: '$bad');
+    }
     expect(w.session, isNotNull);
   });
 }

@@ -4,12 +4,12 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/api/api.dart';
 import 'package:ghost_messaging/api/remote.dart';
 import 'package:ghost_messaging/api/seal.dart';
 import 'package:ghost_messaging/api/server.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/desktop/link/crypto.dart' show DeskCrypto;
 import 'package:ghost_messaging/api/methods.dart';
 import 'package:ghost_messaging/ui/settings/api_pane.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
@@ -54,10 +54,10 @@ void main() {
   });
 
   test('the remote link\'s keys and seals are tool/ghost-api.mjs\'s (values made by its own code)', () {
-    final s = ApiSeal(DeskCrypto.unhex('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'));
+    final s = ApiSeal(NetCrypto.unhex('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'));
     expect(s.channel, 'c61c9d31febcacdc66c7b4e951cddf19');
     expect(s.token, '9243964e551feec2ab698dacc09a4197db9ea015f2ac68bc7e3b4b5a5ea0cacd');
-    final fromNode = DeskCrypto.unhex('0707070707070707070707073a6ed9d5153728c596c1954f3648a55a96cbcff21fb67d794e438d185f81bb7b7560aba2c4');
+    final fromNode = NetCrypto.unhex('0707070707070707070707073a6ed9d5153728c596c1954f3648a55a96cbcff21fb67d794e438d185f81bb7b7560aba2c4');
     expect(utf8.decode(s.open(fromNode)!), '{"method":"api.ping"}');
     expect(s.open(s.seal(utf8.encode('back'))), utf8.encode('back'));
     final tampered = s.seal(utf8.encode('back'))..[20] ^= 1;

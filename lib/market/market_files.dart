@@ -7,6 +7,7 @@
 library;
 
 import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 import '../platform_info.dart';
 import 'dart:typed_data';
@@ -16,7 +17,7 @@ import 'package:flutter/painting.dart' show FilterQuality, Paint, Rect;
 
 import '../desktop/platform.dart' show MacPlatform;
 import '../files/file_platform.dart';
-import '../plugins/pack/pack.dart' show PackLimits, cleanPng, pngProblem;
+import '../plugins/pack/pack.dart' show PackLimits, cleanPng;
 import '../sms.dart';
 
 /// A plugin file as chosen: its name, its bytes (at most a package's limit and one more, so a larger one is said to be
@@ -37,7 +38,7 @@ Future<PickedPlugin?> pickPluginFile() async {
     final copy = await Sms.instance.cacheCopy(picked.first);
     final file = File(copy);
     try {
-      return (name: _nameOf(picked.first, copy), bytes: await _readAtMost(file, PackLimits.packageBytes + 1), path: null);
+      return (name: _nameOf(picked.first, copy), bytes: await _readAtMost(file, core.marketLimit() + 1), path: null);
     } finally {
       // The picker's copy is the app's to delete: the bytes are what was loaded.
       if (copy != picked.first) {
@@ -51,7 +52,7 @@ Future<PickedPlugin?> pickPluginFile() async {
     final paths = await FilePlatform.pickPaths(most: 1);
     if (paths.isEmpty) return null;
     final path = paths.first;
-    return (name: path.split(PlatformInfo.pathSeparator).last, bytes: await _readAtMost(File(path), PackLimits.packageBytes + 1), path: path);
+    return (name: path.split(PlatformInfo.pathSeparator).last, bytes: await _readAtMost(File(path), core.marketLimit() + 1), path: path);
   }
   return null;
 }
@@ -99,11 +100,12 @@ Future<String?> pluginIconOf(Uint8List bytes) async {
     image = (await codec.getNextFrame()).image;
     final side = image.width < image.height ? image.width : image.height;
     final from = Rect.fromLTWH((image.width - side) / 2, (image.height - side) / 2, side.toDouble(), side.toDouble());
-    for (final size in const [256, 192, 160, 128, 96, 64]) {
+    for (final choice in core.marketPictures(width: image.width, height: image.height, icon: true, min: PackLimits.iconMin)) {
+      final size = choice.width;
       final png = await _drawn(image, from, size, size);
       if (png == null) continue;
       final b64 = base64Encode(png);
-      if (png.length <= PackLimits.iconBytes && b64.length <= PackLimits.iconChars && pngProblem(png, min: PackLimits.iconMin, max: PackLimits.iconMax, square: true) == null) return b64;
+      if (core.marketPicture(bytes: png, icon: true, min: PackLimits.iconMin, max: PackLimits.iconMax, most: PackLimits.iconBytes, chars: PackLimits.iconChars)) return b64;
     }
     return null;
   } catch (_) {
@@ -139,23 +141,14 @@ Future<Uint8List?> shrinkScreenshot(Uint8List bytes) async {
   try {
     buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     descriptor = await ui.ImageDescriptor.encoded(buffer);
-    final w = descriptor.width, h = descriptor.height;
-    if (w <= 0 || h <= 0) return null;
-    final long = w > h ? w : h;
-    var tried = 0;
-    for (final most in const [2400, 1800, 1400, 1080, 800]) {
-      final scale = long > most ? most / long : 1.0;
-      final tw = (w * scale).round(), th = (h * scale).round();
-      if (tw < PackLimits.shotMin || th < PackLimits.shotMin) return null;
-      // The same size as the last try would come out the same.
-      if (tw == tried) continue;
-      tried = tw;
+    for (final size in core.marketPictures(width: descriptor.width, height: descriptor.height, icon: false, min: PackLimits.shotMin)) {
+      final tw = size.width, th = size.height;
       final codec = await descriptor.instantiateCodec(targetWidth: tw, targetHeight: th);
       final image = (await codec.getNextFrame()).image;
       codec.dispose();
       try {
         final png = await _drawn(image, Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()), image.width, image.height);
-        if (png != null && png.length <= PackLimits.shotBytes && pngProblem(png, min: PackLimits.shotMin, max: PackLimits.shotMax) == null) return png;
+        if (png != null && core.marketPicture(bytes: png, icon: false, min: PackLimits.shotMin, max: PackLimits.shotMax, most: PackLimits.shotBytes, chars: 0)) return png;
       } finally {
         image.dispose();
       }

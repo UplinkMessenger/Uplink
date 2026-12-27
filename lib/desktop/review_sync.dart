@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import '../standalone/bookkeeping.dart';
+import 'package:uplink_core/uplink_core.dart';
+
+import '../standalone/chats.dart';
 import '../standalone/store_files.dart';
 
 /// A one-shot cold start. Run before opening the stores, so no running helper
@@ -21,7 +24,7 @@ class ReviewSync {
     if (_restarting) return;
     _restarting = true;
     try {
-      await _request.writeAsString(roomsOnly ? 'rooms' : '1', flush: true);
+      await _request.writeAsString(deskReviewRequest(roomsOnly), flush: true);
       // On success the desktop restart flushes preferences and exits.
       if (await restart()) return;
       throw StateError('Review did not restart');
@@ -48,7 +51,7 @@ class ReviewSync {
       final stat = await _monitor.stat();
       if (stat.type == FileSystemEntityType.file) {
         final age = DateTime.now().difference(stat.modified);
-        watching = !age.isNegative && age < const Duration(minutes: 2);
+        watching = deskReviewWatching(age.inMicroseconds);
         if (!watching) await dismissMonitor();
       }
       return;
@@ -56,10 +59,9 @@ class ReviewSync {
     try {
       final mode = await _request.readAsString();
       await _request.delete();
-      if (mode != '1' && mode != 'rooms') throw StateError('Unknown Review reset');
-      roomsOnly = mode == 'rooms';
+      roomsOnly = deskReviewMode(mode) ?? (throw StateError('Unknown Review reset'));
       final spaces = await spaceDirectory();
-      if (!profile.path.endsWith('/Uplink Review') || spaces == null || !RegExp(r'/im\.satellite\.uplink\.review\.[^/]+/spaces$').hasMatch(spaces.path)) {
+      if (spaces == null || !deskReviewPaths(profile.path, spaces.path)) {
         throw StateError('No isolated Review space cache');
       }
       await _reset(spaces);
@@ -76,32 +78,25 @@ class ReviewSync {
     }
   }
 
-  /// Chat lists owned by the network helpers. Their sign-ins, encryption
-  /// stores and downloads live separately. Signal's local history cannot be
-  /// downloaded again from Signal.
-  static const _services = ['discord', 'slack', 'messenger', 'instagram', 'twitter', 'matrix'];
-
   /// Manual recovery if the relay can't supply an account list. Only the
   /// newest reset of this same installation may supply memberships. Never
   /// replace the running profile or put its room history back.
   Future<List<Object?>> savedMemberships(String account, String device) async {
-    if (account.isEmpty || device.isEmpty || !profile.path.endsWith('/Uplink Review')) return const [];
-    Directory? latest;
-    DateTime? newest;
+    final prefix = deskReviewBackup(profile: profile.path, account: account, device: device);
+    if (prefix == null) return const [];
+    final entries = <DeskReviewDirectory>[];
     await for (final dir in profile.list(followLinks: false)) {
-      if (dir is! Directory || !dir.path.startsWith('${profile.path}/before-resync-')) continue;
-      final time = (await dir.stat()).modified;
-      if (newest == null || time.isAfter(newest)) {
-        latest = dir;
-        newest = time;
+      if (dir is Directory && dir.path.startsWith(prefix)) {
+        entries.add((path: dir.path, modified: (await dir.stat()).modified.microsecondsSinceEpoch));
       }
     }
+    final latest = deskReviewLatest(entries);
     if (latest == null) return const [];
-    final file = File('${latest.path}/standalone.json');
+    final file = File('$latest/standalone.json');
     if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file) return const [];
-    final prefs = jsonDecode(await file.readAsString())['prefs'] as Map;
-    if (prefs['acct_address'] != account || prefs['acct_device'] != device) return const [];
-    return jsonDecode(prefs['circles'] as String? ?? '[]') as List;
+    final members = await deskReviewMemberships(text: await file.readAsString(), account: account, device: device);
+    if (members == null) throw const FormatException('Invalid saved Review memberships');
+    return jsonDecode(members) as List;
   }
 
   Future<void> _reset(Directory spaces) async {
@@ -109,92 +104,75 @@ class ReviewSync {
     final store = StandaloneFiles(local, keychain: false);
     final raw = await store.readState();
     if (raw == null) throw StateError('No local profile');
-    final state = jsonDecode(raw) as Map<String, dynamic>;
-    final prefs = state['prefs'] as Map<String, dynamic>;
-    if ((prefs['acct_address'] as String? ?? '').isEmpty) throw StateError('No account to restore');
-    // What is kept beside the record goes into it first, or what is cleared below would be put back from there. The
-    // clean one says no revision, so nothing beside it is its own.
-    final revision = state.remove('rev');
-    for (final MapEntry(key: name, value: of) in Bookkeeping.files.entries) {
-      final text = revision is String ? await store.readBeside(name) : null;
-      if (text != null) prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
-    }
-    final split = !roomsOnly && state['history'] == 1 && !state.containsKey('threads');
-    if (split) {
-      final history = jsonDecode((await store.readHistory())!) as Map;
-      state['threads'] = history['threads'];
-      state['next'] = history['next'];
-      state.remove('history');
-    }
+    final input = await deskReviewInput(raw);
+    if (input == null) throw StateError('No account to restore');
+    final marks = input.overlays ? await store.readBeside('marks') : null;
+    final activity = input.overlays ? await store.readBeside('activity') : null;
+    Uint8List? kept;
     if (!roomsOnly) {
-      // Preserve unsent or failed messages, drafts, and the next local row ID.
-      final threads = state['threads'] as List;
-      threads.removeWhere((thread) {
-        final rows = thread['rows'] as List;
-        rows.removeWhere((row) => row['s'] != 'sending' && row['s'] != 'failed');
-        return rows.isEmpty && (thread['d'] as String? ?? '').isEmpty;
-      });
-      state['buddies'] = '[]';
+      final chats = UsernameChats(buddies: () => const []);
+      await chats.open(
+        file: store.chatsFile,
+        oldForm: store.oldChatsFile,
+        record: input.legacy ? utf8.encode(raw) : null,
+        unreadable: () => throw const FormatException('Conversations that make no sense'),
+      );
+      try {
+        kept = await chats.oldForm();
+      } finally {
+        await chats.close();
+      }
     }
-    prefs.removeWhere((key, _) => (!roomsOnly && _cached.contains(key)) || _roomPrefs.contains(key) || key.startsWith('hub_room_at|') || _roomData.hasMatch(key));
-    final clean = jsonEncode(state);
-
-    // The relay and other devices can have shorter histories than this Mac.
-    // Keep the originals together inside the private Review profile.
+    final plan = await deskReviewOutput(text: raw, rooms: roomsOnly, marks: marks, activity: activity, chats: kept);
+    if (plan == null) throw const FormatException('Invalid Review profile');
     final recovery = await profile.createTemp('before-resync-');
     await File('${local.path}/standalone.json').copy('${recovery.path}/standalone.json');
-    final undo = <Future<void> Function()>[];
+    final undo = <int, Future<void> Function()>{};
     try {
-      for (final name in roomsOnly ? const <String>[] : _services) {
-        final file = File('${profile.path}/$name/chats.json');
-        if (!await file.exists()) continue;
-        final old = await file.rename('${recovery.path}/$name-chats.json');
-        undo.add(() => old.rename(file.path));
+      for (final (slot, move) in plan.writes.indexed) {
+        switch (move.action) {
+          case DeskReviewAction.service:
+            final name = move.service!;
+            final file = File('${profile.path}/$name/chats.json');
+            if (!await file.exists()) continue;
+            final old = await file.rename('${recovery.path}/$name-chats.json');
+            undo[slot] = () => old.rename(file.path);
+          case DeskReviewAction.spaces:
+            if (!await spaces.exists()) continue;
+            final old = await spaces.rename('${recovery.path}/spaces');
+            undo[slot] = () => old.rename(spaces.path);
+          case DeskReviewAction.current:
+          case DeskReviewAction.legacy:
+            final file = File(move.action == DeskReviewAction.current ? store.chatsFile : store.oldChatsFile);
+            if (!await file.exists()) continue;
+            final old = await file.rename('${recovery.path}/${file.uri.pathSegments.last}');
+            undo[slot] = () => old.rename(file.path);
+          case DeskReviewAction.trim:
+            final file = File(store.chatsFile);
+            if (!await file.exists()) continue;
+            // Closing the database checkpoints the file before the copy.
+            final chats = UsernameChats(buddies: () => const []);
+            await chats.open(file: store.chatsFile);
+            await chats.close();
+            final old = await file.copy('${recovery.path}/${file.uri.pathSegments.last}');
+            undo[slot] = () => old.copy(store.chatsFile);
+            await chats.open(file: store.chatsFile);
+            try {
+              await chats.seat.spaces.roomsForget();
+            } finally {
+              await chats.close();
+            }
+          case DeskReviewAction.commit:
+            await store.writeState(plan.text);
+        }
       }
-      if (await spaces.exists()) {
-        final old = await spaces.rename('${recovery.path}/spaces');
-        undo.add(() => old.rename(spaces.path));
-      }
-      if (split) {
-        final history = File('${local.path}/standalone.json.history');
-        final old = await history.rename('${recovery.path}/standalone.json.history');
-        undo.add(() => old.rename(history.path));
-      }
-      // Atomic rename is last. On failure the original profile is still active.
-      await store.writeState(clean);
     } catch (_) {
-      for (final restore in undo.reversed) {
-        await restore();
+      for (final slot in plan.rollback) {
+        await undo[slot]?.call();
       }
       rethrow;
     }
     await store.removeBeside().catchError((_) {});
   }
 
-  // Keep identity, device keys, leave/block markers, pending copies, drafts
-  // and sign-ins. Reset both the initial history request and catch-up cursors.
-  static final _roomData = RegExp(r'^hangout_.+_(?:m|r|v|about|pin)$');
-  static const _roomPrefs = {'circles_seen', 'circles_last_join', 'circles_joins', 'circles_system', 'voice_seen'};
-  static const _cached = {
-    'acct_taken',
-    'desktop_initial_sync',
-    'circles',
-    'circles_was',
-    'circles_joined_at',
-    'circles_joined',
-    'circle_invites',
-    'voice_read',
-    'voice_channels',
-    'history_n',
-    'history_done',
-    'history_tries',
-    'history_last',
-    'history_note',
-    'history_empty',
-    'history_partial',
-    'since_last',
-    'since_by',
-    'since_asks',
-    'since_done',
-  };
 }

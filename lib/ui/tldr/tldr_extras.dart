@@ -38,72 +38,95 @@ List<Object?> _drawnOf(List<_LiveRoom> rooms) => [
 ];
 
 Iterable<({AccountHelper helper, String id, String name})> _voiceServers(TldrDay day) sync* {
-  if (day.scope?.isCircle == true) return;
-  for (final helper in Inbox.instance.ready.whereType<AccountHelper>()) {
-    if (!helper.hasVoiceChannels) continue;
-    for (final ws in helper.workspaces) {
-      if (ws.mutedNow || !helper.synced(ws.id) || day.scope != null && day.scope!.key != ws.key) continue;
-      yield (helper: helper, id: ws.id, name: ws.name);
-    }
+  final all = [
+    for (final helper in Inbox.instance.ready.whereType<AccountHelper>())
+      for (final ws in helper.workspaces) (helper: helper, ws: ws),
+  ];
+  final visible = core.liveWorkspaces(
+    circle: day.scope?.isCircle,
+    key: day.scope?.key,
+    rows: [
+      for (final (:helper, :ws) in all)
+        (key: ws.key, voice: helper.hasVoiceChannels, muted: ws.mutedNow, synced: helper.synced(ws.id)),
+    ],
+  );
+  for (final i in visible) {
+    final (:helper, :ws) = all[i];
+    yield (helper: helper, id: ws.id, name: ws.name);
   }
 }
 
-Iterable<_LiveRoom> _liveRooms(TldrDay day, {bool includeEmpty = false}) sync* {
-  final voice = Voice.instance;
-  final seen = <String>{};
-  _LiveRoom? uplink(VoiceChannel channel, String title, ValueChanged<BuildContext> open) {
-    if (!channel.hasVoice ||
-        voice.archived(channel) ||
-        channel.blend && Circles.instance.blends.outOf(channel.seed) ||
-        Snoozed.instance.hides(Snoozed.space(channel.room)) ||
-        !day.shown((id: channel.room, name: channel.name, dm: false)) ||
-        !seen.add(channel.room)) {
-      return null;
-    }
-    final here = voice.session?.channel.room == channel.room;
-    final ids = (here ? ['me', ...voice.session!.members.keys] : voice.inChannel(channel))
-        .where((id) => !Buddies.instance.isBlocked(id))
-        .toList();
-    if (ids.isEmpty && !includeEmpty) return null;
-    return (
-      id: Snoozed.space(channel.room),
-      title: title,
-      people: [for (final id in ids) id == 'me' || id == voice.me ? 'You'.t : voice.nameOf(id)],
-      streaming: ids.any((id) => voice.pictureOf(channel, id).screen),
-      join: open,
-    );
-  }
+core.LiveRoom _roomFacts(VoiceChannel channel, {TldrDay? day}) => (
+  key: Snoozed.space(channel.room),
+  voice: channel.hasVoice,
+  archived: Voice.instance.archived(channel),
+  blend: channel.blend,
+  outside: Circles.instance.blends.outOf(channel.seed),
+  hidden: Snoozed.instance.hides(Snoozed.space(channel.room)),
+  shown: day?.shown((id: channel.room, name: channel.name, dm: false)) ?? true,
+);
 
-  if (day.scope == null || day.scope!.isCircle) {
-    for (final circle in Circles.instance.all) {
-      if (day.scope != null && circle.seed != day.scope!.id) continue;
-      for (final space in circle.spaces) {
-        final channel = circle.channelOf(space);
-        final room = uplink(
-          channel,
-          '${circle.name} · ${channel.name}',
-          (ctx) => pressCircleSpace(ctx, CircleSpaceView(space: space, channel: channel), wide: true),
-        );
-        if (room != null) yield room;
-      }
+List<VoiceChannel> _draftSpaces(TldrCard card, VoiceChannel target) {
+  final channels = card.circle?.channels ?? [target];
+  final rows = core.tileSpaces([for (final channel in channels) _roomFacts(channel)]);
+  return [for (final i in rows) channels[i]];
+}
+
+Iterable<_LiveRoom> _liveRooms(TldrDay day, {bool includeEmpty = false, List<String> sources = const []}) sync* {
+  final voice = Voice.instance;
+  final circles = Circles.instance.all;
+  final scope = core.liveScope(day.scope?.isCircle, [for (final c in circles) c.seed == day.scope?.id]);
+  final rooms = <({VoiceChannel channel, String title, ValueChanged<BuildContext> join})>[];
+  for (final i in scope.circles) {
+    final circle = circles[i];
+    for (final space in circle.spaces) {
+      final channel = circle.channelOf(space);
+      rooms.add((
+        channel: channel,
+        title: '${circle.name} · ${channel.name}',
+        join: (ctx) => pressCircleSpace(ctx, CircleSpaceView(space: space, channel: channel), wide: true),
+      ));
     }
-    if (day.scope == null) {
-      for (final channel in voice.channels.where((c) => c.circle == null)) {
-        final room = uplink(channel, channel.name, (ctx) => AppShell.maybeOf(ctx)?.openSpace(channel));
-        if (room != null) yield room;
-      }
+  }
+  if (scope.standalone) {
+    for (final channel in _tileRows(voice.channels, (c) => c.circle == null)) {
+      rooms.add((channel: channel, title: channel.name, join: (ctx) => AppShell.maybeOf(ctx)?.openSpace(channel)));
     }
+  }
+  final facts = [for (final r in rooms) _roomFacts(r.channel, day: day)];
+  for (final i in core.liveRooms(facts, sources)) {
+    final (:channel, :title, :join) = rooms[i];
+    final session = voice.session;
+    final ids = session != null && session.channel.room == channel.room ? ['me', ...session.members.keys] : voice.inChannel(channel);
+    final audience = core.liveAudience(
+      me: voice.me, includeEmpty: includeEmpty,
+      people: [for (final id in ids) (id: id, blocked: Buddies.instance.isBlocked(id), screen: voice.pictureOf(channel, id).screen)],
+    );
+    if (audience == null) continue;
+    yield (
+      id: facts[i].key, title: title, join: join,
+      people: [for (final j in audience.visible) audience.own.contains(j) ? 'You'.t : voice.nameOf(ids[j])],
+      streaming: audience.stream,
+    );
   }
   for (final (:helper, :id, :name) in _voiceServers(day)) {
     for (final channel in helper.voiceChannels(id)) {
-      if (!channel.canConnect || !day.shown((id: channel.id, name: channel.name, dm: false))) continue;
-      final people = channel.people.where((p) => !helper.isBlocked(p.id)).toList();
-      if (people.isEmpty && !includeEmpty) continue;
+      final key = core.liveLinkedChannel(
+        network: helper.id, server: id, channel: channel.id, connect: channel.canConnect, sources: sources,
+        shown: day.shown((id: channel.id, name: channel.name, dm: false)),
+      );
+      if (key == null) continue;
+      final people = channel.people;
+      final audience = core.liveAudience(
+        me: null, includeEmpty: includeEmpty,
+        people: [for (final p in people) (id: p.id, blocked: helper.isBlocked(p.id), screen: p.streaming)],
+      );
+      if (audience == null) continue;
       yield (
-        id: 'inbox:${helper.id}:$id:${channel.id}',
+        id: key,
         title: '$name · ${channel.name}',
-        people: people.map((p) => p.name).toList(),
-        streaming: people.any((p) => p.streaming),
+        people: [for (final i in audience.visible) people[i].name],
+        streaming: audience.stream,
         join: (ctx) => joinDiscordVoice(ctx, helper, id, channel),
       );
     }
@@ -120,6 +143,9 @@ class _Live extends StatefulWidget {
 
 class _LiveState extends State<_Live> {
   final requested = <String>{};
+
+  /// How many servers have not yet answered who is in their channels.
+  int _asked = 0;
   final updates = Listenable.merge([Voice.instance, Inbox.instance.changes, Circles.instance, Buddies.instance, Snoozed.instance]);
   static final _quiet = Listenable.merge(const []);
 
@@ -127,8 +153,17 @@ class _LiveState extends State<_Live> {
   /// drawn again only where one, or who is in it, is another.
   List<_LiveRoom> _rooms = const [];
 
+  Future<void> _ask(AccountHelper helper, String server) async {
+    _asked++;
+    await helper.readVoiceChannels(server);
+    if (mounted) setState(() => _asked--);
+  }
+
   /// Joins [room] as it is now, though nothing drawn of it has changed since.
-  void _join(BuildContext context, _LiveRoom room) => (_rooms.where((r) => r.id == room.id).firstOrNull ?? room).join(context);
+  void _join(BuildContext context, _LiveRoom room) {
+    final i = core.pageItem([for (final r in _rooms) r.id], room.id);
+    (i == null ? room : _rooms[i]).join(context);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -142,14 +177,31 @@ class _LiveState extends State<_Live> {
         // AccountHelper sends changes after the first read, including joins and leaves.
         if (active) {
           for (final server in _voiceServers(widget.day)) {
-            if (requested.add('${server.helper.id}:${server.id}')) unawaited(server.helper.readVoiceChannels(server.id));
+            if (requested.add('${server.helper.id}:${server.id}')) unawaited(_ask(server.helper, server.id));
           }
         }
-        _rooms = _liveRooms(widget.day).where((r) => o.sources.isEmpty || o.sources.contains(r.id)).toList();
+        _rooms = _liveRooms(widget.day, sources: o.sources.toList()).toList();
         return _drawnOf(_rooms);
       },
       builder: (context) {
         final rooms = _rooms;
+        if (rooms.isEmpty && _asked > 0) {
+          return _Panel(
+            id: slot.id,
+            child: BonedList(
+              count: 2,
+              fill: true,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              row: (context, i) => _Entry(
+                options: o,
+                title: boneWords(16, i),
+                detail: boneWords(8, i),
+                leading: const AppIcon(Lucide.mic, size: 18, wash: false),
+                onTap: () {},
+              ),
+            ),
+          );
+        }
         if (slot.id == TldrWidget.seatingChart) return _seatingChart(context, rooms, _join);
         final total = rooms.fold<int>(0, (n, r) => n + r.people.length);
         Widget list(bool large, {BuildContext? drawer}) => ListView.builder(
@@ -169,9 +221,7 @@ class _LiveState extends State<_Live> {
               detail: large ? r.people.join(', ') : '${r.people.length}',
               lines: 2,
               leading: AppIcon(r.streaming ? Lucide.video : Lucide.mic, size: 18, wash: false, color: o.ink(context.tokens)),
-              trailing: large
-                  ? _SettingButton('Join'.t, false, join)
-                  : IconTap(icon: Lucide.arrowRight, box: 36, size: 17, label: 'Join'.t, onPressed: join),
+              does: 'Join'.t,
               onTap: join,
             );
           },
@@ -204,38 +254,39 @@ class _LiveState extends State<_Live> {
 List<({DashboardMessage m, DateTime at})> _followUpMessages(TldrDay day, List<DashboardMessage> items, TldrOptions options) {
   final z = Snoozed.instance;
   final scheduled = [
-    for (final m in items.where((m) => m.event.id != null))
+    for (final m in _tileRows(items, (m) => m.event.id != null))
       if (z.followUpAt(_chatOf(m), m.event.id!) case final at?) (m: m, at: at),
   ];
   // Older reminders keep working after the day rolls over. Resolve the
   // destination against current access and never replay an old, possibly
   // removed or blocked, message body from notification storage.
-  if (options.hours == 0) {
-    final seen = {for (final entry in scheduled) Snoozed.message(_chatOf(entry.m), entry.m.event.id!)};
-    final missing = z.followUps.where((r) => !seen.contains(Snoozed.message(r.chat, r.id))).toList();
-    if (missing.isNotEmpty) {
-      final filter = DashboardFilter(options, day.now);
-      for (final card in day.conversations.where(filter.accepts)) {
-        final spaces = card.circle?.channels ?? (card.opens is VoiceChannel ? [card.opens as VoiceChannel] : <VoiceChannel>[]);
-        for (final r in missing) {
-          final space = spaces.where((v) => Snoozed.space(v.room) == r.chat).firstOrNull;
-          if (space == null && card.sourceId != r.chat ||
-              space != null &&
-                  (Voice.instance.archived(space) ||
-                      Snoozed.instance.hides(r.chat) ||
-                      space.blend && Circles.instance.blends.outOf(space.seed))) {
-            continue;
-          }
-          if (!seen.add(Snoozed.message(r.chat, r.id))) continue;
-          final at = z.followUpAt(r.chat, r.id)!;
-          final event = TldrEvent((who: '', text: 'Open thread'.t, at: at, mine: false), id: r.id, space: space);
-          scheduled.add((m: (card: card, event: event), at: at));
-        }
-      }
+  final all = z.followUps.toList();
+  final missing = core.liveMissing(
+    hours: options.hours,
+    seen: [for (final entry in scheduled) Snoozed.message(_chatOf(entry.m), entry.m.event.id!)],
+    keys: [for (final r in all) Snoozed.message(r.chat, r.id)],
+  );
+  if (missing.isNotEmpty) {
+    final filter = DashboardFilter(options, day.now);
+    final cards = _tileRows(day.conversations, filter.accepts);
+    final channels = [
+      for (final card in cards)
+        card.circle?.channels ?? (card.opens is VoiceChannel ? [card.opens as VoiceChannel] : <VoiceChannel>[]),
+    ];
+    final targets = core.liveDestinations(
+      [for (final i in missing) (chat: all[i].chat, key: Snoozed.message(all[i].chat, all[i].id))],
+      [for (final (i, card) in cards.indexed) (key: card.sourceId, spaces: [for (final room in channels[i]) _roomFacts(room)])],
+    );
+    for (final target in targets) {
+      final r = all[missing[target.reminder]];
+      final space = target.space == null ? null : channels[target.card][target.space!];
+      final at = z.followUpAt(r.chat, r.id)!;
+      final event = TldrEvent((who: '', text: 'Open thread'.t, at: at, mine: false), id: r.id, space: space);
+      scheduled.add((m: (card: cards[target.card], event: event), at: at));
     }
   }
-  scheduled.sort((a, b) => a.at.compareTo(b.at));
-  return scheduled;
+  final order = core.liveSchedule([for (final entry in scheduled) entry.at.microsecondsSinceEpoch]);
+  return [for (final i in order) scheduled[i]];
 }
 
 class _FollowUps extends StatelessWidget {
@@ -324,17 +375,20 @@ class _Drafts extends StatelessWidget {
       final local = drafts[c.replyKey];
       final conversation = c.opens is Conversation ? c.opens as Conversation : null;
       final stored = conversation?.draft;
-      if (local != null && local.trim().isNotEmpty) {
-        entries.add((card: c, words: local, saved: false, copy: null, chat: '', space: null));
+      final shown = core.tileDrafts(local, stored);
+      if (shown.local) {
+        entries.add((card: c, words: local!, saved: false, copy: null, chat: '', space: null));
       }
-      if (stored != null && stored.trim().isNotEmpty && stored != local) {
-        entries.add((card: c, words: stored, saved: true, copy: null, chat: '', space: null));
+      if (shown.stored) {
+        entries.add((card: c, words: stored!, saved: true, copy: null, chat: '', space: null));
       }
       if (!sync.enabled(PortableTopic.drafts)) continue;
       void copies(String chat, [VoiceChannel? space]) {
         if (!visited.add(chat)) return;
-        for (final copy in sync.draftsFor(chat)) {
-          if (copy.text == stored || copy.text == local) continue;
+        final drafts = sync.draftsFor(chat);
+        final rows = core.tileCopies(local: local, stored: stored, texts: [for (final copy in drafts) copy.text]);
+        for (final i in rows) {
+          final copy = drafts[i];
           entries.add((card: c, words: copy.text, saved: false, copy: copy, chat: chat, space: space));
         }
       }
@@ -342,17 +396,13 @@ class _Drafts extends StatelessWidget {
       if (conversation != null) {
         if (conversation.groupId case final group?) {
           copies(Typing.groupChat(group));
-        } else if (conversation.people.length == 1) {
+        } else if (core.tileDirect(false, conversation.people.length)) {
           copies(Typing.friendChat(conversation.people.single.address));
         }
       }
       if (c.opens case final VoiceChannel target) {
-        for (final space in c.circle?.channels ?? [target]) {
-          if (!Voice.instance.archived(space) &&
-              !Snoozed.instance.hides(Snoozed.space(space.room)) &&
-              !(space.blend && Circles.instance.blends.outOf(space.seed))) {
-            copies('space:${space.chatRoom}:', space);
-          }
+        for (final space in _draftSpaces(c, target)) {
+          copies('space:${space.chatRoom}:', space);
         }
       }
     }
@@ -370,7 +420,7 @@ class _Drafts extends StatelessWidget {
                   final (:card, :words, :saved, :copy, :chat, :space) = entries[i];
                   void remove() async {
                     if (copy != null) {
-                      if (sync.enabled(PortableTopic.drafts)) sync.saveDraft(chat, '', previous: copy);
+                      if (sync.enabled(PortableTopic.drafts)) sync.saveDraft(chat, '', previous: copy).ignore();
                       return;
                     }
                     if (!saved) {
@@ -422,8 +472,6 @@ class _Drafts extends StatelessWidget {
 }
 
 Map<String, String> get _mediaLabels => {'': 'All'.t, 'photo': 'Photos'.t, 'video': 'Videos'.t, 'file': 'Files'.t, 'link': 'Links'.t};
-final _url = RegExp(r'https?://[^\s<>]+', caseSensitive: false);
-
 class _Media extends StatefulWidget {
   const _Media(this.items, this.options);
   final List<DashboardMessage> items;
@@ -444,13 +492,14 @@ class _MediaState extends State<_Media> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final options = widget.options;
+    final rows = core.panelMedia(filter, [
+      for (final m in widget.items) (text: m.event.line.text, assets: [for (final a in m.event.assets) a.kind]),
+    ]);
     final media = [
-      for (final m in widget.items) ...[
-        for (final asset in m.event.assets)
-          if (filter.isEmpty || asset.kind == filter) (asset: asset, m: m),
-        if (filter.isEmpty || filter == 'link')
-          for (final url in _url.allMatches(m.event.line.text)) (asset: TldrAsset('link', url[0]!), m: m),
-      ],
+      for (final row in rows) (
+        asset: row.asset == null ? TldrAsset('link', row.url!) : widget.items[row.message].event.assets[row.asset!],
+        m: widget.items[row.message],
+      ),
     ];
     return _Panel(
       id: TldrWidget.media,
@@ -595,7 +644,7 @@ void _remind(BuildContext context, DashboardMessage m) {
     context,
     title: 'Follow up',
     choices: [
-      for (final o in Snoozed.choices(Snoozed.now()))
+      for (final o in Snoozed.choices(AppCore.clock()))
         Choice(
           o.label,
           Lucide.clock,
@@ -605,18 +654,20 @@ void _remind(BuildContext context, DashboardMessage m) {
   );
 }
 
-Iterable<TldrCard> _favoriteCards(Iterable<TldrCard> cards, DashboardFilter filter) => cards.where(filter.accepts).where(
-  (c) =>
-      filter.options.sources.isNotEmpty ||
-      switch (c.opens) {
-        final Conversation chat => chat.pinned,
-        final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
-        _ => false,
-      },
-);
+List<TldrCard> _favoriteCards(List<TldrCard> cards, DashboardFilter filter) {
+  bool pinned(TldrCard c) => switch (c.opens) {
+    final Conversation chat => chat.pinned,
+    final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
+    _ => false,
+  };
+  final rows = core.tileFavorites([
+    for (final c in cards) (accepts: filter.accepts(c), pinned: pinned(c)),
+  ], filter.options.sources.isNotEmpty);
+  return [for (final i in rows) cards[i]];
+}
 
 Widget _favoritesPanel(TldrDay day, DashboardFilter filter, TldrOptions o, VoidCallback configure) {
-  final cards = _favoriteCards(day.conversations, filter).toList();
+  final cards = _favoriteCards(day.conversations, filter);
   return _Panel(
     id: TldrWidget.favorites,
     trailing: (_) => IconTap(icon: Lucide.settings, label: 'Choose favorites'.t, onPressed: configure, size: 16, box: 36),
@@ -642,9 +693,13 @@ class _Entry extends StatelessWidget {
     this.lines = 1,
     this.caption,
     this.footer,
+    this.does,
   });
   final String title;
   final String? detail, caption;
+
+  /// What a press does, said at the row's end where it is not simply opening it.
+  final String? does;
   final Widget? leading, trailing, footer;
   final TldrOptions options;
   final VoidCallback onTap;
@@ -657,7 +712,7 @@ class _Entry extends StatelessWidget {
       children: [
         Expanded(
           child: GlacierPressable(
-            semanticLabel: [title, ?detail, ?caption].join(', '),
+            semanticLabel: [?does, title, ?detail, ?caption].join(', '),
             onPressed: onTap,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: 7, vertical: options.spacing + 2),
@@ -696,6 +751,10 @@ class _Entry extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (does case final does?) ...[
+                    const SizedBox(width: 9),
+                    Text(does, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: options.ink(t))),
+                  ],
                 ],
               ),
             ),
@@ -879,7 +938,7 @@ class _ReplyOptionsState extends State<_ReplyOptions> {
           if (replies == null || replies.isEmpty)
             _SettingButton('Write a reply'.t, false, widget.open)
           else
-            for (final text in replies.take(3)) _SettingButton(text, false, () => widget.open(text)),
+            for (final text in core.tileReplies(replies)) _SettingButton(text, false, () => widget.open(text)),
         ]),
       );
     });
@@ -987,8 +1046,6 @@ class _Favorites extends StatelessWidget {
     );
   }
 }
-
-final _topicCache = Expando<List<DashboardTopic>>();
 
 class _Topics extends StatelessWidget {
   const _Topics(this.topics, this.options);

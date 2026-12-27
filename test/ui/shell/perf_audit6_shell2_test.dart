@@ -29,8 +29,10 @@ import 'package:glacier/glacier.dart' show GlacierPressable, GlacierSwitch, Glac
 
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper;
 import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
+import '../../support/space_store.dart';
 
 /// What one opening draws of the app's frame (the sixth performance audit's second pass, batch "shell2"): how often the
 /// whole frame is drawn for one page opened, with the circle's list and its members beside it (shell21); what of the
@@ -207,12 +209,20 @@ void main() {
 
   /// The app's own window over [circles], every space of theirs with [each] messages in it. One that is to be [dragged]
   /// keeps its theme until its size has stood still, as the computer's does (lib/desktop/main.dart, deskResizeSettle).
-  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false, Widget shell = const AppShell()}) async {
-    Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
+  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false, bool sharedRooms = false, Widget shell = const AppShell()}) async {
+    final route = FakeRoute(FakeHub(), NetKeys.generate().id);
+    Voice.instance.testRoute = route;
     for (final c in circles) {
-      Circles.instance.join(c);
+      if (sharedRooms) {
+        // Joining can open the rooms straight away. Install them on the
+        // circle's in-memory core before it starts listening for messages.
+        for (final s in c.channels) {
+          Voice.instance.putHangout(HangoutRoom(channel: s, route: route, name: 'Me', store: MemoryHangoutStore(Circles.instance.seat)));
+        }
+      }
+      await Circles.instance.join(c);
       for (final (i, s) in c.channels.indexed) {
-        Voice.instance.hangoutFor(s)!.messages = _said('${c.name} $i', each);
+        await Voice.instance.hangoutFor(s)!.holds(_said('${c.name} $i', each));
       }
     }
     addTearDown(() async {
@@ -247,7 +257,7 @@ void main() {
             },
           _ => const [],
         };
-    final n = AccountHelper(discordService, link: () async => link, folder: dir.path)..listStore = state;
+    final n = AccountHelper(discordService, link: () async => link.lines, folder: dir.path)..listStore = state;
     Inbox.instance = Inbox.of([n]);
     await tester.runAsync(() async {
       await n.start(state);
@@ -478,7 +488,7 @@ void main() {
         shell.openWorkspace(n, n.workspaces.single, bare: true);
         await settle(tester);
         expect((marked(0), marked(1)), (false, false), reason: which);
-        tester.widget<WorkspaceChatTile>(tile(1)).onPress();
+        tester.widget<WorkspaceChatTile>(tile(1)).onPress!();
         await tester.pump();
         expect((marked(0), marked(1)), (false, true), reason: '$which, in its first frame');
         await settle(tester);
@@ -559,7 +569,7 @@ void main() {
 
     testWidgets('the members beside the chat are the open circle\'s, whatever was open before, and follow its people', (tester) async {
       final a = _circle('7', 'Night Owls', 2), b = _circle('8', 'Runners', 2);
-      final shell = await window(tester, [a, b], each: 5);
+      final shell = await window(tester, [a, b], each: 5, sharedRooms: true);
       Finder aside(Circle c) => find.byKey(ValueKey('members-aside-${c.seed}'));
       shell.openCircle(a);
       await settle(tester);
@@ -572,9 +582,8 @@ void main() {
       // Someone new writes there.
       expect(find.descendant(of: aside(b), matching: find.text('Nina Patel')), findsNothing);
       final room = Voice.instance.heldHangout(b.channels.first)!;
-      room.messages = [...room.messages, HangoutMessage(id: 'nina', from: 'nina'.padRight(32, 'e'), name: 'Nina Patel', text: 'Hello', at: DateTime.now().millisecondsSinceEpoch)];
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      room.notifyListeners();
+      await room.says(HangoutMessage(id: 'nina', from: 'nina'.padRight(32, 'e'), name: 'Nina Patel', text: 'Hello', at: DateTime.now().millisecondsSinceEpoch));
+      await Circles.instance.settled;
       await settle(tester);
       expect(find.descendant(of: aside(b), matching: find.text('Nina Patel')), findsOneWidget);
       // Put away and brought back, and gone with the circle.
@@ -706,7 +715,7 @@ void main() {
       final shell = await window(tester, [c], each: 12);
       final room = Voice.instance.heldHangout(c.channels.first)!;
       final root = room.messages[10];
-      room.messages = [...room.messages, HangoutMessage(id: 'other-answer', from: root.from, name: root.name, text: 'Another answer', at: DateTime.now().millisecondsSinceEpoch, thread: root.id)];
+      await room.says(HangoutMessage(id: 'other-answer', from: root.from, name: root.name, text: 'Another answer', at: DateTime.now().millisecondsSinceEpoch, thread: root.id));
       shell.openCircle(c);
       await settle(tester);
       // What the chat listens to is what the frame says to whoever asks.

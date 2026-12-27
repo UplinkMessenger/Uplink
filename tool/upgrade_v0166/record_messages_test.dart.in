@@ -1,0 +1,193 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/scheduled.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/groups.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/store_files.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_routes/carrier.dart';
+
+// Standalone devices keep the conversations themselves. The Android group
+// record is the JSON the released app gives the phone's groupSave port.
+class _Phone implements SmsCalls {
+  _Phone(this.calls, this.group);
+  final StandaloneCalls calls;
+  final File group;
+
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method == 'groupSave') {
+      await group.writeAsString(arguments['state'] as String, flush: true);
+      return <String, Object>{} as T;
+    }
+    if (method == 'groupTextOut') {
+      await File('${group.parent.path}/group-row.json').writeAsString(jsonEncode(arguments));
+      return 947 as T;
+    }
+    if (method == 'groupTextState') {
+      expect(arguments, {'row': 947, 'state': 'sent'});
+      return null;
+    }
+    return calls.invokeMethod<T>(method, arguments);
+  }
+}
+
+// The phone has a group and a route to one member. The released group
+// sender generates its own envelope, records and retry list.
+class _GroupPort extends Fake implements GroupsPort {
+  _GroupPort(this.group);
+  final Group group;
+  @override
+  final ChangeNotifier changed = ChangeNotifier();
+  @override
+  String get me => group.mine!.id;
+  @override
+  Stream<Received> get received => const Stream.empty();
+  @override
+  bool get internet => true;
+  @override
+  Future<List<Group>> groups() async => [group];
+  @override
+  Future<String?> owed() async => (await Sms.instance.prefs())['groups_owed'];
+  @override
+  Future<void> keepOwed(String value) => Sms.instance.setPref('groups_owed', value);
+  @override
+  Peer peer(String id) => Peer(id: id, key: Uint8List(32), address: group.member(id)!.address);
+  @override
+  Future<Delivery> send(Peer peer, Envelope envelope) async =>
+      peer.id == group.members.last.id ? Delivery(envelope.id) : Delivery(envelope.id, via: 'lan', acked: true);
+  @override
+  Future<int> storeOut(String id, String words) => Sms.instance.groupTextOut(id, words);
+  @override
+  Future<void> rowState(int row, String state) => Sms.instance.groupTextState(row, state);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('Maya keeps a conversation, an offline group member and scheduled messages', () async {
+    for (final channel in ['ghost_desktop/system', 'ghost_messaging/sms']) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(channel), (_) async => null);
+    }
+    final root = Directory('test/upgrade_v0166/recording/messages')..createSync(recursive: true);
+    final profile = Directory('${root.path}/maya');
+    expect(profile.existsSync(), isFalse, reason: 'Record into a fresh folder');
+    profile.createSync();
+    await StandaloneFiles(profile, keychain: false).writeIdentity('11' * 32);
+    final calls = StandaloneCalls(profile, keychain: false);
+    final original = Sms.calls, standalone = Sms.standalone;
+    final now = Scheduled.now, sender = Scheduled.sender;
+    addTearDown(() {
+      Scheduled.instance.reset();
+      Scheduled.now = now;
+      Scheduled.sender = sender;
+      Sms.calls = original;
+      Sms.standalone = standalone;
+      calls.close();
+    });
+    await calls.load();
+    Sms.calls = _Phone(calls, File('${root.path}/group.json'));
+    Sms.standalone = true;
+    final identity = (await calls.invokeMethod<Map>('netIdentity'))!;
+    const base = 1761000000000;
+    Buddy friend(String handle, String name, String state) {
+      final keys = NetKeys.generate();
+      return Buddy(username: handle, id: keys.id, key: base64Encode(keys.public), state: state, name: name, bio: 'Bike rides • 🗺️', at: base);
+    }
+
+    final ben = friend('ben', 'Ben Díaz', 'yes'), cat = friend('cat', 'Cat', 'yes'), jo = friend('jo', 'Jo', 'invited');
+    final directory = [
+      for (final b in [ben, cat, jo]) b.toJson(),
+    ];
+    await calls.invokeMethod<void>('buddiesKeep', {'json': jsonEncode(directory), 'quiet': true});
+    final group = Group(
+      id: 'fb81a310fb81a310fb81a310fb81a310',
+      name: 'Saturday ride',
+      v: 3,
+      thread: 44,
+      members: [
+        GroupMember(id: identity['id'] as String, key: identity['key'] as String, admin: true, me: true),
+        for (final b in [ben, cat]) GroupMember(id: b.id, key: b.key, address: '@${b.username}'),
+      ],
+    );
+    await Sms.instance.groupSave(jsonEncode(group.state()));
+    final port = _GroupPort(group);
+    final groups = Groups(port);
+    await groups.start();
+    try {
+      expect(await groups.sendText(group.id, 'Meet by the fountain'), isTrue);
+      expect(groups.owedCount, 1);
+    } finally {
+      await groups.shutdown();
+      port.changed.dispose();
+    }
+    final chats = calls.chats;
+    final benId = chats.threadWith('@ben').id;
+    final catId = chats.threadWith('@cat').id;
+    chats.textIn('@ben', 'A map?', base + 10, mid: 'from-ben');
+    chats.textOut('@ben', 'Here 🗺️', at: base + 20, mid: 'maya-1', state: 'delivered');
+    chats.textIn('@ben', 'Thanks', base + 30, mid: 'from-ben-2');
+    chats.textIn('@ben', 'A second route?', base + 30, mid: 'from-ben-3');
+    chats.flag('pinned', benId, true);
+    chats.setDraft(benId, '  Almost done…\n📍  ');
+    chats.textIn('@cat', 'I can join', base + 11, mid: 'cat-1');
+    chats.markRead(catId);
+    final retry = chats.textOut('@cat', 'Bring a bell', at: base + 21, mid: 'maya-failed');
+    chats.textState(retry, 'failed');
+    chats.flag('muted', catId, true);
+    chats.archive(catId, true);
+    chats.setDraft(chats.threadWith('@jo').id, 'Hello Jo');
+    final app = AppState();
+    await app.load();
+    Scheduled.now = () => DateTime.utc(2026);
+    Scheduled.sender = (_) async => false;
+    final later = Scheduled.instance..start(app);
+    later.add((kind: 'text', target: '@cat', who: 'Cat'), 'Leave early', DateTime.utc(2025));
+    for (var i = 0; i < Scheduled.maxTries; i++) {
+      await later.sendDue();
+    }
+    expect(later.all.single.stuck, isTrue);
+    later.add((kind: 'text', target: '@ben', who: 'Ben Díaz'), 'See you there!', DateTime.utc(2090, 6, 1, 8));
+    later.add((kind: 'group', target: group.id, who: group.name), 'Coffee after?', DateTime.utc(2090, 6, 1, 10));
+    await Sms.instance.prefsWritten();
+    await calls.flushed();
+    final prefs = await Sms.instance.prefs();
+    expect(jsonDecode(prefs['groups_owed']!), hasLength(1));
+    expect(jsonDecode(prefs[Scheduled.storeKey]!), hasLength(3));
+    await File('${root.path}/observed.json').writeAsString(
+      jsonEncode({
+        'identity': identity,
+        'contacts': directory,
+        'group': group.state(),
+        'owed': jsonDecode(prefs['groups_owed']!),
+        'scheduled': [for (final m in later.all) m.toJson()],
+        'history': chats.historyAnswer(),
+        'marks': chats.readMarks(),
+        'threads': [
+          for (final t in chats.threads.values)
+            {
+              'id': t.id,
+              'address': t.address,
+              'pinned': t.pinned,
+              'muted': t.muted,
+              'archived': t.archived,
+              'unread': t.unread,
+              'readAt': t.readAt,
+              'draft': t.draft,
+              'messages': chats.messages(t.id, 0),
+            },
+        ],
+      }),
+      flush: true,
+    );
+  });
+}

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -10,13 +11,14 @@ import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/calls/call_sign.dart';
+import 'package:ghost_messaging/ui/people/picture_crop.dart';
 import 'package:ghost_messaging/ui/people/your_callsign.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
-import 'package:ghost_messaging/ui/look/pack_gift.dart' show packGiftSeenKey;
 import 'package:ghost_messaging/ui/people/profile.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart' show ProfileFace;
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:glacier/glacier.dart';
+import 'package:image/image.dart' as img;
 
 import '../../../tool/l10n.dart' as l10n;
 import '../../support/list_harness.dart';
@@ -47,7 +49,7 @@ void main() {
       {Size size = _wide, Map<String, String> more = const {}, String platform = 'mobile', bool dark = false, TextDirection? direction}) async {
     final store = MemoryMeStore()..set('me_username', 'matt')..set('me_display', 'Matt');
     more.forEach(store.set);
-    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    await Me.instance.start(store, ValueNotifier(0), () => null);
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     state.set(NavStyle.pref, NavStyle.rail.name);
     state.setTheme(dark ? 'dark' : 'light');
@@ -278,6 +280,38 @@ void main() {
     expect(find.byType(ProfileScreen), findsNothing);
   });
 
+  testWidgets('changing the username and placing a picture are pages of the profile\'s window, not windows over it', (tester) async {
+    await frame(tester);
+    unawaited(openProfileEditor(AppShellState.live!.context));
+    await settle(tester);
+    Finder inWindow(String k) => find.descendant(of: _key('profile-modal'), matching: _key(k));
+    final barriers = find.byType(ModalBarrier).evaluate().length;
+    await tester.ensureVisible(_key('edit-username'));
+    await settle(tester);
+    await tester.tap(_key('edit-username'));
+    await settle(tester);
+    expect(inWindow('username-editor'), findsOneWidget);
+    expect(find.text('Change username'), findsOneWidget, reason: 'its title, once');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(_key('username-editor'), findsNothing);
+    expect(find.byType(ProfileScreen), findsOneWidget);
+
+    final picture = img.encodePng(img.Image(width: 64, height: 48));
+    final crop = showPictureCrop(tester.element(find.byType(ProfileScreen)), picture);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await settle(tester);
+    expect(inWindow('picture-crop'), findsOneWidget);
+    expect(find.text('Position your picture'), findsOneWidget, reason: 'its title, once');
+    expect(find.byType(ModalBarrier).evaluate().length, lessThanOrEqualTo(barriers));
+    await tester.tap(_key('picture-crop-use'));
+    await settle(tester);
+    expect(await crop, isNotNull);
+    await tester.tap(_key('profile-close'));
+    await settle(tester);
+    expect(profileEditorOpen.value, isFalse);
+  });
+
   testWidgets('on a phone the profile opens over the whole screen, with a cross to close it', (tester) async {
     await frame(tester, size: const Size(412, 892));
     final shell = AppShellState.live!;
@@ -314,9 +348,8 @@ void main() {
   });
 
   testWidgets('the badge beside your name is chosen from a list hung from it, and the card stays open', (tester) async {
-    // An alpha tester, already told of the Alpha pack (lib/ui/look/pack_gift.dart), so its gift doesn't open over the card.
-    state.setFlag(packGiftSeenKey(CosmeticPack.alpha), true);
     await frame(tester, more: {'me_special': 'founder,alpha'});
+    expect(Me.instance.special, ['founder', 'alpha']);
     await tester.tap(_key('rail-profile'));
     await settle(tester);
     expect(_key('profile-peek-badge'), findsOneWidget);

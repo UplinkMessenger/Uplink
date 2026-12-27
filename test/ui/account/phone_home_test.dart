@@ -26,6 +26,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
 
@@ -99,13 +100,19 @@ class _Phone {
   }
 }
 
+void _pause(WidgetTester tester) {
+  final binding = tester.binding;
+  if (binding.lifecycleState == AppLifecycleState.paused) return;
+  if (binding.lifecycleState != AppLifecycleState.hidden) {
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  }
+  binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+}
+
 Future<void> _resume(WidgetTester tester) async {
-  for (final state in [
-    if (tester.binding.lifecycleState != AppLifecycleState.paused) ...[
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-    ],
+  _pause(tester);
+  for (final state in const [
     AppLifecycleState.hidden,
     AppLifecycleState.inactive,
     AppLifecycleState.resumed,
@@ -328,8 +335,17 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('an account kept from before opens on its chats, though the mark of a new install is still on', (tester) async {
+    state.setFlag(accountDueKey, true);
+    state.set('acct_address', '0xabc');
+    await phone.mount(tester, state);
+    expect(find.byType(StandaloneWelcome), findsNothing);
+    expect(find.byType(AppShell), findsOneWidget);
+    await _close(tester);
+  });
+
   testWidgets('a background launch delays permissions until a screen appears', (tester) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _pause(tester);
     Sms.noScreen = true;
     phone.permitted = false;
     await phone.mount(tester, state);
@@ -376,13 +392,10 @@ void main() {
   });
 
   testWidgets('an existing standalone profile opens the app shell without the welcome or phone permission requests', (tester) async {
-    final profile = await startProfile(ProfileFriends());
+    await startProfile(ProfileFriends());
     final previous = Sms.standalone;
     Sms.standalone = true;
-    addTearDown(() {
-      Sms.standalone = previous;
-      profile.set('me_username', '');
-    });
+    addTearDown(() => Sms.standalone = previous);
     await phone.mount(tester, state);
     expect(find.byType(AppShell), findsOneWidget);
     expect(find.byType(StandaloneWelcome), findsNothing);
@@ -392,6 +405,8 @@ void main() {
   });
 
   testWidgets('standalone sign-out replaces the welcome without opening conversations', (tester) async {
+    // A profile is a core snapshot. Changing the previous test's store does not sign it out.
+    await startProfile(ProfileFriends(), name: '');
     final original = Account.instance;
     final account = _TestAccount(original);
     Sms.standalone = true;
@@ -428,7 +443,7 @@ void main() {
   });
 
   testWidgets('circle joins, space mentions, legacy seeds and snoozes route to the matching room', (tester) async {
-    final group = Circles.instance.join(
+    final group = await Circles.instance.join(
       Circle(
         seed: '2' * 64,
         owner: '',

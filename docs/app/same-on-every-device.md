@@ -6,9 +6,11 @@ else has to be switched on.
 
 ## How it works
 
-`lib/account/shared_choices.dart` keeps one record of small lines, each a thing's name and what is said of it.
-`lib/account/shared_parts.dart` lists what is in it, one `SharedPart` a thing. The record is sealed with the account's
-key, in slots the relay has for every account, so a relay sees that something changed and never what.
+The app's core keeps a record of small lines, each a thing's name and what is said of it (`native/core/src/account`,
+`record.rs` for what it is and `shared.rs` for when it is read and written). It has some of what is in it itself: the
+rail, friends, circles and the marks on conversations. `lib/account/shared_parts.dart` lists the rest, one `SharedPart`
+a thing, which `lib/account/shared_choices.dart` reads and writes as the core asks. The record is sealed with the
+account's key, in slots the relay has for every account, so a relay sees that something changed and never what.
 
 - A change goes out two seconds after it was made. The other devices are told, and also look every ten minutes.
 - Two devices that changed the same line without knowing of each other: the later change stands.
@@ -24,7 +26,7 @@ key, in slots the relay has for every account, so a relay sees that something ch
 |---|---|
 | A choice of the app's, such as a setting | `sharedLook(app)` or `sharedParts(app)`, with the values it may have |
 | A list of names (hidden, muted, saved) | `SharedNames`, with how to put one in and take one out |
-| Something with a time of its own (left, blocked, pinned) | a `SharedStanding`, which goes by that time |
+| Something with a time of its own (left, blocked, pinned) | a `SharedPart` whose lines have it as `at`, or as `gone` for one taken away, and its name in `standing` (`native/core/src/account/parts.rs`) |
 
 Written with `AppState.keep` and not `set`, it also needs `keptUnder`, or a change is seen only at the next look. Say
 `isReady` where it is loaded after the app starts and `isDamaged` where it is kept as one text. What the app does by
@@ -45,4 +47,5 @@ own text threads.
 ## Tests
 
 `test/account/shared_*_test.dart`: the record by itself, what is in it, lists that can't be read, and devices over the
-relay's own code, on one relay and on two.
+relay's own code, on one relay and on two. `native/core/src/account/shared_tests.rs` has devices of the core among those of
+the app before it, by what those were recorded to do.

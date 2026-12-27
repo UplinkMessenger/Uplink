@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' show Color;
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import 'looks.dart';
@@ -43,13 +43,6 @@ class CustomTheme {
 
   static const nameMost = 40;
 
-  /// The ink's contrast with the page must be at least this to be saved or taken in: AA's for large text.
-  static const leastContrast = 3.0;
-
-  /// The code's mark and version: GT1 for a look in the app's own face, as every code was before looks had faces (so
-  /// those codes, and a build from before, are as they were), GT2 for one with a face of its own.
-  static const _mark = 'GT1', _markFont = 'GT2';
-
   /// Where codes are kept ('custom_themes', a JSON list) and which is in use ('custom_theme', its code, or empty).
   static const savedPref = 'custom_themes', usedPref = 'custom_theme';
 
@@ -69,74 +62,32 @@ class CustomTheme {
 
   static const _same = Object();
 
-  /// [font]'s number in a code: 0 for the app's own face, or one not known.
-  int get _fontNumber => font == null ? 0 : CustomTheme.fonts.keys.toList().indexOf(font!) + 1;
+  // A look is immutable. Reading its code or drawing a swatch needs only the first calculation.
+  static final _details = Expando<core.ThemeDetails>();
+  core.ThemeDetails get _info => _details[this] ??= core.themeDetails((
+    name: name, dark: dark, paper: paper.toARGB32(), surface: surface.toARGB32(),
+    ink: ink.toARGB32(), accent: accent.toARGB32(), font: font,
+  ));
 
-  /// The words drawn on the accent: near black or white, whichever is read better.
-  Color get onAccent => contrast(accent, const Color(0xFFFFFFFF)) >= contrast(accent, const Color(0xFF16181D)) ? const Color(0xFFFFFFFF) : const Color(0xFF16181D);
+  Color get onAccent => Color(_info.onAccent);
+  String get code => _info.code;
+  String? get problem => switch (_info.problem) {
+    'empty' => 'Give it a name',
+    'font' => "That font isn't one of the app's",
+    'length' => 'The name is too long',
+    'paper' => "The words can't be read on the background",
+    'surface' => "The words can't be read on the surface",
+    _ => null,
+  };
 
-  /// Why it can't be used, in a few words, or null where it can: a name, and words that can be read on the page.
-  String? get problem {
-    if (name.trim().isEmpty) return 'Give it a name';
-    if (font != null && !fonts.containsKey(font)) return 'That font isn\'t one of the app\'s';
-    if (utf8.encode(name.trim()).length > nameMost) return 'The name is too long';
-    if (contrast(ink, paper) < leastContrast) return 'The words can\'t be read on the background';
-    if (contrast(ink, surface) < leastContrast) return 'The words can\'t be read on the surface';
-    return null;
-  }
+  static CustomTheme _from(core.ThemeColours look) => CustomTheme(
+    name: look.name, dark: look.dark, paper: Color(look.paper), surface: Color(look.surface),
+    ink: Color(look.ink), accent: Color(look.accent), font: look.font,
+  );
 
-  // --- the code -----------------------------------------------------------------------------------------------------
-
-  /// The short code it is shared as.
-  String get code {
-    final words = utf8.encode(name.trim());
-    final face = _fontNumber;
-    final bytes = BytesBuilder()
-      ..addByte((dark ? 1 : 0) | face << 1)
-      ..add(_rgb(paper))
-      ..add(_rgb(surface))
-      ..add(_rgb(ink))
-      ..add(_rgb(accent))
-      ..add(words.length > nameMost ? words.sublist(0, nameMost) : words);
-    return '${face == 0 ? _mark : _markFont}${base64Url.encode(bytes.toBytes()).replaceAll('=', '')}';
-  }
-
-  /// [c]'s red, green and blue, a byte each; how see-through it is is left out.
-  static List<int> _rgb(Color c) {
-    final v = c.toARGB32();
-    return [(v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF];
-  }
-
-  static final _codeIn = RegExp('GT[12][A-Za-z0-9_-]{18,80}');
-
-  /// The look in [text]: a code alone, or a message or link with one in it. Null where there is none, or what is
-  /// there is not a look: the wrong length, a flag that means nothing, a name that is not text, or words that can't
-  /// be read. A GT2 says a face of the app's own in the flag's bits above the first; one not known is no look.
   static CustomTheme? decode(String text) {
-    final found = _codeIn.firstMatch(text.trim());
-    if (found == null) return null;
-    final faced = found.group(0)!.startsWith(_markFont);
-    final body = found.group(0)!.substring(_mark.length);
-    final Uint8List bytes;
-    try {
-      bytes = base64Url.decode(base64Url.normalize(body));
-    } catch (_) {
-      return null;
-    }
-    if (bytes.length < 14 || bytes.length > 13 + nameMost) return null;
-    final face = bytes[0] >> 1;
-    if (faced ? face < 1 || face > fonts.length : bytes[0] > 1) return null;
-    Color at(int i) => Color(0xFF000000 | bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2]);
-    final String name;
-    try {
-      name = utf8.decode(bytes.sublist(13), allowMalformed: false);
-    } catch (_) {
-      return null;
-    }
-    // Words only: no line breaks or other control characters in a name shown in the picker.
-    if (name.trim().isEmpty || name.runes.any((r) => r < 0x20 || r == 0x7F)) return null;
-    final theme = CustomTheme(name: name.trim(), dark: bytes[0] & 1 == 1, paper: at(1), surface: at(4), ink: at(7), accent: at(10), font: faced ? fonts.keys.elementAt(face - 1) : null);
-    return theme.problem == null ? theme : null;
+    final look = core.themeRead(text);
+    return look == null ? null : _from(look);
   }
 
   @override
@@ -202,62 +153,41 @@ class CustomTheme {
   // --- in the app's choices -----------------------------------------------------------------------------------------
 
   /// The looks [app] has kept, in the order they were made.
-  static List<CustomTheme> saved(AppState app) {
-    try {
-      final list = jsonDecode(app.choice(savedPref, '[]'));
-      if (list is! List) return const [];
-      return [for (final c in list) if (c is String) ?decode(c)];
-    } catch (_) {
-      return const [];
-    }
-  }
+  static List<CustomTheme> saved(AppState app) => core.themeSaved(app.choice(savedPref, '[]')).map(_from).toList();
 
-  /// The look of [app]'s own in use, or null where it is one of the app's looks.
+  static final _using = Expando<({String code, CustomTheme? theme})>();
   static CustomTheme? used(AppState app) {
-    final c = app.choice(usedPref, '');
-    return c.isEmpty ? null : decode(c);
+    final code = app.choice(usedPref, '');
+    if (_using[app]?.code != code) _using[app] = (code: code, theme: code.isEmpty ? null : decode(code));
+    return _using[app]!.theme;
   }
 
-  /// Keeps [theme] among [app]'s looks, in place of [replacing] where given (one being edited), and uses it.
+  static void _edit(AppState app, String code, {String? replacing, bool add = true, bool shared = false}) {
+    final next = core.themeEdit(raw: app.choice(savedPref, '[]'), code: code, replacing: replacing, add: add, shared: shared);
+    if (next != null) app.set(savedPref, next);
+  }
+
   static void save(AppState app, CustomTheme theme, {CustomTheme? replacing}) {
-    final list = [...saved(app)];
-    final at = replacing == null ? -1 : list.indexOf(replacing);
-    if (at >= 0) {
-      list[at] = theme;
-    } else if (!list.contains(theme)) {
-      list.add(theme);
-    }
-    app.set(savedPref, jsonEncode([for (final t in list) t.code]));
+    _edit(app, theme.code, replacing: replacing?.code);
     use(app, theme);
   }
 
-  /// The look [code] says, made or taken out on another device of the account (lib/account/shared_parts.dart): kept among
-  /// [app]'s, or not, with the look in use left as it is.
-  static void keepSaved(AppState app, String code, bool on) {
-    final had = saved(app), theme = decode(code);
-    if (theme == null || had.contains(theme) == on) return;
-    app.set(savedPref, jsonEncode([for (final t in had) if (on || t != theme) t.code, if (on) theme.code]));
-  }
+  /// A look shared by another device leaves the local choice alone.
+  static void keepSaved(AppState app, String code, bool on) => _edit(app, code, add: on, shared: true);
 
-  /// Takes [theme] out of [app]'s looks; in use, the app's own look comes back.
   static void remove(AppState app, CustomTheme theme) {
     if (used(app) == theme) use(app, null);
-    app.set(savedPref, jsonEncode([for (final t in saved(app)) if (t != theme) t.code]));
+    _edit(app, theme.code, add: false);
   }
 
-  /// Makes [theme] the look in use (null: back to the app's look chosen under it). Your bubbles wear its accent
-  /// ('theme', as under any look), and the colour they had comes back after, as Look's own choosing does.
   static void use(AppState app, CustomTheme? theme) {
-    final was = used(app);
-    if (theme == null) {
-      if (was == null) return;
-      app.set(usedPref, '');
-      if (app.look == Look.ghost && app.bubble == 'theme') app.setBubble(app.choice('bubble_before_look', 'white'));
-      return;
-    }
-    if (was == null && app.bubble != 'theme') app.set('bubble_before_look', app.bubble);
-    app.set(usedPref, theme.code);
-    if (app.bubble != 'theme') app.setBubble('theme');
+    final next = core.themeChoose(
+      used: app.choice(usedPref, ''), next: theme?.code, ghost: app.look == Look.ghost,
+      bubble: app.bubble, before: app.choice('bubble_before_look', 'white'),
+    );
+    if (next.before case final before?) app.set('bubble_before_look', before);
+    if (next.used case final used?) app.set(usedPref, used);
+    if (next.bubble case final bubble?) app.setBubble(bubble);
   }
 
   /// One of the app's looks chosen: any look of one's own goes first.

@@ -5,30 +5,28 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
 import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
-import '../chat/edits.dart';
+import '../chat/open_chat.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
-import '../inbox/scams.dart' show scamOf;
+import '../ai/recap_access.dart';
 import '../inbox/threads.dart';
 import '../inbox/workspaces.dart';
 import '../perf/profile.dart';
 import '../platform_info.dart';
-import '../chat/reactions.dart';
 import '../sms.dart';
 import '../chat/snooze.dart';
-import '../stardust/tips.dart' show foldTips;
 import '../ai/summaries.dart';
-import '../ui/chat/chat_rail.dart' show ChatRail, RailMark;
+import '../ui/chat/chat_rail.dart' show RailMark;
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
-import '../voice/voice.dart' show VoiceChannel;
 import 'chat_map_data.dart';
 import 'chat_topics.dart';
 
@@ -40,19 +38,15 @@ class ChatMapWarmup {
   AppState? _app;
   Listenable? _changes;
   Timer? _timer;
-  bool _running = false, _fetching = false, _enabled = false;
-  int _generation = 0;
+  bool get _enabled => _state.enabled;
+  final _running = <bool>{};
+  late core.MapWarmState _state = core.mapWarmOpen(_phone, _blockedNow());
+  Object _session = Object();
   final _pending = <String, FutureOr<void> Function()>{};
-  final _history = <String, Future<void> Function()>{};
-  final _requested = <String, DateTime>{};
-  final _readInbox = <String, (InboxNetwork, String?, int)>{};
-  final _readSpaces = <String, int>{};
-  final _readTexts = <int, (DateTime, String, bool)>{};
-  String _blocked = '';
-  List<Conversation> _texts = const [];
-  final _joined = <String, (String, List<WorkspaceChannel>)>{};
-  final _nearby = <(String, String)>{};
-  final _nearbySpaces = <String>{};
+  final _history = <String, FutureOr<void> Function()>{};
+  Map<int, Conversation> _texts = {};
+  final _networks = Expando<int>();
+  int _next = 0;
 
   /// How many chats were taken up to be looked at, in debug builds alone: a test counts by it
   /// (test/topics/perf_audit6_topics_test.dart).
@@ -70,7 +64,7 @@ class ChatMapWarmup {
     // MergedChats also forwards Inbox changes and changes to linked accounts.
     _changes = Listenable.merge([MergedChats.instance, ...ClaudeNetwork.visible, Voice.instance, Snoozed.instance])
       ..addListener(_schedule);
-    _blocked = _blockedNow();
+    _session = Object();
     Buddies.instance.addListener(_friendsChanged);
     app.addListener(_settings);
     Summaries.instance.addListener(_settings);
@@ -85,84 +79,82 @@ class ChatMapWarmup {
     _app?.removeListener(_settings);
     Summaries.instance.removeListener(_settings);
     Qwen.instance.summaryChanges.removeListener(_resetModel);
-    _enabled = false;
     _app = null;
-    _texts = const [];
-    _joined.clear();
-    _nearby.clear();
-    _nearbySpaces.clear();
+    _texts.clear();
+    _state = core.mapWarmOpen(_phone, _blockedNow());
+    _session = Object();
     _cancel();
   }
 
   void _resetModel() {
+    _state = core.mapWarmReset(_state, null)!;
     _cancel();
     _schedule();
   }
 
-  String _blockedNow() => Buddies.instance.blocked.map((b) => b.id).join(',');
+  List<String> _blockedNow() => Buddies.instance.blocked.map((b) => b.id).toList();
 
   void _friendsChanged() {
-    final blocked = _blockedNow();
-    if (blocked == _blocked) return;
-    _blocked = blocked;
+    final changed = core.mapWarmReset(_state, _blockedNow());
+    if (changed == null) return;
+    _state = changed;
     _cancel();
     _schedule();
   }
 
   void _cancel() {
-    _generation++;
     _timer?.cancel();
     _timer = null;
     _pending.clear();
     _history.clear();
-    _requested.clear();
-    _readInbox.clear();
-    _readSpaces.clear();
-    _readTexts.clear();
   }
 
   void _settings() {
     final app = _app;
-    final enabled = (!_phone || AppSeen.front.value) && app != null && ChatTopics.canGenerate && Summaries.chosen(app) && Summaries.mapChosen(app);
-    if (enabled == _enabled) return;
-    _enabled = enabled;
+    if (app == null) return;
+    final changed = core.mapWarmSettings(
+      state: _state, front: AppSeen.front.value, generate: ChatTopics.canGenerate,
+      summaries: Summaries.chosen(app), maps: Summaries.mapChosen(app),
+    );
+    if (changed == null) return;
+    _state = changed;
     _cancel();
-    if (enabled) _schedule();
-  }
-
-  /// The feed has already checked permission and resolved contact names.
-  void textRows(List<Conversation> items) {
-    _texts = items.where((c) => !c.archived).take(12).toList();
     _schedule();
   }
 
-  // Lazy list builders also encounter older conversations, including search
-  // results. Keep a small moving window and resolve eligibility at read time.
-  void textInView(Conversation row) {
-    if (!_enabled || row.archived || _texts.any((c) => c.id == row.id)) return;
-    _texts = [row, ..._texts.take(11)];
+  void textRows(List<Conversation> items) => _showTexts(items, replace: true);
+  void textInView(Conversation row) => _showTexts([row], replace: false);
+
+  void _showTexts(List<Conversation> items, {required bool replace}) {
+    final changed = core.mapWarmTexts(state: _state, replace: replace,
+        rows: [for (final c in items) (id: c.id, archived: c.archived)]);
+    if (changed == null) return;
+    _state = changed;
+    final available = {..._texts, for (final row in items) row.id: row};
+    _texts = {for (final id in changed.texts) id: available[id]!};
+    _schedule();
+  }
+
+  void _nearby(core.MapWarmState? changed) {
+    if (changed == null) return;
+    _state = changed;
     _schedule();
   }
 
   void inboxInView(String network, String id) {
-    if (!_enabled || !_nearby.add((network, id))) return;
-    if (_nearby.length > 10) _nearby.remove(_nearby.first);
-    _schedule();
+    _nearby(core.mapWarmNear(state: _state, network: network, chat: id));
   }
 
   void spaceInView(String room) {
-    if (!_enabled || !_nearbySpaces.add(room)) return;
-    if (_nearbySpaces.length > 4) _nearbySpaces.remove(_nearbySpaces.first);
-    _schedule();
+    _nearby(core.mapWarmNear(state: _state, network: null, chat: room));
   }
 
-  /// Slack and Discord also list joined channels with no local chat yet.
   void workspace(InboxNetwork network, String id, List<WorkspaceChannel> channels) {
-    if (_phone) return;
-    final recent = channels.where((c) => c.member && !c.archived && !c.muted).toList()
-      ..sort((a, b) => (b.last?.millisecondsSinceEpoch ?? 0).compareTo(a.last?.millisecondsSinceEpoch ?? 0));
-    _joined[network.id] = (id, recent.take(8).toList());
-    _schedule();
+    _nearby(core.mapWarmJoined(
+      state: _state, network: network.id, workspace: id,
+      channels: [for (final c in channels)
+        (chat: c.chatId, member: c.member, archived: c.archived, muted: c.muted, at: c.last?.millisecondsSinceEpoch ?? 0)],
+    ));
   }
 
   void _schedule() {
@@ -187,238 +179,209 @@ class ChatMapWarmup {
     if (chat != null) return chat;
     final w = workspacesOf(network);
     final channel = w?.channelOf(id);
-    if (channel == null || !channel.member || w!.workspaceOf(id) == null) return null;
+    if (channel == null || !core.mapWarmChannel(channel.member, w!.workspaceOf(id) != null)) return null;
     return InboxChat(network: network.id, id: id, title: channel.name,
         date: channel.last ?? DateTime.fromMillisecondsSinceEpoch(0), group: true, unread: channel.unread);
   }
 
   /// The newest messages of a space as they are now, and whose they are read as.
   static int _spaceStamp(String? me, List<HangoutMessage> messages) =>
-      Object.hash(me, messages.length, Object.hashAll(messages.reversed.take(ChatTopics.reach)));
+      Object.hash(me, messages.length, Object.hashAll([for (final i in core.topicScanWindow(core.TopicWindowKind.chatMap, messages.length)) messages[i]]));
 
   void _collect() {
     if (!_enabled || !ChatTopics.on) return;
-    final generation = _generation;
-    bool current() => generation == _generation && _enabled && ChatTopics.on;
+    final session = _session;
     final networks = [...Inbox.instance.ready, MergedChats.instance, ...ClaudeNetwork.visible];
     final byId = {for (final n in networks) n.id: n};
-    final visible = <(InboxNetwork, InboxChat)>[
-      for (final (network, id) in _nearby.toList().reversed)
-        if (byId[network] case final n?)
-          if (_channel(n, id) case final c?) (n, c),
+    final window = core.mapWarmWindow(_state, byId.keys.toList());
+    if (window == null) return;
+    bool current() => identical(session, _session) && _enabled && _state.generation == window.generation && ChatTopics.on;
+    final visible = [
+      for (final row in window.nearby)
+        if (byId[row.network] case final n?)
+          if (_channel(n, row.chat) case final c?) (n, c),
     ];
-    // Give the workspace just visited a few places even when its channel
-    // directory has no activity timestamps. Fill the rest by recency.
-    final joined = _phone ? <(InboxNetwork, InboxChat)>[] : <(InboxNetwork, InboxChat)>[
-      for (final n in networks)
-        if (_joined[n.id] case (final id, final channels))
-          for (final channel in channels)
-            if (workspacesOf(n)?.workspaceOf(channel.chatId)?.id == id)
-              if (_channel(n, channel.chatId) case final c?) (n, c),
+    final joined = [
+      for (final row in window.joined)
+        if (byId[row.network] case final n?)
+          if (workspacesOf(n)?.workspaceOf(row.chat)?.id == row.workspace)
+            if (_channel(n, row.chat) case final c?) (n, c),
     ];
-    final chats = _phone ? <(InboxNetwork, InboxChat)>[] : <(InboxNetwork, InboxChat)>[
-      ...joined,
-      for (final n in networks)
-        for (final c in n.shownChats.take(12)) (n, c),
-    ]..sort((a, b) => b.$2.date.compareTo(a.$2.date));
-    final cutoff = DateTime.now().subtract(const Duration(minutes: 15));
-    _requested.removeWhere((key, at) => at.isBefore(cutoff));
-    final seen = <String>{};
-    for (final (n, c) in [...visible, ...joined.take(4), ...chats]) {
+    final chats = <(InboxNetwork, InboxChat)>[
+      ...visible, ...joined,
+      if (window.each != 0)
+        for (final n in networks)
+          for (final c in n.shownChats.take(window.each)) (n, c),
+    ];
+    final chosen = core.mapWarmChoose(
+      state: _state, visible: visible.length, joined: joined.length,
+      now: DateTime.now().millisecondsSinceEpoch,
+      chats: [for (final (n, c) in chats)
+        (key: ChatMapData.inboxKey(n.id, c.id), at: c.date.microsecondsSinceEpoch, eligible: _canRead(n, c))],
+    );
+    _state = chosen.state;
+    for (final i in chosen.rows) {
+      final (n, c) = chats[i];
       final key = ChatMapData.inboxKey(n.id, c.id);
-      if (seen.length >= (_phone ? 4 : 16)) break;
-      if (seen.contains(key) || !_canRead(n, c)) continue;
-      seen.add(key);
       final account = n.account;
-      if (_readInbox[key] == (n, account, n.stampFor(c.id))) continue;
+      core.MapRead read([int? count, bool loaded = false]) {
+        final step = core.mapWarmRead(
+        state: _state, key: key, network: n.id, composite: n is MergedChats, assistant: n is ClaudeNetwork,
+        stamp: (adapter: _networks[n] ??= ++_next, account: account, stamp: n.stampFor(c.id)), count: count, loaded: loaded,
+        );
+        _state = step.state;
+        return step.action;
+      }
+      if (read() == core.MapRead.skip) continue;
       bool allowed() {
         if (!current() || n.account != account || n.state != InboxState.ready) return false;
         final fresh = _channel(n, c.id);
         return fresh != null && _canRead(n, fresh);
       }
-      _pending[key] = () {
+      _pending[key] = () async {
         if (!allowed()) return;
-        final all = n.shownMessages(c.id);
-        if (all.length >= ChatRail.fewest) {
-          _readInbox[key] = (n, account, n.stampFor(c.id));
-          _prepareInbox(n, c, all, allowed);
-          return;
+        final all = n.holds(c.id) ? n.shownMessages(c.id) : await n.shownOnceHeld(c.id);
+        if (!allowed()) return;
+        switch (read(all.length)) {
+          case core.MapRead.skip:
+            return;
+          case core.MapRead.prepare:
+            _prepareInbox(n, c, all, allowed);
+          case core.MapRead.history:
+            _history[key] = () async {
+              if (!allowed()) return;
+              final loading = core.mapWarmLoad(state: _state, key: key, now: DateTime.now().millisecondsSinceEpoch);
+              if (loading == null) return;
+              _state = loading;
+              await n.load(c.id);
+              if (!allowed()) return;
+              read(all.length, true);
+              _prepareInbox(n, c, await n.shownOnceHeld(c.id), allowed);
+            };
+            unawaited(_drain(history: true));
         }
-        // Keep slow history requests off the path for locally held chats.
-        // Linked chats share their members' history. Loading the composite
-        // would issue duplicate requests for all of its members.
-        // Discord watches for programs that use an account, and a chat read
-        // that nobody opened is one: its history comes when it is opened.
-        if (_phone || n is ClaudeNetwork || n is MergedChats || n.id == 'discord') {
-          // Too few for a map, and nothing brings more of them but a change of the chat.
-          _readInbox[key] = (n, account, n.stampFor(c.id));
-          return;
-        }
-        if (_requested.containsKey(key)) return;
-        _history[key] = () async {
-          if (!allowed() || _requested.containsKey(key)) return;
-          _requested[key] = DateTime.now();
-          await n.load(c.id);
-          if (!allowed()) return;
-          _readInbox[key] = (n, account, n.stampFor(c.id));
-          _prepareInbox(n, c, n.shownMessages(c.id), allowed);
-        };
-        unawaited(_fetch());
       };
     }
-    _readInbox.removeWhere((key, _) => !seen.contains(key));
-    _pending.removeWhere((key, _) => key.startsWith('inbox:') && !seen.contains(key));
-    _history.removeWhere((key, _) => !seen.contains(key));
+    final stale = core.mapWarmPrune(chosen: chosen.keys, pending: _pending.keys.toList(), history: _history.keys.toList());
+    stale.pending.forEach(_pending.remove);
+    stale.history.forEach(_history.remove);
     final voice = Voice.instance;
-    final spaces = <(VoiceChannel, int)>[];
-    for (final v in voice.channels) {
-      if (!v.hangout || voice.archived(v) || (_phone && !_nearbySpaces.contains(v.room))) continue;
-      final last = voice.lastMessage(v);
-      if (last != null) spaces.add((v, last.at));
+    final channels = voice.channels.toList();
+    final rooms = <core.MapSpace>[
+      for (final v in channels) (room: v.room, hangout: v.hangout, archived: voice.archived(v), at: null),
+    ];
+    for (final i in core.mapWarmProbe(_state, rooms)) {
+      final r = rooms[i];
+      rooms[i] = (room: r.room, hangout: r.hangout, archived: r.archived, at: voice.lastMessage(channels[i])?.at);
     }
-    spaces.sort((a, b) {
-      final first = _nearbySpaces.contains(a.$1.room), second = _nearbySpaces.contains(b.$1.room);
-      return first == second ? b.$2.compareTo(a.$2) : (first ? -1 : 1);
-    });
-    _readSpaces.removeWhere((key, _) => !spaces.take(8).any((e) => key == e.$1.room));
-    for (final (v, _) in spaces.take(8)) {
+    final spaces = core.mapWarmSpaces(_state, rooms);
+    _state = spaces.state;
+    for (final index in spaces.rows) {
+      final v = channels[index];
       final key = 'space:${v.room}';
-      bool allowed() => current() && !voice.archived(v) && !Snoozed.instance.hides(Snoozed.space(v.room));
+      bool allowed() => current() && RecapAccess.space(v);
       if (!allowed()) continue;
-      // One with no room yet is read from its file at each asking, other objects each time: that is left to its turn.
       final held = voice.heldHangout(v);
-      if (held != null && _readSpaces[v.room] == _spaceStamp(held.me, held.messages)) continue;
+      if (core.mapWarmSpace(state: _state, room: v.room, read: false,
+          stamp: held == null ? null : _spaceStamp(held.me, held.messages)) == null) {
+        continue;
+      }
       _pending[key] = () {
         if (!allowed()) return;
         final me = voice.heldHangout(v)?.me ?? voice.me;
         final messages = voice.messagesIn(v);
-        final stamp = _spaceStamp(me, messages);
-        if (_readSpaces[v.room] == stamp) return;
-        _readSpaces[v.room] = stamp;
-        final threads = <String?, List<HangoutMessage>>{};
-        for (final m in messages.reversed) {
-          (threads[m.thread] ??= []).add(m);
-        }
-        var prepared = 0;
-        for (final entry in threads.entries) {
-          if (entry.value.length < ChatRail.fewest) continue;
-          if (entry.key != null && prepared++ >= 2) continue;
-          final chat = entry.key == null ? key : ChatMapData.threadKey(key, entry.key!);
-          _prepare(chat, [for (final m in entry.value.take(ChatTopics.reach)) ChatMapData.space(m, me)], allowed);
+        final changed = core.mapWarmSpace(state: _state, room: v.room, stamp: _spaceStamp(me, messages), read: true);
+        if (changed == null) return;
+        _state = changed;
+        for (final part in core.mapWarmParts([for (final m in messages) m.thread])) {
+          final chat = part.root == null ? key : ChatMapData.threadKey(key, part.root!);
+          _prepare(chat, [for (final i in part.rows) ChatMapData.space(messages[i], me)], allowed);
         }
       };
     }
     final app = _app!;
-    _readTexts.removeWhere((id, _) => !_texts.any((c) => c.id == id));
-    for (final c in _texts.take(_phone ? 4 : 12)) {
+    for (final id in window.texts) {
+      final c = _texts[id]!;
       final key = 'sms:${c.id}';
-      bool allowed() => current() && _texts.any((x) => x.id == c.id && !Summaries.ignored(x) && !x.archived) &&
-          !Snoozed.instance.hides(Snoozed.text(c.id));
-      final stamp = (c.date, c.snippet, app.foldReactions);
-      if (_readTexts[c.id] == stamp || !allowed()) continue;
+      bool allowed() => current() && _texts[id] != null && RecapAccess.text(_texts[id]!);
+      final stamp = (at: c.date.microsecondsSinceEpoch, snippet: c.snippet, fold: app.foldReactions);
+      if (core.mapWarmText(state: _state, id: id, stamp: stamp, read: false) == null || !allowed()) continue;
       _pending[key] = () async {
         if (!allowed()) return;
-        // Match the opening page. Only whole sections inside the newest
-        // twenty messages are eligible to go to the model.
-        final page = await Sms.instance.messages(c.id, limit: _phone ? Summaries.most : 120);
+        final page = await Sms.instance.messages(c.id, limit: window.page);
         if (!allowed()) return;
-        _readTexts[c.id] = stamp;
-        var messages = foldCorrections(page).messages;
-        if (app.foldReactions) {
-          if (c.people.isNotEmpty && c.people.every((p) => p.address.startsWith('@'))) messages = foldTips(messages).messages;
-          messages = foldReactions(messages).messages;
-        }
-        String sender(Message m) => c.people.where((p) => p.address == m.address).firstOrNull?.label ??
-            (c.people.length == 1 ? c.people.first.label : m.address);
-        _prepare(key, [for (final m in messages) ChatMapData.text(m, sender(m))], allowed);
+        _state = core.mapWarmText(state: _state, id: id, stamp: stamp, read: true) ?? _state;
+        final people = core.mapWarmPeople(
+          [for (final person in c.people) (address: person.address, label: person.label)],
+          [for (final m in page) m.address],
+        );
+        final byKey = {for (final (i, m) in page.indexed) m.key: (m, people.labels[i])};
+        final shown = core.withRows(
+          kind: people.friend ? core.ChatKind.friend : core.ChatKind.texts,
+          folds: app.foldReactions,
+          said: [for (final m in page.reversed) OpenChat.said(m, flat: false)],
+        );
+        _prepare(key, [for (final key in shown) if (byKey[key] case final row?) ChatMapData.text(row.$1, row.$2)], allowed);
       };
     }
-    unawaited(_drain());
-  }
-
-  Future<void> _fetch() async {
-    if (_fetching) return;
-    _fetching = true;
-    try {
-      bool wanted() => _enabled && _history.isNotEmpty;
-      while (wanted()) {
-        if (SummaryPacer.instance.cpuDelay != null &&
-            (!await SummaryPacer.instance.mayPrepare(ProfileTask.prefetch, wanted) || !wanted())) {
-          break;
-        }
-        final task = _history.remove(_history.keys.first)!;
-        try {
-          await task();
-        } catch (_) {
-          // An offline adapter can retry on its next refresh.
-        }
-        if (_history.isNotEmpty) await Future<void>.delayed(const Duration(seconds: 1));
-      }
-    } finally {
-      _fetching = false;
-    }
+    unawaited(_drain(history: false));
   }
 
   bool _canRead(InboxNetwork n, InboxChat c) {
-    if (n.state != InboxState.ready || c.muted || c.service || scamOf(c) != null ||
-        n.localList('archived').contains(c.id) || n.hiddenFromDirectory.contains(c.id)) {
-      return false;
-    }
+    if (!RecapAccess.linked(n, c, hidden: n.hiddenFromDirectory.contains(c.id))) return false;
     if (n is MergedChats) {
       final members = n.membersOf(c.id);
-      return members.length > 1 && members.every((m) => m.text != null
-          ? !m.text!.archived && !Summaries.ignored(m.text!) && !Snoozed.instance.hides(Snoozed.text(m.text!.id))
-          : _canRead(m.network!, m.chat!));
+      return core.mapWarmMembers([
+        for (final m in members) m.text != null ? RecapAccess.text(m.text!) : _canRead(m.network!, m.chat!),
+      ]);
     }
-    final w = workspacesOf(n);
-    final workspace = w?.workspaceOf(c.id);
-    if (workspace != null && (!workspace.connected || workspace.mutedNow || !w!.synced(workspace.id) || w.hidden(workspace.id))) {
-      return false;
-    }
-    final channel = w?.channelOf(c.id);
-    return channel == null || (channel.member && !channel.archived && !channel.muted);
+    return true;
   }
 
   void _prepareInbox(InboxNetwork n, InboxChat c, List<InboxMessage> all, bool Function() allowed) {
-    if (!allowed() || all.length < ChatRail.fewest) return;
+    if (!allowed() || !core.mapWarmEnough(all.length)) return;
     final chat = ChatMapData.inboxKey(n.id, c.id);
     final threads = InboxThreads.of(all);
     List<RailMark> marks(List<InboxMessage> messages) =>
-        [for (final m in messages.reversed.take(ChatTopics.reach)) ChatMapData.inbox(m, n, c.title)];
+        [for (final i in core.topicScanWindow(core.TopicWindowKind.chatMap, messages.length)) ChatMapData.inbox(messages[i], n, c.title)];
     _prepare(chat, marks(threads.timeline), allowed, turns: n is ClaudeNetwork);
-    final roots = threads.roots.where((root) => threads.repliesOf(root).length >= ChatRail.fewest).toList()
-      ..sort((a, b) => threads.repliesOf(b).last.date.compareTo(threads.repliesOf(a).last.date));
-    for (final root in roots.take(2)) {
+    final roots = core.mapWarmRoots([
+      for (final root in threads.roots)
+        (root: root, count: threads.repliesOf(root).length, last: threads.repliesOf(root).lastOrNull?.date.microsecondsSinceEpoch ?? 0),
+    ]);
+    for (final root in roots) {
       _prepare(ChatMapData.threadKey(chat, root), marks(threads.repliesOf(root)), allowed);
     }
   }
 
   void _prepare(String chat, List<RailMark> marks, bool Function() allowed, {bool turns = false}) {
-    if (marks.length < ChatRail.fewest) return;
+    if (!core.mapWarmEnough(marks.length)) return;
     ChatTopics.instance.prepare(chat, marks, allowed: allowed, turns: turns, bookmarks: ChatMapData.bookmarks(_app, chat), app: _app);
   }
 
-  Future<void> _drain() async {
-    if (_running) return;
-    _running = true;
+  Future<void> _drain({required bool history}) async {
+    if (!_running.add(history)) return;
+    final queue = history ? _history : _pending;
     try {
-      bool wanted() => _enabled && _pending.isNotEmpty;
+      bool wanted() => _enabled && queue.isNotEmpty;
       while (wanted()) {
         if (SummaryPacer.instance.cpuDelay != null &&
             (!await SummaryPacer.instance.mayPrepare(ProfileTask.prefetch, wanted) || !wanted())) {
           break;
         }
-        final task = _pending.remove(_pending.keys.first)!;
-        assert(++debugTasks > 0);
+        final next = core.mapWarmNext(queue.keys.toList(), history);
+        if (next == null) break;
+        final task = queue.remove(next.key)!;
+        assert(history || ++debugTasks > 0);
         try {
           await task();
         } catch (_) {
           // An offline adapter must not stop preparation for other chats.
         }
-        if (_pending.isNotEmpty) await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (queue.isNotEmpty) await Future<void>.delayed(Duration(milliseconds: next.gap));
       }
     } finally {
-      _running = false;
+      _running.remove(history);
     }
   }
 }

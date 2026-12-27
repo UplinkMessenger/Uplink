@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart' show Circles;
 import 'package:ghost_messaging/plugins/pack/call_media.dart';
 import 'package:ghost_messaging/plugins/pack/portable_ui.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -220,19 +221,36 @@ void main() {
       final channel = VoiceChannel(seed: VoiceChannel.make('Friday').seed, name: 'Friday', circle: 'a' * 64);
       final dj = _Client(hub, channel, 'maya');
       final guest = _Client(hub, channel, 'sam');
-      for (final client in [dj, guest]) {
+      // The call now uses its device's circle key store. With no store the
+      // core deliberately sends nothing to a circle, even one with no rotations.
+      final devices = {dj: Circles.forTest(), guest: Circles.forTest()};
+      for (final MapEntry(key: client, value: circles) in devices.entries) {
+        addTearDown(circles.clear);
+        await circles.settled;
+        client.device.session.circleKeys = circles.keys;
         await client.join();
         addTearDown(client.leave);
       }
+
+      Future<void> delivered(_Client sender) async {
+        await devices[sender]!.settled;
+        await settle(); // FakeHub delivers to the other device on a stream.
+        await devices[sender == dj ? guest : dj]!.settled;
+        await settle();
+      }
+
+      await delivered(guest);
+      expect(dj.device.session.members, contains('sam'));
+      expect(guest.device.session.members, contains('maya'));
       final cue = guest.grant(guest.board)!;
       expect(cue.pad(0), isNull);
-      await settle();
+      await delivered(guest);
       expect(guest.played, ['tada']);
       expect(dj.played, ['tada']);
       dj.approved = false;
       expect(dj.grant(dj.board), isNull);
       expect(cue.pad(1), isNull);
-      await settle();
+      await delivered(guest);
       expect(dj.played, ['tada']);
       dj.approved = true;
       guest.device.mayNot.add('sam');
@@ -242,11 +260,11 @@ void main() {
       final host = dj.grant(dj.songs)!;
       final listener = guest.grant(guest.songs)!;
       expect(await host.start(), isNull);
-      await settle();
+      await delivered(dj);
       expect(listener.live, isTrue);
       expect(await listener.add('https://invalid.example/track/$a'), isNotNull);
       expect(await listener.add(link(a)), isNull);
-      await settle();
+      await delivered(guest);
       expect(dj.device.spotify.log, ['play $a']);
       guest.registry.setOn(guest.songs, guest.store, false);
       guest.registry.setOn(guest.songs, guest.store, true);

@@ -8,6 +8,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/p2p.dart';
+import 'package:ghost_messaging/relay_host/relay_stats.dart' show DriveChoice;
 import 'package:ghost_messaging/relay_host/handover.dart';
 import 'package:ghost_messaging/relay_host/relay_host_io.dart';
 import 'package:ghost_relay/fed_dial.dart' show connectPinned;
@@ -39,7 +40,7 @@ class Kept {
 /// A host as the app makes one, but for what it keeps ([k]) and where: a folder of its own for the test ([folder]),
 /// made and deleted with it where none is given, as the app always has one (its key, and so its name, outlives a stop).
 /// The local network's door is shut unless [lan], and listens at [port] (0: any free one) on this machine alone.
-RelayHost makeHost(Kept k, {Directory? folder, bool phone = false, Timer Function(Duration, void Function())? timer, P2p? Function()? p2p, int port = 0, bool lan = false, String? via, FedDial? viaDial, Set<int> viaPorts = const {}, bool viaPlain = false, Future<List<String>> Function()? addresses, RelayHandover? handover, RelayPlace? Function()? zonePlace}) {
+RelayHost makeHost(Kept k, {Directory? folder, bool phone = false, Timer Function(Duration, void Function())? timer, P2p? Function()? p2p, int port = 0, bool lan = false, String? via, FedDial? viaDial, Set<int> viaPorts = const {}, bool viaPlain = false, Future<List<String>> Function()? addresses, RelayHandover? handover, RelayPlace? Function()? zonePlace, Future<List<DriveChoice>> Function()? drives}) {
   k.choices[RelayHost.portKey] = '$port';
   if (!lan) k.choices[RelayHost.lanKey] = 'off';
   final dir = folder ?? Directory.systemTemp.createTempSync('relay-host-');
@@ -59,6 +60,7 @@ RelayHost makeHost(Kept k, {Directory? folder, bool phone = false, Timer Functio
     viaPlain: viaPlain,
     addresses: addresses,
     zonePlace: zonePlace,
+    drives: drives,
     hubUrl: () => k.hubUrl,
     useRelay: (url) async {
       k.choices['net_hub'] = url;

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/ui/chat/composer_box.dart';
@@ -17,31 +18,38 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   var clock = DateTime(2026, 11, 20, 14, 0);
   final sent = <ScheduledMessage>[];
-  var answer = true;
 
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     clock = DateTime(2026, 11, 20, 14, 0);
     sent.clear();
-    answer = true;
     Scheduled.instance.reset();
-    Scheduled.now = () => clock;
+    AppCore.clock = () => clock;
     Scheduled.sender = (m) async {
-      if (answer) sent.add(m);
-      return answer;
+      sent.add(m);
+      return true;
     };
   });
-  tearDown(() => Scheduled.instance.reset());
+  tearDown(() {
+    Scheduled.instance.reset();
+    AppCore.clock = DateTime.now;
+  });
+
+  /// What is due by the clock is sent.
+  Future<void> due(AppState app) async {
+    await AppCore.of(app).running.settled;
+    await pumpEventQueue();
+  }
 
   const to = (kind: 'text', target: '+15551230001', who: 'Maya Chen');
 
   test('a message waits for its time, then goes once, and is kept between runs', () async {
     final app = AppState();
     Scheduled.instance.start(app);
-    Scheduled.instance.add(to, 'Happy birthday!', DateTime(2026, 11, 21, 9));
+    await Scheduled.instance.add(to, 'Happy birthday!', DateTime(2026, 11, 21, 9));
     expect(jsonDecode(app.choice(Scheduled.storeKey, '[]')), hasLength(1), reason: 'kept with the app\'s choices');
 
-    await Scheduled.instance.sendDue();
+    await due(app);
     expect(sent, isEmpty, reason: 'not yet');
 
     // The app opened again the next morning: read back, and sent as it starts.
@@ -52,35 +60,63 @@ void main() {
     expect(sent.map((m) => m.text), ['Happy birthday!']);
     expect(sent.single.target, '+15551230001');
     expect(Scheduled.instance.all, isEmpty);
-    await Scheduled.instance.sendDue();
+    await due(app);
     expect(sent, hasLength(1), reason: 'sent once');
   });
 
   test('one that fails is tried again, then waits for Send now', () async {
-    Scheduled.instance.start(AppState());
-    final m = Scheduled.instance.add(to, 'On my way', DateTime(2026, 11, 20, 14, 30));
+    final app = AppState();
+    Scheduled.instance.start(app);
+    final id = await Scheduled.instance.add(to, 'On my way', DateTime(2026, 11, 20, 14, 30));
     clock = DateTime(2026, 11, 20, 15);
-    answer = false;
-    for (var i = 0; i < Scheduled.maxTries + 2; i++) {
-      await Scheduled.instance.sendDue();
+    var tries = 0;
+    Scheduled.sender = (_) async {
+      tries++;
+      return false;
+    };
+    for (var i = 0; i < 5; i++) {
+      await due(app);
+      clock = clock.add(const Duration(seconds: 15));
     }
-    final stuck = Scheduled.instance.all.single;
-    expect(stuck.tries, Scheduled.maxTries, reason: 'no more tries once stuck');
-    expect(stuck.stuck, isTrue);
-    answer = true;
-    expect(await Scheduled.instance.sendNow(m.id), isTrue);
+    expect(tries, 3, reason: 'no more tries once stuck');
+    expect(Scheduled.instance.all.single.stuck, isTrue);
+    Scheduled.sender = (m) async {
+      sent.add(m);
+      return true;
+    };
+    expect(await Scheduled.instance.sendNow(id), isTrue);
     expect(sent.single.text, 'On my way');
     expect(Scheduled.instance.all, isEmpty);
   });
 
+  for (final onItsWay in [false, true]) {
+    test('one that goes as the core fails is not sent again when its time comes (on its way $onItsWay)', () async {
+      final app = AppState();
+      Scheduled.instance.start(app);
+      final running = AppCore.of(app).running;
+      final id = await Scheduled.instance.add(to, 'One', DateTime(2026, 11, 20, 15));
+      Scheduled.sender = (m) async {
+        sent.add(m);
+        running.debugFail().ignore();
+        if (onItsWay) await running.settled;
+        return true;
+      };
+      expect(await Scheduled.instance.sendNow(id), isTrue);
+      clock = DateTime(2026, 11, 20, 16);
+      await due(app);
+      expect([sent.length, Scheduled.instance.all], [1, isEmpty]);
+    });
+  }
+
   test('cancelled, it never goes; each conversation sees only its own', () async {
-    Scheduled.instance.start(AppState());
-    final a = Scheduled.instance.add(to, 'one', DateTime(2026, 11, 20, 15));
-    Scheduled.instance.add((kind: 'space', target: 'abc', who: 'Lounge'), 'two', DateTime(2026, 11, 20, 15));
+    final app = AppState();
+    Scheduled.instance.start(app);
+    final a = await Scheduled.instance.add(to, 'one', DateTime(2026, 11, 20, 15));
+    await Scheduled.instance.add((kind: 'space', target: 'abc', who: 'Lounge'), 'two', DateTime(2026, 11, 20, 15));
     expect(Scheduled.instance.forConversation('text', '+15551230001').map((m) => m.text), ['one']);
-    Scheduled.instance.cancel(a.id);
+    await Scheduled.instance.cancel(a);
     clock = DateTime(2026, 11, 20, 16);
-    await Scheduled.instance.sendDue();
+    await due(app);
     expect(sent.map((m) => m.text), ['two']);
   });
 

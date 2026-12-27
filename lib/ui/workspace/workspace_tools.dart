@@ -1,6 +1,8 @@
 /// Uplink hosts these controls. A form is inert data and sees only its own inputs.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -26,9 +28,16 @@ String _result(WorkspaceResult r) => switch (r) {
   WorkspaceResult.denied => 'Access changed. Choose the destination again.'.t,
   WorkspaceResult.stale => 'The original message is unavailable.'.t,
   WorkspaceResult.unavailable => 'Check the connection or channel delay and try again.'.t,
-  WorkspaceResult.full => 'Remove a saved source first. You can keep up to 50.'.t,
+  WorkspaceResult.full => 'Remove a saved message first. You can keep up to 50.'.t,
   WorkspaceResult.cancelled => 'The composer changed. Your draft is untouched.'.t,
 };
+
+/// Supply only cards from this owner and account. A later use must still
+/// hold the same live card and pass the one-shot workspace grant.
+core.SourceMatch matchWorkspaceSource(List<SavedSource> cards, String handle, {String? selected}) => core.screenSavedSource(
+  rows: [for (final card in cards) (handle: card.ref.handle, change: core.WorkspaceChange.values.byName(card.change.name))],
+  handle: handle, selected: selected,
+);
 
 List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, InboxMessage m) {
   if (n is! AccountHelper) return const [];
@@ -36,7 +45,10 @@ List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, In
   if (ref == null) return const [];
   final vault = n.sources;
   const owner = WorkspaceVault.personal;
-  final previous = vault.list(owner, n.id, ref.account, ref.team).where((s) => s.ref.handle == ref.handle).firstOrNull;
+  final cards = vault.list(owner, n.id, ref.account, ref.team);
+  final match = matchWorkspaceSource(cards, ref.handle);
+  final index = match.previous;
+  final previous = index == null ? null : cards[index];
   void save(bool follow) {
     if (!context.mounted) return;
     final op = follow ? WorkspaceEffect.follow : WorkspaceEffect.save;
@@ -49,9 +61,10 @@ List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, In
   }
 
   final app = AppState.of(context);
+  final packs = spacePacks(app).toList();
+  final pinners = [for (final i in core.workspacePinners([for (final p in packs) p.pack.spaces.toList()])) packs[i]];
   return [
-    for (final p in spacePacks(app))
-      if (p.pack.spaces.contains('pins'))
+    for (final p in pinners)
         Choice('Pin to ${p.name}', p.icon, () {
           if (!context.mounted) return;
           final allowed = PluginRegistry.instance.authorize(p, AppStore(app));
@@ -59,13 +72,13 @@ List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, In
           push<void>(context, (_) => SpacesPage(plugin: p, authorized: allowed, pending: pending));
         }),
     if (previous == null)
-      Choice('Save source on this device', Lucide.bookmark, () => save(false))
+      Choice('Save message', Lucide.bookmark, () => save(false))
     else
-      Choice('Remove saved source', Lucide.trash2, () => vault.remove(previous)),
-    if (previous?.watching == true)
-      Choice('Stop following changes', Lucide.bell, () => save(false))
+      Choice('Remove from saved', Lucide.trash2, () => vault.remove(previous)),
+    if (match.watching)
+      Choice('Stop following', Lucide.bell, () => save(false))
     else if (ref.check(n, WorkspaceEffect.follow) == WorkspaceResult.completed)
-      Choice('Follow changes on this device', Lucide.bell, () => save(true)),
+      Choice('Follow replies and edits', Lucide.bell, () => save(true)),
   ];
 }
 
@@ -91,7 +104,7 @@ class SavedSources extends StatelessWidget {
       final t = context.tokens;
       final entries = network.sources.forOwner(network.id, team.me, team.id);
       return GhostPage(
-        title: 'Saved sources'.t,
+        title: 'Saved messages'.t,
         subtitle: team.name,
         body: ListView(
           padding: EdgeInsets.all(t.space(4)),
@@ -100,7 +113,7 @@ class SavedSources extends StatelessWidget {
               'Private to this device. References expire after 90 days. Changes reflect messages received while connected.'.t,
               style: pageText(t, 14, color: t.color('app-ink-2')),
             ),
-            if (entries.isEmpty) const Tr('No saved sources'),
+            if (entries.isEmpty) const Tr('No saved messages'),
             for (final entry in entries)
               Padding(
                 padding: EdgeInsets.symmetric(vertical: t.space(2)),
@@ -182,7 +195,7 @@ class _FormState extends State<WorkspaceFormPage> {
       try {
         // The pack cannot see the existing draft. Only the host combines them.
         final text = form.render({for (final e in _fields.entries) e.key: e.value.text});
-        _preview = widget.existing.isEmpty ? text : '${widget.existing}\n$text';
+        _preview = core.screenWorkspacePreview(widget.existing, text);
       } on FormatException catch (e) {
         _error = e.message;
       }
@@ -304,8 +317,9 @@ class WorkspaceForms extends StatelessWidget {
     return ListenableBuilder(
       listenable: registry,
       builder: (context, _) {
-        bool enabled(PackPlugin p) => p.pack.form != null && !p.paused && registry.isOn(p, store);
-        final forms = registry.plugins.whereType<PackPlugin>().where(enabled);
+        core.WorkspacePlugin pluginStatus(PackPlugin p) => (form: p.pack.form != null, paused: p.paused, enabled: registry.isOn(p, store));
+        final packs = registry.plugins.whereType<PackPlugin>().toList();
+        final forms = [for (final i in core.workspaceForms(packs.map(pluginStatus).toList())) packs[i]];
         if (forms.isEmpty) return const SizedBox.shrink();
         final ref = WorkspaceRef.capture(network, chat, root: root);
         if (ref == null) return const SizedBox.shrink();
@@ -329,12 +343,16 @@ class WorkspaceForms extends StatelessWidget {
             plugin: p.id,
             target: ref,
             effect: WorkspaceEffect.draft,
-            active: () =>
-                context.mounted &&
-                helper?.accessEpoch == epoch &&
-                identical(registry, PluginRegistry.instance) &&
-                authorized() &&
-                enabled(p),
+            active: () {
+              if (!context.mounted) return false;
+              final current = identical(registry, PluginRegistry.instance);
+              final fresh = helper?.accessEpoch == epoch;
+              final enabled = core.workspaceTools(
+                mounted: context.mounted, current: current, fresh: fresh,
+                authorized: fresh && current && authorized(),
+              );
+              return enabled && core.workspaceForms([pluginStatus(p)]).isNotEmpty;
+            },
           );
           push<void>(
             context,
@@ -346,7 +364,7 @@ class WorkspaceForms extends StatelessWidget {
                 if (!context.mounted) return WorkspaceResult.denied;
                 final destination = current();
                 if (destination == null) return WorkspaceResult.denied;
-                return grant.use(network, p.id, WorkspaceEffect.draft, destination, () => before == existing() && insert(text));
+                return grant.use(network, p.id, WorkspaceEffect.draft, destination, () => core.screenWorkspaceInsert(before == existing(), context.mounted) && insert(text));
               },
             ),
           ).whenComplete(grant.revoke);

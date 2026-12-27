@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NamesWatched;
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import '../../art/app_icon.dart';
 import '../../friends/buddies.dart';
@@ -10,12 +12,10 @@ import '../../kit/settings_kit.dart';
 import '../../kit/semantic_colors.dart';
 import 'package:uplink_routes/carrier.dart';
 import '../../net/hub_link.dart';
-import 'package:uplink_routes/lan/lan_carrier.dart';
+import '../../net/nearby.dart';
 import 'package:uplink_routes/lan/lan_ground.dart' show lanGroundMissing;
-import 'package:uplink_routes/lora/lora_carrier.dart' show LoraCarrier;
 import 'package:uplink_routes/lora/mesh_link.dart' show boardPlaces;
 import '../../net/ledger.dart';
-import '../../net/name_watch.dart';
 import '../../net/net.dart';
 import '../../net/hub_carrier.dart' show HubRelay;
 import '../../net/p2p/node.dart';
@@ -32,7 +32,6 @@ import '../chat/compose.dart';
 import 'relay_host_section.dart';
 import 'relay_pill.dart' show officialRelayWords, relayPillKey, relayPillShown;
 import 'relay_web.dart';
-import '../../net/auto_relay.dart';
 import '../../net/circle_fallback.dart';
 import 'circle_fallback_ui.dart';
 import '../../net/official_relays.dart';
@@ -49,22 +48,23 @@ import '../../l10n/words.dart';
 /// in, else the start of their install's name. An address that is empty is none (found in review, 2026-11-23: their
 /// row was blank).
 String peerLabel(Peer p, {Iterable<Group>? groups}) {
-  final name = p.name?.trim() ?? '', address = p.address?.trim() ?? '';
-  if (name.isNotEmpty) return name;
-  if (address.isNotEmpty) return address;
-  final group = (groups ?? Groups.instance.all).where((g) => !g.gone && g.member(p.id) != null).firstOrNull;
-  if (group != null) return 'A member of ${group.title}';
-  return p.id.length > 8 ? p.id.substring(0, 8) : p.id;
+  if (rust.routeContact(p.name, p.address) case final contact?) return contact;
+  final named = rust.routePerson(id: p.id, name: p.name, address: p.address, groups: [
+    for (final g in groups ?? Groups.instance.all) (title: g.title, gone: g.gone, member: g.member(p.id) != null),
+  ]);
+  return named.group ? 'A member of ${named.name}' : named.name;
 }
 
 /// How the network stands, in a line: Settings' row for it.
 String networkSummary() {
   final net = Net.instance;
-  if (net.error != null) return 'Not set up';
-  if (!net.on) return 'Off';
   final people = net.people.length;
-  if (people == 0) return 'Nobody to reach yet';
-  final up = net.board?.carriers.where((c) => c.state.value == CarrierState.up).length ?? 0;
+  final summary = rust.routeHeadline(problem: net.error != null, on: net.on, people: people,
+      marks: [for (final c in net.board?.carriers ?? const <Carrier>[]) c.state.value == CarrierState.up ? 'ready' : c.state.value.name]);
+  if (summary.state == rust.RouteHeadline.missing) return 'Not set up';
+  if (summary.state == rust.RouteHeadline.off) return 'Off';
+  if (summary.state == rust.RouteHeadline.empty) return 'Nobody to reach yet';
+  final up = summary.ready;
   return '${people == 1 ? '1 person' : '$people people'} · ${up == 1 ? '1 route' : '$up routes'} ready';
 }
 
@@ -75,18 +75,21 @@ const inviteText = 'Join me on Uplink: calls and private chats straight between 
 /// Each route's icon in Settings › Routes.
 LucideIcon _routeIcon(String id) => switch (id) { 'hub' => Lucide.globe, 'sms' => Lucide.messageSquare, 'lan' => Lucide.wifi, P2pCarrier.routeId => Lucide.link2, LoraCarrier.routeId => Lucide.waves, _ => Lucide.network };
 
-/// How one route stands, for under its name: [on] is the network's own switch, [off] the route's switched off, and
-/// [anyone] whether there is somebody to reach yet.
-String _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) {
-  if (off || !on) return 'Off';
-  if (!anyone) return 'Waiting until there is someone to reach';
-  return switch (c.state.value) {
-    CarrierState.up => 'Ready',
-    CarrierState.connecting => 'Connecting…',
-    CarrierState.down => c.problem ?? 'Not working now',
-    CarrierState.off => 'Off',
-  };
-}
+/// How one route stands, for under its name, or null for one that is ready: [on] is the network's own switch, [off] the
+/// route's switched off, and [anyone] whether there is somebody to reach yet.
+rust.RouteStatus _status(Carrier c, bool off) => (
+  id: c.id, off: off, up: c.state.value == CarrierState.up,
+  connecting: c.state.value == CarrierState.connecting, failed: c.state.value == CarrierState.down,
+);
+
+String? _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) =>
+    switch (rust.routeSummary(on: on, anyone: anyone, routes: [_status(c, off)]).single.state) {
+      rust.RouteMarkState.waiting => 'Waiting until there is someone to reach',
+      rust.RouteMarkState.ready => null,
+      rust.RouteMarkState.coming => 'Connecting…',
+      rust.RouteMarkState.trouble => c.problem ?? 'Not working now',
+      rust.RouteMarkState.off => 'Off',
+    };
 
 /// How many devices the direct route knows of, in words (Settings › Routes › Direct).
 String directKnownWords(int friends) => switch (friends) {
@@ -108,9 +111,12 @@ String directLinkedWords(int linked) => switch (linked) {
 
 /// The line under [directLinkedWords]: how many of the links are straight and how many go through a link helper; with
 /// none, when a link is made at all.
-String directLinkedHint(Iterable<P2pPathKind> links) {
-  final straight = links.where((k) => k == P2pPathKind.direct).length, helped = links.where((k) => k == P2pPathKind.helper).length;
-  if (links.isEmpty) return 'A link is made when the relay server can\'t carry something, and let go when nothing has been said on it for a while.';
+String directLinkedHint(Iterable<P2pPathKind> links) =>
+    _linkHint(rust.routePaths([for (final (i, link) in links.indexed) (id: i.toString(), path: link.name)]));
+
+String _linkHint(rust.RoutePathCount links) {
+  final straight = links.straight, helped = links.helped;
+  if (links.total == 0) return 'A link is made when the relay server can\'t carry something, and let go when nothing has been said on it for a while.';
   final parts = [if (straight > 0) '$straight straight', if (helped > 0) '$helped through a link helper'];
   return parts.isEmpty ? 'Finding the way.' : '${parts.join(', ')}.';
 }
@@ -142,7 +148,7 @@ PaneSection directSection(BuildContext context, P2p p2p) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final links = p2p.carrier.links;
   // One device, however many streams or names it is linked under.
-  final kinds = {for (final l in links) l.nodeId: l.kind}.values;
+  final kinds = rust.routePaths([for (final l in links) (id: l.nodeId, path: l.kind.name)]);
   return PaneSection(
     title: 'Direct',
     description: const Text(directOnWords),
@@ -157,8 +163,8 @@ PaneSection directSection(BuildContext context, P2p p2p) {
       SettingRow(
         key: const ValueKey('direct-linked'),
         icon: icon(Lucide.link),
-        label: directLinkedWords(kinds.length),
-        hint: Text(directLinkedHint(kinds)),
+        label: directLinkedWords(kinds.total),
+        hint: Text(_linkHint(kinds)),
       ),
       SettingRow(
         key: const ValueKey('direct-helpers-only'),
@@ -223,25 +229,17 @@ Widget _directOffRow(Net net, {required Widget icon, VoidCallback? onPress, Stri
 
 /// The routes' ids as Settings › Routes lists them, in the switchboard's order: those on [board], and Direct where it
 /// is offered and its route is not made ([standIn]), in its place after the relay's.
-List<String> _routeIds(Switchboard board, {required bool standIn}) {
-  final ids = [for (final c in board.carriers) c.id];
-  if (!standIn || ids.contains(P2pCarrier.routeId)) return ids;
-  int at(String id) {
-    final i = board.order.indexOf(id);
-    return i < 0 ? board.order.length : i;
-  }
+List<String> _routeIds(Switchboard board, {required bool standIn}) =>
+    rust.routeOrder(routes: [for (final c in board.carriers) c.id], order: board.order, direct: standIn);
 
-  final mine = at(P2pCarrier.routeId);
-  final i = ids.indexWhere((id) => at(id) > mine);
-  return ids..insert(i < 0 ? ids.length : i, P2pCarrier.routeId);
-}
+String _ago(DateTime at) => _ageWords(rust.routeAge(DateTime.now().difference(at).inSeconds, false));
 
-String _ago(DateTime at) {
-  final s = DateTime.now().difference(at).inSeconds;
-  if (s < 60) return 'just now';
-  if (s < 3600) return '${s ~/ 60} min ago';
-  return '${s ~/ 3600} h ago';
-}
+String _ageWords(rust.RouteAge age) => switch (age.unit) {
+  rust.RouteAgeUnit.now => 'just now',
+  rust.RouteAgeUnit.minutes => '${age.value} min ago',
+  rust.RouteAgeUnit.hours => '${age.value} h ago',
+  rust.RouteAgeUnit.days => '${age.value} days ago',
+};
 
 // --- The local network route (GMFB-24; packages/uplink_routes/lib/lan) -----------------------------------------------------------------
 
@@ -310,8 +308,13 @@ String routeUseWords(RouteUse u, {required int now}) {
   return '$sent; $came.';
 }
 
-/// The route [u] was on last, whichever way: the one that brought something where that was later than what was sent.
-String routeLastOf(RouteUse u) => u.cameBy != null && (u.sentAt == null || u.cameAt!.isAfter(u.sentAt!)) ? u.cameBy! : u.sentBy ?? '';
+rust.RouteUsed _used(String who, RouteUse value) => (
+  who: who,
+  sentBy: value.sentBy ?? '', sentAt: value.sentAt?.millisecondsSinceEpoch ?? 0,
+  cameBy: value.cameBy ?? '', cameAt: value.cameAt?.millisecondsSinceEpoch ?? 0,
+);
+
+String routeLastOf(RouteUse u) => rust.recentRoutes([_used('', u)], const []).rows.single.last;
 
 /// A group's line: each of its people who has been sent to or heard from with the route they were last on, in the
 /// group's own order, then how many of the rest there are. [members] is each one's name with what is known of them.
@@ -334,42 +337,35 @@ const routesUsedShown = 20;
 PaneSection routesUsedSection(BuildContext context, Map<String, RouteUse> used, {required String Function(String id) nameOf, Iterable<Group> groups = const [], int? now}) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final at = now ?? DateTime.now().millisecondsSinceEpoch;
-  // Each row with when anything last went or came in it, to put the newest first.
-  final rows = <(DateTime, Widget)>[
-    for (final e in used.entries)
-      (
-        e.value.last,
-        SettingRow(
-          key: ValueKey('used-${e.key}'),
-          icon: icon(_routeIcon(routeLastOf(e.value))),
-          label: nameOf(e.key),
-          hint: Text(routeUseWords(e.value, now: at)),
-        ),
-      ),
-  ];
-  for (final g in groups) {
-    if (g.gone) continue;
-    final members = [for (final m in g.others) (m.label, used[m.id])];
-    final uses = [for (final (_, u) in members) ?u];
-    if (uses.isEmpty) continue;
-    final last = uses.reduce((a, b) => a.last.isAfter(b.last) ? a : b);
-    rows.add((
-      last.last,
-      SettingRow(
-        key: ValueKey('used-group-${g.id}'),
+  final people = used.entries.toList(), all = groups.toList();
+  final recent = rust.recentRoutes(
+    [for (final p in people) _used(p.key, p.value)],
+    [for (final group in all) (gone: group.gone, members: [for (final m in group.others) m.id])],
+  );
+  Widget row(rust.RecentRoute which) {
+    if (which.group) {
+      final group = all[which.index];
+      return SettingRow(
+        key: ValueKey('used-group-${group.id}'),
         icon: icon(Lucide.users),
-        label: g.title,
-        hint: Text(groupRouteWords(members)),
-      ),
-    ));
+        label: group.title,
+        hint: Text(groupRouteWords([for (final m in group.others) (m.label, used[m.id])])),
+      );
+    }
+    final person = people[which.index];
+    return SettingRow(
+      key: ValueKey('used-${person.key}'),
+      icon: icon(_routeIcon(which.last)),
+      label: nameOf(person.key),
+      hint: Text(routeUseWords(person.value, now: at)),
+    );
   }
-  rows.sort((a, b) => b.$1.compareTo(a.$1));
   return PaneSection(
     title: 'Which route each conversation is on',
     description: const Tr('The route that last carried something to each person, and the one that last brought something from them. A group goes person by person: each of its people is reached by a route of their own.'),
     footer: Text(
-        '${rows.length > routesUsedShown ? 'The $routesUsedShown used last. ' : ''}Circles and spaces always go by the relay server they were made on, and texts by the phone\'s carrier. Kept on this device only, out of any backup, for a week, and deleted when you sign out.'),
-    children: [for (final (_, row) in rows.take(routesUsedShown)) row],
+        '${recent.more ? 'The $routesUsedShown used last. ' : ''}Circles and spaces always go by the relay server they were made on, and texts by the phone\'s carrier. Kept on this device only, out of any backup, for a week, and deleted when you sign out.'),
+    children: recent.rows.map(row).toList(),
   );
 }
 
@@ -380,19 +376,13 @@ String _usedName(String id) {
   if (id == net.id) return 'Your other devices';
   final p = net.byId(id);
   if (p != null) return peerLabel(p);
-  return id.length > 8 ? id.substring(0, 8) : id;
+  return rust.routePerson(id: id, groups: const []).name;
 }
 
 // --- Checking the relay (docs/network/open-network.md, section 3) -----------------------------------------------------------
 
 /// How long ago [at] was from [now] (both ms), in words.
-String agoWords(int at, int now) {
-  final s = (now - at) ~/ 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return '${s ~/ 60} min ago';
-  if (s < 2 * 86400) return '${s ~/ 3600} h ago';
-  return '${s ~/ 86400} days ago';
-}
+String agoWords(int at, int now) => _ageWords(rust.inspectionAge(at: at, now: now, days: true));
 
 /// The day [ms] fell on, as a row says it: "21 Nov".
 String dayWords(int ms) {
@@ -403,7 +393,7 @@ String dayWords(int ms) {
 
 /// When the relay was last checked over direct links, and with how many friends' devices.
 String relayCheckedWords(int at, int devices, {required int now}) =>
-    at <= 0 ? 'Not checked yet' : 'Last checked ${agoWords(at, now)}, with ${devices == 1 ? '1 device' : '$devices devices'}';
+    !rust.inspectionChecked(true, at) ? 'Not checked yet' : 'Last checked ${agoWords(at, now)}, with ${devices == 1 ? '1 device' : '$devices devices'}';
 
 /// How many messages both ends agreed on this week.
 String relayMatchedWords(int matched) => '${matched == 1 ? '1 message' : '$matched messages'} matched this week';
@@ -428,7 +418,7 @@ String relayWrongWords(LedgerWrong w, String who) => switch (w.kind) {
 String nameWatchWords(int friends) => friends == 0 ? 'No friends added by username yet' : 'Asks the relay about ${friends == 1 ? '1 friend\'s username' : '$friends friends\' usernames'} each day';
 
 /// The line under [nameWatchWords]; [lastAsked] is 0 or less where nothing was asked yet.
-String nameWatchHint(int lastAsked, {required int now}) => lastAsked <= 0
+String nameWatchHint(int lastAsked, {required int now}) => !rust.inspectionChecked(true, lastAsked)
     ? 'Each is asked at a time of its own through the day, and the answer held against the key you added.'
     : 'Last asked ${agoWords(lastAsked, now)}. Each answer is held against the key you added; nothing the relay says changes who your friends are.';
 
@@ -438,12 +428,12 @@ String nameWatchHint(int lastAsked, {required int now}) => lastAsked <= 0
 /// day, and "Check now" (once a minute at most). Then the name watch, which needs no direct route. In a build with no
 /// direct route ([ledger] null) it says the relay is checked only by the name watch, shows that alone, and dials
 /// nothing.
-PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, required LedgerCheck? check, required NameWatch? watch, required String relay, bool directOn = true, bool directOffered = false, String Function(String id)? nameOf, int? now}) {
+PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, required LedgerCheck? check, required NamesWatched? watch, required String relay, bool directOn = true, bool directOffered = false, String Function(String id)? nameOf, int? now}) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final at = now ?? DateTime.now().millisecondsSinceEpoch;
   String who(String id) {
     final n = (nameOf ?? _friendName)(id);
-    return n.isEmpty ? (id.length >= 6 ? id.substring(0, 6) : id) : n;
+    return rust.routeFallback(id, n);
   }
 
   final compares = ledger != null && check != null;
@@ -451,20 +441,23 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
   if (compares) {
     final records = ledger.relays;
     final r = records[relay];
+    final snapshot = records.values.toList();
+    final plan = rust.routeHistory(urls: [for (final o in snapshot) o.url], current: relay, last: r?.lastChecked ?? 0,
+        times: [if (r != null) for (final w in r.wrong) w.at], direct: directOn, can: check.canCheckNow);
     rows.add(SettingRow(
       key: const ValueKey('relay-checked'),
       icon: icon(Lucide.shieldCheck),
       label: relayCheckedWords(r?.lastChecked ?? 0, r?.devices ?? 0, now: at),
       hint: Text('Of ${relayInUseWords(relay)}, over direct links with your friends\' devices.'),
     ));
-    if (r != null && r.lastChecked > 0) {
+    if (r != null && plan.checked) {
       rows.add(SettingRow(
         key: const ValueKey('relay-matched'),
         icon: icon(Lucide.check),
         label: relayMatchedWords(r.matched(at)),
         hint: Text(relayMadeUpWords(r.madeUp(at), restarts: r.restarts(at))),
       ));
-      final wrong = r.wrong.reversed.toList();
+      final wrong = [for (final i in plan.wrong) r.wrong[i]];
       if (wrong.isEmpty) {
         rows.add(SettingRow(key: const ValueKey('relay-wrong-none'), icon: icon(Lucide.circleCheck), label: 'It got nothing wrong'));
       }
@@ -473,7 +466,8 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
       }
     }
     // Relays this device used before, with what was found of them.
-    for (final o in records.values.where((o) => o.url != relay)) {
+    for (final index in plan.prior) {
+      final o = snapshot[index];
       rows.add(SettingRow(
         key: ValueKey('relay-before-${o.url}'),
         icon: icon(Lucide.history),
@@ -481,7 +475,7 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
         hint: Text('${relayCheckedWords(o.lastChecked, o.devices, now: at)}. ${relayMatchedWords(o.matched(at))}; ${o.wrong.length == 1 ? '1 thing' : '${o.wrong.length} things'} wrong.'),
       ));
     }
-    final may = directOn && check.canCheckNow;
+    final may = plan.ask;
     rows.add(SettingRow(
       key: const ValueKey('relay-check-now'),
       icon: icon(Lucide.refreshCw),
@@ -506,16 +500,18 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
     rows.add(SettingRow(
       key: const ValueKey('names-watched'),
       icon: icon(Lucide.atSign),
-      label: nameWatchWords(watch.watching),
-      hint: Text(nameWatchHint(watch.lastAsked, now: at)),
+      label: nameWatchWords(watch.watched),
+      hint: Text(nameWatchHint(watch.asked, now: at)),
     ));
     // In the rows' own ink, with what usually causes each said (the review, M1 and M2).
     final own = watch.own;
     if (own != null) rows.add(SettingRow(key: const ValueKey('names-own'), icon: icon(Lucide.info), label: ownNameWords(own), hint: Text('${dayWords(own.at)}. ${ownNameHint(own)}')));
-    for (final (i, t) in watch.toldMe.reversed.indexed) {
+    final order = rust.inspectionTold([for (final t in watch.told) t.at]);
+    for (final (i, position) in order.indexed) {
+      final t = watch.told[position];
       rows.add(SettingRow(key: ValueKey('names-told-$i'), icon: icon(Lucide.info), label: toldWords(who(t.by ?? ''), t.username), hint: Text('${dayWords(t.at)}. $toldHint')));
     }
-    for (final (i, c) in watch.changes.indexed) {
+    for (final (i, c) in watch.friends.indexed) {
       rows.add(SettingRow(key: ValueKey('names-changed-$i'), icon: icon(Lucide.info), label: friendNameChangedLabel(c.change.username), hint: Text('${dayWords(c.change.at)}. ${friendNameChangedHint(who(c.friend))}')));
     }
   }
@@ -540,20 +536,24 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
 const routesPageIds = ['routes-relay', 'routes-direct', 'routes-lan', 'routes-sms', 'routes-lora', 'routes-check', 'routes-people', 'routes-lately'];
 
 /// The page a route's row opens, by the route's id; null for a route with no page of its own.
-String? routePageOf(String id) => switch (id) {
-      'hub' => 'routes-relay',
-      P2pCarrier.routeId => 'routes-direct',
-      LanCarrier.routeId => 'routes-lan',
-      'sms' => 'routes-sms',
-      LoraCarrier.routeId => 'routes-lora',
-      _ => null,
-    };
+String? routePageOf(String id) => rust.routePage(id);
 
 /// Opens one of Routes' own pages by its id, where it is there as things stand.
 void _openRoutesPage(BuildContext context, SettingsModel m, String id) {
-  final s = settingsSections.where((s) => s.id == id && settingsHere(s, m)).firstOrNull;
+  final s = settingsNamed(settingsSections, id, m);
   if (s != null) push<void>(context, (context) => SectionPage(section: s, model: m));
 }
+
+rust.InspectionRoutes _routePages(Net net) {
+  final board = net.board;
+  return rust.inspectionRoutes(
+    board: board != null, error: net.error != null, recent: net.recent.isNotEmpty, used: board?.used.isNotEmpty ?? false,
+    hub: net.hub != null, local: net.lan != null, enabled: net.lan == null ? false : net.lanOn,
+  );
+}
+
+rust.InspectionDirect _directPage(Net net) =>
+    rust.inspectionDirect(linked: net.p2p != null, offered: net.directOffered, problem: net.directProblem != null);
 
 /// How a route stands as the summary over the routes draws it.
 enum RouteMarkState { ready, coming, trouble, off }
@@ -571,36 +571,40 @@ List<RouteMark> routeMarks({Net? net}) {
   final n = net ?? Net.instance;
   final board = n.board;
   if (board == null) return const [];
-  return [
+  final marks = rust.routeSummary(on: n.on, anyone: true, routes: [
     for (final id in _routeIds(board, standIn: n.directOffered))
       if (board.carrier(id) case final c?)
-        RouteMark(
-          id,
-          c.name,
-          !n.on || board.off.contains(id)
-              ? RouteMarkState.off
-              : switch (c.state.value) {
-                  CarrierState.up => RouteMarkState.ready,
-                  CarrierState.connecting => RouteMarkState.coming,
-                  CarrierState.down => RouteMarkState.trouble,
-                  CarrierState.off => RouteMarkState.off,
-                },
-        )
+        _status(c, board.off.contains(id))
       else
-        RouteMark(id, P2pCarrier.label, !n.on || !n.directOn ? RouteMarkState.off : n.directProblem != null ? RouteMarkState.trouble : RouteMarkState.coming),
+        (id: id, off: !n.directOn, up: false, connecting: n.directProblem == null, failed: n.directProblem != null),
+  ]);
+  return [
+    for (final mark in marks)
+      RouteMark(mark.id, board.carrier(mark.id)?.name ?? P2pCarrier.label, switch (mark.state) {
+        rust.RouteMarkState.ready => RouteMarkState.ready,
+        rust.RouteMarkState.coming => RouteMarkState.coming,
+        rust.RouteMarkState.trouble => RouteMarkState.trouble,
+        rust.RouteMarkState.waiting || rust.RouteMarkState.off => RouteMarkState.off,
+      }),
   ];
 }
 
 /// The summary's title: how the routes stand as a whole.
 String routesStateWords({Net? net}) {
   final n = net ?? Net.instance;
-  if (n.error != null) return 'Not set up';
-  if (!n.on) return 'Off';
-  final marks = routeMarks(net: n);
-  if (marks.any((r) => r.state == RouteMarkState.ready)) return 'Connected';
-  if (marks.any((r) => r.state == RouteMarkState.coming)) return 'Connecting…';
-  return 'Not connected';
+  return _stateWords(_routeHeadline(n, routeMarks(net: n)));
 }
+
+rust.RouteHeadlineView _routeHeadline(Net n, List<RouteMark> marks) =>
+    rust.routeHeadline(problem: n.error != null, on: n.on, marks: [for (final m in marks) m.state.name]);
+
+String _stateWords(rust.RouteHeadlineView view) => switch (view.state) {
+  rust.RouteHeadline.missing => 'Not set up',
+  rust.RouteHeadline.off => 'Off',
+  rust.RouteHeadline.connected => 'Connected',
+  rust.RouteHeadline.connecting => 'Connecting…',
+  rust.RouteHeadline.down || rust.RouteHeadline.empty => 'Not connected',
+};
 
 /// The routes' own switch, which the summary holds, and the line under it, as Settings' search finds it.
 const routesOnLabel = 'Reach other phones with the app directly';
@@ -617,11 +621,11 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
   // What this build has no route for, under the list of routes.
   final routesNote = routesFooter(directOffered: net.directOffered, lanOffered: net.lan != null, lanMissing: lanGroundMissing());
   final people = net.people;
-  final lately = net.recent.isNotEmpty || (board?.used.isNotEmpty ?? false);
+  final pages = _routePages(net);
 
   return [
     const RoutesSummary(),
-    if (board != null || net.error != null) PaneSection(
+    if (pages.list) PaneSection(
       title: settingsDesktop(context.tokens) ? 'Routes' : null,
       footer: board == null || routesNote == null ? null : Text(routesNote),
       children: [
@@ -650,7 +654,7 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
         hint: Text(people.isEmpty ? 'Nobody to reach yet'.t : people.length <= 2 ? people.map(peerLabel).join(', ') : '{n} people'.tf({'n': people.length})),
         onPress: () => open('routes-people'),
       ),
-      if (lately)
+      if (pages.lately)
         SettingRow(
           key: const ValueKey('routes-lately'),
           icon: icon(Lucide.history),
@@ -666,11 +670,12 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
 /// own page draws the same row as Routes' list.
 Widget _routeRow(Net net, Carrier c, {VoidCallback? onPress, String keyed = 'route-'}) {
   final board = net.board!;
+  final line = _routeLine(c, on: net.on, anyone: net.people.isNotEmpty, off: board.off.contains(c.id));
   return SettingRow(
     key: ValueKey('$keyed${c.id}'),
     icon: AppIcon(_routeIcon(c.id), size: 18),
     label: c.name,
-    hint: Text(_routeLine(c, on: net.on, anyone: net.people.isNotEmpty, off: board.off.contains(c.id))),
+    hint: line == null ? null : Text(line),
     control: GlacierSwitch(checked: !board.off.contains(c.id), onCheckedChange: (v) => net.setRoute(c.id, v), ariaLabel: c.name),
     onPress: onPress,
   );
@@ -690,9 +695,9 @@ Widget _loraStandIn(Net net, {VoidCallback? onPress}) => SettingRow(
 String _checkLine(Net net) {
   final r = net.ledger?.relays[net.hubUrl];
   final now = DateTime.now().millisecondsSinceEpoch;
-  if (net.check != null && r != null && r.lastChecked > 0) return relayCheckedWords(r.lastChecked, r.devices, now: now);
-  final watch = NameWatch.instance;
-  return watch == null ? relayCheckedWords(0, 0, now: now) : nameWatchWords(watch.watching);
+  if (r != null && rust.inspectionChecked(net.check != null, r.lastChecked)) return relayCheckedWords(r.lastChecked, r.devices, now: now);
+  final watch = Buddies.instance.names.value;
+  return watch == null ? relayCheckedWords(0, 0, now: now) : nameWatchWords(watch.watched);
 }
 
 /// The top of a route's own page: what the route is, and its row with its switch, as on Routes' list.
@@ -721,17 +726,17 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
         description: const Tr('They pass messages to each other, so friends on any of them reach you. Press one to use it.'),
         children: [
           const SettingRowBox(key: ValueKey('relay-web'), child: RelayWeb()),
-          // The fastest relay picked by itself (lib/net/auto_relay.dart): on until someone chooses one.
+          // The fastest relay picked by itself (lib/net/official_relays.dart): on until someone chooses one.
           SettingRow(
             key: const ValueKey('relay-auto'),
             icon: const AppIcon(Lucide.gauge, size: 18),
             label: 'Use the fastest relay',
             hint: const Tr('Moves to the nearest of Uplink\'s relays by itself. Choosing one turns this off.'),
             control: GlacierSwitch(
-              checked: AutoRelay.onIn(m.app),
+              checked: OfficialRelays.picksIn(m.app),
               onCheckedChange: (v) {
-                m.app.set(AutoRelay.choice, v ? 'on' : 'off');
-                if (v) unawaited(AutoRelay.instance.look());
+                m.app.set(OfficialRelays.picksKey, v ? 'on' : 'off');
+                if (v) OfficialRelays.instance.look();
               },
               ariaLabel: 'Use the fastest relay',
             ),
@@ -753,7 +758,7 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
       description: const Tr('Relays other people run, added by their address. Press one to use it.'),
       children: const [SettingRowBox(key: ValueKey('added-relays'), child: AddedRelaysBox())],
     ),
-    if (net.board != null && net.hub != null) relaySection(context, net),
+    if (_routePages(net).relay) relaySection(context, net),
   ];
 }
 
@@ -761,7 +766,7 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
 PaneSection relaySection(BuildContext context, Net net) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   return PaneSection(
-    description: const Tr('It sees which installs talk and when, never what they say. You can run your own and use it here instead of ours.'),
+    description: const Tr('It sees which devices talk and when, never what they say. You can run your own and use it here instead of ours.'),
     footer: const Text(relayLimitsWords),
     children: [
       SettingRow(
@@ -825,14 +830,15 @@ List<Widget> routesDirectPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   final board = net.board;
   if (board == null) return const [];
+  final direct = _directPage(net);
   return [
     ..._routeHead(net, P2pCarrier.routeId),
     if (net.p2p != null) directSection(context, net.p2p!),
     // Offered and not on: what switching it on means, before it is.
-    if (net.p2p == null && net.directOffered && net.directProblem == null) directOffSection(context, net),
+    if (direct.explain) directOffSection(context, net),
     // A build with the direct route whose core could not be started (a library missing, or built for another machine):
     // the other routes go on, and this says why there is no Direct among them.
-    if (net.p2p == null && net.directProblem != null)
+    if (direct.failed)
       PaneSection(children: [
         SettingRow(key: const ValueKey('direct-problem'), icon: AppIcon(Lucide.circleAlert, size: 18), label: 'Direct isn\'t working on this device', hint: Text(net.directProblem!)),
       ]),
@@ -844,7 +850,7 @@ List<Widget> routesLanPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   return [
     ..._routeHead(net, LanCarrier.routeId),
-    if (net.board != null && net.lan != null && net.lanOn) lanSection(context, net.lan!, nameOf: _usedName),
+    if (_routePages(net).lan) lanSection(context, net.lan!, nameOf: _usedName),
   ];
 }
 
@@ -861,15 +867,13 @@ List<Widget> routesLoraPage(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// Settings › Routes › Host a relay on this device (lib/relay_host).
-
 /// Settings › Routes › Checking the relay: what comparing over direct links found, and the name watch, which needs no
 /// direct route.
 List<Widget> routesCheckPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   if (net.board == null) return const [];
   return [
-    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: NameWatch.instance, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null),
+    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: Buddies.instance.names.value, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: _directPage(net).offered),
   ];
 }
 
@@ -879,6 +883,8 @@ List<Widget> routesPeoplePage(BuildContext context, SettingsModel m, {Net? netwo
   final net = network ?? Net.instance;
   final board = net.board;
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
+
+  final tests = rust.routeTests([for (final carrier in board?.carriers ?? const <Carrier>[]) carrier.id], net.lanOn);
 
   // Sends a test to one person (by the route [only], where named) and says how it went.
   Future<void> test(Peer p, {String? only}) async {
@@ -913,10 +919,10 @@ List<Widget> routesPeoplePage(BuildContext context, SettingsModel m, {Net? netwo
             pressIsMenu: true,
             onPress: () => showChoices(context, title: 'Test the way to ${peerLabel(p)}', choices: [
               Choice('Send a test', Lucide.send, () => test(p)),
-              if (board?.carrier('hub') != null) Choice('By the relay server only', Lucide.globe, () => test(p, only: 'hub')),
-              if (board?.carrier('p2p') != null) Choice('By a direct link only', Lucide.link2, () => test(p, only: 'p2p')),
-              if (board?.carrier('lan') != null && net.lanOn) Choice('By the local network only', Lucide.wifi, () => test(p, only: 'lan')),
-              if (board?.carrier('sms') != null) Choice('By SMS only (one text on your plan)', Lucide.messageSquare, () => test(p, only: 'sms')),
+              if (tests.contains('hub')) Choice('By the relay server only', Lucide.globe, () => test(p, only: 'hub')),
+              if (tests.contains('p2p')) Choice('By a direct link only', Lucide.link2, () => test(p, only: 'p2p')),
+              if (tests.contains('lan')) Choice('By the local network only', Lucide.wifi, () => test(p, only: 'lan')),
+              if (tests.contains('sms')) Choice('By SMS only (one text on your plan)', Lucide.messageSquare, () => test(p, only: 'sms')),
             ]),
           ),
       ],
@@ -964,7 +970,7 @@ List<Widget> routesLatelyPage(BuildContext context, SettingsModel m) {
       footer: const Tr('The ways this phone reaches another, tried from the top. One that fails or gets no answer gives way to the next.'),
       children: [
         if (net.recent.isEmpty) SettingRow(key: const ValueKey('lately-none'), icon: icon(Lucide.clock), label: 'Nothing sent lately'),
-        for (final e in net.recent.take(8))
+        for (final e in net.recent.take(rust.routeLately()))
             SettingRow(
               icon: icon(Lucide.clock),
               label: e.words,
@@ -978,8 +984,8 @@ List<Widget> routesLatelyPage(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// The summary over Settings › Routes' switches: how the routes stand as a whole, how many are ready, a mark for each,
-/// lit while it is ready, and the routes' own switch, as a VPN app's is.
+/// The summary over Settings › Routes' switches: how the routes stand as a whole, how many are ready, and the routes'
+/// own switch, as a VPN app's is.
 class RoutesSummary extends StatelessWidget implements PaneFindable {
   const RoutesSummary({super.key});
 
@@ -994,10 +1000,11 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
       builder: (context, _) {
         final net = Net.instance;
         final marks = routeMarks(net: net);
-        final ready = marks.where((r) => r.state == RouteMarkState.ready).length;
-        final title = routesStateWords(net: net);
+        final view = _routeHeadline(net, marks);
+        final ready = view.ready;
+        final title = _stateWords(view);
         final count = '{n} of {total} routes ready'.tf({'n': ready, 'total': marks.length});
-        final whole = net.on && marks.isNotEmpty && ready > 0;
+        final whole = view.whole;
         final hue = settingsHue(t);
         if (settingsDesktop(t)) {
           final here = officialRelayAt(net.hubUrl);
@@ -1096,10 +1103,6 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
                     SizedBox(width: t.space(2)),
                     GlacierSwitch(key: const ValueKey('routes-on'), checked: net.on, onCheckedChange: net.setOn, ariaLabel: routesOnLabel),
                   ]),
-                  if (marks.isNotEmpty) ...[
-                    SizedBox(height: t.space(3)),
-                    ExcludeSemantics(child: Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [for (final r in marks) _RouteMarkChip(r)])),
-                  ],
                   SizedBox(height: t.space(2)),
                   Text(routesOnLabel.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                   if (!wide) ...[SizedBox(height: t.space(3)), const IgnorePointer(child: SizedBox(height: 112, child: map))],
@@ -1114,35 +1117,6 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
           ),
         );
       },
-    );
-  }
-}
-
-/// One route's mark in the summary: its icon and name, in the section's hue while ready, the warning colour on its
-/// way, the danger colour where it isn't working, faint while off.
-class _RouteMarkChip extends StatelessWidget {
-  const _RouteMarkChip(this.r);
-  final RouteMark r;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final lit = r.state == RouteMarkState.ready;
-    final ink = switch (r.state) {
-      RouteMarkState.ready => settingsHue(t),
-      RouteMarkState.coming => t.warn,
-      RouteMarkState.trouble => t.danger,
-      RouteMarkState.off => t.color('app-ink-3'),
-    };
-    return Container(
-      key: ValueKey('routes-mark-${r.id}'),
-      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-      decoration: BoxDecoration(color: lit ? settingsHueWash(t) : t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('full'))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        r.state == RouteMarkState.coming ? const GhostSpinner(size: 14) : AppIcon(_routeIcon(r.id), size: 14, color: ink),
-        SizedBox(width: t.space(1)),
-        Text(r.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: r.state == RouteMarkState.off ? t.color('app-ink-3') : t.color('app-ink'))),
-      ]),
     );
   }
 }
@@ -1240,7 +1214,7 @@ class _RelayAddressFieldState extends State<RelayAddressField> {
   void _moved() {
     final now = _inUse;
     if (now == _shown) return;
-    if (_address.text.trim() == _shown) _address.text = now;
+    if (rust.routeReplacing(_address.text, _shown)) _address.text = now;
     _shown = now;
   }
 
@@ -1319,8 +1293,8 @@ class _RelayPassBoxState extends State<RelayPassBox> {
   }
 
   Future<void> _try() async {
-    final p = _pass.text.trim();
-    if (p.isEmpty) return;
+    final p = rust.routePhrase(_pass.text);
+    if (p == null) return;
     await widget.net.setRelayPass(p);
     _pass.clear();
   }

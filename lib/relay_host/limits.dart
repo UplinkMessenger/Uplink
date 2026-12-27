@@ -1,9 +1,8 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// A circle relay's limits (docs/network/circle-relays.md, "Contracts between the stages", Limits): what its host chose in
 /// Settings › Host Relay's wizard, kept as `limits.json` in the relay's folder, which the relay reads as it starts
@@ -20,10 +19,15 @@ class HostLimits {
   static const version = 1;
 
   /// The least disk a relay may be given: 1 GB, as the app shows sizes.
-  static const leastDisk = 1000000000;
+  static final leastDisk = _rules.leastDisk;
+  static final _rules = core.hostingRelayRules();
 
   /// One budget shared by every selected circle. These are also choices in the limits editor.
-  static const quick = HostLimits(disk: leastDisk, up: 1000000, down: 1000000, month: 100 * leastDisk);
+  static final quick = _quickLimits();
+  static HostLimits _quickLimits() {
+    final limits = HostLimits.fromRecord(core.hostingQuick(false));
+    return limits.copyWith(shares: Map.unmodifiable(limits.shares));
+  }
 
   /// File names in the relay's folder: the limits, and the month's count beside them.
   static const fileName = 'limits.json', usageFileName = 'usage.json';
@@ -67,61 +71,69 @@ class HostLimits {
   /// The key of the public's share.
   static const publicShare = 'public';
 
+  static final _missingWeight = core.hostingDefaults().missingWeight;
+
   /// The weight of [key]'s share.
-  int weightOf(String key) => shares[key] ?? 1;
+  int weightOf(String key) => shares[key] ?? _missingWeight;
 
   /// What each of [keys] (the public, where shared, and each circle that accepted it) may keep: [disk] divided by
   /// their weights, whatever is left over by rounding going to the first.
   Map<String, int> shareBytes(Iterable<String> keys) {
     final all = keys.toList();
-    final weights = [for (final k in all) weightOf(k)];
-    final sum = weights.fold<int>(0, (a, b) => a + b);
-    if (all.isEmpty) return const {};
-    if (sum == 0) return {for (final k in all) k: 0};
-    final out = <String, int>{for (final (i, k) in all.indexed) k: disk ~/ sum * weights[i] + disk % sum * weights[i] ~/ sum};
-    final left = disk - out.values.fold<int>(0, (a, b) => a + b);
-    final first = all.indexWhere((k) => weightOf(k) > 0);
-    out[all[first]] = out[all[first]]! + left;
-    return out;
+    final shares = core.hostingAllocation(disk: disk, shares: record.shares, keys: all);
+    return {for (final (i, key) in all.indexed) key: shares[i]};
   }
 
-  /// [j]'s weights: each a whole number, 0 or more, keyed by a string; anything else left out.
-  static Map<String, int> sharesOf(Object? j) => j is Map ? {for (final e in j.entries) if (e.key is String && e.value is num && (e.value as num).isFinite && (e.value as num) >= 0) e.key as String: (e.value as num).toInt()} : const {};
+  static Map<String, int> sharesOf(Object? j) {
+    if (j is! Map) return const {};
+    // Drop only things the JSON codec cannot carry. The core validates the weights.
+    final text = jsonEncode(_encodable(j));
+    return {for (final item in core.hostingWeights(text)) item.room: item.weight};
+  }
 
   /// Its split of [disk]: history 20% and held DMs 10%, at most [historyMost] and [heldMost], and Files the rest, as
   /// the relay splits it (services/relay/lib/host_limits.dart).
-  int get historyBytes => math.min(disk * 20 ~/ 100, historyMost);
-  int get heldBytes => math.min(disk * 10 ~/ 100, heldMost);
-  int get filesBytes => disk - historyBytes - heldBytes;
+  core.HostingBudget get _budget => core.hostingBudget(disk, const []);
+  int get historyBytes => _budget.history;
+  int get heldBytes => _budget.held;
+  int get filesBytes => _budget.files;
 
   /// The most kept for history and for held DMs, however big the disk.
-  static const historyMost = 100000000000, heldMost = 50000000000;
+  static final historyMost = _rules.historyMost, heldMost = _rules.heldMost;
 
-  Map<String, Object?> toJson() => {'v': version, 'disk': disk, 'up': up, 'down': down, 'month': month, 'resetDay': resetDay, 'wifiOnly': wifiOnly, 'drive': drive, 'directWhenDown': directWhenDown, 'public': public, 'shares': {for (final k in shares.keys.toList()..sort()) k: shares[k]}, if (storagePay) 'storagePay': true};
+  core.HostingLimits get record => (
+    disk: disk, up: up, down: down, month: month, resetDay: resetDay, wifiOnly: wifiOnly, drive: drive,
+    directWhenDown: directWhenDown, public: public, storagePay: storagePay,
+    shares: [for (final e in shares.entries) (room: e.key, weight: e.value)],
+  );
 
-  String encode() => jsonEncode(toJson());
+  Map<String, Object?> toJson() => jsonDecode(encode()) as Map<String, Object?>;
+  String encode() => core.hostingWrite(record);
 
-  /// What [j] says, where it is limits of a version this reads and [disk] is at least [leastDisk]; null otherwise.
+  static Map<String, Object?> _encodable(Map source) => {
+    for (final e in source.entries)
+      if (e.key is String && (e.value is String || e.value is bool || (e.value is num && (e.value as num).isFinite)))
+        e.key as String: e.value,
+  };
+
   static HostLimits? fromJson(Object? j) {
-    if (j is! Map || j['v'] != version) return null;
-    int n(String k) {
-      final v = j[k];
-      return v is num && v >= 0 && v.isFinite ? v.toInt() : -1;
+    if (j is! Map) return null;
+    try {
+      return decode(jsonEncode(j));
+    } on JsonUnsupportedObjectError {
+      return decode(jsonEncode({..._encodable(j), 'shares': sharesOf(j['shares'])}));
     }
-
-    final disk = n('disk'), up = n('up'), down = n('down'), month = n('month'), day = n('resetDay');
-    if (disk < leastDisk || up < 0 || down < 0 || month < 0 || day < 1 || day > 28) return null;
-    final drive = j['drive'];
-    return HostLimits(disk: disk, up: up, down: down, month: month, resetDay: day, wifiOnly: j['wifiOnly'] == true, drive: drive is String ? drive : '', directWhenDown: j['directWhenDown'] == true, public: j['public'] == true, shares: sharesOf(j['shares']), storagePay: j['storagePay'] == true);
   }
 
   static HostLimits? decode(String text) {
-    if (text.isEmpty) return null;
-    try {
-      return fromJson(jsonDecode(text));
-    } catch (_) {
-      return null;
-    }
+    final x = core.hostingLimits(text);
+    return x == null ? null : HostLimits.fromRecord(x);
+  }
+
+  factory HostLimits.fromRecord(core.HostingLimits x) {
+    return HostLimits(disk: x.disk, up: x.up, down: x.down, month: x.month, resetDay: x.resetDay, wifiOnly: x.wifiOnly, drive: x.drive,
+      directWhenDown: x.directWhenDown, public: x.public, storagePay: x.storagePay,
+      shares: {for (final w in x.shares) w.room: w.weight});
   }
 
   HostLimits copyWith({int? disk, int? up, int? down, int? month, int? resetDay, bool? wifiOnly, String? drive, bool? directWhenDown, bool? public, Map<String, int>? shares, bool? storagePay}) =>
@@ -136,4 +148,4 @@ class HostLimits {
 
 /// What a room is named by in every grant and count (the contract's room hash): the hex SHA-256 of the UTF-8 of its id
 /// as the hub knows it (`Circle.room`, a space's room, a Files space's id), as the relay counts it (services/relay/lib/host_limits.dart).
-String roomHashOf(String room) => NetCrypto.hex(NetCrypto.sha256(utf8.encode(room)));
+String roomHashOf(String room) => core.hostingRoom(room);

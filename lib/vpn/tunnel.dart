@@ -1,8 +1,8 @@
-/// The device's own WireGuard tunnel, as the app's Dart sees it. Each platform brings it up in its own way: Android's `VpnService` with WireGuard's
-/// GoBackend, the Mac's and iPhone's Packet Tunnel extension with WireGuardKit. They all speak one channel:
+/// The device's own WireGuard tunnel, as the app's Dart sees it: the core's, or an iPhone's Packet Tunnel extension with
+/// WireGuardKit, which is spoken to over a channel:
 ///
 /// - MethodChannel `ghost/vpn`: `prepare` → bool (the system's "allow a VPN" asked, where it needs asking), `up`
-///   `{config, name}` (a wg-quick config, [wgQuickConfig]), `down`, `state` → `off`|`connecting`|`on`|`error`, `stats`
+///   `{config, name}` (a wg-quick config), `down`, `state` → `off`|`connecting`|`on`|`error`, `stats`
 ///   → `{rx, tx}` bytes.
 /// - EventChannel `ghost/vpn/state`: each state as it changes.
 ///
@@ -16,7 +16,7 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
@@ -33,19 +33,18 @@ enum VpnTunnelState {
   on,
   error;
 
-  static VpnTunnelState of(Object? said) => switch (said) {
-        'on' => on,
-        'connecting' => connecting,
-        'error' => error,
-        _ => off,
-      };
+  static VpnTunnelState of(Object? said) => VpnTunnelState.values.byName(rust.vpnDeviceState(null, said is String ? said : null).name);
 }
 
-/// The device's tunnel: the platform's ([ChannelVpnTunnel]), or a test's ([FakeVpnTunnel]).
+/// The device's tunnel: the core's ([CoreVpnTunnel]), the platform's ([ChannelVpnTunnel]), or a test's.
 abstract class VpnTunnel {
   /// Whether this kind of device has a tunnel in Uplink yet: wherever the build carries the core's, and the iPhone
   /// (whose channel says "coming soon" until it is signed for one).
-  static bool get offeredHere => !StoreBuild.on && !PlatformInfo.isWeb && (PlatformInfo.isIOS || CoreVpn.open() != null);
+  static bool get offeredHere => switch (rust.vpnOffer(store: StoreBuild.on, page: PlatformInfo.isWeb, ios: PlatformInfo.isIOS)) {
+    rust.VpnOffer.hidden => false,
+    rust.VpnOffer.channel => true,
+    rust.VpnOffer.library => CoreVpn.open() != null,
+  };
 
   /// This device's tunnel: the core's where the build carries it, else the platform's over the channel.
   static VpnTunnel forHere() {
@@ -73,8 +72,8 @@ abstract class VpnTunnel {
 /// The platform's tunnel over `ghost/vpn`.
 class ChannelVpnTunnel implements VpnTunnel {
   ChannelVpnTunnel({MethodChannel? channel, EventChannel? events})
-      : _channel = channel ?? const MethodChannel('ghost/vpn'),
-        _events = events ?? const EventChannel('ghost/vpn/state');
+    : _channel = channel ?? const MethodChannel('ghost/vpn'),
+      _events = events ?? const EventChannel('ghost/vpn/state');
 
   final MethodChannel _channel;
   final EventChannel _events;
@@ -119,8 +118,9 @@ class CoreVpnCalls {
 /// one way out ([Tunnel.useVpn]) send every connection through its proxy; down stops it and has them go straight
 /// again. Its state is asked every [every] while it runs, and said when it changes.
 class CoreVpnTunnel implements VpnTunnel {
-  CoreVpnTunnel({required CoreVpnCalls core, void Function(int? port, String? user)? route, this.every = const Duration(seconds: 1)})
-    : _core = core,
+  CoreVpnTunnel({required CoreVpnCalls core, void Function(int? port, String? user)? route, Duration? every})
+    : every = every ?? Duration(milliseconds: rust.vpnTimers().watchMs),
+      _core = core,
       _route = route ?? Tunnel.instance.useVpn;
 
   final CoreVpnCalls _core;
@@ -128,34 +128,24 @@ class CoreVpnTunnel implements VpnTunnel {
   final Duration every;
   final _states = StreamController<VpnTunnelState>.broadcast();
   Timer? _watch;
-  VpnTunnelState _last = VpnTunnelState.off;
-  bool _up = false;
 
   /// The proxy's username: made once for this run of the app, so no other program on the device can send through it.
   @visibleForTesting
-  static final String user = () {
-    final r = math.Random.secure();
-    return List<String>.generate(24, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-  }();
+  static final String user = rust.vpnUser();
 
-  /// Nothing to ask the system: the tunnel is the app's own.
   @override
   Future<bool> prepare() async => true;
 
   @override
   Future<void> up(String config, {required String name}) async {
     final port = _core.start(config, user);
-    _up = true;
+    _watch ??= Timer.periodic(every, (_) => _say(_of(_core.state())));
     _route(port, user);
     _say(_of(_core.state()));
-    _watch ??= Timer.periodic(every, (_) {
-      if (_up) _say(_of(_core.state()));
-    });
   }
 
   @override
   Future<void> down() async {
-    _up = false;
     _watch?.cancel();
     _watch = null;
     _route(null, null);
@@ -164,94 +154,16 @@ class CoreVpnTunnel implements VpnTunnel {
   }
 
   @override
-  Future<VpnTunnelState> state() async => _up ? _of(_core.state()) : VpnTunnelState.off;
+  Future<VpnTunnelState> state() async => _watch != null ? _of(_core.state()) : VpnTunnelState.off;
 
   @override
-  Future<({int rx, int tx})?> stats() async => _up ? _core.stats() : null;
+  Future<({int rx, int tx})?> stats() async => _watch != null ? _core.stats() : null;
 
+  late final Stream<VpnTunnelState> _changes = _states.stream.distinct();
   @override
-  Stream<VpnTunnelState> get states => _states.stream;
+  Stream<VpnTunnelState> get states => _changes;
 
-  void _say(VpnTunnelState s) {
-    if (s == _last) return;
-    _last = s;
-    _states.add(s);
-  }
+  void _say(VpnTunnelState s) => _states.add(s);
 
-  static VpnTunnelState _of(int said) => switch (said) {
-    1 => VpnTunnelState.connecting,
-    2 => VpnTunnelState.on,
-    3 => VpnTunnelState.error,
-    _ => VpnTunnelState.off,
-  };
+  static VpnTunnelState _of(int said) => VpnTunnelState.values.byName(rust.vpnDeviceState(said, null).name);
 }
-
-/// A tunnel that only says what it was told, for the tests: [allow] answers [prepare], [failUp] makes [up] throw, and
-/// [say] stands for the platform saying a state of its own (a network lost).
-class FakeVpnTunnel implements VpnTunnel {
-  FakeVpnTunnel({this.allow = true});
-
-  bool allow;
-  Object? failUp;
-
-  /// Thrown by [prepare] where set (a platform's error, such as a build with no tunnel).
-  Object? failPrepare;
-  VpnTunnelState current = VpnTunnelState.off;
-  ({int rx, int tx}) counted = (rx: 0, tx: 0);
-
-  /// Each config brought up, in order, and how many times it was brought down.
-  final List<({String config, String name})> ups = [];
-  int downs = 0, prepares = 0;
-
-  final _states = StreamController<VpnTunnelState>.broadcast(sync: true);
-
-  void say(VpnTunnelState s) {
-    current = s;
-    _states.add(s);
-  }
-
-  @override
-  Future<bool> prepare() async {
-    prepares++;
-    if (failPrepare != null) throw failPrepare!;
-    return allow;
-  }
-
-  @override
-  Future<void> up(String config, {required String name}) async {
-    if (failUp != null) throw failUp!;
-    ups.add((config: config, name: name));
-    say(VpnTunnelState.on);
-  }
-
-  @override
-  Future<void> down() async {
-    downs++;
-    say(VpnTunnelState.off);
-  }
-
-  @override
-  Future<VpnTunnelState> state() async => current;
-
-  @override
-  Future<({int rx, int tx})?> stats() async => counted;
-
-  @override
-  Stream<VpnTunnelState> get states => _states.stream;
-}
-
-/// A wg-quick config for one peer: this device's [privateKey] at [address], everything ([allowed]) through the node
-/// whose key is [server] at [endpoint], its [dns] asked for names.
-String wgQuickConfig({required String privateKey, required String address, required String dns, required String server, required String endpoint, String allowed = '0.0.0.0/0, ::/0'}) => [
-      '[Interface]',
-      'PrivateKey = $privateKey',
-      'Address = $address',
-      if (dns.isNotEmpty) 'DNS = $dns',
-      '',
-      '[Peer]',
-      'PublicKey = $server',
-      'AllowedIPs = $allowed',
-      'Endpoint = $endpoint',
-      'PersistentKeepalive = 25',
-      '',
-    ].join('\n');

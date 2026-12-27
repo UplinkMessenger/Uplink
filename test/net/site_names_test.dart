@@ -10,11 +10,11 @@ import 'package:ghost_messaging/friends/add_link.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart';
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:uplink_core/uplink_core.dart' show linkHost, peekHub, relayForLinks, relayIsHome;
 
 /// Uplink's name moved from gogho.st to satellite.im: every link and address the app makes is satellite.im's, and
 /// what was made under gogho.st before still opens, since builds from before keep making such links and the box keeps
@@ -46,15 +46,15 @@ void main() {
       expect(Net.isFormerDefaultHub(u), isFalse, reason: u);
     }
     for (final u in ['wss://deepspaceshipping.co/hub', 'wss://satellite.im/hub', 'wss://gogho.st/hub', 'wss://ghost-sms.com/hub']) {
-      expect(isOwnRelay(u), isTrue, reason: u);
+      expect(relayIsHome(u), isTrue, reason: u);
       expect(marketIsOwn(u), isTrue, reason: u);
-      expect(relayHostForLinks(u), isNull, reason: 'a link names no relay for Uplink\'s own ($u)');
+      expect(relayForLinks(u), isNull, reason: 'a link names no relay for Uplink\'s own ($u)');
     }
-    expect(isOwnRelay('wss://relay.example.com/hub'), isFalse);
+    expect(relayIsHome('wss://relay.example.com/hub'), isFalse);
     expect(relayInUseWords(Net.defaultHub), 'Uplink\'s relay');
     expect(relayInUseWords('wss://gogho.st/hub'), 'Uplink\'s relay (gogho.st)');
     // A v2 sign-in names the host dialled: the relay must have deepspaceshipping.co among its names (GHOST_HUB_NAMES).
-    expect(HubCarrier.hostOf(Net.defaultHub), 'deepspaceshipping.co');
+    expect(linkHost(Net.defaultHub), 'deepspaceshipping.co');
   });
 
   test('the links the app makes are satellite.im\'s', () {
@@ -96,12 +96,13 @@ void main() {
     expect(WaitingInvite.fromJson({'v': 1, 'k': 'circle', 'l': 'https://example.com/join/#c.$seed', 'n': 'x', 'by': 'y'}), isNull);
     expect(WaitingInvite.fromJson({'v': 1, 'k': 'circle', 'l': 'https://ghost-sms.com/join/#c.$seed', 'n': 'x', 'by': 'y'}), isNull, reason: 'never read before, and not now');
     expect(dealHost(Uri.parse('https://relay.example.com/share')), 'relay.example.com');
-    expect(reservedInviteWords, contains('satellite'));
+    expect(inviteWordProblem('satellite'), contains('kept'));
   });
 
   test('the phone app: Uplink\'s relay and updates, and its links under both names open the app', () {
     const kt = 'android/app/src/main/kotlin/com/infamousvague/ghostmessaging';
-    expect(File('$kt/HubPeek.kt').readAsStringSync(), contains('const val DEFAULT_HUB = "${Net.defaultHub}"'));
+    expect(File('$kt/HubPeek.kt').readAsStringSync(), contains('ask("peek_hub")'), reason: 'with no relay chosen, the core says which');
+    expect(peekHub(''), Net.defaultHub);
     expect(File('$kt/Updater.kt').readAsStringSync(), contains('const val BASE = "$backendUrl"'));
     final main = File('$kt/MainActivity.kt').readAsStringSync();
     expect(main, contains('host == "satellite.im" || host == "gogho.st"'));

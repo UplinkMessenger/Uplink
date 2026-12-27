@@ -4,6 +4,7 @@
 /// comes from the message and the emoji, so a sticker stays where it landed however often the list is drawn.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -67,19 +68,9 @@ class ReactionStickers extends StatelessWidget {
   Widget build(BuildContext context) {
     if (kinds.isEmpty) return bubble;
     final t = context.tokens;
-    final total = kinds.fold<int>(0, (n, k) => n + k.count);
-    // One sticker for each reaction, not one a kind with a number: two hearts from two people are two hearts. Eight
-    // at most; the last of those says how many more there are.
-    const most = 8;
-    // Taken a kind at a time so every kind shows before any is shown twice.
-    final order = <String>[];
-    for (var round = 0; order.length < total && order.length < most; round++) {
-      for (final k in kinds) {
-        if (round < k.count && order.length < most) order.add(k.emoji);
-      }
-    }
-    final more = total - order.length;
-    final shown = [for (final (i, e) in order.indexed) (emoji: e, count: i == order.length - 1 && more > 0 ? more + 1 : 1)];
+    final plan = core.chatReactionStickers([for (final k in kinds) k.count]);
+    final total = plan.total;
+    final shown = [for (final row in plan.rows) (emoji: kinds[row.kind].emoji, count: row.count)];
     return Semantics(
       label: '$total reaction${total == 1 ? '' : 's'}: ${kinds.map((k) => k.emoji).join(' ')}',
       child: Stack(clipBehavior: Clip.none, children: [

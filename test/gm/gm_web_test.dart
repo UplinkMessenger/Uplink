@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -183,10 +184,49 @@ void main() {
     expect(gm.convFor(['15551230001@rcs.google.com']), isNull);
   });
 
+  test('fold keeps each original phone row after sorting and removing a direct duplicate', () {
+    final duplicate = {'id': 4, 'date': 9000, 'people': [{'address': '(555) 123-0001'}]};
+    final first = {'id': -42, 'date': 1, 'people': [{'address': '+15551230001', 'gmGroup': 'gm:shortcut:first'}]};
+    final second = {'id': -42, 'date': 8000, 'people': [{'address': '+15551230001', 'gmGroup': 'gm:shortcut:second'}]};
+    final folded = gm.fold([first, duplicate, second]);
+    expect(folded, hasLength(4));
+    expect(folded.first, same(second));
+    expect(folded.last, same(first));
+    expect((folded[1] as Map)['snippet'], 'last of c1');
+    expect((folded[2] as Map)['snippet'], 'last of c2');
+  });
+
   test('marking read reads as far as the newest message', () async {
     await gm.markRead(gm.threadOf('c1'));
     expect(asked, ['messages c1', 'read c1']);
     expect(gm.conversations['c1']!['unread'], isFalse);
+  });
+
+  test('a late refresh cannot restore the previous pairing or its media', () async {
+    final thread = gm.threadOf('c1');
+    final messages = await gm.messages(thread);
+    final part = ((messages[1]['parts'] as List).single as Map)['id'] as int;
+    expect(gm.ownsPart(part), isTrue);
+    final begun = Completer<void>();
+    final pending = Completer<Map<String, dynamic>>();
+    gm.standIn = (op, args) async {
+      if (op == 'status') return {'paired': true, 'connected': true};
+      if (op == 'conversations') {
+        begun.complete();
+        return pending.future;
+      }
+      return {};
+    };
+    final reading = gm.refresh();
+    await begun.future;
+    await gm.unpair();
+    pending.complete({'items': [conv('c1', [])]});
+    await reading;
+    expect(gm.paired, isFalse);
+    expect(gm.connected, isFalse);
+    expect(gm.convOf(thread), isNull);
+    expect(gm.ownsPart(part), isFalse);
+    expect(gm.conversations, isEmpty);
   });
 
   // The real sidecar (tool/build/build-gmsidecar.sh), asked how it stands and for a QR code: only where

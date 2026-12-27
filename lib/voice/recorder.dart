@@ -23,12 +23,11 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'recording_controls.dart';
 import '../analytics/analytics.dart';
 import '../platform_info.dart';
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativeMixPcm;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -46,8 +45,8 @@ import 'package:uplink_voice/recording_video.dart';
 import 'scribe.dart';
 import 'voice.dart';
 
-// What a recording is, its meter and mixer, and the mix (Recording, RecordingMeter, RecordingMix, RecordingDesk, mixPcm):
-// in the uplink_voice package since 2026-12-10, and still answered here for the app's own imports.
+// What a recording is, its meter and its mixer (Recording, RecordingMeter, RecordingMix, RecordingDesk): in the
+// uplink_voice package, and answered here for the app's own imports. The core makes the mix (native/core/src/recording.rs).
 export 'package:uplink_voice/recording.dart';
 
 /// What is being recorded now.
@@ -59,19 +58,15 @@ class _Taking {
   final String space;
   final DateTime started;
   RecordDestination? approved;
-  final Set<String> participants = {};
-
-  /// Losing sharing consent once makes the whole take local, including earlier audio.
+  List<String> participants = const [];
   void checkConsent(VoiceSession session) {
     if (approved == null) return;
-    for (final m in session.members.values) {
-      if (m.agreed.contains(id) && !m.declined.contains(id)) {
-        participants.add(m.id);
-        if (!m.shareApproved.contains(id)) approved = null;
-      } else if (participants.contains(m.id)) {
-        approved = null;
-      }
-    }
+    final plan = core.recordingPermit(participants, [
+      for (final m in session.members.values)
+        (id: m.id, yes: m.agreed.contains(id), no: m.declined.contains(id), share: m.shareApproved.contains(id)),
+    ]);
+    participants = plan.people;
+    if (!plan.allowed) approved = null;
   }
 
   /// Each voice's file key (`me`, or a member's id) and the name to give its track.
@@ -121,6 +116,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   }
 
   static const _channel = MethodChannel('ghost/recorder');
+  static final _timing = core.recordingTiming();
 
   /// Whether this platform records calls: a phone, a Mac or iPhone, and Windows (windows/runner/call_recorder.cpp);
   /// not a browser.
@@ -142,13 +138,13 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   /// The recording's mixer: each voice's fader, mute and solo in the mix (RecordingMix).
   @override
-  final RecordingMix mix = RecordingMix();
+  final RecordingMix mix = RecordingControls();
 
   /// Where the recording is now, in samples from its start (the voices' files are kept in step by the clock).
   int get position {
     final t = _now;
     // 48 samples a millisecond (48 kHz).
-    return t == null ? 0 : (DateTime.now().difference(t.started).inMicroseconds * 48 ~/ 1000);
+    return t == null ? 0 : core.recordingSample(DateTime.now().difference(t.started).inMicroseconds);
   }
 
   /// The keys of the voices there are, for a solo, which moves every one of them.
@@ -181,10 +177,10 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   List<({String key, String name, bool live})> get tracks {
     final t = _now;
     if (t == null) return const [];
-    return [
-      for (final k in t.names.keys)
-        if (k == 'me' || t.tapped.contains(k) || meter.levels.containsKey(k)) (key: k, name: t.names[k]!, live: k == 'me' || t.tapped.contains(k)),
-    ];
+    return core.studioTracks([
+      for (final entry in t.names.entries)
+        (id: entry.key, name: entry.value, live: t.tapped.contains(entry.key), recorded: meter.levels.containsKey(entry.key)),
+    ]);
   }
 
   /// Each voice's key and the raw sound file the native half writes for it.
@@ -202,7 +198,11 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   DateTime? get since => _now?.started;
 
   /// Whose voices are being recorded now, by name ('You' first).
-  List<String> get recordedNames => [for (final k in _now?.names.keys ?? const <String>[]) if (k == 'me' || (_now?.tapped.contains(k) ?? false)) _now!.names[k]!];
+  List<String> get recordedNames {
+    final t = _now;
+    if (t == null) return [];
+    return [for (final k in core.recordingPeople(t.names.keys.toList(), t.tapped.toList())) t.names[k]!];
+  }
 
   /// For a test: where recordings are kept instead, so one that records writes nothing in the app's own folder.
   @visibleForTesting
@@ -224,7 +224,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     final base = profile.isolated ? profile.cacheDir : Directory.systemTemp;
     return Directory('${base.path}/uplink-recording-work');
   }
-  static final _partsName = RegExp(r'^rec[0-9a-f]+\.parts$');
+  static bool _partsName(String name) => core.recordingName(name, true);
   static final _active = <String, RandomAccessFile>{};
 
   static void _closeLease(RandomAccessFile? file) {
@@ -260,7 +260,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   }
 
   static void _discard(Directory dir, {bool finished = false}) {
-    if (!_partsName.hasMatch(dir.uri.pathSegments.where((s) => s.isNotEmpty).last)) return;
+    if (!_partsName(dir.uri.pathSegments.where((s) => s.isNotEmpty).last)) return;
     if (_active.containsKey(dir.path) && !finished) return;
     try {
       if (finished) _closeLease(_active.remove(dir.path));
@@ -305,30 +305,55 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     if (_read) return;
     _read = true;
     try {
-      final list = jsonDecode(_index.readAsStringSync()) as List;
+      final list = core.recordingReadIndex(_index.readAsStringSync());
+      if (list == null) return;
       _kept
         ..clear()
-        ..addAll([for (final j in list) ?Recording.fromJson(j)].where((r) => File(r.path).existsSync()));
+        ..addAll([
+          for (final r in list)
+            if (File(r.path).existsSync())
+              Recording(
+                id: r.id, path: r.path, space: r.space, at: DateTime.fromMillisecondsSinceEpoch(r.at),
+                seconds: r.seconds, people: r.people, by: r.by, seed: r.seed, markers: r.markers,
+                mixedFrom: r.mixedFrom, video: r.video,
+              ),
+        ]);
     } catch (_) {}
   }
 
-  void _writeKept() {
+  static core.RecordingEntry _entry(Recording r) => (
+    id: r.id, path: r.path, space: r.space, at: r.at.millisecondsSinceEpoch, seconds: r.seconds,
+    people: r.people, by: r.by, seed: r.seed, markers: r.markers, mixedFrom: r.mixedFrom, video: r.video,
+  );
+
+  String _updateKept({Recording? add, String? remove}) {
+    _readKept();
+    final plan = core.recordingIndex(
+      current: [for (final r in _kept) _entry(r)], add: add == null ? null : _entry(add), remove: remove,
+    );
+    final handles = [..._kept, ?add];
+    _kept
+      ..clear()
+      ..addAll([for (final i in plan.order) handles[i]]);
+    return plan.body;
+  }
+
+  void _writeKept(String body) {
     try {
       folder().createSync(recursive: true);
-      _index.writeAsStringSync(jsonEncode([for (final r in _kept) r.toJson()]));
+      _index.writeAsStringSync(body);
     } catch (_) {}
   }
 
   /// Deletes [r] from this device.
   void delete(Recording r) {
     CallScribe.instance.forget(r);
-    if (_partsName.hasMatch('${r.id}.parts')) {
+    if (_partsName('${r.id}.parts')) {
       for (final root in [_scratch, folder()]) {
         _discard(Directory('${root.path}/${r.id}.parts'));
       }
     }
-    _readKept();
-    _kept.removeWhere((k) => k.id == r.id);
+    final body = _updateKept(remove: r.id);
     try {
       File(r.path).deleteSync();
     } catch (_) {}
@@ -336,7 +361,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     try {
       Directory('${folder().path}/opened/${r.id}').deleteSync(recursive: true);
     } catch (_) {}
-    _writeKept();
+    _writeKept(body);
     notifyListeners();
   }
 
@@ -362,10 +387,23 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   Future<String?> _begin(bool video) async {
     final v = Voice.instance;
-    final s = v.session;
-    if (s == null) return 'There is no call to record.';
-    if (!supported) return 'Calls can\'t be recorded on this device yet.';
-    if (_now != null || finishing) return 'A recording is already being made.';
+    final session = v.session;
+    final admission = core.recordingBegin(
+      call: session != null, supported: supported, active: _now != null,
+      finishing: finishing, video: video, camera: videoSupported,
+    );
+    switch (admission) {
+      case core.RecordingAdmission.missing:
+        return 'There is no call to record.';
+      case core.RecordingAdmission.unsupported:
+        return 'Calls can\'t be recorded on this device yet.';
+      case core.RecordingAdmission.busy:
+        return 'A recording is already being made.';
+      case core.RecordingAdmission.audio:
+      case core.RecordingAdmission.video:
+        break;
+    }
+    final s = session!;
     final id = _hexId();
     final dir = Directory('${_scratch.path}/$id.parts');
     try {
@@ -384,7 +422,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     t.names['me'] = s.name.isEmpty ? 'You' : s.name;
     // The picture's file begun before anyone is asked: what they are asked ("voice and video", or the voice alone) is
     // what is then taken, for the recording's whole length.
-    if (video && videoSupported) {
+    if (admission == core.RecordingAdmission.video) {
       try {
         t.video = await _channel.invokeMethod<bool>('video.start', {'path': t.videoPart, 'width': RecordingVideo.width, 'height': RecordingVideo.height, 'fps': RecordingVideo.fps, 'bitrate': RecordingVideo.bitrate}) ?? false;
       } catch (e) {
@@ -392,8 +430,8 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       }
     }
     t.approved = RecordCallPlugin.destinationFor(s.channel);
-    s.setRecording(id, video: t.video, destination: t.approved?.label ?? '');
-    s.answerRecording(id, true);
+    await s.setRecording(id, video: t.video, destination: t.approved?.label ?? '');
+    await s.answerRecording(id, true);
     // A line every build shows, the browser page and older apps among them.
     // With Record call's note, which draws it as a card with its icon (lib/plugins/record_call.dart); the words are what
     // a build without it shows.
@@ -408,7 +446,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     meter.clear();
     mix.clear();
     // Twenty times a second: the meters move as the voices do without blocking the UI isolate.
-    _metering = Timer.periodic(const Duration(milliseconds: 50), (_) {
+    _metering = Timer.periodic(Duration(milliseconds: _timing.meter), (_) {
       final now = _now;
       if (now != null) unawaited(meter.readAsync(_files(now)));
     });
@@ -437,13 +475,26 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   /// Follows once more in a second, where someone's sound was announced before the native half held it.
   Timer? _again;
 
+  void _retry(VoiceSession s, int milliseconds) {
+    _again?.cancel();
+    _again = Timer(Duration(milliseconds: milliseconds), () => unawaited(_follow(s)));
+  }
+
+  void _remove(_Taking t, String id) {
+    t.tapped.remove(id);
+    t.trackOf.remove(id);
+    unawaited(_channel.invokeMethod('remove', {'key': id}).catchError((_) {}));
+  }
+
   /// Taps whoever has said yes and whose sound has come; lets go of whoever has said no or gone; says this device's mute.
   Future<void> _follow(VoiceSession s) async {
     final t = _now;
     if (t == null) return;
     t.checkConsent(s);
     // The call ended or was left: the recording ends with it.
-    if (Voice.instance.session != s || !s.joined) {
+    if (core.recordingWatch(
+      current: Voice.instance.session == s, joined: s.joined, id: t.id, announced: s.recording,
+    ).stop) {
       unawaited(stop());
       return;
     }
@@ -454,7 +505,6 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     final media = s.media;
     final sounds = media is SoundMedia ? (media as SoundMedia).sounds.value : const <String, VoiceSound>{};
     for (final m in s.members.values.toList()) {
-      final yes = m.agreed.contains(t.id) && !m.declined.contains(t.id);
       final sound = sounds[m.id];
       // Which track on which connection: a connection made again mid-call (VoiceSession mends a broken one) brings
       // their sound under the same track id, and it is the new one that has to be tapped.
@@ -463,34 +513,33 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       // 2026-11-21: "recording is only recording my audio and not everyones audio tracks": since calls start through
       // the relay and may start over, a voice's first track can end while the call goes on). The native half keeps
       // writing the same file.
-      if (yes && sound != null && (!t.tapped.contains(m.id) || t.trackOf[m.id] != mark)) {
+      final tap = core.recordingTap(
+        yes: m.agreed.contains(t.id), no: m.declined.contains(t.id), tapped: t.tapped.contains(m.id),
+        previous: t.trackOf[m.id], mark: mark,
+      );
+      if (tap.add && sound != null) {
         final id = sound.track;
         t.tapped.add(m.id);
         t.trackOf[m.id] = mark!;
         t.names[m.id] = Voice.instance.nameOf(m.id);
+        bool? result;
+        var failed = false;
         try {
-          final ok = await _channel.invokeMethod<bool>('add', {'key': m.id, 'track': id, 'path': '${t.dir}/${_safe(m.id)}.pcm'});
-          // Not found yet (the track is announced before the native side holds it): tried again in a second.
-          if (ok == false) {
-            if (t.trackOf[m.id] == mark) t.trackOf.remove(m.id);
-            _again?.cancel();
-            _again = Timer(const Duration(seconds: 1), () => unawaited(_follow(s)));
-          }
+          result = await _channel.invokeMethod<bool>('add', {'key': m.id, 'track': id, 'path': '${t.dir}/${_safe(m.id)}.pcm'});
         } catch (_) {
-          t.tapped.remove(m.id);
-          t.trackOf.remove(m.id);
+          failed = true;
         }
-      } else if (!yes && t.tapped.contains(m.id)) {
-        t.tapped.remove(m.id);
-        t.trackOf.remove(m.id);
-        unawaited(_channel.invokeMethod('remove', {'key': m.id}).catchError((_) {}));
+        final done = core.recordingAttached(result: result, same: t.trackOf[m.id] == mark, failed: failed);
+        if (done.detach) t.tapped.remove(m.id);
+        if (done.clear) t.trackOf.remove(m.id);
+        if (done.retry case final delay?) _retry(s, delay);
+      } else if (tap.remove) {
+        _remove(t, m.id);
       }
-      if (yes) t.names[m.id] = Voice.instance.nameOf(m.id);
+      if (tap.name) t.names[m.id] = Voice.instance.nameOf(m.id);
     }
-    for (final gone in t.tapped.where((k) => !s.members.containsKey(k)).toList()) {
-      t.tapped.remove(gone);
-      t.trackOf.remove(gone);
-      unawaited(_channel.invokeMethod('remove', {'key': gone}).catchError((_) {}));
+    for (final gone in core.recordingGone(t.tapped.toList(), s.members.keys.toList())) {
+      _remove(t, gone);
     }
     if (t.video) _picture(s, t);
     notifyListeners();
@@ -521,10 +570,10 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
         if (_now != t) return;
         final missing = await _channel.invokeMethod<Object?>('video.layout', {'plate': plate, 'width': layout.width, 'height': layout.height, 'tiles': layout.toNative()});
         // A track said here before the native half holds it: told again in a second, as a voice's is.
-        if (missing is List && missing.isNotEmpty && _now == t && t.pictureSaid == said) {
+        final delay = core.recordingPicture(missing: missing is List && missing.isNotEmpty, active: _now == t, current: t.pictureSaid == said);
+        if (delay != null) {
           t.pictureSaid = '';
-          _again?.cancel();
-          _again = Timer(const Duration(seconds: 1), () => unawaited(_follow(s)));
+          _retry(s, delay);
         }
       } catch (e) {
         debugPrint('recorder: the picture was not laid out: $e');
@@ -553,9 +602,11 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     await _watch?.cancel();
     _watch = null;
     final s = Voice.instance.session;
-    if (s != null && s.recording == t.id) {
+    if (s != null && core.recordingWatch(
+      current: true, joined: s.joined, id: t.id, announced: s.recording,
+    ).release) {
       t.checkConsent(s);
-      s.setRecording(null);
+      await s.setRecording(null);
     } else {
       t.approved = null;
     }
@@ -580,15 +631,15 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       }
       final counts = ((await _channel.invokeMethod<Map>('stop')) ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt()));
       // Every voice that has any sound, 'me' first, in the order they came.
-      final keys = [for (final k in t.names.keys) if ((counts[k] ?? 0) > 0) k];
+      final plan = core.recordingTracks(t.names.keys.toList(), [
+        for (final count in counts.entries) (id: count.key, samples: count.value),
+      ]);
+      final keys = plan.keys;
       if (keys.isEmpty) return null;
       final paths = [for (final k in keys) '${t.dir}/${_safe(k)}.pcm'];
       final mix = '${t.dir}/mix.pcm';
       // The mix as its faders, mutes and solos were moved while it recorded; each voice's own track as recorded.
-      final moved = [for (final k in keys) this.mix.points(k)];
-      await runAside(() {
-        if (!nativeMixPcm(paths, mix, gains: moved)) mixPcm(paths, mix, gains: moved);
-      });
+      await core.mixVoices(voices: [for (final (i, k) in keys.indexed) (path: paths[i], gains: this.mix.points(k), alone: null)], header: 0, out: mix);
       folder().createSync(recursive: true);
       final out = '${folder().path}/${t.id}.mp4';
       final names = ['Everyone', for (final k in keys) t.names[k]!];
@@ -602,12 +653,10 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
         }
         rethrow;
       }
-      seconds = (counts.values.fold<int>(0, (a, b) => a > b ? a : b) / 48000).round();
+      seconds = plan.seconds;
       voices = keys.length;
       final r = Recording(id: t.id, path: out, space: t.space, at: t.started, seconds: seconds, people: names.skip(1).toList(), by: t.names['me']!, seed: t.seed, markers: List.of(t.markers), video: pictured);
-      _readKept();
-      _kept.insert(0, r);
-      _writeKept();
+      _writeKept(_updateKept(add: r));
       // Into its circle's Files space, in the folder the circle chose (lib/plugins/record_call.dart).
       try {
         savedTo = RecordCallPlugin.saveInCircle(r, t.approved);
@@ -667,18 +716,13 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   /// Keeps [r] in the list of recordings on this device, the newest first (a recording mixed again in the mixer).
   void keep(Recording r) {
-    _readKept();
-    _kept.insert(0, r);
-    _writeKept();
+    _writeKept(_updateKept(add: r));
     notifyListeners();
   }
 
   /// A file name for a member's key: their id is hex already; 'me' is 'me'.
-  static String _safe(String key) => key.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  static String _safe(String key) => core.recordingKey(key);
 
   /// A new recording's id: `rec` and the time now in hex.
-  static String _hexId() {
-    final r = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
-    return 'rec$r';
-  }
+  static String _hexId() => core.recordingId(DateTime.now().microsecondsSinceEpoch);
 }

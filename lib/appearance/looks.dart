@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../art/app_icon.dart';
 import '../app_state.dart';
 import 'custom_theme.dart';
@@ -20,27 +21,19 @@ import 'custom_theme.dart';
 /// [after] is a note for whoever works on it, never shown: the visible names stay the app's own (no other company's
 /// name or marks, as the store listings ask).
 enum Look {
-  ghost('Uplink', '', 'The app\'s own: white paper and black ink, or the reverse, and your bubbles in the colour you choose.', Lucide.ghost, light: true, dark: true, keyboard: 'white'),
-  porcelain('Porcelain', 'Porcelain', 'White panes, plain incoming text and blue replies.', Lucide.sun, light: true, dark: false, keyboard: 'blue'),
-  surroundings('Surroundings', 'Soundings', 'Layers of blue charcoal with a pale blue reply and a raised message field.', Lucide.waves, light: false, dark: true, keyboard: 'silver'),
-  poolTile('Pool Tile', 'Pool tile', 'A cobalt rail, framed inbox tiles and a white conversation.', Lucide.layoutGrid, light: true, dark: false, keyboard: 'blue'),
-  blackCherry('Black Cherry', 'Black cherry', 'A wine sidebar, rose outlines and pink replies on a near-black page.', Lucide.circle, light: false, dark: true, keyboard: 'pink'),
-  rose('Rose', 'Rosé', 'A dusty pink rail, berry outlines and an underlined message field.', Lucide.palette, light: true, dark: false, keyboard: 'pink'),
-  orbit('Orbit', 'Uplink’s night sky', 'Cool charcoal panels and soft blue replies.', Lucide.sparkles, light: false, dark: true, keyboard: 'silver'),
+  ghost('Uplink', '', 'The app\'s own: white paper and black ink, or the reverse, and your bubbles in the colour you choose.', Lucide.ghost),
+  porcelain('Porcelain', 'Porcelain', 'White panes, plain incoming text and blue replies.', Lucide.sun),
+  surroundings('Surroundings', 'Soundings', 'Layers of blue charcoal with a pale blue reply and a raised message field.', Lucide.waves),
+  poolTile('Pool Tile', 'Pool tile', 'A cobalt rail, framed inbox tiles and a white conversation.', Lucide.layoutGrid),
+  blackCherry('Black Cherry', 'Black cherry', 'A wine sidebar, rose outlines and pink replies on a near-black page.', Lucide.circle),
+  rose('Rose', 'Rosé', 'A dusty pink rail, berry outlines and an underlined message field.', Lucide.palette),
+  orbit('Orbit', 'Uplink’s night sky', 'Cool charcoal panels and soft blue replies.', Lucide.sparkles),
   // Uplink's packs, each its own preset in app.css and its own brightness.
-  mist('Mist', 'morning fog on pale water', 'A pale aqua page with deep teal ink, and deep teal bubbles of your own.', LucideMore.cloud, light: true, dark: false, keyboard: 'ghost'),
-  lamplight('Lamplight', 'a reading lamp late at night: warm, low on blue', 'Warm parchment words on a brown-black page, and amber bubbles. For reading late.', Lucide.lightbulb, light: false, dark: true, keyboard: 'orange'),
-  sharp('Sharp', 'high contrast, every grey above WCAG AA; its dark half is the true-black OLED choice', 'Black on white or white on black, lines you can see, and teal bubbles.', Lucide.square, light: true, dark: true, keyboard: 'ghost');
+  mist('Mist', 'morning fog on pale water', 'A pale aqua page with deep teal ink, and deep teal bubbles of your own.', LucideMore.cloud),
+  lamplight('Lamplight', 'a reading lamp late at night: warm, low on blue', 'Warm parchment words on a brown-black page, and amber bubbles. For reading late.', Lucide.lightbulb),
+  sharp('Sharp', 'high contrast, every grey above WCAG AA; its dark half is the true-black OLED choice', 'Black on white or white on black, lines you can see, and teal bubbles.', Lucide.square);
 
-  const Look(
-    this.label,
-    this.after,
-    this.description,
-    this.icon, {
-    required this.light,
-    required this.dark,
-    required this.keyboard,
-  });
+  const Look(this.label, this.after, this.description, this.icon);
 
   /// Its name, what it is modelled on (in code only), and a line on what it looks like.
   final String label;
@@ -49,38 +42,31 @@ enum Look {
   final LucideIcon icon;
 
   /// Which brightness it has: both, or only one, which it is then always drawn in whatever Theme says.
-  final bool light, dark;
+  bool get light => forced != 'dark';
+  bool get dark => forced != 'light';
 
   /// The id among Ghost Keyboard's colours (lib/appearance/backgrounds.dart's `bubbleColors`) nearest this look's own bubbles,
   /// told to the keyboard while your bubbles are the look's ('theme'): the keyboard knows only those ids.
-  final String keyboard;
-
-  /// `data-rounding` (ink.css: square, soft, rounder), where the look stamps one.
-  String? get rounding => null;
-
-  /// `data-font`, where the look draws in a face of its own: one bundled in pubspec, hung with the emoji set in
-  /// ghostTypography's fallbacks, and loaded by every test that draws a screen.
-  String? get font => null;
-
-  /// Offered in Settings › Appearance: every look is now; a look still being built can say false here.
-  bool get ready => true;
+  String get keyboard => _presets[name]!.keyboard;
 
   /// The look this is chosen under: itself, unless it is one of another's packs (Mist and Lamplight are Uplink's).
-  Look get family => switch (this) { mist || lamplight => ghost, _ => this };
+  Look get family => values.byName(_presets[name]!.family);
+  static final _picker = core.lookPicker();
+  static final _presets = {for (final look in core.lookPresets()) look.name: look};
 
   /// Whether this is a pack: chosen under its [family] in Settings › Appearance › Textures, not among the looks.
   bool get isPack => family != this;
 
   /// The looks offered in Settings › Appearance.
-  static List<Look> get offered => [for (final l in values) if (!l.isPack) l];
+  static final offered = List<Look>.unmodifiable(_picker.offered.map(values.byName));
 
   /// Direct choices in Appearance. Graphite is the original Uplink look in
   /// dark mode, so existing preferences and custom bubble colours still apply.
-  static const themes = [ghost, porcelain, surroundings, poolTile, blackCherry, rose, orbit];
+  static final themes = List<Look>.unmodifiable(_picker.themes.map(values.byName));
   String get themeLabel => this == ghost ? 'Graphite' : label;
 
   /// This look's packs that are part of the app, each a set of rules of its own.
-  List<Look> get packs => [for (final l in values) if (l.isPack && l.family == this) l];
+  List<Look> get packs => _presets[name]!.packs.map(values.byName).toList();
 
   /// Whether it is drawn with a resource pack's pictures, fetched to the device (lib/packs/resource_pack.dart).
   bool get pictures => false;
@@ -89,17 +75,14 @@ enum Look {
   static const pref = 'look';
 
   /// The choice a look's pack is kept under while another look is in use: the pack's name, empty for the look's own.
-  static String packPref(Look family) => 'look_pack_${family.name}';
+  static String packPref(Look family) => _presets[family.name]!.packKey;
 
   /// Looks that were in the app and are not: Phosphor, and Dial-Up
   /// and Runestone. Whoever had one is drawn in Uplink's own.
-  static const retired = {'phosphor', 'dialup', 'runestone'};
+  static final retired = Set<String>.unmodifiable(_picker.retired);
 
   /// A saved look takes precedence over the platform default.
-  static Look of(AppState app) {
-    final choice = app.choice(pref, '');
-    return choice.isEmpty ? app.defaultLook : named(choice);
-  }
+  static Look of(AppState app) => app.look;
 
   static Look named(String name) {
     for (final l in values) {
@@ -109,23 +92,15 @@ enum Look {
   }
 
   /// What [family] is drawn as when it is chosen: the pack [app] last had it in, where it had one, else the look.
-  static Look last(AppState app, Look family) {
-    final kept = named(app.choice(packPref(family), ''));
-    return kept.isPack && kept.family == family ? kept : family;
-  }
+  static Look last(AppState app, Look family) => values.byName(core.lookLast(family.name, app.choice(packPref(family), '')));
 
   /// Where the look kept in [app] is one of the [retired], Uplink is chosen in its place as if it had been pressed:
   /// your bubbles go back to the colour they had before the look, unless a colour was chosen under it or a look of
   /// your own is in use (whose accent they wear). Asked once the choices are read (AppState.load).
-  static void settle(AppState app) {
-    if (!retired.contains(app.choice(pref, 'ghost'))) return;
-    app.set('theme_bubble', ghost.keyboard);
-    app.set(pref, ghost.name);
-    if (app.bubble == 'theme' && CustomTheme.used(app) == null) app.setBubble(app.choice('bubble_before_look', 'white'));
-  }
+  static void settle(AppState app) => app.settleLook();
 
   /// The brightness it is always drawn in, or null where it follows Theme.
-  String? get forced => light && dark ? null : (light ? 'light' : 'dark');
+  String? get forced => _presets[name]!.forced;
 
   /// The page's `data-` attributes for this look on [platform], with [theme] ('light', 'dark', or null to follow the
   /// phone) where the look has both halves.
@@ -136,8 +111,6 @@ enum Look {
       'theme': ?shown,
       if (this != ghost) 'theme-preset': name,
       if (this != ghost && themes.contains(this)) 'desktop-layout': 'graphite',
-      'rounding': ?rounding,
-      'font': ?font,
     };
   }
 }

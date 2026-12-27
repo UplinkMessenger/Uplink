@@ -41,10 +41,17 @@ class HubPair {
   bool Function(Object said)? dropToApp;
   int dropped = 0;
 
+  /// Told all that the hub says as it goes to the app, and all that the app says as it goes to the hub.
+  void Function(Object said)? toApp, toHub;
+
   /// Set, what the app says that this answers true for is dropped on the way to the hub, the app none the wiser: a
   /// network that lost it. How many were dropped.
   bool Function(Object said)? dropToHub;
   int droppedToHub = 0;
+
+  /// Says something to the app in the relay's place; and something to the hub in the app's.
+  void answer(Object said) => _open ? _toApp.add(_carried(said)) : null;
+  void pass(Object said) => _open ? _toHub.add(_carried(said)) : null;
 
   /// Drops it as a network going does: neither end says anything more, and both find it closed.
   void cut() {
@@ -76,6 +83,7 @@ class _AppEnd implements HubLink, HubLinkEnd {
       _pair.droppedToHub++;
       return;
     }
+    _pair.toHub?.call(message);
     _pair._toHub.add(HubPair._carried(message));
   }
 
@@ -97,6 +105,7 @@ class _HubEnd implements HubSocket {
       _pair.dropped++;
       return;
     }
+    _pair.toApp?.call(data);
     _pair._toApp.add(HubPair._carried(data));
   }
 

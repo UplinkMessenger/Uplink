@@ -8,13 +8,14 @@
 ///
 /// Which chats: every space this device may write and send files in, its own and each circle's; and each friend by
 /// username on this app's relay, whose chat has carried files since 0.12.29 (lib/friends/file_card.dart). To a friend
-/// it goes as the + in their chat sends one (lib/ui/chat/thread.dart, _sendFilesToFriend): sealed again under a key of its
+/// it goes as the + in their chat sends one (lib/friends/friend_files.dart): sealed again under a key of its
 /// own into the account's "sent to friends" space, and the friend is sent the card that says where it is. The drive's
 /// own copy can't be pointed at instead: a card names its space by seed, and the drive's seed opens the whole drive;
 /// and the relay has no way to copy a sealed file from one space to another, so it is brought down and sent up.
 /// Not a conversation by text, whose pictures go as the phone's picture messages do, nor another network's.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io' show File;
 
@@ -32,7 +33,7 @@ import '../../me/me.dart';
 import '../../net/net.dart';
 import '../../platform_info.dart';
 import '../../sms.dart';
-import '../../standalone/chats.dart';
+import '../../standalone/friend_directory.dart';
 import '../../voice/channels.dart';
 import '../chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../../voice/hangout.dart';
@@ -44,17 +45,15 @@ import '../../l10n/words.dart';
 /// device's circle roles let it write and send files in; its own first, then each circle's by the circle's name.
 List<VoiceChannel> chatsForFiles({Iterable<VoiceChannel>? from, Circles? circles}) {
   final cs = circles ?? Circles.instance;
-  final spaces = [
-    for (final c in from ?? Voice.instance.channels)
-      if (c.hangout && cs.allows(c, CirclePerm.write) && cs.allows(c, CirclePerm.files)) c,
-  ];
-  String key(VoiceChannel c) => c.circle == null ? '' : '1${(cs.circleOf(c)?.name ?? '').toLowerCase()}\u0000${c.circle}';
-  final order = {for (final (i, c) in spaces.indexed) c.seed: i};
-  spaces.sort((a, b) {
-    final k = key(a).compareTo(key(b));
-    return k != 0 ? k : order[a.seed]!.compareTo(order[b.seed]!);
-  });
-  return spaces;
+  final spaces = {for (final c in from ?? Voice.instance.channels) c.seed: c};
+  final order = core.filesChatSpaces([
+    for (final c in spaces.values)
+      (
+        seed: c.seed, circle: c.circle, name: cs.circleOf(c)?.name ?? '', hangout: c.hangout,
+        write: cs.allows(c, CirclePerm.write), files: cs.allows(c, CirclePerm.files),
+      ),
+  ]);
+  return [for (final id in order) spaces[id]!];
 }
 
 /// Sends the file at [path] into [room]'s chat, sealed up through [uploads]: null once the message has gone, else why
@@ -67,11 +66,16 @@ Future<String?> sendPathToRoom(HangoutRoom room, String path, ChatUploads upload
   final done = Completer<String?>();
   void watch() {
     if (done.isCompleted) return;
-    if (!room.outgoing.contains(o)) {
-      // Both a sent message and a discarded upload leave the outgoing list.
-      done.complete(room.messages.any((m) => m.id == o.id) ? null : 'Sending cancelled.');
-    } else if (o.failed) {
-      done.complete('${o.error ?? o.files.first.error ?? 'It didn\'t go.'} It waits in $name\'s chat, with Try again.');
+    final confirmed = room.outgoing.contains(o) ? null : room.messages.any((m) => m.id == o.id);
+    switch (core.filesChatState(confirmed, o.failed)) {
+      case core.FileChatState.waiting:
+        return;
+      case core.FileChatState.sent:
+        done.complete(null);
+      case core.FileChatState.cancelled:
+        done.complete('Sending cancelled.');
+      case core.FileChatState.failed:
+        done.complete('${o.error ?? o.files.first.error ?? 'It didn\'t go.'} It waits in $name\'s chat, with Try again.');
     }
   }
 
@@ -90,19 +94,20 @@ Future<String?> sendPathToRoom(HangoutRoom room, String path, ChatUploads upload
 List<Buddy> friendsForFiles({Iterable<Buddy>? from, bool Function(Buddy)? elsewhere, bool? ownNetwork}) {
   if (!(ownNetwork ?? Sms.ownNetwork)) return const [];
   final away = elsewhere ?? Buddies.instance.elsewhere;
-  final friends = [for (final b in Buddies.onePerUsername([...(from ?? Buddies.instance.friends)])) if (b.state == 'yes' && !away(b)) b];
-  final order = {for (final (i, b) in friends.indexed) b.username: i};
-  friends.sort((a, b) {
-    final k = a.shown.toLowerCase().compareTo(b.shown.toLowerCase());
-    return k != 0 ? k : order[a.username]!.compareTo(order[b.username]!);
-  });
-  return friends;
+  final friends = {for (final b in Buddies.onePerUsername([...(from ?? Buddies.instance.friends)])) b.username: b};
+  final rows = friends.values.toList();
+  final candidates = core.filesChatFriends([for (final b in rows) b.state]);
+  final order = core.filesTargets([
+    for (final i in candidates)
+      (id: rows[i].username, circle: null, name: rows[i].shown, remote: away(rows[i]), allowed: true),
+  ], true);
+  return [for (final id in order) friends[id]!];
 }
 
 const _destinationChanged = 'The destination changed. Choose a chat again.';
 
-/// Sends the file at [path] to [friend] as [name], the way the + in their chat does (lib/ui/chat/thread.dart,
-/// _sendFilesToFriend): sealed up through [uploads] into the account's "sent to friends" space, then the card that
+/// Sends the file at [path] to [friend] as [name], the way the + in their chat does
+/// (lib/friends/friend_files.dart): sealed up through [uploads] into the account's "sent to friends" space, then the card that
 /// says where it is, as a message. Null once the card has gone, else why it didn't. [mineKey], [send] and [refusal]
 /// are the account's and the friends' own where null (a test gives its own).
 Future<String?> sendPathToFriend(
@@ -119,8 +124,7 @@ Future<String?> sendPathToFriend(
   final key = await (mineKey ?? Me.instance.mineKey)();
   if (key == null) return 'Files to a friend need an Uplink account on this device.';
   final seed = FileCard.seedOf(key);
-  final cleaned = SpaceFile.cleanName(name ?? path.split(PlatformInfo.pathSeparator).last.split('/').last);
-  final shown = cleaned.isEmpty ? 'File' : cleaned;
+  final shown = core.filesChatUpload(path: path, windows: PlatformInfo.isWindows, name: name);
   final int size;
   try {
     size = await File(path).length();
@@ -142,7 +146,7 @@ Future<String?> sendPathToFriend(
   }
   if (canSend?.call() == false) return _destinationChanged;
   final card = FileCard(seed: seed, files: [up]);
-  if (!await (send ?? Friends.instance.sendText)(UsernameChats.addressOf(friend.username), card.words)) {
+  if (!await (send ?? Friends.instance.sendText)(FriendDirectory.addressOf(friend.username), card.words)) {
     return (refusal ?? () => Friends.instance.lastRefusal)() ?? 'No connection. A friend by username is reached over the internet, through the relay.';
   }
   return null;
@@ -153,21 +157,25 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
   final toasts = GlacierToast.of(context);
   final to = chatsForFiles(from: spaces);
   final people = friends?.toList() ?? friendsForFiles();
-  if (to.isEmpty && people.isEmpty) {
+  if (!core.filesChatChoices(to.length, people.length)) {
     toast(context, 'There is no space or friend to send it to yet. A file goes into a space\'s chat, or to a friend by username on your relay.');
     return;
   }
 
   final account = Account.instance.address;
   final sender = Net.instance.id;
-  bool sameSender() => Account.instance.address == account && Net.instance.id == sender;
+  bool sameSender() => core.filesSameTarget(
+    sender: account, recipient: sender, nowSender: Account.instance.address, nowRecipient: Net.instance.id,
+  );
   void changed() => toasts.toast(message: const Text(_destinationChanged), tone: GlacierToastTone.danger);
 
   Future<void> sendFriend(Buddy b) async {
     // A username can point to a different friend by the time the download
     // or upload completes. The card must still go to the selected identity.
-    bool current() => sameSender() && (friends ?? friendsForFiles()).any((now) =>
-        now.state == 'yes' && now.id == b.id && now.username == b.username && now.key == b.key);
+    core.FileFriendChat identity(Buddy person) =>
+        (id: person.id, key: person.key, username: person.username, state: person.state);
+    final chosen = identity(b);
+    bool current() => sameSender() && core.filesChatRecipient(chosen, (friends ?? friendsForFiles()).map(identity).toList());
     if (!current()) return changed();
     if (store.cached(f) == null) toasts.toast(message: Text('Getting ${f.name}…'));
     try {
@@ -178,14 +186,16 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
       toasts.toast(message: Text(why ?? '${f.name} sent to ${b.shown}'), tone: why == null ? GlacierToastTone.success : GlacierToastTone.danger);
     } on FilesError catch (e) {
       // -1: stopped by the person as it came down.
-      if (e.status != -1) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
+      if (core.filesActionError(e.status)) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
     } catch (e) {
       toasts.toast(message: Text('Couldn\'t send it: $e'), tone: GlacierToastTone.danger);
     }
   }
 
   Future<void> send(VoiceChannel c) async {
-    bool current() => sameSender() && chatsForFiles(from: spaces).any((now) => now.seed == c.seed && now.circle == c.circle);
+    core.FileChatRoom identity(VoiceChannel room) => (seed: room.seed, circle: room.circle);
+    final chosen = identity(c);
+    bool current() => sameSender() && core.filesChatRoom(chosen, chatsForFiles(from: spaces).map(identity).toList());
     if (!current()) return changed();
     if (store.cached(f) == null) toasts.toast(message: Text('Getting ${f.name}…'));
     HangoutRoom? room;
@@ -203,7 +213,7 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
       toasts.toast(message: Text(why ?? '${f.name} sent to ${c.name}'), tone: why == null ? GlacierToastTone.success : GlacierToastTone.danger);
     } on FilesError catch (e) {
       // -1: stopped by the person as it came down.
-      if (e.status != -1) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
+      if (core.filesActionError(e.status)) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
     } catch (e) {
       toasts.toast(message: Text('Couldn\'t send it: $e'), tone: GlacierToastTone.danger);
     } finally {

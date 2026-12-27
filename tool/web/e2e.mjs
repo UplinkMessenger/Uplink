@@ -5,6 +5,7 @@
  *
  *   node tool/build/build-web.mjs                 first: build/web
  *   node tool/web/e2e.mjs                   Chromium, then WebKit
+ *   node tool/web/e2e.mjs --files-only      two new accounts, a circle, then its Files space
  *   node tool/web/e2e.mjs --engine webkit   one of them
  *   node tool/web/e2e.mjs --web <folder> --shots <folder> --headed
  *                                           every build has calls and Files spaces (GMFB-30), and so the steps
@@ -40,31 +41,31 @@
  *  7b. (files) The circle is made with a Files space too. Sam puts two files in it from his browser: one by the
  *      browser's own picker (a few megabytes of random bytes: many chunks, several pieces), one dropped on the page (a
  *      few words). Maya, in hers, sees both listed, opens the words and reads them in the page, and downloads the other
- *      to her browser's downloads: the bytes she gets are the bytes Sam put up. Every request went to the relay
+ *      to her browser's downloads: the bytes she gets are the bytes Sam put up. Sam deletes that file. Both see the
+ *      words still listed and the other file gone, without reloading the page. Every request went to the relay
  *      (FilesApi over the page's fetch), every chunk sealed and opened by the browser's own AES-GCM.
  *   8. Settings call it a browser, with an About of its own and none of what a browser has nothing to set for; and
  *      Plugins are on no key (Ctrl+5), in no quick switcher, in no list of shortcuts and not in Settings.
  *   9. One signs in on a third, new browser with the username and password: the same person, the friend still there,
  *      and the conversation with him from before, handed over by her other browser (GMFB-53),
  *      both browsers in the account's devices as browsers, after the password. How long signing in took is said.
- *  10. The page's own Argon2id (web/argon2id.js, in a worker) is held to test/vectors/argon2id.json.
- *  11. In a narrow window the page is laid out as a phone; wide again, as a computer.
- *  12. From the third browser the first is removed: left open and looked at again (no reload), it checks the account's
+ *  10. In a narrow window the page is laid out as a phone; wide again, as a computer.
+ *  11. From the third browser the first is removed: left open and looked at again (no reload), it checks the account's
  *      signed removal, deletes everything of the account and opens at the welcome saying why, and what is written to
  *      the account after reaches the third and not it.
- *  13. The third signs out: everything deleted, the welcome saying so; the next person signs up there and finds nothing
+ *  12. The third signs out: everything deleted, the welcome saying so; the next person signs up there and finds nothing
  *      of the one before. Signed in once more (from an address naming a page after its #), the account lists that
  *      browser alone: the removed one and the one that signed out (by its own number) are gone.
- *  12b. Another browser of the account, removed while it was closed and the backup brought up to date after (as every
+ *  11b. Another browser of the account, removed while it was closed and the backup brought up to date after (as every
  *      phone and computer does once a day), opened again: it deletes everything of the account and opens at the welcome.
- *  13b. (Chromium) In a profile on disk, after signing out, the profile's IndexedDB files hold none of the account's
+ *  12b. (Chromium) In a profile on disk, after signing out, the profile's IndexedDB files hold none of the account's
  *      records' bytes and not the deleted store's key; first searched with the page's Clear-Site-Data answer withheld,
  *      to show what the search finds without it.
- *  13c. Another site sending the browser to /app/clear-site-data (a picture, a navigation), or the address typed, clears
+ *  12c. Another site sending the browser to /app/clear-site-data (a picture, a navigation), or the address typed, clears
  *      nothing of what the app keeps; the page's own asking does.
- *  14. Every answer from the app's address carries the headers in tool/web/headers.json, the page's own policy among
+ *  13. Every answer from the app's address carries the headers in tool/web/headers.json, the page's own policy among
  *      them with frame-ancestors 'none'.
- *  15. Nothing was asked of any address but the relay's own, the pages logged no error, and the relay wrote nothing to
+ *  14. Nothing was asked of any address but the relay's own, the pages logged no error, and the relay wrote nothing to
  *      stderr.
  *
  * The page is a canvas: what is on it is found through Flutter's accessibility tree (the fields' and buttons' names),
@@ -105,6 +106,11 @@ const quick = args.includes('--quick');
 const calls = !args.includes('--no-calls');
 // A build with Files spaces (every one but tool/build/build-web.mjs --no-files): the files' steps.
 const withFiles = !args.includes('--no-files');
+const filesOnly = args.includes('--files-only');
+if (filesOnly && (quick || !withFiles)) {
+  console.error('e2e: --files-only needs Files enabled and cannot run with --quick.');
+  process.exit(2);
+}
 
 if (!existsSync(join(webDir, 'index.html'))) {
   console.error(`e2e: no built app at ${webDir}: run node tool/build/build-web.mjs first.`);
@@ -153,8 +159,8 @@ async function startRelay({ port: asked = '0', web = true, env = {} } = {}) {
   const data = mkdtempSync(join(tmpdir(), 'ghost-web-e2e-'));
   const child = spawn(dart, ['run', 'bin/relay.dart', '--host', '127.0.0.1', '--port', String(asked), '--data', data, ...(web ? ['--web', webDir] : [])], {
     cwd: join(root, 'services/relay'),
-    // Nothing of this computer's settings: the relay as anyone would first run it.
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+    // Keep this local relay's traffic here too, even where the app enables usage reporting.
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, GHOST_USAGE: 'off', GHOST_CHAIN: 'off', ...env },
   });
   const errors = [];
   child.stderr.on('data', (d) => errors.push(String(d)));
@@ -226,7 +232,13 @@ class Seat {
       if (/the server responded with a status of 503/.test(m.text())) return this.unavailable.push(m.text().slice(0, 600));
       this.errors.push(m.text().slice(0, 600));
     });
-    page.on('pageerror', (e) => this.errors.push(`uncaught: ${String(e.message || e)} ${String(e.stack || '').slice(0, 1200)}`));
+    page.on('pageerror', (e) => {
+      const what = String(e.message || e);
+      // WebKit's word for a request that was on its way as the page was left. One to the page's own address has no such
+      // checks to fail.
+      if (/due to access control checks/.test(what) && what.includes(new URL(origin).host)) return;
+      this.errors.push(`uncaught: ${what} ${String(e.stack || '').slice(0, 1200)}`);
+    });
     page.on('request', (r) => {
       const u = new URL(r.url());
       // Where the build names a hub elsewhere (--hub-port), what the page sends beside it over plain HTTP too: feedback
@@ -243,7 +255,7 @@ class Seat {
     this.headers = {};
     page.on('response', (r) => {
       const u = new URL(r.url());
-      if (u.origin === origin && (u.pathname === '/app/' || u.pathname === '/app/argon2id.js')) this.headers[u.pathname] = r.headers();
+      if (u.origin === origin && (u.pathname === '/app/' || u.pathname === '/app/uplink_core.js')) this.headers[u.pathname] = r.headers();
     });
   }
 
@@ -451,6 +463,11 @@ class Seat {
     throw new Problem(`${this.name} turned the wheel and never brought "${target}" into view.`);
   }
 
+  /// Enter in the field that has the keyboard: the button that does the same may be under the fold.
+  submit() {
+    return this.page.keyboard.press('Enter');
+  }
+
   /// Clicks beside the field that has the keyboard, on the words at the top left of [name], as one does to be done
   /// with a field: it lets go (Flutter's own, for a click outside a field). Before a scroll: a field holding the
   /// keyboard while the page scrolls can be made afresh, empty, by Flutter's engine with its tree for screen readers on
@@ -470,33 +487,6 @@ class Seat {
     }
   }
 
-  /// The page's own Argon2id (argon2id.js beside it, started as the app starts it: a worker) asked for each of
-  /// [vectors]: what it made of each, and how long each took.
-  async argon2(vectors) {
-    return this.page.evaluate(async (vectors) => {
-      const unhex = (t) => Uint8Array.from((t.match(/../g) || []).map((h) => parseInt(h, 16)));
-      const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-      const out = [];
-      for (const v of vectors) {
-        const began = performance.now();
-        const key = await new Promise((done, fail) => {
-          const worker = new Worker('argon2id.js');
-          worker.onmessage = (e) => {
-            worker.terminate();
-            e.data.key ? done(e.data.key) : fail(new Error(String(e.data.error)));
-          };
-          worker.onerror = (e) => {
-            worker.terminate();
-            fail(new Error(e.message || 'the worker could not be started'));
-          };
-          worker.postMessage({ password: new TextEncoder().encode(v.password), salt: unhex(v.salt), memoryKiB: v.m, passes: v.t, lanes: v.p, length: v.key.length / 2 });
-        });
-        out.push({ got: hex(key), ms: Math.round(performance.now() - began) });
-      }
-      return out;
-    }, vectors);
-  }
-
   /// Writes [text] in the open conversation's field (called [label], the words it shows while empty) and sends it
   /// with Enter, as someone with a screen reader would: the field pressed, the words typed, Enter. Its words gone from
   /// the field is the app taking them.
@@ -512,7 +502,7 @@ class Seat {
   }
 
   /// What this page receives in its calls now (calls), read as WebRTC itself says it: across every connection to another
-  /// person that went through (each made with ICE servers; the one-device meter is made with none), the sound's bytes
+  /// person that went through (excluding both ends of this page's microphone meter), the sound's bytes
   /// and energy received; and how many people's sounds are playing in an element of the page's, live and not muted.
   async hearing() {
     return this.page.evaluate(async () => {
@@ -629,12 +619,12 @@ async function run(engine) {
   // their own (the press that joined is the page's; a browser with no window has no one to press).
   // Playwright's WebKit can't be given a microphone: it knows no such permission, and getUserMedia waits for a prompt
   // nobody can answer. There a build with calls is held to what it offers, and the calls themselves are Chromium's.
-  const talking = calls && engine === 'chromium';
+  const talking = !filesOnly && calls && engine === 'chromium';
   const media = talking ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [];
   const browser = await playwright[engine].launch({ headless: !headed, args: media });
   const seats = [];
   let skipping = false;
-  // One numbered step: done, timed and said; passed over once the run is skipping to its end.
+  // A focused run passes over the steps outside its scope.
   const step = async (words, what) => {
     if (skipping) return;
     const began = Date.now();
@@ -652,17 +642,21 @@ async function run(engine) {
     const copies = () => {
       if (navigator.clipboard) navigator.clipboard.writeText = async (text) => { window.__ghostCopied = text; };
     };
-    // Every WebRTC connection the page makes, kept where the script can ask it for its numbers (calls): marked where
-    // it was made with ICE servers, as each to another person is (packages/uplink_voice/lib/rtc.dart; the meter is made with none).
+    // Calls and the local microphone meter both work without ICE servers. For the meter, both ends of
+    // the call are in this very page, so the remote SDP session id is one of our own local session ids.
     const connections = () => {
       const Made = window.RTCPeerConnection;
       if (!Made) return;
+      const session = (description) => description?.sdp.match(/^o=\S+ (\d+) /m)?.[1];
       window.__ghostPcs = [];
       window.RTCPeerConnection = class extends Made {
         constructor(config, ...rest) {
           super(config, ...rest);
-          this.__ghostToPeople = !!config?.iceServers?.length;
           window.__ghostPcs.push(this);
+        }
+        get __ghostToPeople() {
+          const remote = session(this.remoteDescription);
+          return !!remote && !window.__ghostPcs.some((pc) => session(pc.localDescription) === remote);
         }
       };
     };
@@ -675,7 +669,7 @@ async function run(engine) {
       const context = await browser.newContext(size);
       await context.addInitScript(copies);
       await context.addInitScript(where);
-      if (calls) {
+      if (!filesOnly && calls) {
         await context.addInitScript(connections);
         if (engine === 'chromium') await context.grantPermissions(['microphone', 'camera'], { origin });
       }
@@ -683,36 +677,38 @@ async function run(engine) {
     };
     const mayaBrowser = await person(), samBrowser = await person();
     let m, s;
-    let signIn = 0, stretch = 0;
+    let signIn = 0;
     await step('two browsers open the page', async () => {
       m = await Seat.open(mayaBrowser, 'Maya', origin);
       s = await Seat.open(samBrowser, 'Sam', origin);
       seats.push(m, s);
-      await m.sees('Pick a username and a password.');
-      await s.sees('Pick a username and a password.');
+      await m.sees('Set a password to sign in again.');
+      await s.sees('Set a password to sign in again.');
     });
     for (const [seat, who] of [[m, maya], [s, sam]]) {
       await step(`${seat.name} signs up as ${who.username}`, async () => {
-        await seat.press('Continue', { role: 'button' }).catch(() => {});
         await seat.type('Username', who.username);
         await seat.type('Password', who.password);
         await seat.shot(`${engine}-${seat.name}-1-welcome`);
-        await seat.press('Continue', { role: 'button' });
-        await seat.gone('Pick a username and a password.', { within: 90000 });
+        await seat.press('Create account', { role: 'button' });
+        await seat.gone('Set a password to sign in again.', { within: 90000 });
         await seat.shot(`${engine}-${seat.name}-2-signed-up`);
       });
     }
     for (const seat of [m, s]) {
-      await step(`${seat.name} puts the recovery words by for later, and is in the app`, async () => {
-        await seat.sees('Your recovery words');
-        await seat.press('Later', { role: 'button' });
-        await seat.gone('Your recovery words');
+      await step(`${seat.name} is shown the callsign made for them, and goes on into the app`, async () => {
+        await seat.sees('These four notes are your audio fingerprint.');
+        await seat.press('Continue', { role: 'button' });
+        await seat.gone('These four notes are your audio fingerprint.');
         await seat.page.waitForTimeout(1500);
         await seat.shot(`${engine}-${seat.name}-3-app`);
       });
     }
+    // A circle invite needs no existing friendship or call.
+    skipping = filesOnly;
     await step(`Maya adds @${sam.username} by username`, async () => {
-      await m.press('Contacts', { role: 'button' });
+      await m.press('More', { role: 'button' });
+      await m.press('^Contacts', { like: true });
       await m.press('Add a friend');
       await m.type('Search by @username', sam.username);
       await m.sees('On Uplink');
@@ -722,7 +718,8 @@ async function run(engine) {
       await m.page.keyboard.press('Escape');
     });
     await step('Sam finds the request in Contacts and accepts', async () => {
-      await s.press('Contacts', { role: 'button' });
+      await s.press('More', { role: 'button' });
+      await s.press('^Contacts', { like: true });
       await s.sees('Friend request');
       await s.shot(`${engine}-Sam-4-request`);
       await s.press('Accept', { role: 'button' });
@@ -733,13 +730,14 @@ async function run(engine) {
     const hello = `Hello Sam, from ${engine}`, answer = `And hello Maya, from ${engine}`;
     await step('Maya opens Sam from Contacts and writes to him', async () => {
       await m.press(`${sam.username}, Uplink`);
+      await m.press('Open chat');
       await m.sees('Friend · encrypted');
       await m.write('Encrypted message', hello);
       await m.sees(hello);
       await m.shot(`${engine}-Maya-5-wrote`);
     });
     await step('Sam finds it in his list, opens it, and answers; Maya reads the answer', async () => {
-      await s.press('Messages', { role: 'button' });
+      await s.press('Home', { role: 'button' });
       await s.sees(hello, { within: 20000 });
       await s.shot(`${engine}-Sam-6-list`);
       // The conversation's row in the list: Maya's name, the first place it is written.
@@ -755,7 +753,7 @@ async function run(engine) {
       await m.sees(answer, { within: 20000 });
       await m.shot(`${engine}-Maya-7-answered`);
     });
-    if (calls && !talking) say(`  (calls: not tried in ${engine}, which can't be given a microphone here; what a build with calls offers is checked all the same)`);
+    if (!skipping && calls && !talking) say(`  (calls: not tried in ${engine}, which can't be given a microphone here; what a build with calls offers is checked all the same)`);
     if (talking) {
       await step('(calls) Sam rings Maya with a voice call; she answers; each hears the other, muted is silence, and both leave', async () => {
         await s.press('Voice call', { role: 'button' });
@@ -767,9 +765,9 @@ async function run(engine) {
         await m.shot(`${engine}-Maya-7c-in-call`);
         await s.shot(`${engine}-Sam-7c-in-call`);
         say(`      Maya hears Sam (${heard.bytes} bytes in ${2.5} s), Sam hears Maya (${heardBack.bytes} bytes)`);
-        await m.press('Mute', { role: 'button' });
+        await m.press('Mute', { role: 'switch' });
         await s.hearsSilence('Maya');
-        await m.press('Unmute', { role: 'button' });
+        await m.press('Unmute', { role: 'switch' });
         await s.hears('Maya again');
         await m.press('^Leave( call)?$', { like: true });
         await s.press('^Leave( call)?$', { like: true });
@@ -789,11 +787,13 @@ async function run(engine) {
     // address (--hub-port), where the page's policy names it and the relay lets the page read the answer. This run's
     // relay has no board to file it in, and says so: the page showing those words is the answer having come back.
     await step('Sam shares feedback from the page, words alone, and reads the relay\'s answer', async () => {
-      await s.press('Messages', { role: 'button' });
+      await s.press('Home', { role: 'button' });
+      await s.press('More options', { role: 'button' });
       await s.press('Share feedback');
       await s.sees('Not from a browser yet');
       await s.type('What happened', `From the browser e2e run, ${engine}`);
-      await s.clickAside('Screenshots');
+      // Leave the text field by keyboard. The screenshots heading can lie outside the drawer's visible area.
+      await s.page.keyboard.press('Tab');
       await s.wheelTo('Screenshots', 'Send');
       await s.press('Send', { last: true });
       await s.sees('Feedback isn\'t set up on this server yet.', { within: 30000 });
@@ -848,6 +848,7 @@ async function run(engine) {
       // From here Maya is in the tab that took over.
       m = second;
     });
+    skipping = quick;
     let link;
     await step('Sam makes a circle, Lighthouse, and copies its invite link', async () => {
       await s.press('New', { role: 'button' });
@@ -855,8 +856,6 @@ async function run(engine) {
       await s.type('Circle name', 'Lighthouse');
       await s.sees('Lighthouse');
       await s.clickAside('Colour');
-      // A browser can choose no picture yet, and keeps no files: neither is offered.
-      await s.lacks('Choose a picture');
       if (withFiles) {
         // (files) A Files space among its first spaces.
         await s.wheelTo('Icon', 'Add a space');
@@ -876,7 +875,7 @@ async function run(engine) {
       await s.press('Copy invite link');
       await s.sees('Invite link copied. Anyone with it can join Lighthouse.');
       link = await s.page.evaluate(() => window.__ghostCopied);
-      if (!/^https:\/\/satellite\.im\/join\/#c\.[0-9a-f]{64}/.test(link || '')) throw new Problem(`what Sam copied is no circle's link: ${link}`);
+      if (!/^https:\/\/uplinkmessenger\.com\/join\/#c\.[0-9a-f]{64}/.test(link || '')) throw new Problem(`what Sam copied is no circle's link: ${link}`);
     });
     const inSpace = `Maya, in the circle's General, from ${engine}`, back = `Sam, back in General, from ${engine}`;
     await step('Maya joins it by the link and writes in its General space; Sam, who has it open, reads it', async () => {
@@ -899,6 +898,7 @@ async function run(engine) {
       await s.sees(back);
       await s.sees(inSpace);
       await m.sees(back, { within: 20000 });
+      if (filesOnly) return;
       // The other space is chat and voice: in a browser without calls, its chat alone. With calls, a press on it in
       // the circle's list joins its call at once in a window this wide (GMFB-72, pressCircleSpace), as on a computer:
       // no Join voice to press, and Leave there from the start.
@@ -923,6 +923,7 @@ async function run(engine) {
         await s.hears('Maya');
         await s.shot(`${engine}-Sam-12b-in-lounge`);
         // Maya's camera: Sam's connection receives her picture.
+        // The Lounge uses the space controls. The full-screen direct call uses a separate camera switch.
         await m.press('^(Turn on camera|Camera|Video|Start video)$', { like: true });
         const until = Date.now() + 30000;
         for (;;) {
@@ -970,8 +971,13 @@ async function run(engine) {
       const droppedWords = `Words dropped on the page in ${engine}, sealed in the browser.`;
       await step('(files) Sam puts a file in the circle\'s Files space by the picker and another by a drop; both go up', async () => {
         await s.press('^Files, Files', { like: true });
-        await s.sees('Upload');
-        const [chooser] = await Promise.all([s.page.waitForEvent('filechooser', { timeout: 30000 }), s.press('Upload')]);
+        // The toolbar changes when the first read finishes. Wait for the
+        // empty space's own Upload button to settle before pressing it.
+        await s.sees('Sealed end to end');
+        const [chooser] = await Promise.all([
+          s.page.waitForEvent('filechooser', { timeout: 30000 }),
+          s.press('^Upload( files)?$', { like: true, last: true }),
+        ]);
         await chooser.setFiles({ name: pickedName, mimeType: 'application/octet-stream', buffer: Buffer.from(picked) });
         // A file dropped on the page: the browser's own drag and drop, with a File of the page's making.
         await s.page.evaluate(({ name, words }) => {
@@ -988,34 +994,56 @@ async function run(engine) {
         await m.press('^Files, Files', { like: true });
         await m.sees(`^${pickedName}, `, { like: true, within: 60000 });
         await m.sees(`^${droppedName}, `, { like: true });
+        // A tile opens in one press. In Column the first press might just select the file for the inspector.
+        await m.press('Grid');
+        await m.gone(`Open ${pickedName}`);
+        await m.gone(`Open ${droppedName}`);
         await m.press(`^${droppedName}, `, { like: true });
         await m.sees(droppedWords, { within: 60000 });
         await m.shot(`${engine}-Maya-12f-words`);
         // Back from the preview to the list (its own Back, the page's last).
         await m.press('Back', { last: true });
         await m.sees(`^${pickedName}, `, { like: true });
-        await m.press(`More for ${pickedName}`);
+        await m.press(`^${pickedName}, `, { like: true });
+        await m.sees('Download');
         const [download] = await Promise.all([m.page.waitForEvent('download', { timeout: 120000 }), m.press('Download')]);
         if (download.suggestedFilename() !== pickedName) throw new Problem(`Maya's download is called ${download.suggestedFilename()}, not ${pickedName}.`);
         const got = readFileSync(await download.path());
         if (!Buffer.from(picked).equals(got)) throw new Problem(`Maya downloaded ${got.length} bytes, not the ${picked.length} Sam put up${got.length === picked.length ? ' (the same length, other bytes)' : ''}.`);
         await m.shot(`${engine}-Maya-12g-downloaded`);
+        await m.press('Back', { last: true });
+        await m.sees(`^${pickedName}, `, { like: true });
+      });
+      await step('(files) Sam deletes the picked file and both see only the dropped file left', async () => {
+        // Grid shows the menu on every tile, including the one that isn't selected.
+        await s.press('Grid');
+        await s.press(`More for ${pickedName}`);
+        await s.press('Delete');
+        await s.sees(`Delete ${pickedName}? It goes for everyone in the space.`);
+        await s.press('Delete', { last: true });
+        for (const seat of [s, m]) {
+          await seat.gone(pickedName, { within: 60000 });
+          await seat.sees(`^${droppedName}, `, { like: true });
+          await seat.lacks(pickedName);
+          await seat.shot(`${engine}-${seat.name}-12h-deleted`);
+        }
       });
     }
+    skipping = quick || filesOnly;
     await step('Sam\'s Settings call this a browser, with an About of its own and none of what it has nothing to set for', async () => {
       await s.press('Settings', { role: 'button' });
       await s.sees('Appearance');
-      await s.wheelTo('Emoji', 'About');
+      await s.press('General');
       await s.sees('Uplink in a browser');
-      await (calls ? s.sees('Voice and video') : Promise.resolve());
-      await (calls ? s.lacks('Sounds', 'Notifications', 'Updates', 'Your phone') : s.lacks('Voice and video', 'Sounds', 'Notifications', 'Updates', 'Your phone'));
-      await s.press('About');
+      await (calls ? s.sees('Voice & video') : s.lacks('Voice & video'));
+      await s.lacks('Updates', 'Your phone');
+      await s.press('^About Uplink', { like: true });
       await s.sees('Not in the browser yet');
       await s.sees('What this browser keeps');
       await s.shot(`${engine}-Sam-13-about`);
     });
     await step('plugins are nowhere in a browser: not on their key, in the quick switcher, in the shortcuts or in Settings', async () => {
-      await s.press('Messages', { role: 'button' });
+      await s.press('Home', { role: 'button' });
       await s.page.mouse.click(800, 600);
       // Cmd or Ctrl and 5 opens Settings › Plugins on a phone or a computer (lib/app/keys.dart); in a page Ctrl is the key.
       await s.page.keyboard.press('Control+5');
@@ -1036,8 +1064,8 @@ async function run(engine) {
       // (lib/web/app.dart).
       await s.sees('Appearance');
       await s.lacks('Plugins');
-      await s.wheelTo('Emoji', 'Keyboard shortcuts');
-      await s.press('Keyboard shortcuts');
+      await s.press('General');
+      await s.press('^Keyboard shortcuts', { like: true });
       await s.sees('Start something new');
       await (calls ? s.lacks('Plugins', 'Marketplace') : s.lacks('Plugins', 'Marketplace', 'Push to talk', 'Mute or unmute'));
       await s.shot(`${engine}-Sam-15-shortcuts`);
@@ -1051,13 +1079,13 @@ async function run(engine) {
       await m.press('Update my backup', { role: 'button' });
       await m.sees('Backup up to date', { within: 60000 });
       await m.shot(`${engine}-Maya-13-backup`);
-      await m.press('Messages', { role: 'button' });
+      await m.press('Home', { role: 'button' });
     });
     let elsewhere;
     await step('Maya signs in on another browser with her username and password: the same person, her friend there', async () => {
       elsewhere = await Seat.open(await person(), 'Maya (another browser)', origin);
       seats.push(elsewhere);
-      await elsewhere.sees('Already have an account?');
+      await elsewhere.sees('Create account');
       await elsewhere.press('Sign in', { role: 'button', last: true });
       await elsewhere.sees('How to sign in');
       await elsewhere.type('Username', maya.username);
@@ -1066,17 +1094,24 @@ async function run(engine) {
       const began = Date.now();
       // The app starts again as her: the page loads itself again.
       const loaded = elsewhere.page.waitForEvent('load', { timeout: 120000 });
-      await elsewhere.press('Sign in', { role: 'button', last: true });
+      await elsewhere.submit();
       await loaded;
       await elsewhere.ready();
-      await elsewhere.sees('Messages', { within: 60000 });
+      // The callsign dialog hides Home from screen readers until it closes.
+      await elsewhere.sees('These four notes are your audio fingerprint.', { within: 60000 });
+      await elsewhere.press('Done', { role: 'button' });
+      await elsewhere.gone('These four notes are your audio fingerprint.');
+      await elsewhere.sees('Home', { within: 60000 });
       signIn = Date.now() - began;
-      await elsewhere.press('Contacts', { role: 'button' });
+      // The restored circle inserts a row above More and moves its hit target.
+      await elsewhere.sees('^Lighthouse$', { like: true, within: 60000 });
+      await elsewhere.press('More', { role: 'button' });
+      await elsewhere.press('Contacts');
       await elsewhere.sees(`${sam.username}, Uplink`, { within: 30000 });
       await elsewhere.shot(`${engine}-Maya-15-signed-in`);
       // Her conversation with Sam, said before this browser existed: her other browser, still open, hands it over
-      // (GMFB-53: "none of my messages appear in the sidebar"; Friends.historyAsk). In the list, and opened, both ways.
-      await elsewhere.press('Messages', { role: 'button' });
+      // (GMFB-53: "none of my messages appear in the sidebar"; native/core/src/friends/history.rs). In the list, and opened, both ways.
+      await elsewhere.press('Home', { role: 'button' });
       await elsewhere.press(sam.username, { within: 60000 });
       await elsewhere.sees(hello, { within: 30000 });
       await elsewhere.sees(answer);
@@ -1084,6 +1119,7 @@ async function run(engine) {
       // Her two browsers, in her list of devices, each called what it is: after her password, which a browser keeps
       // nothing in place of.
       await elsewhere.press('Settings', { role: 'button' });
+      await elsewhere.wheelTo('Change password', 'Signed in on these devices');
       await elsewhere.press('Signed in on these devices');
       await elsewhere.sees('Your password first');
       await elsewhere.type('Password', maya.password);
@@ -1092,17 +1128,6 @@ async function run(engine) {
       await elsewhere.sees('^A browser\\. Last seen today, signed in today$', { like: true });
       await elsewhere.lacks('Computer', 'Computer · browser', 'Mac', 'Linux');
       await elsewhere.shot(`${engine}-Maya-16-devices`);
-    });
-    await step('the page\'s own Argon2id gives every vector the app\'s other half is held to', async () => {
-      const { vectors } = JSON.parse(readFileSync(join(root, 'test', 'vectors', 'argon2id.json'), 'utf8'));
-      const got = await elsewhere.argon2(vectors);
-      vectors.forEach((v, i) => {
-        if (got[i].got !== v.key) throw new Problem(`a vector fails in the page (${v.m} KiB, ${v.t} passes, ${v.p} lanes, ${JSON.stringify(v.password)}): ${got[i].got}, not ${v.key}.`);
-      });
-      // The account's own settings (packages/uplink_crypto/lib/account_crypto.dart): 64 MiB, 3 passes, 1 lane.
-      const accounts = vectors.findIndex((v) => v.m === 65536 && v.t === 3 && v.p === 1);
-      if (accounts < 0) throw new Problem('no vector has the account\'s own settings.');
-      stretch = got[accounts].ms;
     });
     await step('in a narrow window it is laid out as a phone: a page over everything, Back to the list; wide again, side by side', async () => {
       // Wide, the devices page stands beside Settings' list, with the handle between them.
@@ -1127,6 +1152,7 @@ async function run(engine) {
     const afterRemoval = `Sam, after one of Maya's browsers was removed, from ${engine}`;
     await step('Maya removes her first browser from another: left open, it notices when looked at again, deletes everything of her, and hears nothing more for her', async () => {
       await elsewhere.press('Settings', { role: 'button' });
+      await elsewhere.wheelTo('Change password', 'Signed in on these devices');
       await elsewhere.press('Signed in on these devices');
       // The page asks for the password again: it held the opened account only while it was open.
       await elsewhere.sees('Your password first');
@@ -1150,15 +1176,15 @@ async function run(engine) {
       m.page.off('load', counted);
       await m.ready();
       await m.sees('This browser was removed from your account from another device', { within: 60000 });
-      await m.sees('Pick a username and a password.');
+      await m.sees('Set a password to sign in again.');
       await m.shot(`${engine}-Maya-20-removed`);
       const kept = Object.keys(await m.kept());
       if (kept.includes('secret:account_mine')) throw new Problem(`the removed browser still keeps the account's key: ${kept.join(', ')}`);
       // Sam writes to Maya: her other browser hears it, the removed one nothing.
-      await s.press('Messages', { role: 'button' });
+      await s.press('Home', { role: 'button' });
       await s.press(maya.username);
       await s.write('Encrypted message', afterRemoval);
-      await elsewhere.press('Messages', { role: 'button' });
+      await elsewhere.press('Home', { role: 'button' });
       await elsewhere.sees(afterRemoval, { within: 20000 });
       await m.page.waitForTimeout(2000);
       if ((await m.words()).includes(afterRemoval) || (await m.words()).includes(hello)) throw new Problem('the removed browser still reads what is written to Maya.');
@@ -1170,19 +1196,24 @@ async function run(engine) {
       const shut = await person();
       const closed = await Seat.open(shut, 'Maya (closed)', origin);
       seats.push(closed);
-      await closed.sees('Already have an account?');
+      await closed.sees('Create account');
       await closed.press('Sign in', { role: 'button', last: true });
       await closed.type('Username', maya.username);
       await closed.type('Password', maya.password);
       const signedIn = closed.page.waitForEvent('load', { timeout: 120000 });
-      await closed.press('Sign in', { role: 'button', last: true });
+      await closed.submit();
       await signedIn;
       await closed.ready();
-      await closed.sees('Messages', { within: 60000 });
+      // The callsign dialog hides Home from screen readers until it closes.
+      await closed.sees('These four notes are your audio fingerprint.', { within: 60000 });
+      await closed.press('Done', { role: 'button' });
+      await closed.gone('These four notes are your audio fingerprint.');
+      await closed.sees('Home', { within: 60000 });
       await closed.page.waitForTimeout(1500);
       // Its tab shut; what the browser keeps for it stays.
       await closed.page.close();
       await elsewhere.press('Settings', { role: 'button' });
+      await elsewhere.wheelTo('Change password', 'Signed in on these devices');
       await elsewhere.press('Signed in on these devices');
       await elsewhere.sees('Your password first');
       await elsewhere.type('Password', maya.password);
@@ -1190,7 +1221,7 @@ async function run(engine) {
       await elsewhere.press('A browser. Last seen today, signed in today', { within: 30000 });
       await elsewhere.press('Remove', { role: 'button', last: true });
       await elsewhere.gone('A browser. Last seen today, signed in today', { within: 30000 });
-      await elsewhere.press('Messages', { role: 'button' });
+      await elsewhere.press('Home', { role: 'button' });
       await elsewhere.press('Settings', { role: 'button' });
       await elsewhere.wheelTo('Change password', 'Update your backup');
       await elsewhere.press('Update your backup');
@@ -1210,7 +1241,7 @@ async function run(engine) {
       }
       await reopened.ready();
       await reopened.sees('This browser was removed from your account from another device', { within: 60000 });
-      await reopened.sees('Pick a username and a password.');
+      await reopened.sees('Set a password to sign in again.');
       const kept = Object.keys(await reopened.kept());
       if (kept.includes('secret:account_mine')) throw new Problem(`the browser removed while closed still keeps the account's key: ${kept.join(', ')}`);
       await reopened.shot(`${engine}-Maya-20b-removed-while-closed`);
@@ -1232,15 +1263,14 @@ async function run(engine) {
     });
     await step('the next person at that browser signs up, and finds nothing of Maya\'s', async () => {
       const eve = { username: `eve_${tag}`, password: `eve's password ${tag}` };
-      await elsewhere.press('Continue', { role: 'button' }).catch(() => {});
       await elsewhere.type('Username', eve.username);
       await elsewhere.type('Password', eve.password);
+      await elsewhere.press('Create account', { role: 'button' });
+      await elsewhere.gone('Set a password to sign in again.', { within: 90000 });
+      await elsewhere.sees('These four notes are your audio fingerprint.');
       await elsewhere.press('Continue', { role: 'button' });
-      await elsewhere.gone('Pick a username and a password.', { within: 90000 });
-      await elsewhere.sees('Your recovery words');
-      await elsewhere.press('Later', { role: 'button' });
-      await elsewhere.gone('Your recovery words');
-      await elsewhere.press('Messages', { role: 'button' });
+      await elsewhere.gone('These four notes are your audio fingerprint.');
+      await elsewhere.press('Home', { role: 'button' });
       await elsewhere.page.waitForTimeout(2000);
       const words = await elsewhere.words();
       for (const theirs of [sam.username, hello, answer, afterRemoval, inSpace, 'Lighthouse']) {
@@ -1252,17 +1282,22 @@ async function run(engine) {
       // An address that names a page of the app (once, the Marketplace) opens at the welcome, as any does.
       const again = await Seat.open(await person(), 'Maya (once more)', origin, { at: '#/settings/../marketplace' });
       seats.push(again);
-      await again.sees('Already have an account?');
+      await again.sees('Create account');
       await again.press('Sign in', { role: 'button', last: true });
-      await again.sees('A private window is a new device each time');
+      await again.sees('This browser will appear in your devices');
       await again.type('Username', maya.username);
       await again.type('Password', maya.password);
       const loaded = again.page.waitForEvent('load', { timeout: 120000 });
-      await again.press('Sign in', { role: 'button', last: true });
+      await again.submit();
       await loaded;
       await again.ready();
-      await again.sees('Messages', { within: 60000 });
+      // The callsign dialog hides Home from screen readers until it closes.
+      await again.sees('These four notes are your audio fingerprint.', { within: 60000 });
+      await again.press('Done', { role: 'button' });
+      await again.gone('These four notes are your audio fingerprint.');
+      await again.sees('Home', { within: 60000 });
       await again.press('Settings', { role: 'button' });
+      await again.wheelTo('Change password', 'Signed in on these devices');
       await again.press('Signed in on these devices');
       await again.type('Password', maya.password);
       await again.press('Show my devices', { role: 'button' });
@@ -1286,15 +1321,14 @@ async function run(engine) {
             const seat = new Seat(`Wren (${label})`, context.pages()[0] ?? (await context.newPage()), origin);
             if (!withheld) seats.push(seat);
             await seat.load();
-            await seat.sees('Pick a username and a password.');
-            await seat.press('Continue', { role: 'button' }).catch(() => {});
+            await seat.sees('Set a password to sign in again.');
             await seat.type('Username', `wren_${tag}${withheld ? 'w' : 'g'}`);
             await seat.type('Password', `wren's password ${tag}`);
+            await seat.press('Create account', { role: 'button' });
+            await seat.gone('Set a password to sign in again.', { within: 90000 });
+            await seat.sees('These four notes are your audio fingerprint.');
             await seat.press('Continue', { role: 'button' });
-            await seat.gone('Pick a username and a password.', { within: 90000 });
-            await seat.sees('Your recovery words');
-            await seat.press('Later', { role: 'button' });
-            await seat.gone('Your recovery words');
+            await seat.gone('These four notes are your audio fingerprint.');
             await seat.page.waitForTimeout(2000);
             const before = await seat.recordBytes();
             await seat.press('Settings', { role: 'button' });
@@ -1367,7 +1401,7 @@ async function run(engine) {
       const list = JSON.parse(readFileSync(join(root, 'tool', 'web', 'headers.json'), 'utf8'));
       const page = readFileSync(join(webDir, 'index.html'), 'utf8');
       const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(page)?.[1];
-      for (const path of ['/app/', '/app/argon2id.js', '/app/nothing-here.js']) {
+      for (const path of ['/app/', '/app/uplink_core.js', '/app/nothing-here.js']) {
         const got = await fetch(`${origin}${path}`);
         for (const [name, value] of Object.entries(list.every)) {
           if (got.headers.get(name) !== value) throw new Problem(`${path} says ${name}: ${got.headers.get(name)}, not ${value}.`);
@@ -1375,7 +1409,7 @@ async function run(engine) {
         if (got.headers.get('content-security-policy') !== `${meta}; ${list.frameAncestors}`) throw new Problem(`${path}'s policy is ${got.headers.get('content-security-policy')}`);
       }
     });
-    if (!quick) say(`  ${engine}: signing in took ${(signIn / 1000).toFixed(1)} s from the press to the app, signed in (the page loads again on the way); the password itself took ${stretch} ms of it, on a thread of its own.`);
+    if (!skipping) say(`  ${engine}: signing in took ${(signIn / 1000).toFixed(1)} s from the press to the app, signed in (the page loads again on the way).`);
     if (process.env.GHOST_E2E_LOOK) {
       let x = seats[seats.length - 1];
       for (const name of process.env.GHOST_E2E_LOOK.split('>')) {

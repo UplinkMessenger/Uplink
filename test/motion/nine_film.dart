@@ -20,6 +20,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 
 import '../studio/fixtures.dart';
 import 'film.dart';
+import '../support/space_store.dart';
 
 /// The studio's phone, with a photo in one of its messages.
 class _Phone implements SmsCalls, CapableCalls {
@@ -207,13 +208,16 @@ void main() {
   }, () => data);
 
   /// The launch room, with [said] at its end and [votes] in, and a way for someone to vote.
-  Future<void Function(String who, String poll, List<int> choices)> launch(Film f, List<HangoutMessage> said, Map<String, Map<String, PollVote>> votes) async {
+  Future<void Function(String who, String poll, List<int> choices)> launch(Film f, List<HangoutMessage> said, Map<String, Map<String, (List<int>, int)>> votes) async {
     final was = data.room, ch = was.channel, line = _Line(data.keys.id);
     final store = MemoryHangoutStore()
       ..keepRoster(ch.chatRoom, Roster.first(ch.owner, kind: ch.kind))
       ..keepMessages(ch.chatRoom, [for (final m in was.messages) if (m.thread == null) m, ...said])
-      ..keepVotes(ch.chatRoom, jsonEncode({for (final p in votes.entries) p.key: {for (final v in p.value.entries) v.key: v.value.toJson()}}));
-    final room = HangoutRoom(channel: ch, route: line, name: names[3], signer: KeysSigner(data.keys), store: store)..present.addAll(was.present);
+      ..keepVotes(ch.chatRoom, jsonEncode({for (final p in votes.entries) p.key: {for (final v in p.value.entries) v.key: [v.value.$1, v.value.$2]}}));
+    final room = HangoutRoom(channel: ch, route: line, name: names[3], signer: KeysSigner(data.keys), store: store);
+    for (final it in was.present.values) {
+      await room.greets(it);
+    }
     Voice.instance.putHangout(room);
     addTearDown(() => Voice.instance.putHangout(was));
     await f.open(size: const Size(1180, 760));
@@ -223,7 +227,7 @@ void main() {
     return (who, poll, choices) => line.heard.add((room: ch.chatRoom, from: who, bytes: NetCrypto.seal(ch.key, utf8.encode(jsonEncode({'t': 'vote', 'p': poll, 'c': choices, 'at': DateTime.now().millisecondsSinceEpoch})))));
   }
 
-  PollVote ago3(int choice, int seconds) => PollVote([choice], DateTime.now().millisecondsSinceEpoch - seconds * 1000);
+  (List<int>, int) ago3(int choice, int seconds) => ([choice], DateTime.now().millisecondsSinceEpoch - seconds * 1000);
 
   film('votes', 'A poll whose bars are the people in it', (f) async {
     final vote = await launch(f, [

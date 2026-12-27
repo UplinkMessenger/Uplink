@@ -7,6 +7,7 @@ library;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
@@ -31,8 +32,8 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
   final greet = m.greetSpace;
   final gap = SizedBox(height: t.space(6));
   String spaceName(String? seed) => seed == null ? 'None' : '# ${c.space(seed)?.name ?? ''}';
-  final chats = [for (final s in c.manifest.ordered) if (s.kind != SpaceKind.files) s];
-  final readOnly = [for (final s in c.manifest.ordered) if (readOnlyOf(s)) s];
+  final chats = [for (final s in c.spaces) if (s.kind != SpaceKind.files) s];
+  final readOnly = [for (final s in c.spaces) if (s.readOnly) s];
   void failed() => toast(context, 'Couldn\'t change the circle', tone: GlacierToastTone.danger);
 
   Future<void> setLanding(String? seed) async {
@@ -45,7 +46,6 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
     if (!edit) ...[SettingsCallout(child: Text('Whoever has Change the circle sets ${c.name}\'s welcome.')), SizedBox(height: t.space(4))],
     PaneSection(
       title: 'Welcome message',
-      description: const Tr('Shown to each new member at the top of the welcome space, which the circle opens on for them. Write {name} where their name goes.'),
       children: [
         SettingRow(
           key: const ValueKey('circle-welcome-text'),
@@ -106,7 +106,7 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
                     Choice('None', system == null ? Lucide.check : Lucide.x, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, null)),
                     for (final s in chats)
                       if (s.agentMode.allowsHumans)
-                        Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: readOnlyOf(s) ? null : 'It becomes read-only'),
+                        Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: s.readOnly ? null : 'It becomes read-only'),
                   ])
               : null,
         ),
@@ -114,8 +114,8 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
     ),
     gap,
     PaneSection(
-      title: 'Read-only spaces · ${readOnly.length}',
-      description: const Tr('Only the owner and admins can post in these: announcements, rules, system messages. The relay holds everyone else to it too. Make a space read-only in its settings.'),
+      title: 'Read-only spaces',
+      description: const Tr('Only the owner and admins can post in these. Make a space read-only in its settings.'),
       children: [
         if (readOnly.isEmpty) const SettingRowBox(child: Tr('None yet.')),
         for (final s in readOnly)
@@ -158,7 +158,7 @@ class _CircleWelcomeWordsState extends State<CircleWelcomeWords> {
 
   /// Hands the words back, trimmed (empty for no welcome), and closes the page.
   void _done() {
-    widget.then(_words.text.trim());
+    widget.then(core.screenForm(text: _words.text, busy: false, allowEmpty: true)!);
     Navigator.of(context).maybePop();
   }
 
@@ -372,7 +372,7 @@ class ReadOnlyAdminLine extends StatelessWidget {
       child: Row(children: [
         AppIcon(Lucide.megaphone, size: 13, color: t.color('app-ink-3')),
         SizedBox(width: t.space(1) + 2),
-        Expanded(child: Text('Read-only: only admins post here, everyone else reads', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+        Expanded(child: Tr('Only admins can post here', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
       ]),
     );
   }

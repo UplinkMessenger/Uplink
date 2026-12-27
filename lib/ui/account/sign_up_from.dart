@@ -14,11 +14,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../art/app_icon.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/signal.dart';
 import '../../inbox/telegram.dart';
@@ -30,7 +30,6 @@ import '../../me/picture_make.dart';
 import '../common/common.dart';
 import '../inbox/inbox_ui.dart' show inboxMark, openInboxSignIn;
 import '../people/me.dart' show NetworkMark;
-import '../people/profile_card.dart' show ProfileFace;
 import '../../l10n/words.dart';
 
 /// What an account someone has said of them, for a new profile.
@@ -50,31 +49,13 @@ class SignUpProfile {
   /// The picture as a profile keeps it (Me.setPicture), or null.
   final ProfilePicture? picture;
 
-  bool get isEmpty => name.isEmpty && username.isEmpty && status.isEmpty && bio.isEmpty && picture == null;
+  bool get isEmpty => core.accountProfileBlank(name: name, username: username, status: status, bio: bio, picture: picture != null);
 }
 
 /// [handle] as an Uplink username: lower case, letters, numbers, dots and underscores; '' where it can't be made one.
-String usernameFrom(String handle) {
-  final t = tidyHandle(handle).replaceAll(RegExp(r'[^a-z0-9._]'), '');
-  final cut = t.length > 20 ? t.substring(0, 20) : t;
-  return Me.goodUsername(cut) ? cut : '';
-}
+String usernameFrom(String handle) => core.entryProfile(source: '', name: '', handle: handle, status: '', bio: '').username;
 
-/// [status] cut to what a profile's status holds (Me.statusMost).
-String statusFrom(String status) {
-  final s = status.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (s.runes.length <= Me.statusMost) return s;
-  // Me counts code points. Leave room for the ellipsis without splitting an
-  // emoji, a combining mark or a joined sequence at the cutoff.
-  final prefix = StringBuffer();
-  var used = 0;
-  for (final character in s.characters) {
-    used += character.runes.length;
-    if (used >= Me.statusMost) break;
-    prefix.write(character);
-  }
-  return '${prefix.toString().trimRight()}…';
-}
+String statusFrom(String status) => core.entryProfile(source: '', name: '', handle: '', status: status, bio: '').status;
 
 /// For a test: what brings a picture's bytes down from an address.
 @visibleForTesting
@@ -83,17 +64,19 @@ Future<Uint8List?> Function(String url) fetchPicture = _fetch;
 /// The bytes at [url], over https only; null where it can't be had, takes too long, or is over 8 MB.
 Future<Uint8List?> _fetch(String url) async {
   final u = Uri.tryParse(url);
-  if (u == null || u.scheme != 'https') return null;
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  final photo = core.entryPhoto(u?.scheme ?? '');
+  if (u == null || photo == null) return null;
+  final client = HttpClient()..connectionTimeout = Duration(milliseconds: photo.connect);
   try {
     final req = await client.getUrl(u);
-    final res = await req.close().timeout(const Duration(seconds: 20));
-    if (res.statusCode != 200) return null;
+    final wait = Duration(milliseconds: photo.wait);
+    final res = await req.close().timeout(wait);
+    if (!core.accountPhotoAccept(res.statusCode, 0)) return null;
     final b = BytesBuilder(copy: false);
-    await for (final chunk in res.timeout(const Duration(seconds: 20))) {
+    await for (final chunk in res.timeout(wait)) {
       b.add(chunk);
       // A profile picture is small; anything this large is not one.
-      if (b.length > 8 * 1024 * 1024) return null;
+      if (!core.accountPhotoAccept(res.statusCode, b.length)) return null;
     }
     return b.takeBytes();
   } catch (_) {
@@ -106,47 +89,57 @@ Future<Uint8List?> _fetch(String url) async {
 /// A picture, from a file on this device or an address, as a profile keeps it; null where there is none to be had.
 Future<ProfilePicture?> profilePictureFrom({String? path, String? url}) async {
   Uint8List? bytes;
-  try {
-    if (path != null && path.isNotEmpty && File(path).existsSync()) bytes = await File(path).readAsBytes();
-  } catch (_) {}
-  if (bytes == null && url != null && url.isNotEmpty) bytes = await fetchPicture(url);
-  if (bytes == null || bytes.isEmpty) return null;
-  try {
-    return await profilePictureOf(bytes);
-  } catch (_) {
-    return null;
+  core.SignupImage? tried;
+  while (true) {
+    final action = core.entryPicture(path: path, url: url, tried: tried, bytes: bytes?.length);
+    tried = action;
+    switch (action) {
+      case core.SignupImage.local:
+        try {
+          bytes = await File(path!).readAsBytes();
+        } catch (_) {}
+      case core.SignupImage.remote:
+        bytes = await fetchPicture(url!);
+      case core.SignupImage.decode:
+        try {
+          return await profilePictureOf(bytes!);
+        } catch (_) {
+          return null;
+        }
+      case core.SignupImage.omit:
+        return null;
+    }
   }
 }
 
 /// What [p] (a network's own profile of the account signed in there) gives a new profile.
 Future<SignUpProfile> signUpFromInbox(String from, InboxProfile p) async {
-  final status = [p.status, if (from == 'Signal') p.bio].where((x) => x.trim().isNotEmpty).join(' ');
+  final profile = core.entryProfile(source: from, name: p.name, handle: p.username, status: p.status, bio: p.bio);
   return SignUpProfile(
     from: from,
-    name: p.name.trim(),
-    username: usernameFrom(p.username),
-    // Signal's About line is its status; Telegram's bio is the nearest it has to one.
-    status: statusFrom(from == 'Signal' ? status : (p.bio.isNotEmpty ? p.bio : p.status)),
-    bio: from == 'Telegram' ? p.bio.trim() : '',
+    name: profile.name,
+    username: profile.username,
+    status: profile.status,
+    bio: profile.bio,
     picture: await profilePictureFrom(path: p.avatar),
   );
 }
 
 /// What Discord's sign-in gave: its username, and its name and picture where it said them.
-Future<SignUpProfile> signUpFromDiscord(String handle, Map<String, String> about) async => SignUpProfile(
-      from: 'Discord',
-      name: (about['name'] ?? '').trim(),
-      username: usernameFrom(handle),
-      picture: await profilePictureFrom(url: about['picture']),
-    );
+Future<SignUpProfile> signUpFromDiscord(String handle, Map<String, String> about) async {
+  final profile = core.entryProfile(source: 'Discord', name: about['name'] ?? '', handle: handle, status: '', bio: '');
+  return SignUpProfile(
+    from: 'Discord',
+    name: profile.name,
+    username: profile.username,
+    picture: await profilePictureFrom(url: about['picture']),
+  );
+}
 
 /// The ways to start from an account that this device and the relay server have: Discord where the server signs in
 /// with it, Telegram and Signal where this build has them.
-List<String> signUpSources() => [
-      if (Me.instance.ways['discord'] == 'signin') 'discord',
-      if (Inbox.instance.named('telegram') is Telegram) 'telegram',
-      if (Inbox.instance.named('signal') is Signal) 'signal',
-    ];
+List<String> signUpSources() =>
+    core.entrySources(discord: Me.instance.ways['discord'] == 'signin', telegram: Inbox.instance.named('telegram') is Telegram, signal: Inbox.instance.named('signal') is Signal);
 
 /// Starts from [source]: signs in or connects there, and reads the profile. Null where it was left unfinished.
 Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
@@ -163,15 +156,19 @@ Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
       }
       if (n.state != InboxState.ready) return null;
       // Signal's profile comes a moment after the link: asked a few times.
-      InboxProfile? p;
-      for (var i = 0; i < 4 && (p == null || p.name.isEmpty); i++) {
-        if (i > 0) await Future<void>.delayed(const Duration(seconds: 2));
+      final replies = <InboxProfile?>[];
+      while (true) {
+        final next = core.entryProfileRead([for (final p in replies) p?.name.isNotEmpty]);
+        final delay = next.wait;
+        if (delay == null) {
+          final index = next.keep;
+          if (index == null) return SignUpProfile(from: n.name);
+          return signUpFromInbox(n.name, replies[index]!);
+        }
+        if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
         if (!context.mounted || n.state != InboxState.ready) return null;
-        // A later failed read must not discard a username or bio already received.
-        p = await n.ownProfile().catchError((_) => null) ?? p;
+        replies.add(await n.ownProfile().catchError((_) => null));
       }
-      if (p == null) return SignUpProfile(from: n.name);
-      return signUpFromInbox(n.name, p);
   }
   return null;
 }
@@ -223,13 +220,15 @@ class _SignUpFromSectionState extends State<SignUpFromSection> {
             key: ValueKey('sign-up-from-$id'),
             icon: n != null ? inboxMark(n) : NetworkMark(networkOf('discord')),
             label: 'Sign up with $name',
-            hint: Text(busy
-                ? (id == 'discord' ? 'Finish signing in in your browser…' : 'Reading your $name profile…')
-                : id == 'discord'
-                    ? 'Your Discord username, name and picture, and Discord linked to your profile'
-                    : id == 'telegram'
-                        ? 'Your Telegram name, username, picture and bio, and your Telegram chats here'
-                        : 'Your Signal name, picture and About, and your Signal chats here'),
+            hint: Text(
+              busy
+                  ? (id == 'discord' ? 'Finish signing in in your browser…' : 'Reading your $name profile…')
+                  : id == 'discord'
+                  ? 'Your Discord username, name and picture, and Discord linked to your profile'
+                  : id == 'telegram'
+                  ? 'Your Telegram name, username, picture and bio, and your Telegram chats here'
+                  : 'Your Signal name, picture and About, and your Signal chats here',
+            ),
             value: busy ? const GhostSpinner(size: 16) : null,
             onPress: _busy == null ? () => _start(id) : null,
           );
@@ -242,43 +241,6 @@ class _SignUpFromSectionState extends State<SignUpFromSection> {
           children: [for (final id in sources) row(id)],
         );
       },
-    );
-  }
-}
-
-/// What was filled in, shown above the form: the picture, the name and status, where it came from, and a way to undo.
-class SignUpFilled extends StatelessWidget {
-  const SignUpFilled({super.key, required this.profile, required this.onClear});
-  final SignUpProfile profile;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final p = profile;
-    final face = ProfileFace(name: p.name.isNotEmpty ? p.name : p.username, picture: p.picture?.sharp, size: t.lenOf('3rem'));
-    return PaneSection(
-      key: const ValueKey('sign-up-filled'),
-      children: [
-        SettingRowBox(
-          child: Padding(
-            padding: EdgeInsets.all(t.space(3)),
-            child: Row(children: [
-              face,
-              SizedBox(width: t.space(3)),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(p.name.isNotEmpty ? p.name : (p.username.isNotEmpty ? '@${p.username}' : 'From ${p.from}'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
-                  if (p.status.isNotEmpty) Text(p.status, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
-                  Text('From ${p.from}', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                ]),
-              ),
-              IconTap(key: const ValueKey('sign-up-filled-clear'), icon: Lucide.x, label: 'Don\'t use this', onPressed: onClear),
-            ]),
-          ),
-        ),
-      ],
     );
   }
 }

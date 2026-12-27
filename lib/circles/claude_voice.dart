@@ -14,11 +14,12 @@
 library;
 
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';
@@ -36,16 +37,17 @@ abstract class ClaudeSpeaker {
 
 /// Claude's own identity and its connection to the relay, on the device that answers.
 class ClaudeVoice implements ClaudeSpeaker {
-  ClaudeVoice({required this.secrets, this.assistant = Assistant.claude, HubCarrier Function(NetSigner signer)? hubFor}) : _hubFor = hubFor ?? _appHub;
+  ClaudeVoice({required this.secrets, this.assistant = Assistant.claude, HubCarrier Function(NetSigner signer)? hubFor})
+    : _hubFor = hubFor ?? _appHub;
 
   final FsStore secrets;
   final HubCarrier Function(NetSigner signer) _hubFor;
 
   final Assistant assistant;
-  String get _keyName => '${assistant.name}_identity';
+  String get _keyName => core.circleSecrets(assistant.who, '').identity;
 
   /// How long a space's chat may take to be joined before the answer goes the old way.
-  static const joinWithin = Duration(seconds: 15);
+  static final joinWithin = Duration(milliseconds: core.circleAssistantLimits().join);
 
   NetKeys? _keys;
   HubCarrier? _hub;
@@ -58,7 +60,7 @@ class ClaudeVoice implements ClaudeSpeaker {
     try {
       kept = await secrets.read(_keyName);
     } catch (_) {}
-    if (kept != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(kept)) return _keys = NetKeys.fromScalar(NetCrypto.unhex(kept));
+    if (core.circleVoiceScalar(kept)) return _keys = NetKeys.fromScalar(NetCrypto.unhex(kept!));
     final made = NetKeys.generate();
     try {
       await secrets.write(_keyName, NetCrypto.hex(made.scalar));
@@ -75,15 +77,24 @@ class ClaudeVoice implements ClaudeSpeaker {
     final signer = KeysSigner(k);
     final hub = _hub ??= _hubFor(signer);
     unawaited(hub.start());
-    final room = _rooms[channel.seed] ??= HangoutRoom(channel: channel, route: HubVoiceRoute(hub), name: assistant.label, signer: signer, store: MemoryHangoutStore(), bare: true);
+    final room = _rooms[channel.seed] ??= HangoutRoom(
+      channel: channel,
+      route: HubVoiceRoute(hub),
+      name: assistant.label,
+      signer: signer,
+      store: HangoutStore.passing(),
+      bare: true,
+    );
     // Held since an earlier answer: the space may have been opened to websites or closed since, which says what its words
     // are sealed with.
     if (room.channel != channel || room.channel.web != channel.web) room.updateChannel(channel);
     if (!room.reached) {
       unawaited(room.open());
-      final until = DateTime.now().add(joinWithin);
-      while (!room.reached && DateTime.now().isBefore(until)) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+      final started = DateTime.now();
+      while (true) {
+        final ms = core.circleWaitForVoice(room.reached, DateTime.now().difference(started).inMilliseconds);
+        if (ms == null) break;
+        await Future<void>.delayed(Duration(milliseconds: ms));
       }
     }
     return room.reached ? room : null;
@@ -92,7 +103,7 @@ class ClaudeVoice implements ClaudeSpeaker {
   /// The app's relay, as the app reaches it, with its pass phrase where it has one.
   static HubCarrier _appHub(NetSigner signer) {
     final app = Net.instance.hub;
-    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer);
+    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer, core: app?.core);
     hub.pass = app?.pass;
     return hub;
   }
@@ -103,7 +114,7 @@ class ClaudeVoice implements ClaudeSpeaker {
       await r.close();
     }
     _rooms.clear();
-    await _hub?.stop();
+    await _hub?.dispose();
     _hub = null;
   }
 

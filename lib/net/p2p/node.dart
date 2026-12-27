@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 /// The direct network as the app holds it (docs/network/open-network.md, section 2).
 ///
@@ -71,21 +73,18 @@ class Whereabouts {
   /// Whether it says nothing of where: no link helper and no address.
   bool get isEmpty => helper == null && addresses.isEmpty;
 
-  Map<String, dynamic> toJson() => {'r': ?helper, if (addresses.isNotEmpty) 'a': addresses, 't': at};
+  String get wire => rust.nodeHintText((helper: helper, addresses: addresses, at: at));
+  Map<String, dynamic> toJson() => jsonDecode(wire) as Map<String, dynamic>;
 
   /// Null where [j] isn't one. No more than [mostAddresses] are kept, none longer than 64 characters: it comes from
   /// someone else's device.
   static Whereabouts? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final r = j['r'], a = j['a'], t = j['t'];
-    if (r != null && (r is! String || r.length > 200 || !r.startsWith('https://'))) return null;
-    final list = <String>[];
-    if (a is List) {
-      for (final x in a) {
-        if (x is String && x.length <= 64 && list.length < mostAddresses) list.add(x);
-      }
+    try {
+      final hint = rust.nodeHint(jsonEncode(j));
+      return hint == null ? null : Whereabouts(helper: hint.helper, addresses: List.unmodifiable(hint.addresses), at: hint.at);
+    } on JsonUnsupportedObjectError {
+      return null;
     }
-    return Whereabouts(helper: r as String?, addresses: List.unmodifiable(list), at: t is num ? t.toInt() : 0);
   }
 
   static const mostAddresses = 8;
@@ -268,4 +267,4 @@ class P2pError implements Exception {
 }
 
 /// Whether [s] is a node id: 64 hex digits, lower case.
-bool isNodeId(Object? s) => s is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(s);
+bool isNodeId(Object? s) => s is String && rust.nodeValid(s);

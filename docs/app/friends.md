@@ -58,7 +58,7 @@ Run `flutter test test/friends/introductions_test.dart` for the synthetic three-
   voice messages, reactions and anything to a group still go as they did.
 - It is **kept with the phone's own messages** on both phones (a row among the texts, sealed as an encrypted text
   is), so the conversation, the list, search, notifications and a paired computer show it with nothing new to read.
-  Which rows went this way is remembered apart (the newest 4000), and they wear a globe beside the lock.
+  Which rows went this way is remembered apart (the newest 4000), and they are drawn as lines, not bubbles.
 - Sending: "sending" as it is handed over, "delivered" when their app says it has it, however late. Where no route
   takes it, it is taken back and goes as the encrypted text it would have been. Nothing is lost for want of a relay.
 - **A friend whose app is closed.** The relay server keeps it (seven days). One data text follows, in the clear,
@@ -69,7 +69,7 @@ Run `flutter test test/friends/introductions_test.dart` for the synthetic three-
 ## Not yet
 
 - From a paired computer what is written to a friend goes as a text: the routes are the phone's Dart side, which a
-  computer does not reach. The computer shows where the two stand and the globe on what went by the internet.
+  computer does not reach. The computer shows where the two stand, and what went by the internet as lines.
 - Pictures and the rest between friends; groups of friends; showing the words in the wake's notification (the phone
   would fetch from the relay server without its screens).
 - **Not run between two real phones.** `test/friends/friends_test.dart` (two installs standing in), `FriendsTest.kt` (the

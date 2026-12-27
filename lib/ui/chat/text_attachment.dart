@@ -4,6 +4,7 @@
 /// reads its kind, save it, share it (lib/files/file_platform.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -16,35 +17,37 @@ import '../../platform_info.dart';
 import '../../files/file_platform.dart';
 import '../../files/received_file.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../sms.dart';
 import 'chat_text_file.dart';
 import '../common/common.dart';
 import 'received_file_ui.dart';
 
 /// What a file of [type] is called where it has no name, and the ending its file goes by.
-({String label, String ending}) textFileKind(String type) => switch (type.toLowerCase().split(';').first.trim()) {
-      'text/x-vcard' || 'text/vcard' || 'text/directory' => (label: 'Contact card', ending: 'vcf'),
-      'text/calendar' || 'text/x-vcalendar' => (label: 'Calendar invitation', ending: 'ics'),
-      'application/pdf' => (label: 'PDF', ending: 'pdf'),
-      'text/markdown' || 'text/x-markdown' => (label: 'Markdown', ending: 'md'),
-      'text/plain' => (label: 'Text file', ending: 'txt'),
-      'application/zip' => (label: 'Zip file', ending: 'zip'),
-      // A picture this device can't draw, shown as its file (GMFB-60): kept under an ending another app knows it by.
-      'image/heic' || 'image/heif' => (label: 'Picture', ending: 'heic'),
-      'image/svg+xml' => (label: 'Picture', ending: 'svg'),
-      'application/msword' => (label: 'Word document', ending: 'doc'),
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => (label: 'Word document', ending: 'docx'),
-      'application/vnd.ms-excel' => (label: 'Spreadsheet', ending: 'xls'),
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => (label: 'Spreadsheet', ending: 'xlsx'),
-      _ => (label: 'File', ending: 'bin'),
-    };
+({String label, String ending}) textFileKind(String type) {
+  final ending = core.chatTextSuffix(type);
+  // Keep the English label for the fallback filename. Translate only when drawn.
+  return (
+    ending: ending,
+    label: switch (ending) {
+      'vcf' => 'Contact card',
+      'ics' => 'Calendar invitation',
+      'pdf' => 'PDF',
+      'md' => 'Markdown',
+      'txt' => 'Text file',
+      'zip' => 'Zip file',
+      'heic' || 'svg' => 'Picture',
+      'doc' || 'docx' => 'Word document',
+      'xls' || 'xlsx' => 'Spreadsheet',
+      _ => 'File',
+    },
+  );
+}
 
-/// The name [a]'s file is kept and saved under: its own, with nothing of a path in it, or its kind's.
+/// A safe leaf name for keeping a received attachment.
 String textFileName(Attachment a) {
   final kind = textFileKind(a.type);
-  final own = (a.name ?? '').split(RegExp(r'[/\\]')).last.replaceAll(RegExp(r'[\x00-\x1f:*?"<>|]'), '').trim();
-  if (own.isEmpty || own == '.' || own == '..') return '${kind.label}.${kind.ending}';
-  return own.contains('.') ? own : '$own.${kind.ending}';
+  return core.chatTextName(name: a.name, label: kind.label, ending: kind.ending);
 }
 
 class TextAttachmentPill extends StatefulWidget {
@@ -134,13 +137,14 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
         ),
       );
     }
+    final label = kind.label.t;
     final named = (_a.name ?? '').trim();
     final ink = widget.ink;
     return GlacierPressable(
       key: ValueKey('text-file-${_a.id}'),
       onPressed: _press,
       onLongPress: _press,
-      semanticLabel: '${named.isEmpty ? kind.label : named}. Open, save or share',
+      semanticLabel: '${named.isEmpty ? label : named}. Open, save or share',
       builder: (context, state) => Container(
         margin: EdgeInsets.only(bottom: t.space(1)),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
@@ -152,8 +156,8 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
             SizedBox(width: t.space(2)),
             Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(named.isEmpty ? kind.label : named, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-                Text(named.isEmpty || kind.label == 'File' ? 'Tap to open or save' : '${kind.label} · Tap to open or save', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
+                Text(named.isEmpty ? label : named, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                if (named.isNotEmpty && kind.label != 'File') Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
               ]),
             ),
           ]),

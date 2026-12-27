@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/files/file_platform.dart';
+import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
@@ -33,6 +34,7 @@ import 'package:ghost_messaging/ui/calls/video_engine.dart';
 
 import '../support/fake_video.dart';
 import '../support/list_harness.dart';
+import 'file_turns.dart';
 
 /// Echo the store's own file operations after the single file seeded by put().
 /// This keeps the real list, permission checks and folder reconciliation in the widget tests.
@@ -121,6 +123,35 @@ class _AudioStore extends _PictureStore {
 }
 
 void main() {
+  testWidgets('relay replies finish on the widget clock, enforce the byte limit and cancel idle reads', (tester) async {
+    Future<Uint8List> read(Stream<List<int>> body) => FilesApi.readBody((status: 200, body: body), 2);
+    Uint8List? received;
+    unawaited(read(Stream<List<int>>.value([1, 2])).then<void>((bytes) => received = bytes));
+    await tester.pump();
+    expect(received, [1, 2]);
+    Object? overflow;
+    unawaited(read(Stream<List<int>>.fromIterable([[1], [2, 3]])).then<void>(
+      (_) => fail('An overlong response was accepted'),
+      onError: (Object error) => overflow = error,
+    ));
+    await tester.pump();
+    expect(overflow, isA<FilesError>());
+
+    final silent = StreamController<List<int>>();
+    Object? timeout;
+    unawaited(read(silent.stream).then<void>(
+      (_) => fail('An idle response was accepted'),
+      onError: (Object error) => timeout = error,
+    ));
+    await tester.pump();
+    expect(silent.hasListener, isTrue);
+    await tester.pump(filesIdle);
+    expect(timeout, isA<TimeoutException>());
+    expect(silent.hasListener, isFalse);
+    unawaited(silent.close());
+    await tester.pump();
+  });
+
   group('the Files space screen', () {
     const space = VoiceChannel(seed: '9191919191919191919191919191919191919191919191919191919191919191', name: 'Drop box', kind: SpaceKind.files);
     late Directory dir;
@@ -154,7 +185,7 @@ void main() {
 
     Future<void> withFolders(WidgetTester tester, SpaceFile owned) async {
       final transport = _FolderTransport(me.id);
-      await tester.runAsync(store.clear);
+      await finishFileTurns(tester, store.clear());
       store = FilesStore.forTest(
         base: Uri.parse('https://files.test/files'),
         signer: me,
@@ -185,12 +216,16 @@ void main() {
       await settle(t);
       await choose(t, 'Move to folder');
       await choose(t, 'The top of the space');
+      expect(store.of(space).error, isNull);
+      expect(store.of(space).seq, 2);
       expect(store.of(space).files[owned.id]!.folder, 'Summer');
       expect(find.byKey(const ValueKey('crumb-Summer')), findsOneWidget);
       await t.tap(find.bySemanticsLabel('Folder options'));
       await settle(t);
       await choose(t, 'Delete');
       await choose(t, "Delete the folder, keep what's in it");
+      expect(store.of(space).error, isNull);
+      expect(store.of(space).seq, 3);
       expect(store.of(space).files[owned.id]!.folder, isNull);
       expect(rows(), ['agenda.txt']);
       expect(find.byKey(const ValueKey('crumb-Summer')), findsNothing);
@@ -828,7 +863,8 @@ void main() {
       // The top: its folder first, then its own files, newest first.
       expect(find.byType(FolderRow), findsOneWidget);
       expect(rows(), ['b.png', 'notes.md'], reason: 'newest first, A.pdf in Work');
-      expect(find.text('3 files · 1 KB'), findsWidgets);
+      expect(find.text('3 files'), findsWidgets);
+      expect(find.byKey(const ValueKey('folder-all')), findsNothing, reason: 'nothing to go back to');
       expect(find.byKey(const ValueKey('files-quota')), findsOneWidget);
       // Search: on a phone a magnifier in the controls' row, the field once it is pressed. It looks in every folder.
       expect(find.byType(EditableText), findsNothing);

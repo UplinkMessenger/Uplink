@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="plugin_quiet_hours">on</string>
+    <string name="app_lock_hide">open</string>
+    <string name="notify_hush">{&quot;kinds&quot;:{&quot;groups&quot;:false,&quot;networks&quot;:true,&quot;spamFirst&quot;:true,&quot;weakNeeded&quot;:2,&#10;                &quot;list&quot;:[{&quot;id&quot;:&quot;political&quot;,&quot;hide&quot;:true,&quot;words&quot;:[]}]},&quot;spam&quot;:null,&quot;filed&quot;:{&quot;41&quot;:false}}</string>
+    <string name="notif_preview">on</string>
+    <string name="plugin_quiet">on</string>
+</map>

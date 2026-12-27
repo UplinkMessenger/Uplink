@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,16 +6,19 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
-import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
+
+import '../support/chunk_seal.dart';
 
 /// A relay that takes uploads, and answers [odd] of its own requests with something no relay says.
 class _Relay {
   _Relay(this.http);
   final HttpServer http;
   String? odd;
+  final firstPiece = Completer<void>();
+  Completer<void>? pauseFirst;
   final blobs = <String, BytesBuilder>{};
 
   static Future<_Relay> start() async {
@@ -31,6 +35,10 @@ class _Relay {
         answer = {'id': id};
       } else if (q.method == 'PUT' && path.contains('blobs')) {
         step = 'piece';
+        if (!r.firstPiece.isCompleted) {
+          r.firstPiece.complete();
+          await r.pauseFirst?.future;
+        }
         final blob = r.blobs[path.last]!;
         if (r.odd != step) blob.add(body);
         answer = {'have': blob.length};
@@ -68,6 +76,8 @@ void main() {
     space = VoiceChannel.make('Trip', owner: NetCrypto.hex(me.publicKey));
   });
   tearDown(() async {
+    if (relay.pauseFirst case final pause? when !pause.isCompleted) pause.complete();
+    await store.clear();
     await relay.http.close(force: true);
     tmp.deleteSync(recursive: true);
   });
@@ -77,8 +87,36 @@ void main() {
     return OutgoingFile(path: f.path, name: name, size: size, mime: 'application/octet-stream');
   }
 
-  Future<SpaceFile> send(OutgoingFile f) =>
-      store.uploadForChat(space, f, byName: 'Me', thumbMost: 0, moved: () {}).timeout(const Duration(seconds: 10));
+  Future<SpaceFile> send(OutgoingFile f) => store.uploadForChat(space, f, byName: 'Me', thumbMost: 0, moved: () {}).timeout(const Duration(seconds: 10));
+
+  test('a queue write failure stops the file before the first piece and keeps the original', () async {
+    final original = file('work.bin', 1024);
+    Directory('${tmp.path}/data/queue.json.tmp').createSync(recursive: true);
+    final stopped = Completer<void>();
+    store.addListener(() {
+      if (!stopped.isCompleted && store.transfers.firstOrNull?.state == TransferState.failed) stopped.complete();
+    });
+    store.upload(space, [original.path]);
+    await stopped.future.timeout(const Duration(seconds: 10));
+    expect(relay.firstPiece.isCompleted, isFalse);
+    expect(File(original.path).lengthSync(), original.size);
+    expect(store.transfers.single.retryable, isTrue);
+  });
+
+  test('a chat attachment finishes beside a file paused in its first request', () async {
+    final large = file('long.bin', 300 * 1024);
+    relay.pauseFirst = Completer<void>();
+    store.upload(space, [large.path]);
+    await relay.firstPiece.future.timeout(const Duration(seconds: 10));
+    final queue = jsonDecode(File('${tmp.path}/data/queue.json').readAsStringSync()) as List;
+    expect(queue.single['k'], isNotEmpty);
+    expect(queue.single['b'], relay.blobs.keys.first);
+    final sent = await send(file('message.bin', 8));
+    expect(sent.size, 8);
+    expect(store.transfers.first.state, TransferState.running);
+    await store.cancel(store.transfers.first);
+    relay.pauseFirst!.complete();
+  });
 
   for (final step in ['space', 'room', 'piece']) {
     test('an answer to "$step" that no relay gives stops the upload with Try again, and trying again sends it', () async {
@@ -95,7 +133,7 @@ void main() {
       relay.odd = null;
       for (final again in [f, after]) {
         final got = await send(again);
-        final plain = FileSeal.openRun(OpenRun(key: got.key, prefix: got.prefix, fileId: got.id, size: got.size, first: 0, sealed: relay.blobs[got.id]!.toBytes()));
+        final plain = openRun(key: got.key, prefix: got.prefix, fileId: got.id, size: got.size, first: 0, sealed: relay.blobs[got.id]!.toBytes());
         expect(plain, orderedEquals(File(again.path).readAsBytesSync()));
       }
     });

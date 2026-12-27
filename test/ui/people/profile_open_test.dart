@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 
-import 'package:uplink_crypto/packet.dart' show Envelope;
+import 'package:uplink_core/uplink_core.dart' show NameKind;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/ui/chat/composer_box.dart' show ComposerBox;
@@ -13,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierContext;
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
@@ -21,7 +20,9 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// (The space below is the mentions test's own.) Mentions in a space's chat on the screen: "@" in the composer offers
 /// the space's people, the one picked goes in as "@Name" and is sent with
@@ -74,37 +75,10 @@ class _Route implements VoiceRoute {
   return (room: HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store), route: route);
 }
 
-
-/// A friends list holding Maya as a friend, and nothing more.
-class _Friends implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([
-        {'u': 'maya', 'i': _maya, 'k': 'k', 'n': 'Maya Chen', 's': 'yes', 'st': 'Out walking'},
-      ]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
 /// Faces and names open the profile card.
 void main() {
   setUp(() async {
-    Buddies.instance = Buddies(_Friends());
+    Buddies.instance = Buddies(ListedFriends(const [Buddy(username: 'maya', id: _maya, key: 'k', name: 'Maya Chen', status: 'Out walking')]));
     await Buddies.instance.start();
   });
   tearDown(() => Buddies.instance = null);
@@ -131,21 +105,11 @@ void main() {
     });
   }
 
-  // The name watch (lib/net/name_watch.dart; docs/network/open-network.md, section 3): the relay now gives a friend's username to
+  // The watch on names (docs/network/open-network.md, section 3): the relay now gives a friend's username to
   // another key, and their card says so; they are still who was added.
   testWidgets('a friend whose username the relay now gives to another account: their card says so in its own ink, with the usual reason, and that they are still who you added', (tester) async {
-    final kept = {
-      NameWatch.keptName: jsonEncode({
-        'me': 'me',
-        'r': {
-          '': {
-            'x': {_maya: ['maya', 'c' * 32, DateTime(2026, 11, 22).millisecondsSinceEpoch, 'friend']},
-          },
-        },
-      }),
-    };
-    NameWatch.instance = NameWatch(me: () => 'me', username: () => 'me', friends: () => [const WatchedName('maya', _maya, 'k')], whois: (_) async => null, tell: (_, _) async {}, read: (n) => kept[n] ?? '', write: (n, v) => kept[n] = v, now: DateTime.now, timer: (_, _) => Timer(Duration.zero, () {}))..start();
-    addTearDown(() => NameWatch.instance = null);
+    final change = (username: 'maya', other: 'c' * 32, at: DateTime(2026, 11, 22).millisecondsSinceEpoch, kind: NameKind.friend, by: null);
+    Buddies.instance.names.value = (own: null, told: const [], friends: [(friend: _maya, change: change)], asked: 0, watched: 1);
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
     await room.open();
@@ -164,7 +128,6 @@ void main() {
     await tester.tap(find.text('Kevin Moss').first);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const ValueKey('profile-name-watch')), findsNothing);
-    NameWatch.instance!.dispose();
     await tester.pump(const Duration(seconds: 1));
   });
 
@@ -195,8 +158,8 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
     const worn = Cosmetics(nameplate: 'crystal-valley', decoration: 'crystal-valley', frame: 'crystal-valley');
-    room.present[_maya] = const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: worn);
     await room.open();
+    await room.greets(const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: worn));
     const out = '../build/profile-plate';
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'valley-chat', dark: true, dir: out);
     await tester.tap(find.byKey(const ValueKey('flat-line-plate')).first);
@@ -224,8 +187,8 @@ void main() {
     addTearDown(() => CosmeticArt.instance.reset());
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
-    room.present[_maya] = const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(nameplate: 'galaxy-5-prismatic-uplink', frame: 'space-station'));
     await room.open();
+    await room.greets(const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(nameplate: 'galaxy-5-prismatic-uplink', frame: 'space-station')));
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'profile-plate', dark: true, dir: '../build/profile-plate');
     await tester.tap(find.byKey(const ValueKey('flat-line-plate')).first);
     for (var i = 0; i < 4; i++) {
@@ -250,8 +213,8 @@ void main() {
     testWidgets('their profile effect covers the entire card inside the frame ($worn${effect.isEmpty ? '' : ', $effect'})', (tester) async {
       final h = await SpaceHarness.load(tester);
       final (:room, route: _) = _room();
-      room.present[_maya] = HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(frame: worn, effect: effect));
       await room.open();
+      await room.greets(HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(frame: worn, effect: effect)));
       await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'profile-spine', size: SpaceHarness.computer, dark: true, dir: '../build/profile-plate');
       await tester.tap(find.text('Maya Chen').first);
       for (var i = 0; i < 4; i++) {
@@ -278,7 +241,7 @@ void main() {
   }
 
   for (final dark in [false, true]) {
-  testWidgets('the card has a banner, a portrait and badges in a tray and by name (${dark ? 'dark' : 'light'})', (tester) async {
+  testWidgets('the card has a banner, a portrait and its badges once, by name (${dark ? 'dark' : 'light'})', (tester) async {
     SpecialBadges.instance.reset();
     addTearDown(SpecialBadges.instance.reset);
     final h = await SpaceHarness.load(tester);
@@ -297,10 +260,9 @@ void main() {
       expect(face.top, lessThan(banner.bottom));
       expect(face.bottom, greaterThan(banner.bottom));
     }
-    expect(find.byKey(const ValueKey('profile-badge-tray')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-founder')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-bughunter')), findsOneWidget);
-    expect(find.text('Founder'), findsOneWidget, reason: 'by name in the panel');
+    expect(find.text('Founder'), findsOneWidget);
     expect(find.text('Bug hunter'), findsOneWidget);
     await h.again(tester, 'profile-badges-card', dark: dark);
     await tester.pump(const Duration(seconds: 1));

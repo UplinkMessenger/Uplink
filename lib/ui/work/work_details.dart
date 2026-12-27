@@ -2,6 +2,7 @@
 /// its title.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -98,8 +99,6 @@ class _WorkDetailsState extends State<WorkDetails> {
   }
 
   /// Whether this may be changed from here: read with an account of the person's, and not switched off.
-  bool _mayChange(AppState app) => !widget.entry.still && !item.copied && item.account.isNotEmpty && app.flag(WorkPrefs.edits);
-
   Future<void> _run(String what, Future<void> Function(Work) run, String done) async {
     if (_busy != null) return;
     final work = WorkHere.of(AppState.of(context));
@@ -133,8 +132,8 @@ class _WorkDetailsState extends State<WorkDetails> {
   }
 
   void _comment(WorkAct act) {
-    final words = _words.text.trim();
-    if (words.isEmpty) return;
+    final words = core.workPanelComment(_words.text);
+    if (words == null) return;
     _run(act.id, (w) => w.act(item, act, words: words).then((_) {
           _words.clear();
           if (mounted) setState(() => _writing = false);
@@ -164,9 +163,15 @@ class _WorkDetailsState extends State<WorkDetails> {
     final t = context.tokens, app = AppState.of(context);
     final ink = t.color('app-ink'), ink2 = t.color('app-ink-2'), ink3 = t.color('app-ink-3');
     final small = pageText(t, t.fontSize('sm'), color: ink, height: 1.35), muted = pageText(t, t.fontSize('sm'), color: ink2, height: 1.35);
-    final gap = t.space(2), may = _mayChange(app);
-    final acts = [for (final a in item.acts) if (a.does == WorkDoes.open || a.does == WorkDoes.copy || may) a];
-    final comment = acts.where((a) => a.does == WorkDoes.comment).firstOrNull;
+    final plan = core.workPanel((
+      still: widget.entry.still, copied: item.copied, account: item.account.isNotEmpty, edits: app.flag(WorkPrefs.edits),
+      ownable: item.ownable, assigned: item.owner != null,
+      actions: [for (final a in item.acts) a.does.name],
+      fields: [for (final f in item.fields) (name: f.name, state: f.state != null, filled: f.value.isNotEmpty, editable: f.canChange)],
+    ));
+    final gap = t.space(2), may = plan.change;
+    final acts = [for (final i in plan.actions) item.acts[i]];
+    final comment = plan.comment == null ? null : item.acts[plan.comment!];
     final design = item.link.service == WorkService.figma;
 
     Widget field(WorkField f) {
@@ -188,10 +193,10 @@ class _WorkDetailsState extends State<WorkDetails> {
       );
     }
 
-    final shownFields = [for (final f in item.fields) if (f.state != null || f.value.isNotEmpty || f.canChange && may) f];
+    final shownFields = [for (final i in plan.fields) item.fields[i]];
     final fields = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       for (final f in shownFields) field(f),
-      if (item.ownable && item.owner == null && !item.copied && !shownFields.any((f) => f.name == 'Assigned to'))
+      if (plan.unassigned)
         Row(children: [
           SizedBox(width: t.lenOf('8rem'), child: Text('Assigned to'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted)),
           SizedBox(width: gap),

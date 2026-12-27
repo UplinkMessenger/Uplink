@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
@@ -25,28 +25,21 @@ class McpImageCodex implements McpImageTools {
   final String owner;
   final Directory? _testHome;
   final Uri _endpoint;
-  static bool get supported => PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux;
-  List<String> get _tools => [provider.profile.tool, ...provider.profile.statusTools];
+  static core.PictureProgram get _program => core.pictureProgram(PlatformInfo.operatingSystem);
+  static bool get supported => _program.supported;
   static String get _binary {
-    if (PlatformInfo.isMacOS) {
-      for (final path in const [
-        '/opt/homebrew/bin/codex',
-        '/usr/local/bin/codex',
-        '/Applications/Codex.app/Contents/Resources/codex',
-        '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
-      ]) {
-        if (File(path).existsSync()) return path;
-      }
-    }
-    return PlatformInfo.isWindows ? 'codex.exe' : 'codex';
+    final program = _program;
+    return core.pictureExecutable(PlatformInfo.operatingSystem, [
+      for (final path in program.locations) File(path).existsSync(),
+    ]);
   }
 
-  final _pending = <int, Completer<Map>>{};
-  final _login = Completer<Map>();
+  final _pending = <int, Completer<String>>{};
+  final _login = Completer<String>();
   int _id = 0;
   Process? _process;
   bool _closed = false;
-  late String _thread;
+  String _thread = '';
   late String _name;
 
   @override
@@ -54,73 +47,70 @@ class McpImageCodex implements McpImageTools {
     if (_closed) return;
     _closed = true;
     _process?.kill();
-    if (!_login.isCompleted) _login.complete({});
+    if (!_login.isCompleted) _login.complete('{}');
     for (final reply in _pending.values) {
       if (!reply.isCompleted) reply.completeError(McpImageProblem.expired);
     }
     _pending.clear();
   }
 
-  void _send(Map message) {
+  void _send(String message) {
     if (_closed) throw McpImageProblem.expired;
-    _process!.stdin.writeln(jsonEncode(message));
+    _process!.stdin.writeln(message);
   }
 
   void _receive(String line) {
     if (_closed) return;
     try {
-      final data = jsonDecode(line) as Map;
-      final id = data['id'];
-      if (data['method'] != null) {
-        // No user data requests, command execution, or write approvals.
-        if (id != null) {
-          _send({
-            'id': id,
-            'error': {'code': -32601, 'message': 'Unsupported request'},
-          });
-        } else if (data['method'] == 'mcpServer/oauthLogin/completed' && !_login.isCompleted && data['params']?['name'] == _name) {
-          _login.complete(data['params']);
-        }
-        return;
-      }
-      final reply = _pending.remove(id);
-      if (reply == null) return;
-      if (data['result'] is Map) {
-        reply.complete(data['result']);
-      } else {
-        reply.completeError(McpImageProblem.codex);
+      final frame = core.pictureFrame(line, _name);
+      switch (frame.kind) {
+        case core.PictureFrameKind.ignore:
+          return;
+        case core.PictureFrameKind.close:
+          close();
+        case core.PictureFrameKind.reject:
+          _send(frame.text);
+        case core.PictureFrameKind.login:
+          if (!_login.isCompleted) _login.complete(frame.text);
+        case core.PictureFrameKind.answer:
+          _pending.remove(frame.id)?.complete(frame.text);
+        case core.PictureFrameKind.error:
+          _pending.remove(frame.id)?.completeError(McpImageProblem.codex);
       }
     } catch (_) {
       close();
     }
   }
 
-  Future<Map> _rpc(String method, Map params) async {
+  Future<String> _rpc(core.PictureCommand command, {String dir = '', String tool = '', String args = '{}'}) async {
     final id = ++_id;
-    final reply = Completer<Map>();
-    _send({'id': id, 'method': method, 'params': params});
-    _pending[id] = reply;
+    final request = core.pictureRpc((
+      command: command,
+      id: id,
+      service: provider.service(),
+      server: _name,
+      thread: _thread,
+      dir: dir,
+      tool: tool,
+      args: args,
+    ));
+    if (request == null) throw McpImageProblem.missing;
+    _send(request.text);
+    if (!request.wait) return '{}';
+    final reply = _pending[id] = Completer<String>();
     try {
-      return await reply.future.timeout(const Duration(seconds: 100));
+      return await reply.future.timeout(Duration(seconds: imageLimits.rpc));
     } finally {
       _pending.remove(id);
     }
   }
 
-  Future<void> _start() async {
-    final scope = sha256.convert(utf8.encode('${owner.toLowerCase()}:${provider.identity}')).toString().substring(0, 20);
-    _name = 'uplink_${provider.name}_$scope';
-    final dir = _testHome ?? Directory('${(await getApplicationSupportDirectory()).path}/mcp-images/${provider.name}/$scope');
+  Future<String> _start() async {
+    final home = core.pictureHome(provider.service(), owner);
+    final dir = _testHome ?? Directory('${(await getApplicationSupportDirectory()).path}/$home');
     await dir.create(recursive: true);
     if (_closed) throw McpImageProblem.expired;
-    final args = [
-      'app-server',
-      '--stdio',
-      '-c',
-      'mcp_oauth_credentials_store="keyring"',
-      '-c',
-      'mcp_servers.$_name={url=${jsonEncode(_endpoint.toString())}, oauth={client_id=${jsonEncode(provider.codexClient)}}, enabled_tools=${jsonEncode(_tools)}}',
-    ];
+    final args = core.pictureSettings(service: provider.service(), owner: owner, testPort: _testHome == null ? null : _endpoint.port);
     final Process process;
     try {
       process = await Process.start(_binary, args, workingDirectory: dir.path, environment: {'CODEX_HOME': dir.path});
@@ -134,67 +124,56 @@ class McpImageCodex implements McpImageTools {
     _process = process;
     process.stderr.drain<void>().ignore();
     process.stdin.done.ignore();
-    process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(_receive, onDone: close, onError: (Object _) => close());
-    await _rpc('initialize', {
-      'clientInfo': {'name': 'uplink', 'version': '1.0'},
-      'capabilities': {'experimentalApi': true, 'requestAttestation': false},
-    });
-    _send({'method': 'initialized', 'params': {}});
-    final start = await _rpc('thread/start', {
-      'cwd': dir.path,
-      'ephemeral': true,
-      'sandbox': 'read-only',
-      'approvalPolicy': 'never',
-    });
-    _thread = start['thread']['id'];
+    process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(_receive, onDone: close, onError: (Object _) => close());
+    return dir.path;
   }
 
-  Future<Map> _status() async {
-    final list = await _rpc('mcpServerStatus/list', {'serverName': _name, 'threadId': _thread});
-    final server = (list['data'] as List).whereType<Map>().where((s) => s['name'] == _name).firstOrNull;
-    if (server == null || server['httpUrl'] != _endpoint.toString()) throw McpImageProblem.codex;
-    return server;
+  // One command per reply. The core chooses the next operation and validates
+  // the endpoint and authorization URL before asking the platform to open it.
+  Future<String> _visit(Future<bool> Function(String)? open) async {
+    final service = provider.service();
+    _name = core.pictureCodexName(service, owner);
+    core.PictureVisit next(core.PictureVisit? previous, String reply) => core.pictureVisit(
+      service: service,
+      server: _name,
+      endpoint: _endpoint.toString(),
+      login: open != null,
+      previous: previous,
+      reply: reply,
+    );
+    var visit = next(null, ''), dir = '';
+    while (true) {
+      _thread = visit.thread;
+      switch (visit.phase) {
+        case core.PicturePhase.start:
+          dir = await _start();
+          visit = next(visit, '');
+        case core.PicturePhase.rpc:
+          visit = next(visit, await _rpc(visit.command, dir: dir));
+        case core.PicturePhase.browse:
+          visit = next(visit, (await open!(visit.text)).toString());
+        case core.PicturePhase.waiting:
+          visit = next(visit, await _login.future.timeout(Duration(seconds: imageLimits.login)));
+        case core.PicturePhase.done:
+          return visit.text;
+        case core.PicturePhase.auth:
+          throw McpImageProblem.auth;
+        case core.PicturePhase.codex:
+          throw McpImageProblem.codex;
+        case core.PicturePhase.login:
+          throw McpImageProblem.login;
+      }
+    }
   }
 
   Future<void> login(Future<bool> Function(String) open) async {
-    if (provider.codexClient.isEmpty) throw McpImageProblem.login;
-    await _start();
-    final before = await _status();
-    if (before['runtimeStatus'] == 'connected' && before['tools']?[provider.profile.tool] != null) return;
-    final auth = await _rpc('mcpServer/oauth/login', {'name': _name, 'threadId': _thread, 'timeoutSecs': 240});
-    final uri = Uri.parse(auth['authorizationUrl']);
-    final authorize = Uri.parse('${provider.issuer}/oauth/authorize');
-    if (uri.scheme != 'https' ||
-        uri.host != authorize.host ||
-        uri.port != 443 ||
-        uri.userInfo.isNotEmpty ||
-        uri.path != authorize.path ||
-        uri.queryParameters['client_id'] != provider.codexClient ||
-        !await open(uri.toString())) {
-      throw McpImageProblem.login;
-    }
-    final done = await _login.future.timeout(const Duration(minutes: 4));
-    if (done['success'] != true || auth['loginId'] != done['loginId']) throw McpImageProblem.login;
+    await _visit(open);
   }
 
   @override
-  Future<Map<String, Map>> discover() async {
-    await _start();
-    final status = await _status();
-    if (status['authStatus'] == 'notLoggedIn' || status['runtimeStatus'] == 'authenticationRequired') throw McpImageProblem.auth;
-    final tools = status['tools'] as Map;
-    return {
-      for (final name in _tools)
-        if (tools[name] is Map) name: tools[name] as Map,
-    };
-  }
+  Future<Map<String, Map>> discover() async => Map<String, Map>.from(jsonDecode(await _visit(null)));
 
   @override
-  Future<Map> call(String name, Map<String, Object> args) async {
-    if (!_tools.contains(name)) throw McpImageProblem.missing;
-    return _rpc('mcpServer/tool/call', {'threadId': _thread, 'server': _name, 'tool': name, 'arguments': args});
-  }
+  Future<Map> call(String name, Map<String, Object> args) async =>
+      jsonDecode(await _rpc(core.PictureCommand.call, tool: name, args: jsonEncode(args)));
 }

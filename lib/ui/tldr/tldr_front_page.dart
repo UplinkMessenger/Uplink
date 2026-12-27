@@ -49,8 +49,8 @@ class _FrontPageState extends State<_FrontPage> with SingleTickerProviderStateMi
     final stories = frontPage(widget.cards, widget.day.summaryOf, widget.day.now, lead: _lead);
     if (stories.isEmpty) return _Panel(id: TldrWidget.frontPage, child: _Quiet(icon: TldrWidget.frontPage.icon, words: 'No matching messages'.t));
     final lead = stories.first;
-    if (widget.day.reading && !_waited) {
-      _wait ??= Timer(const Duration(milliseconds: 900), () => setState(() => _waited = true));
+    if (core.panelStoryDelay(widget.day.reading, _waited) case final delay?) {
+      _wait ??= Timer(Duration(milliseconds: delay), () => setState(() => _waited = true));
     } else if (_lead != lead.card.key) {
       // The first there is, or another that leads now: the page opens on it.
       _lead = lead.card.key;

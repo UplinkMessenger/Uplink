@@ -141,7 +141,7 @@ class HubPeekTest {
         val looks = ArrayDeque(listOf<Pair<Int, Boolean>?>(Pair(2, false), null, Pair(0, false)))
         assertTrue(HubPeek.taken({ looks.removeFirst() }, tries = 5, every = 3000, pause = { waits += it }))
         assertEquals("a wait before each look, and no look after the one that found nothing", listOf(3000L, 3000L, 3000L), waits)
-        assertTrue("the account signed in is the app itself", HubPeek.taken({ Pair(2, true) }, tries = 1, pause = {}))
+        assertTrue("the account signed in is the app itself", HubPeek.taken({ Pair(2, true) }, open = { true }, tries = 1, pause = {}))
     }
 
     @Test

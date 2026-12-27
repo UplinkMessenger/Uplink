@@ -59,7 +59,6 @@ app.*.map.json
 
 # Local Go and Rust builds
 /native/link-check/target/
-/native/uplink-update/target/
 
 # Local desktop OAuth pilot registration (public client IDs only).
 /desktop-oauth.local.json
@@ -79,3 +78,7 @@ app.*.map.json
 
 # The web worker's build packages
 /tool/web/node_modules/
+
+# The core for a browser (native/core/web/build.mjs)
+/web/uplink_core.*
+/test/browser/uplink_core.*

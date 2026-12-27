@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -86,8 +87,12 @@ void _resolve(
     return read?.call(key) ?? setting.choice ?? (setting.fallback ? 'on' : 'off');
   }
 
-  for (final e in plan.effects) {
-    if (active.containsKey(e.operation) || (e.enabledBy != null && value(e.enabledBy) != 'on')) continue;
+  final chosen = core.chatEditorEffects(
+    [for (final op in active.keys) op.index],
+    [for (final e in plan.effects) (operation: e.operation.index, enabled: value(e.enabledBy), key: e.enabledBy != null)],
+  );
+  for (final i in chosen) {
+    final e = plan.effects[i];
     active[e.operation] = (
       owner: owner,
       spec: e,

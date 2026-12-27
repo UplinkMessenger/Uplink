@@ -11,12 +11,13 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../invites/link_relay.dart';
 import '../../net/net.dart' show Net;
-import '../../net/relay_choice.dart' show relayHostForLinks, relayInUseWords;
+import '../../net/relay_choice.dart' show relayInUseWords;
 import '../../circles/invite_word.dart';
 import '../../invites/invite_relay.dart' show InviteRelayError;
 import '../../kit/graphite.dart';
@@ -46,16 +47,19 @@ String circleInviteLine(CircleInvite i) {
 }
 
 /// Joins [i]'s circle and opens it in the list's place, as a press on its row would.
-void joinCircleInvite(BuildContext context, CircleInvite i) {
+Future<void> joinCircleInvite(BuildContext context, CircleInvite i) async {
   final shell = AppShell.maybeOf(context) ?? AppShellState.live;
-  final c = Circles.instance.acceptInvite(i.seed);
+  final c = await Circles.instance.acceptInvite(i.seed);
   if (c == null) return;
   // Seen to go: from its invite to its place on the rail, or on a phone to the head of its own page.
-  sendOver(context, from: Places.invite(i.seed), to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 64, selected: true, ringed: false));
-  if (shell != null) {
+  if (context.mounted) {
+    sendOver(context, from: Places.invite(i.seed), to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 64, selected: true, ringed: false));
+  }
+  // The circle opens too where its invite's card is gone by now.
+  if (shell != null && shell.mounted) {
     // On its welcome space, where it has one (lib/circles/welcome.dart).
     shell.openCircle(c, land: true);
-  } else {
+  } else if (context.mounted) {
     push<void>(context, (_) => CircleScreen(seed: c.seed));
   }
 }
@@ -64,55 +68,59 @@ void joinCircleInvite(BuildContext context, CircleInvite i) {
 /// use), what to say in place of joining; null where it names none or this one (lib/invites/link_relay.dart).
 String? circleLinkElsewhere(String link, {bool space = false}) {
   final net = Net.instance;
-  final theirs = LinkRelay.elsewhere(link, mine: relayHostForLinks(net.hubUrl), isHere: (host) => net.homes?.isHere(host) ?? false);
+  final theirs = LinkRelay.elsewhere(link, mine: core.relayForLinks(net.hubUrl), isHere: (host) => net.homes?.isHere(host) ?? false);
   return theirs == null ? null : LinkRelay.elsewhereWords(theirs, mine: relayInUseWords(net.hubUrl).replaceFirst('Your own relay: ', 'your own relay, '), space: space);
 }
 
 /// A circle's link that came from outside the app, as [text] (the link alone, or words with it, as an invite's text or
 /// a share has them): the circle opened where it is held already, else its invite raised, as a friend's is, and the
 /// Circles tab shown where its card is. False where [text] holds no circle's link.
-bool openCircleLink(AppShellState shell, String text, {InviteWords? words}) {
-  // A blend's invite (satellite.im/join/#b.…): which of this device's circles to bring in is asked, wherever the link was
-  // opened from (lib/ui/circles/blend_invite.dart). It was taken for a circle's link that isn't
-  // complete, and on a phone it went on to a browser, where the page said it wasn't a space.
-  if (BlendInvite.isIn(text)) return openBlendInvite(shell.context, text);
-  final link = Circles.linkIn(text);
-  if (link == null) {
-    // A circle's invite word (satellite.im/c/bookclub; lib/circles/invite_word.dart): the relay is asked for the link it is.
-    final word = inviteWordIn(text);
-    if (word == null) return false;
-    unawaited(_openWord(shell, word, words ?? InviteWords()));
-    return true;
+bool openCircleLink(AppShellState shell, String text, {InviteWords? words, bool Function()? current}) {
+  final target = core.circleTarget(text);
+  if (target == null) return false;
+  final link = target.value;
+  switch (target.kind) {
+    case core.CircleDestination.blend:
+      return openBlendInvite(shell.context, link);
+    case core.CircleDestination.word:
+      unawaited(_openWord(shell, link, words ?? InviteWords(), current));
+      return true;
+    case core.CircleDestination.circle:
+      break;
   }
   // On another relay than this app's (the link says which, GMFB-25): said, in place of an invite to rooms nobody is in.
   final away = circleLinkElsewhere(link);
-  if (away != null && Circles.instance.bySeed(Circle.fromLink(link)?.seed ?? '') == null) {
+  if (away != null && Circles.instance.bySeed(target.seed!) == null) {
     toast(shell.context, away, tone: GlacierToastTone.danger);
     return true;
   }
-  final got = Circles.instance.offerLink(link);
-  if (got == null) return false;
+  unawaited(_offer(shell, link, current));
+  return true;
+}
+
+Future<void> _offer(AppShellState shell, String link, bool Function()? current) async {
+  final got = await Circles.instance.offerLink(link);
+  if (got == null || !shell.mounted || current?.call() == false) return;
   if (got.held != null) {
     shell.openCircle(got.held!);
   } else {
     showCirclesTab(shell);
   }
-  return true;
 }
 
 /// Asks the relay which circle's link the invite word [word] stands for and opens it as a link; says so where the
 /// relay can't be asked or no circle has the word.
-Future<void> _openWord(AppShellState shell, String word, InviteWords words) async {
+Future<void> _openWord(AppShellState shell, String word, InviteWords words, bool Function()? current) async {
   String? link;
   try {
     link = await words.resolve(word);
   } catch (e) {
-    if (shell.mounted) toast(shell.context, 'Couldn\'t look up uplinkmessenger.com/c/$word: ${e is InviteRelayError ? e.message : e}', tone: GlacierToastTone.danger);
+    if (shell.mounted && current?.call() != false) toast(shell.context, 'Couldn\'t look up uplinkmessenger.com/c/$word: ${e is InviteRelayError ? e.message : e}', tone: GlacierToastTone.danger);
     return;
   }
-  if (!shell.mounted) return;
+  if (!shell.mounted || current?.call() == false) return;
   if (link == null) return toast(shell.context, 'No circle has the invite word "$word".', tone: GlacierToastTone.danger);
-  openCircleLink(shell, link);
+  openCircleLink(shell, link, current: current);
 }
 
 /// The conversations list on its Circles tab, where waiting invites are at the top.
@@ -145,11 +153,14 @@ class CircleInviteBanner extends StatelessWidget {
     final shell = AppShell.maybeOf(context);
     // The Circles tab itself on screen: its card says it already.
     final tabUp = ConversationsScreen.shownTab.value == ConversationsScreen.circlesTab && shell != null && !shell.settingsOpen && shell.openCircleSeed == null;
-    if (Voice.instance.ringing != null || tabUp) return null;
+    final o = circles.blends.offerNow;
+    final show = core.circleBanner(
+      ringing: Voice.instance.ringing != null, tab: tabUp, invite: i != null, offer: o != null,
+      alpha: false, joined: false, named: true,
+    );
+    if (show == core.CircleBanner.hidden) return null;
     final t = context.tokens;
-    // A friend's invite into a blend, where no circle's invite waits (lib/circles/blends.dart offerNow).
-    final o = i == null ? circles.blends.offerNow : null;
-    if (o != null) {
+    if (show == core.CircleBanner.offer && o != null) {
       return Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), MediaQuery.paddingOf(context).top + t.space(2), t.space(3), 0),
         child: Align(
@@ -242,9 +253,9 @@ class CircleInviteBannerCard extends StatelessWidget {
       ]),
     ]);
     if (d != null) return Bevel(padding: EdgeInsets.all(t.space(3)), child: row);
-    // A card standing over the page, as a notification does: the page's own paper with a shadow, the circle's colour
-    // along its top edge.
+    // A card standing over the page, as a notification does: the page's own paper with a shadow.
     return Container(
+      padding: EdgeInsets.all(t.space(3)),
       decoration: BoxDecoration(
         // Lifted off a dark page, where the page's own paper would sink into it.
         color: t.color(t.isDark ? 'app-paper-2' : 'app-paper'),
@@ -252,11 +263,7 @@ class CircleInviteBannerCard extends StatelessWidget {
         border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
         boxShadow: t.shadow('glacier-shadow-2'),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _HueStrip(hue: c.hue),
-        Padding(padding: EdgeInsets.all(t.space(3)), child: row),
-      ]),
+      child: row,
     );
   }
 }
@@ -350,20 +357,17 @@ class BlendOfferCard extends StatelessWidget {
           : Padding(
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
               child: Container(
+                padding: EdgeInsets.all(t.space(3)),
                 decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-                clipBehavior: Clip.antiAlias,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                  _HueStrip(hue: inv.hostHue),
-                  Padding(padding: EdgeInsets.all(t.space(3)), child: body),
-                ]),
+                child: body,
               ),
             ),
     );
   }
 }
 
-/// An invite into a blend put off with Not now, under Invites: its mark, its name, who invited, Choose, and a cross
-/// that dismisses it.
+/// An invite into a blend put off with Not now, under Invites: its mark, its name and who invited. The row opens the
+/// circles to choose from; the cross at its end dismisses it.
 class BlendOfferRow extends StatelessWidget {
   const BlendOfferRow({super.key, required this.offer, required this.onChoose, required this.onDismiss});
   final BlendOffer offer;
@@ -383,22 +387,29 @@ class BlendOfferRow extends StatelessWidget {
         ]),
       ),
       SizedBox(width: t.space(2)),
-      CircleInviteButton(key: ValueKey('blend-offer-row-choose-${offer.id}'), label: 'Choose'.t, primary: true, onPress: onChoose),
+      AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 16, color: t.color('app-ink-3')),
       IconTap(key: ValueKey('blend-offer-dismiss-${offer.id}'), icon: Lucide.x, label: 'Dismiss'.t, size: 18, onPressed: onDismiss),
     ]);
-    if (isBevelChrome(t)) {
-      return Container(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1))),
-        child: row,
-      );
-    }
+    final bevel = isBevelChrome(t);
+    final radius = bevel ? 0.0 : t.lenOf('1rem');
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
-      child: Container(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
-        decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-        child: row,
+      padding: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
+      child: GlacierPressable(
+        key: ValueKey('blend-offer-row-choose-${offer.id}'),
+        onPressed: onChoose,
+        semanticLabel: 'Choose a circle'.t,
+        builder: (context, state) => GlacierFocusRing(
+          visible: state.focused,
+          radius: radius,
+          offset: -2,
+          child: Container(
+            padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
+            decoration: bevel
+                ? BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1)))
+                : BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(radius)),
+            child: row,
+          ),
+        ),
       ),
     );
   }
@@ -450,17 +461,14 @@ class BlendOfferBannerCard extends StatelessWidget {
     ]);
     if (d != null) return Bevel(padding: EdgeInsets.all(t.space(3)), child: row);
     return Container(
+      padding: EdgeInsets.all(t.space(3)),
       decoration: BoxDecoration(
         color: t.color(t.isDark ? 'app-paper-2' : 'app-paper'),
         borderRadius: BorderRadius.circular(t.radius('xl')),
         border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
         boxShadow: t.shadow('glacier-shadow-2'),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _HueStrip(hue: inv.hostHue),
-        Padding(padding: EdgeInsets.all(t.space(3)), child: row),
-      ]),
+      child: row,
     );
   }
 }
@@ -508,12 +516,9 @@ class CircleInviteCard extends StatelessWidget {
           : Padding(
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
               child: Container(
+                padding: EdgeInsets.all(t.space(3)),
                 decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-                clipBehavior: Clip.antiAlias,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                  _HueStrip(hue: c.hue),
-                  Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(3)), child: body),
-                ]),
+                child: body,
               ),
             ),
     );
@@ -603,18 +608,6 @@ class CircleInviteButton extends StatelessWidget {
       },
     );
   }
-}
-
-/// A thin band in the circle's colour along a card's top: where a look settles every hue into its ink (Dial-Up), none.
-class _HueStrip extends StatelessWidget {
-  const _HueStrip({required this.hue});
-  final String hue;
-
-  @override
-  Widget build(BuildContext context) => GlacierScope(
-        attrs: {'hue': hue},
-        child: Builder(builder: (context) => Container(height: 4, color: settingsHue(context.tokens))),
-      );
 }
 
 /// "CIRCLE INVITE", small, in the circle's colour.

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 import '../../analytics/analytics.dart';
@@ -66,7 +67,7 @@ class VideoScreen extends StatefulWidget implements UsagePage {
 
   /// How long the player has to become ready (and a stream to give its address) before it is taken as one that can't
   /// be played here: never a spinner for ever.
-  static Duration openPatience = const Duration(seconds: 20);
+  static Duration openPatience = Duration(milliseconds: core.filmLimits().streamed);
 
   /// Who sent it, or the file's name: said at the top.
   final String? title;
@@ -221,7 +222,7 @@ class _VideoScreenState extends State<VideoScreen> {
       }
 
       animation.addStatusListener(listener);
-      await came.future.timeout(const Duration(milliseconds: 600), onTimeout: () {});
+      await came.future.timeout(Duration(milliseconds: core.filmLimits().transition), onTimeout: () {});
       animation.removeStatusListener(listener);
     }
     if (!mounted) return;
@@ -296,7 +297,7 @@ class _VideoScreenState extends State<VideoScreen> {
       // would hold up the frames that take the screen away.
       unawaited(engine.pause().catchError((_) {}));
       unawaited(engine.setVolume(0).catchError((_) {}));
-      Timer(const Duration(milliseconds: 400), () async {
+      Timer(Duration(milliseconds: core.filmLimits().release), () async {
         try {
           await engine.release();
         } catch (_) {}
@@ -377,7 +378,7 @@ class _VideoScreenState extends State<VideoScreen> {
   /// and subtitles is open).
   void _soon() {
     _hide?.cancel();
-    _hide = Timer(const Duration(seconds: 3), () {
+    _hide = Timer(Duration(milliseconds: core.pageTimers().play), () {
       if (mounted && _now.playing && _held == null && _problem == null && !_tracksOpen) setState(() => _controls = false);
     });
   }
@@ -417,8 +418,7 @@ class _VideoScreenState extends State<VideoScreen> {
     final engine = _engine;
     if (engine == null || !_now.ready) return;
     final v = _now;
-    final to = v.position + Duration(seconds: right ? 10 : -10);
-    final at = to < Duration.zero ? Duration.zero : (to > v.duration ? v.duration : to);
+    final at = Duration(microseconds: core.filmSkip(position: v.position.inMicroseconds, duration: v.duration.inMicroseconds, right: right));
     engine.seek(at);
     widget.sync?.user(playing: v.playing, position: at);
     _skipShown?.cancel();
@@ -426,27 +426,21 @@ class _VideoScreenState extends State<VideoScreen> {
       _skipped = right ? '+10 s' : '−10 s';
       _skippedRight = right;
     });
-    _skipShown = Timer(const Duration(milliseconds: 700), () {
+    _skipShown = Timer(Duration(milliseconds: core.pageTimers().skip), () {
       if (mounted) setState(() => _skipped = null);
     });
   }
 
-  void _setVolume(double v) {
-    setState(() {
-      // Near either end is the end: a click at the slider's very start is silence, not almost.
-      _volume = v < 0.03 ? 0 : (v > 0.97 ? 1 : v);
-      _muted = _volume == 0;
-    });
-    _engine?.setVolume(_volume);
-    _show();
-  }
+  void _setVolume(double value) => _sound(core.filmVolume(value, null));
 
-  void _toggleMute() {
+  void _toggleMute() => _sound(core.filmVolume(_volume, _muted));
+
+  void _sound(core.FilmSound sound) {
     setState(() {
-      _muted = !_muted;
-      if (!_muted && _volume == 0) _volume = 1;
+      _volume = sound.value;
+      _muted = sound.muted;
     });
-    _engine?.setVolume(_muted ? 0 : _volume);
+    _engine?.setVolume(sound.output);
     _show();
   }
 

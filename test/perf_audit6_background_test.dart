@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -21,13 +23,12 @@ import 'package:ghost_messaging/friends/handover.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:uplink_routes/carrier.dart';
-import 'package:ghost_messaging/net/circle_fallback.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:uplink_crypto/packet.dart';
-import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
@@ -37,11 +38,17 @@ import 'package:ghost_messaging/ui/network/relay_pill.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'support/chat_words.dart';
 import 'support/hub_pair.dart';
 import 'support/list_harness.dart';
+import 'support/listed_friends.dart';
+import 'support/network.dart';
 import 'support/relay_actions.dart';
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';
+import 'support/relays.dart';
+import 'support/still_clock.dart';
+import 'support/vouch_world.dart';
 
 /// The sixth performance audit's "background" batch: what is asked and told in the background, counted.
 ///
@@ -51,112 +58,26 @@ void _perf(String finding, String what, num n, String unit) {
   print('PERF|$finding|$what|$n|$unit');
 }
 
-/// Uplink's relays, each asked counted. The real [forSelection] gives a round back for eight seconds by the device's
-/// clock, which no test's time moves: here each look is ten seconds after the last, so each is a round of its own.
-class _Relays extends OfficialRelays {
-  _Relays._(this.probes, {super.outOfSight})
-      : super(ask: (r) async {
-          probes.add(r.code);
-          return (ms: 20, mesh: null);
-        }) {
-    current = () => officialRelays.first;
+/// The relays of an app that is on one which can't be reached, each asked counted. Time is the test's, which stops it.
+class _Relays extends RelaysApp {
+  _Relays._(WidgetTester tester, this.probes, this.greeted, {String on = '', super.kept})
+      : super(
+          now: tester.binding.clock.now,
+          ask: (r) async {
+            probes.add(r.code);
+            return (ms: 20, mesh: null);
+          },
+          dial: (url) async {
+            greeted.add(url);
+            return greets(url);
+          },
+        ) {
+    if (on.isNotEmpty) use(on);
   }
-  factory _Relays({bool Function()? outOfSight}) => _Relays._([], outOfSight: outOfSight);
+  factory _Relays(WidgetTester tester, {String on = Net.defaultHub, String kept = ''}) => _Relays._(tester, [], [], on: on, kept: kept);
 
-  /// The relays asked, in order.
-  final List<String> probes;
-  int rounds = 0;
-
-  @override
-  Future<void> forSelection() {
-    rounds++;
-    return refresh();
-  }
-}
-
-/// Friends by username kept in memory: each save counted, and what is sent answered as the relay would answer it.
-class _Port implements BuddiesPort, BuddiesHeld {
-  _Port(this.name) : keys = NetKeys.generate();
-  final String name;
-  final NetKeys keys;
-  final hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-  final sealed = StreamController<({String from, Envelope envelope})>.broadcast();
-
-  /// The relay's directory, how often it was asked, and whether it can't be.
-  final directory = <String, ({String id, String key})>{};
-  int lookups = 0;
-  bool directoryDown = false;
-
-  String list = '[]';
-  int keeps = 0;
-
-  /// What was sent; and whether the routes take it.
-  final sent = <({String to, Envelope envelope})>[];
-  bool takes = true;
-
-  /// Whether the relay says it keeps what it is given for someone who isn't there; which relay it is, started when.
-  bool holds = false;
-  @override
-  ({String relay, int since}) holder = (relay: 'wss://relay.test/hub', since: 1000000);
-  @override
-  bool heldFor(String id) => takes && holds;
-  @override
-  bool hereNow(String id) => false;
-
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => name;
-  @override
-  String get displayName => name;
-  @override
-  String bio = '';
-  @override
-  Future<({String id, String key})?> whois(String username) async {
-    lookups++;
-    if (directoryDown) throw MeError('The relay server can\'t be reached right now.');
-    return directory[username];
-  }
-
-  @override
-  Future<void> keep(String json) async {
-    keeps++;
-    list = json;
-  }
-
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent.add((to: id, envelope: envelope));
-    return takes;
-  }
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => sealed.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
-}
-
-/// An install over real relays in memory (test/support/relay_app.dart) that says what the relay did with what it was
-/// given, as the app's own port does.
-class _HeldApp extends RelayApp implements BuddiesHeld {
-  _HeldApp(super.net, super.name, super.relay);
-  final _held = <String>{};
-
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    final d = await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'});
-    d.handed == Handed.held ? _held.add(id) : _held.remove(id);
-    return d.sent;
-  }
-
-  @override
-  bool heldFor(String id) => _held.contains(id);
-  @override
-  bool hereNow(String id) => hub.here.value.contains(id);
-  @override
-  ({String relay, int since}) get holder => (relay: hub.url, since: hub.relayStartedAt);
+  /// Those of Uplink's that were asked, and the others, in order.
+  final List<String> probes, greeted;
 }
 
 /// This device's address hidden or not, as the pill reads it.
@@ -365,6 +286,14 @@ class _Memory extends Fake implements StandaloneStore {
   @override
   Future<String?> readSecret(String name) async => null;
   @override
+  String? get chatsFile => null;
+  @override
+  String? get oldChatsFile => null;
+  @override
+  Future<Map<String, Uint8List>> readBlocks({required bool old}) async => {};
+  @override
+  Future<void> writeBlock(String name, Uint8List? bytes) async {}
+  @override
   void close() {}
 }
 
@@ -405,138 +334,28 @@ void main() {
     );
   }
 
-  group('background1: every relay asked while the relay connection is down', () {
-    final circle = Circle(seed: 'c1' * 32, owner: '', manifest: CircleManifest(owner: '', name: 'Book club'));
-    final theirs = CircleRelayRoute(name: 'a' * 32, address: 'ghost-relay://${'a' * 32}?via=${Uri.encodeQueryComponent(Net.defaultHub)}', host: 'ana-id', hostName: 'Ana', direct: 'd' * 64);
+  void goes(WidgetTester tester, List<AppLifecycleState> through) => through.forEach(tester.binding.handleAppLifecycleStateChanged);
 
+  group('background1: every relay asked while the relay connection is down', () {
     testWidgets('ten minutes of it, no circle here having a relay of its own', (tester) async {
-      var hidden = false;
       for (final (where, shown, away) in [('the relay pill in sight', true, false), ('the window hidden', true, true), ('nothing showing a relay', false, false)]) {
-        hidden = false;
-        final relays = _Relays(outOfSight: () => hidden);
-        if (shown) await pill(tester, relays);
-        hidden = away;
-        final f = CircleFallback(relays: relays, circles: () => [circle], relaysFor: (_) => const [], hubUrl: () => Net.defaultHub, isOfficial: (_) => true, busy: () => false);
-        relays.probes.clear();
+        final app = _Relays(tester);
+        app.core.beginFallback();
+        if (shown) await pill(tester, app.official);
+        if (away) goes(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
+        await tester.pump();
+        app.probes.clear();
         for (var i = 0; i < 60; i++) {
-          expect(await f.look(), isNull, reason: 'nowhere to move to');
           await tester.pump(const Duration(seconds: 10));
         }
-        _perf('background1', 'relays asked in ten minutes with the relay connection down, $where', relays.probes.length, 'asks');
-        _perf('background1', 'rounds of all twenty relays in those ten minutes, $where', relays.rounds, 'rounds');
-        expect(relays.rounds, 0);
-        // The relay in use alone, at each look and by the pill's own two minutes, and only while the pill can be seen.
-        expect(relays.probes.toSet(), shown && !away ? {officialRelays.first.code} : isEmpty);
-        expect(relays.probes.length, shown && !away ? inInclusiveRange(60, 66) : 0);
-        expect(f.downSince, isNull);
+        _perf('background1', 'relays asked in ten minutes with the relay connection down, $where', app.probes.length, 'asks');
+        // The relay in use alone, every ten seconds and by the pill's own two minutes, and only while the pill can be seen.
+        expect(app.probes.toSet(), shown && !away ? {officialRelays.first.code} : isEmpty);
+        expect(app.probes.length, shown && !away ? inInclusiveRange(59, 66) : 0);
+        if (away) goes(tester, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
         await tester.pumpWidget(const SizedBox());
+        await app.stop();
       }
-    });
-
-    test('where every relay is shown they are all asked, as ever', () async {
-      var hidden = false;
-      final relays = _Relays(outOfSight: () => hidden);
-      final f = CircleFallback(relays: relays, circles: () => [circle], relaysFor: (_) => const [], hubUrl: () => Net.defaultHub, isOfficial: (_) => true, busy: () => false);
-      void heard() {}
-      // The pill beside the map, the pill's card or the VPN's places.
-      relays.glance.addListener(heard);
-      relays.addListener(heard);
-      expect(relays.showsAll, isTrue);
-      for (var i = 0; i < 6; i++) {
-        await f.look();
-      }
-      expect(relays.rounds, 6);
-      hidden = true;
-      await f.look();
-      expect(relays.rounds, 6, reason: 'nobody sees them');
-      hidden = false;
-      relays.removeListener(heard);
-      expect(relays.showsAll, isFalse);
-      await f.look();
-      expect(relays.rounds, 6, reason: 'the closed pill shows the one in use');
-      relays.glance.removeListener(heard);
-      relays.dispose();
-    });
-
-    test('the relay in use asked alone: only while something in sight shows it, and once at a time', () async {
-      var hidden = false;
-      final relays = _Relays(outOfSight: () => hidden);
-      relays.askInUse();
-      expect(relays.probes, isEmpty, reason: 'nothing shows it');
-      void heard() {}
-      relays.glance.addListener(heard);
-      await pumpEventQueue();
-      expect(relays.probes, [officialRelays.first.code], reason: 'asked as something begins to show it');
-      relays.askInUse();
-      relays.askInUse();
-      expect(relays.probes, hasLength(2), reason: 'the second is the one under way');
-      await pumpEventQueue();
-      hidden = true;
-      relays.askInUse();
-      hidden = false;
-      relays.current = null;
-      relays.askInUse();
-      expect(relays.probes, hasLength(2), reason: 'out of sight, or none of Uplink\'s in use: nobody, and never all of them');
-      relays.glance.removeListener(heard);
-      relays.dispose();
-    });
-
-    test('a relay given to a circle while Uplink\'s are down already: moved to once they have all been asked for 30 s', () async {
-      var clock = DateTime(2026, 12, 21, 12), here = Net.defaultHub, rounds = 0;
-      var given = const <CircleRelayRoute>[];
-      final f = CircleFallback(
-        relays: _Down(() {}, () => rounds++)..current = () => officialRelays.first,
-        circles: () => [circle],
-        relaysFor: (_) => given,
-        answers: (_) async => true,
-        hubUrl: () => here,
-        isOfficial: (u) => u == Net.defaultHub,
-        busy: () => false,
-        now: () => clock,
-        me: () => 'me',
-        move: (url, {via}) async => here = url,
-      )..confirm = (_) async => true;
-      Future<List<int>> looks(int times) async {
-        final moved = <int>[];
-        for (var i = 0; i < times; i++) {
-          if (await f.look() != null) moved.add(i);
-          clock = clock.add(const Duration(seconds: 10));
-        }
-        return moved;
-      }
-
-      expect(await looks(12), isEmpty);
-      expect((rounds, f.downSince), (0, null));
-      given = [theirs];
-      expect(await looks(6), [3]);
-      expect(rounds, 6, reason: 'on the circle\'s relay they go on being asked, to come back');
-    });
-
-    test('where a circle has a relay of its own, asked and moved to as ever', () async {
-      var clock = DateTime(2026, 12, 21, 12), here = Net.defaultHub;
-      var asks = 0, rounds = 0;
-      // None of Uplink's answers.
-      final relays = _Down(() => asks++, () => rounds++)..current = () => officialRelays.first;
-      final f = CircleFallback(
-        relays: relays,
-        circles: () => [circle],
-        relaysFor: (_) => [theirs],
-        answers: (_) async => true,
-        hubUrl: () => here,
-        isOfficial: (u) => u == Net.defaultHub,
-        busy: () => false,
-        now: () => clock,
-        me: () => 'me',
-        move: (url, {via}) async => here = url,
-      )..confirm = (_) async => true;
-      final moved = <int>[];
-      for (var i = 0; i < 60; i++) {
-        if (await f.look() != null) moved.add(i);
-        clock = clock.add(const Duration(seconds: 10));
-      }
-      _perf('background1', 'rounds of all twenty relays in ten minutes, a circle here having a relay of its own', rounds, 'rounds');
-      expect((rounds, asks), (60, 60 * officialRelays.length));
-      expect(moved, [3], reason: 'onto the circle\'s relay once none of Uplink\'s has answered for 30 s');
     });
   });
 
@@ -544,7 +363,7 @@ void main() {
     late Directory dir;
     late _Link link;
     late _PhoneEnd phone;
-    late _Port phonePort;
+    late ListedFriends phonePort;
     late _Own own;
     late Buddies mac;
     late SmsCalls before;
@@ -558,7 +377,7 @@ void main() {
       dir = Directory.systemTemp.createTempSync('uplink-test-background-');
       final store = DeskStore(dir, keychain: false);
       final list = [for (var i = 0; i < 20; i++) _friend(i, picture: 'A' * 6000)];
-      phonePort = _Port('maya');
+      phonePort = ListedFriends(const [], 'maya');
       final phoneFriends = Buddies(phonePort)..all = [...list];
       link = _Link(store);
       phone = _PhoneEnd(link, store, phoneFriends);
@@ -572,7 +391,8 @@ void main() {
       Friends.instance = _Conversations();
       Buddies.instance = null;
       mac = Buddies.instance;
-      await mac.takeAll(own.buddyJson);
+      await mac.join(own.buddyJson);
+      await phoneFriends.join('[]');
       events = told = phoneTold = 0;
       final heard = Sms.instance.prefsChanged.stream.listen((_) => events++);
       mac.addListener(() => told++);
@@ -648,7 +468,7 @@ void main() {
       expect(mac.byId(_friend(50).id)?.username, 'friend50');
       expect(own.buddyJson, contains('friend50'));
       // Made on the computer.
-      await mac.takeFromAccount([_friend(51).toJson()]);
+      await mac.join(jsonEncode([_friend(51).toJson()]));
       await again();
       expect(phone.friends.byId(_friend(51).id)?.username, 'friend51');
       expect(phonePort.list, contains('friend51'));
@@ -663,7 +483,8 @@ void main() {
       phone.friends.all = [for (final b in phone.friends.all) if (b.username != 'friend50') b];
       await again();
       expect(phone.friends.byId(_friend(50).id)?.username, 'friend50');
-      await mac.takeAll(jsonEncode([for (final b in mac.all) if (b.username != 'friend51') b.toJson()]));
+      mac.all = [for (final b in mac.all) if (b.username != 'friend51') b];
+      await own.invokeMethod<Object>('buddiesKeep', {'json': mac.json, 'quiet': true});
       await again();
       expect(mac.byId(_friend(51).id)?.username, 'friend51');
       // Settled again: both hold the same people.
@@ -682,7 +503,7 @@ void main() {
       await linked();
       await again();
       Future<void> gone(int i) async {
-        await mac.takeStandings(taken: {_friend(i).id: _friend(i).at + 1});
+        await mac.join('[]', gone: {_friend(i).id: _friend(i).at + 1});
         expect(mac.byId(_friend(i).id), isNull);
         await again();
         await again();
@@ -716,7 +537,7 @@ void main() {
       phone.friends.all = [...phone.friends.all, _friend(60)];
       phone.onTheWay = () async {
         phone.onTheWay = null;
-        await mac.takeFromAccount([_friend(61).toJson()]);
+        await mac.join(jsonEncode([_friend(61).toJson()]));
       };
       await again();
       expect([mac.byId(_friend(60).id)?.username, mac.byId(_friend(61).id)?.username], ['friend60', 'friend61']);
@@ -963,8 +784,7 @@ void main() {
       await hub.stop();
     });
 
-    /// What a computer does of its own at each look (every ten seconds: CircleFallback's), Net.resume standing for its
-    /// part of the relay's connection.
+    /// What a computer does of its own every ten seconds, Net.resume standing for its part of the relay's connection.
     void look() => woken.look();
 
     test('an hour of looks on time', () async {
@@ -1057,9 +877,8 @@ void main() {
 
   group('background5: what the closed relay pill asks', () {
     testWidgets('fifty choices changed, and the window resized through sixty sizes', (tester) async {
-      final app = AppState(), relays = _Relays();
-      addTearDown(relays.dispose);
-      await pill(tester, relays, app: app);
+      final app = AppState(), relays = _Relays(tester);
+      await pill(tester, relays.official, app: app);
       expect(relays.probes, [officialRelays.first.code], reason: 'the relay in use, asked as the pill is first drawn');
       for (var i = 0; i < 50; i++) {
         app.set('a_choice', '$i');
@@ -1078,25 +897,17 @@ void main() {
       await tester.pump(const Duration(minutes: 2));
       expect(relays.probes, hasLength(1));
       await tester.pumpWidget(const SizedBox());
+      await relays.stop();
     });
 
     testWidgets('a relay just moved to, and another way out, are asked at once', (tester) async {
-      final net = RelayChoices(), tunnel = _Tunnel(), relays = _Relays(), greeted = <String>[];
-      final added = AddedRelays(
-        read: () => jsonEncode(['wss://one.example.com/hub']),
-        write: (_) {},
-        check: (u) async {
-          greeted.add(u);
-          return const RelayCheck.answered(Duration(milliseconds: 20));
-        },
-      );
-      addTearDown(relays.dispose);
-      addTearDown(added.dispose);
-      relays.current = () => officialRelayAt(net.hubUrl);
-      await pill(tester, relays, net: net, tunnel: tunnel, added: added);
+      const one = 'wss://one.example.com/hub';
+      final net = RelayChoices(), tunnel = _Tunnel(), relays = _Relays(tester, kept: jsonEncode([one]));
+      await pill(tester, relays.official, net: net, tunnel: tunnel, added: relays.added);
       relays.probes.clear();
-      greeted.clear();
+      relays.greeted.clear();
       final other = officialRelays[3];
+      relays.use(other.hub);
       await net.useRelay(other.hub);
       await tester.pump();
       expect(relays.probes, [other.code]);
@@ -1104,22 +915,22 @@ void main() {
       tunnel.turned(true);
       await tester.pump();
       expect(relays.probes, [other.code, other.code]);
-      expect(greeted, isEmpty);
+      expect(relays.greeted, isEmpty);
       // One added by hand, which the pill draws while it is the one in use.
       await tester.pump();
-      await net.useRelay('wss://one.example.com/hub');
+      relays.use(one);
+      await net.useRelay(one);
       await tester.pump();
-      expect(greeted, ['wss://one.example.com/hub']);
+      expect(relays.greeted, [one]);
       expect(relays.probes, hasLength(2));
       await tester.pumpWidget(const SizedBox());
+      await relays.stop();
     });
 
     testWidgets('what draws the relays goes on hearing them through its rebuilds, and follows another source', (tester) async {
-      final first = _Relays(), second = _Relays();
-      addTearDown(first.dispose);
-      addTearDown(second.dispose);
+      final first = _Relays(tester), second = _Relays(tester);
       var drawn = 0;
-      Future<void> draw(OfficialRelays r) => tester.pumpWidget(RelaySources(sources: [r], builder: (_, _) {
+      Future<void> draw(_Relays r) => tester.pumpWidget(RelaySources(sources: [r.official], builder: (_, _) {
             drawn++;
             return const SizedBox();
           }));
@@ -1129,7 +940,7 @@ void main() {
       expect(first.probes, hasLength(1));
       await tester.pump();
       drawn = 0;
-      first.askInUse();
+      first.official.askInUse();
       // Its answer comes after the first frame.
       await tester.pump();
       await tester.pump();
@@ -1138,168 +949,101 @@ void main() {
       await tester.pump(const Duration(minutes: 2));
       expect((first.probes.length, second.probes.length), (2, 2), reason: 'the first let go of; the second asked at once, and two minutes later');
       await tester.pumpWidget(const SizedBox());
+      await first.stop();
+      await second.stop();
     });
 
     testWidgets('three relays added by hand, the window hidden for ten minutes', (tester) async {
-      final greeted = <String>[];
-      var kept = jsonEncode(['wss://one.example.com/hub', 'wss://two.example.com/hub', 'wss://three.example.com/hub']);
-      final added = AddedRelays(
-        read: () => kept,
-        write: (v) => kept = v,
-        check: (u) async {
-          greeted.add(u);
-          return const RelayCheck.answered(Duration(milliseconds: 20));
-        },
-      );
-      addTearDown(added.dispose);
+      final relays = _Relays(tester, on: '', kept: jsonEncode(['wss://one.example.com/hub', 'wss://two.example.com/hub', 'wss://three.example.com/hub']));
+      final greeted = relays.greeted;
       void heard() {}
-      added.addListener(heard);
+      // As the list of them does, and the map.
+      relays.added.closely.addListener(heard);
       await tester.pump();
       expect(greeted, hasLength(3), reason: 'all asked as something begins to show them');
       greeted.clear();
-      void goes(List<AppLifecycleState> through) => through.forEach(tester.binding.handleAppLifecycleStateChanged);
-      goes([AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      goes(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(seconds: 30));
       }
       _perf('background5', 'added relays greeted while the window is hidden for ten minutes, three added', greeted.length, 'greetings');
       expect(greeted, isEmpty);
-      goes([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      goes(tester, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
       await tester.pump();
       expect(greeted, hasLength(3), reason: 'all asked as the window is seen again');
       greeted.clear();
-      // Out of sight for less than their half minute: nothing was missed.
-      goes([AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      // Out of sight for less than their third of a minute: nothing was missed.
+      goes(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
       await tester.pump(const Duration(seconds: 5));
-      goes([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      goes(tester, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
       await tester.pump();
       expect(greeted, isEmpty);
       // In sight they are asked as often as ever.
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(const Duration(seconds: 30));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 20));
       }
-      expect(greeted, hasLength(12));
-      added.removeListener(heard);
+      expect(greeted, hasLength(18));
+      relays.added.closely.removeListener(heard);
+      await relays.stop();
     });
   });
 
   group('background6: a friend request nobody has answered', () {
-    const day = Duration(hours: 24);
+    const day = Duration(hours: 24), turn = Duration(minutes: 5);
 
-    /// Asks [port]'s friend once and lets the app run on; what the timer sent after that is what is left in `sent`.
-    Future<void> asked(FakeAsync async, _Port port, void Function(Buddies b, String theirs) then) async {
-      final them = NetKeys.generate();
-      port.directory['sam'] = (id: them.id, key: base64Encode(them.public));
-      final b = Buddies(port);
-      unawaited(b.start());
-      async.flushMicrotasks();
+    List<Envelope> asks(Device from) => [for (final e in from.sentOf('hello')) if (e.body['buddy'] == 'ask') e];
+
+    /// Asks Sam, who is away, and lets the app run on for a day; what the timer sent after that is what is left in `went`.
+    VouchPort asked(FakeAsync async, Fate fate) {
+      final time = StillClock(DateTime(2026)), world = VouchWorld(time);
+      final port = VouchPort(world, 'maya', core: AppCore(now: async.getClock(DateTime(2026)).now))..fate = (_) => fate;
+      VouchPort(world, 'sam');
+      // Backoff applies only while the same relay still holds the request. Attach the
+      // signed-in link as the account's relay, as the app does on startup.
+      final homes = Homes(signer: port.signer, read: port.recall, write: port.remember, dial: world.relay.dial, core: port.core)..attach(port.hub);
+      late Buddies b;
+      unawaited(port.start().then((it) => b = it));
+      async.elapse(Duration.zero);
+      expect(port.hub.relayStartedAt, greaterThan(0));
       unawaited(b.add('sam'));
-      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
       expect(b.asked.single.username, 'sam');
-      async.elapse(Buddies.startWait);
-      expect(port.sent.where((s) => s.envelope.body['buddy'] == 'ask'), hasLength(2), reason: 'as it was asked, and a little after the app started');
-      port.sent.clear();
-      then(b, them.id);
+      async.elapse(const Duration(seconds: 14));
+      expect(asks(port), hasLength(2), reason: 'as it was asked, and a little after the app started');
+      port.went.clear();
+      async.elapse(day);
       b.dispose();
+      homes.dispose();
+      return port;
     }
-
-    List<Envelope> asks(_Port port) => [for (final s in port.sent) if (s.envelope.kind == 'hello' && s.envelope.body['buddy'] == 'ask') s.envelope];
 
     test('sent again by the timer in a day, the relay holding it', () {
       fakeAsync((async) {
-        final port = _Port('maya')..holds = true;
         // A profile with both its pictures as large as they go.
         final me = MemoryMeStore()
           ..set('me_picture', 'A' * 14000)
           ..set('me_picture_sharp', 'B' * 40000);
         unawaited(Me.instance.start(me, ValueNotifier(0), () => null));
         addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
-        unawaited(asked(async, port, (b, _) {
-          async.elapse(day);
-          _perf('background6', 'a friend request held by the relay, sent again in a day', asks(port).length, 'envelopes');
-          _perf('background6', 'sent for it in that day, with both pictures', asks(port).fold<int>(0, (n, e) => n + jsonEncode(e.body).length), 'bytes');
-          expect(asks(port), hasLength(26));
-          expect(asks(port).last.body['pp'], 'B' * 40000, reason: 'whole each time it goes');
-        }));
-        async.flushMicrotasks();
+        final port = asked(async, Fate.goes);
+        _perf('background6', 'a friend request held by the relay, sent again in a day', asks(port).length, 'envelopes');
+        _perf('background6', 'sent for it in that day, with both pictures', asks(port).fold<int>(0, (n, e) => n + jsonEncode(e.body).length), 'bytes');
+        expect(asks(port), hasLength(26));
+        expect(asks(port).last.body['pp'], 'B' * 40000, reason: 'whole each time it goes');
       });
     });
 
     test('sent again by the timer in a day, the routes not taking it', () {
       fakeAsync((async) {
-        final port = _Port('maya')..takes = false;
-        unawaited(asked(async, port, (b, _) {
-          async.elapse(day);
-          _perf('background6', 'a friend request the routes do not take, sent again in a day', asks(port).length, 'envelopes');
-          expect(asks(port), hasLength(288));
-        }));
-        async.flushMicrotasks();
-      });
-    });
-
-    /// Lets [turns] of the timer go by: how many minutes in a request went.
-    List<int> minutes(FakeAsync async, _Port port, int turns) {
-      final at = <int>[];
-      for (var i = 1; i <= turns; i++) {
-        port.sent.clear();
-        async.elapse(Buddies.askEvery);
-        if (asks(port).isNotEmpty) at.add(i * Buddies.askEvery.inMinutes);
-      }
-      return at;
-    }
-
-    test('sent again after 10, 20 and 40 minutes, then hourly; and at the very next turn where the relay or its words are others', () {
-      fakeAsync((async) {
-        final port = _Port('maya')..holds = true;
-        final me = MemoryMeStore();
-        unawaited(Me.instance.start(me, ValueNotifier(0), () => null));
-        addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
-        unawaited(asked(async, port, (b, theirs) {
-          expect(minutes(async, port, 41), [5, 15, 35, 75, 135, 195]);
-          // The relay started again: what it kept went with it. From there it goes as it began.
-          port.holder = (relay: port.holder.relay, since: port.holder.since + 3600000);
-          expect(minutes(async, port, 4), [5, 15]);
-          // Signed in again to the same one, whose start is worked out anew, a moment apart: nothing new.
-          port.holder = (relay: port.holder.relay, since: port.holder.since + 900);
-          expect(minutes(async, port, 3), [15]);
-          // Another relay.
-          port.holder = (relay: 'wss://other.test/hub', since: port.holder.since);
-          expect(minutes(async, port, 2), [5]);
-          // Another line about oneself, another status, another picture: what they see is the newest.
-          port.bio = 'Back on Monday';
-          expect(minutes(async, port, 2), [5]);
-          me.set('me_status', 'Out');
-          expect(minutes(async, port, 2), [5]);
-          me.set('me_picture', 'C' * 9000);
-          expect(minutes(async, port, 2), [5]);
-          // A relay that doesn't say when it started, and a send it didn't have to keep: every five minutes, as it was.
-          port.holder = (relay: port.holder.relay, since: 0);
-          expect(minutes(async, port, 4), [5, 10, 15, 20]);
-          port
-            ..holder = (relay: port.holder.relay, since: 1000000)
-            ..holds = false;
-          expect(minutes(async, port, 4), [5, 10, 15, 20]);
-          // Asked for outright it goes, whatever the timer waits for; and once answered, no more.
-          port.holds = true;
-          expect(minutes(async, port, 2), [5]);
-          port.sent.clear();
-          for (var i = 0; i < 3; i++) {
-            unawaited(b.askAgain());
-            async.flushMicrotasks();
-          }
-          expect(asks(port), hasLength(3));
-          port.sealed.add((from: theirs, envelope: Envelope(kind: 'buddy', body: const {'s': 'yes'})));
-          async.flushMicrotasks();
-          expect(b.friends.single.username, 'sam');
-          expect(minutes(async, port, 30), isEmpty);
-        }));
-        async.flushMicrotasks();
+        final port = asked(async, Fate.refused);
+        _perf('background6', 'a friend request the routes do not take, sent again in a day', asks(port).length, 'envelopes');
+        expect(asks(port), hasLength(288));
       });
     });
 
     test('over real relays: someone away asked less and less, someone on another relay at every turn', () async {
       final net = RelayNet(), a = net.relay('a.test'), b = net.relay('b.test');
-      final alex = _HeldApp(net, 'alex', a), maya = RelayApp(net, 'maya', a), sam = RelayApp(net, 'sam', b);
+      final alex = RelayApp(net, 'alex', a), maya = RelayApp(net, 'maya', a), sam = RelayApp(net, 'sam', b);
       for (final x in [alex, maya, sam]) {
         addTearDown(x.stop);
         await x.start();
@@ -1310,7 +1054,13 @@ void main() {
       await alex.buddies.add('maya');
       await alex.buddies.add('sam@b.test');
       expect(alex.buddies.asked, hasLength(2));
-      final turns = [for (var i = 0; i < 8; i++) await alex.buddies.askAgain(inTurn: true)];
+      await alex.time.pass(const Duration(seconds: 15));
+      final turns = <int>[];
+      for (var i = 0; i < 8; i++) {
+        alex.went.clear();
+        await alex.time.pass(turn);
+        turns.add(asks(alex).length);
+      }
       expect(turns, [2, 1, 2, 1, 1, 1, 2, 1], reason: 'Maya at the first, third and seventh; Sam at each');
       // She has it as soon as she is back, however long it is until it is sent again.
       await maya.back();
@@ -1319,17 +1069,14 @@ void main() {
   });
 
   group('background7: the friends\' list written for word that changes nothing', () {
-    late _Port port;
+    late VouchPort port, maya;
     late Buddies b;
-    late NetKeys maya;
     late int told;
 
     setUp(() async {
-      port = _Port('sam');
-      maya = NetKeys.generate();
-      port.directory['maya'] = (id: maya.id, key: base64Encode(maya.public));
-      b = Buddies(port);
-      await b.start();
+      final world = VouchWorld();
+      (port, maya) = (VouchPort(world, 'sam'), VouchPort(world, 'maya'));
+      b = await port.start();
       told = 0;
       b.addListener(() => told++);
     });
@@ -1337,16 +1084,16 @@ void main() {
 
     /// Maya's friend request comes, saying [more] of her.
     Future<void> comes([Map<String, Object?> more = const {}]) async {
-      port.hellos.add((from: maya.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': base64Encode(maya.public), 'u': 'maya', 'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...more})));
+      // The first hello reaches someone who has no key for Maya yet. Her
+      // profile changes after acceptance still take the sealed route.
+      port.given(maya.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': maya.key, 'u': 'maya', 'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...more}));
       await pumpEventQueue();
     }
 
     test('a request waiting here, told again twelve times in the same words', () async {
       await comes();
       expect(b.requests.single.username, 'maya');
-      final first = b.requests.single.at;
       port.keeps = told = 0;
-      await Future<void>.delayed(const Duration(milliseconds: 3));
       for (var i = 0; i < 12; i++) {
         await comes();
       }
@@ -1354,7 +1101,6 @@ void main() {
       _perf('background7', 'listeners told for those twelve repeats', told, 'notifies');
       expect((port.keeps, told), (0, 0));
       expect(b.requests, hasLength(1));
-      expect(b.requests.single.at, greaterThan(first));
       // Another status, and another picture: kept and shown.
       port.keeps = told = 0;
       await comes({'st': 'Back'});
@@ -1397,7 +1143,7 @@ void main() {
       await comes();
       await b.accept(b.requests.single);
       Future<void> says(Map<String, Object?> body) async {
-        port.sealed.add((from: maya.id, envelope: Envelope(kind: 'buddy', body: {'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...body})));
+        port.given(maya.keys, Envelope(kind: 'buddy', body: {'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...body}));
         await pumpEventQueue();
       }
 
@@ -1431,14 +1177,11 @@ void main() {
         Sms.calls = before;
         dir.deleteSync(recursive: true);
       });
-      await Buddies.instance.takeFromAccount([_friend(1).toJson()]);
+      await Buddies.instance.join(jsonEncode([_friend(1).toJson()]));
       await pumpEventQueue();
       expect(own.buddyJson, contains('friend1'));
       _perf('background7', 'the choices said to have changed for one friend changed, besides the routes read again', events, 'events');
       expect(events, 0);
-      own.takeBuddies(jsonEncode([_friend(2).toJson()]));
-      await pumpEventQueue();
-      expect(events, 1, reason: 'the phone\'s list taken in still says so: nothing else reads the routes again');
     });
 
     test('the list kept by Buddies itself, and by anyone else, where the app has its own routes', () async {
@@ -1484,14 +1227,21 @@ void main() {
         Sms.standalone = false;
         Sms.calls = before;
       });
-      Future<void> looks(String picture) => Buddies.instance.takeAll(jsonEncode([_friend(1, picture: picture).toJson()]));
+      final friend = NetKeys.generate(), device = Device(MemoryHub())..knows(friend);
+      device.use(device.relay);
+      Buddies.instance.sitIn(device.core);
+      Future<void> looks(String picture) async {
+        device.given(friend, Envelope(kind: 'buddy', body: {'s': 'me', 'p': picture}));
+        await tester.pump();
+      }
+
       List<String> drawn() => [
             for (final i in tester.widgetList<Image>(find.descendant(of: find.byType(ConversationRow), matching: find.byType(Image))))
               if (i.image case ResizeImage(imageProvider: MemoryImage(:final bytes)) || MemoryImage(:final bytes)) base64Encode(bytes),
           ];
 
-      await looks(first);
-      calls.chats.textIn('@friend1', 'Hello', DateTime.now().millisecondsSinceEpoch);
+      await Buddies.instance.join(jsonEncode([{..._friend(1, picture: first).toJson(), 'i': friend.id}]));
+      await calls.chats.textIn('@friend1', 'Hello', DateTime.now().millisecondsSinceEpoch);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
       expect(find.text('Friend 1'), findsOneWidget);
       expect(drawn(), [first]);
@@ -1500,20 +1250,4 @@ void main() {
       expect(drawn(), [second]);
     });
   });
-}
-
-/// Uplink's relays, none of them answering.
-class _Down extends OfficialRelays {
-  _Down(void Function() asked, this._round)
-      : super(ask: (r) async {
-          asked();
-          return null;
-        });
-  final void Function() _round;
-
-  @override
-  Future<void> forSelection() {
-    _round();
-    return refresh();
-  }
 }

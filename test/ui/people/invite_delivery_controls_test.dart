@@ -38,7 +38,7 @@ void main() {
   final circle = Circle(
     seed: '73' * 32,
     owner: 'host',
-    manifest: CircleManifest.placeholder(owner: 'host', name: 'Ceramicists'),
+    manifest: CircleManifest(owner: 'host', name: 'Ceramicists'),
   );
   setUp(() async {
     friends = ProfileFriends();

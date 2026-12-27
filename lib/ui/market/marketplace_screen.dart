@@ -2,6 +2,7 @@
 /// Submission and review still go through their role-gated routes.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -68,17 +69,19 @@ const String _admin = 'Admin';
 
 /// Whether the section [id] is offered now, as the app's choices and this device stand ([current]: the section whose
 /// page is open, which an emptied Updates page stays for). On an iPhone no author tools are offered (SPEC G.5).
-bool marketOffered(String id, AppState app, {String? current}) => switch (id) {
-      'discover' || 'added' => true,
-      'updates' => MarketState.instance.updates.isNotEmpty || current == 'updates',
-      'submit' || 'mine' => !marketOnIphone,
-      'dev' => app.flag('dev_mode', fallback: false) && InstalledPlugins.instance.devAllowed && !marketOnIphone,
-      'review' => !marketOnIphone && adminOfferedFor(app) && MarketState.instance.api.signer != null,
-      _ => false,
-    };
+core.PluginPages _pages(AppState app, {String? current, String? requested}) => core.marketCatalogPages((
+  updates: MarketState.instance.updates.isNotEmpty, current: current,
+  storeAllowed: !marketOnIphone, devMode: app.flag('dev_mode', fallback: false),
+  devAllowed: InstalledPlugins.instance.devAllowed, admin: !marketOnIphone && adminOfferedFor(app),
+  signer: MarketState.instance.api.signer != null, requested: requested,
+));
 
-/// The sections offered now, in order.
-List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (final s in marketSections) if (marketOffered(s.id, app, current: current)) s];
+bool marketOffered(String id, AppState app, {String? current}) => _pages(app, current: current, requested: id).offered;
+
+final _sectionById = {for (final section in marketSections) section.id: section};
+List<MarketSection> _sections(List<String> ids) => [for (final id in ids) _sectionById[id]!];
+
+List<MarketSection> marketSectionsNow(AppState app, {String? current}) => _sections(_pages(app, current: current).all);
 
 /// A section's second line, and whether it is something to act on (My submissions' changes asked for).
 ({String text, bool danger}) marketSummary(String id, AppState app) {
@@ -92,8 +95,12 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (
     case 'added':
       // What its page lists: every plugin added here, those for circles too, and those from other developers that are
       // here but don't run (review, 2026-11-20: the row said "1 added" over a page that said "Nothing added yet.").
-      final n = registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly && registry.isOn(p, store)).length;
-      final stuck = marketOnIphone ? 0 : InstalledPlugins.instance.store.where((p) => !p.running).length;
+      final counts = core.pluginAdded(
+        plugins: [for (final p in registry.plugins) (setting: p.home.inSettings, circle: p.circleOnly, enabled: registry.isOn(p, store))],
+        running: [for (final p in InstalledPlugins.instance.store) p.running],
+        iphone: marketOnIphone,
+      );
+      final n = counts.added, stuck = counts.stuck;
       return (text: n == 0 && stuck == 0 ? 'None yet' : [if (n > 0) '$n added', if (stuck > 0) '$stuck not running'].join(' · '), danger: false);
     case 'updates':
       final n = m.updates.length;
@@ -102,8 +109,8 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (
       return (text: 'Send one you made for review', danger: false);
     case 'mine':
       final subs = m.mine?.submissions ?? const [];
-      final changes = subs.where((s) => s.status == 'changes_requested').length;
-      final waiting = subs.where((s) => s.status == 'submitted' || s.status == 'in_review').length;
+      final counts = core.authorCounts([for (final s in subs) s.status]);
+      final changes = counts.changes, waiting = counts.waiting;
       if (changes > 0) return (text: '$changes ${changes == 1 ? 'needs' : 'need'} changes${waiting > 0 ? ' · $waiting waiting for review' : ''}', danger: true);
       if (waiting > 0) return (text: '$waiting waiting for review', danger: false);
       return (text: 'None yet', danger: false);
@@ -111,7 +118,7 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (
       // As its page lists them: those that run, and those whose copy doesn't (review, 2026-11-20: the row said
       // "1 loaded" over a page that said "Nothing loaded yet.").
       final dev = InstalledPlugins.instance.dev;
-      final off = dev.where((d) => !d.running).length;
+      final off = core.authorDisabled([for (final d in dev) d.running]);
       return (text: [if (dev.length > off || off == 0) '${dev.length - off} loaded', if (off > 0) '$off not loading'].join(' · '), danger: false);
     case 'review':
       final n = m.reviewWaiting;
@@ -153,7 +160,8 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     builder: (context, _) {
       final t = context.tokens;
       final app = AppState.of(context);
-      final tabs = marketSectionsNow(app, current: _tab).where((s) => s.group.isEmpty);
+      final pages = _pages(app, current: _tab);
+      final tabs = _sections(pages.tabs);
       final updates = MarketState.instance.updates.length;
       void search(String query) => setState(() => _query = query);
       void tools() => unawaited(AppShell.pushOver<void>(context, (_) => const _PluginSettings()));
@@ -191,7 +199,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             Expanded(child: SettingsTitle('Plugins'.t, sidebar: widget.standalone)),
           ]),
           actions: [
-            if (marketOffered('submit', app))
+            if (pages.submit)
               if (AppShell.wideOf(context) && MediaQuery.textScalerOf(context).scale(14) < 19)
                 MarketButton(key: const ValueKey('market-tools'), icon: Lucide.settings, label: 'Plugin settings'.t, look: MarketButtonLook.ring, onPress: tools)
               else
@@ -242,7 +250,7 @@ class _PluginSettingsState extends State<_PluginSettings> {
   void initState() {
     super.initState();
     unawaited(_check());
-    _timer = Timer.periodic(const Duration(seconds: 45), (_) => unawaited(_check()));
+    _timer = Timer.periodic(Duration(milliseconds: core.panelTiming().team), (_) => unawaited(_check()));
   }
 
   Future<void> _check() async {
@@ -284,7 +292,13 @@ class _PluginSettingsState extends State<_PluginSettings> {
     builder: (context, _) {
       final app = AppState.of(context);
       final t = context.tokens;
-      final sections = marketSectionsNow(app).where((s) => s.group == _make);
+      final pages = _pages(app);
+      final sections = _sections(pages.author);
+      late final images = imagePlugins(app).toList();
+      late final tools = core.pluginTools(
+        iphone: marketOnIphone, images: images.isNotEmpty, drop: transferPlugin(app) != null,
+        pin: transferPlugin(app, location: true) != null, vault: vaultPlugin(app) != null,
+      );
       Widget row(MarketSection section) {
         final summary = marketSummary(section.id, app);
         return SettingRow(
@@ -305,24 +319,24 @@ class _PluginSettingsState extends State<_PluginSettings> {
                 Center(child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (imagePlugins(app).isNotEmpty || vaultPlugin(app) != null || transferPlugin(app) != null || transferPlugin(app, location: true) != null) ...[
+                    if (tools.any) ...[
                       PaneSection(title: 'Your plugins', children: [
-                        if (transferPlugin(app) != null)
+                        if (tools.drop)
                           SettingRow(icon: const AppIcon(Lucide.send, size: 18), label: 'Drop',
                             hint: const Text('Share with your devices or a verified friend'), onPress: () => openTransfer(context)),
-                        if (transferPlugin(app, location: true) != null)
+                        if (tools.pin)
                           SettingRow(icon: const AppIcon(Lucide.mapPin, size: 18), label: 'Share Location',
                             hint: const Text('Recent pins and one-time sharing'), onPress: () => openTransfer(context, pin: true)),
-                        for (final entry in imagePlugins(app))
+                        for (final entry in images)
                           SettingRow(key: ValueKey('mcp-settings-${entry.plugin.id}'), icon: mcpImageMark(entry.provider, 18), label: entry.provider.accountLabel,
                             hint: const Text('Manage your connection on this device'), onPress: () => openMcpImages(context, settings: true, requested: entry.provider)),
-                        if (vaultPlugin(app) != null)
+                        if (tools.vault)
                           SettingRow(icon: const AppIcon(Lucide.lockKeyhole, size: 18), label: 'Uplink Vault',
                           hint: const Text('Saved items, shared collections and access'), onPress: () => openVault(context)),
                       ]),
                       SizedBox(height: t.space(5)),
                     ],
-                    if (marketOffered('review', app)) ...[
+                    if (pages.review) ...[
                       PaneSection(title: 'Team Uplink', children: [
                         SettingRow(
                           key: const ValueKey('market-row-review'), icon: const AppIcon(Lucide.shieldCheck, size: 18),

@@ -268,8 +268,6 @@ open class MainActivity : FlutterActivity() {
         // The LoRa route's board plugged in by USB (LoraUsb.kt, packages/uplink_routes/lib/lora/mesh_link_usb.dart): opened only when Dart asks.
         LoraUsb.register(applicationContext, messenger)
         LoraUsb.notice(intent)
-        // The built-in VPN's tunnel (VpnTunnel.kt, lib/vpn/tunnel.dart): nothing runs until Dart asks for it.
-        VpnTunnel.register(this, messenger)
 
         val calls = MethodChannel(messenger, "ghost_messaging/sms")
         // What a paired computer asks that only Dart knows (DartAsk.kt) goes down the same channel.
@@ -340,6 +338,11 @@ open class MainActivity : FlutterActivity() {
                 "status" -> result.success(status())
                 // Whether this start has a screen: none where the app was started to take what was held ([startScreenless]).
                 "screen" -> result.success(!screenless)
+                "friendChatsOpen" -> {
+                    HubPeek.chatsOpen = call.argument<Boolean>("open")
+                    if (inFront) io.execute { HubPeek.opened(applicationContext) }
+                    result.success(null)
+                }
                 // Android's own question whether the app may run while the phone sleeps (Reach.kt, GMFB-28).
                 "askBattery" -> result.success(Reach.ask(this))
                 "requestDefault" -> requestDefault(result)
@@ -424,13 +427,9 @@ open class MainActivity : FlutterActivity() {
                 "voicePause" -> { Voice.pause(); result.success(null) }
                 "voiceStop" -> { Voice.halt(); result.success(null) }
                 "voiceLength" -> on(pictures) { Voice.length(applicationContext, call.argument<Number>("part")!!.toLong()) }
-                // A video in a message (Video.kt): a picture of where it starts and how long it runs, and playing it.
+                // A video in a message (Video.kt): a picture of where it starts and how long it runs, and the video as a file.
                 "videoPreview" -> on(pictures) { Video.preview(applicationContext, call.argument<Number>("part")!!.toLong()) }
                 "videoFile" -> on(pictures) { videoFile(applicationContext, call.argument<Number>("part")!!.toLong(), call.argument<String>("ending")) }
-                "videoPlay" -> {
-                    startActivity(Intent(this, VideoActivity::class.java).putExtra(VideoActivity.PART, call.argument<Number>("part")!!.toLong()))
-                    result.success(null)
-                }
                 // Try again, on a picture message that could not be brought down (Store.insertMmsNotice).
                 "retryDownload" -> bg { MmsPushReceiver.retry(applicationContext, call.argument<Number>("id")!!.toLong()); null }
                 // A friend by username wrote (lib/standalone/overlay.dart keeps their words in Dart): said as a
@@ -447,6 +446,7 @@ open class MainActivity : FlutterActivity() {
                     null
                 }
                 "cancelChat" -> bg { Notifier.seen(applicationContext, call.argument<Number>("thread")!!.toLong()); null }
+                "chatReplyFailed" -> bg { Notifier.chatReplyFailed(applicationContext, call.argument<Number>("thread")!!.toLong()); null }
                 "markRead" -> bg {
                     val t = call.argument<Number>("thread")!!.toLong()
                     // Read, its notification goes; a bubble of it stays on the side of the screen (Notifier.seen).
@@ -511,11 +511,9 @@ open class MainActivity : FlutterActivity() {
                 "netSmsDrain" -> bg { NetSms.drain(applicationContext) }
                 // Groups of friends (Groups.kt): the records, and what is written in one kept in its conversation.
                 "groups" -> bg { Groups.views(applicationContext) }
-                "groupOf" -> bg { Groups.ofThread(applicationContext, call.argument<Number>("thread")!!.toLong())?.let { Groups.view(applicationContext, it) } }
                 "groupDraft" -> bg { Groups.draft(applicationContext, call.argument<String>("id")!!, call.argument<String>("name") ?: "", call.argument<List<String>>("addresses") ?: emptyList()).toString() }
                 "groupMember" -> bg { Groups.member(applicationContext, call.argument<String>("address")!!).toString() }
                 "groupSave" -> bg { Groups.save(applicationContext, org.json.JSONObject(call.argument<String>("state")!!)).also { Bus.prefsChanged(); Bus.changed(-1) } }
-                "groupForget" -> bg { Groups.forget(applicationContext, call.argument<String>("id")!!); Bus.prefsChanged(); Bus.changed(-1); null }
                 "groupTextOut" -> bg { Groups.storeOut(applicationContext, call.argument<String>("id")!!, call.argument<String>("body")!!) }
                 "groupTextState" -> bg { Groups.setRow(applicationContext, (call.argument<Number>("row")!!).toLong(), call.argument<String>("state")!!); null }
                 "groupTextIn" -> bg { Groups.storeIn(applicationContext, call.argument<String>("id")!!, call.argument<String>("from")!!, call.argument<String>("body")!!, (call.argument<Number>("at") ?: 0).toLong()); null }
@@ -1359,7 +1357,6 @@ open class MainActivity : FlutterActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
-            VpnTunnel.REQUEST -> VpnTunnel.answered(resultCode)
             ROLE_REQUEST -> {
                 roleResult?.success(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS)); roleResult = null
             }

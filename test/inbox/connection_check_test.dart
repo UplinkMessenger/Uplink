@@ -1,12 +1,16 @@
 // Whether each network signed in to still answers, and keeping it so (lib/inbox/connection_check.dart).
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/app_seen.dart';
+import 'package:ghost_messaging/inbox/code_on_computer.dart';
 import 'package:ghost_messaging/inbox/connection_check.dart';
 import 'package:ghost_messaging/inbox/inbox_network.dart';
+import 'package:ghost_messaging/inbox/telegram_approval.dart';
 
 import 'inbox_screens_test.dart' show FakeNetwork;
 
@@ -73,6 +77,29 @@ void main() {
       await checks.look();
     }
   }
+
+  test('the sign-in helpers and connection checks keep their deadlines', () async {
+    final times = jsonDecode(File('native/core/vectors/signin_timing_v1.json').readAsStringSync()) as Map;
+    expect(CodeForComputer.patience.inMilliseconds, times['codeWait']);
+    expect(CodeOnComputer.forgottenAfter.inMilliseconds, times['codeForget']);
+    expect(TelegramApproval.retry.inMilliseconds, times['approvalRetry']);
+    expect(TelegramApproval.tries, times['approvalTries']);
+    expect(TelegramApproval.patience.inMilliseconds, times['approvalWait']);
+    expect(ConnectionCheck.longer.inMilliseconds, times['slow']);
+    expect(ConnectionCheck.every.inMilliseconds, times['visible']);
+    expect(ConnectionCheck.everyAway.inMilliseconds, times['away']);
+    for (final row in (times['again'] as List).cast<List>()) {
+      expect(ConnectionCheck.beginAfter(row[0] as int).inMilliseconds, row[1]);
+    }
+    await checks.look();
+    final n = nets.single, start = now;
+    for (final row in (times['manual'] as List).cast<List>()) {
+      now = start.add(Duration(milliseconds: row[0] as int));
+      n.pings.clear();
+      await checks.check(n, byHand: true);
+      expect(n.pings, row[1] == true ? [true] : <bool>[], reason: row.toString());
+    }
+  });
 
   test('each is asked at first and every five minutes, and every fifteen with the app put away', () async {
     final n = nets.single;
@@ -306,18 +333,5 @@ void main() {
     now = now.add(const Duration(minutes: 30));
     await tester.pump(const Duration(minutes: 30));
     expect(n.pings, hasLength(2));
-  });
-
-  test('what a helper answers, and one from before it knew how', () {
-    final a = LinkAnswer.of({'linked': true, 'connected': true, 'answered': true, 'heard': 1798200000000, 'ms': 42, 'phone_idle': true, 'workspaces': [{'id': 'T1', 'connected': true}, {'id': 'T2', 'connected': false}]});
-    expect([a.connected, a.answered, a.phoneIdle], [true, true, true]);
-    expect(a.heard, DateTime.fromMillisecondsSinceEpoch(1798200000000));
-    expect(a.took, const Duration(milliseconds: 42));
-    expect(a.out, ['T2']);
-    final held = LinkAnswer.of({'linked': true, 'connected': false, 'answered': false, 'held': 'Banned until tomorrow'});
-    expect([held.held, held.heard, held.took], ['Banned until tomorrow', null, null]);
-    final old = LinkAnswer.of({'linked': true, 'connected': true, 'workspaces': [{'id': 'T1'}]}, status: true);
-    expect([old.connected, old.answered, old.out], [true, true, isEmpty]);
-    expect(LinkAnswer.of({'logged_in': true}, status: true).connected, isTrue);
   });
 }

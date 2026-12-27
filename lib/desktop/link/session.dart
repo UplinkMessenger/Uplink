@@ -3,7 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../../app_core.dart';
+
+/// Shared, immutable defaults. Tests can override individual timers on PhoneLink.
+final pairTimers = core.pairTimers();
 
 /// What carries frames between the Mac and the phone: a socket on the local network ([TcpTransport]) or the relay
 /// (`RelaySocket`). A session ([LinkSession]) is the same over either.
@@ -26,8 +31,8 @@ class TcpTransport implements FrameTransport {
   }
 
   /// Dials the phone at [host] and [port]. Throws where nothing answers within [timeout].
-  static Future<TcpTransport> connect(String host, int port, {Duration timeout = const Duration(milliseconds: 1500)}) async {
-    final socket = await Socket.connect(host, port, timeout: timeout);
+  static Future<TcpTransport> connect(String host, int port, {Duration? timeout}) async {
+    final socket = await Socket.connect(host, port, timeout: timeout ?? Duration(milliseconds: pairTimers.connect));
     socket.setOption(SocketOption.tcpNoDelay, true);
     return TcpTransport._(socket);
   }
@@ -52,12 +57,12 @@ class TcpTransport implements FrameTransport {
     var all = _buffer.takeBytes();
     var at = 0;
     while (all.length - at >= 4) {
-      final length = ByteData.sublistView(all, at, at + 4).getUint32(0);
-      if (length == 0 || length > DeskCrypto.maxFrame) {
+      final length = core.pairFrameSize(Uint8List.sublistView(all, at, at + 4), all.length - at - 4);
+      if (length == 0) {
         _end();
         return;
       }
-      if (all.length - at - 4 < length) break;
+      if (length == null) break;
       _frames.add(Uint8List.sublistView(all, at + 4, at + 4 + length));
       at += 4 + length;
     }
@@ -74,11 +79,8 @@ class TcpTransport implements FrameTransport {
   @override
   void send(Uint8List frame) {
     if (_closed) return;
-    final head = Uint8List(4);
-    ByteData.sublistView(head).setUint32(0, frame.length);
     try {
-      _socket.add(head);
-      _socket.add(frame);
+      _socket.add(core.pairTcp(frame)!);
     } catch (_) {
       _end();
     }
@@ -89,7 +91,7 @@ class TcpTransport implements FrameTransport {
     if (_closed) return;
     // What was said last is sent before the connection goes.
     try {
-      await _socket.flush().timeout(const Duration(seconds: 2));
+      await _socket.flush().timeout(Duration(milliseconds: pairTimers.flush));
     } catch (_) {}
     _end();
   }
@@ -122,205 +124,174 @@ class PhoneError implements Exception {
   String toString() => message;
 }
 
-/// One connection to the phone, from the Mac's side (the phone's is android DeskSession.kt; docs/app/desktop.md).
-///
-/// [open] says hello in the clear (which pairing, a random number, a throwaway public key), takes the phone's hello
-/// back, makes the connection's two keys and says `ready` sealed, which is what shows the phone that this Mac holds
-/// the pairing's key; the phone's `ready` shows the same of it. From then: [request] asks and is answered, and
-/// [events] is what either side says happened.
+/// A socket and its waiting callers. The core owns the handshake, deadlines, keys, frame counters
+/// and request numbers. Writes to the key store finish before the next incoming frame is taken.
 class LinkSession {
-  LinkSession(this.transport);
-
+  LinkSession(this.transport, this._core, this._save);
   final FrameTransport transport;
-
-  /// The pairing's key this connection is under: given for a paired phone, made here while pairing.
-  Uint8List? key;
-
-  /// What the phone's `ready` said of it: its name, the app's version, how the pairing connects.
-  Map<String, dynamic> ready = const {};
-
-  /// What seals and opens this connection's frames, once the hellos have made its keys.
-  DeskChannel? _channel;
-  StreamSubscription<Uint8List>? _sub;
-
-  /// What [open] waits on: the phone's hello, then its `ready`.
-  Completer<Uint8List>? _helloBack;
-  Completer<Map<String, dynamic>>? _readyBack;
-
-  /// The requests not yet answered, by their ids; [_next] is the id the next one goes under.
+  final core.Core _core;
+  final Future<bool> Function(LinkSession, Uint8List, core.PairState) _save;
+  static int _next = 0;
+  final int _line = ++_next;
   final _waiting = <int, Completer<dynamic>>{};
   final _events = StreamController<({String name, Map<String, dynamic> args})>.broadcast();
   final _done = Completer<void>();
-  int _next = 1;
-  bool _live = false;
+  final _opened = Completer<void>();
+  Future<void> _tail = Future.value();
+  Future<void> Function(Uint8List next)? _onNext;
+  StreamSubscription<Uint8List>? _sub;
+  Timer? _wake;
+  core.PairState? _state;
   bool _closed = false;
+  String readyJson = '{}';
+  Map<String, dynamic> get ready => jsonDecode(readyJson) as Map<String, dynamic>;
 
-  /// Open and proved on both sides: requests and events can go.
-  bool get live => _live && !_closed;
+  String? get code => _state?.code;
+  bool get live => !_closed && _state?.live == true;
   bool get closed => _closed;
-
-  /// Completes when the connection has ended, however it did.
   Future<void> get done => _done.future;
-
   Stream<({String name, Map<String, dynamic> args})> get events => _events.stream;
 
-  /// Opens the connection under the pairing [id] names. A paired phone: [pairKey], and [link], the key connections are
-  /// made under since the two last changed it (null: the pairing's own). While pairing: [pairing] and [secret], the
-  /// Mac's key pair and the sixteen bytes its QR code showed, and [id] the QR code's own.
-  ///
-  /// A new key each connection (D7): where the phone says it can (`r` in its hello and its `ready`),
-  /// [onNext] is given the key the next connection is made under, and once it has kept it the phone is told
-  /// (`rekeyed`) and keeps it too. A phone from before says neither, and the pairing's key goes on as it was.
+  Future<void> _queue(Future<void> Function() job) {
+    final queued = _tail.then((_) async {
+      if (!_closed) await job();
+    });
+    _tail = queued.catchError((Object error, StackTrace trace) {
+      if (!_opened.isCompleted) _opened.completeError(error, trace);
+      _end();
+      unawaited(transport.close());
+    });
+    return _tail;
+  }
+
   Future<void> open({
-    required String id,
     Uint8List? pairKey,
     Uint8List? link,
     Future<void> Function(Uint8List next)? onNext,
-    DeskKeyPair? pairing,
-    Uint8List? secret,
+    String? offer,
     required String name,
+    required String mode,
     String app = '',
-    Duration timeout = const Duration(seconds: 8),
+    Duration? timeout,
   }) async {
-    assert((pairKey != null) != (pairing != null && secret != null));
-    _sub = transport.frames.listen(_onFrame, onDone: _ended, onError: (_) => _ended(), cancelOnError: true);
+    _onNext = onNext;
+    unawaited(_queue(() async {
+      final step = await _core.pairSessionStart(
+        line: _line, endpoint: (local: transport.via == 'local', name: name, app: app, how: mode),
+        offer: offer, key: pairKey, link: link,
+      );
+      if (step == null) throw const LinkDown();
+      if (_closed) {
+        await _core.pairClose(_line);
+        return;
+      }
+      _sub = transport.frames.listen(
+        (frame) => _queue(() async => _apply(await _core.pairSessionFrame(_line, frame))),
+        onDone: () => _queue(() async => _end()),
+        onError: (_) => _queue(() async => _end()),
+        cancelOnError: true,
+      );
+      await _apply(step);
+    }));
     try {
-      final nonce = DeskCrypto.randomBytes(16);
-      final ephemeral = DeskCrypto.newKeyPair();
-      _helloBack = Completer<Uint8List>();
-      // `v` stays 1: a phone from before refuses any other. What this Mac can do more is said beside it (`r`), and which
-      // link key it holds (`g`), where it holds one of its own.
-      _say(DeskCrypto.hello, utf8.encode(jsonEncode({'v': 1, 'id': id, if (pairing != null) 'pair': true, if (pairing == null) 'r': 1, if (pairing == null && link != null) 'g': DeskCrypto.gen(link), 'n': base64.encode(nonce), 'e': base64.encode(ephemeral.public)})));
-      final back = jsonDecode(utf8.decode(await _helloBack!.future.timeout(timeout))) as Map<String, dynamic>;
-      if (back['err'] != null) throw LinkRefused('${back['err']}');
-      var under = link ?? pairKey;
-      if (pairing != null) {
-        // The phone's public key for the pairing came in the clear. If it was swapped on the way, the key made here
-        // is not the phone's, and the `ready` that follows does not open there.
-        under = DeskCrypto.pairKey(pairing, base64.decode(back['k'] as String), secret!);
-      }
-      final keys = under == null ? null : DeskCrypto.sessionKeys(under, nonce, base64.decode(back['n'] as String), ephemeral, base64.decode(back['e'] as String));
-      if (under == null || keys == null) throw const LinkRefused('a key that is no key');
-      // The pairing's own key: what its id, relay channel and code are made from, whichever key this connection is under.
-      key = pairing != null ? under : pairKey;
-      _channel = DeskChannel(sendKey: keys.desk, receiveKey: keys.phone);
-      final rekeys = pairing == null && onNext != null && back['r'] == 1;
-      _readyBack = Completer<Map<String, dynamic>>();
-      _send({'t': 'ready', 'name': name, 'app': app, 'proto': 1, if (rekeys) 'r': 1});
-      ready = await _readyBack!.future.timeout(timeout);
-      if (rekeys && ready['r'] == 1) {
-        // Kept here before the phone is told: should this end between the two, the phone still holds the key this
-        // connection was under beside the new one, and takes whichever the next hello names.
-        await onNext(keys.next);
-        _send({'t': 'rekeyed'});
-      }
-      _live = true;
-    } catch (e) {
+      await _opened.future.timeout(timeout ?? Duration(milliseconds: pairTimers.hello));
+    } catch (error) {
       await close();
-      if (e is LinkRefused) rethrow;
-      throw LinkDown(e is TimeoutException ? 'The phone did not answer' : 'The connection ended: $e');
+      if (error is LinkRefused || error is LinkDown) rethrow;
+      throw LinkDown(error is TimeoutException ? 'The phone did not answer' : 'The connection ended: $error');
     }
   }
 
-  /// Sends one frame: its type's byte, then [body]. [_send] seals a message and sends it as a sealed frame.
-  void _say(int type, List<int> body) => transport.send(Uint8List.fromList([type, ...body]));
-
-  void _send(Map<String, dynamic> message) {
-    final channel = _channel;
-    if (channel == null || _closed) return;
-    _say(DeskCrypto.sealed, channel.seal(jsonEncode(message)));
-  }
-
-  /// Takes one frame from the phone: its hello, or a sealed `ready`, `res` (an answer) or `ev` (an event). Anything
-  /// else, or anything that does not open, closes the connection.
-  void _onFrame(Uint8List frame) {
-    if (_closed || frame.isEmpty) return;
-    final body = Uint8List.sublistView(frame, 1);
-    if (frame[0] == DeskCrypto.hello) {
-      final waiting = _helloBack;
-      // One hello to a connection: another is not the phone's to send.
-      if (waiting == null || waiting.isCompleted) {
-        close();
-      } else {
-        waiting.complete(body);
+  Future<void> _apply(core.PairSessionPlan step, {Completer<dynamic>? request}) async {
+    if (_closed) return;
+    _wake?.cancel();
+    _state = step.state;
+    for (final action in step.actions) {
+      switch (action.op) {
+        case core.PairSessionOp.bind:
+          _waiting[action.number] = request!;
+        case core.PairSessionOp.unavailable:
+          request!.completeError(const LinkDown());
+        case core.PairSessionOp.write:
+          for (final frame in step.frames) {
+            transport.send(frame);
+          }
+        case core.PairSessionOp.timeout:
+          _waiting.remove(action.number)?.completeError(const LinkDown('The phone did not answer'));
+        case core.PairSessionOp.refuse:
+          throw LinkRefused(action.text);
+        case core.PairSessionOp.ready:
+          readyJson = action.json;
+        case core.PairSessionOp.resolve:
+          _waiting.remove(action.number)?.complete(jsonDecode(action.json));
+        case core.PairSessionOp.reject:
+          _waiting.remove(action.number)?.completeError(PhoneError(action.text));
+        case core.PairSessionOp.event:
+          _events.add((name: action.text, args: jsonDecode(action.json) as Map<String, dynamic>));
+        case core.PairSessionOp.close:
+          return close();
+        case core.PairSessionOp.savePair:
+        case core.PairSessionOp.saveLink:
+          final value = await _core.pairMaterial(_line);
+          if (value == null || _closed) throw const LinkDown();
+          var saved = false;
+          try {
+            if (action.op == core.PairSessionOp.savePair) {
+              saved = await _save(this, value, step.state!);
+            } else if (_onNext case final write?) {
+              await write(value);
+              saved = true;
+            }
+          } catch (_) {
+            await _core.pairSessionStored(_line, false);
+            rethrow;
+          }
+          return _apply(await _core.pairSessionStored(_line, saved));
+        case core.PairSessionOp.open:
+          _opened.complete();
+        case core.PairSessionOp.wake:
+          _wake = Timer(Duration(milliseconds: action.number - AppCore.clock().millisecondsSinceEpoch), () {
+            unawaited(_queue(() async => _apply(await _core.pairSessionDue(_line))));
+          });
       }
-      return;
-    }
-    final text = frame[0] == DeskCrypto.sealed ? _channel?.open(body) : null;
-    if (text == null) {
-      // Not the next frame: repeated, out of order, changed, or under another key.
-      close();
-      return;
-    }
-    final Map<String, dynamic> m;
-    try {
-      m = jsonDecode(text) as Map<String, dynamic>;
-    } catch (_) {
-      close();
-      return;
-    }
-    switch (m['t']) {
-      case 'ready':
-        final waiting = _readyBack;
-        if (waiting == null || waiting.isCompleted) {
-          close();
-        } else {
-          waiting.complete(m);
-        }
-      case 'res':
-        final waiting = _waiting.remove(m['id']);
-        if (waiting == null || waiting.isCompleted) return;
-        if (m['ok'] == true) {
-          waiting.complete(m['r']);
-        } else {
-          waiting.completeError(PhoneError('${m['e'] ?? 'The phone could not do that'}'));
-        }
-      case 'ev':
-        if (_live) _events.add((name: '${m['m']}', args: (m['a'] as Map?)?.cast<String, dynamic>() ?? const {}));
-      default:
-        close();
     }
   }
 
-  /// Asks the phone for [method] and gives its answer: a list, a map, a number, words, or null.
-  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) {
+  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration? timeout]) {
     if (!live) return Future.error(const LinkDown());
-    final id = _next++;
-    final answer = Completer<dynamic>();
-    _waiting[id] = answer;
-    _send({'t': 'req', 'id': id, 'm': method, 'a': ?args});
-    return answer.future.timeout(timeout, onTimeout: () {
-      _waiting.remove(id);
-      throw const LinkDown('The phone did not answer');
-    });
+    final reply = Completer<dynamic>();
+    unawaited(_queue(() async {
+      final step = await _core.pairSessionRequest(line: _line, method: method, args: args == null ? null : jsonEncode(args), timeout: timeout?.inMilliseconds ?? pairTimers.request);
+      await _apply(step, request: reply);
+    }).then((_) {
+      if (_closed && !reply.isCompleted) reply.completeError(const LinkDown());
+    }));
+    return reply.future;
   }
 
-  /// Says something happened: `confirmed` and `cancel` while pairing, `mode` and `unpaired` after.
-  void event(String name, [Map<String, dynamic>? args]) {
+  Future<void> event(String name, [Map<String, dynamic>? args]) => _queue(() async {
     if (!live) return;
-    _send({'t': 'ev', 'm': name, 'a': ?args});
-  }
+    await _apply(await _core.pairSessionEvent(line: _line, name: name, args: args == null ? null : jsonEncode(args)));
+  });
 
-  /// The connection is over: everything still waiting on it fails with [LinkDown], and [done] completes.
-  void _ended() {
+  void _end() {
     if (_closed) return;
     _closed = true;
-    _live = false;
+    _wake?.cancel();
     _sub?.cancel();
-    for (final w in [_helloBack, _readyBack]) {
-      if (w != null && !w.isCompleted) w.completeError(const LinkDown());
-    }
+    if (!_opened.isCompleted) _opened.completeError(const LinkDown());
     for (final w in _waiting.values) {
       if (!w.isCompleted) w.completeError(const LinkDown());
     }
     _waiting.clear();
     _events.close();
-    if (!_done.isCompleted) _done.complete();
+    _done.complete();
+    unawaited(_core.pairClose(_line));
   }
 
   Future<void> close() async {
     if (_closed) return;
-    _ended();
+    _end();
     await transport.close();
   }
 }

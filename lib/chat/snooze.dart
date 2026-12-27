@@ -2,10 +2,10 @@
 /// leaves Messages until the time chosen, then comes back at the top with a notification, and stays at the top until
 /// it is opened.
 ///
-/// Kept with the app's choices (AppState), by the conversation's key (`text:<thread>`, or `space:<room>` for a
-/// space's chat in Messages), and looked at by this app while it runs: a snooze whose time came while Uplink was closed
-/// ends as soon as it opens again. Where the device has no notification for it (a computer), the app says it itself
-/// while it is open ([Snoozed.back]).
+/// Kept with the app's choices, by the conversation's key (`text:<thread>`, or `space:<room>` for a space's chat in
+/// Messages), by the core, which knows when each is over while the app runs (native/core/src/open_chat/later.rs): a snooze
+/// whose time came while Uplink was closed ends as soon as it opens again. Where the device has no notification for it (a
+/// computer), the app says it itself while it is open ([Snoozed.back]).
 ///
 /// One message can be snoozed too, by its conversation's key and its own id ([Snoozed.message]): it comes back as a
 /// notification and as a reminder pinned at the top of its conversation, which shows it, and its conversation comes to
@@ -13,10 +13,11 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show Away, Core, SnoozeId, SnoozeLength, SnoozeReminder, Turns, snoozeChat, snoozeChoices, snoozedIn;
 
+import '../app_core.dart';
 import '../app_state.dart';
 
 /// The conversations snoozed and those just back from a snooze; whoever listens is told as either changes.
@@ -26,9 +27,6 @@ class Snoozed extends ChangeNotifier {
 
   /// The name it is kept under with the app's choices.
   static const storeKey = 'snoozed';
-
-  /// What time it is: a test puts its own clock here.
-  static DateTime Function() now = DateTime.now;
 
   /// Says a snooze is over ([key], what it was called): a notification on the phone. A test puts its own here.
   static void Function(String key, String title) woke = (_, _) {};
@@ -45,140 +43,74 @@ class Snoozed extends ChangeNotifier {
   /// a toast; null while there is nowhere to say it.
   static void Function(String title)? back;
 
-  AppState? _app;
-  Timer? _timer;
-  bool get loaded => _app != null;
-  // A mirrored snooze changes the list here, but only the originating device alerts.
-  final _mirrored = <String>{};
+  AppCore? _seat;
+  Core get _core => _seat!.running;
+  StreamSubscription<Away>? _news;
+  bool get loaded => _seat != null;
 
-  Map<String, int> get spaceTimers => {
-    for (final e in _until.entries) if (e.key.startsWith('space:')) e.key: e.value.until,
-    for (final e in _messages.entries) if (e.key.startsWith('space:')) e.key: e.value.until,
-  };
+  /// Each snoozed conversation's key, and each snoozed message's ([message]): until when (ms).
+  Map<String, int> _until = const {}, _messages = const {};
 
-  /// Only ids and deadlines cross devices. No titles or message excerpts.
-  void mirror(Map<String, int> incoming) {
-    if (!loaded) return;
-    final old = spaceTimers;
-    var changed = false;
-    for (final key in _mirrored.difference(incoming.keys.toSet())) {
-      _mirrored.remove(key);
-      _until.remove(key);
-      _messages.remove(key);
-      changed = true;
-    }
-    for (final e in incoming.entries) {
-      if (!e.key.startsWith('space:') || e.value <= now().millisecondsSinceEpoch) continue;
-      if (old[e.key] == e.value && _mirrored.contains(e.key)) continue;
-      _mirrored.add(e.key);
-      final chat = chatOf(e.key);
-      if (chat == e.key) {
-        _until[e.key] = (until: e.value, title: '');
-      } else {
-        _messages[e.key] = (until: e.value, title: '', words: '');
-        _reminders.remove(e.key);
-      }
-      _woken.remove(chat);
-      changed = true;
-    }
-    if (changed) _save();
-  }
-
-  bool mirrored(String key) => _mirrored.contains(key);
-
-  void cancelSynced(String key) {
-    _mirrored.remove(key);
-    if (_until.remove(key) != null || _messages.remove(key) != null) _save();
-  }
-
-  /// Each snoozed conversation's key: until when (ms), and what it was called when snoozed.
-  Map<String, ({int until, String title})> _until = {};
+  /// The messages back from a snooze, pinned at the top of their conversation until shown or put away, the first back
+  /// first.
+  List<SnoozeReminder> _back = const [];
+  List<SnoozeId> _followUps = const [];
+  Map<String, int> _spaces = const {};
 
   /// Those back from a snooze and not yet opened: at the top of Messages.
-  Set<String> _woken = {};
+  Set<String> _woken = const {};
 
-  /// Each snoozed message's key ([message]): until when (ms), what its conversation was called, and its words.
-  Map<String, ({int until, String title, String words})> _messages = {};
-
-  /// The messages back from a snooze, pinned at the top of their conversation until shown or put away: when each came
-  /// back (ms), what its conversation was called, and its words.
-  Map<String, ({int until, String title, String words})> _reminders = {};
+  /// What another of the account's devices put away. It says there when that is over.
+  Set<String> _mirrored = const {};
 
   /// A message to show as its conversation opens (a notification of its snooze was pressed): its key.
   String? _show;
 
-  /// Reads what was kept, ends the snoozes whose time has come, and looks again every half minute.
-  void start(AppState app) {
-    _app = app;
-    _read(app.choice(storeKey, '{}'));
-    _watch();
-    wakeDue();
+  void _take(Away away) {
+    _until = {for (final it in away.chats) it.key: it.at};
+    _messages = {for (final it in away.messages) it.key: it.at};
+    _back = away.reminders;
+    _followUps = away.followUps;
+    _spaces = {for (final it in away.spaces) it.key: it.at};
+    _woken = away.woken.toSet();
+    _mirrored = away.mirrored.toSet();
     notifyListeners();
   }
 
-  /// The half-minute look runs only while something is snoozed: with nothing, nothing wakes the app for it (Matt,
-  /// 2026-11-29, on the battery).
-  void _watch() {
-    if (_app == null || (_until.isEmpty && _messages.isEmpty)) {
-      _timer?.cancel();
-      _timer = null;
-    } else {
-      _timer ??= Timer.periodic(const Duration(seconds: 30), (_) => wakeDue());
-    }
+  /// Reads what was kept, and ends each snooze at its time from now on.
+  void start(AppState app) {
+    final seat = AppCore.of(app);
+    if (identical(seat, _seat)) return;
+    unawaited(_news?.cancel());
+    _seat = seat..keepLater(app);
+    // At once, so that nothing that is put away is in the first list drawn.
+    _take(snoozedIn(app.choice(storeKey, '')));
+    _news = _core.snoozed().listen(_take);
   }
 
   /// For a test: as it was before [start].
   @visibleForTesting
   void reset() {
-    _timer?.cancel();
-    _timer = null;
-    _app = null;
-    _mirrored.clear();
-    _until = {};
-    _woken = {};
-    _messages = {};
-    _reminders = {};
+    unawaited(_news?.cancel());
+    unawaited(_seat?.end());
+    _seat = null;
+    _until = _messages = const {};
+    _back = const [];
+    _followUps = const [];
+    _spaces = const {};
+    _woken = _mirrored = const {};
     _show = null;
   }
 
-  /// What was kept: `{"u": {key: {"at": ms, "t": title}}, "w": [keys back and not yet opened], "m": {message key: {"at":
-  /// ms, "t": title, "x": words}}, "r": {message key back: the same}}`.
-  void _read(String raw) {
-    try {
-      final j = jsonDecode(raw);
-      if (j is! Map) return;
-      _mirrored.clear();
-      if (j['mirrored'] is List) _mirrored.addAll((j['mirrored'] as List).whereType<String>());
-      final u = j['u'], w = j['w'];
-      Map<String, ({int until, String title, String words})> messages(Object? m) => {
-            if (m is Map)
-              for (final e in m.entries)
-                if (e.key is String && e.value is Map && (e.value as Map)['at'] is int)
-                  e.key as String: (until: (e.value as Map)['at'] as int, title: '${(e.value as Map)['t'] ?? ''}', words: '${(e.value as Map)['x'] ?? ''}'),
-          };
-      _messages = messages(j['m']);
-      _reminders = messages(j['r']);
-      _until = {
-        if (u is Map)
-          for (final e in u.entries)
-            if (e.key is String && e.value is Map && (e.value as Map)['at'] is int) e.key as String: (until: (e.value as Map)['at'] as int, title: '${(e.value as Map)['t'] ?? ''}'),
-      };
-      _woken = {if (w is List) for (final k in w) if (k is String) k};
-    } catch (_) {}
+  Map<String, int> get spaceTimers => Map.of(_spaces);
+
+  /// What the account's other devices have put away in spaces, and until when: only ids and times cross devices, no titles
+  /// or words.
+  Future<void> mirror(Map<String, int> incoming) async {
+    if (loaded) await _core.snoozeMirror([for (final e in incoming.entries) (key: e.key, at: e.value, words: '')]);
   }
 
-  /// Keeps both, and tells whoever listens.
-  void _save() {
-    _app?.set(storeKey, jsonEncode({
-      'u': {for (final e in _until.entries) e.key: {'at': e.value.until, 't': e.value.title}},
-      'w': [..._woken],
-      if (_mirrored.isNotEmpty) 'mirrored': _mirrored.toList(),
-      if (_messages.isNotEmpty) 'm': {for (final e in _messages.entries) e.key: {'at': e.value.until, 't': e.value.title, 'x': e.value.words}},
-      if (_reminders.isNotEmpty) 'r': {for (final e in _reminders.entries) e.key: {'at': e.value.until, 't': e.value.title, 'x': e.value.words}},
-    }));
-    _watch();
-    notifyListeners();
-  }
+  bool mirrored(String key) => _mirrored.contains(key);
 
   /// The key of a conversation of texts or with a friend, by its thread.
   static String text(int thread) => 'text:$thread';
@@ -190,10 +122,7 @@ class Snoozed extends ChangeNotifier {
   static String message(String chat, String id) => '$chat#$id';
 
   /// The conversation's key in a message's [key], or [key] itself where it is a conversation's.
-  static String chatOf(String key) {
-    final at = key.indexOf('#');
-    return at < 0 ? key : key.substring(0, at);
-  }
+  static String chatOf(String key) => snoozeChat(key);
 
   /// Whether [key] is out of Messages now.
   bool hides(String key) => _until.containsKey(key);
@@ -202,84 +131,52 @@ class Snoozed extends ChangeNotifier {
   bool woken(String key) => _woken.contains(key);
 
   /// When [key]'s snooze ends, where it is snoozed.
-  DateTime? until(String key) => _until[key] == null ? null : DateTime.fromMillisecondsSinceEpoch(_until[key]!.until);
+  DateTime? until(String key) => _when(_until[key]);
+
+  static DateTime? _when(int? at) => at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
 
   /// How many are snoozed now.
   int get count => _until.length;
 
   /// Puts [key] away until [when].
-  void snooze(String key, DateTime when, {String title = ''}) {
-    _mirrored.remove(key);
-    _until[key] = (until: when.millisecondsSinceEpoch, title: title);
-    _woken.remove(key);
-    _save();
-  }
+  Future<void> snooze(String key, DateTime when, {String title = ''}) => _core.snooze(key: key, until: when.millisecondsSinceEpoch, title: title, words: '');
 
-  /// Brings [key] back now, without a notification.
-  void unsnooze(String key) {
-    _mirrored.remove(key);
-    if (_until.remove(key) == null) return;
-    _save();
+  /// Brings [key] back now, without a notification: a conversation, or a message by its key ([message]).
+  Future<void> unsnooze(String key) async {
+    // An immediate Undo can precede the feed for the snooze it cancels.
+    if (loaded) await _core.unsnooze(key);
   }
 
   /// [key] was opened: it goes back to its place by date.
-  void opened(String key) {
-    if (!_woken.remove(key)) return;
-    _save();
+  Future<void> opened(String key) async {
+    if (loaded) await _core.snoozeOpened(key);
   }
 
   /// When message [id] in [chat] comes back, where it is snoozed.
-  DateTime? messageUntil(String chat, String id) {
-    final m = _messages[message(chat, id)];
-    return m == null ? null : DateTime.fromMillisecondsSinceEpoch(m.until);
-  }
+  DateTime? messageUntil(String chat, String id) => _when(_messages[message(chat, id)]);
 
   /// Puts message [id] in [chat] away until [when]: [title] is what the conversation is called, [words] the message's.
-  void snoozeMessage(String chat, String id, DateTime when, {String title = '', String words = ''}) {
-    final key = message(chat, id);
-    _mirrored.remove(key);
-    _messages[key] = (until: when.millisecondsSinceEpoch, title: title, words: words);
-    _reminders.remove(key);
-    _save();
-  }
+  Future<void> snoozeMessage(String chat, String id, DateTime when, {String title = '', String words = ''}) =>
+      _core.snooze(key: message(chat, id), until: when.millisecondsSinceEpoch, title: title, words: words);
 
   /// Takes message [id] in [chat]'s snooze off, without a reminder.
-  void unsnoozeMessage(String chat, String id) {
-    _mirrored.remove(message(chat, id));
-    if (_messages.remove(message(chat, id)) == null) return;
-    _save();
-  }
+  Future<void> unsnoozeMessage(String chat, String id) => unsnooze(message(chat, id));
 
   /// Only IDs are needed to link reminders older than the dashboard window.
-  Iterable<({String chat,String id})> get followUps sync* {
-    for (final key in _messages.keys.followedBy(_reminders.keys)) {
-      final chat=chatOf(key);
-      if(key.length>chat.length) yield (chat:chat,id:key.substring(chat.length+1));
-    }
-  }
+  Iterable<({String chat, String id})> get followUps => _followUps;
 
   /// Also include reminders already delivered but not dismissed.
-  DateTime? followUpAt(String chat, String id) {
-    final key = message(chat, id);
-    final entry = _messages[key] ?? _reminders[key];
-    return entry == null ? null : DateTime.fromMillisecondsSinceEpoch(entry.until);
-  }
+  DateTime? followUpAt(String chat, String id) =>
+      _when(_messages[message(chat, id)] ?? _back.where((it) => it.chat == chat && it.id == id).firstOrNull?.at);
 
-  /// The messages in [chat] back from a snooze and not yet shown or put away, the first back first.
-  List<({String id, String words, DateTime at})> remindersIn(String chat) {
-    final start = '$chat#';
-    final list = [
-      for (final e in _reminders.entries)
-        if (e.key.startsWith(start)) (id: e.key.substring(start.length), words: e.value.words, at: DateTime.fromMillisecondsSinceEpoch(e.value.until)),
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    return list;
-  }
+  /// The reminders back in [chat], in the core's order.
+  List<({String id, String words, DateTime at})> remindersIn(String chat) => [
+    for (final it in _back)
+      if (it.chat == chat) (id: it.id, words: it.words, at: DateTime.fromMillisecondsSinceEpoch(it.at)),
+  ];
 
   /// Message [id] in [chat]'s reminder is put away (shown, or closed).
-  void dismiss(String chat, String id) {
-    if (_reminders.remove(message(chat, id)) == null) return;
-    _save();
-  }
+  Future<void> dismiss(String chat, String id) => _core.snoozeDismiss(message(chat, id));
 
   /// A reminder or a search result can target a chat already on screen.
   /// Those chats listen here. Newly opened chats consume the same request at startup.
@@ -298,40 +195,23 @@ class Snoozed extends ChangeNotifier {
     return s.substring(chat.length + 1);
   }
 
-  /// Ends every snooze whose time has come, each with its notification: a conversation's back at the top of Messages,
-  /// a message's pinned at the top of its conversation, which comes to the top of Messages too.
-  void wakeDue() {
-    final at = now().millisecondsSinceEpoch;
-    final due = [for (final e in _until.entries) if (e.value.until <= at) e];
-    final dueMessages = [for (final e in _messages.entries) if (e.value.until <= at) e];
-    if (due.isEmpty && dueMessages.isEmpty) return;
-    for (final e in due) {
-      _until.remove(e.key);
-      _woken.add(e.key);
-      if (!_mirrored.remove(e.key)) woke(e.key, e.value.title);
-    }
-    for (final e in dueMessages) {
-      _messages.remove(e.key);
-      _reminders[e.key] = (until: at, title: e.value.title, words: e.value.words);
-      final chat = chatOf(e.key);
-      _woken.add(chat);
-      if (!_mirrored.remove(e.key)) wokeMessage(chat, e.key.substring(chat.length + 1), e.value.title, e.value.words);
-    }
-    _save();
-  }
-
   /// The times offered, from [from]: in an hour, in three hours, this evening at six (while it is before five), tomorrow
   /// at nine, and next Monday at nine.
   static List<({String label, DateTime at})> choices(DateTime from) {
     final day = DateTime(from.year, from.month, from.day);
-    final tomorrow = day.add(const Duration(days: 1));
-    final monday = day.add(Duration(days: 8 - from.weekday));
+    final choices = snoozeChoices(now: from.microsecondsSinceEpoch, midnight: day.microsecondsSinceEpoch, hour: from.hour, weekday: from.weekday);
     return [
-      (label: 'For an hour', at: from.add(const Duration(hours: 1))),
-      (label: 'For 3 hours', at: from.add(const Duration(hours: 3))),
-      if (from.hour < 17) (label: 'Until this evening (6 PM)', at: day.add(const Duration(hours: 18))),
-      (label: 'Until tomorrow (9 AM)', at: tomorrow.add(const Duration(hours: 9))),
-      (label: 'Until next week (Monday, 9 AM)', at: monday.add(const Duration(hours: 9))),
+      for (final it in choices)
+        (
+          label: switch (it.length) {
+            SnoozeLength.hour => 'For an hour',
+            SnoozeLength.threeHours => 'For 3 hours',
+            SnoozeLength.evening => 'Until this evening (6 PM)',
+            SnoozeLength.tomorrow => 'Until tomorrow (9 AM)',
+            SnoozeLength.monday => 'Until next week (Monday, 9 AM)',
+          },
+          at: DateTime.fromMicrosecondsSinceEpoch(it.at, isUtc: from.isUtc && (it.length == SnoozeLength.hour || it.length == SnoozeLength.threeHours)),
+        ),
     ];
   }
 }

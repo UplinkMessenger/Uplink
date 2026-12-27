@@ -7,13 +7,13 @@
 # it there whole. Glyph holds each release in messaging/, the submodules' files at their pinned commits included.
 #
 # WHAT EACH JOB TESTS. The repository alone: its folder of messaging/ is copied out, so that nothing of the app is around
-# it. What it is run with is in tool/ci/parts.mjs. A few can't stand by themselves, and get what `beside` names, from the
-# other repositories at their pinned commits and never from the app:
-#   p2p       crypto, for the ML-KEM vectors one of its tests reads two folders up
+# it. What it is run with is in tool/ci/parts.mjs. p2p alone gets a file of the app's: the ML-KEM vectors one of its tests
+# reads two folders up. A few can't stand by themselves, and get what `beside` names, from the other repositories at their
+# pinned commits and never from the app:
 #   plugins   plugin-kit, which reads a plugin as the app does
 #   docs      sdk, which the examples on its pages are written for
 #   sdk       relay, which its live tests run on this machine: never one of Uplink's relays
-# sdk is not in the app: it is tested here as its main branch is, since its own CI can't run.
+# sdk and crypto are not in the app: each is tested here as its main branch is.
 #
 # Three are tested on a Mac, where their tests were written to run:
 #   notes     holds where each letter is drawn to a fraction of a pixel, by the Mac's own text engine (89 of its
@@ -59,14 +59,14 @@ jobs:
         include:
           - { repo: glacier-flutter, at: packages/glacier, flutter: 3.47.6 }
           - { repo: relay, at: services/relay, dart: 3.11.6 }
-          - { repo: p2p, at: native/p2p, beside: packages/uplink_crypto }
+          - { repo: p2p, at: native/p2p }
           - { repo: voicefx, at: native/voicefx, os: macos-26 }
           - { repo: bridges, at: native/bridges }
           - { repo: keys-extension }
           - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
           - { repo: notes, flutter: 3.47.6, os: macos-26 }
           - { repo: docs, dart: stable, sdk: true }
-          - { repo: crypto, at: packages/uplink_crypto, dart: stable }
+          - { repo: crypto, dart: stable }
           - { repo: routes, at: packages/uplink_routes, flutter: 3.47.6 }
           - { repo: plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
           - { repo: voice, at: packages/uplink_voice, flutter: 3.47.6, os: macos-26, brew: ffmpeg }
@@ -160,12 +160,12 @@ jobs:
         if: matrix.brew
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ${{ matrix.brew }}
 
-      # p2p reads the vectors where the app keeps them; crypto has the same file.
+      # p2p reads the vectors where the app keeps them.
       - name: The ML-KEM vectors
         if: matrix.repo == 'p2p'
         run: |
           mkdir -p "$RUNNER_TEMP/alone/test/vectors"
-          cp "$RUNNER_TEMP/alone/packages/uplink_crypto/test/vectors/ml_kem_768.json" "$RUNNER_TEMP/alone/test/vectors/"
+          cp messaging/test/vectors/ml_kem_768.json "$RUNNER_TEMP/alone/test/vectors/"
 
       - name: Its tests
         run: |

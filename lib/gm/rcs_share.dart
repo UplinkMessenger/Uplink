@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../app_state.dart';
 import '../sms.dart';
 
@@ -23,15 +27,14 @@ class RcsState {
   /// RCS reaches this computer through the phone: nothing to set up here.
   bool get throughPhone => webPaired;
 
-  Map<String, Object?> toJson() => {'webPaired': webPaired, 'webConnected': webConnected, 'setUp': setUp, 'rcsOn': rcsOn, 'phone': phone};
+  Map<String, Object?> toJson() => (jsonDecode(core.gmRcsRecord((
+    webPaired: webPaired, webConnected: webConnected, setUp: setUp, rcsOn: rcsOn, phone: phone,
+  ))) as Map).cast<String, Object?>();
 
-  factory RcsState.fromJson(Map<Object?, Object?> j) => RcsState(
-        webPaired: j['webPaired'] == true,
-        webConnected: j['webConnected'] == true,
-        setUp: j['setUp'] == true,
-        rcsOn: j['rcsOn'] == true,
-        phone: j['phone'] is String ? j['phone'] as String : '',
-      );
+  factory RcsState.fromJson(Map<Object?, Object?> j) {
+    final status = core.gmRcsReply(jsonEncode(j));
+    return RcsState(webPaired: status.webPaired, webConnected: status.webConnected, setUp: status.setUp, rcsOn: status.rcsOn, phone: status.phone);
+  }
 }
 
 /// The two ends of that asking: the phone's answer, and a computer's question.
@@ -42,13 +45,11 @@ class RcsShare {
   /// RCS setup.
   static Future<Object?> answer(AppState app) async {
     final web = await Sms.instance.gmWebState().catchError((_) => const <String, Object?>{});
-    return RcsState(
-      webPaired: web['paired'] == true,
-      webConnected: web['connected'] == true,
-      setUp: app.flag('rcs_setup', fallback: false),
-      rcsOn: app.flag('rcs_on_chosen', fallback: false),
-      phone: web['phone'] is String ? web['phone'] as String : '',
-    ).toJson();
+    return jsonDecode(core.gmRcsState(
+      web: jsonEncode(web),
+      setup: app.flag('rcs_setup', fallback: false),
+      chosen: app.flag('rcs_on_chosen', fallback: false),
+    ));
   }
 
   /// On a computer: how RCS stands on its phone; null where the phone can't say (not reachable, or too old).

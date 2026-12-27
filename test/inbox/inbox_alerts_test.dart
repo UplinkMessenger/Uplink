@@ -79,6 +79,20 @@ void main() {
     expect(cancelled, ['signal:1']);
   });
 
+  test('a message one microsecond after watching began is news, a partial read is not', () {
+    watch([]);
+    signal.set([chat('1', unread: 1, minutes: 0)]);
+    expect(told, isEmpty);
+    final next = chat('1', unread: 3).copyWith(date: began.add(const Duration(microseconds: 1)));
+    signal.set([next]);
+    expect(told.single.key, 'signal:1');
+    signal.set([next.copyWith(unread: 2)]);
+    expect(told, hasLength(1));
+    expect(cancelled, isEmpty);
+    signal.set([next.copyWith(unread: 0)]);
+    expect(cancelled, ['signal:1']);
+  });
+
   test('what was unread before Uplink watched is not news, nor a chat loaded later with old messages', () {
     watch([chat('1', unread: 4)]);
     expect(told, isEmpty, reason: 'unread on the first look');

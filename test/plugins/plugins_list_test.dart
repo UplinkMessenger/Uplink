@@ -439,6 +439,22 @@ void main() {
     expect(find.text('Mark tickets as read'), findsOneWidget);
   });
 
+  test('restoring the same list after a gap restores its ticket section', () {
+    final list = ListPlugins(changed: () {}, open: (_) {}, refresh: () async {}, registry: PluginRegistry([TicketsPlugin()]));
+    addTearDown(list.dispose);
+    list.bind(AppState());
+    final all = [
+      Conversation.from({'id': 7, 'date': 9000000, 'people': [ListPhone.person('71001')], 'snippet': 'Your ticket 4411 is ready'}),
+    ];
+    list.take(all);
+    expect(list.sort(all).counts, {'tickets': 1});
+    expect(list.sort(null).counts, isEmpty);
+    final restored = list.sort(all);
+    expect(restored.counts, {'tickets': 1});
+    expect(restored.at[7]?.id, 'tickets');
+    expect(list.sort(all), same(restored));
+  });
+
   test('sorting five thousand conversations into sections takes a few milliseconds, and is not done again for the same list', () async {
     final plugin = TicketsPlugin();
     final list = ListPlugins(changed: () {}, open: (_) {}, refresh: () async {}, registry: PluginRegistry([plugin]));

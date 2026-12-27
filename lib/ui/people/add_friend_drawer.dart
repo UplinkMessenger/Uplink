@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -14,11 +15,11 @@ import '../../sms.dart';
 import '../../stardust/pay_to_dm.dart';
 import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart';
-import '../../stardust/tips.dart' show newTipId;
 import '../../store_build.dart';
 import '../common/common.dart';
 import 'profile.dart' show chainWarning;
 import 'referral_page.dart' show InviteCodeCard, ReferralPage;
+import 'username_friends.dart' show IntroductionsRow, openIntroductions;
 import '../../kit/semantic_colors.dart';
 import '../../l10n/words.dart';
 
@@ -27,8 +28,11 @@ import '../../l10n/words.dart';
 /// Without a username of your own the drawer asks for one first, there and then. With one, it looks up what is typed
 /// as it is typed: someone who has that username shows with Add (or with where you already stand with them). The
 /// server finds a username whole, not by its start: nobody can be listed by guessing letters.
-Future<void> showAddFriendDrawer(BuildContext context, {Buddies? buddies, Me? me}) {
-  return showPanel<void>(context, (_) => AddFriendDrawer(buddies: buddies, me: me), slideMs: 240);
+///
+/// Friends of friends, pressed in it, closes it (true) and opens over the page it was opened from.
+Future<void> showAddFriendDrawer(BuildContext context, {Buddies? buddies, Me? me}) async {
+  final introduce = await showPanel<bool>(context, (_) => AddFriendDrawer(buddies: buddies, me: me), slideMs: 240);
+  if (introduce == true && context.mounted) await openIntroductions(context, buddies ?? Buddies.instance);
 }
 
 /// The round Add beside Contacts' search, as tall as the field.
@@ -89,7 +93,21 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
 
   /// Whether paying to reach someone is offered on this device: not on an iPhone, nor in a store build, and only where
   /// the relay holds payments.
-  static bool get _paysHere => StardustHere.spends && !StoreBuild.on && StardustV2.instance.on;
+  String? _pricedId;
+  core.RequestChoice _choice(String name, {bool reading = false}) {
+    final i = core.screenPersonIndex([for (final b in _buddies.all) b.username], name);
+    final known = i == null ? null : _buddies.all[i];
+    return core.friendRequestChoice((
+      found: _found?.name ?? '',
+      known: known?.state,
+      queued: known != null && _buddies.unreached(known),
+      id: reading ? _buddies.foundIdOf(name) : _pricedId,
+      price: _price,
+      spends: StardustHere.spends,
+      store: StoreBuild.on,
+      holds: StardustV2.instance.on,
+    ));
+  }
 
   Buddies get _buddies => widget.buddies ?? Buddies.instance;
   Me get _me => widget.me ?? Me.instance;
@@ -110,14 +128,11 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       _looked = null;
       _found = null;
       _price = 0;
+      _pricedId = null;
     });
     if (_me.username == null) return;
-    final name = tidyHandle(_field.text);
-    // A username here, or name@relay for someone on another relay (lib/net/home_record.dart).
-    if (!Buddies.goodAddress(name)) return;
-    // A name on another relay is not asked of anyone as it is typed (lib/friends/buddies.dart lookup says so at once):
-    // only when Add is pressed.
-    _wait = Timer(const Duration(milliseconds: 350), () => _look(name, asked));
+    final query = core.friendQuery(_field.text);
+    if (query != null) _wait = Timer(Duration(milliseconds: query.delay), () => _look(query.name, asked));
   }
 
   Future<void> _look(String name, int asked) async {
@@ -126,10 +141,15 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       final found = await _buddies.lookup(name);
       if (!mounted || asked != _asked) return;
       setState(() => _found = found);
-      final id = found == BuddyLookup.someone ? _buddies.foundIdOf(name) : null;
-      if (id != null && _paysHere) {
+      final id = _choice(name, reading: true).askPrice;
+      if (id != null) {
         final price = await (widget.pay ?? PayToDm.instance).priceOf(id);
-        if (mounted && asked == _asked) setState(() => _price = price);
+        if (mounted && asked == _asked) {
+          setState(() {
+            _price = price;
+            _pricedId = id;
+          });
+        }
       }
     } catch (e) {
       if (!mounted || asked != _asked) return;
@@ -169,26 +189,13 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   Future<void> _payAndAsk(String name) async {
     if (_busy || name != _looked) return;
     final buddies = _buddies;
-    final id = buddies.foundIdOf(name);
-    if (id == null || _price <= 0) return;
+    final payment = core.friendPayment(choice: _choice(name), name: name, looked: _looked, id: buddies.foundIdOf(name), receipt: core.tipId());
+    if (payment == null) return;
     setState(() {
       _busy = true;
       _problem = null;
     });
-    final pay = newTipId();
-    try {
-      await StardustV2.instance.payToReach(id, _price, pay);
-    } on StardustSpendError catch (e) {
-      if (mounted) setState(() => _problem = e.message);
-      if (mounted) setState(() => _busy = false);
-      return;
-    } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
-      if (mounted) setState(() => _busy = false);
-      return;
-    }
-    // A committed payment still needs its request if the drawer has since closed.
-    await _sendRequest(buddies, name, pay: pay);
+    await _sendRequest(buddies, payment.name, payment: payment);
   }
 
   /// Asks [name] to be a friend, or accepts where they asked first.
@@ -201,10 +208,12 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     await _sendRequest(_buddies, name);
   }
 
-  /// [pay] is the receipt for a paid request, or empty for a regular request.
-  Future<void> _sendRequest(Buddies buddies, String name, {String pay = ''}) async {
+  Future<void> _sendRequest(Buddies buddies, String name, {core.PaidRequest? payment}) async {
     try {
-      final b = await buddies.add(name, pay: pay);
+      // A paid request must still be saved if the drawer closes during payment.
+      final b = payment == null
+          ? await buddies.add(name, pay: '')
+          : await StardustV2.instance.payForRequest(payment, (id) => buddies.add(name, pay: id));
       if (!mounted) return;
       if (buddies.unreached(b)) {
         // Found on their relay, but this app's relay couldn't pass the request to it.
@@ -289,26 +298,26 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   /// Then, looking someone up by theirs.
   Widget _search(Tokens t) {
     final name = _looked;
-    final known = name == null ? null : _buddies.all.where((b) => b.username == name).firstOrNull;
     Widget? result;
     if (name != null) {
-      final request = known != null && _buddies.unreached(known) ? 'Friend request queued' : 'Friend request sent';
-      final (sub, action) = switch (_found) {
-        null => ('Looking…', null),
-        BuddyLookup.nobody => ('Nobody has this username', null),
-        BuddyLookup.you => ('That\'s you', null),
-        // On another relay: nobody there is asked until Add is pressed, so nothing is known of them yet.
-        BuddyLookup.elsewhere => switch (known?.state) {
-            'yes' => ('Friends already', null),
-            'asked' => (request, null),
-            _ => ('On ${name.substring(name.indexOf('@') + 1)}: Add asks that relay', _Button(key: const ValueKey('add-found'), label: _busy ? 'Asking…' : 'Add', icon: Lucide.userPlus, filled: true, onPress: _busy ? null : () => _add(name))),
-          },
-        BuddyLookup.someone => switch (known?.state) {
-            'yes' => ('Friends already', null),
-            'asked' => (request, null),
-            'invited' => ('Asked to be your friend', _Button(key: const ValueKey('add-found'), label: 'Accept', filled: true, onPress: _busy ? null : () => _add(name))),
-            _ => (name.contains('@') ? 'On ${name.substring(name.indexOf('@') + 1)}' : 'On Uplink', _Button(key: const ValueKey('add-found'), label: _busy ? 'Asking…' : 'Add', icon: Lucide.userPlus, filled: true, onPress: _busy ? null : () => _add(name))),
-          },
+      final choice = _choice(name);
+      final relay = core.screenUsernameRelay(name);
+      final (sub, action) = switch (choice.action) {
+        'looking' => ('Looking…', null),
+        'nobody' => ('Nobody has this username', null),
+        'you' => ("That's you", null),
+        'friends' => ('Friends already', null),
+        'queued' => ('Friend request queued', null),
+        'sent' => ('Friend request sent', null),
+        'accept' => ('Asked to be your friend', _Button(key: const ValueKey('add-found'), label: 'Accept', filled: true, onPress: _busy ? null : () => _add(name))),
+        _ => (
+          choice.action == 'elsewhere'
+              ? 'On ${relay ?? name}: Add asks that relay'
+              : relay != null
+              ? 'On $relay'
+              : 'On Uplink',
+          _Button(key: const ValueKey('add-found'), label: _busy ? 'Asking…' : 'Add', icon: Lucide.userPlus, filled: true, onPress: _busy ? null : () => _add(name)),
+        ),
       };
       result = Padding(
         padding: EdgeInsets.only(top: t.space(3)),
@@ -328,25 +337,42 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
           if (action != null) ...[SizedBox(width: t.space(2)), action],
         ]),
       );
-      if (_price > 0 && _found == BuddyLookup.someone && known == null && _paysHere) {
-        result = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          result,
-          Padding(
-            padding: EdgeInsets.only(top: t.space(3)),
-            child: Row(children: [
-              Expanded(
-                child: Text(payToReachWords(bareName(name), _price),
-                    key: const ValueKey('pay-to-reach-hint'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.4)),
+      if (choice.price > 0) {
+        result = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            result,
+            Padding(
+              padding: EdgeInsets.only(top: t.space(3)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      payToReachWords(bareName(name), _price),
+                      key: const ValueKey('pay-to-reach-hint'),
+                      style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.4),
+                    ),
+                  ),
+                  SizedBox(width: t.space(2)),
+                  _Button(
+                    key: const ValueKey('pay-to-reach'),
+                    label: _busy ? 'Paying…' : payToReachLabel(_price),
+                    mark: const StardustIcon(size: 16),
+                    onPress: _busy ? null : () => _payAndAsk(name),
+                  ),
+                ],
               ),
-              SizedBox(width: t.space(2)),
-              _Button(key: const ValueKey('pay-to-reach'), label: _busy ? 'Paying…' : payToReachLabel(_price), mark: const StardustIcon(size: 16), onPress: _busy ? null : () => _payAndAsk(name)),
-            ]),
-          ),
-        ]);
+            ),
+          ],
+        );
       }
     }
+    final alternatives = core.screenAlternatives(
+      text: _field.text, nobody: _found == BuddyLookup.nobody, available: _buddies.introductions.available,
+      friends: _buddies.friends.isNotEmpty, store: StoreBuild.on,
+    );
     return Column(key: const ValueKey('find-friend'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _title(t, 'Add a friend', addFriendWords(_me.username ?? '')),
+      _title(t, 'Add a friend', addFriendWords()),
       GlacierSearchField(
         key: const ValueKey('find-friend-field'),
         controller: _field,
@@ -359,7 +385,14 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       ),
       ?result,
       ?_problemLine(t),
-      if (!StoreBuild.on && (name == null || _found == BuddyLookup.nobody))
+      // The other ways to a friend, for whoever has no username to look up. Gone from the first letter, so that they
+      // don't come back at every pause in the typing.
+      if (alternatives.introductions)
+        Padding(
+          padding: EdgeInsets.only(top: t.space(2)),
+          child: IntroductionsRow(buddies: _buddies, onPress: () => Navigator.of(context).pop(true)),
+        ),
+      if (alternatives.referral)
         InviteCodeCard(onOpenPass: () {
           final nav = Navigator.of(context);
           nav.pop();
@@ -375,8 +408,8 @@ String payToReachWords(String name, int n) => '{name} asks {n} stardust for a re
 /// The button that pays it and asks.
 String payToReachLabel(int n) => 'Pay {n}'.tf({'n': '$n'});
 
-/// What the add-friend drawer says above its field: how someone is found, here and on another relay.
-String addFriendWords(String mine) => 'Type their username. For someone on another relay, add the relay after it: @name@their.relay. You\'re @$mine.';
+/// What the add-friend drawer says above its field: how someone on another relay is found.
+String addFriendWords() => 'For someone on another relay, type @name@their.relay'.t;
 
 /// What is said when someone was found on another relay but this app's relay could not pass the request to theirs.
 /// What is said where a request to someone on another relay could not be passed on: [why] as the relay said it where

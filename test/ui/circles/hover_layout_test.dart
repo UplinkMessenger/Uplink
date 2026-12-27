@@ -6,10 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
-import 'package:ghost_messaging/ui/circles/circle_invite.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/common/common.dart';
@@ -114,10 +112,21 @@ void main() {
                     ),
                     ColoredBox(
                       color: t.color('app-paper-2'),
-                      child: CircleFriendRow(
-                        friend: const Buddy(id: 'b', name: 'Sam Lee', username: 'sam', key: ''),
-                        chosen: false,
-                        onPress: () => taps++,
+                      child: GlacierPressable(
+                        key: const ValueKey('friend'),
+                        onPressed: () => taps++,
+                        builder: (context, state) => insetRow(
+                          t,
+                          state,
+                          vertical: t.space(2),
+                          child: Row(
+                            children: [
+                              const RippleAvatar(name: 'Sam Lee', level: 0, size: 40),
+                              SizedBox(width: t.space(3)),
+                              const Expanded(child: Text('Sam Lee')),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     SettingsPaneScope(
@@ -179,7 +188,7 @@ void main() {
       expect(taps, 1);
 
       final member = find.byType(CircleMemberRow);
-      final friend = find.byType(CircleFriendRow);
+      final friend = find.byKey(const ValueKey('friend'));
       final items = [member, find.text(name), find.text(status), friend, find.text('Sam Lee')];
       final before = items.map(tester.getRect).toList();
       final dot = find.byKey(const ValueKey('circle-member-dot-a'));

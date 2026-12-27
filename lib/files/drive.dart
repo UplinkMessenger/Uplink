@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show Uint8List, visibleForTesting;
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -33,7 +35,7 @@ class Drive {
   static const name = 'My files';
 
   /// The drive's seed (64 hex digits) for the account whose devices share [mineKey].
-  static String seedOf(List<int> mineKey) => NetCrypto.hex(NetCrypto.derive(mineKey, 'my files seed'));
+  static String seedOf(List<int> mineKey) => core.ownFilesSeed(Uint8List.fromList(mineKey));
 
   /// How many key pairs were made ([keysOf]), for a test that counts them; only where asserts run.
   @visibleForTesting
@@ -46,9 +48,7 @@ class Drive {
       pairs++;
       return true;
     }());
-    final raw = BigInt.parse(NetCrypto.hex(NetCrypto.derive(NetCrypto.unhex(seed), 'my files signer')), radix: 16);
-    final d = raw % (NetCrypto.curve.n - BigInt.one) + BigInt.one;
-    return NetKeys.fromScalar(NetCrypto.unhex(d.toRadixString(16).padLeft(64, '0')));
+    return NetKeys.fromScalar(core.ownFilesKey(seed)!);
   }
 
   /// The drive as a Files space, for the account whose devices share [mineKey]: owned by the key its seed makes.
@@ -62,14 +62,14 @@ class Drive {
 
   // What each Files space with an owner was found to be, by seed and owner: making the key pair is a multiplication on
   // the curve, done once a space a run.
-  static final Map<String, NetSigner?> _signers = {};
+  static final Map<(String, String, SpaceKind, bool, bool), NetSigner?> _signers = {};
 
   /// What signs for [c] where it is a drive (its owner is the key its seed makes); null for any other space.
   static NetSigner? signerOf(VoiceChannel c) {
-    if (c.kind != SpaceKind.files || c.owner.isEmpty || c.circle != null || c.group != null) return null;
-    return _signers.putIfAbsent('${c.seed}:${c.owner}', () {
-      final keys = keysOf(c.seed);
-      return NetCrypto.hex(keys.public) == c.owner ? KeysSigner(keys) : null;
+    final id = (c.seed, c.owner, c.kind, c.circle != null, c.group != null);
+    return _signers.putIfAbsent(id, () {
+      final key = core.filesDriveKey(c.wire);
+      return key == null ? null : KeysSigner(NetKeys.fromScalar(key));
     });
   }
 

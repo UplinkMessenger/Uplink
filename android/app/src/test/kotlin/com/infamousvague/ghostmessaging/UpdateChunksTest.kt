@@ -1,8 +1,7 @@
-// App updates fetched in changed pieces (UpdateChunks.kt), falling back on the whole file where a piece is wrong.
-// Its golden numbers are also in test/desktop/desk_update_chunks_test.dart, tool/ci/update_chunks.test.mjs and the Rust tests.
+// App updates fetched in changed pieces (UpdateChunks.kt), falling back on the whole file where a piece is wrong. By the
+// core itself, which app/build.gradle.kts builds for this computer before the tests.
 package com.infamousvague.ghostmessaging
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,13 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 
 class UpdateChunksTest {
 
@@ -33,23 +34,53 @@ class UpdateChunksTest {
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    @Test
-    fun goldenVectorMatchesNodeAndDart() {
-        val data = deterministicBytes(200_000)
-        val map = UpdateChunks.chunkBytes(data)
-        val encoded = UpdateChunks.encode(map)
+    /** The map of [data], by the program that makes a release's. */
+    private fun mapOf(data: ByteArray): ByteArray {
+        val file = Files.createTempFile("package", ".apk").toFile().apply { writeBytes(data) }
+        try {
+            val made = ProcessBuilder(System.getProperty("uplink.core") + "/update_map", file.path).start()
+            return made.inputStream.readBytes().also { assertEquals(0, made.waitFor()) }
+        } finally {
+            file.delete()
+        }
+    }
 
-        assertEquals(5797898, UpdateChunks.gearTable[0])
-        assertEquals(3360335779L.toInt(), UpdateChunks.gearTable[255])
+    private class Reply(val status: Int, val body: ByteArray, val headers: List<String> = emptyList())
+
+    /** A server on this computer that gives [answer]'s reply to each path and `Range` asked, until it is closed. */
+    private fun served(answer: (path: String, range: String?) -> Reply): ServerSocket {
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            while (true) {
+                val socket = try { server.accept() } catch (_: java.io.IOException) { break }
+                thread(isDaemon = true) {
+                    // Whoever asked may leave before all of it is read.
+                    runCatching {
+                        socket.use {
+                            val asked = generateSequence(it.getInputStream().bufferedReader()::readLine).takeWhile(String::isNotEmpty).toList()
+                            val range = asked.firstOrNull { line -> line.startsWith("Range:", ignoreCase = true) }?.substringAfter(':')?.trim()
+                            val reply = answer(asked.first().split(" ")[1], range)
+                            val head = listOf("HTTP/1.1 ${reply.status} -", "Content-Length: ${reply.body.size}", "Connection: close") + reply.headers
+                            it.getOutputStream().run {
+                                write((head.joinToString("\r\n") + "\r\n\r\n").toByteArray())
+                                write(reply.body)
+                                flush()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return server
+    }
+
+    @Test
+    fun aMapReadsAsItWasMade() {
+        val data = deterministicBytes(200_000)
+        val map = UpdateChunks.parse(mapOf(data), expectedSize = data.size.toLong(), expectedSha256 = sha256Hex(data))
         assertEquals("963f21c518dd9b178077d6e9124a0a716d9b3b7115f994ee8eaf2c5f18c16652", map.fileSha256)
         assertEquals(listOf(72931, 39793, 68919, 18357), map.chunks.map { it.length })
-        assertEquals(208, encoded.size)
-        assertEquals("1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db", sha256Hex(encoded))
-
-        val parsed = UpdateChunks.parse(encoded, expectedSize = data.size.toLong(), expectedSha256 = map.fileSha256)
-        assertEquals(4, parsed.chunks.size)
-        assertEquals(data.size.toLong(), parsed.fileSize)
-        assertEquals(map.fileSha256, parsed.fileSha256)
+        assertEquals(data.size.toLong(), map.fileSize)
     }
 
     @Test
@@ -69,18 +100,19 @@ class UpdateChunksTest {
     }
 
     @Test
-    fun nativeStagingUsesTheSameMap() {
-        org.junit.Assume.assumeTrue(java.lang.Boolean.getBoolean("uplink.test.native"))
+    fun thePiecesOfAPackageAlreadyHereAreTaken() {
         val dir = Files.createTempDirectory("android-ucm").toFile()
         try {
             val data = deterministicBytes(1200000)
-            val map = UpdateChunks.chunkBytes(data)
+            val map = mapOf(data)
             val base = File(dir, "old ü.apk").apply { writeBytes(data) }
             val partial = File(dir, "ghost-messaging-12.apk.part").apply { writeText("interrupted") }
             clearPartialApks(dir)
-            val flags = UpdateChunks.stageNative(partial, listOf(base), UpdateChunks.encode(map))
-            assertArrayEquals(ByteArray(map.chunks.size) { 1 }, flags)
+            val had = Core.stageUpdate(map, partial, listOf(base))
+            assertArrayEquals(ByteArray(UpdateChunks.parse(map).chunks.size) { 1 }, had)
             assertArrayEquals(data, partial.readBytes())
+            val said = runCatching { Core.stageUpdate(ByteArray(3), partial, listOf(base)) }.exceptionOrNull()
+            assertTrue("$said", said is IllegalStateException)
         } finally {
             dir.deleteRecursively()
         }
@@ -96,8 +128,8 @@ class UpdateChunksTest {
         val v1 = head + mid1 + tail
         val v2 = head + mid2 + tail
 
-        val map = UpdateChunks.chunkBytes(v2)
-        val encodedMap = UpdateChunks.encode(map)
+        val encodedMap = mapOf(v2)
+        val map = UpdateChunks.parse(encodedMap)
         val mapSha = sha256Hex(encodedMap)
 
         val mapStatus = AtomicInteger(200)
@@ -107,44 +139,23 @@ class UpdateChunksTest {
         val bytesServed = AtomicLong(0L)
         val rangeCount = AtomicInteger(0)
 
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/chunks/${map.fileSha256}.ucm") { ex ->
-            val st = mapStatus.get()
-            if (st != 200) {
-                ex.sendResponseHeaders(st, -1)
-            } else {
-                val payload = if (corruptMap.get()) encodedMap.copyOf().also { it[0] = 0 } else encodedMap
-                ex.sendResponseHeaders(200, payload.size.toLong())
-                ex.responseBody.use { it.write(payload) }
-            }
-            ex.close()
-        }
-        server.createContext("/app.apk") { ex ->
-            val range = ex.requestHeaders.getFirst("Range")
-            if (range == null || ignoreRange.get()) {
-                bytesServed.addAndGet(v2.size.toLong())
-                ex.sendResponseHeaders(200, v2.size.toLong())
-                ex.responseBody.use { it.write(v2) }
-            } else {
-                rangeCount.incrementAndGet()
-                val parts = range.removePrefix("bytes=").split("-").map { it.toInt() }
-                val start = parts[0]
-                val end = parts[1]
-                val slice = v2.copyOfRange(start, end + 1)
-                if (corruptRangeOnce.compareAndSet(true, false)) {
-                    slice[0] = (slice[0].toInt() xor 0xFF).toByte()
+        val server = served { path, range ->
+            when {
+                path != "/app.apk" && mapStatus.get() != 200 -> Reply(mapStatus.get(), ByteArray(0))
+                path != "/app.apk" -> Reply(200, if (corruptMap.get()) encodedMap.copyOf().also { it[0] = 0 } else encodedMap)
+                range == null || ignoreRange.get() -> Reply(200, v2).also { bytesServed.addAndGet(v2.size.toLong()) }
+                else -> {
+                    rangeCount.incrementAndGet()
+                    val (start, end) = range.removePrefix("bytes=").split("-").map { it.toInt() }
+                    val slice = v2.copyOfRange(start, end + 1)
+                    if (corruptRangeOnce.compareAndSet(true, false)) slice[0] = (slice[0].toInt() xor 0xFF).toByte()
+                    bytesServed.addAndGet(slice.size.toLong())
+                    Reply(206, slice, listOf("ETag: \"v2\"", "Content-Range: bytes $start-$end/${v2.size}"))
                 }
-                bytesServed.addAndGet(slice.size.toLong())
-                ex.responseHeaders.add("ETag", "\"v2\"")
-                ex.responseHeaders.add("Content-Range", "bytes $start-$end/${v2.size}")
-                ex.sendResponseHeaders(206, slice.size.toLong())
-                ex.responseBody.use { it.write(slice) }
             }
-            ex.close()
         }
-        server.start()
         try {
-            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val baseUrl = "http://127.0.0.1:${server.localPort}"
             val opener: (String) -> HttpURLConnection = { u ->
                 (URL(u).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5_000
@@ -213,7 +224,7 @@ class UpdateChunksTest {
             corruptRangeOnce.set(true)
             assertFalse(runFallback().usedIncremental)
         } finally {
-            server.stop(0)
+            server.close()
             dir.deleteRecursively()
         }
     }

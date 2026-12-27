@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -28,7 +29,8 @@ import '../calls/watched.dart';
 import 'circle_screen.dart' show openCircleSpace;
 
 /// A single space at a time above Messages or the Circle list. In the
-/// invite sheet a specific space stays visible even after the call ends.
+/// invite sheet of a specific space: its gathering and who to invite, also
+/// after the call ends.
 class LiveChats extends StatefulWidget {
   const LiveChats({super.key, this.circleSeed, this.channel});
   final String? circleSeed;
@@ -41,23 +43,15 @@ class LiveChats extends StatefulWidget {
 class _LiveChatsState extends State<LiveChats> {
   String? _chosen;
 
-  int priority(LiveChat c) {
-    final g = c.featured;
-    if (g != null && g.mine && g.ready) return 5;
-    if (c.mentioned) return 4;
-    if (c.voice.isNotEmpty) return 3;
-    if (c.active) return 2;
-    return 1;
-  }
-
   /// Whether nothing in [room] could make it a live chat, told without reading who may do what there: nobody in its
   /// call, nothing written lately and no gathering asked for ([LiveChat.active], [LiveChat.featured]). Nearly every
   /// space, each time anything is said anywhere.
   static bool _quiet(Voice voice, HangoutRoom room, int now) {
     final last = room.messages.lastOrNull, c = room.channel;
-    return (last == null || last.at <= now - LiveChat.recent.inMilliseconds) &&
-        (!c.hasVoice || (voice.session?.channel.room != c.room && voice.inChannel(c).isEmpty)) &&
-        room.gatheringPolls(now).isEmpty;
+    return core.liveQuiet(
+      now: now, last: last?.at, voice: c.hasVoice, joined: voice.session?.channel.room == c.room,
+      occupied: c.hasVoice && voice.inChannel(c).isNotEmpty, gatherings: room.gatheringPolls(now).isNotEmpty,
+    );
   }
 
   @override
@@ -68,38 +62,41 @@ class _LiveChatsState extends State<LiveChats> {
       final voice = Voice.instance;
       final now = DateTime.now().millisecondsSinceEpoch;
       final chats = <LiveChat>[];
-      for (final circle in Circles.instance.all) {
-        if (widget.circleSeed != null && widget.circleSeed != circle.seed) continue;
-        if (target != null && target.circle != circle.seed) continue;
-        for (final space in circle.spaces) {
-          if (target != null && target.seed != space.seed) continue;
-          final room = voice.heldHangout(circle.channelOf(space));
-          if (room == null || room.channel.circle != circle.seed) continue;
-          if (target == null && _quiet(voice, room, now)) continue;
-          final chat = LiveChat.read(room, now: now);
-          if (chat == null) continue;
-          if (target == null && (chat.snoozed || !chat.connected || (!chat.active && chat.featured == null))) continue;
-          chats.add(chat);
-        }
+      final circles = Circles.instance.all;
+      final spots = core.screenLiveSpots(
+        circles: [for (final c in circles) (seed: c.seed, spaces: [for (final s in c.spaces) s.seed])],
+        seed: widget.circleSeed, target: target?.circle, channel: target?.seed,
+      );
+      for (final spot in spots) {
+        final circle = circles[spot.circle];
+        final room = voice.heldHangout(circle.channelOf(circle.spaces[spot.space]));
+        if (room == null || room.channel.circle != circle.seed) continue;
+        if (target == null && _quiet(voice, room, now)) continue;
+        final chat = LiveChat.read(room, now: now);
+        if (chat != null) chats.add(chat);
       }
-      if (chats.isEmpty) return const SizedBox.shrink();
-      chats.sort((a, b) {
-        final rank = priority(b).compareTo(priority(a));
-        if (rank != 0) return rank;
-        final count = b.voice.length.compareTo(a.voice.length);
-        return count != 0 ? count : b.latest.compareTo(a.latest);
-      });
-      final index = math.max(0, chats.indexWhere((c) => c.channel.seed == _chosen));
-      final chat = chats[index];
+      final selection = core.liveSelect(
+        sheet: target != null, chosen: _chosen,
+        cards: [
+          for (final c in chats) (
+            seed: c.channel.seed, latest: c.latest, voices: c.voice.length, active: c.active,
+            mentioned: c.mentioned, connected: c.connected, snoozed: target == null && c.snoozed,
+            ready: c.featured?.ready, mine: c.featured?.mine ?? false,
+          ),
+        ],
+      );
+      if (selection == null) return const SizedBox.shrink();
+      final chat = chats[selection.current];
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: context.tokens.space(3), vertical: context.tokens.space(2)),
         child: LiveChatCard(
           key: ValueKey('live-${chat.channel.room}'),
           chat: chat,
           inSheet: target != null,
-          next: chats.length < 2
-              ? null
-              : (index: index + 1, count: chats.length, go: () => setState(() => _chosen = chats[(index + 1) % chats.length].channel.seed)),
+          next: switch (selection.next) {
+            final i? => (index: selection.index + 1, count: selection.order.length, go: () => setState(() => _chosen = chats[i].channel.seed)),
+            null => null,
+          },
         ),
       );
     },
@@ -126,7 +123,7 @@ class _WatchingState extends State<_Watching> {
     // Messages remains mounted behind a Circle. Resume with a fresh read
     // when it comes back, without polling or following every hidden room.
     if (TickerMode.valuesOf(context).enabled) {
-      _clock ??= Timer.periodic(const Duration(seconds: 10), (_) => setState(() {}));
+      _clock ??= Timer.periodic(Duration(milliseconds: core.screenTimers().live), (_) => setState(() {}));
     } else {
       _clock?.cancel();
       _clock = null;
@@ -188,16 +185,18 @@ class _LiveChatCardState extends State<LiveChatCard> {
     }
   }
 
+  core.LiveJoin _joinState(LiveChat chat) {
+    final voice = Voice.instance, g = chat.featured;
+    return core.liveJoin(
+      supported: Sms.callsHere, voice: chat.channel.hasVoice, busy: voice.session != null || voice.joining != null,
+      call: chat.voice.isNotEmpty, connected: chat.connected, mine: g?.mine ?? false, ready: g?.ready ?? false,
+    );
+  }
+
   Future<void> _join() async {
     final chat = widget.chat.refresh();
     final voice = Voice.instance;
-    if (chat == null ||
-        !chat.connected ||
-        voice.session != null ||
-        voice.joining != null ||
-        (chat.voice.isEmpty && !(chat.featured?.ready ?? false))) {
-      return;
-    }
+    if (chat == null || !_joinState(chat).enter) return;
     try {
       await voice.join(chat.channel);
       if (mounted && voice.session?.channel.room == chat.channel.room) _open();
@@ -235,17 +234,13 @@ class _LiveChatCardState extends State<LiveChatCard> {
     final t = context.tokens;
     final c = widget.chat;
     final g = c.featured;
-    final call = c.voice.isNotEmpty;
-    final canJoin =
-        c.channel.hasVoice &&
-        Sms.callsHere &&
-        Voice.instance.session == null &&
-        Voice.instance.joining == null &&
-        (call || (g != null && g.mine && g.ready));
+    final card = core.screenLiveCard(sheet: widget.inSheet, goal: g != null, invites: c.mayInvite, planning: _planning, inviting: _inviting);
+    if (card.hidden) return const SizedBox.shrink();
+    final canJoin = _joinState(c).show;
     final messages = c.excerpts;
-    final planning = _planning && g == null;
-    final reviewing = _inviting && !planning;
-    final guests = c.mayInvite && !planning ? c.suggestions : const <ChatGuest>[];
+    final planning = card.planning;
+    final reviewing = card.reviewing;
+    final guests = card.suggest ? c.suggestions : const <ChatGuest>[];
     return Align(
       alignment: Alignment.topCenter,
       heightFactor: 1,
@@ -270,64 +265,65 @@ class _LiveChatCardState extends State<LiveChatCard> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(inset, widget.inSheet ? 18 : 10, inset, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Text('Circles'.t, style: t.liveText(14, bold: true)),
-                            const SizedBox(width: 7),
-                            AppIcon(Lucide.chevronRight, size: 14, color: t.mutedInk),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(c.circle.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.liveText(12, muted: true)),
+                  if (!widget.inSheet || g != null)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(inset, widget.inSheet ? 18 : 10, inset, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!widget.inSheet) ...[
+                            Row(
+                              children: [
+                                Text('Circles'.t, style: t.liveText(14, bold: true)),
+                                const SizedBox(width: 7),
+                                AppIcon(Lucide.chevronRight, size: 14, color: t.mutedInk),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(c.circle.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.liveText(12, muted: true)),
+                                ),
+                                const SizedBox(width: 8),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxWidth: bounds.maxWidth * .39),
+                                  child: _Action('Open chat'.t, _open, icon: LucideMore.messageCircle, link: true),
+                                ),
+                              ],
                             ),
-                            if (!widget.inSheet) ...[
-                              const SizedBox(width: 8),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: bounds.maxWidth * .39),
-                                child: _Action('Open chat'.t, _open, icon: LucideMore.messageCircle, link: true),
-                              ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '#${c.channel.name}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: pageText(t, narrow ? 22 : 25, weight: 'bold', color: t.liveInk, height: 1.2, tracking: -.8),
+                                  ),
+                                ),
+                                if (widget.next case final next?)
+                                  _Action('${next.index}/${next.count}', () => widget.next?.go(), icon: Lucide.chevronRight, label: 'Next active chat'.t),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            _Activity(c, onJoin: canJoin ? _join : null),
+                            // Keep the confirmation in reach when the phone's
+                            // card switches from discovery to review.
+                            if (messages.isNotEmpty && !(narrow && (reviewing || planning))) ...[
+                              const SizedBox(height: 18),
+                              _Timeline(chat: c, messages: messages),
                             ],
+                            if (g != null) const SizedBox(height: 16),
                           ],
-                        ),
-                        SizedBox(height: widget.inSheet ? 14 : 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '#${c.channel.name}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: pageText(t, narrow ? 22 : 25, weight: 'bold', color: t.liveInk, height: 1.2, tracking: -.8),
-                              ),
-                            ),
-                            if (widget.next case final next?)
-                              _Action('${next.index}/${next.count}', () => widget.next?.go(), icon: Lucide.chevronRight, label: 'Next active chat'.t),
+                          if (g != null) ...[
+                            Text(g.message.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: t.liveText(14, bold: true)),
+                            _Headcount(c, g),
                           ],
-                        ),
-                        const SizedBox(height: 12),
-                        _Activity(c, onJoin: canJoin && !widget.inSheet ? _join : null),
-                        // Keep the confirmation in reach when the phone's
-                        // card switches from discovery to review.
-                        if (messages.isNotEmpty && !(narrow && (reviewing || planning))) ...[
-                          const SizedBox(height: 18),
-                          _Timeline(chat: c, messages: messages),
                         ],
-                        if (g != null) ...[
-                          const SizedBox(height: 16),
-                          Text(g.message.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: t.liveText(14, bold: true)),
-                          _Headcount(c, g),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
                   if (c.mayInvite)
                     Container(
                       decoration: BoxDecoration(
-                        border: Border(top: BorderSide(color: t.line)),
+                        border: widget.inSheet && g == null ? null : Border(top: BorderSide(color: t.line)),
                       ),
                       padding: EdgeInsets.fromLTRB(inset, 15, inset, 18),
                       child: Column(
@@ -450,8 +446,9 @@ class _LiveChatCardState extends State<LiveChatCard> {
           'Send invite'.t,
           chat.waiting
               ? null
-              : () {
-                  final ok = chat.invite(_chosen, preview.text);
+              : () async {
+                  final ok = await chat.invite(_chosen, preview.text);
+                  if (!mounted) return;
                   setState(() {
                     _feedback = ok ? 'Invite posted in #${chat.channel.name}' : 'The room changed. Review your choices again.';
                     _chosen.clear();
@@ -500,8 +497,9 @@ class _LiveChatCardState extends State<LiveChatCard> {
       'Post and count me in'.t,
       chat.waiting
           ? null
-          : () {
-              final ok = chat.start(_needed, _minutes, activity: _activity.text);
+          : () async {
+              final ok = await chat.start(_needed, _minutes, activity: _activity.text);
+              if (!mounted) return;
               if (ok) _activity.clear();
               setState(() {
                 _planning = !ok;
@@ -528,9 +526,7 @@ class _Activity extends StatelessWidget {
     final people = call ? chat.voice : chat.writers;
     final names = {if (call) for (final id in people.take(3)) id: chat.name(id)};
     final count = people.length;
-    final status = !chat.connected
-        ? 'Connecting…'.t
-        : call
+    final status = call
         ? '$count in voice'
         : chat.mentioned
         ? 'You were mentioned'.t
@@ -538,16 +534,17 @@ class _Activity extends StatelessWidget {
         ? '$count writers in the last 5 min'
         : count == 1
         ? '1 writer in the last 5 min'.t
-        : chat.featured != null
-        ? 'Gathering'.t
-        : 'Quiet now'.t;
+        : 'Gathering'.t;
     Widget strip(Map<String, double> levels) {
-      final speaking = people.where((id) {
-        if (!call || session == null || !chat.inCall) return false;
-        final mine = id == chat.room.me;
-        if (mine ? session.muted : session.members[id]?.muted ?? false) return false;
-        return (levels[mine ? 'me' : id] ?? 0) > RippleAvatar.talking;
-      }).firstOrNull;
+      final speaking = core.screenLiveSpeaker(
+        active: call && chat.inCall && session != null, threshold: RippleAvatar.talking,
+        people: [
+          if (session != null && call)
+            for (final id in people)
+              (id: id, muted: id == chat.room.me ? session.muted : session.members[id]?.muted ?? false,
+                level: levels[id == chat.room.me ? 'me' : id] ?? 0.0),
+        ],
+      );
       final detail = speaking != null
           ? '${chat.name(speaking)} speaking'
           : call
@@ -861,18 +858,17 @@ String _standing(LiveChat chat, GatheringState g) {
 }
 
 /// Its one button, while there is anything to say yes or no to.
-Widget? _comingOrNot(LiveChat chat, GatheringState g) => g.ended || !chat.connected || !chat.room.mayComment ? null : _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
+Widget? _comingOrNot(LiveChat chat, GatheringState g) => core.liveVote(
+  connected: chat.connected, ended: g.ended, mine: g.mine, reviewed: g.mine, present: true, comment: chat.room.mayComment,
+) == null ? null : _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
   final latest = chat.refresh();
   final state = latest?.gathering(g.message);
-  if (latest == null ||
-      !latest.connected ||
-      state == null ||
-      state.ended ||
-      state.mine != g.mine ||
-      !chat.room.messages.any((m) => m.id == g.message.id)) {
-    return;
-  }
-  chat.room.vote(g.message, g.mine ? const [] : const [0]);
+  if (latest == null || state == null) return;
+  final ballot = core.liveVote(
+    connected: latest.connected, ended: state.ended, mine: state.mine, reviewed: g.mine,
+    present: core.screenPersonIndex([for (final m in latest.room.messages) m.id], g.message.id) != null, comment: latest.room.mayComment,
+  );
+  if (ballot != null) latest.room.vote(g.message, ballot);
 });
 
 class _Headcount extends StatelessWidget {

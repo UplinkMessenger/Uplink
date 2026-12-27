@@ -11,6 +11,7 @@ import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/circle_sample.dart';
 import '../support/list_harness.dart';
 

@@ -1,5 +1,9 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -30,7 +34,7 @@ object Backgrounds {
     }
 
     /** Whether [body], as it arrived, is one of the texts only Uplink writes. */
-    fun isGhostText(body: String): Boolean = E2eCrypto.keyIn(body) != null || E2eCrypto.isSealed(body) || BackgroundWire.valueIn(body) != null
+    fun isGhostText(body: String): Boolean = Core.ask("sms_known") { text(body) }.flag()
 
     /** Whether everyone in [addresses] is known to have the app: a text of its own came from them, or their key is here. */
     fun allKnown(context: Context, addresses: List<String>): Boolean =

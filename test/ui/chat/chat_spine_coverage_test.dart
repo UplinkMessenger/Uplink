@@ -29,6 +29,7 @@ import 'package:ghost_messaging/voice/voice_shape.dart';
 import '../../support/list_harness.dart';
 import '../../support/solid_png.dart';
 import '../../support/space_call_harness.dart' show OfflineVoiceRoute;
+import '../../support/space_store.dart';
 
 const _day = Duration.millisecondsPerDay;
 final _now = DateTime(2026, 12, 20, 15).millisecondsSinceEpoch;
@@ -318,7 +319,7 @@ void main() {
       await room.open();
       addTearDown(room.close);
 
-      expect(room.sendPoll('Dinner?', PollSpec.of(['Tacos', 'Pasta', 'Sushi'], shown: true)!), isTrue);
+      expect(await room.sendPoll('Dinner?', PollSpec.of(['Tacos', 'Pasta', 'Sushi'], shown: true)!), isTrue);
       final poll = room.messages.last;
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, Center(child: PollCard(room: room, message: poll, maxWidth: 420)), AppState());

@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart' show pumpScreen;
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Enter in a space's box, and people's pictures by their messages.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -79,16 +80,10 @@ Future<void> _type(WidgetTester tester, String words) async {
 
 /// A computer's calls (Sms.remote), saying which were made.
 class _Computer implements SmsCalls {
-  _Computer(this.typing);
-
-  /// Whether a text field is taking typing: the Mac's emoji panel types into that one, and opens on nothing without it.
-  final bool Function() typing;
   final made = <String>[];
-  bool typingAtEmoji = false;
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     made.add(method);
-    if (method == 'emoji') typingAtEmoji = typing();
     return null;
   }
 }
@@ -118,7 +113,7 @@ void main() {
     final (:room, route: _) = _room();
     await room.open();
     final was = Sms.calls;
-    final computer = _Computer(() => tester.testTextInput.hasAnyClients);
+    final computer = _Computer();
     Sms.calls = computer;
     addTearDown(() => Sms.calls = was);
     await tester.runAsync(EmojiData.load);

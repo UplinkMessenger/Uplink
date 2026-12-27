@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Android's side of the app, read as text (performance audit 6, batch "android"): there is no Android here to run it
 /// on. What a conversation, a signature or a reading of the list waits behind (android1), what an arriving text does on
@@ -100,11 +101,18 @@ void main() {
   group('android3: a text arriving', () {
     test('what is read to say it came', () {
       final incoming = _between(_code('Notifier.kt'), 'fun incoming(context: Context, thread: Long)', 'manager(context).notify(');
-      final limits = [for (final m in RegExp(r'store\.messages\(thread, (\d+)\)').allMatches(incoming)) int.parse(m[1]!)];
-      expect(limits.first, 8, reason: 'the last few it shows');
-      // One with any of Google Messages' own is still read whole for the number on the icon (Store.unread).
-      _perf('android3', 'messages read whole and opened for one text\'s notification, in a chat with none of Google Messages\' own', limits.fold(0, (a, b) => a + b), 'messages');
-      expect(limits, hasLength(1));
+      // Count every full read, including one that omitted the limit and would get Store's default.
+      final reads = RegExp(r'\.messages\s*\(([^)]*)\)').allMatches(incoming).map((m) => m[1]!.replaceAll(RegExp(r'\s+'), ''));
+      expect(reads, ['thread,PhoneActions.lineLimit']);
+      expect(_code('PhoneActions.kt'), contains(RegExp(r'\blineLimit\b[^\n]*Core\.ask\("notice_limits"\)\s*\{\s*\}\.int\b')));
+      final limit = core.noticeLimits().lines;
+      expect(limit, 8, reason: 'the last few it shows');
+      // SMS and MMS each use this limit before the merged page is trimmed. The icon needs a separate
+      // full read only where Google Messages has its own messages to match against Android's (Store.unread).
+      final messages = _between(_code('Store.kt'), 'fun messages(thread: Long', 'fun unread(thread: Long');
+      expect(r'date DESC LIMIT $limit'.allMatches(messages), hasLength(2));
+      expect(messages, contains('withBridgedMessages(thread, out, limit)'));
+      _perf('android3', 'notification page size for a chat without Google Messages', limit, 'messages');
       // How many are unread in all, for the app's icon, is counted from what stands beside the words (UnreadTest.kt).
       expect(incoming, contains('.setNumber(store.unread(thread, 300)'));
       expect(_between(_code('Store.kt'), 'fun unread(thread: Long', 'fun recentInbox('), isNot(contains('"body"')));
@@ -142,13 +150,28 @@ void main() {
       final widgets = _code('GhostWidgets.kt');
       expect(widgets, isNot(contains('"heard"')), reason: 'none of them shows what someone last wrote apart from the last words');
       // Every reading of the list they make, wherever in the file it stands.
-      final reads = [for (final m in RegExp(r'conversationsPage\(([^)]*)\)').allMatches(widgets)) m[1]!];
+      final reads = RegExp(r'\bconversationsPage\s*\(([^)]*)\)').allMatches(widgets);
       expect(reads, isNotEmpty);
-      final asks = 'resolver.query('.allMatches(_between(_code('Store.kt'), 'private fun readLatestHeard(', 'private fun latestSnippet(')).length;
-      final asked = reads.every((r) => r.contains('heard = false')) ? 0 : asks;
+      for (final read in reads) {
+        expect(read[1], matches(RegExp(r'\bheard\s*=\s*false\b')), reason: 'a widget must opt out on every page');
+      }
+      // Check the store passes the caller's choice to Rust and only requests the extra row on its say-so.
+      final store = _code('Store.kt');
+      final page = _between(store, 'fun conversationsPage(', 'private fun latestHeard(');
+      expect(page, contains('"sms_head_hints"'));
+      expect(page, contains(RegExp(r'\bflag\(\s*heard\s*\)')));
+      expect(RegExp(r'\b(?:latestHeard|readLatestHeard)\s*\(').allMatches(page), hasLength(1));
+      final guard = RegExp(r'if\s*\(\s*(\w+)\s*\)\s*latestHeard\s*\(').firstMatch(page)?[1];
+      expect(guard, isNotNull);
+      expect(page, contains(RegExp('val\\s+$guard\\s*=\\s*\\w+\\.flag\\(\\)')));
+      // An unnamed, single recipient is the case where a normal list really does ask for that row.
+      bool needsRow(bool heard) => core.smsHeadHints(addresses: const ['415'], heard: heard, named: false).hear;
+      expect(needsRow(true), isTrue);
+      final asks = 'resolver.query('.allMatches(_between(store, 'private fun readLatestHeard(', 'private fun latestSnippet(')).length;
+      expect(asks, isPositive);
+      final asked = needsRow(false) ? asks : 0;
       _perf('android4', 'questions to Android, for each conversation a widget reads with someone not in the contacts, about something no widget shows', asked, 'questions');
       expect(asked, 0);
-      expect(_code('Store.kt'), contains('"heard" to if (heard && '));
     });
 
     test('how often they are read and drawn again as a chat is opened', () {

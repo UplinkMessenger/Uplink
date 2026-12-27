@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show DraftChanges, draftCanLoad, draftChanges, draftCopyAt;
 
 import '../../art/app_icon.dart';
 import '../../kit/graphite.dart';
@@ -30,11 +31,20 @@ class SyncedDraft extends StatefulWidget {
   State<SyncedDraft> createState() => _SyncedDraftState();
 }
 
+/// The copy of a draft that what is being written goes on from.
+class _Copy {
+  _Copy(this.kept);
+  DraftCopy? kept;
+}
+
 class _SyncedDraftState extends State<SyncedDraft> {
   late PortableSync sync;
   String _account = '', _last = '';
-  DraftCopy? _loaded;
+  var _copy = _Copy(null);
   Timer? _timer;
+
+  /// What was written is kept one after the other, as each goes on from the copy before.
+  Future<void> _saving = Future.value();
 
   @override
   void initState() {
@@ -47,10 +57,9 @@ class _SyncedDraftState extends State<SyncedDraft> {
     sync.addListener(_updated);
     _last = widget.controller.text;
     _account = sync.account;
-    _loaded = sync
-        .draftsFor(widget.chat)
-        .where((d) => d.text == _last)
-        .firstOrNull;
+    final drafts = sync.draftsFor(widget.chat);
+    final at = draftCopyAt(_last, [for (final d in drafts) d.text]);
+    _copy = _Copy(at == null ? null : drafts[at]);
     widget.controller.addListener(_changed);
   }
 
@@ -69,11 +78,16 @@ class _SyncedDraftState extends State<SyncedDraft> {
     }
   }
 
+  DraftChanges _changes({String? text, bool editing = false}) => draftChanges(
+    enabled: sync.enabled(PortableTopic.drafts), same: _account == sync.account,
+    editing: editing, changed: text != null && text != _last, empty: (text ?? _last).isEmpty,
+  );
+
   void _updated() {
-    if (_account != sync.account || !sync.enabled(PortableTopic.drafts)) {
+    if (_changes().reset) {
       _timer?.cancel();
       _timer = null;
-      _loaded = null;
+      _copy = _Copy(null);
       _account = sync.account;
       _last = widget.controller.text;
     }
@@ -81,23 +95,28 @@ class _SyncedDraftState extends State<SyncedDraft> {
   }
 
   void _changed() {
-    if (widget.editing() || widget.controller.text == _last) return;
-    _last = widget.controller.text;
-    if (!sync.enabled(PortableTopic.drafts) || _account != sync.account) return;
-    _timer?.cancel();
-    _timer = Timer(
-      Duration(milliseconds: _last.isEmpty ? 0 : 450),
-      () => _flush(widget.chat),
-    );
-    setState(() {});
+    final plan = _changes(text: widget.controller.text, editing: widget.editing());
+    if (plan.remember) _last = widget.controller.text;
+    if (plan.wait case final delay?) {
+      _timer?.cancel();
+      _timer = Timer(Duration(milliseconds: delay), () => _flush(widget.chat));
+      setState(() {});
+    }
   }
 
   void _flush(String chat) {
     if (_timer == null) return;
     _timer?.cancel();
     _timer = null;
-    if (_account == sync.account && sync.enabled(PortableTopic.drafts)) {
-      _loaded = sync.saveDraft(chat, _last, previous: _loaded);
+    if (_changes().save) {
+      final (it, owner, text) = (_copy, sync, _last);
+      _saving = _saving.then((_) async {
+        try {
+          it.kept = await owner.saveDraft(chat, text, previous: it.kept);
+        } catch (_) {
+          // It is still in the composer, and goes with the next change.
+        }
+      });
     }
   }
 
@@ -111,9 +130,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
 
   @override
   Widget build(BuildContext context) {
-    if (!sync.enabled(PortableTopic.drafts) ||
-        widget.editing() ||
-        _last.isNotEmpty) {
+    if (!_changes(editing: widget.editing()).offer) {
       return const SizedBox.shrink();
     }
     final chat = widget.chat;
@@ -127,15 +144,16 @@ class _SyncedDraftState extends State<SyncedDraft> {
         choices: [
           for (final d in drafts) ...[
             Choice(d.text, Lucide.pencil, () {
-              if (!mounted ||
-                  !identical(sync, owner) ||
-                  widget.editing() ||
-                  _last.isNotEmpty ||
-                  chat != widget.chat ||
-                  !sync.draftsFor(chat).contains(d)) {
+              if (!mounted || !draftCanLoad(
+                enabled: sync.enabled(PortableTopic.drafts),
+                same: identical(sync, owner) && chat == widget.chat && _account == sync.account,
+                editing: widget.editing(),
+                empty: _last.isEmpty,
+                stillThere: sync.draftsFor(chat).contains(d),
+              )) {
                 return;
               }
-              _loaded = d;
+              _copy = _Copy(d);
               _last = d.text;
               widget.restore(d.text);
               setState(() {});
@@ -145,7 +163,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
                   identical(sync, owner) &&
                   chat == widget.chat &&
                   sync.draftsFor(chat).contains(d)) {
-                sync.saveDraft(chat, '', previous: d);
+                sync.saveDraft(chat, '', previous: d).ignore();
               }
             }, danger: true),
           ],

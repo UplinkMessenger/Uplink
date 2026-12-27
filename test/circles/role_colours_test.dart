@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/roles.dart';
+import '../support/space_store.dart';
 
 /// Role colours: kept in the signed roster, written only where
 /// chosen.

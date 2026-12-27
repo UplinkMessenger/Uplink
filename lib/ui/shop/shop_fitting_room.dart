@@ -4,13 +4,8 @@ part of 'shop_page.dart';
 
 Color _onAccent(Color color) => color.computeLuminance() > .18 ? const Color(0xff101117) : const Color(0xffffffff);
 
-int _total(List<Cosmetic> items) {
-  final held = Me.instance.held;
-  return items.fold(0, (cost, c) => cost + (c.openTo(held) ? 0 : c.price!));
-}
-
-// The app bar abbreviates large balances. Show every digit at checkout.
-String _exactCount(int n) => n < 10000 ? soulsCount(n) : '${_exactCount(n ~/ 1000)},${(n % 1000).toString().padLeft(3, '0')}';
+int _total(List<Cosmetic> items) => _page(selection: items).total;
+String _exactCount(int n) => core.moneyGrouped(value: '$n', places: 0, most: 0);
 
 class _Price extends StatelessWidget {
   const _Price(this.amount, {this.textKey, this.ink});
@@ -45,14 +40,18 @@ class _Price extends StatelessWidget {
 
 /// Show what the initial price buys. The detail view still showcases the
 /// fully upgraded piece and explains each additional level.
-Cosmetics _preview(List<Cosmetic> items) {
+Cosmetics _preview(List<Cosmetic> items) => _lookOf(items, preview: true);
+Cosmetics _lookOf(List<Cosmetic> items, {required bool preview, bool remove = false}) {
   final me = Me.instance;
-  var preview = me.cosmetics;
-  for (final c in items) {
-    final id = c.openTo(me.held) ? me.wornIdOf(c) : c.wornId(picked: [for (final ch in c.choices) ch.options.first.$1]);
-    preview = preview.withKind(c.kind, id);
-  }
-  return preview;
+  final text = core.shopLook(
+    worn: jsonEncode(me.cosmetics.toJson()),
+    choices: me.choicesText,
+    held: me.held,
+    items: [for (final c in items) c.shopId],
+    preview: preview,
+    remove: remove,
+  );
+  return text == null ? me.cosmetics : Cosmetics.fromJson(jsonDecode(text)) ?? me.cosmetics;
 }
 
 class _TryOn extends StatelessWidget {
@@ -220,17 +219,17 @@ class _FittingRoom extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final amount = _total(items);
-    final ownsAll = items.every((c) => c.openTo(Me.instance.held));
-    final wearing = items.every((c) => c.isWorn(Me.instance.cosmetics.of(c.kind)));
-    final enabled = !busy && items.isNotEmpty && (ownsAll || StardustHere.spends);
+    final page = _page(selection: items);
+    final amount = page.total;
+    final enabled = !busy && page.action != core.ShopAction.preview;
     final accent = enabled ? t.color('app-accent') : t.color('app-paper-3');
     final ink = enabled ? _onAccent(accent) : t.color('app-ink-2');
-    final action = ownsAll
-        ? (wearing ? 'Take off'.t : 'Put on'.t)
-        : StardustHere.spends
-        ? 'Review'.t
-        : 'Preview only'.t;
+    final action = switch (page.action) {
+      core.ShopAction.putOn => 'Put on'.t,
+      core.ShopAction.takeOff => 'Take off'.t,
+      core.ShopAction.review => 'Review'.t,
+      core.ShopAction.preview => 'Preview only'.t,
+    };
     final preview = _TryOn(scene: scene, chat: chat, items: items);
     Widget mode(bool chatMode, String label) {
       final active = chat == chatMode;
@@ -373,7 +372,7 @@ class _OrderLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = piece;
-    final mine = c.openTo(Me.instance.held);
+    final mine = _stateOf(c).mine;
     final price = mine ? Text('Owned'.t, style: pageText(t, 12, color: t.color('app-ink-2'))) : _Price(c.price!);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -418,8 +417,12 @@ class _OrderSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final total = _total(items);
-    final left = Me.instance.souls - total;
+    final page = _page(selection: items);
+    final total = page.total;
+    final order = core.shopOrder(total: total, count: page.owed.length, balance: Me.instance.souls);
+    final left = order.left;
+    // Bought one at a time: with several, no press pays the sum, so only what is missing for all of them is said.
+    final several = order.several;
     return Padding(
       key: const ValueKey('shop-order'),
       padding: const EdgeInsets.all(10),
@@ -434,27 +437,30 @@ class _OrderSummary extends StatelessWidget {
           const SizedBox(height: 8),
           for (final c in items) _OrderLine(piece: c),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Total'.t,
-                  style: pageText(t, 14, weight: 'bold', color: t.color('app-ink')),
+          if (!several) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Total'.t,
+                    style: pageText(t, 14, weight: 'bold', color: t.color('app-ink')),
+                  ),
                 ),
-              ),
-              _Price(total),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Text(left < 0 ? 'Still needed'.t : 'Balance after purchase'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),
-              ),
-              _Price(left.abs(), textKey: const ValueKey('shop-remaining')),
-            ],
-          ),
-          if (items.where((c) => !c.openTo(Me.instance.held)).length > 1)
+                _Price(total),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (!several || left < 0)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(left < 0 ? 'Still needed'.t : 'Balance after purchase'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),
+                ),
+                _Price(left.abs(), textKey: const ValueKey('shop-remaining')),
+              ],
+            ),
+          if (several)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text('Each item is purchased separately.'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),

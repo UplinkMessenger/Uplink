@@ -5,6 +5,7 @@
 /// wherever a call is drawn.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -59,12 +60,15 @@ class _HeadsetLineState extends State<HeadsetLine> {
   /// again whenever Voice says something changed (a microphone chosen), and every [HeadsetNote.lookEvery] while there
   /// is a call this device can tell of.
   void _follow() {
-    final m = HeadsetNote.here && _voice.session != null ? _voice.media : null;
+    final wait = core.pageHeadset(
+      here: HeadsetNote.here, session: _voice.session != null, every: HeadsetNote.lookEvery.inMilliseconds,
+    );
+    final m = wait == null ? null : _voice.media;
     if (!identical(m, _media)) {
       _media?.speaker.removeListener(_look);
       _media = m?..speaker.addListener(_look);
       _again?.cancel();
-      _again = m == null ? null : Timer.periodic(HeadsetNote.lookEvery, (_) => _look());
+      _again = m == null ? null : Timer.periodic(Duration(milliseconds: wait!), (_) => _look());
     }
     _look();
   }

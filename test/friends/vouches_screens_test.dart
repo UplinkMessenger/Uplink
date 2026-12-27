@@ -24,7 +24,7 @@ void main() {
     final b = (await tester.runAsync(() async {
       final b = await makeFriends([(maya, sam), (maya, theo), (sam, theo)]);
       await b[sam]!.vouch(b[sam]!.byId(maya.keys.id)!);
-      await pumpEventQueue();
+      await w.carry();
       return b;
     }))!;
     Buddies.instance = b[theo]!;
@@ -46,8 +46,8 @@ void main() {
     await tester.tap(find.text('Vouch for @maya'));
     await tester.runAsync(pumpEventQueue);
     await settle(tester);
-    expect(b[theo]!.vouchedFor(b[theo]!.byId(maya.keys.id)!), isTrue);
-    expect([for (final v in b[maya]!.vouchersOf(null)) v.username]..sort(), ['sam', 'theo']);
+    expect(b[theo]!.vouchRunsOut(b[theo]!.byId(maya.keys.id)!), isNotNull);
+    expect((await tester.runAsync(() => vouchersOf(b[maya]!)))!..sort(), ['sam', 'theo']);
     // Opened again: Theo's own vouch is said, and the choice is to take it back.
     await tester.tap(find.text('open'));
     await settle(tester);
@@ -59,7 +59,7 @@ void main() {
     await tester.tap(find.text('Take back your vouch for @maya'));
     await tester.runAsync(pumpEventQueue);
     await settle(tester);
-    expect([for (final v in b[maya]!.vouchersOf(null)) v.username], ['sam']);
+    expect(await tester.runAsync(() => vouchersOf(b[maya]!)), ['sam']);
     for (final x in b.values) {
       x.dispose();
     }
@@ -74,18 +74,18 @@ void main() {
       final b = await makeFriends([(maya, sam), (maya, theo), (sam, theo)]);
       await b[sam]!.vouch(b[sam]!.byId(maya.keys.id)!);
       await b[theo]!.vouch(b[theo]!.byId(maya.keys.id)!);
-      await pumpEventQueue();
+      await w.carry();
       return b;
     }))!;
     await pumpScreen(tester, sheet, ListView(children: [VouchesSection(buddies: b[maya]!)]), AppState());
     expect(find.text('Vouched for by 2 of your friends'), findsOneWidget);
     expect(find.text('sam and theo'), findsOneWidget);
-    expect(b[theo]!.vouchersOf(b[theo]!.byId(maya.keys.id)).length, 1);
+    expect(await tester.runAsync(() => vouchersOf(b[theo]!, b[theo]!.byId(maya.keys.id))), hasLength(1));
     await tester.tap(find.byKey(const ValueKey('vouches-show')));
-    await tester.runAsync(pumpEventQueue);
+    await tester.runAsync(w.carry);
     await settle(tester);
-    expect(b[maya]!.vouches.hidden, isTrue);
-    expect(b[theo]!.vouchersOf(b[theo]!.byId(maya.keys.id)), isEmpty, reason: 'friends are told at once');
+    expect(b[maya]!.vouchesHidden, isTrue);
+    expect(await tester.runAsync(() => vouchersOf(b[theo]!, b[theo]!.byId(maya.keys.id))), isEmpty, reason: 'friends are told');
     for (final x in b.values) {
       x.dispose();
     }

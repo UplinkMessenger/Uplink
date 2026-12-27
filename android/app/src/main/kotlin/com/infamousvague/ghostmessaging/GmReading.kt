@@ -3,7 +3,7 @@ package com.infamousvague.ghostmessaging
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 // How Google Messages is read whole (GmWeb.sync), apart from Android and from the helper that is asked: when a reading
 // runs, what it asks and tells of, and what is written of a message told of again.
@@ -19,14 +19,14 @@ internal class Readings(private val read: () -> Boolean) {
     /** What ends the wait for an answer, to ask again. */
     private class Again : Exception()
 
-    private val asked = AtomicInteger()
+    private val asked = AtomicLong()
 
     /**
      * How many of the askings the reading now does for, or the last that did not break off: those that came before its first
      * answer was asked.
      */
-    private var covered = 0
-    private var answered = false
+    private var covered = 0L
+    private lateinit var reading: GoogleCore.Reading
     @Volatile private var waitedOn: CompletableFuture<*>? = null
 
     /**
@@ -37,11 +37,13 @@ internal class Readings(private val read: () -> Boolean) {
         val mine = asked.incrementAndGet()
         waitedOn?.completeExceptionally(Again())
         synchronized(this) {
-            if (covered >= mine) return
-            val before = covered
-            covered = asked.get()
-            answered = false
-            if (!read()) covered = before
+            reading = GoogleCore.begin(covered, mine, asked.get()) ?: return
+            var complete = false
+            try {
+                complete = read()
+            } finally {
+                covered = GoogleCore.finished(reading,complete)
+            }
         }
     }
 
@@ -53,9 +55,9 @@ internal class Readings(private val read: () -> Boolean) {
     fun <T> question(put: ((CompletableFuture<*>) -> Unit) -> T): T {
         while (true) {
             val before = asked.get()
-            if (!answered) covered = before
+            reading = GoogleCore.question(reading,before)
             try {
-                return put { waitedOn = it; if (asked.get() != before) it.completeExceptionally(Again()) }.also { answered = true }
+                return put { waitedOn = it; if (asked.get() != before) it.completeExceptionally(Again()) }.also { reading.answered = true }
             } catch (e: ExecutionException) { if (e.cause !is Again) throw e }
         }
     }
@@ -74,15 +76,16 @@ internal fun <O> readWhole(
     message: (JSONObject) -> Long?,
     changed: (Long) -> Unit,
 ): Boolean {
-    val list = ask("conversations", mapOf("count" to 100)).optJSONArray("items") ?: return false
+    val plan = GoogleCore.plan()
+    val list = ask("conversations", mapOf("count" to plan.conversations)).optJSONArray("items") ?: return false
     val ours by lazy(own)
     val renamed = (0 until list.length()).map { conversation(list.getJSONObject(it), ours) }
-    for (i in 0 until minOf(list.length(), 25)) {
+    for (i in 0 until minOf(list.length(), plan.newest)) {
         val conv = list.getJSONObject(i).getString("id")
-        val ms = ask("messages", mapOf("conv" to conv, "count" to 30)).optJSONArray("items") ?: continue
-        val news = LinkedHashSet<Long>().apply { renamed[i]?.let(::add) }
+        val ms = ask("messages", mapOf("conv" to conv, "count" to plan.messages)).optJSONArray("items") ?: continue
+        val news = ArrayList<Long>().apply { renamed[i]?.let(::add) }
         // What was kept is told of where the reading breaks off too.
-        try { for (j in 0 until ms.length()) message(ms.getJSONObject(j))?.let(news::add) } finally { news.forEach(changed) }
+        try { for (j in 0 until ms.length()) message(ms.getJSONObject(j))?.let(news::add) } finally { GoogleCore.changed(news).forEach(changed) }
     }
     changed(-1)
     return true
@@ -100,12 +103,12 @@ internal data class KeptMessage(val status: String?, val media: String?, val rea
  * it has all of them as they are.
  */
 internal fun toldAgain(have: KeptMessage, status: String, media: String?, reactions: String?, read: Boolean, text: String): Map<String, Any?> {
-    val had = mapOf("status" to have.status, "reactions" to have.reactions, "media" to have.media, "read" to if (have.read) 1 else 0, "text" to have.text)
+    val update = GoogleCore.told(have, KeptMessage(status,media,reactions,read,text)) ?: return emptyMap()
     return buildMap {
-        put("status", status)
-        put("reactions", reactions)
-        if (media != null) put("media", media)
-        if (read) put("read", 1)
-        if (text.isNotBlank()) put("text", text)
-    }.takeUnless { now -> now.all { (column, v) -> had[column] == v } }.orEmpty()
+        put("status",update.status)
+        put("reactions",update.reactions)
+        put("media",update.media)
+        put("read",if (update.read) 1 else 0)
+        put("text",update.text)
+    }
 }

@@ -13,6 +13,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Replying to a message in a space's or a circle's chat (GMFB-13, @jerbo: "Please add a reply feature for messages
 /// sent in group chats so I can specifically call out an individual for the crimes they have committed"): the answer
@@ -74,22 +75,22 @@ void main() {
     final (:room, :route) = _room();
     await room.open();
     final hers = room.messages.firstWhere((m) => m.id == 'm2');
-    expect(room.send('You said that yesterday', reply: SpaceReply.of(hers)), isTrue);
+    expect(await room.send('You said that yesterday', reply: SpaceReply.of(hers)), isTrue);
+    await pumpEventQueue();
     final said = route.said.lastWhere((m) => m['t'] == 'msg');
     expect(said['rp'], {'id': 'm2', 'f': _maya, 'n': 'Maya Chen', 'x': 'Great'});
     expect(said['x'], 'You said that yesterday', reason: 'a build from before shows the words alone');
-    final back = HangoutMessage.fromJson(jsonDecode(jsonEncode(said)) as Map<String, dynamic>, room.me)!;
+    final back = (await messageOf(said, room.me))!;
     expect((back.reply?.id, back.reply?.name, back.reply?.text), ('m2', 'Maya Chen', 'Great'));
     // Edited later: still the answer to the same message.
-    expect(back.copyWith(text: 'edited').reply?.id, 'm2');
+    expect(await room.edit(room.messages.last, 'edited'), isTrue);
+    expect((room.messages.last.text, room.messages.last.reply?.id), ('edited', 'm2'));
   });
 
-  test('a quote is cut short, and one that is not a quote is left out', () {
+  test('a quote is cut short, and one that is not a quote is left out', () async {
     final long = HangoutMessage(id: 'x1', from: _maya, name: 'Maya Chen', text: 'a' * 400, at: 1);
     expect(SpaceReply.of(long).text.length, SpaceReply.most);
-    expect(SpaceReply.fromJson({'id': '', 'x': 'hi'}), isNull);
-    expect(SpaceReply.fromJson('nonsense'), isNull);
-    final m = HangoutMessage.fromJson({'id': 'z', 'x': 'hey', 'at': 5, 'n': 'Sam', 'rp': 7}, 'b' * 32);
+    final m = await messageOf({'id': 'z', 'x': 'hey', 'at': 5, 'n': 'Sam', 'rp': 7}, 'b' * 32);
     expect(m?.reply, isNull, reason: 'a bad quote does not lose the message');
     expect(m?.text, 'hey');
   });

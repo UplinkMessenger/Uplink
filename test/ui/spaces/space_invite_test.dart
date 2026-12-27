@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/spaces/space_invite.dart';
@@ -16,38 +14,13 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 // Inviting people into a space (lib/ui/spaces/space_invite.dart): friends chosen and sent the space, a text already
 // written, the link copied; nothing offered to someone whose role may not invite; and the friend's app saying who
 // invited them. Pictures: build/shots/space-invite-*.png, space-invite-ring-*.png.
-
-/// Friends by username as kept: nothing reaches anyone.
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 class _NoRoute implements VoiceRoute {
   _NoRoute(this.me);
@@ -107,7 +80,7 @@ void main() {
   final copied = <String>[];
 
   Future<Buddies> buddies(WidgetTester tester, List<Buddy> list) async {
-    final b = Buddies(_KeptBuddies(list));
+    final b = Buddies(ListedFriends(list));
     await tester.runAsync(b.start);
     return b;
   }
@@ -215,6 +188,7 @@ void main() {
     final store = MemoryHangoutStore();
     store.keepRoster(c.chatRoom, Roster.first(c.owner).next(roles: [...Role.defaults, const Role(id: 'listener', name: 'Listener', rank: 5, perms: {Perm.speak, Perm.chat})], newcomer: 'listener'));
     final room = HangoutRoom(channel: c, route: _NoRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store);
+    await tester.pump();
     expect(room.can(Perm.invite), isFalse);
     Voice.instance.putHangout(room);
     await draw(tester, _Opener((context) => showHangoutMenu(context, c)));

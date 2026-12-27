@@ -4,17 +4,20 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:uplink_core/uplink_core.dart' show OwnHow, OwnPace;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/net/home_record.dart';
 import 'package:ghost_messaging/net/homes.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/own_room.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 import 'hub_pair.dart';
+import 'network.dart';
 import 'relay_net.dart';
+import 'still_clock.dart';
 
 /// One install as the tests of relays that talk hold it (test/net/relays_talk_test.dart): the app's own code from the hub's
 /// route up, on a relay of test/support/relay_net.dart. Only the phone's own side is stood in for: the list it keeps,
@@ -28,84 +31,81 @@ Future<void> until(bool Function() ok, String what) async {
   expect(ok(), isTrue, reason: what);
 }
 
-/// One install: its key, its relay, and everything of the app's that stands on them.
-class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
+/// One install: a device on its relay (network.dart), with where it lives and its friends.
+class RelayApp extends Device implements BuddiesPort, BuddiesAcross {
   /// [keys] and [kept] (its choices) are another run's of the same install where given: the app opened again. [now] is
-  /// the clock its home records are made by, where a test moves it itself. [device] is which of its account's devices
-  /// it is, where a test holds several of one account.
-  RelayApp(this.net, this.name, MemoryHub relay, {NetKeys? keys, Map<String, String>? kept, Duration busyAgain = const Duration(seconds: 3), DateTime Function()? now, this.device}) : keys = keys ?? NetKeys.generate() {
-    if (kept != null) choices.addAll(kept);
-    signer = KeysSigner(this.keys);
-    homes = Homes(signer: signer, read: (k) => choices[k] ?? '', write: (k, v) => choices[k] = v, dial: net.appDial, answerWithin: const Duration(seconds: 2), busyAgain: busyAgain, now: now);
-    buddies = Buddies(this, spread: const Duration(hours: 1));
-    _use(relay);
+  /// its clock, where a test moves it itself. [device] is which of its account's devices it is, where a test holds several
+  /// of one account. With [singleDevice] there is no shared key for copies to the account’s other devices.
+  RelayApp(RelayNet net, String name, MemoryHub relay, {NetKeys? keys, Map<String, String> kept = const {}, Duration busyAgain = const Duration(seconds: 3), DateTime Function()? now, String device = '', bool singleDevice = false})
+    : this._(net, name, relay, time: GoingClock(now ?? DateTime.now), busyAgain: busyAgain, keys: keys, kept: kept, device: device, mine: singleDevice ? null : NetCrypto.sha256(utf8.encode(name)));
+
+  RelayApp._(this.net, this.name, super.relay, {required this.time, Duration busyAgain = const Duration(seconds: 3), super.keys, super.kept, super.device, super.mine, super.pace}) : super(core: time.core) {
+    homes = Homes(
+      signer: signer,
+      read: (k) => choices[k] ?? '',
+      write: (k, v) => choices[k] = v,
+      dial: net.appDial,
+      core: core,
+      pace: (busy: busyAgain.inMilliseconds, answer: 2000, arrive: 10000, leave: 4000, renew: const Duration(days: 10).inMilliseconds),
+    );
+    buddies = Buddies(this, seat: core);
+    buddies.addListener(() => board?.know());
+    use(relay);
   }
 
   final RelayNet net;
   final String name;
-  final NetKeys keys;
-
-  /// Its name among its account's devices, said in each hello it signs in with in place of the one name the whole app
-  /// has (HubCarrier.device); null says that one, as ever.
-  final String? device;
-
-  /// The connection to its relay made last; and, where a test cuts one or drops what the relay says on it, told each as
-  /// it is made, before anything is said on it.
-  HubPair? pair;
-  void Function(HubPair pair)? onDial;
-  late final KeysSigner signer;
-  @override
+  final GoingClock time;
   late final Homes homes;
   late final Buddies buddies;
-  late HubCarrier hub;
-  Switchboard? board;
-  late MemoryHub relay;
 
-  /// The app's choices, and the friends list as the phone keeps it.
-  final Map<String, String> choices = {};
+  /// The friends list as the phone keeps it.
   String list = '[]';
 
-  /// What friends wrote, and what was answered as having arrived.
+  /// Whom it told where it lives, each time it did.
+  final toldHome = <String>[];
+  @override
+  void goes(Went it) {
+    super.goes(it);
+    if (it.envelope.kind == 'home') toldHome.add(it.to);
+  }
+
+  /// What the others in a test write, of a kind that no part of the app knows; and what came of that.
+  static const words = 'words';
   final List<({String from, String text})> texts = [];
-  final List<String> acked = [];
-  final _in = StreamController<({String from, Envelope envelope})>.broadcast();
-  final _hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-  final List<StreamSubscription<Object?>> _subs = [];
 
-  String get id => keys.id;
+  /// What its relay said to it of where accounts live, and what it told its relay.
+  final List<Map<String, dynamic>> homesSaid = [], homesTold = [];
 
-  void _use(MemoryHub to) {
-    relay = to;
-    hub = HubCarrier(url: to.url, signer: signer, retry: const Duration(milliseconds: 20), dial: (url) => _dial(to, url));
+  /// The packets its relay handed it, as they came.
+  final List<List<int>> packetsSaid = [];
+  StreamSubscription<Received>? _came;
+
+  @override
+  void use(MemoryHub to) {
+    super.use(to);
     homes.attach(hub);
-    final b = board = Switchboard(me: id, peers: this, carriers: [hub]);
-    _subs.add(b.received.listen((r) {
-      if (r.envelope.kind == 'text') texts.add((from: r.peer.id, text: '${r.envelope.body['t']}'));
-      _in.add((from: r.peer.id, envelope: r.envelope));
-    }));
-    _subs.add(b.strangers.listen((s) => _hellos.add((from: s.from, envelope: s.envelope))));
-    _subs.add(b.acked.listen(acked.add));
-    used();
+    unawaited(_came?.cancel());
+    _came = board!.received.listen(came);
   }
 
-  /// Dials [to], as the route does each time it connects.
-  Future<HubLink> _dial(MemoryHub to, String url) async {
-    final link = await to.dial(url);
-    // (Where its relay was started again, the hub that answers there now holds the connection.)
-    var at = to;
-    while (at.redirect != null) {
-      at = at.redirect!;
-    }
-    final made = pair = at.pairs.lastWhere((p) => identical(p.link, link));
-    onDial?.call(made);
-    final device = this.device;
-    return device == null ? link : DeviceLink(link, device);
-  }
-
-  /// The route and the switchboard have been made, or made again for another relay ([moveTo]): what a kind of install
-  /// has beside them is made here.
+  /// Something came that is not for a part of the core.
   @protected
-  void used() {}
+  void came(Received it) {
+    if (it.envelope.kind == words) texts.add((from: it.peer.id, text: '${it.envelope.body['t']}'));
+  }
+
+  @override
+  void dialled(HubPair pair) {
+    void Function(Object) homes(List<Map<String, dynamic>> all) => (said) {
+          if (said is! String) return;
+          final it = jsonDecode(said);
+          if (it is Map<String, dynamic> && const {'home', 'home?'}.contains(it['dir'])) all.add(it);
+        };
+    pair
+      ..toApp = ((said) => said is List<int> ? packetsSaid.add([...said]) : homes(homesSaid)(said))
+      ..toHub = homes(homesTold);
+  }
 
   /// Signs in to its relay and claims its username there.
   Future<void> start() async {
@@ -140,40 +140,47 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
   Future<void> moveTo(MemoryHub to, {Future<void> Function()? between}) async {
     await homes.moveTo(to.url);
     await Future<void>.delayed(const Duration(milliseconds: 10));
-    await hub.stop();
-    for (final s in _subs) {
-      await s.cancel();
+    await leave();
+    try {
+      await between?.call();
+    } finally {
+      // Give teardown a live board even if the check between the two sign-ins failed.
+      use(to);
     }
-    _subs.clear();
-    await board?.dispose();
-    await between?.call();
-    _use(to);
     await hub.start();
     await until(() => hub.state.value == CarrierState.up, '$name never signed in to the new relay');
     hub.sayHandles({'dir': 'claim', 'name': name});
   }
 
-  /// Writes [words] to the friend [to], sealed, by the relay.
-  Future<Delivery> write(RelayApp to, String words) => board!.send(byId(to.id)!, Envelope(kind: 'text', body: {'t': words}), only: const {'hub'});
+  /// It hears where [who] lives, as they tell their friends.
+  void hearsHome(RelayApp who) => given(who.keys, Envelope(kind: 'home', body: {'rec': who.homes.mine!.toJson()}));
+
+  /// Another device of its account says that it lives by [record].
+  void ownHome(HomeRecord record) => given(keys, Envelope(kind: 'home-mine', body: {'rec': record.toJson()}));
+
+  /// Writes [said] to the friend [to], sealed, by the relay.
+  Future<Delivery> write(RelayApp to, String said) => board!.send(byId(to.id)!, Envelope(kind: words, body: {'t': said}), only: const {'hub'});
 
   Future<void> stop() async {
     buddies.dispose();
     homes.dispose();
-    for (final s in _subs) {
-      await s.cancel();
-    }
-    await hub.stop();
-    await board?.dispose();
+    await _came?.cancel();
+    await leave();
+    await core.running.end();
   }
 
   // --- the people the routes reach: friends, with the key the phone makes for each pair (android Buddies.kt) ---------
   @override
   Peer? byId(String id) {
     final b = buddies.byId(id);
-    if (b == null || !const {'yes', 'asked', 'invited'}.contains(b.state)) return null;
+    if (b == null) return super.byId(id);
+    if (!const {'yes', 'asked', 'invited'}.contains(b.state)) return null;
     final pair = NetCrypto.conversationKey(keys, base64Decode(b.key));
     return pair == null ? null : Peer(id: id, key: NetCrypto.netKey(pair), address: '@${b.username}');
   }
+
+  @override
+  Iterable<Peer> get people => [...super.people, for (final b in buddies.all) ?byId(b.id)];
 
   // --- what Buddies stands on ----------------------------------------------------------------------------------------
   @override
@@ -199,17 +206,7 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
   Future<String> kept() async => list;
 
   @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => (await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'})).sent;
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => _in.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => _hellos.stream;
-
-  @override
-  Listenable get homesChanged => homes;
-  @override
-  bool passedOn(String id) => hub.passedOn(id);
+  bool get relayTalks => homes.relayTalks;
   @override
   String? refusedWhy(String id) => hub.refusedWhy[id];
   @override
@@ -249,23 +246,25 @@ class DeviceLink implements HubLink, HubLinkEnd {
 
 /// One device of an account that has several: an install that also reaches the account's own name, with the key the
 /// account's devices share ([mine], Me.mineKey), as lib/net/net.dart's list of people does; and is in the account's own
-/// room (lib/net/own_room.dart), made and put among its routes as lib/net/net.dart makes it.
+/// room (lib/net/own_room.dart), made as lib/net/net.dart makes it.
 class OwnDevice extends RelayApp {
-  OwnDevice(super.net, super.name, super.relay, {super.keys, super.kept, required this.mine, required String device, this.clock}) : super(device: device);
-  final Uint8List mine;
-
-  /// The clock its room forgets the account's other devices by, where a test moves it itself.
-  final DateTime Function()? clock;
-
-  /// The account's own room, on the relay it is on now.
-  OwnRoom get own => _own!;
-  OwnRoom? _own;
+  OwnDevice(super.net, super.name, super.relay, {super.keys, super.kept, DateTime Function()? now, required Uint8List super.mine, required super.device, OwnPace super.pace = saysHere})
+    : super._(time: GoingClock(now ?? DateTime.now));
 
   /// What the account's other devices sent its own name: the words of each copy of a message, and everything as the
   /// switchboard handed it over (the route it came by, the device that sent it).
   final List<String> heard = [];
-  final List<Received> came = [];
-  StreamSubscription<Received>? _came;
+  final List<Received> all = [];
+
+  /// How many of the packets its relay handed it were put in the account's room by the device with this name.
+  int handed(String device) {
+    final head = [1, device.length, ...utf8.encode(device)];
+    bool from(List<int> packet) => Iterable<int>.generate(packet.length - head.length).any((i) => listEquals(packet.sublist(i, i + head.length), head));
+    return packetsSaid.where((it) => it.length > head.length && from(it)).length;
+  }
+
+  @override
+  OwnRoom get own => super.own!;
 
   /// The account's own devices, as one peer.
   Peer get self => Peer(id: id, key: mine);
@@ -274,36 +273,28 @@ class OwnDevice extends RelayApp {
   Peer? byId(String id) => id == this.id ? self : super.byId(id);
 
   @override
-  void used() {
-    final b = board!;
-    unawaited(_own?.dispose());
-    final room = _own = OwnRoom(hub: hub, key: mine, device: device, read: recall, write: remember, handled: () => b.handled, now: clock);
-    b
-      ..add(room.kept)
-      ..add(room.live);
-    room.start();
-    unawaited(_came?.cancel());
-    _came = b.received.listen((r) {
-      if (r.peer.id != id) return;
-      came.add(r);
-      if (r.envelope.kind == 'mine') heard.add('${r.envelope.body['t']}');
-    });
+  void came(Received it) {
+    if (it.peer.id != id) return super.came(it);
+    all.add(it);
+    if (it.envelope.kind == RelayApp.words) heard.add('${it.envelope.body['t']}');
   }
 
-  /// Signs in and comes into the account's own room; then, unless [hello] is false, says it is here, as a device does.
-  Future<void> open({bool hello = true}) async {
+  /// Signs in and comes into the account's own room; and has said that it is here, where it does.
+  Future<void> open() async {
     await start();
     await until(() => own.joined, '$name\'s $device never came into the account\'s own room: ${hub.problem}');
-    if (hello) await sayHere();
+    if (pace!.hello != saysNothing.hello) await until(() => choices.keys.any((name) => name.startsWith('own_hello|$device|')), '$name\'s $device never said it is here');
   }
 
   /// Says it is here to the account's other devices, kept in the room for those that are away (OwnRoom.helloKind): by
-  /// the room alone, as lib/net/net.dart says it; by the relay as well where [relay].
-  Future<Delivery> sayHere({bool relay = false}) => sendToOwn(board!, self, Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false), hubOnly: true, room: 'kept', own: own, relay: relay);
+  /// the room alone; by the relay as well where [relay].
+  Future<Delivery> sayHere({bool relay = false}) => toOwn(Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false), room: 'kept', relay: relay);
 
   /// A copy of a message, to the account's own name: by the relay, and by the account's own room as [room] says
   /// (`'kept'`, `'live'`, or not at all for null).
-  Future<Delivery> copy(String words, {String? room = 'kept', String? id}) => sendToOwn(board!, self, Envelope(id: id, kind: 'mine', body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true}), hubOnly: true, room: room, own: own);
+  Future<Delivery> copy(String words, {String? room = 'kept', String? id}) => toOwn(Envelope(id: id, kind: RelayApp.words, body: {'t': words}), room: room);
+
+  Future<Delivery> toOwn(Envelope envelope, {String? room, bool relay = true}) => board!.sendToOwn(envelope, key: mine, hubOnly: true, room: OwnHow.values.asNameMap()[room], relay: relay);
 
   /// The app closed: its own connection goes (another device of the account may be on the same relay still).
   @override
@@ -318,12 +309,5 @@ class OwnDevice extends RelayApp {
   Future<void> back() async {
     await super.back();
     await until(() => own.joined, '$name\'s $device never came back into the account\'s own room');
-  }
-
-  @override
-  Future<void> stop() async {
-    await _came?.cancel();
-    await _own?.dispose();
-    await super.stop();
   }
 }

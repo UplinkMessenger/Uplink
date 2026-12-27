@@ -12,7 +12,7 @@ import '../../tool/ci/test_status.dart' as tool;
 /// what two goes of a file come to, whose a failure is and which relay it was on, the words it is told in, and when the
 /// workflow runs. No test here reaches the network.
 void main() {
-  final relays = relaysIn(File('lib/net/official_relays.dart').readAsStringSync());
+  final relays = relaysIn(File(relayList).readAsStringSync());
 
   Went went(String name, String outcome, {String file = 'test/live/a_live_test.dart', String error = '', int? line, int? failedAt, bool hidden = false}) =>
       Went(file, name, outcome, ms: 100, line: line, failedAt: failedAt, error: error, hidden: hidden);

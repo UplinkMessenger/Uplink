@@ -22,6 +22,7 @@ import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 
 import '../account/account_flow_test.dart' show Device, FakeTexts;
+import '../support/circle_records.dart';
 
 /// One person, one identity, on every device.
 ///
@@ -311,16 +312,16 @@ void main() {
       final made = (await before.make(name: 'Book club'))!;
       // Maya is in it, and has seen the computer there as Matt.
       final theirs = Circles.forTest(signer: KeysSigner(maya), route: _Route(hub, maya.id));
-      theirs.join(Circle.fromJson(jsonDecode(jsonEncode(made.toJson())))!);
+      await theirs.join(circleOf(jsonDecode(jsonEncode(made.toJson())))!);
       await _until(() => theirs.bySeed(made.seed)!.manifest.isSigned);
       theirs.noteSeen(made, {old.id: 'Matt'});
       expect(theirs.bySeed(made.seed)!.manifest.canSign(matt.id), isFalse);
 
       // The same computer now, as Matt's identity, holding the same circle.
       final now = Circles.forTest(signer: KeysSigner(matt), route: _Route(hub, matt.id));
-      now.join(Circle.fromJson(jsonDecode(jsonEncode(made.toJson())))!);
+      await now.join(circleOf(jsonDecode(jsonEncode(made.toJson())))!);
       expect(now.canEdit(now.bySeed(made.seed)!), isFalse, reason: 'until now its owner was the old key alone');
-      expect(await now.carryOver(KeysSigner(old), matt.id), isTrue);
+      expect(await now.carryOver(KeysSigner(old)), isTrue);
       await _until(() => theirs.bySeed(made.seed)!.manifest.canSign(matt.id) && theirs.sameAs(old.id) == matt.id);
 
       expect(now.canEdit(now.bySeed(made.seed)!), isTrue);
@@ -335,14 +336,13 @@ void main() {
       final owner = NetKeys.generate(), mallory = NetKeys.generate(), maya = NetKeys.generate(), victim = NetKeys.generate();
       final theirs = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id));
       final made = (await theirs.make(name: 'Book club'))!;
-      final bad = Circles.forTest(signer: KeysSigner(mallory), route: _Route(hub, mallory.id));
-      bad.join(Circle.fromJson(jsonDecode(jsonEncode(made.toJson())))!);
-      await _until(() => bad.bySeed(made.seed)!.manifest.isSigned);
       // Mallory says the victim's id is hers, with a signature of her own key, and the victim's key's signature for
       // Maya's id: neither holds.
-      await bad.carryOver(KeysSigner(mallory), victim.id);
-      final forMaya = NetCrypto.sign(victim, CircleRoom.wasMessage(made.seed, maya.id));
-      bad.roomOf(made)!.sayWas(victim.public, forMaya);
+      final room = RoomByHand(made, _Route(hub, mallory.id));
+      await room.open();
+      void was(NetKeys old, String id) => room.say({'t': 'was', 'k': NetCrypto.hex(old.public), 'sig': NetCrypto.hex(NetCrypto.sign(old, wasMessage(made.seed, id)))});
+      was(mallory, victim.id);
+      was(victim, maya.id);
       await _settle();
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(theirs.sameAs(victim.id), victim.id);
@@ -350,10 +350,11 @@ void main() {
     });
 
     test('an id carried over twice stands for the last identity', () async {
-      final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()), route: null);
       final first = NetKeys.generate(), second = NetKeys.generate(), third = NetKeys.generate();
-      await circles.carryOver(KeysSigner(first), second.id);
-      await circles.carryOver(KeysSigner(second), third.id);
+      final circles = Circles.forTest(signer: KeysSigner(second), route: null);
+      await circles.carryOver(KeysSigner(first));
+      circles.signerOverride = KeysSigner(third);
+      await circles.carryOver(KeysSigner(second));
       expect(circles.sameAs(first.id), third.id);
       expect(circles.sameAs(second.id), third.id);
       expect(circles.sameAs(third.id), third.id);
@@ -363,7 +364,7 @@ void main() {
       final owner = NetKeys.generate();
       final made = Circle.fromLink((await Circles.forTest(signer: KeysSigner(owner), route: _Route(_Hub(), owner.id)).make(name: 'Book club'))!.link)!;
       final elsewhere = Circles.forTest(signer: KeysSigner(owner), route: null);
-      elsewhere.join(made);
+      await elsewhere.join(made);
       expect(elsewhere.bySeed(made.seed)!.manifest.isSigned, isFalse);
       expect(await elsewhere.grantAdmin(made, NetKeys.generate().id), isFalse, reason: 'its spaces and roles would have been signed away');
     });

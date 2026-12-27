@@ -7,6 +7,8 @@
 /// app as it sees them (an incoming rule), so their later texts arrive quietly too.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
@@ -22,7 +24,7 @@ class QuietPlugin extends UplinkPlugin {
         );
 
   /// The sections whose conversations are muted as they come: the kinds hidden as the app ships.
-  static const hushed = {'spam', 'political', 'debt', 'sales'};
+  static final hushed = Set<String>.unmodifiable(core.hostQuietKinds());
 
   @override
   String get description => 'Texts from strangers are silent at night, and spam, political texts, debt collectors and sales never make a sound.';
@@ -46,7 +48,7 @@ class QuietPlugin extends UplinkPlugin {
 
   @override
   List<IncomingRule> get incoming => [
-        (facts, tags, at, prefs) => [if (at != null && hushed.contains(at) && prefs.flag('kinds')) const MuteNotification()],
+        (facts, tags, at, prefs) => [if (core.incomingEffects(section: at, muteSpam: false, readSpam: false, quiet: prefs.flag('kinds')).mute) const MuteNotification()],
       ];
 
   @override

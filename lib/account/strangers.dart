@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/me.dart' show MeStore;
 import 'account.dart' show AccountDevice;
@@ -13,9 +13,9 @@ import 'account.dart' show AccountDevice;
 /// sign in to the relay's hub as one more device of the identity, with a name of their own making, and offer prekeys of
 /// their own, so friends seal to it too; the account's list of devices (Settings › Me › Signed in on these devices)
 /// never shows it, as only an app that lists itself is on it. What the account's own devices can see is the prekeys
-/// offered to them, in the copies of conversations its devices send each other (ForwardSecrecy.targets of the account's
-/// own id): each comes with the name of the device that offered it, the name it has on the hub, and the list says each
-/// listed device's hub name too (AccountDevice.hub, GMFB-53).
+/// offered to them, in the copies of conversations its devices send each other: each comes with the name of the device
+/// that offered it, the name it has on the hub, and the list says each listed device's hub name too (AccountDevice.hub,
+/// GMFB-53).
 ///
 /// **When it warns.** A device of the identity heard from, by its hub name, that:
 /// - isn't on the list as it was asked for in the last hour ([StrangerWatch.listEvery]), nor the computer linked to
@@ -23,8 +23,8 @@ import 'account.dart' show AccountDevice;
 ///   copies as it does), nor one marked as the person's own ([mine]);
 /// - was first heard from unlisted at least [settle] ago, so a device signing in, which lists itself as it does,
 ///   isn't taken for one; and
-/// - has offered a newer prekey since then (each device makes one every 6 hours as it talks,
-///   ForwardSecrecy.rotateEvery): it is still in use. A reinstall, or a device signed out, makes no more, and its old name is let go after [dropAfter].
+/// - has offered a newer prekey since then (each device makes one every 6 hours as it talks): it is still in use. A
+///   reinstall, or a device signed out, makes no more, and its old name is let go after [dropAfter].
 /// Listed devices without a hub name (listed by a build from before GMFB-53; each lists itself again with it as it
 /// starts, Account.check) may be any of them: as many of these as there are cover as many devices heard from, and
 /// nothing is said for those.
@@ -33,7 +33,7 @@ import 'account.dart' show AccountDevice;
 /// heard from here. Only the relay's hub knows every device signed in under an identity (services/relay/lib/hub.dart, `_here`).
 class StrangerDevices extends ChangeNotifier {
   StrangerDevices(this.store, {DateTime Function()? now}) : _now = now ?? DateTime.now {
-    _read();
+    _read(_look());
   }
 
   final MeStore store;
@@ -46,145 +46,71 @@ class StrangerDevices extends ChangeNotifier {
   static const linkedName = 'linked_hubs';
 
   /// How long a device is heard from unlisted before it is warned of: a device signing in lists itself well before.
-  static const settle = Duration(hours: 6);
+  static final settle = Duration(milliseconds: core.accountTimings().settle);
 
   /// A name not heard from for this long is let go: its warning too, and that it was marked as the person's own.
-  static const dropAfter = Duration(days: 30);
+  static final dropAfter = Duration(milliseconds: core.accountTimings().forget);
 
   /// The most names kept: an account has room for 20 devices (services/relay/lib/accounts.dart), forward secrecy for 8 of each.
-  static const mostKept = 32;
+  static final mostKept = core.accountTimings().most;
 
-  static final _hex32 = RegExp(r'^[0-9a-f]{32}$');
+  List<Stranger> _warned = const [];
+  List<Stranger> get warned => _warned;
 
-  final Map<String, Stranger> _kept = {};
+  core.SiblingsSeen _look({
+    String here = '',
+    Map<String, int> heard = const {},
+    List<core.SiblingListed> listed = const [],
+    int? last,
+    int? now,
+    bool look = false,
+    String? paired,
+    String? mine,
+  }) => core.siblingsSeen((
+    here: here,
+    kept: store.choice(keptName, ''),
+    linked: store.choice(linkedName, ''),
+    now: now ?? _now().millisecondsSinceEpoch,
+    last: last,
+    heard: [for (final e in heard.entries) (hub: e.key, made: e.value)],
+    listed: listed,
+    look: look,
+    mine: mine,
+    paired: paired,
+  ));
 
-  /// The devices warned of and not marked as the person's own, the longest heard from first.
-  List<Stranger> get warned => [for (final s in _kept.values) if (s.warnedAt > 0 && !s.mine) s]..sort((a, b) => a.first.compareTo(b.first));
+  void _read(core.SiblingsSeen result) => _warned = result.warned.map(Stranger._of).toList();
 
-  void _read() {
-    _kept.clear();
-    try {
-      final j = jsonDecode(store.choice(keptName, '{}'));
-      if (j is Map) {
-        for (final e in j.entries) {
-          final s = Stranger.fromJson('${e.key}', e.value);
-          if (s != null) _kept[s.hub] = s;
-        }
-      }
-    } catch (_) {}
-  }
-
-  void _write() => store.set(keptName, _kept.isEmpty ? '' : jsonEncode({for (final s in _kept.values) s.hub: s.toJson()}));
-
-  /// The hub names of the computers linked to this phone ([linked]).
-  Set<String> get linkedNames {
-    try {
-      final j = jsonDecode(store.choice(linkedName, '{}'));
-      if (j is Map) return {for (final k in j.keys) '$k'};
-    } catch (_) {}
-    return const {};
-  }
-
-  /// The computer linked to this phone said its hub name [hub] in a handover (lib/friends/handover.dart): it is the
-  /// person's own, and a warning of it is taken back. The newest 4 are kept, each let go after [dropAfter] unsaid.
-  void linked(String hub) {
-    if (!_hex32.hasMatch(hub)) return;
-    final now = _now().millisecondsSinceEpoch;
-    final m = <String, int>{};
-    try {
-      final j = jsonDecode(store.choice(linkedName, '{}'));
-      if (j is Map) {
-        for (final e in j.entries) {
-          if (e.value is int && now - (e.value as int) < dropAfter.inMilliseconds) m['${e.key}'] = e.value as int;
-        }
-      }
-    } catch (_) {}
-    final was = m[hub];
-    m[hub] = now;
-    while (m.length > 4) {
-      m.remove(m.entries.reduce((a, b) => b.value < a.value ? b : a).key);
-    }
-    // Written at most once an hour for one already known: it is said each time the two connect.
-    if (was == null || now - was > const Duration(hours: 1).inMilliseconds) store.set(linkedName, jsonEncode(m));
-    if (_kept.remove(hub) != null) {
-      _write();
-      notifyListeners();
-    }
-  }
-
-  /// The device [hub] is the person's own: never warned of again while it is heard from.
-  void mine(String hub) {
-    final s = _kept[hub];
-    if (s == null || s.mine) return;
-    s.mine = true;
-    _write();
+  void _take(core.SiblingsSeen result) {
+    if (result.linked case final linked?) store.set(linkedName, linked);
+    if (!result.changed) return;
+    store.set(keptName, result.kept);
+    _read(result);
     notifyListeners();
   }
 
-  /// Whether [siblings] (each device of the account heard from, by hub name, with when its newest prekey was made)
-  /// holds one this device would ask the list about: one that is neither [here], [linkedNames], marked as the person's
-  /// own, warned of already, nor in [listedHubs].
-  bool wantsList(Map<String, int> siblings, {required String here, required Set<String> listedHubs}) {
-    final linkedNow = linkedNames;
-    return siblings.keys.any((h) => h != here && !listedHubs.contains(h) && !linkedNow.contains(h) && !(_kept[h]?.mine ?? false) && (_kept[h]?.warnedAt ?? 0) == 0);
-  }
+  /// The hub names of the computers linked to this phone ([linked]).
+  Set<String> get linkedNames => _look().links.toSet();
 
-  /// Takes what is known now: the devices of the account heard from ([siblings], as [wantsList]'s), and the account's
-  /// list as just asked for ([listed]); this device is [here]. Answers the devices to warn of now, each once.
+  /// The computer linked to this phone said its hub name [hub] in a handover (lib/friends/handover.dart): it is the
+  /// person's own, and a warning of it is taken back. The newest 4 are kept, each let go after [dropAfter] unsaid.
+  void linked(String hub) => _take(_look(paired: hub));
+
+  void mine(String hub) => _take(_look(mine: hub));
+
+  bool wantsList(Map<String, int> siblings, {required String here, required Set<String> listedHubs}) =>
+      _look(here: here, heard: siblings, listed: [for (final hub in listedHubs) (hub: hub, here: false)]).wantsList;
+
   List<Stranger> judge(Map<String, int> siblings, List<AccountDevice> listed, {required String here}) {
-    final now = _now().millisecondsSinceEpoch;
-    final listedHubs = {for (final d in listed) if (d.hub.isNotEmpty) d.hub};
-    final unnamed = listed.where((d) => d.hub.isEmpty && !d.here).length;
-    final linkedNow = linkedNames;
-    var changed = false;
-    for (final e in siblings.entries) {
-      final hub = e.key;
-      if (hub == here || !_hex32.hasMatch(hub)) continue;
-      if (listedHubs.contains(hub) || linkedNow.contains(hub)) {
-        // Listed now (signed in since), or the linked computer: nothing to say of it, a warning taken back.
-        if (_kept.remove(hub) != null) changed = true;
-        continue;
-      }
-      final s = _kept[hub];
-      if (s == null) {
-        _kept[hub] = Stranger(hub: hub, first: now, last: now, firstMade: e.value, made: e.value);
-        changed = true;
-      } else if (e.value > s.made || now - s.last > const Duration(hours: 1).inMilliseconds) {
-        s
-          ..made = e.value > s.made ? e.value : s.made
-          ..last = now;
-        changed = true;
-      }
-    }
-    // Names not heard from for [dropAfter] are let go; the longest unheard first past [mostKept].
-    final before = _kept.length;
-    _kept.removeWhere((_, s) => now - s.last >= dropAfter.inMilliseconds);
-    while (_kept.length > mostKept) {
-      _kept.remove(_kept.values.reduce((a, b) => b.last < a.last ? b : a).hub);
-    }
-    if (_kept.length != before) changed = true;
-    final ready = [
-      for (final s in _kept.values)
-        if (!s.mine && s.warnedAt == 0 && siblings.containsKey(s.hub) && s.made > s.firstMade && now - s.first >= settle.inMilliseconds) s,
-    ]..sort((a, b) => a.first.compareTo(b.first));
-    // As many as are listed without a hub name may be those.
-    final warn = ready.length <= unnamed ? const <Stranger>[] : ready;
-    for (final s in warn) {
-      s.warnedAt = now;
-    }
-    if (warn.isNotEmpty) changed = true;
-    if (changed) {
-      _write();
-      notifyListeners();
-    }
-    return warn;
+    final result = _look(here: here, heard: siblings, listed: [for (final d in listed) (hub: d.hub, here: d.here)], look: true);
+    _take(result);
+    return result.warnings.map(Stranger._of).toList();
   }
 
-  /// Forgets everything noticed (signing out).
   void clear() {
-    if (_kept.isEmpty) return;
-    _kept.clear();
-    _write();
+    if (store.choice(keptName, '').isEmpty) return;
+    store.set(keptName, '');
+    _warned = const [];
     notifyListeners();
   }
 }
@@ -210,28 +136,16 @@ class Stranger {
   /// The person said it is theirs.
   bool mine;
 
-  Map<String, Object?> toJson() => {'f': first, 'l': last, 'm0': firstMade, 'm': made, if (warnedAt > 0) 'w': warnedAt, if (mine) 'y': 1};
-
-  static Stranger? fromJson(String hub, Object? j) {
-    if (j is! Map || !StrangerDevices._hex32.hasMatch(hub)) return null;
-    int n(String k) => j[k] is int ? j[k] as int : 0;
-    if (n('f') <= 0) return null;
-    return Stranger(hub: hub, first: n('f'), last: n('l') > 0 ? n('l') : n('f'), firstMade: n('m0'), made: n('m'), warnedAt: n('w'), mine: j['y'] == 1);
-  }
+  factory Stranger._of(core.SiblingWarning it) =>
+      Stranger(hub: it.hub, first: it.first, last: it.last, firstMade: it.firstMade, made: it.made, warnedAt: it.warnedAt, mine: it.mine);
 }
 
 /// Looks for [StrangerDevices] as the app runs: [checkEvery], and [firstAfter] the routes start. The account's list is
 /// asked for only where a device heard from isn't on the one last asked for, and at most every [listEvery]
 /// (services/relay/lib/accounts.dart allows 60 signed asks an hour).
 class StrangerWatch {
-  StrangerWatch({
-    required this.devices,
-    required this.siblings,
-    required this.here,
-    required this.listed,
-    required this.warn,
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  StrangerWatch({required this.devices, required this.siblings, required this.here, required this.listed, required this.warn, DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   /// The app's own, once the routes have started (lib/friends/people.dart); null in a browser, which keeps no words to ask the
   /// list with, and on a computer that speaks through its phone.
@@ -254,12 +168,11 @@ class StrangerWatch {
 
   final DateTime Function() _now;
 
-  static const checkEvery = Duration(minutes: 30);
-  static const firstAfter = Duration(minutes: 2);
-  static const listEvery = Duration(hours: 1);
+  static final checkEvery = Duration(milliseconds: core.accountTimings().watch);
+  static final firstAfter = Duration(milliseconds: core.accountTimings().watchFirst);
+  static final listEvery = Duration(milliseconds: core.accountTimings().list);
 
   Timer? _first, _every;
-  Set<String> _listedHubs = const {};
   List<AccountDevice>? _list;
   DateTime? _listedAt;
   bool _busy = false;
@@ -283,12 +196,18 @@ class StrangerWatch {
     _busy = true;
     try {
       final me = here();
-      final at = _listedAt;
-      if (devices.wantsList(heard, here: me, listedHubs: _listedHubs) && (at == null || _now().difference(at) >= listEvery)) {
+      if (devices
+          ._look(
+            heard: heard,
+            here: me,
+            now: _now().millisecondsSinceEpoch,
+            last: _listedAt?.millisecondsSinceEpoch,
+            listed: [for (final d in _list ?? const <AccountDevice>[]) (here: d.here, hub: d.hub)],
+          )
+          .wantsList) {
         final list = await listed();
         _list = list;
         _listedAt = _now();
-        _listedHubs = {for (final d in list) if (d.hub.isNotEmpty) d.hub};
       }
       final list = _list;
       if (list == null) return;

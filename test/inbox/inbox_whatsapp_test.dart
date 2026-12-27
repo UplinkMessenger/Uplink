@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -11,29 +10,14 @@ import 'package:ghost_messaging/ui/inbox/inbox_signin_whatsapp.dart';
 import 'package:ghost_messaging/ui/network/network_warning.dart';
 
 import '../support/list_harness.dart' show loadSheet, pumpScreen, settle;
+import 'map_helper.dart';
 
 /// A stand-in for the WhatsApp helper (native/bridges/whatsapp/PROTOCOL.md): answers what it is asked, and says what
 /// WhatsApp would.
-class FakeHelper implements WhatsAppLink {
-  final asked = <Map<String, Object?>>[];
-  final _out = StreamController<Map<String, Object?>>.broadcast();
-  Object? Function(Map<String, Object?> r) answer = (_) => null;
+class FakeHelper extends ReplyHelper {
   bool linked = false;
-
-  void event(Map<String, Object?> e) => _out.add(e);
-
   @override
-  Stream<Map<String, Object?>> get heard => _out.stream;
-
-  @override
-  void say(Map<String, Object?> line) {
-    asked.add(line);
-    final r = line['op'] == 'status' ? {'linked': linked, 'jid': linked ? '15550100199@s.whatsapp.net' : '', 'number': linked ? '+15550100199' : ''} : answer(line);
-    scheduleMicrotask(() => _out.add({'id': line['id'], 'ok': true, 'result': r}));
-  }
-
-  @override
-  Future<void> close() async {}
+  Map<String, Object?> get status => {'linked': linked, 'jid': linked ? '15550100199@s.whatsapp.net' : '', 'number': linked ? '+15550100199' : ''};
 }
 
 Future<void> drain() async {
@@ -67,7 +51,7 @@ void main() {
           'send' => {'id': 'OUT${++sent}', 'ts': 1763200500000 + sent},
           _ => null,
         };
-    final w = WhatsApp(link: () async => helper, folder: dir.path);
+    final w = WhatsApp(link: () async => helper.lines, folder: dir.path);
     await w.start(AppState());
     await drain();
     expect(w.state, InboxState.signedOut);
@@ -165,6 +149,7 @@ void main() {
 
     // Read: receipts sent for what came in, by its sender; a receipt for what went out.
     await w.markRead(crew);
+    await drain();
     final read = helper.asked.where((r) => r['op'] == 'read').toList();
     expect(read.map((r) => '${r['author']} ${(r['ids'] as List).join(',')}'), containsAll(['$jo G2', '$sam G1']));
     expect(w.chats.firstWhere((c) => c.id == crew).unread, 0);
@@ -193,15 +178,15 @@ void main() {
     expect(() => w.block(crew, name: 'Weekend crew'), throwsStateError);
 
     // Kept across a restart.
-    w.flush();
+    await w.flush();
     w.dispose();
     final again = FakeHelper()..linked = true;
-    final w2 = WhatsApp(link: () async => again, folder: dir.path);
+    final w2 = WhatsApp(link: () async => again.lines, folder: dir.path);
     await w2.start(AppState());
     await drain();
     expect(w2.state, InboxState.ready);
     expect(w2.chats.map((c) => c.title), containsAll(['Jo Park', 'Weekend crew']));
-    expect(w2.messagesOf(jo).map((m) => m.text), ['hi Jo', 'are you coming tonight?']);
+    expect((await w2.opened(jo)).map((m) => m.text), ['hi Jo', 'are you coming tonight?']);
 
     // WhatsApp removes the device.
     again.event({'ev': 'unlinked'});
@@ -216,7 +201,7 @@ void main() {
     helper.answer = (r) => r['op'] == 'pair_phone' ? {'code': 'ABCD-EFGH'} : null;
     final dir = Directory.systemTemp.createTempSync('whatsapp');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final w = WhatsApp(link: () async => helper, folder: dir.path);
+    final w = WhatsApp(link: () async => helper.lines, folder: dir.path);
     await w.start(AppState());
     await drain();
     expect(await w.pairWithPhone('12'), isNull);
@@ -244,7 +229,7 @@ void main() {
     final helper = FakeHelper();
     final dir = Directory.systemTemp.createTempSync('whatsapp');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final w = WhatsApp(link: () async => helper, folder: dir.path);
+    final w = WhatsApp(link: () async => helper.lines, folder: dir.path);
     await tester.runAsync(() async {
       await w.start(AppState());
       await drain();

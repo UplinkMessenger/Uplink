@@ -117,7 +117,7 @@ void main() {
     expect(account.postQuantum, isFalse);
     account.siblingDisconnected();
     await settle(t);
-    expect(find.textContaining('Off: P-256 alone'), findsOneWidget);
+    expect(find.textContaining('a future quantum computer could open them'), findsOneWidget);
     expect(enabled(), before - 1);
     await t.tap(toggle('pq'));
     await settle(t);
@@ -161,14 +161,14 @@ void main() {
       app,
       size: const Size(620, 1900),
     );
-    expect(find.textContaining('Off: P-256 alone'), findsOneWidget);
+    expect(find.textContaining('a future quantum computer could open them'), findsOneWidget);
     expect(find.textContaining("Friends see only the relay's address"), findsOneWidget);
     Finder control(String name) =>
         find.descendant(of: find.byKey(ValueKey('security-$name')), matching: find.byType(GlacierSwitch));
     await press(t, control('pq'));
     await settle(t);
     expect(net.postQuantum, isTrue);
-    expect(find.textContaining('ML-KEM-768 beside'), findsOneWidget);
+    expect(find.textContaining('recorded today from future quantum computers'), findsOneWidget);
     await press(t, control('hop'));
     await settle(t);
     expect(Tunnel.instance.way, TunnelWay.off);
@@ -346,15 +346,18 @@ void main() {
     final core = _Core();
     Tunnel.torStarter = () async => (port: proxy.port, core: core);
     await show(tester, const HideFromRelaySection());
-    await Tunnel.instance.choose(TunnelWay.tor);
+    await tester.runAsync(() => Tunnel.instance.choose(TunnelWay.tor));
     await tester.pump();
     expect(find.textContaining('Finding a way into Tor… 35%'), findsWidgets);
     core.state = TorState.failed;
     expect(tunnelStatusWords(Tunnel.instance), "Tor couldn't find its way into the network.");
     expect(Tunnel.instance.ready, isFalse);
-    await tester.pump(const Duration(milliseconds: 500));
+    // show starts the core on the real clock. Let its sample run there
+    // before pumping the frame. The Rust test checks 499 ms and 500 ms.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
+    await tester.pump();
     expect(find.textContaining("Tor couldn't find its way"), findsWidgets);
-    await Tunnel.instance.choose(TunnelWay.off);
+    await tester.runAsync(() => Tunnel.instance.choose(TunnelWay.off));
     await tester.pump();
     expect(core.state, TorState.off);
   });

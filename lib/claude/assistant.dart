@@ -1,3 +1,5 @@
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// A provider owns a separate chat, task log, set of keys and circle identity.
 /// The original Claude identifiers are also the on-disk and wire format.
 enum Assistant {
@@ -15,11 +17,16 @@ enum Assistant {
   String get keyLabel => '$company API key';
   String get keyHint => isCodex ? 'sk-proj-…' : 'sk-ant-…';
   String get environmentKey => isCodex ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY';
-  bool accepts(String key) =>
-      isCodex ? !key.startsWith('sk-ant-') && RegExp(r'^sk-[A-Za-z0-9_-]{16,}$').hasMatch(key) : RegExp(r'^sk-ant-[A-Za-z0-9_-]{16,}$').hasMatch(key);
+  core.Assistant get who => core.Assistant.values.byName(name);
+  bool accepts(String key) => core.assistantAccepts(who, key);
 
-  static const claudeModels = ['fable', 'opus', 'sonnet', 'haiku'];
-  static const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+  static final _keys = <Assistant, core.DeskKeys>{};
+  core.DeskKeys get keys => _keys.putIfAbsent(this, () => core.assistantKeys(who));
+
+  static final _options = <Assistant, core.AssistantOptions>{};
+  core.AssistantOptions get options => _options.putIfAbsent(this,
+      () => core.assistantOptions(who: who, settings: '{}', enabled: false, desktop: false));
+
   // Keep the default independent of display order so an upgrade never changes
   // the model used by an existing desk or circle without an explicit choice.
   static const codexDefault = 'gpt-5.5';
@@ -34,7 +41,7 @@ enum Assistant {
   ];
   static final _codexNames = {for (final m in codexModels) m.id: m.name};
   static String? codexModelName(String id) => _codexNames[id];
-  List<String> get models => isCodex ? _codexNames.keys.toList() : claudeModels;
-  List<String> get efforts => isCodex ? const ['low', 'medium', 'high', 'xhigh'] : claudeEfforts;
+  List<String> get models => options.models;
+  List<String> get efforts => options.efforts;
   String get defaultModel => isLocal ? '' : isCodex ? codexDefault : 'opus';
 }

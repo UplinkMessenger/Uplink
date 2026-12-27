@@ -16,6 +16,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
+import 'space_store.dart';
 
 /// A room with no relay or incoming events.
 class OfflineVoiceRoute implements VoiceRoute {
@@ -83,10 +84,11 @@ class SpaceHarness {
   final levels = ValueNotifier<Map<String, double>>(const {'a': 0.42, 'me': 0.18});
 
   /// A space's chat with a few messages, this device its owner, Maya a moderator.
-  /// [threaded]: Maya's first message has a thread of two replies (GMFB-36).
-  HangoutRoom room({bool threaded = false}) {
+  /// [threaded]: Maya's first message has a thread of two replies (GMFB-36). [of]: another space's. [muted]: for everyone.
+  /// [usernames]: of people who were here before.
+  HangoutRoom room({bool threaded = false, VoiceChannel? of, SpaceKind kind = SpaceKind.voice, Set<String> muted = const {}, Map<String, String> usernames = const {}}) {
     final keys = NetKeys.generate();
-    final channel = VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public));
+    final channel = of ?? VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public), kind: kind);
     final store = MemoryHangoutStore();
     final at = DateTime(2026, 11, 16, 19, 40).millisecondsSinceEpoch;
     store.keepMessages(channel.chatRoom, [
@@ -99,14 +101,15 @@ class SpaceHarness {
         HangoutMessage(id: 't2', from: 'a', name: 'Maya Chen', text: 'The new one with the robots', at: at + 40000, thread: '1'),
       ],
     ]);
-    store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}));
+    store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}, muted: muted));
+    store.keep(channel.chatRoom, ':n_v', usernames);
     return HangoutRoom(channel: channel, route: OfflineVoiceRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
   }
 
   /// A made-up call. [people]: how many besides this device (0 is alone, up to 8). [video]: who has video on (ids:
   /// `me`, `a` Maya, `b` Sam, `c` Riley, `d` Jordan, `e` Priya, `f` Alex, `g` Noor, `h` Hana). Every button's press is written to
   /// [log] ("mute", "leave", "person a", ...), so a test can see the buttons do what they say.
-  SpaceCall call({bool chatBelow = false, int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false}) {
+  SpaceCall call({bool chatBelow = false, int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false, List<SpaceExtra> extras = const []}) {
     final room = withChat ? this.room() : null;
     final roster = room?.roster;
     const names = {'a': 'Maya Chen', 'b': 'Sam Ortiz', 'c': 'Riley', 'd': 'Jordan Lee', 'e': 'Priya Natarajan', 'f': 'Alex Kim', 'g': 'Noor Haddad', 'h': 'Hana Sato'};
@@ -147,6 +150,7 @@ class SpaceHarness {
       onSettings: (context) => say('settings'),
       onInvite: (context) => say('invite'),
       onDevices: (context) => say('devices'),
+      extras: extras,
       chatBuilder: room == null ? null : ({double bottom = 0}) => HangoutChat(room: room, bottom: bottom),
     );
   }

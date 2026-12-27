@@ -8,12 +8,12 @@ import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_messaging/ui/network/vpn_pill.dart';
-import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/relays.dart';
 import '../../support/vpn_harness.dart';
 import '../../support/wallet_harness.dart';
 
@@ -34,8 +34,7 @@ void main() {
     authority = FakeAuthority();
     authority.nodes.last['full'] = true;
     tunnel = FakeVpnTunnel();
-    Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async => (ms: r.code == 'ewr' ? 42 : 120, mesh: null);
-    relays = OfficialRelays(ask: ask);
+    relays = StandingRelays((r) => r.code == 'ewr' ? 42 : 120);
   });
 
   tearDown(() async {
@@ -46,7 +45,7 @@ void main() {
   });
 
   Future<Vpn> vpn(WidgetTester tester, {bool connect = false, bool offered = true, bool discover = true}) async {
-    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => FakeChain(c).rpc, write: (_, _) async => true);
+    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, post: FakeChain().post, write: (_, _) async => true);
     wallets.add(w);
     final signer = KeysSigner(NetKeys.generate());
     final v = Vpn(authority: Uri.parse('https://auth.test/vpn'), tunnel: tunnel, wallet: w, signer: () => signer, vault: MemoryVpnVault(), transport: authority.transport, offered: offered, usageEvery: const Duration(hours: 1));
@@ -60,8 +59,8 @@ void main() {
           await Future<void>.delayed(Duration.zero);
         }
       }
+      if (offered) await v.load();
       if (offered && discover) {
-        await v.load();
         await v.loadNodes();
         await v.refreshUsage();
       }
@@ -176,10 +175,10 @@ void main() {
     await t.pump();
     expect(find.text('Test location'), findsOneWidget);
     expect(find.text('No relays offer the VPN yet'), findsNothing);
-    await v.turnOff(problem: const VpnError('permission'));
+    await t.runAsync(() => v.turnOff(problem: const VpnError('permission')));
     await t.pump();
     expect(find.byKey(const ValueKey('vpn-card-problem')), findsOneWidget);
-    await v.turnOff();
+    await t.runAsync(() => v.turnOff());
     await t.pump();
     expect(find.byKey(const ValueKey('vpn-card-problem')), findsNothing);
     await t.pumpWidget(const SizedBox());

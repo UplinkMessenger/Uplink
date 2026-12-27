@@ -15,7 +15,7 @@ import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../l10n/words.dart';
 import '../../notes/notes_doc.dart';
-import '../../chat/notes_to_self.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../sms.dart';
 import '../common/boned.dart';
 import '../common/common.dart';
@@ -25,7 +25,7 @@ import '../shell/window_title.dart';
 /// The page a conversation opens on: Notes for Notes to self, where the note is kept here ([NotesDoc.ready]); the
 /// conversation itself for anyone else, and for Notes to self on a computer that follows its phone.
 Widget conversationPage({Key? key, required int thread, required List<Person> people, String? draft}) =>
-    people.length == 1 && isNotes(people.first.address) && NotesDoc.ready
+    core.chatNotesPage([for (final p in people) p.address], NotesDoc.ready)
         ? NotesScreen(key: key, thread: thread, people: people)
         : ThreadScreen(key: key, thread: thread, people: people, draft: draft);
 

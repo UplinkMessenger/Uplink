@@ -53,13 +53,14 @@ class ArrangeCircleSpacesScreen extends StatelessWidget implements UsagePage {
             if (edit) IconTap(key: const ValueKey('arrange-new-space'), icon: Lucide.plus, label: 'New space', size: 20, onPressed: () => push<void>(context, (_) => NewCircleSpaceScreen(circle: c))),
           ],
           body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), vertical, t.space(4), vertical),
-              child: Text(
-                edit ? 'Drag a space by its handle to move it. Press one to rename it, give it a grouping or another kind, or take it out.' : 'Only the circle\'s owner and the admins they made can arrange its spaces.',
-                style: pageText(t, t.fontSize('sm'), color: muted, height: 1.4),
+            if (!edit)
+              Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(t.space(4), vertical, t.space(4), vertical),
+                child: Text(
+                  'Only the circle\'s owner and the admins they made can arrange its spaces.',
+                  style: pageText(t, t.fontSize('sm'), color: muted, height: 1.4),
+                ),
               ),
-            ),
             Expanded(
               child: ReorderableList(
                 padding: EdgeInsets.only(bottom: t.space(8) + MediaQuery.paddingOf(context).bottom),

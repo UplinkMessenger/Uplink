@@ -138,6 +138,15 @@ void main() {
     expect(copies.last, isNot(contains(original)));
     await tap(tester, toggle('Serve the API'));
     expect(local.last, (false, true));
+    expect(ApiServer.serving(app).lan, isFalse, reason: 'the listener must not bind Wi-Fi while serving is off');
+    final disabled = tester.widget<GlacierSwitch>(toggle('Allow from Wi-Fi'));
+    expect(disabled.disabled, isTrue);
+    expect(disabled.checked, isTrue, reason: 'the Wi-Fi choice survives the stop');
+    await tap(tester, toggle('Serve the API'));
+    expect(local.last, (true, true));
+    expect(tester.widget<GlacierSwitch>(toggle('Allow from Wi-Fi')).checked, isTrue);
+    await tap(tester, toggle('Serve the API'));
+    expect(local.last, (false, true));
     expect(find.text('Copy the token'), findsNothing);
 
     await tap(tester, toggle('Through the relay'));

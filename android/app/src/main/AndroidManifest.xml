@@ -51,9 +51,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <!-- Sharing the screen in a call (GMFB-27): Android 14 asks for a media projection service while it is captured. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <!-- The built-in VPN's notification while it is on (VpnTunnel.kt, VpnKeep). -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- The local network route (LanEar.kt): hearing what other devices say to the whole Wi-Fi network while the route is open. -->
@@ -304,14 +301,6 @@
             </intent-filter>
         </service>
 
-        <!-- Plays a video that came or went in a message, the whole screen (Video.kt). It goes on through a turn
-             or a fold of the phone. -->
-        <activity
-            android:name=".VideoActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:theme="@android:style/Theme.Black.NoTitleBar" />
-
         <!-- A conversation's bubble on the side of the screen (BubbleActivity.kt, Bubbles.kt; GMFB-8): Android shows it
              embedded in the bubble, resized to it, a document of its own for each conversation's bubble. Opened only by
              the bubble's intent from a notification, so not exported. -->
@@ -349,25 +338,6 @@
             android:name=".DeskService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
-
-        <!-- The built-in VPN (VpnTunnel.kt): WireGuard's VpnService, bound by Android alone, and the foreground service
-             that shows it on. -->
-        <service
-            android:name="com.wireguard.android.backend.GoBackend$VpnService"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
-        <service
-            android:name=".VpnKeep"
-            android:exported="false"
-            android:foregroundServiceType="systemExempted|specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Shows the app's own VPN as on, with a way to turn it off." />
-        </service>
 
         <!-- Every fifteen minutes or so, a look at whether a friend by username wrote while Uplink was closed (HubPeek.kt). -->
         <service

@@ -11,34 +11,28 @@ import 'package:ghost_messaging/ui/people/username_friends.dart';
 import '../support/list_harness.dart';
 
 // An incoming request before either side accepts. No real contacts or invitations.
-class _Request extends Fake implements Introduction {
-  @override
-  String get id => 'pending';
-  @override
-  IntroRole get role => IntroRole.guest;
-  @override
-  String get mine => 'sam';
-  @override
-  String get friendName => 'jane';
-  @override
-  String get question => 'Who plays piano?';
-  @override
-  int get until => DateTime(2030, 12, 1).millisecondsSinceEpoch;
-  @override
-  bool get offered => true;
-  @override
-  String get note => 'They like jazz';
-  @override
-  bool get connected => false;
-  @override
-  bool get needsAnswer => true;
-}
+final Introduction _request = (
+  id: 'pending',
+  at: DateTime(2030, 11, 24).millisecondsSinceEpoch,
+  role: IntroRole.guest,
+  question: 'Who plays piano?',
+  friend: '',
+  friendName: 'jane',
+  note: 'They like jazz',
+  candidateName: '',
+  approved: false,
+  connected: false,
+  username: '',
+  peer: '',
+);
 
 class _Answers extends Fake implements Introductions {
   @override
   bool available = true;
   @override
-  List<Introduction> items = [_Request()];
+  List<Introduction> items = [_request];
+  @override
+  String get myName => 'sam';
   @override
   List<Buddy> get choices => [
     for (var i = 0; i < 8; i++) Buddy(username: 'user$i', name: 'Person $i', id: 'contact-$i', key: ''),

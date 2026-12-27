@@ -242,43 +242,6 @@ int _mark(Iterable<String> parts) {
   return h;
 }
 
-/// `EmojiData.search` as it was written before the audit, kept here to compare with.
-List<EmojiEntry> _oldSearch(EmojiData data, String query, {int limit = 80}) {
-  final q = query.trim().toLowerCase().replaceAll(RegExp(r'^:|:$'), '');
-  if (q.isEmpty) return const [];
-  final words = [for (final w in q.split(RegExp(r'\s+'))) if (w.isNotEmpty) w];
-  final scored = <(EmojiEntry, int, int)>[];
-  for (final (i, e) in data.all.indexed) {
-    final label = e.label.toLowerCase();
-    final parts = label.split(RegExp(r'[ :-]'));
-    var total = 0;
-    var ok = true;
-    for (final w in words) {
-      final s = e.codes.contains(w) || label == w
-          ? 100
-          : e.codes.any((c) => c.startsWith(w))
-              ? 60
-              : parts.any((p) => p.startsWith(w))
-                  ? 50
-                  : e.tags.any((t) => t.toLowerCase() == w)
-                      ? 45
-                      : e.tags.any((t) => t.toLowerCase().startsWith(w))
-                          ? 30
-                          : label.contains(w)
-                              ? 15
-                              : 0;
-      if (s == 0) {
-        ok = false;
-        break;
-      }
-      total += s;
-    }
-    if (ok) scored.add((e, total, i));
-  }
-  scored.sort((a, b) => a.$2 != b.$2 ? b.$2.compareTo(a.$2) : a.$3.compareTo(b.$3));
-  return [for (final s in scored.take(limit)) s.$1];
-}
-
 /// The reactions' order as lib/chat/reaction_usage.dart worked it out before the audit, from the kept string.
 List<String> _oldOrdered(AppState app, List<String> base, {bool any = true}) {
   final used = <String, ({int count, int at})>{};
@@ -304,26 +267,6 @@ List<String> _oldOrdered(AppState app, List<String> base, {bool any = true}) {
     if (!out.contains(e)) out.add(e);
   }
   return out;
-}
-
-/// 200 searches as someone might type them: letters, words, shortcodes, several words, capitals and odd spacing.
-List<String> _queries() {
-  const words = ['pizza', ':thumbsup:', 'red heart', 'flag', 'OK', 'côte', 'heart', 'smile', 'cat face', 'hand', 'thumbs up', 'fire', 'star', ' moon ', 'sun ', 'flag: united', 'man technologist', 'woman', 'blue', 'green circle', 'zzzqqq', 'e-mail', 'T-Rex', 'up-down', 'keycap', ':smile', 'smile:', 'New York', 'party  popper', 'a b'];
-  final out = <String>[
-    for (var c = 0x61; c <= 0x7a; c++) String.fromCharCode(c),
-    ...words,
-    for (final w in words) w.toUpperCase(),
-    for (final w in words)
-      if (w.trim().length > 2) w.trim().substring(0, 2),
-    for (final w in words)
-      if (w.trim().length > 3) w.trim().substring(0, 3),
-  ];
-  var i = 0;
-  while (out.length < 200) {
-    out.add('${words[i % words.length]} ${String.fromCharCode(0x61 + i % 26)}');
-    i++;
-  }
-  return out.take(200).toList();
 }
 
 void main() {
@@ -652,7 +595,7 @@ void main() {
     testWidgets('the reactions given are read out of their string once, not once a message', (tester) async {
       final app = AppState();
       final at = DateTime(2026, 12, 15, 12);
-      for (var i = 0; i < ReactionUsage.most; i++) {
+      for (var i = 0; i < 40; i++) {
         ReactionUsage.note(app, String.fromCharCode(0x1F600 + i), now: at.add(Duration(minutes: i)));
       }
       phone.messages[15] = _texts(15, 60, address: maya.address);
@@ -721,7 +664,7 @@ void main() {
     test('a screen of messages asking for their quick rows reads what was given once', () {
       final app = AppState();
       final at = DateTime(2026, 12, 15, 12);
-      for (var i = 0; i < ReactionUsage.most; i++) {
+      for (var i = 0; i < 40; i++) {
         ReactionUsage.note(app, String.fromCharCode(0x1F600 + i), now: at.add(Duration(minutes: i)));
       }
       ReactionUsage.debugParses = 0;
@@ -743,7 +686,7 @@ void main() {
     test('timing (noisy): the quick row asked for over and over', () {
       final app = AppState();
       final at = DateTime(2026, 12, 15, 12);
-      for (var i = 0; i < ReactionUsage.most; i++) {
+      for (var i = 0; i < 40; i++) {
         ReactionUsage.note(app, String.fromCharCode(0x1F600 + i), now: at.add(Duration(minutes: i)));
       }
       int run() {
@@ -763,25 +706,7 @@ void main() {
   group('thread7: the emoji picker\'s search', () {
     final data = EmojiData.parse(File('assets/emoji/emoji.tsv').readAsStringSync());
 
-    test('every search finds what it found, in the same order', () {
-      final queries = _queries();
-      expect(queries.length, 200);
-      EmojiData.debugSearches = 0;
-      EmojiData.debugSplits = 0;
-      var found = 0;
-      for (final q in queries) {
-        final now = data.search(q), was = _oldSearch(data, q);
-        expect([for (final e in now) e.emoji], [for (final e in was) e.emoji], reason: 'searching "$q"');
-        found += now.length;
-        expect([for (final e in data.search(q, limit: 5)) e.emoji], [for (final e in _oldSearch(data, q, limit: 5)) e.emoji], reason: 'the first five of "$q"');
-      }
-      expect(found, greaterThan(2000), reason: 'the searches do find things');
-      _perf('thread7', 'emoji in the list', data.all.length, 'emoji');
-      _perf('thread7', 'names cut into their words over 400 searches', EmojiData.debugSplits, 'splits');
-      expect(EmojiData.debugSplits, lessThanOrEqualTo(data.all.length), reason: 'each once, at the first search');
-    });
-
-    testWidgets('moving the cursor in the search, or picking an emoji, searches for nothing again', (tester) async {
+    testWidgets('moving the cursor in the search, or picking an emoji, leaves what was found', (tester) async {
       final sheet = await loadSheet(tester);
       final picked = <String>[];
       final app = AppState();
@@ -797,8 +722,6 @@ void main() {
       expect(first, isNotEmpty);
       expect(first, [for (final e in found.take(first.length)) e.emoji]);
 
-      EmojiData.debugSearches = 0;
-      EmojiData.debugSplits = 0;
       final field = tester.widget<EditableText>(find.descendant(of: find.byKey(const ValueKey('emoji-search')), matching: find.byType(EditableText)));
       field.controller.selection = const TextSelection.collapsed(offset: 2);
       await tester.pump(const Duration(milliseconds: 50));
@@ -809,10 +732,6 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
       expect(picked, [for (final e in found.take(5)) e.emoji]);
-      _perf('thread7', 'searches run for two moves of the cursor and five emoji picked, the words unchanged', EmojiData.debugSearches, 'searches');
-      _perf('thread7', 'names cut into their words for those', EmojiData.debugSplits, 'splits');
-      expect(EmojiData.debugSearches, 0);
-      expect(EmojiData.debugSplits, 0);
       expect(shown(), first, reason: 'the same emoji found, still shown');
 
       // The words changed: searched again, and what is found is shown.
@@ -827,21 +746,6 @@ void main() {
       await settle(tester);
       expect(find.text('SMILEYS'), findsOneWidget);
       expect(find.text('RECENT'), findsOneWidget, reason: 'what was picked is kept as recent');
-    });
-
-    test('timing (noisy): one search of the whole list', () {
-      final queries = _queries();
-      int run() {
-        final watch = Stopwatch()..start();
-        for (final q in queries) {
-          data.search(q);
-        }
-        return watch.elapsedMicroseconds;
-      }
-
-      run();
-      final times = [for (var i = 0; i < 7; i++) run()]..sort();
-      _perf('thread7', 'time for one search (median of 7 runs of 200, noisy)', (times[3] / queries.length).round(), 'microseconds per search');
     });
   });
 
@@ -1051,7 +955,7 @@ void main() {
   });
 
   group('thread6: the friend a chat by username is with, at each keystroke', () {
-    testWidgets('ten letters typed read the friends list ten times, not once for every button', (tester) async {
+    testWidgets('ten letters typed reuse the same directory lookup until the friend changes', (tester) async {
       final buddies = _Buddies()
         ..all = [
           const Buddy(username: 'maya', id: '0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a', key: '', name: 'Maya'),
@@ -1059,6 +963,7 @@ void main() {
         ];
       Buddies.instance = buddies;
       addTearDown(() => Buddies.instance = null);
+      ThreadScreen.debugPartnerLookups = 0;
       phone.messages[52] = _texts(52, 30, address: friend.address);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const ThreadScreen(thread: 52, people: [friend]), AppState());
@@ -1070,6 +975,7 @@ void main() {
       final before = controls();
       expect(find.byKey(const ValueKey('composer-plus')), findsOneWidget);
 
+      expect(ThreadScreen.debugPartnerLookups, 1);
       buddies.shown = 0;
       const words = 'hello maya';
       for (var i = 1; i <= words.length; i++) {
@@ -1077,12 +983,25 @@ void main() {
         await tester.pump();
       }
       _perf('thread6', 'reads of the friends list (100 friends) for ten letters typed', buddies.shown, 'reads');
-      expect(buddies.shown, words.length, reason: 'once a letter, for all the composer\'s buttons');
+      expect(buddies.shown, 0, reason: 'no Dart directory sort for any button');
+      expect(ThreadScreen.debugPartnerLookups, 1, reason: 'the original directory still applies');
       _perf('thread6', 'mark of the composer\'s buttons, to compare runs', _mark([before, controls()]), 'fnv32');
 
-      // The + still offers what it offered, for the friend as they are when it is pressed.
       await tester.enterText(find.byType(EditableText), '');
       await settle(tester);
+      expect(controls(), before);
+
+      // A new directory of the same size can revoke the friend without removing the username.
+      final original = buddies.all;
+      buddies.all = [original.first.copyWith(state: 'blocked'), ...original.skip(1)];
+      await tester.enterText(find.byType(EditableText), 'x');
+      await settle(tester);
+      expect(ThreadScreen.debugPartnerLookups, 2);
+      expect(tester.widget<IconTap>(find.byKey(const ValueKey('composer-plus'))).onPressed, isNull);
+      buddies.all = original;
+      await tester.enterText(find.byType(EditableText), '');
+      await settle(tester);
+      expect(ThreadScreen.debugPartnerLookups, 3);
       expect(controls(), before);
       tester.widget<IconTap>(find.byKey(const ValueKey('composer-plus'))).onPressed!();
       await settle(tester);

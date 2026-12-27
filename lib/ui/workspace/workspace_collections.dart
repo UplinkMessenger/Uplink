@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -6,6 +7,7 @@ import '../../inbox/account_helper.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../plugins/pack/pack_plugin.dart';
 import '../../plugins/workspace_collections.dart';
 import '../../plugins/registry.dart';
@@ -44,8 +46,14 @@ class _SpacesPageState extends State<SpacesPage> {
   String mode = '';
   bool pinned = false;
   PackPlugin get plugin => widget.plugin;
-  bool has(String feature) => plugin.pack.spaces.contains(feature);
-  bool get active => mounted && !plugin.paused && widget.authorized();
+  bool get active {
+    if (!mounted) return false;
+    return core.workspaceTools(mounted: mounted, current: !plugin.paused, authorized: widget.authorized(), fresh: true);
+  }
+  core.WorkspaceForm get _form => core.workspaceForm(
+    mode: mode, features: plugin.pack.spaces.toList(), selection: selected == null ? null : spaces.indexOf(selected!),
+    active: active, pending: widget.pending != null, pinned: pinned,
+  );
   late AppState app;
   late List<WorkspaceCollection> spaces;
   String? previous;
@@ -72,37 +80,36 @@ class _SpacesPageState extends State<SpacesPage> {
     setState(() => mode = field);
   }
 
-  void save(void Function() change) {
-    if (!active || previous != app.choice(key, '[]')) return;
+  bool save(core.WorkspaceEditKind action, {int row = 0, String value = ''}) {
+    final index = selected == null ? 0 : spaces.indexOf(selected!);
+    if (index < 0 || previous == null) return false;
+    final next = core.workspaceApply(
+      previous: previous!, current: app.choice(key, '[]'), active: active,
+      features: plugin.pack.spaces.toList(),
+      change: (action: action, space: index, row: row, value: value),
+    );
+    if (next == null) return false;
     setState(() {
-      change();
-      previous = WorkspaceCollection.serialize(spaces);
-      app.set(key, previous!);
+      previous = next.kept;
+      app.set(key, next.kept);
+      spaces = WorkspaceCollection.read(app, plugin);
+      selected = next.selected == null ? null : spaces[next.selected!];
+      if (next.reset) mode = '';
+      if (next.pinned) pinned = true;
     });
+    return true;
   }
 
   void submit() {
-    final value = input.text.trim();
-    final max = mode == 'New space' || mode == 'Rename' ? 40 : 2000;
-    if (value.isEmpty || value.length > max) {
+    final form = _form;
+    final action = form.action;
+    if (action == null || !save(action, value: input.text)) {
+      final max = form.limit;
       toast(context, 'Enter 1–$max characters.');
       return;
     }
-    save(() {
-      switch (mode) {
-        case 'New space':
-          selected = WorkspaceCollection(value);
-          spaces.add(selected!);
-        case 'Rename':
-          selected!.name = value;
-        case 'Note':
-          selected!.notes.add(value);
-        case 'Task':
-          selected!.tasks.add((value, false));
-      }
-      mode = '';
-      input.clear();
-    });
+    mode = '';
+    input.clear();
   }
 
   void pin(AccountHelper network, WorkspaceRef ref, String label) {
@@ -111,25 +118,21 @@ class _SpacesPageState extends State<SpacesPage> {
       plugin: owner,
       target: ref,
       effect: WorkspaceEffect.save,
-      active: () => active && has('pins') && selected != null,
+      active: () => mounted && _form.canPin,
     );
     final result = grant.use(network, owner, WorkspaceEffect.save, ref, () {
       if (network.sources.save(owner, ref, label) !=
           WorkspaceResult.completed) {
         return false;
       }
-      save(() {
-        selected!.pins.add(ref.handle);
-        pinned = true;
-      });
-      return true;
+      return save(core.WorkspaceEditKind.pin, value: ref.handle);
     });
     if (result != WorkspaceResult.completed) {
       toast(
         context,
         result == WorkspaceResult.cancelled
-            ? 'Remove a saved source first.'
-            : 'Source unavailable.',
+            ? 'Remove a saved message first. You can keep up to 50.'.t
+            : 'The original message is unavailable.'.t,
       );
     }
   }
@@ -159,7 +162,7 @@ class _SpacesPageState extends State<SpacesPage> {
       },
     );
     if (result != WorkspaceResult.completed) {
-      toast(context, 'Source unavailable.');
+      toast(context, dest.ref.message.isEmpty ? 'This chat is unavailable'.t : 'The original message is unavailable.'.t);
     }
   }
 
@@ -174,7 +177,7 @@ class _SpacesPageState extends State<SpacesPage> {
     String text, {
     VoidCallback? tap,
     VoidCallback? remove,
-    Color? colour,
+    Widget? mark,
   }) {
     final label = Text(
       text,
@@ -188,12 +191,10 @@ class _SpacesPageState extends State<SpacesPage> {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          if (colour != null)
-            Container(
-              width: 5,
-              height: 30,
-              margin: const EdgeInsets.only(right: 10),
-              color: colour,
+          if (mark != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 10),
+              child: mark,
             ),
           Expanded(
             child: tap == null
@@ -211,6 +212,18 @@ class _SpacesPageState extends State<SpacesPage> {
       ),
     );
   }
+
+  /// A space's icon, on a round ground of the colour chosen for it.
+  Widget mark(WorkspaceCollection space) => Container(
+    width: 32,
+    height: 32,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: Color(colours[space.colour % colours.length]).withValues(alpha: .24),
+    ),
+    child: Text(space.icon, style: pageText(context.tokens, 15)),
+  );
 
   Widget heading(String title) => Padding(
     padding: const EdgeInsets.only(top: 20, bottom: 8),
@@ -245,13 +258,14 @@ class _SpacesPageState extends State<SpacesPage> {
         }
         final s = selected;
         final pending = widget.pending;
+        final form = _form;
         return GhostPage(
           title: plugin.name,
           subtitle: 'Private to this device',
           body: ListView(
             padding: const EdgeInsets.all(18),
             children: [
-              if (pending != null && !pinned) ...[
+              if (pending != null && form.prompt) ...[
                 heading('Pin message · ${pending.$3}'),
                 if (s == null)
                   line('Choose a space below or create one.')
@@ -272,8 +286,8 @@ class _SpacesPageState extends State<SpacesPage> {
                   ),
                 for (final item in spaces)
                   line(
-                    '${item.icon}  ${item.name} · ${item.channels.length} channels',
-                    colour: Color(colours[item.colour % colours.length]),
+                    item.name,
+                    mark: mark(item),
                     tap: () => setState(() {
                       selected = item;
                       mode = '';
@@ -294,16 +308,13 @@ class _SpacesPageState extends State<SpacesPage> {
                   ),
                   button('Customise', () => edit('Settings')),
                 ]),
-                line(
-                  '${s.icon}  ${s.name}',
-                  colour: Color(colours[s.colour % colours.length]),
-                ),
+                line(s.name, mark: mark(s)),
                 if (mode == 'Settings') ...[
                   group([
                     for (final icon in icons)
                       button(
                         icon,
-                        () => save(() => s.icon = icon),
+                        () => save(core.WorkspaceEditKind.icon, value: icon),
                         primary: s.icon == icon,
                       ),
                   ]),
@@ -312,7 +323,7 @@ class _SpacesPageState extends State<SpacesPage> {
                     for (final (i, c) in colours.indexed)
                       WorkspaceButton(
                         small: true,
-                        onPressed: () => save(() => s.colour = i),
+                        onPressed: () => save(core.WorkspaceEditKind.colour, row: i),
                         child: Text(
                           '●',
                           style: TextStyle(color: Color(c), fontSize: 22),
@@ -322,45 +333,37 @@ class _SpacesPageState extends State<SpacesPage> {
                   const SizedBox(height: 10),
                   group([
                     button('Rename', () => edit('Rename')),
-                    if (spaces.first != s)
+                    if (form.earlier)
                       button(
                         'Move up',
-                        () => save(() {
-                          final index = spaces.indexOf(s);
-                          spaces.removeAt(index);
-                          spaces.insert(index - 1, s);
-                        }),
+                        () => save(core.WorkspaceEditKind.earlier),
                       ),
-                    if (has('quiet'))
+                    if (form.quiet)
                       button(
                         s.quiet ? 'Resume alerts' : 'Silence alerts',
-                        () => save(() => s.quiet = !s.quiet),
+                        () => save(core.WorkspaceEditKind.quiet),
                       ),
                     button('Delete space', () => edit('Delete')),
                     button('Done', () => edit('')),
                   ]),
-                  if (has('quiet'))
+                  if (form.quiet)
                     line(
                       'Silencing a space stops Uplink inbox alerts for its channels, even in other spaces. It never changes Slack or Discord.',
                     ),
                 ] else if (mode == 'Delete') ...[
                   line(
-                    'Delete this space, its notes and tasks? Original channels and saved sources are kept.',
+                    'Delete this space, its notes and tasks? Original channels and saved messages are kept.'.t,
                   ),
                   group([
                     button(
                       'Confirm delete',
-                      () => save(() {
-                        spaces.remove(s);
-                        selected = null;
-                        mode = '';
-                      }),
+                      () => save(core.WorkspaceEditKind.remove),
                     ),
                     button('Cancel', () => edit('')),
                   ]),
                 ],
               ],
-              if (['New space', 'Rename', 'Task', 'Note'].contains(mode)) ...[
+              if (form.action != null) ...[
                 GlacierInput(
                   controller: input,
                   ariaLabel: mode,
@@ -374,7 +377,7 @@ class _SpacesPageState extends State<SpacesPage> {
                 ]),
               ],
               if (s != null && (mode == '' || mode == 'Channels'))
-                ...contents(s),
+                ...contents(s, form),
             ],
           ),
         );
@@ -382,36 +385,32 @@ class _SpacesPageState extends State<SpacesPage> {
     );
   }
 
-  List<Widget> contents(WorkspaceCollection s) {
+  List<Widget> contents(WorkspaceCollection s, core.WorkspaceForm form) {
+    final available = <({AccountHelper network, WorkspaceRef ref, core.CollectionChannel facts})>[];
     final channels = <String, _Destination>{};
     final pins = <String, _Destination>{};
     for (final (n, ws) in railWorkspaces()) {
-      if (n is! AccountHelper ||
-          !{'discord', 'slack'}.contains(n.id) ||
-          !ws.connected) {
-        continue;
-      }
+      if (n is! AccountHelper || !core.workspaceCollectionSources(n.id, ws.connected)) continue;
       final prefix = '${n.name} · ${ws.name}';
-      for (final c in n.shownChats) {
-        if (n.workspaceOf(c.id)?.id != ws.id) continue;
+      final chats = n.shownChats;
+      for (final i in core.workspaceCollectionChannels(ws.id, [for (final c in chats) n.workspaceOf(c.id)?.id])) {
+        final c = chats[i];
         final ref = WorkspaceRef.capture(n, c.id);
         if (ref == null) continue;
-        final handle = ref.handle;
-        if (mode != 'Channels' && !s.channels.contains(handle)) continue;
-        channels[handle] = (
-          network: n,
-          ref: ref,
-          label: '$prefix · #${n.channelOf(c.id)!.name}',
-          unread: ws.mutedNow || c.muted ? 0 : c.unread,
-        );
+        available.add((
+          network: n, ref: ref,
+          facts: (
+            handle: ref.handle, label: '$prefix · #${n.channelOf(c.id)!.name}',
+            teamMuted: ws.mutedNow, muted: c.muted, unread: c.unread,
+          ),
+        ));
       }
-      if (has('pins')) {
-        for (final source in n.sources.list(key, n.id, ws.me, ws.id)) {
-          if (source.change == SelectedChange.deleted ||
-              source.ref.check(n, WorkspaceEffect.openSource) !=
-                  WorkspaceResult.completed) {
-            continue;
-          }
+      if (form.pins) {
+        final saved = n.sources.list(key, n.id, ws.me, ws.id);
+        final live = core.workspaceCollectionPins([for (final item in saved) core.WorkspaceChange.values.byName(item.change.name)]);
+        for (final i in live) {
+          final source = saved[i];
+          if (source.ref.check(n, WorkspaceEffect.openSource) != WorkspaceResult.completed) continue;
           pins[source.ref.handle] = (
             network: n,
             ref: source.ref,
@@ -421,6 +420,15 @@ class _SpacesPageState extends State<SpacesPage> {
           );
         }
       }
+    }
+    final rows = core.workspaceCollectionRows(
+      choosing: mode == 'Channels', selected: s.channels.toList(), query: search.text, rows: [for (final r in available) r.facts],
+    );
+    final choices = <String, core.CollectionEntry>{};
+    for (final row in rows) {
+      final (:network, :ref, :facts) = available[row.index];
+      channels[facts.handle] = (network: network, ref: ref, label: facts.label, unread: row.unread);
+      choices[facts.handle] = row;
     }
     if (mode == 'Channels') {
       return [
@@ -436,21 +444,19 @@ class _SpacesPageState extends State<SpacesPage> {
         if (channels.isEmpty)
           line('Connect a workspace and sync its channels first.'),
         for (final e in channels.entries)
-          if (e.value.label.toLowerCase().contains(search.text.toLowerCase()))
+          if (choices[e.key]!.matches)
             line(
-              '${s.channels.contains(e.key) ? '✓' : '＋'}  ${e.value.label}',
-              tap: () => save(() {
-                if (!s.channels.remove(e.key)) s.channels.add(e.key);
-              }),
+              '${choices[e.key]!.chosen ? '✓' : '＋'}  ${e.value.label}',
+              tap: () => save(core.WorkspaceEditKind.channel, value: e.key),
             ),
       ];
     }
     return [
-      if (s.quiet && has('quiet')) line('Alerts silenced'),
+      if (s.quiet && form.quiet) line('Alerts silenced'),
       group([
         button('Add channels', () => edit('Channels'), primary: true),
-        if (has('notes')) button('New note', () => edit('Note')),
-        if (has('tasks')) button('New task', () => edit('Task')),
+        if (form.notes) button('New note', () => edit('Note')),
+        if (form.tasks) button('New task', () => edit('Task')),
       ]),
       heading('Channels'),
       if (s.channels.isEmpty)
@@ -460,14 +466,14 @@ class _SpacesPageState extends State<SpacesPage> {
           line(
             '${dest.label}${dest.unread > 0 ? ' · ${dest.unread} unread' : ''}',
             tap: () => open(dest),
-            remove: () => save(() => s.channels.remove(id)),
+            remove: () => save(core.WorkspaceEditKind.channel, value: id),
           )
         else
           line(
             'Unavailable channel',
-            remove: () => save(() => s.channels.remove(id)),
+            remove: () => save(core.WorkspaceEditKind.channel, value: id),
           ),
-      if (has('pins')) ...[
+      if (form.pins) ...[
         heading('Pinned messages'),
         if (s.pins.isEmpty)
           line(
@@ -477,22 +483,22 @@ class _SpacesPageState extends State<SpacesPage> {
           line(
             pins[id]?.label ?? 'Unavailable or expired',
             tap: pins[id] == null ? null : () => open(pins[id]!),
-            remove: () => save(() => s.pins.remove(id)),
+            remove: () => save(core.WorkspaceEditKind.unpin, value: id),
           ),
       ],
-      if (has('tasks') && s.tasks.isNotEmpty) ...[
+      if (form.tasks && s.tasks.isNotEmpty) ...[
         heading('Tasks'),
         for (final (i, t) in s.tasks.indexed)
           line(
             '${t.$2 ? '✓' : '○'}  ${t.$1}',
-            tap: () => save(() => s.tasks[i] = (t.$1, !t.$2)),
-            remove: () => save(() => s.tasks.removeAt(i)),
+            tap: () => save(core.WorkspaceEditKind.toggleTask, row: i),
+            remove: () => save(core.WorkspaceEditKind.removeTask, row: i),
           ),
       ],
-      if (has('notes') && s.notes.isNotEmpty) ...[
+      if (form.notes && s.notes.isNotEmpty) ...[
         heading('Notes'),
         for (final (i, n) in s.notes.indexed)
-          line(n, remove: () => save(() => s.notes.removeAt(i))),
+          line(n, remove: () => save(core.WorkspaceEditKind.removeNote, row: i)),
       ],
     ];
   }

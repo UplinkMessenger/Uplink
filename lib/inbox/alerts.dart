@@ -4,7 +4,7 @@ import 'human_check.dart';
 import 'account_helper.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
-import 'merged_chats.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'scams.dart';
 
 /// One notification for a chat on another network.
@@ -53,36 +53,25 @@ class InboxAlerts {
 
   /// Keep both IDs so a notification can open a Slack reply after cache eviction.
   static (String, String?, String?) destination(String id) {
-    final at = id.lastIndexOf('\u001e');
-    if (at < 0) return (id, null, null);
-    final parts = id.substring(at + 1).split('\u001f');
-    return (id.substring(0, at), parts.first, parts.length > 1 ? parts.last : null);
+    final to = core.openText('inbox:$id', core.OpenFrom.notice);
+    return (to.target, to.message, to.root);
   }
 
   /// The app's own, once watching (lib/main.dart).
   static InboxAlerts? instance;
 
-  /// Whether the chat [key] is on the screen as part of its person's merged chat (`linked:<person>`;
-  /// lib/inbox/merged_chats.dart).
-  static bool _showingMerged(String key) {
-    final s = showing;
-    if (s == null || !s.startsWith('${MergedChats.networkId}:')) return false;
-    return ChatLinks.instance.personOf(key) == s.substring(MergedChats.networkId.length + 1);
-  }
-
   /// Each network's chats' unread counts at the last look, by network id then chat id: a count that rose is news.
   final _unread = <String, Map<String, int>>{};
 
   /// When each network was first seen ready: nothing dated before that is notified.
-  final _since = <String, DateTime>{};
+  final _since = <String, int>{};
 
   /// The names last given to [keepAlive], to tell it only of changes.
   List<String> _alive = const [];
 
   /// Begins watching every offered network of [inbox], looking at its list on each change.
   void watch(Inbox inbox) {
-    for (final n in inbox.networks) {
-      if (n.soon) continue;
+    for (final n in inbox.available) {
       n.addListener(() => check(n, inbox));
       check(n, inbox);
     }
@@ -101,60 +90,55 @@ class InboxAlerts {
     // shownChats below, whichever of the two heard of the change first.
     HumanCheck.instance?.review(n);
     final alive = [for (final r in inbox.ready) r.name];
-    if (!listEquals(alive, _alive)) {
+    final watch = core.inboxWatch(
+      ready: n.state == .ready, since: _since[n.id], now: _now().microsecondsSinceEpoch, previous: _alive, alive: alive,
+    );
+    if (watch.keepAlive) {
       _alive = alive;
       keepAlive(alive);
     }
-    if (n.state != InboxState.ready) {
+    final since = watch.since;
+    if (since == null) {
       _unread.remove(n.id);
       _since.remove(n.id);
       return;
     }
-    final since = _since[n.id] ??= _now();
+    _since[n.id] = since;
     final before = _unread[n.id];
     final chats = n.shownChats;
     _unread[n.id] = {for (final c in chats) c.id: c.unread};
     // The first look only takes the counts down: what was unread already is not news.
-    if (before == null) return;
-    for (final c in chats) {
-      // Its key is written out only for a chat there is something to say of: most looks find none.
-      final was = before[c.id] ?? 0;
-      if (c.unread == 0) {
-        if (was > 0) {
-          final key = _keyOf(n, c);
-          cancel(_targets.remove(key) ?? key);
-        }
-        continue;
+    if (!watch.compare) return;
+    final changes = core.inboxDeltas(n.id, [
+      for (final c in chats) (id: c.id, unread: c.unread, previous: before?[c.id], muted: c.muted),
+    ]);
+    assert(() {
+      debugKeys += changes.length;
+      return true;
+    }());
+    for (final change in changes) {
+      final c = chats[change.index], was = change.was, key = change.key;
+      final event = n is AccountHelper && change.event ? n.latestEvent(c.id) : null;
+      final update = core.inboxChange((
+        network: n.id, chat: noticeChat(c, at: c.date.microsecondsSinceEpoch), was: was, since: since, prior: _targets[key],
+        quiet: change.event && (quiet?.call(n, c.id) ?? false),
+        screen: (front: inFront(), chat: showing, thread: showingThread, links: ChatLinks.instance.kept),
+        event: event == null ? null : (
+          id: event.id, thread: event.thread, broadcast: event.broadcast, mine: event.mine, at: event.date.microsecondsSinceEpoch,
+          text: event.text, blocked: n.isBlocked(event.senderId), visible: !n.localList('deleted_msg_${c.id}').contains(event.id),
+        ),
+      ));
+      if (update.clear case final previous?) {
+        _targets.remove(key);
+        cancel(previous);
       }
-      if (c.unread <= was || c.muted) continue;
-      final key = _keyOf(n, c);
-      final event = n is AccountHelper ? n.latestEvent(c.id) : null;
-      if ((event?.mine ?? c.lastFromMe) || !(event?.date ?? c.date).isAfter(since)) continue;
-      if (event != null && (n.isBlocked(event.senderId) || !n.shownMessages(c.id).any((m) => m.id == event.id))) continue;
-      if (scamOf(c) != null) continue;
-      if (quiet?.call(n, c.id) == true) continue;
-      final inThread = event?.thread != null && event?.broadcast != true;
-      if (inFront() && (inThread ? showingThread == '$key:${event?.thread}' : showing == key || _showingMerged(key))) continue;
-      final root = event?.thread;
-      final target = event == null ? key : '$key\u001e${event.id}${root == null ? '' : '\u001f$root'}';
-      final prior = _targets[key];
-      if (prior == target) continue;
-      if (prior != null) cancel(prior);
-      if (event!=null) _targets[key]=target;
-      final body = event == null ? c.snippet : event.text.isNotEmpty ? event.text : 'A picture or file';
-      notify(InboxAlert(key: target, network: n.name, title: c.title, body: body, group: c.group, count: c.unread));
+      if (update.remember case final target?) _targets[key] = target;
+      if (update.tell case final alert?) {
+        final body = alert.said.isEmpty && event != null ? 'A picture or file' : alert.said;
+        notify(InboxAlert(key: alert.key, network: n.name, title: alert.title, body: body, group: alert.group, count: alert.count));
+      }
     }
   }
 
-  static String _keyOf(InboxNetwork n, InboxChat c) {
-    assert(() {
-      debugKeys++;
-      return true;
-    }());
-    return '${n.id}:${c.id}';
-  }
-
-  /// [c] as it is now is not news: what it holds is not told when it next comes into the list. For a chat the person
-  /// let in by hand from the Human check's held list, while looking at it.
   void seen(InboxNetwork n, InboxChat c) => _unread[n.id]?[c.id] = c.unread;
 }

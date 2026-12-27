@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
@@ -18,7 +19,6 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/pay_card.dart';
-import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
 import '../common/common.dart';
 import 'coin_icon.dart';
@@ -70,22 +70,25 @@ class _RequestCoinsScreenState extends State<RequestCoinsScreen> with WidgetsBin
   List<WalletAsset> get _assets => [for (final c in wallet.chains) ...wallet.assetsOn(c)];
 
   WalletAsset? get _asset {
-    final all = _assets;
-    return all.contains(_chosen) ? _chosen : all.firstOrNull;
+    final id = core.walletVisibleAsset([for (final a in _assets) a.id], _chosen?.id);
+    return id == null ? null : WalletAsset.ofId(id);
   }
 
-  BigInt? get _value {
-    final a = _asset;
-    return a == null ? null : parseCoins(_amount.text, places: a.places);
-  }
+  core.Typed? get _typed => switch (_asset) {
+    final asset? => core.paymentAmount(coin: asset.id, typed: _amount.text, held: null),
+    _ => null,
+  };
+
+  BigInt? get _value => switch (_typed?.it) { final it? => BigInt.parse(it), _ => null };
 
   String? get _why {
-    final v = _value;
-    if (_asset == null) return 'Choose what to ask for.';
-    if (_amount.text.trim().isEmpty) return 'Say how much to ask for.';
-    if (v == null) return 'That isn\'t an amount.';
-    if (v <= BigInt.zero) return 'Say how much to ask for.';
-    return null;
+    final value = _typed;
+    if (value == null) return 'Choose what to ask for.';
+    return switch (value.no) {
+      null => null,
+      core.MoneyNo.noAmount => 'Say how much to ask for.',
+      _ => "That isn't an amount.",
+    };
   }
 
   Future<void> _ask() async {
@@ -109,7 +112,7 @@ class _RequestCoinsScreenState extends State<RequestCoinsScreen> with WidgetsBin
       });
       return;
     }
-    WalletBook.instance.shared(to);
+    unawaited(wallet.book.shared(to));
     toast(context, 'Asked ${widget.name} for ${request.label}');
     Navigator.of(context).pop();
   }

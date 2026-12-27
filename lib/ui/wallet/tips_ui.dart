@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticFeedback, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
@@ -15,7 +16,6 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../stardust/pay_to_dm.dart';
-import '../../stardust/stardust_bridge_api.dart' show StardustHoldInfo, StardustTipPaid;
 import '../../stardust/stardust_here.dart';
 import '../../store_build.dart';
 import '../../stardust/stardust_v2.dart';
@@ -81,7 +81,7 @@ class TipBadge extends StatelessWidget {
 /// the message's author's Uplink id; [hashFor] the hash the relay keeps the tip under, from its id
 /// (lib/stardust/tips.dart); [said] tells the chat once it is paid (true where it went). Closes once it is tipped.
 class TipScreen extends StatefulWidget {
-  const TipScreen({super.key, this.message = '', required this.to, required this.name, required this.hashFor, required this.said, this.stardust, this.book});
+  const TipScreen({super.key, this.message = '', required this.to, required this.name, required this.hashFor, required this.said, this.stardust});
 
   /// The message, by its key ([TipBadge.message]).
   final String message;
@@ -91,7 +91,6 @@ class TipScreen extends StatefulWidget {
 
   /// The app's own unless a test says.
   final StardustV2? stardust;
-  final TipBook? book;
 
   @override
   State<TipScreen> createState() => _TipScreenState();
@@ -102,13 +101,11 @@ class _TipScreenState extends State<TipScreen> {
   int? _picked = tipChoices[1];
   bool _sending = false;
   String? _problem;
-  StardustHoldInfo? _hold;
   bool _asked = false;
 
   /// This tip's name at the relay: kept while the amount is the same, so a Tip pressed again after a lost answer asks
   /// for the same tip, which the relay makes once.
-  String? _id;
-  int? _idFor;
+  core.TipAttempt? _retry;
 
   StardustV2 get _v2 => widget.stardust ?? StardustV2.instance;
 
@@ -117,22 +114,14 @@ class _TipScreenState extends State<TipScreen> {
     super.initState();
     _other.addListener(_changed);
     Me.instance.addListener(_changed);
-    _hold = _v2.hold;
-    unawaited(_v2.holdInfo().then((h) {
-      if (!mounted) return;
-      setState(() {
-        _hold = h;
-        _asked = true;
-      });
+    unawaited(_v2.holdInfo().then((_) {
+      if (mounted) setState(() => _asked = true);
     }));
   }
 
   void _changed() {
     if (!mounted) return;
-    setState(() {
-      // Another amount written in stands for the one picked.
-      if (_other.text.trim().isNotEmpty) _picked = null;
-    });
+    setState(() => _picked = _draft.picked);
   }
 
   @override
@@ -143,40 +132,36 @@ class _TipScreenState extends State<TipScreen> {
   }
 
   int get _have => Me.instance.souls;
-  int? get _n => _picked ?? int.tryParse(_other.text.trim());
+  core.TipDraft get _draft => core.tipDraft(hold: _v2.hold, asked: _asked, have: _have, picked: _picked, typed: _other.text);
 
-  String? get _why {
-    final h = _hold;
-    if (h == null) return _asked ? 'Tips aren\'t taken on this relay yet.'.t : 'Asking the relay…'.t;
-    final n = _n;
-    if (_have < 1) return 'You have no stardust to tip yet.'.t;
-    if (n == null || n < h.tipMin) return 'Say how much stardust to tip.'.t;
-    if (n > h.tipMax) return 'Up to {n} stardust a tip.'.tf({'n': '${h.tipMax}'});
-    if (n > _have) return 'You have {n} stardust.'.tf({'n': soulsCount(_have)});
-    return null;
+  String? _why(core.TipDraft draft) {
+    final h = _v2.hold;
+    return switch (draft.problem) {
+      core.SpendProblem.off => "Tips aren't taken on this relay yet.".t,
+      core.SpendProblem.asking => 'Asking the relay…'.t,
+      core.SpendProblem.empty => 'You have no stardust to tip yet.'.t,
+      core.SpendProblem.amount => 'Say how much stardust to tip.'.t,
+      core.SpendProblem.tooMany => 'Up to {n} stardust a tip.'.tf({'n': '${h!.mostTip}'}),
+      core.SpendProblem.tooMuch => 'You have {n} stardust.'.tf({'n': soulsCount(_have)}),
+      _ => null,
+    };
   }
 
   Future<void> _tip() async {
-    final n = _n;
-    if (_why != null || n == null || _sending) return;
-    if (_id == null || _idFor != n) {
-      _id = newTipId();
-      _idFor = n;
-    }
-    final id = _id!;
+    final draft = _draft;
+    final n = draft.count;
+    if (draft.problem != null || n == null || _sending) return;
+    final attempt = core.tipAttempt(_retry, n);
+    final id = attempt.id;
     setState(() {
       _sending = true;
       _problem = null;
     });
-    // The sheet may close before the result arrives. Keep the original chat,
-    // sender and receipt store together for the whole operation.
+    // The sheet may close before the result arrives. What was asked for stays the same
+    // for the whole operation.
     final tip = widget;
-    final book = tip.book ?? TipBook.instance;
-    final spend = _v2;
-    final sender = spend.api.me;
-    final hash = tip.hashFor(id);
     try {
-      final result = await spend.tip(tip.to, n, id, hash);
+      final result = await _v2.tip(tip.to, n, id, tip.hashFor(id));
       if (!result.done) {
         if (mounted) {
           toast(context, 'Still waiting for confirmation. Check your wallet before paying again.'.t);
@@ -184,7 +169,6 @@ class _TipScreenState extends State<TipScreen> {
         }
         return;
       }
-      book.madeHere(StardustTipPaid(id: id, from: sender, to: tip.to, n: n, m: hash));
       var written = false;
       try {
         written = await tip.said(n, id);
@@ -198,8 +182,8 @@ class _TipScreenState extends State<TipScreen> {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _problem = e.code == 'unreachable' ? 'Couldn\'t reach the relay. Tip again: nothing is tipped twice.'.t : e.message;
-        if (e.code != 'unreachable') _id = null;
+        _retry = core.tipRefused(attempt, e.code);
+        _problem = _retry != null ? 'Couldn\'t reach the relay. Tip again: nothing is tipped twice.'.t : e.message;
       });
     }
   }
@@ -208,7 +192,8 @@ class _TipScreenState extends State<TipScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final gap = SizedBox(height: t.space(5));
-    final n = _n, why = _why, h = _hold;
+    final draft = _draft;
+    final n = draft.count, why = _why(draft), h = _v2.hold;
     Widget amount(int a) {
       final on = _picked == a;
       final size = t.lenOf('2.4rem');
@@ -286,7 +271,7 @@ class _TipScreenState extends State<TipScreen> {
                 icon: const Leaving(id: Places.sending, child: StardustIcon()),
                 label: _sending ? 'Tipping…'.t : (why == null && n != null ? 'Tip {n} to {name}'.tf({'n': soulsCount(n), 'name': widget.name}) : 'Tip'.t),
                 hint: Text(
-                  _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(h!.afterFee(n!)), 'fee': _percent(h.feeBps)}),
+                  _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(draft.received!), 'fee': _percent(h!.fee)}),
                   key: const ValueKey('tip-hint'),
                 ),
                 disabled: why != null || _sending,
@@ -312,26 +297,26 @@ Future<void> showTippers(
   required String Function(String id) nameOf,
   bool Function(String, String)? same,
 }) {
-  final by = <String, int>{};
+  final payments = <core.PanelTip>[];
   final book = TipBook.instance;
   for (final claim in said) {
     // A receipt can be real but belong to another conversation. Apply the same
     // author, sender and message checks as the badge before showing its value.
     final p = book.paid(claim.id);
     if (p == null || book.tally([claim], author: author, hashOf: hashOf, same: same).isEmpty) continue;
-    by[p.from] = (by[p.from] ?? 0) + p.n;
+    payments.add((sender: p.from, count: p.count));
   }
-  final rows = by.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+  final rows = core.panelTipRows(payments);
   return showChoices(context, title: 'Tips'.t, choices: [
-    for (final r in rows) Choice('{name} · {n} stardust'.tf({'name': nameOf(r.key), 'n': soulsCount(r.value)}), Lucide.sparkles, () {}, mark: const StardustIcon()),
+    for (final r in rows) Choice('{name} · {n} stardust'.tf({'name': nameOf(r.sender), 'n': soulsCount(r.count)}), Lucide.sparkles, () {}, mark: const StardustIcon()),
   ]);
 }
 
 /// The prices someone may ask of someone new (Settings › Privacy › Pay to DM me); the relay takes 5 to 1,000.
-const payToDmChoices = [0, 5, 25, 100, 250];
+final payToDmChoices = core.firstMessageChoices();
 
 /// Whether Pay to DM me is offered on this device: not on an iPhone, nor in a store build.
-bool get payToDmHere => StardustHere.spends && !StoreBuild.on;
+bool get payToDmHere => core.panelPayEnabled(StardustHere.spends, StoreBuild.on);
 
 /// What Settings' list says of Pay to DM me.
 String payToDmSummary() {
@@ -382,7 +367,7 @@ class _PayToDmPaneState extends State<PayToDmPane> {
         listenable: _pay,
         builder: (context, _) {
           final price = _pay.price;
-          final shown = payToDmChoices.contains(price) ? price : payToDmChoices.reduce((a, b) => (a - price).abs() <= (b - price).abs() ? a : b);
+          final shown = core.panelFirstAmount(price);
           return PaneSection(
             footer: const Tr('Friend requests from someone new come as before. One who pays your price lands at the top of Messages instead. Answer it and the stardust goes back to them; block them and you keep it, less Uplink\'s 5%. Unanswered, it goes back after 7 days.'),
             children: [
@@ -397,7 +382,7 @@ class _PayToDmPaneState extends State<PayToDmPane> {
                   key: const ValueKey('pay-to-dm-price'),
                   fullWidth: true,
                   value: '$shown',
-                  onValueChange: (v) => unawaited(_set(int.tryParse(v) ?? 0)),
+                  onValueChange: (v) => unawaited(_set(core.panelAmount(v, false) ?? 0)),
                   ariaLabel: 'Pay to DM me',
                   options: [
                     for (final n in payToDmChoices) GlacierSegmentedOption(value: '$n', label: n == 0 ? const Tr('Off') : Text('$n')),

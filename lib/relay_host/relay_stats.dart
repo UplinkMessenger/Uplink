@@ -1,8 +1,9 @@
 import 'dart:convert';
 
 import 'package:meta/meta.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-/// Pure Dart (no Flutter), so Uplink Relay's headless half (UplinkMessenger/relay-app) makes the same stats and sends them as JSON
+/// Uplink Relay's headless half (UplinkMessenger/relay-app) makes the same stats and sends them as JSON
 /// to the device that manages it ([toJson], [fromJson]; lib/relay_host/manage.dart).
 ///
 /// What Settings › Host Relay's dashboard draws of a circle relay (docs/network/circle-relays.md, section 1): its traffic over
@@ -66,7 +67,7 @@ class RelayStats {
   /// oldest thing kept came.
   final int given, historyBytes, filesBytes, heldBytes;
   final DateTime? oldestKept;
-  int get used => historyBytes + filesBytes + heldBytes;
+  int get used => core.hostingTotal([historyBytes, filesBytes, heldBytes]);
 
   /// What each room keeps on disk, and what it moved this month both ways, by room hash.
   final Map<String, int> diskByRoom, trafficByRoom;
@@ -122,38 +123,26 @@ class RelayStats {
 
   /// What another device's relay said ([toJson]); what isn't a count it reads as nothing. Never throws: the answer came
   /// over the network.
-  static RelayStats fromJson(Object? j) {
-    if (j is! Map) return none;
-    int n(String k) {
-      final v = j[k];
-      return v is num && v.isFinite && v >= 0 ? v.toInt() : 0;
+  static RelayStats fromJson(Object? raw) {
+    if (raw is! Map) return none;
+    late final Map<String, Object?> j;
+    try {
+      j = jsonDecode(core.hostingStats(jsonEncode(raw))) as Map<String, Object?>;
+    } on JsonUnsupportedObjectError {
+      return none;
     }
-
-    int? maybe(String k) => j[k] is num ? n(k) : null;
-    DateTime? at(String k) => j[k] is num ? DateTime.fromMillisecondsSinceEpoch(n(k)) : null;
-    List<(int, int)> series(String k) {
-      final v = j[k];
-      if (v is! List) return const [];
-      return [
-        for (final p in v.take(1000))
-          if (p is List && p.length == 2 && p[0] is num && p[1] is num) ((p[0] as num).toInt(), (p[1] as num).toInt()),
-      ];
-    }
-
-    Map<String, int> rooms(String k) {
-      final v = j[k];
-      if (v is! Map) return const {};
-      return {for (final e in v.entries.take(5000)) if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt()};
-    }
-
-    final month = j['month'];
+    int n(String k) => j[k] as int;
+    int? maybe(String k) => j[k] as int?;
+    DateTime? at(String k) => j[k] is int ? DateTime.fromMillisecondsSinceEpoch(n(k)) : null;
+    List<(int, int)> series(String k) => [for (final p in (j[k] as List).cast<List>()) (p[0] as int, p[1] as int)];
+    Map<String, int> rooms(String k) => (j[k] as Map).cast<String, int>();
     return RelayStats(
       up: n('up'),
       down: n('down'),
       minute: series('minute'),
       hour: series('hour'),
       day: series('day'),
-      month: month is String ? month : '',
+      month: j['month'] as String,
       monthUp: n('monthUp'),
       monthDown: n('monthDown'),
       monthCap: n('monthCap'),
@@ -180,8 +169,8 @@ class RelayStats {
   }
 
   /// [hashes]' share of disk and of the month's traffic: a circle's rooms together.
-  int diskOf(Iterable<String> hashes) => hashes.fold(0, (n, h) => n + (diskByRoom[h] ?? 0));
-  int trafficOf(Iterable<String> hashes) => hashes.fold(0, (n, h) => n + (trafficByRoom[h] ?? 0));
+  int diskOf(Iterable<String> hashes) => core.hostingTotal([for (final hash in hashes) diskByRoom[hash]]);
+  int trafficOf(Iterable<String> hashes) => core.hostingTotal([for (final hash in hashes) trafficByRoom[hash]]);
 }
 
 /// What the dashboard's activity log says happened: no member's name or address, a circle's name at most.
@@ -210,27 +199,19 @@ class RelayActivity {
   final String? circle;
 
   /// The most lines kept.
-  static const most = 50;
+  static final most = core.hostingRelayRules().events;
 
   Map<String, Object?> toJson() => {'at': at.millisecondsSinceEpoch, 'e': event.name, 'c': ?circle};
 
-  static RelayActivity? fromJson(Object? j) {
-    if (j is! Map || j['at'] is! int || j['e'] is! String) return null;
-    final e = RelayEvent.values.where((v) => v.name == j['e']).firstOrNull;
-    if (e == null) return null;
-    final c = j['c'];
-    return RelayActivity(DateTime.fromMillisecondsSinceEpoch(j['at'] as int), e, c is String ? c : null);
-  }
+  static RelayActivity? fromJson(Object? j) => readAll(jsonEncode([j])).firstOrNull;
 
-  static List<RelayActivity> readAll(String said) {
-    try {
-      return [for (final j in jsonDecode(said) as List) ?RelayActivity.fromJson(j)];
-    } catch (_) {
-      return const [];
-    }
-  }
+  static List<RelayActivity> readAll(String said) => [
+    for (final a in core.hostingActivity(said)) RelayActivity(DateTime.fromMillisecondsSinceEpoch(a.at), RelayEvent.values.byName(a.event), a.circle),
+  ];
 
-  static String writeAll(List<RelayActivity> all) => jsonEncode([for (final a in all.take(most)) a.toJson()]);
+  static String writeAll(List<RelayActivity> all) => core.hostingLogEntries([
+    for (final a in all) (at: a.at.millisecondsSinceEpoch, event: a.event.name, circle: a.circle),
+  ]);
 }
 
 /// A drive the wizard offers: where it is, what is free on it and its size, and the folder the relay keeps its files

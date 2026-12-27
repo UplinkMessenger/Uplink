@@ -7,15 +7,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const file = 'pubspec_overrides.yaml';
 const dir = 'build/ios/llamadart-ios';
 const geoDir = 'build/ios/geolocator-foreground';
-// This file replaces every override in pubspec.yaml, so it repeats them.
-const override = `dependency_overrides:
-  uplink_icons:
-    path: packages/uplink_icons
-  glacier:
-    path: packages/glacier
-  uplink_crypto:
-    path: packages/uplink_crypto
-  llamadart:
+// This file replaces every override in pubspec.yaml, so it begins with those.
+const [overrides] = /^dependency_overrides:\n(?: .*\n)+/m.exec(readFileSync('pubspec.yaml', 'utf8'));
+const override = `${overrides}  llamadart:
     path: ${dir}
   geolocator_apple:
     path: ${geoDir}

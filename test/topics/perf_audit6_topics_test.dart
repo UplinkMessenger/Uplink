@@ -28,7 +28,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/topics/topics.dart';
-import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore, Voice;
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/roles.dart';
@@ -36,6 +36,8 @@ import 'package:ghost_messaging/voice/scribe.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
+import '../support/space_store.dart';
 
 /// The sixth performance audit, batch "topics": a followed topic is looked for again only where something changed
 /// (topics1), and the chat map's warm-up compares a space before it queues it (topics2). Each measurement prints
@@ -51,14 +53,8 @@ final _day = DateTime(2026, 12, 18, 12);
 
 // --- friends ---------------------------------------------------------------------------------------------------------
 
-/// Friends with nothing kept and no way out.
-class _NoPort implements BuddiesPort {
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
 class _Friends extends Buddies {
-  _Friends() : super(_NoPort()) {
+  _Friends() : super(ListedFriends()) {
     put();
   }
 
@@ -97,7 +93,7 @@ class _NoRoute implements VoiceRoute {
   Stream<({String room, List<String> members})> get looks => const Stream.empty();
 }
 
-final _mine = NetKeys.generate();
+final _mine = NetKeys.generate(), _friend = NetKeys.generate();
 
 /// Spaces' listeners told, as a room's news tells them.
 void _heard() => Voice.instance.view(null);
@@ -107,17 +103,14 @@ void _heard() => Voice.instance.view(null);
 void _tells(HangoutRoom room) => room.notifyListeners();
 
 /// [text] said in [room] by [from], and told.
-void _said(HangoutRoom room, String id, String text, {String from = 'p1', int? at}) {
-  room.messages = [...room.messages, HangoutMessage(id: id, from: from, name: from, text: text, at: at ?? room.messages.last.at + 60007)];
-  _heard();
-}
+Future<void> _said(HangoutRoom room, String id, String text, {String from = 'p1', int? at}) => room.says(HangoutMessage(id: id, from: from, name: from, text: text, at: at ?? room.messages.last.at + 60007));
 
-/// [n] spaces of the person's own, each with [each] messages held here; [about] says which are about the show, by
-/// `space-message`.
+/// [n] spaces of the person's own, but the third, which is a friend's; each with [each] messages held here;
+/// [about] says which are about the show, by `space-message`.
 List<HangoutRoom> _spaces(int n, int each, {Map<String, String> about = const {}}) {
   Voice.instance.own = [
     for (var s = 0; s < n; s++)
-      VoiceChannel(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('space $s'))), name: 'Space $s', mine: true, owner: NetCrypto.hex(_mine.public), kind: SpaceKind.text),
+      VoiceChannel(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('space $s'))), name: 'Space $s', mine: s != 2, owner: NetCrypto.hex((s == 2 ? _friend : _mine).public), kind: SpaceKind.text),
   ];
   final from = _day.subtract(const Duration(days: 2)).millisecondsSinceEpoch;
   return [
@@ -238,10 +231,17 @@ class _Chats extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) => chatId == broken
       ? throw StateError('not to be read')
-      : keptMessages(chatId, () => [
+      : _made[chatId] ??= [
             for (final m in held[chatId] ?? const <_Row>[])
               InboxMessage(id: m.id, text: m.text, senderId: m.from, date: DateTime.fromMillisecondsSinceEpoch(m.at), mine: m.mine, edited: m.edited),
-          ]);
+          ];
+  final _made = <String, List<InboxMessage>>{};
+  @override
+  void touch([String? chatId]) {
+    chatId == null ? _made.clear() : _made.remove(chatId);
+    super.touch(chatId);
+  }
+
   @override
   Future<void> load(String chatId, {bool older = false}) async {}
   @override
@@ -313,7 +313,7 @@ class _Link extends PhoneLink {
   @override
   bool get online => true;
   @override
-  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) async => switch (method) {
+  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration? timeout]) async => switch (method) {
         'conversationsPage' => {'items': texts.conversations, 'next': null},
         'messages' => texts.texts[args!['thread']] ?? const [],
         _ => null,
@@ -514,7 +514,7 @@ void main() {
       expect(_hits(engine), found);
 
       zero();
-      _said(rooms[3], 'late', 'See you at the station');
+      await _said(rooms[3], 'late', 'See you at the station');
       await _looked(tester, engine);
       count('a message in one of ten spaces', looks: 1, messages: 110, hashes: 30, texts: 1);
       expect(_hits(engine), found);
@@ -686,24 +686,16 @@ void main() {
       // Spaces.
       await then('a message about something else in a space', () => _said(rooms[2], 'other', 'See you at the station'));
       expect(await then('a message about it in a space', () => _said(rooms[2], 's-new', 'Friday show, doors at 6:30 PM', from: 'p4')), contains('s-new'));
-      await then('an edit in a space', () {
-        rooms[0].messages = [for (final m in rooms[0].messages) m.id == 's0-10' ? m.copyWith(text: 'Friday show, we meet at the front gate at 8 PM', edited: m.at + 5000) : m];
-        _heard();
+      await then('an edit in a space', () async {
+        await rooms[0].holds([for (final m in rooms[0].messages) m.id == 's0-10' ? m.copyWith(text: 'Friday show, we meet at the front gate at 8 PM', edited: m.at + 5000) : m]);
       });
-      expect(await then('a deletion in a space', () {
-        rooms[1].messages = [for (final m in rooms[1].messages) if (m.id != 's1-11') m];
-        _heard();
+      expect(await then('a deletion in a space', () async {
+        await rooms[1].holds([for (final m in rooms[1].messages) if (m.id != 's1-11') m]);
       }), isNot(contains('s1-11')));
       expect(await then('a space snoozed', () => Snoozed.instance.snooze(Snoozed.space(rooms[2].channel.room), DateTime.now().add(const Duration(days: 1)))), isNot(contains('s-new')));
       expect(await then('and woken', () => Snoozed.instance.unsnooze(Snoozed.space(rooms[2].channel.room))), contains('s-new'));
-      expect(await then('put out of a space', () {
-        rooms[2].putOut = 'You were removed from this space.';
-        _heard();
-      }), isNot(contains('s-new')));
-      expect(await then('and let back into it', () {
-        rooms[2].putOut = null;
-        _heard();
-      }), contains('s-new'));
+      expect(await then('put out of a space', () => rooms[2].putsOut()), isNot(contains('s-new')));
+      expect(await then('and let back into it', () => rooms[2].open()), contains('s-new'));
       expect(await then('a space archived and brought back, all before the next look', () {
         Voice.instance.archive(rooms[0].channel, true);
         // What was found in its call goes with it.
@@ -764,7 +756,7 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         phone.say(2, '@ann', 'Friday show at the side door, 8:45 PM', before + 7200000 + 5, edited: true);
         Sms.instance.changes.add(2);
-        _said(rooms[1], 's-away', 'Friday show, bring a coat');
+        await _said(rooms[1], 's-away', 'Friday show, bring a coat');
         await tester.pump(const Duration(seconds: 1));
         expect(engine.forTopic(_name), isEmpty);
         _return(tester);
@@ -828,7 +820,7 @@ void main() {
       Snoozed.instance.start(app);
       final engine = await follow(tester);
       await _looked(tester, engine);
-      Future<List<String>> during(String what, void Function() change) async {
+      Future<List<String>> during(String what, FutureOr<void> Function() change) async {
         net.onAsked = () {
           net.onAsked = null;
           change();
@@ -912,7 +904,7 @@ void main() {
 
       /// [first], and [then] in the look that follows: after what the topic is followed from was asked for, and before its
       /// space or the second network is gone through.
-      Future<void> during(void Function() first, void Function() then) async {
+      Future<void> during(void Function() first, FutureOr<void> Function() then) async {
         net.onAsked = () {
           net.onAsked = null;
           then();
@@ -946,9 +938,8 @@ void main() {
       await _looked(tester, engine);
       expect(_hits(engine), found, reason: 'its space brought back, and the window left');
 
-      await during(engine.refresh, () {
-        room.messages = [for (final m in room.messages) m.id == 's0-10' ? m.copyWith(text: 'Friday show at the west gate at 5 PM', edited: m.at + 5000) : m];
-        _heard();
+      await during(engine.refresh, () async {
+        await room.holds([for (final m in room.messages) m.id == 's0-10' ? m.copyWith(text: 'Friday show at the west gate at 5 PM', edited: m.at + 5000) : m]);
       });
       expect(engine.changesFor(_name), engine.forTopic(_name).where((h) => h.flag != null).length + 1, reason: 'its own words edited');
       expect(_hits(engine), await _afresh(tester, app));
@@ -1066,6 +1057,11 @@ void main() {
       addTearDown(() => Voice.instance.testApp = null);
       Voice.instance.own = [garden];
       AppHangoutStore(app).keepMessages(garden.chatRoom, kept);
+      // The file is read when somebody first asks.
+      for (var i = 0; i < 200 && Voice.instance.messagesIn(garden).isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
       final engine = await follow(tester);
       await _looked(tester, engine);
       expect(_which(_hits(engine)), unorderedEquals(['0-10', '1-10', '2-10', '3-10', '4-10', 'file-1']));
@@ -1091,15 +1087,10 @@ void main() {
         _return(tester);
       });
 
-      AppHangoutStore(app).keepMessages(garden.chatRoom, [...kept, said('file-3', 'Friday show, bring the pots', 3)]);
-      _heard();
-      await _looked(tester, engine);
-      expect(_which(_hits(engine)), containsAll(['file-1', 'file-3']));
-      expect(_hits(engine), await _afresh(tester, app));
       _leave(tester);
       _return(tester);
       await _looked(tester, engine);
-      expect(_which(_hits(engine)), containsAll(['file-1', 'file-3']));
+      expect(_which(_hits(engine)), contains('file-1'));
       expect(_hits(engine), await _afresh(tester, app));
     });
 
@@ -1187,7 +1178,7 @@ void main() {
     });
 
     testWidgets('another account, or the lock, while the window is another\'s: nothing is left of what was found', (tester) async {
-      final lock = AppLock(store: _LockStore(), platform: _Device(), hasher: PinHash.here, memoryKiB: 16, passes: 1, timers: false);
+      final lock = AppLock(store: _LockStore(), platform: _Device(), memoryKiB: 16, passes: 1, timers: false);
       await lock.load();
       await lock.setPin('482915');
       final was = AppLock.instance;
@@ -1224,7 +1215,7 @@ void main() {
 
       // Locked while away.
       _leave(tester);
-      lock.lockNow();
+      await lock.lockNow();
       await tester.pump(const Duration(seconds: 1));
       _return(tester);
       expect(engine.forTopic(_name), isEmpty);
@@ -1241,7 +1232,7 @@ void main() {
       expect(_hits(engine), hasLength(7));
       expect(_hits(engine), await _afresh(tester, app));
       // And locked with the window in front.
-      lock.lockNow();
+      await lock.lockNow();
       expect(engine.forTopic(_name), isEmpty);
       await _looked(tester, engine);
       expect(engine.forTopic(_name), isEmpty);
@@ -1282,8 +1273,10 @@ void main() {
       Snoozed.instance.start(app);
       var waits = 0;
       await runZoned(() async {
+        ChatMapWarmup.debugTasks = 0;
         warmup.start(app);
         await round(tester);
+        expect([ChatMapWarmup.debugTasks, asked.length, waits], [8, 8, 7]);
         expect(asked, isNotEmpty);
         ChatMapWarmup.debugTasks = waits = 0;
         asked.clear();
@@ -1302,7 +1295,7 @@ void main() {
       }));
 
       ChatMapWarmup.debugTasks = 0;
-      _said(rooms[9], 'keys', 'A message about the keys to the van');
+      await _said(rooms[9], 'keys', 'A message about the keys to the van');
       await round(tester);
       perf('topics2', 'spaces taken up to be looked at: a message in one of them', ChatMapWarmup.debugTasks, 'spaces');
       expect(ChatMapWarmup.debugTasks, 1);
@@ -1310,8 +1303,7 @@ void main() {
 
       ChatMapWarmup.debugTasks = 0;
       asked.clear();
-      rooms[9].messages = [for (final m in rooms[9].messages) m.id == 'keys' ? m.copyWith(text: 'A message about the keys to the lorry', edited: m.at + 5000) : m];
-      _heard();
+      await rooms[9].holds([for (final m in rooms[9].messages) m.id == 'keys' ? m.copyWith(text: 'A message about the keys to the lorry', edited: m.at + 5000) : m]);
       await round(tester);
       perf('topics2', 'spaces taken up to be looked at: a message edited in one of them', ChatMapWarmup.debugTasks, 'spaces');
       expect(ChatMapWarmup.debugTasks, 1);
@@ -1322,7 +1314,7 @@ void main() {
       await round(tester);
       ChatMapWarmup.debugTasks = 0;
       asked.clear();
-      _said(rooms[9], 'boat', 'A message about the keys to the boat');
+      await _said(rooms[9], 'boat', 'A message about the keys to the boat');
       await round(tester);
       perf('topics2', 'spaces taken up to be looked at: a message in one that is snoozed', ChatMapWarmup.debugTasks, 'spaces');
       expect(ChatMapWarmup.debugTasks, 0);

@@ -12,6 +12,7 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// A voice space pressed in a circle's list beside the pane comes into its call at once (GMFB-72: "Instead of having
@@ -70,7 +71,7 @@ void main() {
   }
 
   testWidgets('beside the pane, a press on a voice space comes into its call; any other space just opens', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1100, 832));
     AppShellState.live!.openCircle(_circle);
@@ -101,7 +102,7 @@ void main() {
   });
 
   testWidgets('on a phone a press on a voice space opens it, with Join voice in its page as before', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(412, 892));
     AppShellState.live!.openCircle(_circle);

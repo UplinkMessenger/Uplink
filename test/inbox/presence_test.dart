@@ -3,11 +3,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common/common.dart';
 
 import '../support/list_harness.dart';
+import 'inbox_telegram_test.dart' as td show settle;
+import 'inbox_telegram_test.dart' show FakeTd, signedInTo;
 
 /// Who is on Telegram now.
 class _Net extends InboxNetwork {
@@ -46,18 +47,37 @@ class _Net extends InboxNetwork {
 }
 
 void main() {
-  final now = DateTime(2026, 11, 17, 12);
-  int at(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
+  test('phone presence ages and disappearing choices keep the released boundaries', () {
+    final now = DateTime.utc(2026, 11, 17);
+    String? label(int micros) => InboxPresence(network: 'phone', lastSeen: now.subtract(Duration(microseconds: micros))).words(now: now);
+    expect(label(59999999), 'last seen just now');
+    expect(label(60000000), 'last seen 1 min ago');
+    expect(label(86399999999), 'last seen 23 h ago');
+    expect(label(86400000000), 'last seen 1 d ago');
+    expect(label(604800000000), 'last seen a long time ago');
+    expect(disappearingTimers, [
+      (0, 'Off'), (30, '30 seconds'), (300, '5 minutes'), (3600, '1 hour'),
+      (28800, '8 hours'), (86400, '1 day'), (604800, '1 week'), (2419200, '4 weeks'),
+    ]);
+  });
 
-  test('Telegram\'s statuses: online until it lapses, last seen when, or only roughly', () {
-    expect(telegramPresence({'@type': 'userStatusOnline', 'expires': at(now.add(const Duration(minutes: 1)))}, now: now)!.online, isTrue);
-    final lapsed = telegramPresence({'@type': 'userStatusOnline', 'expires': at(now.subtract(const Duration(minutes: 3)))}, now: now)!;
+  test('Telegram\'s statuses: online until it lapses, last seen when, or only roughly', () async {
+    final lib = FakeTd(), tg = await signedInTo(lib), now = DateTime.now();
+    int at(Duration from) => now.add(from).millisecondsSinceEpoch ~/ 1000;
+    Future<InboxPresence?> said(Map<String, Object?> status) async {
+      lib.say({'@type': 'updateUserStatus', 'user_id': 42, 'status': status});
+      await td.settle();
+      return tg.presenceOf('42');
+    }
+
+    expect(await said({'@type': 'userStatusEmpty'}), isNull);
+    expect((await said({'@type': 'userStatusOnline', 'expires': at(const Duration(minutes: 1))}))!.online, isTrue);
+    final lapsed = (await said({'@type': 'userStatusOnline', 'expires': at(const Duration(minutes: -3))}))!;
     expect(lapsed.online, isFalse);
     expect(lapsed.words(now: now), 'last seen 3 min ago');
-    expect(telegramPresence({'@type': 'userStatusOffline', 'was_online': at(now.subtract(const Duration(hours: 5)))})!.words(now: now), 'last seen 5 h ago');
-    expect(telegramPresence({'@type': 'userStatusRecently'})!.words(), 'last seen recently');
-    expect(telegramPresence({'@type': 'userStatusLastWeek'})!.words(), 'last seen within a week');
-    expect(telegramPresence({'@type': 'userStatusEmpty'}), isNull);
+    expect((await said({'@type': 'userStatusOffline', 'was_online': at(const Duration(hours: -5))}))!.words(now: now), 'last seen 5 h ago');
+    expect((await said({'@type': 'userStatusRecently'}))!.words(), 'last seen recently');
+    expect((await said({'@type': 'userStatusLastWeek'}))!.words(), 'last seen within a week');
     expect(const InboxPresence(network: 'Telegram', online: true).words(), 'online');
   });
 

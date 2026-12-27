@@ -165,8 +165,7 @@ class _WorkLine extends StatelessWidget {
       });
 }
 
-/// A run of bots' posts as one list, in the place of the posts: who, from when to when, and only what needs someone
-/// where that is asked for.
+/// A run of bots' posts as one list, in the place of the posts: who, and from when to when.
 class WorkRun extends StatefulWidget {
   const WorkRun({super.key, required this.entries});
 
@@ -180,20 +179,12 @@ class WorkRun extends StatefulWidget {
 class _WorkRunState extends State<WorkRun> {
   /// The newest of a long run are shown, and the ones before them at a press.
   static const _most = 8;
-  bool _all = false, _needy = false;
-
-  /// What each came to, by its link: what needs someone is told by the app, once it has answered.
-  final _needs = <String, bool>{};
-
-  bool _needsSomeone(WorkEntry e) => _needs[e.key] ?? e.copy?.needs ?? false;
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens, all = widget.entries;
-    final needy = all.where(_needsSomeone).toList();
-    final filtered = _needy && needy.isNotEmpty;
-    final wanted = filtered ? needy : all;
-    final earlier = _all || wanted.length <= _most ? 0 : wanted.length - _most;
+    final earlier = _all || all.length <= _most ? 0 : all.length - _most;
     final services = {for (final e in all.reversed) e.link.service}.toList();
     final from = all.first.at!, to = all.last.at!;
     final time = clock(from) == clock(to) ? clock(to) : '{from} to {to}'.tf({'from': clock(from), 'to': clock(to)});
@@ -204,20 +195,6 @@ class _WorkRunState extends State<WorkRun> {
       SizedBox(width: t.space(2)),
       Flexible(child: Text(time, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.6875rem'), color: t.color('app-ink-3')))),
     ]);
-    // Worth a choice only where some of it does and some doesn't.
-    final filter = needy.isEmpty || needy.length == all.length
-        ? null
-        : GlacierSegmentedControl(
-            key: const ValueKey('work-filter'),
-            size: GlacierSegmentedSize.sm,
-            ariaLabel: 'Which to show'.t,
-            value: filtered ? 'needy' : 'all',
-            onValueChange: (v) => setState(() => _needy = v == 'needy'),
-            options: [
-              GlacierSegmentedOption(value: 'all', label: Text('All {n}'.tf({'n': all.length}))),
-              GlacierSegmentedOption(value: 'needy', label: Text('Needs someone {n}'.tf({'n': needy.length}))),
-            ],
-          );
     return Padding(
       padding: EdgeInsetsDirectional.only(top: t.space(5), start: t.space(1), end: t.space(1)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -242,11 +219,7 @@ class _WorkRunState extends State<WorkRun> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 900),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                LayoutBuilder(builder: (context, box) => filter == null
-                    ? head
-                    : box.maxWidth < 460
-                        ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [head, SizedBox(height: t.space(1)), filter])
-                        : Row(children: [Expanded(child: head), SizedBox(width: t.space(3)), filter])),
+                head,
                 SizedBox(height: t.space(1) + 2),
                 if (earlier > 0)
                   Align(
@@ -263,13 +236,7 @@ class _WorkRunState extends State<WorkRun> {
                       ),
                     ),
                   ),
-                WorkLedger(
-                  entries: wanted.sublist(earlier),
-                  onSeen: (e, seen) {
-                    final needs = seen.item?.needs ?? false;
-                    if (_needsSomeone(e) != needs) setState(() => _needs[e.key] = needs);
-                  },
-                ),
+                WorkLedger(entries: all.sublist(earlier)),
               ]),
             ),
           ),

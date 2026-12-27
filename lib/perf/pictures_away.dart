@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show min;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
@@ -49,36 +49,18 @@ class PicturesAway with WidgetsBindingObserver {
   final bool _enableFallbackRecovery;
   final Duration _sampleInterval;
 
-  /// The time away being counted, or done; null while the app can be seen.
-  Timer? _away;
-  DateTime? _hiddenAt;
-
-  /// Periodic RAM sampler while visible on Linux.
-  Timer? _sampleTimer;
-  DateTime? _lastSampleAttemptAt;
-  int _sampleEpoch = 0;
-  int _inFlightEpoch = -1;
-  int _missedSamples = 0;
-
-  /// Conservative recovery timer after OS pressure on platforms without a RAM sampler.
-  Timer? _recoveryTimer;
-
-  /// External `ImageCache.maximumSizeBytes` observed before our caps so tighter limits are always respected.
-  late int _externalLimit;
-  late int _appliedLimit;
-
-  late bool _visible;
-  late MemoryTier _lastTier;
+  Timer? _away, _sampleTimer, _recoveryTimer;
+  core.PictureWatch? _watch;
   bool _handlingPressure = false;
   bool _stopped = false;
 
   /// Said as the app starts. Said again (a paired iPhone's start goes on as a computer's), it does nothing.
   static void start() {
     if (_started != null) return;
-    final autoAdaptive = !PlatformInfo.environment.containsKey('FLUTTER_TEST');
+    final sampling = core.pictureSampling(PlatformInfo.environment.containsKey('FLUTTER_TEST'), PlatformInfo.isLinux);
     _startWith(
-      sampleReader: autoAdaptive && PlatformInfo.isLinux ? readLinuxProcMeminfo : null,
-      enableFallbackRecovery: autoAdaptive && !PlatformInfo.isLinux,
+      sampleReader: sampling.sampler ? readLinuxProcMeminfo : null,
+      enableFallbackRecovery: sampling.fallback,
       sampleInterval: MemoryPolicy.config.sampleInterval,
     );
   }
@@ -108,19 +90,10 @@ class PicturesAway with WidgetsBindingObserver {
       enableFallbackRecovery: enableFallbackRecovery,
       sampleInterval: sampleInterval,
     );
-    final cache = PaintingBinding.instance.imageCache;
-    instance._externalLimit = cache.maximumSizeBytes;
-    instance._appliedLimit = cache.maximumSizeBytes;
-    instance._lastTier = MemoryPolicy.tier;
-    instance._visible = AppSeen.seenIn(WidgetsBinding.instance.lifecycleState);
-    instance._applyImageCacheLimit();
     WidgetsBinding.instance.addObserver(instance);
     MemoryPolicy.tierListenable.addListener(instance._onPolicyChanged);
     _started = instance;
-    if (instance._visible) {
-      instance._startSampling();
-      instance._armRecoveryTimer();
-    }
+    instance._signal('start');
   }
 
   @visibleForTesting
@@ -138,160 +111,75 @@ class PicturesAway with WidgetsBindingObserver {
   }
 
   void _dispose() {
-    _stopped = true;
-    _sampleEpoch++;
     WidgetsBinding.instance.removeObserver(this);
     MemoryPolicy.tierListenable.removeListener(_onPolicyChanged);
-    _away?.cancel();
-    _away = null;
-    _hiddenAt = null;
-    _sampleTimer?.cancel();
-    _sampleTimer = null;
-    _recoveryTimer?.cancel();
-    _recoveryTimer = null;
-    final cache = PaintingBinding.instance.imageCache;
-    if (cache.maximumSizeBytes == _appliedLimit) {
-      cache.maximumSizeBytes = _externalLimit;
-    }
+    _signal('stop');
+    _stopped = true;
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_stopped) return;
-    final seen = AppSeen.seenIn(state);
-    if (seen == _visible) {
-      if (!seen) _armAwayTimer();
-      return;
-    }
-    _visible = seen;
-    if (seen) {
-      _away?.cancel();
-      _away = null;
-      _hiddenAt = null;
-      _startSampling();
-      _armRecoveryTimer();
-    } else {
-      _stopSampling();
-      _recoveryTimer?.cancel();
-      _recoveryTimer = null;
-      _hiddenAt = clock.now();
-      _armAwayTimer();
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState state) => _signal('visibility', visible: AppSeen.seenIn(state));
 
-  void _armAwayTimer() {
-    _away ??= Timer(MemoryPolicy.hiddenAfter, _trim);
-  }
+  void _onPolicyChanged() => _signal('policy');
 
-  void _rescheduleAwayTimerIfShorter() {
-    final hiddenAt = _hiddenAt;
-    if (_away == null || hiddenAt == null || _visible || _stopped) return;
-    final elapsed = clock.now().difference(hiddenAt);
-    final remaining = MemoryPolicy.hiddenAfter - elapsed;
-    _away?.cancel();
-    _away = null;
-    if (remaining <= Duration.zero) {
-      _trim();
-    } else {
-      _away = Timer(remaining, _trim);
-    }
-  }
-
-  void _startSampling() {
-    if (_stopped || !_visible || _sampleReader == null) return;
-    _sampleTimer ??= Timer.periodic(_sampleInterval, (_) {
-      unawaited(_triggerSample(isPeriodic: true));
-    });
-    unawaited(_triggerSample(isPeriodic: false));
-  }
-
-  void _stopSampling() {
-    _sampleEpoch++;
-    _sampleTimer?.cancel();
-    _sampleTimer = null;
-  }
-
-  Future<void> _triggerSample({required bool isPeriodic}) async {
-    final reader = _sampleReader;
-    if (_stopped || !_visible || reader == null) return;
-    if (_inFlightEpoch == _sampleEpoch) return;
-    final now = clock.now();
-    if (!isPeriodic && _lastSampleAttemptAt != null && now.difference(_lastSampleAttemptAt!) < MemoryPolicy.config.minSampleGap) {
-      return;
-    }
-    _lastSampleAttemptAt = now;
-    final epoch = _sampleEpoch;
-    _inFlightEpoch = epoch;
+  Future<void> _sample(int epoch) async {
     MemorySample? sample;
     try {
-      sample = await reader();
+      sample = await _sampleReader!();
     } catch (_) {
-      // A sandboxed Linux session may not expose procfs.
-    } finally {
-      if (_inFlightEpoch == epoch) _inFlightEpoch = -1;
+      // A sandboxed session may not expose procfs.
     }
-    if (_stopped || epoch != _sampleEpoch || !_visible) return;
-    if (sample != null) {
-      _missedSamples = 0;
-      MemoryPolicy.recordSample(sample);
-    } else if (++_missedSamples >= 3) {
-      // Keep short read failures from undoing a known pressure signal.
-      MemoryPolicy.maybeRecoverWithoutSamples();
-    }
+    _signal(sample == null ? 'miss' : 'read', epoch: epoch, sample: sample);
   }
 
-  void _armRecoveryTimer() {
-    _recoveryTimer?.cancel();
-    _recoveryTimer = null;
-    if (_stopped || !_visible || !_enableFallbackRecovery || _sampleReader != null) return;
-    final delay = MemoryPolicy.nextFallbackRecoveryDelay();
-    if (delay == null) return;
-    _recoveryTimer = Timer(delay, _onFallbackRecoveryTick);
-  }
-
-  void _onFallbackRecoveryTick() {
-    _recoveryTimer = null;
-    if (_stopped || !_visible || !_enableFallbackRecovery || _sampleReader != null) return;
-    if (!MemoryPolicy.maybeRecoverWithoutSamples()) {
-      _armRecoveryTimer();
-    }
-  }
-
-  void _onPolicyChanged() {
+  void _signal(String action, {bool? visible, int? epoch, MemorySample? sample}) {
     if (_stopped) return;
-    final nextTier = MemoryPolicy.tier;
-    final tightened = nextTier.index > _lastTier.index;
-    _lastTier = nextTier;
-    _applyImageCacheLimit();
-    if (tightened && !_handlingPressure) {
-      if (nextTier == MemoryTier.critical) {
-        _clearRetained();
-        FxCache.clear();
-      } else {
-        FxCache.trim();
-      }
-      _rescheduleAwayTimerIfShorter();
-    }
-    _armRecoveryTimer();
-  }
-
-  int _syncExternalLimit(ImageCache cache) {
-    final current = cache.maximumSizeBytes;
-    if (current != _appliedLimit) {
-      _externalLimit = current;
-    }
-    return _externalLimit;
-  }
-
-  int _effectiveLimit(ImageCache cache) => min(_syncExternalLimit(cache), MemoryPolicy.decodedBytes);
-
-  void _applyImageCacheLimit() {
     final cache = PaintingBinding.instance.imageCache;
-    final target = _effectiveLimit(cache);
-    if (cache.maximumSizeBytes != target) {
-      cache.maximumSizeBytes = target;
+    final plan = core.pictureWatch(_watch, (
+      action: action, now: clock.now().microsecondsSinceEpoch, visible: visible ?? AppSeen.seenIn(WidgetsBinding.instance.lifecycleState),
+      epoch: epoch ?? 0, current: cache.maximumSizeBytes, held: cache.currentSizeBytes, tier: MemoryPolicy.tier.index,
+      budget: (decoded: MemoryPolicy.decodedBytes, effects: MemoryPolicy.effectBytes, after: MemoryPolicy.hiddenAfter.inMicroseconds,
+          keep: MemoryPolicy.hiddenKeepBytes),
+      sampler: _sampleReader != null, fallback: _enableFallbackRecovery, gap: MemoryPolicy.config.minSampleGap.inMicroseconds,
+      armed: _away != null, pressure: _handlingPressure, recovery: MemoryPolicy.nextFallbackRecoveryDelay()?.inMicroseconds,
+    ));
+    _watch = plan.watch;
+    if (plan.update) {
+      if (plan.schedule) {
+        _sampleTimer ??= Timer.periodic(_sampleInterval, (_) => _signal('timer'));
+      } else {
+        _sampleTimer?.cancel();
+        _sampleTimer = null;
+      }
+      _recoveryTimer?.cancel();
+      _recoveryTimer = null;
+      if (plan.recovery case final delay?) {
+        _recoveryTimer = Timer(Duration(microseconds: delay), () => _signal('recover'));
+      }
     }
-    _appliedLimit = target;
+    if (plan.cancel) {
+      _away?.cancel();
+      _away = null;
+    }
+    if (plan.delay case final delay?) {
+      _away = Timer(Duration(microseconds: delay), () {
+        _away = null;
+        _signal('trim');
+      });
+    }
+    if (plan.clear) _clearRetained();
+    if (plan.trim case final keep?) cache.maximumSizeBytes = keep;
+    if (plan.apply && cache.maximumSizeBytes != plan.watch.limit) {
+      cache.maximumSizeBytes = plan.watch.limit;
+    }
+    switch (plan.effects) {
+      case 'trim': FxCache.trim();
+      case 'clear': FxCache.clear();
+    }
+    if (plan.frame) _free();
+    if (plan.sample) unawaited(_sample(plan.watch.epoch));
+    if (plan.record) MemoryPolicy.recordSample(sample!);
+    if (plan.recover && !MemoryPolicy.maybeRecoverWithoutSamples()) _signal('retry');
   }
 
   void _clearRetained() {
@@ -300,37 +188,16 @@ class PicturesAway with WidgetsBindingObserver {
     NameRasterCache.litNames.clear();
   }
 
-  void _trim() {
-    _away = null;
-    if (_stopped || _visible) return;
-    _clearRetained();
-    final cache = PaintingBinding.instance.imageCache;
-    final limit = _effectiveLimit(cache);
-    final keep = min(MemoryPolicy.hiddenKeepBytes, limit);
-    if (cache.currentSizeBytes <= keep) return FxCache.clear();
-    cache
-      ..maximumSizeBytes = keep
-      ..maximumSizeBytes = limit;
-    _appliedLimit = limit;
-    _free();
-  }
-
-  /// Flutter has emptied its cache. Tighten policy, schedule conservative recovery where applicable,
-  /// and ask for a frame even where they have not stopped: an iPhone says this just before they do.
   @override
   void didHaveMemoryPressure() {
     if (_stopped) return;
-    _clearRetained();
     _handlingPressure = true;
     try {
       MemoryPolicy.recordPressure();
-      _applyImageCacheLimit();
-      _rescheduleAwayTimerIfShorter();
+      _signal('pressure');
     } finally {
       _handlingPressure = false;
     }
-    _armRecoveryTimer();
-    _free();
   }
 
   /// Runs the frame after which the pictures let go are disposed of (none where one is being drawn as it is). [FxCache]

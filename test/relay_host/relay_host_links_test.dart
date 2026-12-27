@@ -9,6 +9,7 @@ import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/relay_host/address.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../support/host_support.dart' show waitFor;
 
@@ -81,21 +82,21 @@ void main() {
 
     test('names only a hosted relay or one on the local network: a public relay, or plain ws:// anywhere, only typed in', () {
       String link(String a) => 'ghostmsg://relay?a=${Uri.encodeQueryComponent(a)}';
-      expect(relayFromLink(link('wss://evil.example/hub')), isNull);
-      expect(relayFromLink(link('ws://203.0.113.9:80/hub')), isNull);
-      expect(relayFromLink(link('ws://evil.example:7787/hub')), isNull);
-      expect(relayFromLink(link('wss://192.168.1.9/hub')), isNull, reason: 'a local relay is plain ws://, as the door is');
-      expect(tidyRelayAddress(link('wss://evil.example/hub')), isNull);
+      expect(relayInLink(link('wss://evil.example/hub')), isNull);
+      expect(relayInLink(link('ws://203.0.113.9:80/hub')), isNull);
+      expect(relayInLink(link('ws://evil.example:7787/hub')), isNull);
+      expect(relayInLink(link('wss://192.168.1.9/hub')), isNull, reason: 'a local relay is plain ws://, as the door is');
+      expect(relayTidy(link('wss://evil.example/hub')), isNull);
       for (final ok in ['ws://192.168.1.9:7787/hub', 'ws://10.0.0.5:7787/hub', 'ws://172.20.1.1:7787/hub', 'ws://127.0.0.1:7787/hub', 'ws://maya-mac.local:7787/hub', 'ws://[fd12:3456::1]:7787/hub']) {
-        expect(relayFromLink(link(ok)), ok, reason: ok);
+        expect(relayInLink(link(ok)), ok, reason: ok);
       }
       for (final no in ['ws://172.32.0.1:7787/hub', 'ws://192.169.0.1:7787/hub', 'ws://[2001:db8::1]:7787/hub', 'ws://.local:7787/hub']) {
-        expect(relayFromLink(link(no)), isNull, reason: no);
+        expect(relayInLink(link(no)), isNull, reason: no);
       }
       final hosted = '${GhostRelayAddress(relay: 'ab' * 16, node: 'cd' * 32, via: 'wss://gogho.st/hub')}';
-      expect(relayFromLink(link(hosted)), hosted);
+      expect(relayInLink(link(hosted)), hosted);
       // Typed in, a public relay is taken as ever.
-      expect(tidyRelayAddress('wss://relay.example.com/hub'), 'wss://relay.example.com/hub');
+      expect(relayTidy('wss://relay.example.com/hub'), 'wss://relay.example.com/hub');
     });
   });
 

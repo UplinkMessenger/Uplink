@@ -3,6 +3,7 @@
 /// kdialog, whichever is installed. None installed: nothing is chosen, as when a panel is put away.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 import '../platform_info.dart';
 
@@ -12,31 +13,11 @@ Future<List<String>> linuxPick({
   bool pictures = false,
   Future<ProcessResult> Function(String, List<String>) run = Process.run,
 }) async {
-  if (most < 1) return const [];
-  const kinds = '*.png *.apng *.jpg *.jpeg *.gif *.webp *.heic *.bmp *.mp4 *.mov *.mkv *.webm';
-  final tries = <(String, List<String>)>[
-    ('zenity', [
-      '--file-selection',
-      if (most > 1) ...['--multiple', '--separator=\n'],
-      '--title=Choose files',
-      if (pictures) '--file-filter=Pictures and videos | $kinds',
-    ]),
-    ('kdialog', [
-      '--getopenfilename',
-      PlatformInfo.environment['HOME'] ?? '.',
-      if (pictures) 'Pictures and videos ($kinds)',
-      if (most > 1) ...['--multiple', '--separate-output'],
-      '--title',
-      'Choose files',
-    ]),
-  ];
-  for (final (tool, args) in tries) {
+  final choices = core.deskPicker(most: most, pictures: pictures, home: PlatformInfo.environment['HOME']);
+  for (final command in choices) {
     try {
-      final r = await run(tool, args);
-      // 1 is put away; anything else from a chooser that ran is nothing chosen.
-      if (r.exitCode != 0) return const [];
-      // Spaces can be part of a filename. Trimming could select another file.
-      return '${r.stdout}'.split('\n').where((p) => p.isNotEmpty && File(p).existsSync()).take(most).toList();
+      final result = await run(command.program, command.args);
+      return core.deskSelection(result.exitCode, '${result.stdout}').where((path) => File(path).existsSync()).take(most).toList();
     } on ProcessException {
       // Not installed: the next.
       continue;

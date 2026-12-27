@@ -20,6 +20,15 @@ import '../../support/direct_world.dart';
 import '../../support/settings_actions.dart';
 import '../../support/space_call_harness.dart';
 
+/// Even if the route plan refreshes while history loads, this carrier has
+/// no live connection. The route switch itself is still on.
+class _IdleCarrier extends PlainCarrier {
+  _IdleCarrier() : super('hub');
+
+  @override
+  Future<void> start() async => state.value = CarrierState.off;
+}
+
 class _Recent extends NetEvent {
   _Recent(super.words, this.age) : super(via: 'hub');
   final Duration age;
@@ -60,19 +69,21 @@ void main() {
   testWidgets('an idle route is off while Lately retains anonymous route history and event times', (tester) async {
     mockNet();
     final net = Net.instance;
-    final carrier = PlainCarrier('hub');
+    final unknown = NetKeys.generate().id;
+    final carrier = _IdleCarrier();
     await tester.runAsync(() => net.start(AppState(), carriers: [carrier]));
     try {
-      carrier.state.value = CarrierState.off;
       net.recent.insertAll(0, [_Recent('Sent', const Duration(minutes: 8)), _Recent('Received', const Duration(hours: 4))]);
-      net.board!.seedUsed({'unknown-identity': RouteUse(sentBy: 'hub', sentAt: DateTime.now())});
+      await tester.runAsync(() => net.board!.seedUsed({unknown: RouteUse(sentBy: 'hub', sentAt: DateTime.now())}));
+      expect(net.board!.off, isNot(contains('hub')));
+      expect(carrier.state.value, CarrierState.off);
       expect(routeMarks().firstWhere((mark) => mark.id == 'hub').state, RouteMarkState.off);
       await drawSettings(tester, const SettingsSectionScreen('network'));
       expect(find.descendant(of: keyed('route-hub'), matching: find.text('Off')), findsOneWidget);
       await press(tester, keyed('routes-lately'));
       expect(find.textContaining('8 min ago'), findsOneWidget);
       expect(find.textContaining('4 h ago'), findsOneWidget);
-      expect(find.text('unknown-'), findsOneWidget);
+      expect(find.text(unknown.substring(0, 8)), findsOneWidget);
     } finally {
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() => net.shutdown());

@@ -14,6 +14,7 @@ import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/referral_page.dart';
 
+import '../../support/stardust_relay.dart' show noStardustRelay;
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
 
@@ -27,6 +28,7 @@ class _Lookup extends ProfileFriends {
 
   final looked = <String>[];
   final receipts = <String?>[];
+  bool ready = true;
   Completer<BuddyLookup>? pendingLookup;
   @override
   Future<BuddyLookup> lookup(String username) async {
@@ -42,6 +44,7 @@ class _Lookup extends ProfileFriends {
   String? foundIdOf(String username) => 'peer-$username';
   @override
   Future<Buddy> add(String username, {String? keyPrefix, String? pay}) async {
+    if (!ready) throw StateError('try again');
     receipts.add(pay);
     return super.add(username, keyPrefix: keyPrefix, pay: pay);
   }
@@ -57,7 +60,7 @@ class _Prices extends PayToDm {
 }
 
 class _Spends extends StardustV2 {
-  _Spends() : super(api: () => throw StateError('No bridge in a widget test'));
+  _Spends() : super(api: noStardustRelay);
   final paid = <({String to, int amount, String token})>[];
   Object? reject;
   Completer<StardustSpent>? pending;
@@ -68,7 +71,7 @@ class _Spends extends StardustV2 {
     paid.add((to: to, amount: n, token: id));
     if (reject case final problem?) throw problem;
     if (pending != null) return pending!.future;
-    return const StardustSpent(state: 'done');
+    return const StardustSpent(done: true);
   }
 }
 
@@ -78,7 +81,7 @@ void main() {
   late _Spends spend;
   late _Prices prices;
   late Me me;
-  late List<String> claims;
+  late List<(String, String)> claims;
   Completer<Map<String, dynamic>>? pendingClaim;
   setUp(() {
     ListPhone(const []).install();
@@ -95,15 +98,22 @@ void main() {
     me = Me.forTest();
     final store = MemoryMeStore();
     if (named) store.set('me_username', 'matt');
-    await t.runAsync(() => me.start(store, ValueNotifier(0), () => null));
-    me.asking = (request) async {
-      expect(request['dir'], 'claim');
+    // The profile feed and the widget must see the same queue of directory replies.
+    await me.start(store, ValueNotifier(0), () => null);
+    Future<Map<String, dynamic>> claim(Map<String, Object?> request) async {
       final name = request['name']! as String;
-      claims.add(name);
+      claims.add((request['dir']! as String, name));
       if (name == 'taken') return {'ok': false, 'err': 'taken'};
       if (pendingClaim != null) return pendingClaim!.future;
       return {'ok': true};
-    };
+    }
+
+    if (!named && !Sms.followsPhone) {
+      // The greeting reads our existing name first. Only actual claims count as submissions.
+      await greetProfile(claim, profile: me);
+    } else {
+      me.asking = claim;
+    }
     final drawer = AddFriendDrawer(buddies: friends, me: me, pay: prices);
     expect(drawer.usagePage, 'drawer/add-friend');
     await pumpScreen(t, await loadSheet(t), drawer, AppState());
@@ -137,7 +147,7 @@ void main() {
     expect(find.text('@taken is taken.'), findsOneWidget);
     await enter(t, '@Robin');
     await tap(t, 'claim-username');
-    expect(claims, ['taken', 'robin']);
+    expect(claims, [('claim', 'taken'), ('claim', 'robin')]);
     expect(me.username, 'robin');
     expect(key('find-friend'), findsOneWidget);
     expect(t.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
@@ -165,7 +175,7 @@ void main() {
     expect(find.text('Saving…'), findsOneWidget);
     await t.showKeyboard(find.byType(EditableText));
     await submit(t);
-    expect(claims, ['alex']);
+    expect(claims, [('claim', 'alex')]);
     pendingClaim!.complete({'ok': true});
     await settle(t);
     expect(me.username, 'alex');
@@ -271,6 +281,64 @@ void main() {
       await close(t);
     });
   }
+  testWidgets('A resumed request keeps the receipt for the selected friend and price', (t) async {
+    await open(t);
+    await enter(t, 'alice');
+    spend.reject = const StardustSpendError('unreachable', 'Try again');
+    await tap(t, 'pay-to-reach');
+    final first = spend.paid.single;
+    expect(first.token, hasLength(32));
+    expect(friends.receipts, isEmpty);
+    await close(t);
+
+    await open(t);
+    await enter(t, '@Alice');
+    spend.reject = null;
+    await tap(t, 'pay-to-reach');
+    expect(spend.paid, [first, first]);
+    expect(friends.receipts, [first.token]);
+    expect(friends.calls, ['ask alice']);
+    await close(t);
+  });
+
+  testWidgets('A paid request resumes after reopening the drawer', (t) async {
+    await open(t);
+    await enter(t, 'alice');
+    spend.reject = const StardustSpendError('unreachable', 'Try again');
+    await tap(t, 'pay-to-reach');
+    final receipt = spend.paid.single.token;
+    await close(t);
+    for (final code in ['paused', 'no_wallet', 'id_used']) {
+      await open(t);
+      await enter(t, 'alice');
+      spend.reject = StardustSpendError(code, 'Try again');
+      await tap(t, 'pay-to-reach');
+      expect(spend.paid.last.token, receipt);
+      expect(friends.receipts, code == 'id_used' ? [receipt] : isEmpty);
+      await close(t);
+    }
+    expect(friends.calls, ['ask alice']);
+  });
+
+  testWidgets('A receipt stays with the request until the friend is saved', (t) async {
+    await open(t);
+    await enter(t, 'alice');
+    friends.ready = false;
+    await tap(t, 'pay-to-reach');
+    final receipt = spend.paid.single.token;
+    expect(friends.receipts, isEmpty);
+    await close(t);
+    await open(t);
+    await enter(t, 'alice');
+    friends.ready = true;
+    spend.reject = const StardustSpendError('id_used', 'Already accepted');
+    await tap(t, 'pay-to-reach');
+    expect(spend.paid.last.token, receipt);
+    expect(friends.receipts, [receipt]);
+    expect(friends.calls, ['ask alice']);
+    await close(t);
+  });
+
   testWidgets('An accepted payment still delivers the original request after closing the drawer', (t) async {
     spend.pending = Completer<StardustSpent>();
     await open(t);
@@ -278,7 +346,7 @@ void main() {
     await tap(t, 'pay-to-reach');
     expect(find.text('Paying…'), findsOneWidget);
     await close(t);
-    spend.pending!.complete(const StardustSpent(state: 'done'));
+    spend.pending!.complete(const StardustSpent(done: true));
     await settle(t);
     expect(friends.calls, ['ask alice']);
     expect(friends.receipts, [spend.paid.single.token]);
@@ -286,7 +354,7 @@ void main() {
   });
   testWidgets('Opening an invite pass replaces the friend drawer without losing the underlying screen', (t) async {
     final account = Me.instance;
-    await t.runAsync(() => account.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));
+    await account.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null);
     account.asking = (_) async => {
       'dir': 'referral',
       'needPhone': true,
@@ -313,7 +381,11 @@ void main() {
     );
     await t.tap(find.text('People'));
     await settle(t);
-    await t.tap(find.textContaining('Invite friends and earn').first);
+    final pass = find.textContaining('Invite friends and earn').first;
+    await t.ensureVisible(pass);
+    await t.pump();
+    expect(pass.hitTestable(), findsOneWidget);
+    await t.tap(pass);
     await settle(t);
     expect(find.byType(ReferralPage), findsOneWidget);
     expect(find.byType(AddFriendDrawer), findsNothing);

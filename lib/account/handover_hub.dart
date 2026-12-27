@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
@@ -30,10 +31,13 @@ class HubHandoverRoom implements HandoverRoom {
     if (_find == null) await Net.instance.want(_who, true);
     // The hub is made a moment after the app starts (Net.start), so it is waited for, ten seconds at most.
     HubCarrier? hub;
-    for (var i = 0; i < 40 && !_left; i++) {
+    for (var elapsed = 0; !_left;) {
+      final step = core.accountWaitHub(elapsed, core.accountTimings().connect);
+      if (step == null) break;
       hub = _find != null ? _find() : Net.instance.hub;
       if (hub != null) break;
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await Future<void>.delayed(Duration(milliseconds: step));
+      elapsed += step;
     }
     if (hub == null || _left) {
       leave();
@@ -43,7 +47,7 @@ class HubHandoverRoom implements HandoverRoom {
     _name = name;
     _sub = hub.roomPackets.where((p) => p.room == name).listen((p) => _heard.add(p.bytes));
     try {
-      await hub.join(name, token).timeout(const Duration(seconds: 12));
+      await hub.join(name, token).timeout(Duration(milliseconds: core.accountTimings().network));
     } catch (_) {
       leave();
       rethrow;

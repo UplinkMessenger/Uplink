@@ -7,12 +7,9 @@
 ///     UPLINK_LIVE=1 flutter test test/live/circles_paid_live_test.dart
 library;
 
-import 'dart:math';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
 
 import 'circles_live_kit.dart';
 import 'live_kit.dart';
@@ -24,25 +21,15 @@ void main() {
     final [owner, maya, sam] = await Person.all([('ams', 'Owner'), ('yto', 'Maya'), ('sgp', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e paid circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     await maya.inRoom(c);
     await sam.inRoom(c);
-    await until(() => owner.circles.roomOf(c)!.inboxes.length >= 2, () => 'inboxes ${owner.circles.roomOf(c)!.inboxes.keys}', within: across);
+    await until(() => owner.circles.presentIn(c).length >= 2, () => 'here: ${owner.circles.presentIn(c)}', within: across);
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
 
     // Terms on the CirclePass this build pays through, for a tag nobody has paid on: nothing written to the chain.
-    final r = Random.secure();
-    final pay = CirclePay(
-      // Checksummed, as a wallet's address is shown and kept (EthAddress.checksummed): the terms are signed as written.
-      owner: EthAddress.checksummed('0x${NetCrypto.hex(List.generate(20, (_) => r.nextInt(256)))}'),
-      tag: '0x${NetCrypto.hex(List.generate(32, (_) => r.nextInt(256)))}',
-      chain: OwnChain.chain.id,
-      contract: OwnChain.circlePass!,
-      price: BigInt.one,
-      periodDays: 30,
-      postPrice: BigInt.zero,
-    );
+    final pay = CirclePay.make(owner: '0x${NetCrypto.hex(NetCrypto.randomBytes(20))}', price: BigInt.one, days: 30, postPrice: BigInt.zero);
     expect(await owner.circles.setComped(owner.held(c), maya.id), isTrue);
     expect(await maya.circles.setPay(maya.held(c), pay), isFalse, reason: 'the owner alone sets the terms');
     expect(await owner.circles.setPay(owner.held(c), pay), isTrue);
@@ -53,7 +40,7 @@ void main() {
     await took('Maya, let in free, is handed the key', () => until(() => maya.epoch(c) == 1, () => 'Maya holds ${maya.epoch(c)}', within: across));
     // Sam asks too (his chat can't open what comes): he isn't handed it.
     final atSam = sam.count(s.hubRoom, owner.id);
-    expect(o.send('for those who may read'), isTrue);
+    expect(await o.send('for those who may read'), isTrue);
     await heard(m, 'for those who may read');
     await until(() => atSam.n >= 1, () => 'nothing reached Sam\'s device', within: across);
     await grace(const Duration(seconds: 5));

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import '../sms.dart' show Person;
@@ -19,7 +20,10 @@ class IslandNotice {
 class IslandNotices {
   IslandNotices._();
 
-  static const duration = Duration(seconds: 6);
+  static final duration = Duration(milliseconds: placement().durationMs);
+
+  static core.ForegroundNotice placement({int? thread, int? open, bool island = false, bool on = true, bool previews = true, bool locked = false}) =>
+      core.foregroundNotice(thread: thread, open: open, hasIsland: island, on: on, previews: previews, locked: locked);
   static final latest = ValueNotifier<IslandNotice?>(null);
 
   static void say(int thread, String who, String said, {List<Person>? people, int unread = 1}) =>

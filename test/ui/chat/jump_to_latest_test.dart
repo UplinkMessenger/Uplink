@@ -21,6 +21,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 
 // The down arrow back to the newest message, and each chat opening where it was left (lib/ui/chat/jump_to_latest.dart), in
 // all three chats: a Telegram chat, a conversation of texts, and a space's chat whose page stays as the room changes.
@@ -596,9 +597,7 @@ void keyboardTests() {
       await settle(tester);
       expect(_list(tester).pixels, greaterThan(JumpToLatest.near));
       if (space) {
-        room.messages = [...room.messages, HangoutMessage(id: 'late', from: 'a', name: 'Maya', text: 'are you there?', at: room.messages.last.at + 60000)];
-        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-        room.notifyListeners();
+        await room.says(HangoutMessage(id: 'late', from: 'a', name: 'Maya', text: 'are you there?', at: room.messages.last.at + 60000));
       } else {
         n.arrive('a', 'are you there?');
       }

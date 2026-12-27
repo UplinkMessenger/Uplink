@@ -3,6 +3,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/plugins/kinds.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Kinds of text (lib/plugins/kinds.dart): what a text from a number that is not a contact is about. Matt,
 /// 2026-11-14: "tabs for messages with a intelligent spam filter, debt collectors, political messages, payment
@@ -46,6 +47,7 @@ void main() {
   });
 
   test('the kinds that are hidden as the app ships, and the ones that are shown', () {
+    expect(textKinds.map((k) => k.kind), core.TextKind.values, reason: 'each of the core\'s kinds, once, in its order');
     final hidden = {for (final k in textKinds) if (k.hidden) k.id};
     expect(hidden, {'debt', 'political', 'sales', 'scams'});
     for (final s in const KindsPlugin().sections) {

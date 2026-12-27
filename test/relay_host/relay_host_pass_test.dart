@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/relay_host/direct_link.dart';
 
@@ -33,7 +32,7 @@ Future<String?> _guess(FakeP2pNode node, String hostNode, NetKeys keys) async {
   }, onDone: () => done.isCompleted ? null : done.complete());
   await waitFor(() => said.isNotEmpty, 'the hub never said hello');
   final nonce = NetCrypto.unhex(said.first['hello'] as String);
-  final sig = NetCrypto.sign(keys, [...utf8.encode(HubCarrier.greeting), ...nonce]);
+  final sig = NetCrypto.sign(keys, [...utf8.encode('ghost-hub v1 '), ...nonce]);
   // A guess's proof (here simply not the phrase's): 32 bytes, in hex.
   final proof = NetCrypto.hex(NetCrypto.randomBytes(32));
   await s.add(DirectFrames.encode(jsonEncode({'id': keys.id, 'key': base64Encode(keys.public), 'sig': base64Encode(sig), 'pass': proof})));

@@ -4,9 +4,12 @@ import '../shell/sidebar_typing.dart';
 import '../../vault/host.dart' show vaultPlugin;
 import '../../vault/vault_screen.dart' show openVault;
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
+import '../../chat/open_chat.dart' show ChatControls, ChatMenus;
 import '../assistant/mcp_image_panel.dart';
 import '../command_palette/command_palette.dart' show ChatSearch;
 import '../chat/media_menu.dart';
+import '../../files/file_kinds.dart' show FileKind;
 import '../../files/file_platform.dart' show FilePlatform;
 import '../../friends/friend_files.dart' show friendDestination;
 import '../people/blocking.dart';
@@ -25,20 +28,20 @@ import 'package:glacier/glacier.dart';
 import '../motion/motion.dart';
 
 import '../../voice/voice_changer.dart';
+import '../../app/finding.dart' show Writing;
 import '../../app_state.dart';
 import '../../chat/reaction_usage.dart';
-import '../../chat/reactions.dart' show bareEmoji;
 import '../../art/app_icon.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../appearance/backgrounds.dart';
 import '../../inbox/bluesky.dart';
 import '../../inbox/alerts.dart';
 import '../../claude/claude_network.dart' show ClaudeNetwork;
 import '../../work/work_from_card.dart' show workLinkOf;
-import '../../work/work_link.dart' show WorkLink;
 import '../../inbox/helper_store.dart';
 import '../../inbox/inbox.dart';
-import '../../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, WorkspaceMember, workspacesOf;
+import '../../inbox/workspaces.dart' show WorkspaceFeature, WorkspaceMember, workspacesOf;
 import '../../inbox/mastodon.dart';
 import '../../inbox/signal.dart';
 import '../../inbox/office_flutter.dart' show TeamsConnection;
@@ -52,9 +55,9 @@ import '../../kit/settings_kit.dart';
 import '../../kit/graphite.dart';
 import '../../me/me.dart' as me;
 import '../../me/me.dart' show Me;
-import '../../chat/mentions.dart' show Mention, MentionPerson, MentionQuery, matchMentions;
+import '../../chat/message_format.dart';
+import '../../chat/mentions.dart' show Mention, MentionPerson, matchMentions;
 import '../../sms.dart';
-import '../../plugins/codes.dart' show signInCode;
 import '../chat/link_cards.dart';
 import '../assistant/claude_ui.dart' show ClaudeFace;
 import '../assistant/assistant_tasks.dart';
@@ -186,19 +189,23 @@ class InboxChatRow extends StatelessWidget {
     final Widget? badge = network == null || network is MergedChats || network is ClaudeNetwork ? null : inboxMark(network, size: 20, badge: true);
     // A touch hold may open the chat. Never inherit that primary action for
     // the secondary button, especially in pickers that mutate the account.
-    return ConversationRow(
-      conversation: c, selected: selected, badge: badge,
-      nameBadge: network is MergedChats ? mergedBadge(context, chat.id) : null,
-      typing: network == null ? null : SidebarTyping.workspace(network, chat.id),
-      onPress: onPress, onLongPress: onLongPress ?? onPress,
-      onSecondary: onMenu ?? onLongPress ?? () {},
+    return Listener(
+      // Its messages are here by the time the finger is off it.
+      onPointerDown: (_) => network?.messagesOf(chat.id),
+      child: ConversationRow(
+        conversation: c, selected: selected, badge: badge,
+        nameBadge: network is MergedChats ? mergedBadge(context, chat.id) : null,
+        typing: network == null ? null : SidebarTyping.workspace(network, chat.id),
+        onPress: onPress, onLongPress: onLongPress ?? onPress,
+        onSecondary: onMenu ?? onLongPress ?? () {},
+      ),
     );
   }
 }
 
 /// The sign-in code [chat]'s last message is, where it is from the network's own account or a bot (Telegram's codes
 /// come from 777000): it goes to the Codes tab with texted codes (lib/plugins/codes.dart's rules).
-String? inboxCode(InboxChat chat) => chat.service && !chat.lastFromMe ? signInCode(chat.snippet) : null;
+String? inboxCode(InboxChat chat) => chat.service && !chat.lastFromMe ? core.signInCode(chat.snippet) : null;
 
 /// A chat slid all the way: deleted on its network once asked. A group is left as it goes.
 void confirmInboxDelete(BuildContext context, InboxNetwork network, InboxChat chat, {bool slid = false}) {
@@ -231,6 +238,8 @@ Choice dontAskAgainChoice(AppState app, VoidCallback delete) => Choice('Delete, 
 
 /// Opens [chat] in the pane beside the list, or over it on a phone.
 void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat,{String? message,String? root,String? response}) {
+  // Asked for now, so that they are here by the frame that draws them.
+  network.messagesOf(chat.id);
   final page = InboxChatScreen(network: network, chatId: chat.id, fallback: chat,showMessage:message,showRoot:root,response:response);
   final shell = AppShell.maybeOf(context);
   if (shell != null) {
@@ -319,13 +328,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// The [_unreadAtOpen]th newest message from someone else, in [list] (newest first).
   String? _findFirstNew(List<InboxMessage> list) {
     if (_unreadAtOpen <= 0) return null;
-    var seen = 0;
-    for (final m in list) {
-      if (m.mine) continue;
-      if (++seen == _unreadAtOpen) return m.id;
-    }
-    // Fewer of theirs held than were unread: the oldest held.
-    return list.lastWhere((m) => !m.mine, orElse: () => list.last).id;
+    final at = core.unreadLine([for (final m in list) m.mine], _unreadAtOpen);
+    return at == null ? null : list[at].id;
   }
 
   @override
@@ -335,6 +339,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (previous != null && previous._opened.network != _n) previous._opened.network.watching = null;
     _openChats.add(this);
     _watch();
+    _prepareRows();
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
     _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
@@ -357,7 +362,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!_active || epoch != _epoch || source.chat != widget.chatId) return;
           if (source.check(_n, WorkspaceEffect.openSource) != WorkspaceResult.completed) {
-            toast(context, 'This saved source is unavailable.');
+            toast(context, 'This saved message is unavailable.'.t);
             return;
           }
           _jump(source.message,root:source.root);
@@ -393,6 +398,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         _n,
         widget.chatId,
         m,
+        menu: _menus[m.rowId].isEmpty ? null : _menus[m.rowId],
         // Where the chat has threads a reply goes into the message's thread, opened beside the chat to write it in;
         // a reply already in one (shown here because its thread's first message is not held) into the thread it is in.
         onThread: _n.threadsIn(widget.chatId) ? () => _openThread(_rootOf(m), write: true) : null,
@@ -406,17 +412,16 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// lib/ui/chat/message_hover_bar.dart): three of the network's reactions, Reply, Reply in thread where the chat has
   /// threads, and … for the menu a right click opens.
   Widget _hover(InboxMessage m, Widget child, {required List<String> Function() quick}) {
-    final sent = inboxMessageSent(m);
-    final writable = workspaceCanWrite(_n, widget.chatId);
-    final threads = writable && _n.threadsIn(widget.chatId);
+    final offers = _menus[m.rowId].contains;
+    final react = offers(core.MessageAction.react);
     return MessageHoverBar(
       onMore: () => _messageMenu(m),
-      quickNow: _n.canReact && sent ? quick : null,
-      onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
-      onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji), onCreate: _reactionImage(m)) : null,
-      onReply: writable && _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
-      onThread: threads && sent ? () => _openThread(_rootOf(m), write: true) : null,
-      onEdit: writable && sent && m.mine && _n.canEdit(widget.chatId, m) ? () => _composer.currentState?.edit(m) : null,
+      quickNow: react ? quick : null,
+      onReact: react ? (emoji) => _react(m, emoji) : null,
+      onMoreReactions: react && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji), onCreate: _reactionImage(m)) : null,
+      onReply: offers(core.MessageAction.reply) ? () => _startReply(m) : null,
+      onThread: offers(core.MessageAction.thread) ? () => _openThread(_rootOf(m), write: true) : null,
+      onEdit: offers(core.MessageAction.edit) ? () => _composer.currentState?.edit(m) : null,
       child: child,
     );
   }
@@ -468,7 +473,20 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       toast(context, 'Couldn\'t mark as read: $e', tone: GlacierToastTone.danger);
     }
   }
+
+  final _menus = ChatMenus(core.ChatKind.network);
+
+  void _prepareRows() {
+    final messages = _n.shownMessages(widget.chatId);
+    prepareInboxWords(_n, messages);
+    final threads = _n.threadsIn(widget.chatId), writable = workspaceCanWrite(_n, widget.chatId);
+    _menus.update(messages.map((m) => (m.rowId, _inboxMessageFacts(
+      _n, widget.chatId, m, writable: writable, reply: true, thread: threads, edit: true,
+    ))));
+  }
+
   void _changed() {
+    _prepareRows();
     // Read as it arrives, while the chat is open.
     if (!_asked || !_active || !AppSeen.inFront) return;
     final messages = _n.messagesOf(widget.chatId);
@@ -773,7 +791,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final seen = chat?.group == true ? null : _n.presenceOf(widget.chatId)?.words();
                     // A merged chat says every place it is on.
                     final where = merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) MergedChats.placeName(m.address).t].join(' · ') : _n.name;
-                    return chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen');
+                    return chat?.group == true ? (workspacesOf(_n)?.workspaceOf(widget.chatId)?.name ?? '${_n.name} group') : (seen == null ? where : '$where · $seen');
                   },
                   builder: (context, words) => Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ),
@@ -837,12 +855,14 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 _firstNewId = _findFirstNew(list);
               }
               final newAt = flat ? _firstNewId : null;
+              final stamp = _n.stampFor(widget.chatId);
               // One post of a bot's after another, drawn as one list where the first of them is (lib/ui/work/work_runs.dart).
               final runs = flat && _n is! ClaudeNetwork && WorkLook.of(app) == WorkLook.ledger && app.flag(WorkPrefs.posts)
                   ? _workRuns.of(list, from: newAt, alone: (m) => m.via == 'sms' || _poofing.containsKey(m.id) || threads.lineOf(m.id) != null || _n is AccountHelper && (_n as AccountHelper).childThread(widget.chatId, m.id) != null)
                   : const <String, WorkPosts>{};
               // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
-              final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '');
+              final senders = core.inboxSenders([for (final m in list) (id: m.senderId, mine: m.mine)]);
+              final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? senders.author : '');
               final (mineBg, mineInk) = myBubble(t, app);
               // One of the chat's own messages, in bones, while they are read.
               Widget bone(BuildContext context, StandIn b) {
@@ -852,8 +872,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     : _InboxBubble(network: _n, chatId: widget.chatId, message: m, first: b.first, last: b.last, mineBg: mineBg, mineInk: mineInk);
               }
               return _n is ClaudeNetwork
-              ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId,
-                  start: (starter) => _composer.currentState?._startTask(starter))
+              ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId)
               : _withTopic(list.isEmpty && !_asked && _n.state == InboxState.ready
               // Its messages in bones until the network has answered once: "No messages yet" was said at once, of
               // every chat, before anything had been asked (lib/ui/chat/skeleton.dart).
@@ -868,7 +887,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               : JumpToLatest(
                   controller: _scroll,
                   chat: _spot,
-                  incoming: list.where((m) => !m.mine).map((m) => m.id),
+                  incoming: senders.incoming.map((i) => list[i].id),
                   // Left of the map's gutter, level with the bubbles' edge: at the list's own edge it stood over the
                   // map's foot and took the presses meant for its lowest lines.
                   inset: EdgeInsets.only(
@@ -923,22 +942,19 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final talk = !newDay || (older == null && _hasOlder) ? null : DayTalk.of(i, (k) => list[k].date.millisecondsSinceEpoch, quiet: (k) => list[k].event);
                     final focused = _focusMessage == m.id;
                     final poofing = _poofing.containsKey(m.id);
-                    final sent = inboxMessageSent(m);
-                    final writable = workspaceCanWrite(_n, widget.chatId);
-                    final hasThreads = _n.threadsIn(widget.chatId);
-                    final canEdit = writable && sent && m.mine && _n.canEdit(widget.chatId, m);
+                    final menu = _menus[m.rowId];
                     final childThread = _n is AccountHelper ? (_n as AccountHelper).childThread(widget.chatId, m.id) : null;
                     final thread = threads.lineOf(m.id);
                     final threadOpen = thread != null && openThreadId == m.id;
                     final newest = i == 0;
                     final of = <Object?>[
-                      _n, widget.chatId, app, InboxSaid(m), flat, asLine, group, chat?.title, t,
+                      _n, widget.chatId, app, InboxSaid(m, stamp), flat, asLine, group, chat?.title, t,
                       _n.account, _n.canReact, _n.anyReaction, _n.canReply, _n.replyIsThread, _n.hasProfiles,
-                      writable, hasThreads, canEdit,
+                      menu,
                       newDay,
                       m.id == newAt,
                       focused, poofing, childThread,
-                      if (run != null) ...[_focusMessage, for (final (post, _) in run) InboxSaid(post)],
+                      if (run != null) ...[_focusMessage, for (final (post, _) in run) InboxSaid(post, stamp)],
                       if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
                       else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
                       if (thread != null) ...[
@@ -1020,7 +1036,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         open: threadOpen,
                         onOpen: () => _openThread(m),
                         onJump: () => _jump(m.id),
-                        onWrite: sent && writable && hasThreads
+                        onWrite: menu.contains(core.MessageAction.thread)
                             ? () => _openThread(m, write: true) : null,
                       )),
                       ],
@@ -1140,12 +1156,12 @@ Future<void> deleteInboxMessage(BuildContext context, InboxNetwork network, Stri
 /// Puts [emoji] on [m], or takes it off where it is this account's already; says why where the network refuses.
 Future<void> inboxReact(BuildContext context, InboxNetwork network, String chatId, InboxMessage m, String emoji) async {
   // Taken off as the network has it, which may write the same emoji otherwise.
-  final given = m.reactions.where((r) => r.mine && bareEmoji(r.emoji) == bareEmoji(emoji)).firstOrNull;
+  final given = core.inboxReaction([for (final r in m.reactions) if (r.mine) r.emoji], emoji);
   final remove = given != null;
   // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
   if (!remove) ReactionUsage.note(AppState.of(context), emoji);
   try {
-    await network.react(chatId, m.id, given?.emoji ?? emoji, remove: remove);
+    await network.react(chatId, m.id, given ?? emoji, remove: remove);
   } catch (e) {
     if (context.mounted) toast(context, 'Couldn\'t react: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation): '), '')}', tone: GlacierToastTone.danger);
   }
@@ -1155,14 +1171,47 @@ Future<void> inboxReact(BuildContext context, InboxNetwork network, String chatI
 /// see what it said before, translate, or delete it. [onThread] where a reply goes into the message's thread (the
 /// chat has threads: Slack's, Google Chat's), in place of [onReply], a reply that quotes; neither where the network
 /// takes no replies. [onDelete] is told whether it goes for everyone.
-bool inboxMessageSent(InboxMessage message) =>
-    message.state != 'sending' && message.state != 'failed';
+bool inboxMessageSent(InboxMessage message) => _lineOf(message).stage == core.Stage.sent;
+
+// A single immutable message can appear in a chat, a thread, and several menus.
+final _lines = Expando<core.InboxLine>();
+core.InboxLine _lineOf(InboxMessage m) => _lines[m] ??= core.inboxLine((
+  mine: m.mine, event: m.event, state: m.state, text: m.text, shown: m.shownText.isNotEmpty,
+  sender: m.sender, id: m.senderId, reply: m.replyTo != null,
+  media: [
+    for (final item in m.media)
+      (kind: item.kind, local: item.path != null, thumbnail: item.thumbPath != null, requested: item.thumbId != null),
+  ],
+));
+
+/// Rows of an open inbox or thread change together.
+void prepareInboxWords(InboxNetwork network, Iterable<InboxMessage> messages) =>
+    MessageFormat.prepare<InboxMessage>(messages, (m) => m.text, (m) => _mentionsIn(m, m.text, network));
+
+core.MessageFacts _inboxMessageFacts(InboxNetwork network, String chatId, InboxMessage m, {
+  required bool writable, required bool reply, required bool thread, required bool edit,
+}) => (
+    stage: _lineOf(m).stage,
+    facts: [
+      if (!writable) core.MessageFact.readOnly,
+      if (network.canReact) core.MessageFact.react,
+      if (network.canReply && reply) core.MessageFact.reply,
+      if (network.replyIsThread) core.MessageFact.replyIsThread,
+      if (thread) core.MessageFact.thread,
+      if (m.shownText.isNotEmpty) core.MessageFact.visible,
+      if (m.mine) core.MessageFact.mine,
+      if (edit && m.mine && network.canEdit(chatId, m)) core.MessageFact.edit,
+      if (m.edited) core.MessageFact.original,
+      if (network.canDeleteForEveryone(chatId, m)) core.MessageFact.deleteEveryone,
+    ],
+  );
 
 void showInboxMessageMenu(
   BuildContext context,
   InboxNetwork network,
   String chatId,
   InboxMessage m, {
+  List<core.MessageAction>? menu,
   VoidCallback? onThread,
   VoidCallback? onCreateReaction,
   VoidCallback? onReply,
@@ -1171,13 +1220,16 @@ void showInboxMessageMenu(
 }) {
   HapticFeedback.mediumImpact();
   late final choices = ReactionUsage.ordered(AppState.of(context), network.reactionChoices, any: network.anyReaction);
-  final given = {for (final r in m.reactions) if (r.mine) bareEmoji(r.emoji)};
-  final sent = inboxMessageSent(m);
-  final writable = workspaceCanWrite(network, chatId);
-  showMessageChoices(context, header: network.canReact && sent
+  final given = [for (final r in m.reactions) if (r.mine) r.emoji];
+  final actions = menu ?? core.messageMenu(core.ChatKind.network, _inboxMessageFacts(
+    network, chatId, m, writable: workspaceCanWrite(network, chatId),
+    reply: onReply != null, thread: onThread != null, edit: onEdit != null,
+  ));
+  final offers = actions.contains;
+  showMessageChoices(context, header: offers(core.MessageAction.react)
       ? InboxReactionRow(
           choices: choices,
-          mine: {for (final e in choices) if (given.contains(bareEmoji(e))) e},
+          mine: core.inboxReactions(given, choices).toSet(),
           onPick: (emoji) {
             Navigator.of(context, rootNavigator: true).pop();
             inboxReact(context, network, chatId, m, emoji);
@@ -1192,21 +1244,21 @@ void showInboxMessageMenu(
       : null, sections: [
     [
       // A reply and a thread are one thing on some networks (Slack), which then offer the thread alone.
-      if (writable && network.canReply && sent && onReply != null && (onThread == null || !network.replyIsThread)) Choice('Reply', LucideMore.reply, onReply),
-      if (writable && onThread != null && sent) Choice('Reply in thread', Lucide.messageSquare, onThread),
-      if (m.shownText.isNotEmpty) copyChoice('Copy', m.shownText),
-      if (sent) ?followInboxChoice(context, network, chatId, m),
-      if (writable && onEdit != null && sent && m.mine && network.canEdit(chatId, m)) Choice('Edit', Lucide.penLine, onEdit),
+      if (offers(core.MessageAction.reply)) Choice('Reply', LucideMore.reply, onReply!),
+      if (offers(core.MessageAction.thread) && onThread != null) Choice('Reply in thread', Lucide.messageSquare, onThread),
+      if (offers(core.MessageAction.copy)) copyChoice('Copy', m.shownText),
+      if (offers(core.MessageAction.follow)) ?followInboxChoice(context, network, chatId, m),
+      if (offers(core.MessageAction.edit)) Choice('Edit', Lucide.penLine, onEdit!),
     ],
     [
       // A workspace's own lines (lib/ui/workspace/workspace_pages.dart): pin, and plugins' (Slots.workspaceMessage).
-      if (sent) ...workspaceMessageChoices(context, network, chatId, m),
-      if (m.edited) Choice('Show original', Lucide.clock, () => showInboxOriginal(context, network, m)),
+      if (offers(core.MessageAction.tools)) ...workspaceMessageChoices(context, network, chatId, m),
+      if (offers(core.MessageAction.original)) Choice('Show original', Lucide.clock, () => showInboxOriginal(context, network, m)),
     ],
     translateChoices(context, inboxFacts(network, chatId, m)),
     [
-      if (sent && network.canDeleteForEveryone(chatId, m)) Choice('Delete for everyone', Lucide.trash2, () => onDelete(true), danger: true),
-      Choice(sent && m.mine && network.canDeleteForEveryone(chatId, m) ? 'Delete for me' : 'Delete', Lucide.trash2, () => onDelete(false), danger: true),
+      if (offers(core.MessageAction.deleteEveryone)) Choice('Delete for everyone', Lucide.trash2, () => onDelete(true), danger: true),
+      Choice(offers(core.MessageAction.deleteMine) ? 'Delete for me' : 'Delete', Lucide.trash2, () => onDelete(false), danger: true),
     ],
   ]);
 }
@@ -1214,11 +1266,14 @@ void showInboxMessageMenu(
 /// Slack can supply previews that a public link fetch cannot reproduce.
 List<Widget> _linkCards(BuildContext context, InboxMessage message, {VoidCallback? onMenu}) {
   // A page or an issue its card is about is that card's to draw, however either writes the address.
-  final work = {for (final card in message.cards) ?workLinkOf(card)?.key};
+  final work = [for (final card in message.cards) ?workLinkOf(card)?.key];
+  final addresses = <String>[
+    for (final card in message.cards) ...[?card.source, ?card.link, for (final image in card.images) image.url],
+  ];
   return linkCardsUnder(
     context,
     message.shownText,
-    skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)) || work.isNotEmpty && work.contains(WorkLink.parse(url)?.key),
+    skip: (url) => core.workAttached(url: url, addresses: addresses, subjects: work),
     onMenu: onMenu,
   );
 }
@@ -1226,12 +1281,12 @@ List<Widget> _linkCards(BuildContext context, InboxMessage message, {VoidCallbac
 /// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin,
 /// lib/plugins/translate.dart): none for the person's own, or one still going.
 MessageFacts? inboxFacts(InboxNetwork network, String chatId, InboxMessage m) {
-  if (m.mine || m.event || m.state == 'sending' || m.state == 'failed' || m.shownText.trim().isEmpty) return null;
+  if (!_lineOf(m).facts) return null;
   return MessageFacts(thread: -1, senders: [m.sender], text: m.text, contact: false, outgoing: false, date: m.date, id: '${network.id}:$chatId:${m.id}', network: network.id);
 }
 
 /// Who wrote [m], by anything that tells one writer from another.
-String _whoOf(InboxMessage m) => m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender);
+String _whoOf(InboxMessage m) => _lineOf(m).author;
 
 /// Who wrote [m] in a group, as its line says it: "You" for yourself, as in a circle.
 String _nameIn(InboxMessage m, {String? unnamed}) => m.mine ? 'You' : (m.sender.isEmpty ? (unnamed ?? 'Someone') : m.sender);
@@ -1289,6 +1344,7 @@ class _InboxWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) => wordsLanding(shown, ink: ink, child: LinkedText(
         text,
+        source: message,
         ink: ink,
         style: style,
         after: after,
@@ -1308,38 +1364,42 @@ void _quoteJump(BuildContext context,InboxNetwork n,String chat,String id) {
 }
 
 List<Mention> _mentionsIn(InboxMessage m, String text, InboxNetwork n) {
-  if (n is AccountHelper && n.workspaceMessaging || m.via == 'discord' || m.via == 'slack') {
-    return [
-      if (text == m.text)
-        for (final e in m.mentions) Mention(e.start, e.length, 'n:${e.user}'),
-    ];
-  }
-  return text == m.text && m.mentions.isNotEmpty ? inboxMentions(m) : handleMentions(text);
+  final source = core.inboxMentions(
+    workspace: n is AccountHelper && n.workspaceMessaging,
+    via: m.via, original: text == m.text, explicit: m.mentions.isNotEmpty,
+  );
+  return switch (source) {
+    core.InboxMentions.none => const [],
+    core.InboxMentions.provider => [for (final e in m.mentions) Mention(e.start, e.length, 'n:${e.user}')],
+    core.InboxMentions.explicit => inboxMentions(m),
+    core.InboxMentions.handles => handleMentions(text),
+  };
 }
 
 void _openMention(BuildContext context, InboxNetwork n, String chat, Mention x, String words) {
   if (n is AccountHelper && n.workspaceMessaging) {
     final ws = n.workspaceOf(chat);
-    if (ws == null || !ws.connected || !n.synced(ws.id) || n.hidden(ws.id)) return;
-    final user = x.id.substring(2);
-    if (user.startsWith('channel:')) {
-      final id = user.substring(8);
-      final address = n.id == 'discord' ? 'guild:${ws.id}:$id' : '${ws.id}-$id';
+    if (ws == null) return;
+    final target = core.inboxMentionTarget(
+      network: n.id, team: ws.id, id: x.id, connected: ws.connected, synced: n.synced(ws.id), hidden: n.hidden(ws.id),
+    );
+    if (target == null) return;
+    if (target.channel case final address?) {
       final c = n.chatById(address);
       if (c != null && n.channelOf(address)?.member == true) {
         openInboxChat(context, n, c);
       } else {
         toast(context, 'Channel unavailable');
       }
-    } else if (!user.startsWith('role:')) {
+    } else {
       openWorkspacePage(
         context,
         WorkspaceProfilePage(
           network: n,
           workspace: ws.id,
-          member: WorkspaceMember(id: user, name: words.substring(1)),
+          member: WorkspaceMember(id: target.user, name: words.substring(1)),
         ),
-        'profile:${ws.id}:$user',
+        target.path,
       );
     }
     return;
@@ -1350,8 +1410,11 @@ void _openMention(BuildContext context, InboxNetwork n, String chat, Mention x, 
 /// What [m] says, for the list a line of it is held by ([DrawnFor]): most networks make a chat's messages anew at each
 /// event, and a line is drawn again only where its own says something else ([sameInboxMessage]).
 class InboxSaid {
-  InboxSaid(this.m) : _times = [for (final c in m.cards) if (c.date case final at?) messageWhen(at)];
+  InboxSaid(this.m, [this.stamp = 0]) : _times = [for (final c in m.cards) if (c.date case final at?) messageWhen(at)];
   final InboxMessage m;
+
+  /// How far its chat had come ([InboxNetwork.stampFor]).
+  final int stamp;
 
   /// The time on its cards, in the words of the day it was drawn on.
   final List<String> _times;
@@ -1359,18 +1422,13 @@ class InboxSaid {
   /// Whether something for it is asked for as its line is built, so that one is built at each event as ever: a picture
   /// still to come, and so asked for again where it failed ([InboxMediaView], [InboxSticker]), or what GitHub says of a
   /// link, asked for again once that is old (lib/ui/work/work_watch.dart).
-  bool get _asks =>
-      m.text.contains(_github) ||
-      m.media.any((x) => switch (x.kind) {
-        'photo' || 'sticker' => x.path == null,
-        'video' => x.thumbPath == null && x.thumbId != null,
-        _ => false,
-      });
-  static final _github = RegExp('github', caseSensitive: false);
+  bool get _asks => _lineOf(m).refresh;
 
   @override
   bool operator ==(Object other) =>
-      other is InboxSaid && listEquals(_times, other._times) && (identical(m, other.m) || !_asks && sameInboxMessage(m, other.m));
+      other is InboxSaid &&
+      listEquals(_times, other._times) &&
+      (_asks ? identical(m, other.m) && stamp == other.stamp : identical(m, other.m) || sameInboxMessage(m, other.m));
 
   @override
   int get hashCode => m.id.hashCode;
@@ -1418,12 +1476,10 @@ class InboxLine extends StatelessWidget {
   final VoidCallback onEditedTap;
 
   /// Someone else's message that mentions you: by your id on the network, or the username the account here goes by.
-  bool get _mentionsMe {
-    if (message.mine) return false;
-    final account = (network.account ?? '').toLowerCase();
-    bool me(String id) => id.startsWith('n:') ? myId.isNotEmpty && id == 'n:$myId' : account.startsWith('@') && id == 'u:${account.substring(1)}';
-    return message.mentioned || _mentionsIn(message, message.text,network).any((x) => me(x.id.startsWith('u:') ? x.id.toLowerCase() : x.id));
-  }
+  bool get _mentionsMe => core.inboxPing(
+    mine: message.mine, mentioned: message.mentioned, me: myId, account: network.account,
+    ids: [for (final mention in _mentionsIn(message, message.text, network)) mention.id],
+  );
 
   @override
   Widget build(BuildContext context) => ShownWords(facts: inboxFacts(network, chatId, message), builder: _build);
@@ -1431,14 +1487,14 @@ class InboxLine extends StatelessWidget {
   Widget _build(BuildContext context, ShownView? shown) {
     final t = context.tokens;
     final m = message;
-    final going = m.state == 'sending', failed = m.state == 'failed';
+    final going = _lineOf(m).stage == core.Stage.sending, failed = _lineOf(m).stage == core.Stage.failed;
     final react = network.canReact && inboxMessageSent(m);
     final name = _nameIn(m, unnamed: unnamed);
     // A card where the network says something of its people (InboxNetwork.hasProfiles); elsewhere a press does nothing.
-    final who = m.mine || m.senderId.isEmpty || !network.hasProfiles ? null : ProfileSubject.on(network, id: m.senderId, name: name);
+    final who = _lineOf(m).profile && network.hasProfiles ? ProfileSubject.on(network, id: m.senderId, name: name) : null;
     return FlatLine(
       name: name,
-      hasPhotos: m.media.any((x) => x.kind == 'photo'),
+      hasPhotos: _lineOf(m).photos.isNotEmpty,
       at: m.date,
       first: first,
       face: (size) => InboxFace(network: network, chat: chatId, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
@@ -1652,7 +1708,7 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
     if (_handle.text.trim().isEmpty || _password.text.trim().isEmpty) return;
     await widget.network.signIn(_handle.text, _password.text);
     if (!mounted) return;
-    if (widget.network.state == InboxState.ready) {
+    if (core.loginWindow(widget.network.state.name, true).leave) {
       _password.clear();
       toast(context, 'Signed in to Bluesky as @${widget.network.account}');
       SignInWindow.leave(context);
@@ -1666,7 +1722,7 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
     return ListenableBuilder(
       listenable: n,
       builder: (context, _) {
-        final busy = n.state == InboxState.signingIn;
+        final busy = core.loginWindow(n.state.name, true).waiting;
         return SignInWindow(
           network: n,
           title: 'Sign in to Bluesky',
@@ -1717,7 +1773,7 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
   late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr, service: widget.network.id);
 
-  final bool _onPhone = NativeClient.current == NativeClient.android;
+  final bool _onPhone = core.loginDevice(NativeClient.current.name, null).phone;
 
   /// On a phone: the code is drawn here all the same, for a Signal on another phone.
   bool _drawn = false;
@@ -1732,7 +1788,8 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   }
 
   Future<void> _openSignal() async {
-    final ok = await Sms.instance.openApp('org.thoughtcrime.securesms', at: 'sgnl://linkdevice').catchError((_) => false);
+    final launch = core.loginSignal();
+    final ok = await Sms.instance.openApp(launch.apps.single, at: launch.link).catchError((_) => false);
     if (!ok && mounted) toast(context, 'Signal could not be opened.'.t);
   }
 
@@ -1742,7 +1799,7 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   }
 
   void _changed() {
-    if (widget.network.state != InboxState.ready) return _code.refresh();
+    if (!core.loginWindow(widget.network.state.name, true).leave) return _code.refresh();
     _code.close(linked: true);
     if (!mounted) return;
     // Once: the chats that come with it are changes too.
@@ -1816,18 +1873,21 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
       listenable: Listenable.merge([n, _code.computer]),
       builder: (context, _) {
         final qr = n.qr;
+        final pairing = core.loginPairing(
+          phone: _onPhone, byNumber: false, drawn: _drawn, qr: qr != null, code: false, available: _code.available,
+        );
         final error = n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger));
         return SignInWindow(
           network: n,
           title: 'Link Signal',
           children: [
-            if (_onPhone && !_drawn) _forPhone(qr, error) else PaneSection(
+            if (pairing.phone) _forPhone(qr, error) else PaneSection(
               title: 'Scan this with Signal',
               description: const Tr('In Signal on your phone: Settings › Linked devices › Link new device, then point it at this code. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
               footer: error,
               children: [
                 SignInCode(data: qr, waiting: 'Asking Signal for a code…'.t),
-                if (qr != null && _code.available) _shareRow(qr),
+                if (pairing.share) _shareRow(qr),
                 SettingRow(icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: n.begin),
               ],
             ),
@@ -1872,7 +1932,7 @@ class _MastodonSignInScreenState extends State<MastodonSignInScreen> {
   Future<void> _finish() async {
     if (_code.text.trim().isEmpty) return;
     await widget.network.sendCode(_code.text);
-    if (!mounted || widget.network.state != InboxState.ready) return;
+    if (!mounted || !core.loginWindow(widget.network.state.name, true).leave) return;
     toast(context, 'Signed in to Mastodon as ${widget.network.account}');
     SignInWindow.leave(context);
   }
@@ -1896,7 +1956,7 @@ class _MastodonSignInScreenState extends State<MastodonSignInScreen> {
             children: [
               if (_page == null) ...[
                 SettingRowBox(child: GlacierInput(controller: _server, placeholder: 'mastodon.social'.t, ariaLabel: 'Your server', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _begin())),
-                SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Opening…' : 'Continue', onPress: _begin),
+                SettingRow(icon: _icon(Lucide.arrowRight), label: core.loginWindow(n.state.name, true).waiting ? 'Opening…' : 'Continue', onPress: _begin),
               ] else ...[
                 SettingRowBox(child: GlacierInput(controller: _code, placeholder: 'The code from the page'.t, ariaLabel: 'The code', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _finish())),
                 SettingRow(icon: _icon(Lucide.arrowRight), label: 'Sign in', onPress: _finish),
@@ -1939,8 +1999,8 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
 
   /// On a computer Telegram's code comes first, scanned with the phone as Telegram's own desktop app has it. A phone
   /// can't scan its own screen, so it asks for the number.
-  static bool get _canScan => NativeClient.current == NativeClient.desktop;
-  bool _byCode = _canScan;
+  final bool _canScan = core.loginDevice(NativeClient.current.name, null).scan;
+  late bool _byCode = _canScan;
 
   /// The code asked for, once for each time it is chosen, and why it didn't come.
   bool _codeAsked = false;
@@ -1955,9 +2015,19 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
     _askCode();
   }
 
+  core.LoginTelegram get _view => core.loginTelegram(
+    step: widget.network.step.name,
+    shown: _shown.name,
+    ready: widget.network.state == InboxState.ready,
+    byCode: _byCode,
+    asked: _codeAsked,
+    remote: Sms.remote,
+    phoneReady: _phoneReady == true,
+  );
+
   /// Asks Telegram for a code as soon as it is ready to be asked.
   void _askCode() {
-    if (!_byCode || _codeAsked || widget.network.step != InboxStep.phone) return;
+    if (!_view.request) return;
     _codeAsked = true;
     widget.network.askLoginLink().then((_) {}, onError: (Object e) {
       if (mounted) setState(() => _codeError = _words(e));
@@ -1973,7 +2043,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
     });
     if (byCode) return _askCode();
     // Telegram takes no number while it waits for the code to be scanned.
-    if (widget.network.step == InboxStep.elsewhere) unawaited(widget.network.startOver());
+    if (_view.restart) unawaited(widget.network.startOver());
   }
 
   /// Asks the paired phone whether it is signed in to Telegram, and as whom.
@@ -2009,21 +2079,18 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   }
 
   /// An error's words as a person reads them: a phone's refusal comes as "PlatformException(failed, words, …)".
-  static String _words(Object e) {
-    final m = RegExp(r'^PlatformException\([^,]*, (.*?), .*\)$', dotAll: true).firstMatch('$e');
-    final w = m?.group(1) ?? '$e';
-    return w.startsWith('Bad state: ') ? w.substring(11) : w;
-  }
+  static String _words(Object e) => core.loginError('$e');
 
   /// Telegram moved on: each step starts with an empty field, and once signed in the screen says so and leaves.
   void _changed() {
     final n = widget.network;
-    if (n.step != _shown && n.state != InboxState.ready) {
+    final view = _view;
+    if (view.update) {
       _shown = n.step;
       _field.clear();
       _askCode();
     }
-    if (n.state == InboxState.ready && mounted) {
+    if (view.leave && mounted) {
       // Once: the chats that come with it are changes too.
       n.removeListener(_changed);
       toast(context, 'Signed in to Telegram${n.account == null ? '' : ' as ${n.account}'}');
@@ -2044,8 +2111,8 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
     final v = _field.text;
     if (v.trim().isEmpty) return;
     setState(() => _busy = true);
-    switch (n.step) {
-      case InboxStep.phone || InboxStep.elsewhere:
+    switch (InboxStep.values.byName(_view.field)) {
+      case InboxStep.phone:
         await n.sendPhone(v);
       case InboxStep.code:
         await n.sendCode(v);
@@ -2065,7 +2132,8 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
       listenable: n,
       builder: (context, _) {
         // As it was last, while the window goes once signed in.
-        final step = n.state == InboxState.ready ? _shown : n.step;
+        final view = _view;
+        final step = InboxStep.values.byName(view.step);
         final (title, about, placeholder, type, action) = switch (step) {
           InboxStep.phone || InboxStep.elsewhere => ('Your phone number', 'The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or texts it.', '+1 555 010 0199', GlacierInputType.tel, 'Send the code'),
           InboxStep.code => ('The code', 'Telegram sent a code to ${n.codeWhere ?? 'you'}.', '12345', GlacierInputType.number, 'Sign in'),
@@ -2073,7 +2141,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
           _ => ('', '', '', GlacierInputType.text, ''),
         };
         // Nothing of the person's asked for yet.
-        final first = step == InboxStep.phone || step == InboxStep.elsewhere || (step == InboxStep.none && _byCode);
+        final first = view.first;
         return SignInWindow(
           network: n,
           title: 'Sign in to Telegram',
@@ -2090,7 +2158,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
               )
             else ...[
               // Signed in by the phone, where this computer is paired with one signed in to Telegram.
-              if (Sms.remote && _phoneReady == true && first) ...[
+              if (view.phone) ...[
                 PaneSection(
                   title: 'Sign in with your phone',
                   description: Text('Your phone is signed in to Telegram${_phoneAccount == null ? '' : ' as $_phoneAccount'}. It approves this computer, and this computer gets a session of its own: no number, no code.'),
@@ -2106,7 +2174,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
                 ),
                 SizedBox(height: t.space(6)),
               ],
-              if (_byCode && first)
+              if (view.scan)
                 PaneSection(
                   title: 'Scan this with Telegram',
                   description: const Tr('On your phone, open Telegram, then Settings, then Devices, then Link Desktop Device, and point it at this code.'),
@@ -2121,7 +2189,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
               else
                 PaneSection(
                   key: ValueKey(step == InboxStep.elsewhere ? InboxStep.phone : step),
-                  title: Sms.remote && _phoneReady == true && first ? 'Or with your number' : title,
+                  title: view.phone ? 'Or with your number' : title,
                   description: Text(about),
                   footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
                   children: [
@@ -2163,7 +2231,7 @@ List<SettingsSection> inboxSettingsSections() => [
         hue: 'cyan',
         group: 'me',
         summary: (_) {
-          final on = [for (final n in Inbox.instance.networks) if (!n.soon && n.state == InboxState.ready) n.name];
+          final on = [for (final n in Inbox.instance.ready) n.name];
           return on.isEmpty ? 'Telegram, Signal and more' : on.join(', ');
         },
         page: (context, m) => _connections(context),
@@ -2193,23 +2261,25 @@ List<Widget> _connections(BuildContext context) => [
 /// The page's sections, as things stand now: the networks signed in to (and the official ones signing in), the official
 /// ones that are not, the other plugins, and those still to come.
 List<Widget> _connectionsBody(BuildContext context) {
-  final officials = Inbox.instance.official;
-  final plugins = Inbox.instance.plugins;
-  final on = [
-    for (final n in officials) if (n.state == InboxState.ready || n.state == InboxState.signingIn) n,
-    for (final n in plugins) if (!n.soon && n.state == InboxState.ready) n,
-  ];
-  final off = [for (final n in officials) if (!on.contains(n)) n];
-  final pluginRows = [for (final n in plugins) if (!n.soon && !on.contains(n)) n];
-  final soon = [for (final n in plugins) if (n.soon) n];
-  Widget row(InboxNetwork n, {String? hint}) => SettingRow(
-        key: ValueKey('connection-${n.id}'),
-        icon: inboxMark(n),
-        label: n.name,
-        hint: Text(linkSignedOut(n) ? n.error! : hint ?? _summary(n)),
-        value: n.canPing && n.state == InboxState.ready || linkSignedOut(n) ? LinkMark(n) : null,
-        onPress: () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
-      );
+  final all = [...Inbox.instance.official, ...Inbox.instance.plugins];
+  final groups = core.loginGroups([for (final n in all) loginNetwork(n)]);
+  List<InboxNetwork> rows(Iterable<int> indices) => [for (final index in indices) all[index]];
+  final on = rows(groups.connected);
+  final off = rows(groups.off);
+  final pluginRows = rows(groups.plugins);
+  final soon = rows(groups.soon);
+  Widget row(InboxNetwork n, {String? hint}) {
+    final card = loginCard(n);
+    final words = card.signedOut ? n.error : hint ?? _news(n, card);
+    return SettingRow(
+      key: ValueKey('connection-${n.id}'),
+      icon: inboxMark(n),
+      label: n.name,
+      hint: words == null ? null : Text(words),
+      value: card.mark ? LinkMark(n, wellToo: false) : null,
+      onPress: () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
+    );
+  }
   const intro = Tr('Your chats on other networks among your texts in Messages, each marked with its logo. Uplink signs in to each as an app of its own, on this device; its own server never sees your chats.');
   const pluginIntro = Tr('Uplink can bring in other networks as plugins. These aren\'t official Uplink connections — each signs in the way that network\'s own website or app does, and some don\'t allow other apps at all. Switch one on to connect it.');
   return [
@@ -2217,31 +2287,45 @@ List<Widget> _connectionsBody(BuildContext context) {
       PaneSection(
         title: 'Signed in',
         description: intro,
-        footer: on.any((n) => n.canPing) ? const Tr('While Uplink is open, it checks every few minutes that each one still answers, and connects again by itself if one drops.') : null,
-        children: [if (on.any((n) => n.canPing && n.state == InboxState.ready)) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
+        children: [if (groups.checks) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
       ),
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
-      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : _elsewhere(n) ? 'On your other devices, not on this one yet'.t : 'Off')]),
+      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: _pluginHint(n))]),
     if (soon.isNotEmpty) PaneSection(title: 'Coming soon', children: [for (final n in soon) row(n)]),
   ];
 }
 
-/// On a phone: the person has [n] on on another device, and it is not on here. What can come by itself does, a moment
-/// after the sign-in there (lib/inbox/curl_sync.dart); the others are signed in to here.
-bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android && PluginSync.instance.saidOn('net${n.id}', null);
+String? _pluginHint(InboxNetwork n) => switch (core.loginPluginHint(
+  available: n.canConnect, enabled: n.enabled, android: NativeClient.current == NativeClient.android,
+  elsewhere: PluginSync.instance.saidOn('net${n.id}'),
+)) {
+  core.LoginPluginHint.unavailable => 'Unavailable',
+  core.LoginPluginHint.summary => _summary(n),
+  core.LoginPluginHint.otherDevice => 'On your other devices, not on this one yet'.t,
+  core.LoginPluginHint.none => null,
+};
 
-/// Where a network stands, in a few words: the line under its name on the Connections page.
-String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ? 'Downloading…' : switch (n.state) {
-      InboxState.ready => 'Signed in${n.account == null ? '' : ' as ${n.account}'}',
-      InboxState.signingIn => 'Signing in…',
-      InboxState.signedOut => _finishHere(n) ? 'Enter your passcode to finish'.t : 'Not signed in',
-      InboxState.unavailable => n.wanting ? 'Setup needed' : 'Not in this build',
+/// The line under a network's name on the Connections page: whose account it is, or what is under way or in the way. One
+/// that is simply not signed in to, or still to come, has the title over it to say so, and one that is off with its helper
+/// still to be fetched needs nothing until it is switched on.
+String? _news(InboxNetwork n, core.LoginCard card) => switch (card.news) {
+      core.LoginNews.hide => null,
+      core.LoginNews.account => n.account,
+      core.LoginNews.summary => _summary(n),
     };
 
-/// Signed in to on another of the person's devices, and only its passcode is asked for here (X's).
-bool _finishHere(InboxNetwork n) => n is AccountHelper && n.waitsForPasscode;
+String _summary(InboxNetwork n) => switch (loginCard(n).summary) {
+      core.LoginStatus.soon => 'Coming soon',
+      core.LoginStatus.download => 'Downloading…',
+      core.LoginStatus.ready => 'Signed in${n.account == null ? '' : ' as ${n.account}'}',
+      core.LoginStatus.signing => 'Signing in…',
+      core.LoginStatus.signedOut => 'Not signed in',
+      core.LoginStatus.passcode => 'Enter your passcode to finish'.t,
+      core.LoginStatus.setup => 'Setup needed',
+      core.LoginStatus.unavailable => 'Not in this build',
+    };
 
 /// [_summary] for a network's plugin: the line under its name in Settings' list (lib/plugins/settings.dart).
 String networkSummary(InboxNetwork n) => _summary(n);
@@ -2256,7 +2340,7 @@ List<Widget> _pane(BuildContext context, InboxNetwork n) => [
 
 /// Switches a plugin network off: signs out first where it is signed in, asked for.
 Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
-  if (n.state != InboxState.ready && n.state != InboxState.signingIn) {
+  if (!loginCard(n).confirm) {
     // Off on the account's other devices too (GMFB-9; one signed in there stays signed in: lib/plugins/plugin_sync.dart).
     PluginSync.instance.switched('net${n.id}', false);
     await Inbox.instance.disable(n);
@@ -2281,28 +2365,24 @@ Future<void> openInboxSignIn(BuildContext context, InboxNetwork n) async {
   await SignInWindow.open(context, screen);
   // Signing in is switching it on, also where it was on here already: a phone that switched it off before is to have it
   // again (lib/inbox/curl_sync.dart).
-  if (was != InboxState.ready && n.state == InboxState.ready && !n.official && !n.soon) PluginSync.instance.switched('net${n.id}', true);
+  if (was != InboxState.ready && loginCard(n).publish) PluginSync.instance.switched('net${n.id}', true);
 }
 
 List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
   // A plugin (every network) is off until switched on here, and not signed in to until it is. One not in this build
   // shows why instead of a switch it can't honour; one whose helper this computer would fetch first (n.wanting) is
   // not such a one, and keeps its switch.
-  final plugin = !n.official && !n.soon;
-  final absent = n.state == InboxState.unavailable && !n.wanting && n.fetching == null;
-  final showToggle = plugin && (!absent || n.enabled);
-  final showMain = !plugin || n.enabled || absent;
+  final card = loginCard(n);
   return [
-    if (showToggle)
+    if (card.toggle)
       PaneSection(
-        title: 'Connection',
-        description: Text('Connect to use ${n.name} on this device. Disconnecting signs you out.'),
+        footer: n.enabled ? const Tr('Turning it off signs you out.') : null,
         children: [
           SettingRow(
             key: const ValueKey('plugin-switch'),
             icon: _icon(pluginIcon),
-            label: n.enabled ? 'Disconnect ${n.name}' : 'Connect ${n.name}',
-            control: GlacierSwitch(checked: n.enabled, ariaLabel: 'Use ${n.name}', onCheckedChange: (want) {
+            label: 'Use {name}'.tf({'name': n.name}),
+            control: GlacierSwitch(checked: n.enabled, ariaLabel: 'Use {name}'.tf({'name': n.name}), onCheckedChange: (want) {
               if (!want) return unawaited(turnOffNetwork(context, n));
               // Other devices keep their own download decision.
               PluginSync.instance.switched('net${n.id}', true);
@@ -2312,7 +2392,7 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
           ),
         ],
       ),
-    if (showMain) ...[
+    if (card.show) ...[
       _accountCard(context, n, title: n.name, description: 'Your ${n.name} chats among your texts in Messages, marked with its logo, read and answered here. They go between this device and ${n.name} only.'),
       ?workspacesSyncSection(n),
     ],
@@ -2322,19 +2402,20 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
 /// Who is signed in to a network, and signing in or out: on its own page here, and on its plugin's
 /// ([networkPluginCard]), which says what it is in other words.
 Widget _accountCard(BuildContext context, InboxNetwork n, {required String title, String? description}) {
+  final card = loginCard(n);
   final fetching = n.fetching;
   return PaneSection(
       title: title,
       description: description == null ? null : Text(description),
-      footer: n.error == null || (n.state == InboxState.ready && !n.troubled) ? null : Text(n.error!),
+      footer: card.footer ? Text(n.error!) : null,
       children: [
         // WhatsApp allows no other apps.
         if (n is WhatsApp) const NetworkWarning(more: whatsAppWarning),
         // Nor do Messenger, Instagram or LinkedIn (lib/inbox/account_helper.dart): the same is said of each.
         if (n is AccountHelper) NetworkWarning(more: helperWarning(n)),
-        if (n.soon)
+        if (card.display == core.LoginStatus.soon)
           SettingRow(icon: _icon(Lucide.info), label: 'Coming soon', hint: Text('${n.name} chats aren\'t offered yet.'), disabled: true)
-        else if (n.state == InboxState.ready) ...[
+        else if (card.display == core.LoginStatus.ready) ...[
           if (n.canPing) LinkRow(n, key: ValueKey('connection-status-${n.id}')),
           SettingRow(icon: _icon(Lucide.userRound), label: n.account ?? 'Signed in', hint: Text('${n.chats.length} chat${n.chats.length == 1 ? '' : 's'}')),
           SettingRow(
@@ -2349,16 +2430,16 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
               }, danger: true),
             ]),
           ),
-        ] else if (fetching != null)
+        ] else if (card.display == core.LoginStatus.download)
           // What it runs on is being fetched (lib/inbox/helper_store.dart): signing in waits for it.
-          SettingRow(key: const ValueKey('helper-fetching'), icon: _icon(Lucide.download), label: 'Downloading…', hint: Text('{percent}% of what {name} needs on this device'.tf({'percent': '${(fetching * 100).round()}', 'name': n.name})), disabled: true)
-        else if (n.state == InboxState.unavailable && n.wanting)
+          SettingRow(key: const ValueKey('helper-fetching'), icon: _icon(Lucide.download), label: 'Downloading…', hint: Text('{percent}% of what {name} needs on this device'.tf({'percent': '${(fetching! * 100).round()}', 'name': n.name})), disabled: true)
+        else if (card.display == core.LoginStatus.setup)
           // The fetch failed (the footer says why): asked for again.
           SettingRow(key: const ValueKey('helper-retry'), icon: _icon(Lucide.download), label: 'Try the download again', onPress: () => unawaited(Inbox.instance.enable(n)))
-        else if (n.state == InboxState.unavailable)
+        else if (card.display == core.LoginStatus.unavailable)
           SettingRow(icon: _icon(Lucide.info), label: 'Not in this build', hint: Text(n.error ?? '${n.name} isn\'t set up in this build of the app.'), disabled: true)
         else
-          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : (_finishHere(n) ? 'Enter your passcode'.t : 'Sign in'), onPress: () => unawaited(openInboxSignIn(context, n))),
+          SettingRow(icon: _icon(Lucide.arrowRight), label: card.display == core.LoginStatus.signing ? 'Carry on signing in' : (card.display == core.LoginStatus.passcode ? 'Enter your passcode'.t : 'Sign in'), onPress: () => unawaited(openInboxSignIn(context, n))),
       ],
     );
 }
@@ -2370,26 +2451,27 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
 /// the way to show it again beside its switch (GMFB-171).
 Widget? workspacesSyncSection(InboxNetwork n) {
   final w = workspacesOf(n);
-  if (w == null || !w.offers(WorkspaceFeature.chooseSynced) || n.state != InboxState.ready) return null;
+  if (w == null || !core.loginWorkspacePicker(w.offers(WorkspaceFeature.chooseSynced), n.state == InboxState.ready)) return null;
   final all = w.everyWorkspace;
-  if (all.isEmpty) return null;
-  // One switched off is not on the rail whether hidden or not, so it offers no showing.
-  bool hiddenOn(InboxWorkspace ws) => w.synced(ws.id) && w.hidden(ws.id);
+  final rows = core.loginWorkspaceRows([
+    for (final ws in all) (synced: w.synced(ws.id), hidden: w.hidden(ws.id)),
+  ]);
+  if (rows.isEmpty) return null;
   return PaneSection(
     key: ValueKey('workspaces-sync-${n.id}'),
     title: 'Servers',
     description: const Tr('Choose which of your servers are in Uplink. One switched off is left out: not on the navigation rail, and nothing from it is loaded, counted or notified. Servers you join later are on.'),
     children: [
-      for (final ws in all)
+      for (final (i, ws) in all.indexed)
         SettingRow(
           key: ValueKey('workspace-sync-${ws.key}'),
           icon: WorkspaceFace(workspace: ws, size: 22),
           label: ws.name,
-          hint: hiddenOn(ws) ? const Tr('Hidden from the navigation rail') : null,
+          hint: rows[i].hidden ? const Tr('Hidden from the navigation rail') : null,
           control: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (hiddenOn(ws))
+            if (rows[i].hidden)
               IconTap(key: ValueKey('workspace-show-${ws.key}'), icon: Lucide.eye, label: 'Show on the navigation rail', onPressed: () => w.setHidden(ws.id, false)),
-            GlacierSwitch(checked: w.synced(ws.id), ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
+            GlacierSwitch(checked: rows[i].synced, ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
           ]),
         ),
     ],
@@ -2440,7 +2522,7 @@ class _FilesStrip extends StatelessWidget {
               child: Stack(children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(t.radius('md')),
-                  child: Telegram.kindOf(f) == 'photo'
+                  child: FileKind.drawsAsPicture(f)
                       ? Image.file(File(f), width: side, height: side, fit: BoxFit.cover, frameBuilder: SkeletonPicture.sized(side, side), cacheWidth: faceDecodeWidth(context, side))
                       : Container(
                           width: side,
@@ -2449,7 +2531,7 @@ class _FilesStrip extends StatelessWidget {
                           padding: EdgeInsets.all(t.space(1)),
                           alignment: Alignment.center,
                           child: Column(mainAxisSize: MainAxisSize.min, children: [
-                            AppIcon(Telegram.kindOf(f) == 'video' ? Lucide.play : Lucide.file, size: 18),
+                            AppIcon(FileKind.of(f) == FileKind.video ? Lucide.play : Lucide.file, size: 18),
                             Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                           ]),
                         ),
@@ -2465,14 +2547,14 @@ class _FilesStrip extends StatelessWidget {
 /// Keep the stack at the first photo's position. Stickers and playable media
 /// retain their own controls even when they arrive with a group of pictures.
 List<Widget> _inboxMedia(InboxNetwork network, InboxMessage m, Color ink, {bool card = false}) {
-  final photos = m.media.where((x) => x.kind == 'photo').toList();
+  final line = _lineOf(m);
   return [
-    for (final item in m.media)
-      if (item.kind != 'photo')
-        InboxMediaView(network: network, media: item, mine: m.mine, ink: ink, card: card)
-      else if (item == photos.first)
+    for (final i in line.media)
+      if (i != line.photos.firstOrNull)
+        InboxMediaView(network: network, media: m.media[i], mine: m.mine, ink: ink, card: card)
+      else
         PhotoStack(key: ValueKey(m.rowId), photos: [
-          for (final photo in photos)
+          for (final photo in line.photos.map((index) => m.media[index]))
             ChatPhoto(
               name: photo.name, width: photo.width, height: photo.height,
               preview: switch (photo.thumbPath ?? photo.path) {
@@ -2666,7 +2748,7 @@ class _ComingPictureState extends State<_ComingPicture> {
 }
 
 /// [m] is a sticker and nothing else: drawn with no bubble round it.
-bool isStickerAlone(InboxMessage m) => m.media.length == 1 && m.media.single.kind == 'sticker' && m.text.trim().isEmpty && m.replyTo == null;
+bool isStickerAlone(InboxMessage m) => _lineOf(m).sticker;
 
 /// A sticker in a chat: at most 9rem a side in its own shape, contained, nothing
 /// behind it; a soft square while it comes down.
@@ -2772,14 +2854,10 @@ class InboxQuote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // The bar on the side the words start from, painted as QuoteGround does rather than as a one-sided border with
-    // rounded corners (which flashed the Mac's window white on a redraw; lib/ui/chat/flat_line.dart).
-    return QuoteGround(
+    return Container(
       margin: EdgeInsets.only(bottom: t.space(2)),
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1), t.space(2), t.space(1)),
-      fill: ink.withValues(alpha: 0.08),
-      radius: t.lenOf('0.5rem'),
-      bar: ink.withValues(alpha: 0.5),
+      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
+      decoration: BoxDecoration(color: ink.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(t.lenOf('0.5rem'))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (sender != null && sender!.isNotEmpty) Text(sender!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: ink)),
         Text((text ?? '').trim().isEmpty ? 'A message' : text!.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: ink.withValues(alpha: 0.8))),
@@ -2855,7 +2933,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   int _choice = 0;
   bool _channelQuery = false;
   List<MentionPerson> _people = const [];
-  MentionQuery? _query;
+  Writing? _query;
   Object? _scope, _suggestionScope, _editScope, _draftScope;
   InboxMessage? _draftReply;
   bool _notify = false, _broadcast = false;
@@ -2877,7 +2955,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final cursor = _text.selection.baseOffset;
     final q = _text.query;
     final channel = cursor > 0 && _text.selection.isCollapsed
-        ? MentionQuery.at(value.replaceAll('#', '@'), cursor, mentions: _text.mentions)
+        ? Writing.name(value.replaceAll('#', '@'), cursor, made: [for (final m in _text.mentions) (from: m.start, to: m.end)])
         : null;
     final next = channel != null && value[channel.start] == '#' ? channel : q;
     // No "@" or "#" is being written, nor was one, and nobody is offered: nothing to look for, or to put away.
@@ -2892,37 +2970,28 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _query = next;
     _channelQuery = hash;
     if (mounted) setState(() => _people = const []);
-    if (next == null || value.substring(0, next.start).split(String.fromCharCode(96)).length.isEven) {
+    final delay = next == null ? null : core.panelMentionDelay(value.substring(0, next.start));
+    if (next == null || delay == null) {
       _query = null;
       return;
     }
     final scope = _suggestionScope = _currentScope;
-    _debounce = Timer(const Duration(milliseconds: 180), () async {
+    _debounce = Timer(Duration(milliseconds: delay), () async {
       try {
         final found = <MentionPerson>[];
         if (hash) {
           for (final c in await h.channels(team.id)) {
-            if (!c.member || c.archived || c.thread) continue;
-            final id = c.chatId.split(h.id == 'discord' ? ':' : '-').last;
-            found.add(MentionPerson(id: 'channel:$id', name: c.name, username: null));
+            final id = core.panelChannelMention(network: h.id, chat: c.chatId, member: c.member, archived: c.archived, thread: c.thread);
+            if (id != null) found.add(MentionPerson(id: id, name: c.name, username: null));
           }
         } else {
           final people = await h.members(team.id, query: next.text);
-          final recent = {
-            for (final m in h.shownMessages(widget.chatId))
-              if (!m.event && m.senderId.isNotEmpty) m.senderId: m.date.millisecondsSinceEpoch,
-          };
-          for (final p in people) {
-            if (h.isBlocked(p.id) || p.id.isEmpty || p.name.isEmpty) continue;
-            found.add(
-              MentionPerson(
-                id: p.id,
-                name: p.name,
-                username: p.handle.isEmpty ? p.id : p.handle,
-                here: recent.containsKey(p.id),
-                last: recent[p.id] ?? 0,
-              ),
-            );
+          final suggestions = core.panelSuggestions(
+            [for (final p in people) (id: p.id, name: p.name, handle: p.handle, blocked: h.isBlocked(p.id))],
+            [for (final m in h.shownMessages(widget.chatId)) (id: m.senderId, event: m.event, at: m.date.millisecondsSinceEpoch)],
+          );
+          for (final p in suggestions) {
+            found.add(MentionPerson(id: p.id, name: p.name, username: p.username, here: p.last != null, last: p.last ?? 0));
           }
         }
         if (!mounted || lookup != _lookup || scope != _currentScope || _query != next || hash != _channelQuery) return;
@@ -3034,7 +3103,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     WidgetsBinding.instance.addObserver(this);
     if (widget.thread != null) _bind(widget.thread!);
     // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
-    final handed = widget.draft ?? (widget.thread == null ? ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}') : null);
+    final handed = ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}', draft: widget.draft, focused: widget.thread != null);
     if (handed != null) {
       _text.value = TextEditingValue(text: handed, selection: TextSelection.collapsed(offset: handed.length));
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3121,19 +3190,25 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   final _generated = <String, ({McpImageKind kind, Object destination})>{};
   final _uploading = <String>{};
 
-  void _discardGenerated(Iterable<String> files) {
-    for (final path in files) {
-      if (!_uploading.contains(path) && _generated.remove(path) != null) File(path).delete().ignore();
+  void _discardGenerated(Iterable<String> files, {Iterable<String> kept = const []}) {
+    if (_generated.isEmpty) return;
+    final copies = [for (final path in files) (path: path, owned: _generated.containsKey(path))];
+    for (final i in core.draftRelease(copies, [..._uploading, ...kept])) {
+      final path = copies[i].path;
+      _generated.remove(path);
+      File(path).delete().ignore();
     }
   }
 
   bool get _canCreate {
     final route = _replying == null ? _n : _bound?.$1;
-    return !_sendingFiles && _editing == null && _recording == null && _files.length < 10 &&
-        route != null && route is! ClaudeNetwork && route.canSendFiles && route.canSendEmoji &&
-        (widget.thread == null || _n.canSendFilesInThreads) &&
-        (_replying == null || route is AccountHelper && route.workspaceMessaging) &&
-        workspaceCanWrite(_n, widget.chatId);
+    if (route == null) return false;
+    return core.inboxCanCreate((
+      sending: _sendingFiles, editing: _editing != null, recording: _recording != null, files: _files.length,
+      assistant: route is ClaudeNetwork, upload: route.canSendFiles, emoji: route.canSendEmoji,
+      thread: widget.thread != null, threadFiles: _n.canSendFilesInThreads, replying: _replying != null,
+      workspace: route is AccountHelper && route.workspaceMessaging, writable: workspaceCanWrite(_n, widget.chatId),
+    ));
   }
 
   void _attachmentMenu() {
@@ -3147,11 +3222,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   Future<void> _createImage(McpImageKind initial, [InboxMessage? reaction]) async {
     if (!mounted || !_canCreate) return;
     final destination = _mediaDestination;
-    final quote = reaction != null && _replying == null && _files.isEmpty && widget.thread == null &&
-        _n.canReply && _n is AccountHelper && (_n as AccountHelper).workspaceMessaging && (!_n.threadsIn(widget.chatId) || !_n.replyIsThread);
+    final n = _n;
+    final quote = core.inboxQuoteImage((
+      reaction: reaction != null, replying: _replying != null, files: _files.length, thread: widget.thread != null,
+      reply: n.canReply, workspace: n is AccountHelper && n.workspaceMessaging,
+      threads: n.threadsIn(widget.chatId), replyIsThread: n.replyIsThread,
+    ));
     await attachMcpImage(context, initial: initial, attach: (path, kind) {
       if (!mounted || destination != _mediaDestination || !_canCreate) return false;
-      if (quote && kind == McpImageKind.reaction && _files.isEmpty) _startReply(reaction);
+      if (reaction != null && core.inboxAttachAsReply(eligible: quote, reaction: kind == McpImageKind.reaction, files: _files.length)) {
+        _startReply(reaction);
+      }
       setState(() {
         _files.add(path);
         _generated[path] = (kind: kind, destination: _mediaDestination);
@@ -3212,7 +3293,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final destination = _mediaDestination;
     try {
       final kept = await Sms.instance.cacheCopy(path);
-      if (_sameMediaDestination(destination) && _files.length < 10) setState(() => _files.add(kept));
+      if (_sameMediaDestination(destination) && core.inboxAttachmentRoom(_files.length)) setState(() => _files.add(kept));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that picture: $e', tone: GlacierToastTone.danger);
     }
@@ -3229,11 +3310,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       return;
     }
     for (final p in picked) {
-      if (!_sameMediaDestination(destination) || _files.length >= 10) return;
+      if (!_sameMediaDestination(destination) || !core.inboxAttachmentRoom(_files.length)) return;
       try {
         final path = await Sms.instance.cacheCopy(p);
         if (!_sameMediaDestination(destination)) return;
-        if (_files.length < 10) setState(() => _files.add(path));
+        if (core.inboxAttachmentRoom(_files.length)) setState(() => _files.add(path));
       } catch (e) {
         if (mounted) toast(context, 'Couldn\'t add that file: $e', tone: GlacierToastTone.danger);
       }
@@ -3311,12 +3392,18 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
 
   (InboxNetwork, String, String)? _bound;
-  Object? _identity;
+  core.DraftPlace? _identity;
   String? _replyDestination;
-  Object? _accountOf((InboxNetwork, String, String)? source) {
+
+  core.DraftPlace? _accountOf((InboxNetwork, String, String)? source) {
     if (source == null) return null;
-    final (n, chat, _) = source;
-    return (n.account, n is AccountHelper ? (n.accessEpoch, n.selfFor(chat), n.workspaceOf(chat)?.id) : null);
+    final (n, chat, target) = source;
+    final helper = n is AccountHelper ? n : null;
+    return (
+      network: n.id, account: jsonEncode([n.account, helper?.selfFor(chat)]),
+      epoch: helper?.accessEpoch ?? 0, chat: chat, target: target,
+      destination: helper?.workspaceOf(chat)?.id,
+    );
   }
 
   void _bind(String target) {
@@ -3395,6 +3482,64 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     ));
   }
 
+  final _controls = ChatControls();
+
+  core.ChatFacts _facts(InboxNetwork? route) => (
+    kind: widget.thread == null ? core.ChatKind.network : core.ChatKind.thread,
+    to: const [], files: _files.length,
+    facts: [
+      if (!workspaceCanWrite(_n, widget.chatId)) core.ChatFact.readOnly,
+      if (_editing != null) core.ChatFact.editing,
+      if (_replying != null) core.ChatFact.replying,
+      if (route?.canSendFiles == true) core.ChatFact.files,
+      if (_n.canSendFilesInThreads) core.ChatFact.threadFiles,
+      if (route is AccountHelper) core.ChatFact.accountHelper,
+      if (route is AccountHelper && route.workspaceMessaging) core.ChatFact.workspace,
+      if (_n.canSendVoice && Sms.canRecordVoice) core.ChatFact.voice,
+      if (_n.canSendStickers) core.ChatFact.stickers,
+      if (_n is ClaudeNetwork) core.ChatFact.assistant,
+      if (_sendingFiles) core.ChatFact.sending,
+      if (_text.mentions.isNotEmpty) core.ChatFact.hasMentions,
+      if (widget.validateDraft != null) core.ChatFact.checking,
+      if (vaultPlugin(AppState.of(context)) != null) core.ChatFact.vault,
+    ],
+  );
+
+  /// The network, controller and selection handles stay here. Check the
+  /// answer synchronously on return from the dialog, before dispatching.
+  bool Function(bool) _review(core.DraftPrompt prompt) {
+    final destination = _mediaDestination, scope = _currentScope;
+    final tags = _text.mentions, text = _text.text;
+    final replying = _replying, editing = _editing;
+    final options = (_notify, _broadcast);
+    final files = List.of(_files);
+    return (approved) {
+      final result = core.draftResume(prompt: prompt, approved: approved, changes: [
+        if (text != _text.text) core.DraftChange.words,
+        if (!listEquals(files, _files)) core.DraftChange.files,
+        if (editing != _editing) core.DraftChange.edit,
+        if (replying != _replying) core.DraftChange.reply,
+        if (destination != _mediaDestination) core.DraftChange.destination,
+        if (scope != _currentScope) core.DraftChange.account,
+        if (tags != _text.mentions) core.DraftChange.mentions,
+        if (options != (_notify, _broadcast)) core.DraftChange.options,
+        if (_sendingFiles) core.DraftChange.upload,
+      ]);
+      switch (result) {
+        case core.DraftResume.proceed:
+          return true;
+        case core.DraftResume.abandon:
+          return false;
+        case core.DraftResume.retargeted:
+          toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
+          return false;
+        case core.DraftResume.expired:
+          toast(context, 'This update is out of date. Review the topic again.');
+          return false;
+      }
+    };
+  }
+
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
@@ -3402,9 +3547,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _shortcodes.finishFaces();
     final text = _text.text;
     if (widget.validateDraft case final check?) {
-      final destination = _mediaDestination;
-      final files = List.of(_files);
-      final editing = _editing;
+      final resume = _review(core.DraftPrompt.topic);
       _checkingDraft = true;
       final bool valid;
       try {
@@ -3415,12 +3558,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       } finally {
         _checkingDraft = false;
       }
-      if (!mounted || text != _text.text || !listEquals(files, _files) || editing != _editing) return;
-      if (!_sameMediaDestination(destination)) return;
-      if (!valid) {
-        toast(context, 'This update is out of date. Review the topic again.');
-        return;
-      }
+      if (!mounted) return;
+      if (!resume(valid)) return;
     }
     final entities = _selections(text);
     if (entities.isNotEmpty && _scope != _currentScope) {
@@ -3429,36 +3568,28 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
     final replying = _replying;
     final editing = _editing;
-    final groups = [
-      for (final m in _text.mentions)
-        if (m.id.startsWith('role:')) text.substring(m.start, m.end),
-    ];
+    core.DraftPlan prepare(InboxNetwork? route) => core.draftSend(
+      chat: _facts(route), from: core.Sender.own, text: text, quote: null, effect: null,
+      named: Mention.names(_text.mentions),
+    );
+    final initial = prepare(replying == null ? _n : _bound?.$1);
+    final groups = initial.groups;
     if (groups.isNotEmpty) {
       if (_checkingDraft) return;
+      final resume = _review(core.DraftPrompt.group);
       _checkingDraft = true;
-      final scope = _currentScope;
-      final tags = _text.mentions;
-      final options = (_notify, _broadcast);
-      final files = List.of(_files);
       var approved = false;
-      await showChoices(
-        context,
-        title: 'Notify ${groups.toSet().join(', ')} in ${widget.title}?',
-        choices: [Choice('Send with group mentions', Lucide.bell, () => approved = true)],
-      );
-      _checkingDraft = false;
-      if (!approved ||
-          !mounted ||
-          _sendingFiles ||
-          options != (_notify, _broadcast) ||
-          text != _text.text ||
-          tags != _text.mentions ||
-          scope != _currentScope ||
-          replying != _replying ||
-          editing != _editing ||
-          files.join('\u0000') != _files.join('\u0000')) {
-        return;
+      try {
+        await showChoices(
+          context,
+          title: 'Notify ${groups.join(', ')} in ${widget.title}?',
+          choices: [Choice('Send with group mentions', Lucide.bell, () => approved = true)],
+        );
+      } finally {
+        _checkingDraft = false;
       }
+      if (!mounted) return;
+      if (!resume(approved)) return;
     }
     if (editing != null) {
       if (_editScope != _currentScope) {
@@ -3466,16 +3597,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         return;
       }
       // Saved on the network; unchanged words just stop the editing.
-      if (text.trim().isEmpty || text == editing.text && _helper == null) {
+      final words = core.inboxEditWords(text: text, original: editing.text, helper: _helper != null);
+      if (words == null) {
         _finishEdit();
         return;
       }
       _savingEdit = true;
       try {
         if (_helper case final h?) {
-          await h.editMessage(widget.chatId, editing.id, text.trim(), entities: entities);
+          await h.editMessage(widget.chatId, editing.id, words, entities: entities);
         } else {
-          await _n.editMessage(widget.chatId, editing.id, text);
+          await _n.editMessage(widget.chatId, editing.id, words);
         }
         if (mounted && _editing == editing && _text.text == text) _finishEdit();
       } catch (e) {
@@ -3500,7 +3632,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           target == null ||
           bound == null ||
           _source(target) != bound ||
-          _accountOf(bound) != identity ||
+          identity == null || !core.draftSame(identity, _accountOf(bound)!) ||
           target != (_replying?.id ?? widget.thread)) {
         throw StateError('The original conversation changed. Select the message again.');
       }
@@ -3508,7 +3640,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
 
     final files = List.of(_files);
-    if (files.isEmpty && text.trim().isEmpty) return;
+    if (!core.inboxComposer(text: text, editing: false, files: files.isNotEmpty, sending: false, later: false).enabled) return;
     if (target != null) {
       try {
         verify();
@@ -3521,6 +3653,13 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     // Capture the outgoing draft once. The next keystroke belongs to a new
     // message, even when it happens to have exactly the same text.
     final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
+    final plan = groups.isEmpty && widget.thread == null ? initial : prepare(network);
+    if (plan.going.why case final why?) {
+      if (why != core.NoWay.empty) {
+        toast(context, why == core.NoWay.noFiles ? 'Files cannot be sent with this reply' : 'Cannot send to this chat', tone: GlacierToastTone.danger);
+      }
+      return;
+    }
     final original = target == null ? null : destination!;
     final inThread = widget.thread != null;
     final tags = _text.mentions;
@@ -3528,14 +3667,24 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final revision = _draftRevision;
     final composer = (_n, widget.chatId, widget.thread);
     final sentTo = _mediaDestination;
-    if (files.any((path) => _generated.containsKey(path) && _generated[path]!.destination != sentTo)) {
+    final uploads = core.inboxUploads(
+      files: [
+        for (final path in files)
+          if (_generated[path] case final generated?)
+            (same: generated.destination == sentTo, image: generated.kind == McpImageKind.image)
+          else
+            null,
+      ],
+      text: text, target: target != null, stickers: network.canSendStickers, notify: notify, replying: replying != null,
+    );
+    if (uploads.stale) {
       toast(context, 'The destination changed. Return to the original chat or remove the generated picture.');
       return;
     }
-    final sticker = files.length == 1 && _generated.containsKey(files.single) &&
-        _generated[files.single]!.kind != McpImageKind.image && target == null && text.trim().isEmpty && network.canSendStickers;
-    _uploading.addAll(files.where(_generated.containsKey));
-    final trackFiles = network is AccountHelper || target != null;
+    final sticker = uploads.sticker;
+    _uploading.addAll([for (final i in uploads.track) files[i]]);
+    final trackFiles = plan.trackFiles;
+    core.NoWay? failure;
     var done = 0;
     _text.clear();
     _broadcast = _notify = false;
@@ -3552,30 +3701,33 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     try {
       await _submit(
         () async {
-          if (files.isEmpty) {
-            if (network is AccountHelper && network.workspaceMessaging) {
-              return network.compose(chat, text, target: original, entities: entities,
-                  notify: notify && replying != null, broadcast: broadcast);
-            }
-            if (original == null) return network.send(chat, text);
-            return inThread ? network.replyInThread(chat, original, text) : network.reply(chat, original, text);
+          switch (plan.dispatch!) {
+            case core.LinkedDispatch.direct:
+              return network.send(chat, plan.body);
+            case core.LinkedDispatch.reply:
+              return network.reply(chat, original!, plan.body);
+            case core.LinkedDispatch.threadReply:
+              return network.replyInThread(chat, original!, plan.body);
+            case core.LinkedDispatch.compose:
+              return (network as AccountHelper).compose(chat, plan.body, target: original, entities: entities,
+                  notify: uploads.notify, broadcast: broadcast);
+            case core.LinkedDispatch.files:
+              return network.sendFiles(chat, files, caption: plan.body, sticker: sticker);
+            case core.LinkedDispatch.threadFiles:
+              return network.sendFilesInThread(chat, original!, files, caption: plan.body);
+            case core.LinkedDispatch.accountFiles:
+              return (network as AccountHelper).sendFiles(
+                chat,
+                files,
+                caption: plan.body,
+                sticker: sticker,
+                entities: entities,
+                notify: uploads.notify,
+                target: original,
+                verify: target == null ? null : verify,
+                acceptedFile: () => done++,
+              );
           }
-          if (network is AccountHelper) {
-            return network.sendFiles(
-              chat,
-              files,
-              caption: network.workspaceMessaging ? text.trim() : text,
-              sticker: sticker,
-              entities: entities,
-              notify: notify && replying != null,
-              target: original,
-              verify: target == null ? null : verify,
-              acceptedFile: () => done++,
-            );
-          }
-          if (original == null) return network.sendFiles(chat, files, caption: text, sticker: sticker);
-          if (inThread) return network.sendFilesInThread(chat, original, files, caption: text);
-          throw UnsupportedError('Files cannot be sent with this reply');
         },
         files: files.length,
         thread: inThread,
@@ -3584,20 +3736,22 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       done = files.length;
       if (mounted && files.isNotEmpty && replying != null && _replying == replying) _endReply();
     } catch (e) {
-      if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
-      // A linked file can arrive before the separate caption fails. Retrying
-      // that caption must not send a second copy of the attachment.
       final delivered = e is LinkedCaptionFailed;
-      // Restore only into the untouched composer for this destination. Never
-      // overwrite a later draft, edit, reply or explicit choice to clear it.
-      final restore = _draftRevision == revision && _text.text.isEmpty && _editing == null &&
-          _replying == (files.isEmpty ? null : replying) &&
-          (trackFiles ? listEquals(_files, files) : _files.isEmpty) &&
-          _recording == null && !_broadcast && !_notify &&
-          (target == null ? sentTo == _mediaDestination : _source(target) == bound && _accountOf(bound) == identity);
+      failure = delivered ? core.NoWay.captionLeft : core.NoWay.refused;
+      if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
+      final same = target == null ? sentTo == _mediaDestination
+          : _source(target) == bound && identity != null && core.draftSame(identity, _accountOf(bound)!);
+      final back = core.draftReturn(written: text, left: _text.text, outcome: (
+        clear: plan.clear, why: failure, files: files.length, accepted: done, linked: true, samePlace: same,
+        untouched: _draftRevision == revision && _editing == null &&
+            _replying == (files.isEmpty ? null : replying) &&
+            (trackFiles ? listEquals(_files, files) : _files.isEmpty) &&
+            _recording == null && !_broadcast && !_notify,
+      )).back;
+      final restore = back == core.GiveBack.all || back == core.GiveBack.words;
       if (restore) {
         setState(() {
-          if (!trackFiles && !delivered) _files.addAll(files);
+          if (!trackFiles && back == core.GiveBack.all) _files.addAll(files);
           _replying = replying;
           _notify = notify;
           _broadcast = broadcast;
@@ -3610,7 +3764,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final generic = files.isEmpty && target == null && _helper == null;
       toast(context, delivered ? 'Files sent. The caption could not be sent.' : generic ? "Couldn't send the message." : "Couldn't send: $reason",
         tone: GlacierToastTone.danger,
-        action: restore || text.isEmpty ? null : GlacierToastAction(
+        action: back != core.GiveBack.offer ? null : GlacierToastAction(
           label: 'Copy unsent text',
           onPress: () => copyWithFeedback(context, text, null),
         ),
@@ -3621,7 +3775,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (trackFiles) {
             // The account or linked route can change on the same widget.
             // Keep failed files for retry only at their original destination.
-            final remove = sentTo == _mediaDestination ? done : files.length;
+            final remove = core.draftReturn(written: text, left: _text.text, outcome: (
+              clear: plan.clear, why: failure, files: files.length, accepted: done, linked: true,
+              samePlace: sentTo == _mediaDestination, untouched: false,
+            )).dropFiles;
             for (final path in files.take(remove)) {
               _files.remove(path);
             }
@@ -3630,7 +3787,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         });
       }
       _uploading.removeAll(files);
-      _discardGenerated(files.where((path) => !mounted || !_files.contains(path)));
+      _discardGenerated(files, kept: mounted ? _files : const []);
     }
   }
 
@@ -3682,11 +3839,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         // (InboxNetwork.canSendFilesInThreads, the Claude chat's): what it can't send is greyed out there, as it is
         // wherever a network can't send it. Stickers and voice messages go to the chat itself alone.
         final route = _replying == null ? _n : _bound?.$1;
-        final files = _editing == null && route?.canSendFiles == true && (widget.thread == null || _n.canSendFilesInThreads) &&
-            (_replying == null || route is AccountHelper && route.workspaceMessaging);
-        final canSend = (_text.text.trim().isNotEmpty || (_editing == null && _files.isNotEmpty)) && !_sendingFiles;
+        final offers = _controls(_facts(route)).buttons.contains;
+        final files = offers(core.ChatButton.attach);
+        final availability = core.inboxComposer(
+          text: _text.text, editing: _editing != null, files: _files.isNotEmpty, sending: _sendingFiles, later: offers(core.ChatButton.later),
+        );
+        final canSend = availability.enabled;
         // The phone's microphone, or a computer's own (GMFB-32).
-        final voice = files && _replying == null && widget.thread == null && _n.canSendVoice && Sms.canRecordVoice;
+        final voice = offers(core.ChatButton.voice);
         if (_recording != null) {
           return VoiceRoom(recorder: VoiceRecorder(limit: _recording!.seconds, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
         }
@@ -3700,13 +3860,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         final create = files && _canCreate && mcpImagesEnabled(context);
         final buttons = composerButtons(
           t,
-          onVault: _editing == null && _replying == null && widget.thread == null && !_sendingFiles && _n is! ClaudeNetwork &&
-              vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
+          onVault: offers(core.ChatButton.vault) ? _shareVault : null,
           hasSomething: _text.text.isNotEmpty || _files.isNotEmpty,
-          onAttach: files && _files.length < 10 ? (create ? _attachmentMenu : _attach) : null,
+          onAttach: files ? (create ? _attachmentMenu : _attach) : null,
           attachmentMenu: create,
-          onSticker: files && _replying == null && widget.thread == null && _n.canSendStickers && _files.isEmpty && !_sendingFiles ? _sticker : null,
-          onRecord: voice && _files.isEmpty ? _record : null,
+          onSticker: offers(core.ChatButton.sticker) ? _sticker : null,
+          onRecord: voice ? _record : null,
           onSend: canSend ? _send : null,
           // A chat that reads words alone (the Claude chat's) has no emoji, stickers or voice to offer at all.
           emoji: Sms.remote && _n.canSendEmoji,
@@ -3729,7 +3888,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           onEmoji: emoji,
           // Send later (lib/ui/chat/schedule_ui.dart): words alone, as a new message in this chat.
           // To the chat itself only: a message kept for later is sent as one of the chat's, in no thread.
-          onSendMenu: _text.mentions.isNotEmpty || widget.validateDraft != null || widget.thread != null || _editing != null || _replying != null || _files.isNotEmpty || _text.text.trim().isEmpty ? null : () {
+          onSendMenu: !availability.schedule ? null : () {
             openSendMenu(context, to: schedule, text: _text.text, onScheduled: () {
               _text.clear();
               setState(() => _replying = null);
@@ -3787,7 +3946,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
           Unfold(child: _editing != null || _files.isEmpty ? null : _FilesStrip(files: [..._files], onRemove: (f) => setState(() {
             _files.remove(f);
-            _discardGenerated([f]);
+            _discardGenerated([f], kept: _files);
           }))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
@@ -3823,7 +3982,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                     // (lib/ui/chat/paste_images.dart).
                     PasteImages(
                       focusNode: _focus,
-                      enabled: files && _files.length < 10,
+                      enabled: files,
                       onImage: _pasted,
                       child: ComposerNewLine(controller: _text, child: TextSelectGestures(editableKey: _field, child: EditableText(
                       inputFormatters: ComposerEffects.formatters(context, _field),
@@ -3831,7 +3990,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                       undoController: _undo,
                       selectionControls: GlacierTextSelectionControls(color: t.color('app-accent')),
                       contextMenuBuilder: (_, state) => composerMenu(state, _undo,
-                        emoji: _n.canSendEmoji ? emoji : null, attach: files && _files.length < 10 ? _attach : null),
+                        emoji: _n.canSendEmoji ? emoji : null, attach: files ? _attach : null),
                       // Its words chosen by mouse as in any field (GMFB-99).
                       rendererIgnoresPointer: true,
                       controller: _text,

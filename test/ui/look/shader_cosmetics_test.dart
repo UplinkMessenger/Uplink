@@ -14,6 +14,7 @@ import 'package:ghost_messaging/ui/look/shader_cosmetics.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 // The shader decorations and profile effects (lib/ui/look/shader_cosmetics.dart, shaders/decorations/, shaders/effects/;
 // Matt, 2026-12-01: his picks from the "Decorations and Profile Effects" page, "the effects should play and then fade out
@@ -119,9 +120,9 @@ void main() {
   testWidgets('in a space\'s chat, a face by someone\'s messages wears their decoration; with the switch off, only while it is hovered; someone wearing none is as before', (tester) async {
     final h = await SpaceHarness.load(tester);
     final room = h.room();
-    room.present['a'] = const HangoutPerson('a', name: 'Maya Chen', cosmetics: Cosmetics(decoration: 'fire-crown'));
-    room.present['c'] = const HangoutPerson('c', name: 'Riley');
     await room.open();
+    await room.greets(const HangoutPerson('a', name: 'Maya Chen', cosmetics: Cosmetics(decoration: 'fire-crown')));
+    await room.greets(const HangoutPerson('c', name: 'Riley'));
     await h.shoot(tester, GhostPage(title: '# Friday hang', body: HangoutChat(room: room)), 'shader-cosmetics-chat', dark: true, dir: '../build/shader-cosmetics');
     for (var i = 0; i < 6; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));

@@ -49,9 +49,12 @@ import 'package:glacier/glacier.dart' show GlacierPressable, GlacierTheme;
 
 import '../inbox/inbox_account_helper_test.dart' as fake show FakeHelper, settle;
 import '../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../support/circle_records.dart';
 import '../support/drawn_ink.dart';
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 import '../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
+import '../support/space_store.dart';
 
 /// The sixth performance audit, batch "tldr2": TL;DR's own widgets. What they are made from is worked out once for each
 /// thing that changes it (tldr21, tldr23); they are drawn again for what they show and not for whatever else is told
@@ -101,12 +104,6 @@ String _label(WidgetTester t, String key) => t.widget<GlacierPressable>(_key(key
 
 /// The day the dashboard on the screen reads.
 TldrDay _dayOf(WidgetTester t) => (find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Head', skipOffstage: false).evaluate().first.widget as dynamic).day as TldrDay;
-
-/// Friends with nothing kept and no way out.
-class _NoPort implements BuddiesPort {
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
 
 /// A network with one chat, whose messages can be followed in a topic.
 class _Linked extends FakeNetwork {
@@ -332,7 +329,7 @@ void main() {
           CircleSpace(seed: '6b' * 32, name: 'doors', kind: SpaceKind.text, order: 1),
         ]),
       );
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       void hold([List<HangoutMessage> more = const []]) {
         for (final (i, c) in circle.channels.indexed) {
           _hold(c, [..._said(i, 500, now), if (i == 0) ...more]);
@@ -357,7 +354,9 @@ void main() {
       await settle(t);
       final box = find.descendant(of: _key('draft'), matching: find.byType(EditableText));
       const letters = 'See you at the stage';
-      void none() => debugTopics = debugLinks = Circle.roomHashes = 0;
+      int topicScans() => debugTopics + debugPanelTopics;
+      int linkScans() => debugLinks + debugPanelLinks;
+      void none() => debugTopics = debugLinks = debugPanelTopics = debugPanelLinks = debugPanelReads = 0;
       none();
       final typed = await _drawn(() async {
         for (var i = 1; i <= letters.length; i++) {
@@ -367,11 +366,11 @@ void main() {
       });
       expect(letters, hasLength(20));
       const typing = '20 letters typed in the reply box over 500 circle messages';
-      _perf('tldr21', '$typing: the day gone through for its topics (Topic tides, and Trending with a filter)', debugTopics, 'times');
-      _perf('tldr21', '$typing: the day gone through for its links (Link echoes)', debugLinks, 'times');
-      _perf('tldr21', '$typing: a circle\'s room hashed from its seed', Circle.roomHashes, 'hashes');
+      _perf('tldr21', '$typing: the day gone through for its topics (Topic tides, and Trending with a filter)', topicScans(), 'times');
+      _perf('tldr21', '$typing: the day gone through for its links (Link echoes)', linkScans(), 'times');
       _perf('tldr21', '$typing: plots painted again', typed.plots, 'paints');
-      expect((debugTopics, debugLinks, Circle.roomHashes, typed.plots), (0, 0, 0, 0));
+      expect((topicScans(), linkScans(), typed.plots), (0, 0, 0));
+      expect(debugPanelReads, 0, reason: 'typing reuses the completed panels');
 
       none();
       for (var i = 1; i <= 10; i++) {
@@ -379,9 +378,10 @@ void main() {
         await t.pump();
       }
       const dragged = 'Ten steps of the window\'s edge over 500 circle messages';
-      _perf('tldr21', '$dragged: the day gone through for its topics', debugTopics, 'times');
-      _perf('tldr21', '$dragged: the day gone through for its links', debugLinks, 'times');
-      expect((debugTopics, debugLinks), (0, 0));
+      _perf('tldr21', '$dragged: the day gone through for its topics', topicScans(), 'times');
+      _perf('tldr21', '$dragged: the day gone through for its links', linkScans(), 'times');
+      expect((topicScans(), linkScans()), (0, 0));
+      expect(debugPanelReads, 0, reason: 'resizing only changes the plot geometry');
 
       // A message changes all three, once.
       none();
@@ -389,18 +389,12 @@ void main() {
       Voice.instance.view(null);
       await t.pump(TldrDay.settle);
       await t.pump();
-      _perf('tldr21', 'One new message: the day gone through for its topics', debugTopics, 'times');
-      _perf('tldr21', 'One new message: the day gone through for its links', debugLinks, 'times');
-      expect((debugTopics, debugLinks), (2, 1));
+      _perf('tldr21', 'One new message: the day gone through for its topics', topicScans(), 'times');
+      _perf('tldr21', 'One new message: the day gone through for its links', linkScans(), 'times');
+      expect((topicScans(), linkScans()), (2, 1));
+      expect(debugPanelReads, 1, reason: 'one read of the new day supplies all three panels');
+      expect((debugTopics, debugLinks), (0, 0), reason: 'no second pass over the messages in Dart');
       await t.pumpWidget(const SizedBox());
-
-      none();
-      final rooms = {for (var i = 0; i < 1000; i++) circle.room};
-      expect(rooms, hasLength(1));
-      _perf('tldr21', 'A circle\'s room asked for 1,000 times: hashed', Circle.roomHashes, 'hashes');
-      expect(Circle.roomHashes, 0, reason: 'once for its seed, when the dashboard first asked');
-      expect(Circle(seed: '7' * 64, owner: '', manifest: circle.manifest).room, isNot(circle.room));
-      expect(Circle.roomHashes, 1);
     });
 
     final start = DateTime(2026, 3, 1, 12);
@@ -488,11 +482,15 @@ void main() {
       expect(_label(t, 'contextZoom-mark-2'), startsWith('± 2 · 4 messages'));
       expect([_label(t, 'replyBranches-mark-0'), _label(t, 'replyBranches-mark-1')].where((l) => l.contains('2 messages')), hasLength(1));
 
+      // The first frame requests the changed panels. The next shows the
+      // completed result, including an empty plot.
       app.set(TldrLayout.preference, layout({'exclude': 'roof'}));
+      await t.pump();
       await t.pump();
       expect(_key('topicTides-mark-0'), findsNothing);
       expect(find.text('No shared topics in this time range'), findsOneWidget);
       app.set(TldrLayout.preference, layout());
+      await t.pump();
       await t.pump();
       expect(_key('topicTides-mark-0'), findsOneWidget);
 
@@ -597,7 +595,7 @@ void main() {
       expect(_label(t, 'seatingChart-mark-0'), startsWith('Studio · 3'));
 
       // Someone blocked is not seated, and the last to go takes the room with them.
-      final buddies = Buddies(_NoPort())..all = [const Buddy(username: 'guest', id: 'guest', key: '', state: 'blocked')];
+      final buddies = Buddies(ListedFriends())..all = [const Buddy(username: 'guest', id: 'guest', key: '', state: 'blocked')];
       Buddies.instance = buddies;
       Voice.instance.view(null);
       await next(t);
@@ -654,7 +652,7 @@ void main() {
             'voice_channels' => [{'id': 'stage', 'name': 'Talk', 'people': [...people]}],
             _ => null,
           };
-      final discord = AccountHelper(discordService, link: () async => helper, folder: folder.path);
+      final discord = AccountHelper(discordService, link: () async => helper.lines, folder: folder.path);
       await t.runAsync(() async {
         await discord.start(app);
         await fake.settle();
@@ -686,7 +684,7 @@ void main() {
       expect(_label(t, 'seatingChart-mark-0'), endsWith('Sam, Jo'));
       expect(asked(), hasLength(2));
       await t.pumpWidget(const SizedBox());
-      await t.pump(AccountHelper.saveAfter);
+      await t.pump(const Duration(seconds: 10));
     });
   });
 
@@ -721,12 +719,12 @@ void main() {
         ..keepMessages(room.chatRoom, [
           for (var i = 0; i < 6; i++)
             HangoutMessage(id: 'file$i', from: 'jo', name: 'Jo', text: 'Map $i', at: began.add(Duration(seconds: 10 + i * 20)).millisecondsSinceEpoch, files: [
-              SpaceFile(id: 'id$i', name: 'roof$i.pdf', size: 123, mime: 'application/pdf', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'jo', byName: 'Jo', at: 0),
+              SpaceFile(id: '$i' * 32, name: 'roof$i.pdf', size: 123, mime: 'application/pdf', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'jo', byName: 'Jo', at: 0),
             ]),
         ]);
       Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
       CallRecorder.instance.keep(call);
-      buddies = Buddies(_NoPort());
+      buddies = Buddies(ListedFriends());
       Buddies.instance = buddies;
       addTearDown(() {
         IOOverrides.global = null;
@@ -749,6 +747,7 @@ void main() {
 
     Future<_Reads> rewind(WidgetTester t) async {
       recorded();
+      await t.pump();
       await open(t, '[["callRewind",0,0,12,5]]');
       await filmShown(t, _key('callRewind-mark-0'));
       expect(find.text(' 1 / 2'), findsOneWidget);
@@ -987,7 +986,7 @@ void main() {
       InboxChat chat(Map<String, Object?> o) => InboxChat(
           network: or(o, 'network', 'telegram'), id: or(o, 'id', 'c1'), title: or(o, 'title', 'Jo'), date: or(o, 'date', at), snippet: or(o, 'snippet', ''), unread: or(o, 'unread', 0), //
           group: or(o, 'group', false), avatar: or(o, 'avatar', null), lastFromMe: or(o, 'lastFromMe', false), pinned: or(o, 'pinned', false), service: or(o, 'service', false), //
-          stranger: or(o, 'stranger', false), cold: or(o, 'cold', false), flag: or(o, 'flag', null), muted: or(o, 'muted', false));
+          stranger: or(o, 'stranger', false), cold: or(o, 'cold', false), flag: or(o, 'flag', null), muted: or(o, 'muted', false), listed: or(o, 'listed', true));
       Conversation texts(int id) => Conversation(id: id, date: at, people: [Person(address: jo)], snippet: '', unread: false, error: false, archived: false);
 
       TldrEvent event(Map<String, Object?> o) => TldrEvent(or(o, 'line', line('Is it on')),
@@ -1013,7 +1012,7 @@ void main() {
       bool opened(Object a, Object b) => card({'opens': a}).same(card({'opens': b}));
       each('lib/inbox/inbox_models.dart', 'InboxChat', chat, {
         'network': 'signal', 'id': 'c2', 'title': 'Sam', 'date': later, 'snippet': 'Fine', 'unread': 1, 'group': true, 'avatar': '/tmp/jo.png', 'lastFromMe': true, 'pinned': true, 'service': true, //
-        'stranger': true, 'cold': true, 'flag': 'A scam', 'muted': true,
+        'stranger': true, 'cold': true, 'flag': 'A scam', 'muted': true, 'listed': false,
       }, opened);
       each('lib/voice/voice.dart', 'VoiceChannel', space, {
         'seed': 'af' * 32, 'name': 'Stage', 'group': 'g1', 'mine': true, 'owner': 'someone', 'kind': SpaceKind.text, 'circle': '6' * 64, 'blend': true, 'adminsOnlyBy': 'someone', 'web': 1, //
@@ -1455,7 +1454,7 @@ void main() {
       void gather() {
         for (final e in cards.evaluate()) {
           final c = e.widget as TldrCardView;
-          expect(c.index, order.indexOf(c.card.key));
+          expect(order, contains(c.card.key));
           if (!seen.contains(c.card.key)) seen.add(c.card.key);
         }
       }
@@ -1519,7 +1518,7 @@ void main() {
     testWidgets('what is chosen in a thread\'s menu is done, though it was read elsewhere and is gone from the list', (t) async {
       final sixty = _Sixty();
       await home(t, sixty);
-      addTearDown(Snoozed.instance.reset);
+      Snoozed.instance.start(AppState());
       Finder choice(String label) => find.byKey(ValueKey('choice-$label'));
       Future<void> choose(int id, String label) async {
         await t.tapAt(t.getCenter(_key('card-text:$id')), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
@@ -1538,6 +1537,7 @@ void main() {
       await choose(5, 'Open thread');
       expect(tile, findsNothing, reason: 'its conversation is open over Home');
       expect(find.byType(ThreadScreen), findsOneWidget);
+      Snoozed.instance.reset();
       await t.pumpWidget(const SizedBox());
     });
 

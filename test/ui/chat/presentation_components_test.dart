@@ -28,6 +28,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// Exercise the retained presentation components without making retired
 /// presets selectable again or downloading any third-party texture pack.
@@ -194,7 +195,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final room = h.room();
     addTearDown(room.dispose);
-    room.present['a'] = const HangoutPerson('a', name: 'Maya Chen', inVoice: true);
+    await room.greets(const HangoutPerson('a', name: 'Maya Chen', inVoice: true));
     Voice.instance.putLook(room.channel.room, const ['a']);
     addTearDown(() => Voice.instance.putLook(room.channel.room, const []));
     await _window(tester, HangoutChat(room: room));
@@ -219,10 +220,7 @@ void main() {
     addTearDown(room.dispose);
     final c = room.channel;
     room.updateChannel(VoiceChannel(seed: c.seed, owner: c.owner, name: c.name, kind: c.kind, web: 1));
-    room.messages = [
-      ...room.messages,
-      HangoutMessage(id: 'guest', from: 'visiting', name: 'Jo', text: 'Hello from the site', at: DateTime.now().millisecondsSinceEpoch),
-    ];
+    await room.says(HangoutMessage(id: 'guest', from: 'visiting', name: 'Jo', text: 'Hello from the site', at: DateTime.now().millisecondsSinceEpoch));
     ListPhone(const []).install();
     await pumpScreen(tester, h.sheet, HangoutChat(room: room), AppState());
     await settle(tester);
@@ -326,12 +324,7 @@ void main() {
         children: [
           TitleBar(title: 'Call', titleChild: const Text('Studio'), onClose: () => closes++),
           const DialupFace(size: 44, child: Text('M')),
-          const TalkingLine(
-            corner: 17,
-            width: 2,
-            color: ink,
-            child: VoiceFace(size: 44, child: Text('S')),
-          ),
+          const VoiceFace(size: 44, child: Text('S')),
         ],
       ),
       sprites: true,

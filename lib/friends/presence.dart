@@ -5,6 +5,7 @@
 /// the other networks that say so (Telegram; lib/inbox/inbox.dart). Online anywhere wins.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import 'buddies.dart';
@@ -38,11 +39,11 @@ class Presence {
   /// username); or someone this phone shares keys with, by their number: the id the encryption record for that number
   /// names (Friends.idOf), never whoever the routes happen to hold under it (a member of a group, under a number its
   /// admin wrote). Both found in review, 2026-11-23. Null for anyone else.
-  static String? ghostIdOf(String address) {
-    if (address.startsWith('@')) return Buddies.instance.standingFor(address)?.id;
-    if (address.contains(':')) return null;
-    return Friends.instance.idOf(address);
-  }
+  static String? ghostIdOf(String address) => switch (core.friendPresenceLookup(address)) {
+    .username => Buddies.instance.standingFor(address)?.id,
+    .phone => Friends.instance.idOf(address),
+    .other => null,
+  };
 
   /// Whether the install named [id] is on our own system now, or when it was last seen, as the relay's hub says: by
   /// its name, for whoever is known by it already (one of the routes' people, a friend by username).
@@ -59,16 +60,10 @@ class Presence {
   static InboxPresence? of(String address) {
     final id = ghostIdOf(address);
     final ghost = id == null ? null : ofId(id);
-    // Busy or away on Uplink is how they chose to be shown: it wins over being online elsewhere.
-    if (ghost != null && (ghost.online || ghost.busy || ghost.away)) return ghost;
+    core.PersonPresence? asSeen(InboxPresence? p) => p == null ? null : (online: p.online, busy: p.busy, away: p.away, seen: p.lastSeen?.microsecondsSinceEpoch);
+    final own = asSeen(ghost);
+    if (own != null && core.friendLivePresence(own)) return ghost;
     final other = Inbox.instance.presenceOfAddress(address);
-    if (other != null && other.online) return other;
-    if (ghost == null) return other;
-    if (other == null) return ghost;
-    // Neither on: whichever saw them last.
-    final a = ghost.lastSeen, b = other.lastSeen;
-    if (a == null) return other;
-    if (b == null) return ghost;
-    return a.isAfter(b) ? ghost : other;
+    return core.friendPresence(own: own, other: asSeen(other), apart: false) ? ghost : other;
   }
 }

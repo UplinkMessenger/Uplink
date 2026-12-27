@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <set name="pinned">
+        <string>41</string>
+    </set>
+    <string name="name_41">Maya and Sam</string>
+    <set name="muted">
+        <string>-65</string>
+    </set>
+</map>

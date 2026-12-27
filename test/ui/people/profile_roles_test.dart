@@ -3,6 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart';
+import '../../support/circle_records.dart';
 
 void main() {
   final leads = CircleRole.make('Leads', hue: 'rose');

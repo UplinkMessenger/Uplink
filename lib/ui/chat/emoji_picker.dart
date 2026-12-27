@@ -4,6 +4,7 @@
 /// press outside it, or Escape, puts it away. The data is lib/emoji/emoji_data.dart.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -89,7 +90,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
   /// cursor moves in the search and as each emoji is picked, with the same words to search for.
   EmojiData? _foundIn;
   String _foundFor = '';
-  List<EmojiEntry> _found = const [];
+  List<EmojiShown> _found = const [];
 
   @override
   void initState() {
@@ -131,7 +132,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
     final choices = EmojiChoices(AppState.of(context));
     final screen = MediaQuery.sizeOf(context);
     final data = _data;
-    final query = _search.text.trim();
+    final query = core.chatEmojiSearch(_search.text);
     final tone = choices.tone;
     final recent = choices.recent;
     final cell = t.lenOf('2.75rem');
@@ -168,7 +169,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
 
     // Apply the tone as cells enter the viewport. The same group index
     // serves every tone, including changes while the sheet stays open.
-    SliverGrid entries(List<EmojiEntry> items) => grid(items.length, (i) => emojiCell(items[i].toned(tone), items[i].label));
+    SliverGrid entries(List<EmojiShown> items) => grid(items.length, (i) => emojiCell(items[i].toned(tone), items[i].label));
 
     Widget heading(int section, String words) => SliverToBoxAdapter(
           child: Padding(

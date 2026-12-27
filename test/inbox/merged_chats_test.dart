@@ -216,6 +216,26 @@ void main() {
       ]);
     });
 
+    test('merged replies follow a newer message within the same millisecond', () async {
+      const person = 'jo';
+      app.set(ChatLinks.key, [
+        '998\u001em:telegram:t-kev\u001ejo',
+        '999\u001em:discord:d-kev\u001ejo',
+        '1001\u001ev:jo\u001etelegram:t-kev',
+      ].join('\u001f'));
+      final merged = MergedChats.instance;
+      telegram.hear('t-kev', 'first', at: DateTime.fromMicrosecondsSinceEpoch(1001));
+      discord.hear('d-kev', 'second', at: DateTime.fromMicrosecondsSinceEpoch(1002));
+      expect(merged.target(person), 'discord:d-kev');
+      expect(merged.chatOf(person)!.snippet, 'second');
+      expect(merged.chatOf(person)!.date.microsecondsSinceEpoch, 1002);
+      merged.choose(person, 'discord:d-kev');
+      expect(ChatLinks.instance.chosen(person)!.address, 'telegram:t-kev', reason: 'the effective destination was already selected');
+      await merged.send(person, 'here');
+      expect(discord.sent.single, ('d-kev', 'here'));
+      expect(telegram.sent, isEmpty);
+    });
+
     test('the next message goes where the conversation last was, unless another was chosen since; it follows a newer message elsewhere', () async {
       final p = ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
       final merged = MergedChats.instance;

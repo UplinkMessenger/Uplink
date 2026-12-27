@@ -43,8 +43,10 @@ import 'package:ghost_messaging/voice/watch_together.dart';
 import 'package:glacier/glacier.dart';
 
 import '../support/call_crowd.dart';
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// What a call's screens do while they are open and nothing on them changes: counted, never timed, so the numbers are
 /// the same on every machine. Each is printed as `PERF|<finding>|<what was counted>|<number>|<unit>`.
@@ -279,7 +281,7 @@ VoiceSession _joined(VoiceChannel channel, Iterable<String> others, {bool micLiv
 Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, VoiceSession session, AppState app})> _window(WidgetTester tester) async {
   ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
   final hub = _Hub();
-  Circles.instance.join(_circle);
+  await Circles.instance.join(_circle);
   final me = NetKeys.generate();
   Voice.instance.testRoute = _Route(hub, me.id);
   final keys = [for (var i = 0; i < 12; i++) NetKeys.generate()];
@@ -308,8 +310,15 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
   });
   final sheet = await loadSheet(tester);
   await pumpScreen(tester, sheet, const AppShell(), app, size: const Size(1400, 900), platform: 'desktop');
-  final room = Voice.instance.hangoutFor(_space('Lounge'))!, other = Voice.instance.hangoutFor(_space('General'))!;
+  late final HangoutRoom room, other;
+  // The rail's previews read the same files first, on the test's own clock: a room opened meanwhile waits for them.
+  for (var i = 0; i < 10; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+  }
   await tester.runAsync(() async {
+    room = Voice.instance.hangoutFor(_space('Lounge'))!;
+    other = Voice.instance.hangoutFor(_space('General'))!;
     await room.open();
     await other.open();
     for (final p in [...here, ...elsewhere]) {
@@ -321,6 +330,11 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     await Future<void>.delayed(const Duration(milliseconds: 400));
+    bool all(HangoutRoom r) => {for (final m in r.messages) m.from}.length >= keys.length;
+    for (var i = 0; i < 400 && !(all(room) && all(other)); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    expect((all(room), all(other)), (true, true), reason: 'everyone has been heard in both');
   });
   AppShellState.live!.openCircle(_circle);
   await settle(tester);
@@ -329,7 +343,16 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
     await settle(tester);
   }
   final session = _joined(_space('Lounge'), [for (final k in keys.skip(1)) k.id]);
+  // The circle's third space is read from what is kept.
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
   await settle(tester);
+  await settle(tester);
+  // A space waits a little for what a relay still has of it, by the test's clock, and says once that it has it all.
+  for (var i = 0; i < 100 && (room.receivingHistory || other.receivingHistory); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect((room.receivingHistory, other.receivingHistory), (false, false));
   await settle(tester);
   expect(find.byType(SpaceCallPage), findsOneWidget);
   expect(find.byType(HangoutChat), findsOneWidget, reason: 'the space\'s chat, under its call');
@@ -654,8 +677,8 @@ void main() {
       final me = NetKeys.generate();
       Voice.instance.testRoute = _Route(hub, me.id);
       final c = VoiceChannel.make('Friday hang');
-      final people = [for (var i = 0; i < 3; i++) (k: NetKeys.generate(), n: crowdNames[i])].map((p) => HangoutRoom(channel: c, route: _Route(hub, p.k.id), name: p.n, signer: KeysSigner(p.k), store: MemoryHangoutStore())).toList();
-      final room = Voice.instance.hangoutFor(c)!;
+      late final List<HangoutRoom> people;
+      late final HangoutRoom room;
       addTearDown(() async {
         for (final p in [...people, room]) {
           await p.close();
@@ -665,6 +688,8 @@ void main() {
           ..testRoute = null;
       });
       await tester.runAsync(() async {
+        people = [for (var i = 0; i < 3; i++) (k: NetKeys.generate(), n: crowdNames[i])].map((p) => HangoutRoom(channel: c, route: _Route(hub, p.k.id), name: p.n, signer: KeysSigner(p.k), store: MemoryHangoutStore())).toList();
+        room = Voice.instance.hangoutFor(c)!;
         await room.open();
         for (final p in people) {
           await p.open();
@@ -744,7 +769,8 @@ void main() {
         ..testRoute = _Route(hub, keys[2].id)
         ..testApp = app;
       HangoutRoom theirs(int i) => HangoutRoom(channel: c, route: _Route(hub, keys[i].id), name: crowdNames[i], signer: KeysSigner(keys[i]), store: MemoryHangoutStore());
-      final owner = theirs(0), other = theirs(1), room = v.hangoutFor(c)!;
+      final owner = theirs(0), other = theirs(1);
+      late final HangoutRoom room;
       addTearDown(() async {
         v
           ..session = null
@@ -762,6 +788,7 @@ void main() {
         await Circles.instance.clear();
       });
       await tester.runAsync(() async {
+        room = v.hangoutFor(c)!;
         // Held as the lists of spaces hold them: a page that goes does not close it.
         await v.hold(c);
         for (final r in [owner, other]) {
@@ -939,8 +966,9 @@ void main() {
 
     testWidgets('what the circle it is in says: a role\'s colour, and a plugin on for everyone', (tester) async {
       final lounge = CircleSpace(seed: '9b' * 32, name: 'Lounge');
-      final first = CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [lounge]);
-      Circles.instance.join(Circle(seed: '9' * 64, owner: '', manifest: first));
+      final me = KeysSigner(NetKeys.generate()), key = NetCrypto.hex(me.publicKey), circles = Circles.instance..signerOverride = me;
+      addTearDown(() => circles.signerOverride = null);
+      await circles.join(Circle(seed: '9' * 64, owner: key, mine: true, manifest: await CircleManifest(owner: key, version: 1, name: 'Night Owls', spaces: [lounge]).signedBy(me.id, me.publicKey, me.sign)));
       Circle now() => Circles.instance.bySeed('9' * 64)!;
       final c = await page(tester, channel: now().channelOf(lounge));
       final watch = WatchTogether.instance;
@@ -951,15 +979,15 @@ void main() {
         ..start(film, c.session.channel);
       await over(tester);
       expect(find.byType(WatchingLine), findsNothing, reason: 'not on in this circle');
-      void put(Map<String, Object?> extra) => Circles.instance.putForTest(Circle(seed: now().seed, owner: '', manifest: now().manifest.next(extra: extra)));
-      put(now().manifest.withPlugin('watch', on: true));
+      expect(await circles.setPlugin(now(), 'watch', on: true), isTrue);
       await over(tester);
       expect(find.byType(WatchingLine), findsOneWidget);
       watch.stop();
       final leads = CircleRole.make('Leads', hue: 'rose');
       final rose = circleHueInk(tester.element(find.text('Sam Ortiz')).tokens, 'rose');
       expect(inkOf(tester, 'Sam Ortiz'), isNot(rose));
-      put(now().manifest.withRoles(roles: [leads], assignments: {c.other.me: [leads.id]}));
+      expect(await circles.saveRole(now(), leads), isTrue);
+      expect(await circles.setRolesOf(now(), c.other.me, [leads.id]), isTrue);
       await tester.pump();
       expect(inkOf(tester, 'Sam Ortiz'), rose);
       // A circle says something of itself for much else: none of it is the call's.

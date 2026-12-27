@@ -3,6 +3,7 @@
 // (tool/ci/optional_tests.dart).
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -31,6 +32,8 @@ import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import '../support/space_store.dart';
+import 'file_turns.dart';
 
 class _Downloads extends Fake with ChangeNotifier implements FilesStore {
   _Downloads(this.current);
@@ -43,6 +46,24 @@ class _Downloads extends Fake with ChangeNotifier implements FilesStore {
 
   @override
   String? cachedSeen(SpaceFile f) => cached(f);
+}
+
+/// A store whose files are always still coming down, as far as [transfer] has got.
+class _Coming extends Fake with ChangeNotifier implements FilesStore {
+  _Coming(this.transfer);
+  final Transfer transfer;
+
+  @override
+  bool get browser => false;
+
+  @override
+  String? cached(SpaceFile f) => null;
+
+  @override
+  Transfer? downloading(SpaceFile f) => transfer;
+
+  @override
+  Future<String> fetch(VoiceChannel c, SpaceFile f) => Completer<String>().future;
 }
 
 class _LostCache extends ChangeNotifier implements FilesStore {
@@ -91,7 +112,9 @@ void main() {
   final proposal = file(2, 'proposal.pdf', folder: 'Work');
   final agenda = file(3, 'agenda.txt');
 
+  var storeClosed = false;
   setUp(() {
+    storeClosed = false;
     root = Directory.systemTemp.createTempSync('files-pane-');
     store = FilesStore.forTest(base: null, signer: me, data: root);
     store.put(team, [notes, proposal], folders: {'Work', 'Empty'});
@@ -102,9 +125,16 @@ void main() {
   });
   tearDown(() async {
     current.dispose();
-    await store.clear();
+    if (!storeClosed) await store.clear();
     root.deleteSync(recursive: true);
   });
+
+  // Uploads wait for disk writes and then tell the core on the widget clock.
+  // End their store while that clock is still running.
+  Future<void> closeUploads(WidgetTester tester) async {
+    await finishFileTurns(tester, store.clear());
+    storeClosed = true;
+  }
 
   Future<void> show(WidgetTester t) async {
     await pumpScreen(
@@ -201,8 +231,29 @@ void main() {
     }
     await pumpScreen(t, sheet, FilePreviewScreen(channel: team, file: f, store: store, chat: true), state);
     await pumpUntil(t, find.byType(FileFace));
-    expect(find.textContaining('broken.png'), findsAtLeastNWidgets(2));
+    expect(find.textContaining('broken.png'), findsOneWidget, reason: 'its name is the page\'s title, said once');
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a picture on its way shows its small copy where it will stand, with the bar over its foot', (t) async {
+    final f = file(83, 'lake.png');
+    final small = SpaceFile(id: f.id, name: f.name, size: f.size, mime: f.mime, sha: '', key: f.key, prefix: f.prefix, by: f.by, byName: f.byName, at: f.at, thumb: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
+    final downloads = _Coming(Transfer.shown(space: team, name: f.name, size: 100, done: 40, up: false));
+    addTearDown(downloads.dispose);
+    await pumpScreen(t, await loadSheet(t), FilePreviewScreen(channel: team, file: small, store: downloads, chat: true), state);
+    final page = find.byKey(const ValueKey('picture-coming'));
+    expect(page, findsOneWidget);
+    expect(find.byType(FileFace), findsNothing);
+    final picture = t.getRect(find.descendant(of: page, matching: find.byType(FileTilePicture)));
+    expect(picture, t.getRect(page));
+    final bar = find.descendant(of: page, matching: find.byType(GlacierProgressBar));
+    expect(t.widget<GlacierProgressBar>(bar).value, 40);
+    expect(t.getRect(bar).bottom, inInclusiveRange(picture.bottom - 40, picture.bottom));
+    // Any other file, or a picture with no small copy, has its mark in the middle.
+    await pumpScreen(t, await loadSheet(t), FilePreviewScreen(key: const ValueKey('plain'), channel: team, file: f, store: downloads, chat: true), state);
+    expect(page, findsNothing);
+    expect(find.byType(FileFace), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('an evicted text cache gives a readable error and recovers on store replacement', (t) async {
@@ -267,8 +318,10 @@ void main() {
     final voice = Voice.instance;
     final previous = voice.route;
     final route = FakeRoute(FakeHub(), me.id);
-    final local = MemoryHangoutStore()..keepRoster(team.chatRoom, Roster.first(team.owner, kind: SpaceKind.files));
-    final room = HangoutRoom(channel: team, route: route, name: 'Me', signer: me, store: local);
+    // Somebody else's, who can put this person out of it.
+    final theirs = VoiceChannel(seed: team.seed, name: team.name, kind: team.kind, owner: NetCrypto.hex(NetKeys.generate().public));
+    final local = MemoryHangoutStore()..keepRoster(team.chatRoom, Roster.first(theirs.owner, kind: SpaceKind.files));
+    final room = HangoutRoom(channel: theirs, route: route, name: 'Me', signer: me, store: local);
     voice.testRoute = route;
     voice.putHangout(room);
     addTearDown(() {
@@ -286,7 +339,7 @@ void main() {
     expect(find.byType(RolesScreen), findsOneWidget);
     Navigator.of(t.element(find.byType(RolesScreen))).pop();
     await settle(t);
-    room.putOut = 'You were removed from this space.';
+    await room.putsOut();
     store.put(team, [notes]);
     await settle(t);
     expect(find.text(room.putOut!), findsOneWidget);
@@ -408,13 +461,14 @@ void main() {
           expect(transfer.space.seed, team.seed);
           expect(transfer.folder, 'Work');
           expect(transfer.name, 'selected.txt');
-          await t.runAsync(() => store.cancel(transfer));
+          await finishFileTurns(t, store.cancel(transfer));
           await t.pump(const Duration(seconds: 6));
         } else {
           expect(store.transfers, isEmpty);
         }
         expect(fixture.existsSync(), isTrue);
         await t.pumpWidget(const SizedBox());
+        if (target == 'same folder') await closeUploads(t);
       });
     }
   }
@@ -471,7 +525,7 @@ void main() {
           expect(transfer.folder, 'Work');
           expect(transfer.name, 'selected.txt');
           expect(transfer.space.seed, team.seed);
-          await t.runAsync(() => store.cancel(transfer));
+          await finishFileTurns(t, store.cancel(transfer));
         case 'lost permission':
           expect(find.textContaining('You can no longer add files'), findsOneWidget);
         case 'folder changed':
@@ -482,6 +536,7 @@ void main() {
       if (outcome != 'accepted') expect(store.transfers, isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 6));
+      if (outcome == 'accepted') await closeUploads(t);
     });
   }
 

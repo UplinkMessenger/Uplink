@@ -12,6 +12,7 @@ library;
 
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
@@ -61,8 +62,8 @@ class NetworkPlugin extends UplinkPlugin implements OwnSwitch {
   Future<void> turn(bool on) async {
     final n = connection;
     // Not started yet (nothing to keep the switch in), or not offered.
-    if (n == null || n.soon || n.listStore == null) return;
-    await (on ? Inbox.instance.enable(n) : Inbox.instance.disable(n));
+    if (!core.registryNetwork(present: n != null, soon: n?.soon ?? false, listed: n?.listStore != null)) return;
+    await (on ? Inbox.instance.enable(n!) : Inbox.instance.disable(n!));
   }
 }
 

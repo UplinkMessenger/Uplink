@@ -3,6 +3,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -44,20 +47,10 @@ class AppCloneHelper implements CloneHelper {
 
   @override
   Future<({List<Map<String, Object?>> messages, bool more, String next})> page(String chat, {int? after, int? before, String? cursor}) async {
-    // A page that waited out Discord's limits past the request's time is asked for again, twice at most.
-    for (var tries = 0;; tries++) {
-      try {
-        final r = await discord.askForClone('clone_messages', {'chat': chat, 'after_ts': ?after, 'before_ts': ?before, if (cursor != null && cursor.isNotEmpty) 'before': cursor});
-        final m = r is Map ? r : const {};
-        return (
-          messages: [for (final x in (m['messages'] is List ? m['messages'] as List : const [])) if (x is Map) x.cast<String, Object?>()],
-          more: m['more'] == true,
-          next: '${m['next'] ?? ''}',
-        );
-      } on StateError catch (e) {
-        if (tries >= 2 || !e.message.contains('too long')) rethrow;
-      }
-    }
+    final query = core.cloneHelperQuery(chat: chat, after: after, before: before, cursor: cursor);
+    final reply = await discord.askForClone('clone_messages', jsonDecode(query) as Map<String, Object?>);
+    final page = core.cloneHelperReply(jsonEncode(reply));
+    return (messages: (jsonDecode(page.messages) as List).cast<Map<String, Object?>>(), more: page.more, next: page.next);
   }
 
   @override
@@ -117,7 +110,7 @@ class AppArchiveFiles implements ArchiveFiles {
   Future<SpaceFile> putFile(VoiceChannel store, String path, String name, String mime, {required String byName}) async {
     // The cloner deletes its own copy once this is done, so the store is given one of its own.
     final dir = await Directory('${Directory.systemTemp.path}/uplink-discord-archive').create(recursive: true);
-    final copy = await File(path).copy('${dir.path}/${DateTime.now().microsecondsSinceEpoch}-${++_made}-${name.replaceAll(RegExp(r'[/\\:]'), '_')}');
+    final copy = await File(path).copy('${dir.path}/${DateTime.now().microsecondsSinceEpoch}-${++_made}-${core.cloneUploadName(name)}');
     return _up(store, copy.path, name, mime, await copy.length(), byName, owned: true);
   }
 

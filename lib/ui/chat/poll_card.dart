@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
@@ -29,7 +30,7 @@ class PollCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final spec = message.poll!;
-    if (room.channel.circle != null && !room.channel.blend && spec.gatheringAt(message.at) != null) {
+    if (room.channel.circle != null && !room.channel.blend && spec.gathering != null) {
       return GatheringBubble(room: room, message: message, maxWidth: maxWidth);
     }
     return ListenableBuilder(
@@ -41,8 +42,7 @@ class PollCard extends StatelessWidget {
         final ink = t.color('app-ink');
         final soft = t.color('app-ink-3');
         void press(int i) {
-          final mine = tally.mine;
-          final next = spec.multi ? (mine.contains(i) ? [for (final c in mine) if (c != i) c] : [...mine, i]) : (mine.contains(i) ? <int>[] : [i]);
+          final next = core.spaceVote(mine: tally.mine, option: i, multi: spec.multi);
           HapticFeedback.selectionClick();
           room.vote(message, next);
         }
@@ -53,13 +53,11 @@ class PollCard extends StatelessWidget {
           padding: EdgeInsets.all(t.space(3)),
           decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              AppIcon(LucideMore.chartColumn, size: 14, color: soft),
-              SizedBox(width: t.space(1) + 2),
-              Text(spec.multi ? 'Poll · choose any' : 'Poll · choose one', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: soft)),
-            ]),
-            SizedBox(height: t.space(2)),
-            Text(message.text, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink, height: 1.3)),
+            if (spec.multi) ...[
+              Text('Choose any'.t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: soft)),
+              SizedBox(height: t.space(2)),
+            ],
+            Text(message.text, semanticsLabel: '${'Poll'.t}. ${message.text}', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink, height: 1.3)),
             SizedBox(height: t.space(3)),
             if (spec.shown)
               _Ballot(room: room, message: message, tally: tally, onPress: may ? press : null)
@@ -82,12 +80,11 @@ class PollCard extends StatelessWidget {
               key: ValueKey('poll-${message.id}-voters'),
               style: pageText(t, t.fontSize('xs'), color: soft),
             ),
-            // Said before you answer, and not after.
             if (spec.shown && may)
-              Unfold(from: Alignment.topCenter, child: tally.mine.isNotEmpty ? null : Padding(
+              Padding(
                 padding: EdgeInsets.only(top: t.space(1)),
                 child: Tr('Everyone here sees who chose what.', style: pageText(t, t.fontSize('xs'), color: soft)),
-              )),
+              ),
           ]),
         );
       },
@@ -156,7 +153,7 @@ class _BallotState extends State<_Ballot> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens, spec = widget.message.poll!, tally = widget.tally, ground = t.color('app-paper-2'), ink = t.color('app-ink');
-    final lead = tally.counts.fold(0, math.max);
+    final lead = core.chatPollLead(tally.counts);
     return LayoutBuilder(builder: (context, box) {
       const pad = 4.0;
       final fit = standingIn(box.maxWidth - pad * 2, face);
@@ -181,10 +178,11 @@ class _BallotState extends State<_Ballot> with SingleTickerProviderStateMixin {
                       SizedBox(width: t.space(2)),
                       RollText('${tally.counts[i]}', align: TextAlign.end, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: tally.counts[i] == lead && lead > 0 ? ink : t.color('app-ink-3'))),
                     ])),
-                    Unfold(from: Alignment.topCenter, child: tally.counts[i] == 0 ? null : Padding(
+                    // Its room is there before anyone stands in it, so no vote moves the answers under it.
+                    Padding(
                       padding: EdgeInsets.only(top: t.space(1) + 2),
-                      child: _line(t, i, fit, pad, ground, lead),
-                    )),
+                      child: SizedBox(height: face + pad * 2, child: tally.counts[i] == 0 ? null : _line(t, i, fit, pad, ground, lead)),
+                    ),
                   ]),
                 ),
               ),
@@ -373,17 +371,19 @@ class _NewPollScreenState extends State<NewPollScreen> {
 
   PollSpec? get _spec => PollSpec.of([for (final a in _answers) a.text], multi: _multi, shown: true);
 
-  bool get _ready => _question.text.trim().isNotEmpty && _spec != null;
+  bool get _ready => core.chatPollReady(_question.text, _spec != null);
 
   void _add() {
     if (_answers.length >= PollSpec.most) return;
     setState(() => _answers.add(TextEditingController()..addListener(_changed)));
   }
 
-  void _ask() {
+  Future<void> _ask() async {
     final spec = _spec;
     if (!_ready || spec == null) return;
-    if (!widget.room.sendPoll(_question.text, spec)) {
+    final asked = await widget.room.sendPoll(_question.text, spec);
+    if (!mounted) return;
+    if (!asked) {
       toast(context, 'Couldn\'t ask the poll here.', tone: GlacierToastTone.danger);
       return;
     }

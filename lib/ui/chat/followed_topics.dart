@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -21,7 +22,9 @@ import '../../voice/hangout.dart' show HangoutMessage;
 import '../../voice/recorder.dart' show CallRecorder, Recording;
 import '../../voice/scribe.dart' show CallScribe, SaidLine;
 import '../../voice/voice.dart' show VoiceChannel;
+import '../common/boned.dart';
 import '../common/common.dart';
+import '../common/skeleton.dart' show Skeleton;
 import '../calls/hangout_screen.dart' show HangoutScreen;
 import '../calls/recording_float.dart' show showRecordingPlayback;
 import '../inbox/inbox_ui.dart' show InboxChatScreen;
@@ -35,9 +38,10 @@ Choice? followTextChoice(BuildContext context, int thread, Message? message) {
     if (!context.mounted || !store.active) return;
     // Message IDs and timestamps survive edits. Follow only the revision
     // that was visible when the user opened the message menu.
-    if (source == null ||
-        source.ref.at != message.date.millisecondsSinceEpoch ||
-        TopicSource.text(source.conversation!, message)?.ref.version != source.ref.version) {
+    if (source == null || !core.screenTopicAttach(
+      at: source.ref.at, shown: message.date.millisecondsSinceEpoch,
+      current: TopicSource.text(source.conversation!, message)?.ref.version, expected: source.ref.version,
+    )) {
       toast(context, 'This message is unavailable for topics.');
       return;
     }
@@ -50,13 +54,17 @@ Choice? followInboxChoice(BuildContext context, InboxNetwork network, String cha
   if (network is MergedChats) {
     final key = MergedChats.split(message.id);
     if (key == null) return null;
-    final member = network.membersOf(chat).where((m) => m.address == key.$1).firstOrNull;
-    if (member == null) return null;
+    final members = network.membersOf(chat);
+    final memberIndex = core.threadIndex([for (final m in members) m.address], key.$1);
+    if (memberIndex == null) return null;
+    final member = members[memberIndex];
     final n = member.network;
     if (n == null) {
       return followTextChoice(context, member.text!.id, network.originalText(key.$1, key.$2));
     }
-    final original = n.shownMessages(member.chatId).where((m) => m.id == key.$2).firstOrNull;
+    final messages = n.shownMessages(member.chatId);
+    final index = core.threadIndex([for (final m in messages) m.id], key.$2);
+    final original = index == null ? null : messages[index];
     return followInboxChoice(context, n, member.chatId, original);
   }
   final source = TopicSource.linked(network, chat, message);
@@ -148,15 +156,21 @@ class _Note extends StatelessWidget {
   }
 }
 
-String? _status(TopicSuggestions suggestions, FollowedTopic topic) {
-  if (!topic.suggest) return 'Suggestions paused'.t;
-  final hits = suggestions.forTopic(topic.name);
-  final changes = suggestions.changesFor(topic.name);
-  if (changes == 1) return '1 possible change'.t;
-  if (changes > 1) return '{n} possible changes'.tf({'n': changes});
-  if (hits.length == 1) return '1 suggestion'.t;
-  return hits.isEmpty ? null : '{n} suggestions'.tf({'n': hits.length});
-}
+List<core.DashboardBadge> _badges(TopicSuggestions suggestions, Iterable<FollowedTopic> topics, {bool strip = false}) =>
+    core.dashboardTopics([
+      for (final topic in topics) (
+        name: topic.name, suggest: topic.suggest, changes: suggestions.changesFor(topic.name), suggestions: suggestions.forTopic(topic.name).length,
+      ),
+    ], strip);
+
+String? _label(core.DashboardBadge badge) => switch (badge.label) {
+  'paused' => 'Suggestions paused'.t,
+  'changes' => badge.count == 1 ? '1 possible change'.t : '{n} possible changes'.tf({'n': badge.count}),
+  'suggestions' => badge.count == 1 ? '1 suggestion'.t : '{n} suggestions'.tf({'n': badge.count}),
+  _ => null,
+};
+
+String? _status(TopicSuggestions suggestions, FollowedTopic topic) => _label(_badges(suggestions, [topic]).single);
 
 /// Only names and review counts belong on the dashboard. Quotes stay in the topic.
 class FollowedTopicStrip extends StatelessWidget {
@@ -178,14 +192,14 @@ class FollowedTopicStrip extends StatelessWidget {
             runSpacing: 8,
             children: [
               _Action('Followed topics'.t, () => openFollowedTopics(context), icon: Lucide.bookmark),
-              for (final topic in topics.take(3))
+              for (final topic in _badges(suggestions, topics, strip: true))
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 235),
                   child: _Action(
                     topic.name,
                     () => openFollowedTopics(context, store: store, name: topic.name),
-                    detail: _status(suggestions, topic),
-                    selected: suggestions.changesFor(topic.name) > 0,
+                    detail: _label(topic),
+                    selected: topic.selected,
                   ),
                 ),
             ],
@@ -217,7 +231,7 @@ class _TopicsState extends State<_Topics> {
       openFollowedTopics(context, store: widget.store, name: name);
       return;
     }
-    if (name.trim().isEmpty) {
+    if (core.screenTopicWords(name) == null) {
       toast(context, 'Give your topic a name.');
       return;
     }
@@ -301,6 +315,56 @@ class _Body extends StatelessWidget {
   );
 }
 
+/// The ground a message or a call's line stands on.
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+  final Widget child;
+
+  /// [count] of them while they are read, as a message is drawn.
+  static Widget bones(BuildContext context, int count) {
+    final t = context.tokens;
+    return Skeleton(
+      label: 'Checking sources…',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          for (var i = 0; i < count; i++)
+            Boned.part(
+              child: _Card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(boneWords(20, i), style: pageText(t, t.fontSize('md'), weight: 'semibold')),
+                    _Note(boneWords(16, i + 2)),
+                    const SizedBox(height: 8),
+                    Text(boneWords(48, i + 4), style: pageText(t, t.fontSize('md'), height: 1.4)),
+                    const SizedBox(height: 10),
+                    _Action('Open original'.t, () {}, icon: Lucide.arrowUp),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.color('app-paper-2'),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.color('app-rule')),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _Timeline extends StatefulWidget {
   const _Timeline(this.store, this.name);
   final FollowedTopics store;
@@ -340,7 +404,12 @@ class _TimelineState extends State<_Timeline> {
     super.initState();
     _updates.addListener(_refresh);
     _texts = Sms.instance.changes.stream.listen((thread) {
-      if (_rows?.values.any((s) => s?.ref.provider == 'text' && (thread < 0 || s?.ref.chat == '$thread')) == true) _refresh();
+      final current = _rows;
+      if (current != null && core.topicTextChanged(
+        thread: thread, providers: [for (final s in current.values) s?.ref.provider], chats: [for (final s in current.values) s?.ref.chat],
+      )) {
+        _refresh();
+      }
     });
     _refresh();
   }
@@ -369,22 +438,22 @@ class _TimelineState extends State<_Timeline> {
     _draftGuard?.check(topic, rows);
     setState(() {
       _rows = rows;
-      _hits = [
-        for (final h in hits)
-          if (rows[h.ref.id]?.ref.version == h.ref.version && (h.before == null || rows[h.before!.id]?.ref.version == h.before!.version)) h,
-      ];
-      _picked.removeWhere((id) => _rows![id] == null);
-      if (_initial && topic.refs.length == 2 && topic.refs.every((r) => rows[r.id] != null)) {
-        _picked.addAll(topic.refs.map((r) => r.id));
-      }
+      final view = core.topicRefreshSelection(
+        initial: _initial, refs: [for (final r in topic.refs) r.id],
+        available: [for (final e in rows.entries) if (e.value != null) e.key], picked: _picked.toList(),
+        hits: [for (final h in hits) (
+          current: rows[h.ref.id]?.ref.version, version: h.ref.version, before: h.before?.version, held: rows[h.before?.id]?.ref.version,
+        )],
+      );
+      _hits = [for (final i in view.hits) hits[i]];
+      _picked..clear()..addAll(view.picked);
       _initial = false;
     });
   }
 
   void _select(String id) => setState(() {
-    if (_picked.remove(id)) return;
-    if (_picked.length >= 2) _picked.clear();
-    _picked.add(id);
+    final picked = core.topicToggleSelection(_picked.toList(), id);
+    _picked..clear()..addAll(picked);
     if (_picked.length == 2 && _scroll.hasClients) {
       _scroll.animateTo(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
     }
@@ -415,16 +484,19 @@ class _TimelineState extends State<_Timeline> {
     );
   }
 
+  Widget _pause(FollowedTopic topic) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: _Action(
+      topic.suggest ? 'Pause suggestions'.t : 'Resume suggestions'.t,
+      () => widget.store.suggestions(widget.name, !topic.suggest),
+      detail: _status(_suggestions, topic),
+    ),
+  );
+
   Widget _quote(TopicSource s, {String? heading, bool edited = false, bool select = false, bool suggested = false}) {
     final t = context.tokens;
     final at = messageWhen(DateTime.fromMillisecondsSinceEpoch(s.ref.at));
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.color('app-paper-2'),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: t.color('app-rule')),
-      ),
+    return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -473,6 +545,10 @@ class _TimelineState extends State<_Timeline> {
     );
   }
 
+  List<core.TopicChoice> _choices(List<TopicSource> sources) => [
+    for (final s in sources) (id: s.ref.id, version: s.ref.version, at: s.ref.at, draft: s.canDraft),
+  ];
+
   Widget _comparison(
     FollowedTopic topic,
     TopicSource a,
@@ -481,10 +557,13 @@ class _TimelineState extends State<_Timeline> {
     List<TopicSource> sources, {
     bool suggestion = false,
   }) {
-    final versions = topic.refs.map((r) => r.version).toSet();
-    final first = _quote(a, heading: 'Earlier'.t, edited: !versions.contains(a.ref.version));
-    final second = _quote(b, heading: 'Later'.t, edited: !suggestion && !versions.contains(b.ref.version), suggested: suggestion);
-    final destinations = sources.where((s) => s.canDraft && s.ref.at < b.ref.at && versions.contains(s.ref.version)).toList();
+    final plan = core.topicDraftRoutes(
+      versions: [for (final ref in topic.refs) ref.version], sources: _choices(sources),
+      first: a.ref.version, second: b.ref.version, at: b.ref.at, suggestion: suggestion,
+    );
+    final first = _quote(a, heading: 'Earlier'.t, edited: plan.changedFirst);
+    final second = _quote(b, heading: 'Later'.t, edited: plan.changedSecond, suggested: suggestion);
+    final destinations = [for (final i in plan.destinations) sources[i]];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -560,16 +639,20 @@ class _TimelineState extends State<_Timeline> {
     final rows = _rows;
     final sources = [for (final ref in topic?.refs ?? <TopicRef>[]) ?rows?[ref.id]];
     final change = topic?.change;
-    final a = sources.where((s) => s.ref.version == change?.earlier).firstOrNull;
-    final b = sources.where((s) => s.ref.version == change?.later).firstOrNull;
-    final pair = sources.where((s) => _picked.contains(s.ref.id)).toList();
+    final plan = core.topicComparison((
+      count: topic?.refs.length ?? 0, sources: _choices(sources), picked: _picked.toList(),
+      earlier: change?.earlier, later: change?.later, reviewing: _review,
+      hits: [for (final h in _hits) (version: h.ref.version, change: h.before != null, flagged: h.flag != null)],
+    ));
+    final a = plan.earlier == null ? null : sources[plan.earlier!];
+    final b = plan.later == null ? null : sources[plan.later!];
+    final pair = [for (final i in plan.pair) sources[i]];
     final confirmed = a != null && b != null;
-    final changes = _hits.where((h) => h.before != null);
-    final review =
-        changes.where((h) => h.ref.version == _review).firstOrNull ?? (!confirmed && pair.length != 2 ? changes.firstOrNull : null);
-    final compact = (topic?.refs.length == 2 && (confirmed || pair.length == 2)) || (topic?.refs.length == 1 && review != null);
+    final changes = [for (final i in plan.alternatives) _hits[i]];
+    final review = plan.review == null ? null : _hits[plan.review!];
+    final compact = plan.compact;
     return GhostPage(
-      title: 'Followed topic',
+      title: widget.name,
       actions: [
         IconTap(
           icon: Lucide.refreshCw,
@@ -584,17 +667,9 @@ class _TimelineState extends State<_Timeline> {
       body: topic == null
           ? const _Unavailable()
           : rows == null
-          ? const Center(child: Tr('Checking sources…'))
+          ? _Body([_pause(topic), _Card.bones(context, topic.refs.length.clamp(1, 4))])
           : _Body([
-              Text(widget.name, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: _Action(
-                  topic.suggest ? 'Pause suggestions'.t : 'Resume suggestions'.t,
-                  () => widget.store.suggestions(widget.name, !topic.suggest),
-                  detail: _status(_suggestions, topic),
-                ),
-              ),
+              _pause(topic),
               if (review != null) ...[
                 Text(
                   'Possible change · {kind}'.tf({'kind': review.flag!}),
@@ -617,7 +692,7 @@ class _TimelineState extends State<_Timeline> {
                         : 'Select two messages to compare. Start with a message you sent to draft an update.'.t,
                   ),
               ],
-              for (final h in changes.where((h) => h != review))
+              for (final h in changes)
                 _Action(
                   'Possible change · {kind}'.tf({'kind': h.flag!}),
                   () {
@@ -631,13 +706,13 @@ class _TimelineState extends State<_Timeline> {
                 Text('Timeline'.t, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
                 for (final ref in topic.refs)
                   if (rows[ref.id] case final s?)
-                    _quote(s, edited: s.ref.revision != ref.revision, select: !confirmed && sources.length >= 2)
+                    _quote(s, edited: s.ref.revision != ref.revision, select: plan.selectable)
                   else
                     _Action('Source unavailable'.t, () => _remove(ref), icon: Lucide.trash2, detail: 'Tap to remove this reference.'.t),
               ],
-              if (_hits.any((h) => h.flag == null)) ...[
+              if (plan.related.isNotEmpty) ...[
                 Text('Related messages and calls'.t, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-                for (final h in _hits.where((h) => h.flag == null)) _quote(rows[h.ref.id]!, suggested: true),
+                for (final i in plan.related) _quote(rows[_hits[i].ref.id]!, suggested: true),
               ],
             ], controller: _scroll),
     );
@@ -652,12 +727,10 @@ class _DraftGuard extends ValueNotifier<bool> {
   final TopicRef recipient;
 
   void check(FollowedTopic topic, Map<String, TopicSource?> rows) {
-    final versions = rows.values.map((s) => s?.ref.version).toSet();
-    if (topic.change != change ||
-        !versions.containsAll([change.earlier, change.later, recipient.version]) ||
-        rows[recipient.id]?.canDraft != true) {
-      value = false;
-    }
+    value = core.topicReviewLive(
+      open: value, same: topic.change == change, earlier: change.earlier, later: change.later, recipient: recipient.version,
+      available: [for (final s in rows.values) s?.ref.version], allowed: rows[recipient.id]?.canDraft == true,
+    );
   }
 }
 
@@ -679,17 +752,24 @@ class _ReviewState extends State<_Review> {
 
   Future<void> _prepare() async {
     if (_busy) return;
-    final words = _words.trim();
-    if (words.isEmpty) {
+    final words = core.screenTopicWords(_words);
+    if (words == null) {
       toast(context, 'Write the corrected details first.');
       return;
     }
     _busy = true;
     final recipient = await widget.store.destination(widget.name, widget.guard.change, to: widget.recipient.ref);
     _busy = false;
-    if (!mounted || words != _words.trim() || !widget.guard.value) return;
-    if (recipient == null || recipient.destination != widget.recipient.destination || recipient.network != widget.recipient.network) {
-      toast(context, 'Review the topic again. The destination or a source changed.');
+    if (!mounted) return;
+    final guard = widget.guard.value;
+    final unchanged = words == core.screenTopicWords(_words);
+    final allowed = core.screenTopicTarget(
+      guard: guard, unchanged: unchanged,
+      sameDestination: recipient?.destination == widget.recipient.destination,
+      sameNetwork: recipient?.network == widget.recipient.network,
+    );
+    if (recipient == null || !allowed) {
+      if (guard && unchanged) toast(context, 'Review the topic again. The destination or a source changed.');
       return;
     }
     await _openChat(
@@ -712,14 +792,7 @@ class _ReviewState extends State<_Review> {
       listenable: Listenable.merge([FollowedTopics.accounts, recipient.network, widget.guard]),
       builder: (context, _) {
         final n = recipient.network;
-        final live =
-            n == null ||
-            n
-                .shownMessages(recipient.ref.chat)
-                .any(
-                  (m) =>
-                      m.id == recipient.ref.message && TopicSource.linked(n, recipient.ref.chat, m)?.ref.version == recipient.ref.version,
-                );
+        final live = _sourceLive(recipient, n, revision: true);
         return GhostPage(
           title: 'Draft update',
           body: !widget.store.active || !live || !widget.guard.value
@@ -730,17 +803,34 @@ class _ReviewState extends State<_Review> {
                   GlacierInput(
                     placeholder: 'Write just the corrected details'.t,
                     ariaLabel: 'Corrected details'.t,
-                    maxLength: 500,
+                    maxLength: core.screenTopicWordLimit(),
                     onChange: (s) => setState(() => _words = s),
                   ),
                   _Note('Only your words will appear in the composer. You can review them there before sending.'.t),
-                  if (_words.trim().isNotEmpty) Text(_words.trim(), style: pageText(context.tokens, context.tokens.fontSize('md'))),
+                  if (core.screenTopicWords(_words) case final words?) Text(words, style: pageText(context.tokens, context.tokens.fontSize('md'))),
                   _Action('Open draft for {to}'.tf({'to': recipient.destination}), _prepare, icon: Lucide.pencil, selected: true),
                 ]),
         );
       },
     );
   }
+}
+
+/// Re-read only candidate messages for the selected provider ID. A draft
+/// requires the same revision. A page may still show an edit of the source.
+bool _sourceLive(TopicSource source, InboxNetwork? network, {required bool revision}) {
+  final ref = source.ref;
+  final ready = revision || network?.state == InboxState.ready;
+  final messages = ready ? network?.shownMessages(ref.chat) ?? const <InboxMessage>[] : const <InboxMessage>[];
+  final positions = core.screenTopicPositions([for (final m in messages) m.id], ref.message);
+  final current = <String?>[];
+  if (network != null) {
+    for (final i in positions) {
+      final row = TopicSource.linked(network, ref.chat, messages[i])?.ref;
+      current.add(revision ? row?.version : row?.id);
+    }
+  }
+  return core.screenTopicLive(linked: network != null, ready: ready, current: current, expected: revision ? ref.version : ref.id);
 }
 
 Future<void> _openChat(
@@ -770,13 +860,7 @@ Future<void> _openChat(
     (_) => ListenableBuilder(
       listenable: Listenable.merge([FollowedTopics.accounts, n, guard]),
       builder: (context, _) {
-        if (guard?.value != false &&
-            store.active &&
-            (n == null ||
-                (n.state == InboxState.ready &&
-                    n
-                        .shownMessages(source.ref.chat)
-                        .any((m) => m.id == id && TopicSource.linked(n, source.ref.chat, m)?.ref.id == source.ref.id)))) {
+        if (guard?.value != false && store.active && _sourceLive(source, n, revision: false)) {
           return page;
         }
         return const GhostPage(title: 'Followed topic', body: _Unavailable());

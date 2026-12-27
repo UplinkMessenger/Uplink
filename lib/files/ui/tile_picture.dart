@@ -8,17 +8,16 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../files_store.dart';
 import '../../voice/voice.dart' show VoiceChannel;
 import '../../ui/common/skeleton.dart' show SkeletonPicture;
-import '../../ui/spaces/space_chat_files.dart' show autoFetchMost;
 import 'file_badge.dart';
-import 'file_preview.dart' show browserShowsHere;
 import 'held_picture.dart';
 
 /// [file]'s own copy where it is on this device, else brought down once through the store's ordinary download while its
-/// tile is drawn, as a chat's pictures are: none over [autoFetchMost] (in a browser, [browserShowsHere]), which wait to
+/// tile is drawn, as a chat's pictures are: large originals wait to
 /// be opened. Until it is here, and where it can't be had, its small picture stands.
 class TilePicture extends StatefulWidget {
   const TilePicture({super.key, required this.channel, required this.file, required this.store});
@@ -85,10 +84,11 @@ class _TilePictureState extends State<TilePicture> {
       _picture = HeldPicture(path);
       return;
     }
-    if (!ask || f.size > autoFetchMost ||
-        (_gone[store]?.contains((widget.channel.seed, f.id)) ?? false) || (store.browser && !browserShowsHere(f))) {
-      return;
-    }
+    final wait = core.filesPictureWait(
+      name: f.name, mime: f.mime, size: f.size, browser: store.browser, ask: ask, inspector: false,
+      missing: _gone[store]?.contains((widget.channel.seed, f.id)) ?? false,
+    );
+    if (wait == null) return;
     _coming = true;
     _waiting.add(this);
     // After this build: the store tells its listeners, this grid among them, that a download has begun.
@@ -96,7 +96,8 @@ class _TilePictureState extends State<TilePicture> {
   }
 
   static void _next() {
-    while (_running < 2 && _waiting.isNotEmpty) {
+    final slots = core.filesThumbSlots(_running, _waiting.length);
+    for (var i = 0; i < slots && _waiting.isNotEmpty; i++) {
       final tile = _waiting.removeFirst();
       _running++;
       unawaited(tile._bring().whenComplete(() {
@@ -120,7 +121,7 @@ class _TilePictureState extends State<TilePicture> {
         picture = FileImage(File(store.cached(widget.file) ?? path));
       }
     } on FilesError catch (e) {
-      if (const {-2, 404, 410}.contains(e.status)) {
+      if (core.filesTileMissing(e.status)) {
         (_gone[store] ??= <(String, String)>{}).add((channel.seed, f.id));
       }
     } catch (_) {

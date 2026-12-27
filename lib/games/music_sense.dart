@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../platform_info.dart';
 import '../voice/spotify_app.dart' show MacSpotify, SpotifyChannel;
 import '../voice/spotify_deck.dart' show SpotifyNow;
@@ -41,25 +44,13 @@ class MusicSense {
   }
 
   /// [n] where it is a song playing: not paused, not an advertisement, with a title.
-  static SpotifyNow? songOf(SpotifyNow n) => n.playing && n.title.isNotEmpty && !n.ad ? n : null;
+  static SpotifyNow? songOf(SpotifyNow n) => core.gameSong(playing: n.playing, title: n.title, ad: n.ad) ? n : null;
 
   /// The first music player's song among Windows' media sessions ([list], as spotify.cpp's `players` says them).
   static SpotifyNow? fromSessions(List<Object?> list) {
-    for (final s in list) {
-      if (s is! Map || !isMusicApp(s['app'])) continue;
-      final song = songOf(SpotifyNow.from({...s, 'id': null, 'art': null}));
-      if (song != null) return song;
-    }
-    return null;
+    final text = core.gameSession(jsonEncode(list));
+    return text == null ? null : SpotifyNow.from(jsonDecode(text) as Map);
   }
 
-  /// Parts of a Windows app's id, lower case, that are a music player's: its program's file, or its Store package's.
-  static const _players = ['spotify', 'deezer', 'applemusic', 'tidal', 'amazon music', 'amazonmusic', 'zunemusic', 'foobar2000', 'musicbee', 'aimp', 'winamp', 'itunes', 'cider', 'qobuz', 'soundcloud', 'pandora', 'youtubemusic', 'youtube music'];
-
-  /// Whether [id], a media session's app (its program's file or its Store package and app), is a music player's.
-  static bool isMusicApp(Object? id) {
-    if (id is! String || id.isEmpty || id.length > 200) return false;
-    final s = id.toLowerCase();
-    return _players.any(s.contains);
-  }
+  static bool isMusicApp(Object? id) => id is String && core.gamePlayer(id);
 }

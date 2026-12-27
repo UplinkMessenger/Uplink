@@ -4,6 +4,9 @@
 /// waits for, and the days the account and its number were first held, for the days left.
 library;
 
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
+
 class LockedSouls {
   const LockedSouls({required this.n, required this.parts, this.since, this.phoneSince, this.age = 30});
 
@@ -16,33 +19,34 @@ class LockedSouls {
   /// How many days old each must be.
   final int age;
 
-  static LockedSouls? from(Object? j) {
-    if (j is! Map || j['n'] is! int || (j['n'] as int) <= 0) return null;
+  static LockedSouls? from(Object? j) => j is Map ? read(jsonEncode(j)) : null;
+
+  static LockedSouls? read(String text) {
+    final got = core.profileLockedGift(text);
+    if (got == null) return null;
+    DateTime? day(int? at) => at == null ? null : DateTime.fromMillisecondsSinceEpoch(at, isUtc: true);
     return LockedSouls(
-      n: j['n'] as int,
-      parts: [
-        for (final p in (j['list'] as List? ?? const []))
-          if (p is Map && p['n'] is int) LockedPart(n: p['n'] as int, why: '${p['why'] ?? ''}', friend: p['until'] == 'friend' ? '${p['friend'] ?? ''}' : null),
-      ],
-      since: _day(j['since']),
-      phoneSince: _day(j['phoneSince']),
-      age: j['age'] is int ? j['age'] as int : 30,
+      n: got.n,
+      parts: [for (final p in got.parts) LockedPart(n: p.n, why: p.why, friend: p.friend)],
+      since: day(got.since),
+      phoneSince: day(got.phoneSince),
+      age: got.age,
     );
   }
 
-  static DateTime? _day(Object? s) => s is String ? DateTime.tryParse('${s}T00:00:00Z') : null;
-
-  Map<String, Object?> toJson() => {
-    'n': n,
-    'list': [for (final p in parts) {'n': p.n, 'why': p.why, 'until': p.friend == null ? 'grown' : 'friend', 'friend': ?p.friend}],
-    if (since != null) 'since': since!.toIso8601String().substring(0, 10),
-    if (phoneSince != null) 'phoneSince': phoneSince!.toIso8601String().substring(0, 10),
-    'age': age,
-  };
+  String get _text => core.profileGiftRecord((
+    n: n,
+    parts: [for (final p in parts) (n: p.n, why: p.why, friend: p.friend)],
+    since: since?.millisecondsSinceEpoch,
+    phoneSince: phoneSince?.millisecondsSinceEpoch,
+    age: age,
+  ));
+  Map<String, Object?> toJson() => jsonDecode(_text) as Map<String, Object?>;
 
   /// What waits for this account to be grown (the welcome gift), and what waits for friends.
-  int get grownN => parts.where((p) => p.friend == null).fold(0, (s, p) => s + p.n);
-  int get friendsN => parts.where((p) => p.friend != null).fold(0, (s, p) => s + p.n);
+  core.LockTotals get _totals => core.stardustLocked(_text);
+  int get grownN => _totals.grown;
+  int get friendsN => _totals.friends;
 
   /// Days until the account is [age] days old; 0 once it is, null where the relay hasn't said.
   int? accountDaysLeft(DateTime now) => since == null ? null : _left(since!, now);
@@ -50,10 +54,7 @@ class LockedSouls {
   /// Days until the number is [age] days old; null with no number verified.
   int? phoneDaysLeft(DateTime now) => phoneSince == null ? null : _left(phoneSince!, now);
 
-  int _left(DateTime from, DateTime now) {
-    final d = age - now.toUtc().difference(from).inDays;
-    return d < 0 ? 0 : d;
-  }
+  int _left(DateTime from, DateTime now) => core.stardustDaysLeft(since: from.millisecondsSinceEpoch, now: now.millisecondsSinceEpoch, age: age);
 }
 
 class LockedPart {

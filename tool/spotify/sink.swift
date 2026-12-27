@@ -1,4 +1,4 @@
-// A silent check of the Mac's player for the music without loss (macos/Runner/MusicSink.swift, compiled into this very
+// A silent check of the Mac's player for the music without loss (apple/MusicSink.swift, compiled into this very
 // program): its engine renders into memory and no device is opened. What it was given must come out as it was, and how
 // loud, running out and starting again as they should.
 

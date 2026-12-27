@@ -5,6 +5,8 @@
 /// Slots.workspaceAboveComposer, Slots.workspaceMessage).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -18,6 +20,7 @@ import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../kit/picture_decode.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import '../../chat/typing.dart' show typingWords;
 import '../../analytics/analytics.dart' show UsagePage;
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
@@ -32,7 +35,7 @@ import '../circles/new_circle.dart' show askCircleWords;
 import '../common/common.dart';
 import '../shell/shell.dart';
 import 'workspace_screen.dart';
-import 'workspace_tools.dart' show sourceChoices;
+import 'workspace_tools.dart' show matchWorkspaceSource, sourceChoices;
 import '../../plugins/workspace_access.dart';
 import '../inbox/inbox_ui.dart' show InboxChatScreen;
 
@@ -68,10 +71,17 @@ void askNewChannel(BuildContext context, InboxNetwork n, String workspace, {bool
 }
 
 /// [words] as Slack takes a channel's name: lower case, words joined by dashes, nothing but letters, digits, - and _.
-String slackChannelName(String words) {
-  final s = words.trim().toLowerCase().replaceFirst(RegExp(r'^#'), '').replaceAll(RegExp(r'\s+'), '-').replaceAll(RegExp(r'[^a-z0-9_\-À-￿]'), '');
-  return s.length > 80 ? s.substring(0, 80) : s;
-}
+String slackChannelName(String words) => core.workspaceChannelName(words);
+
+core.LinkedChannel linkedWorkspaceChannel(WorkspaceChannel c) => (
+  chat: c.chatId, name: c.name, topic: c.topic, purpose: c.purpose, private: c.private,
+  archived: c.archived, member: c.member, members: c.members, unread: c.unread, mentions: c.mentions,
+  at: c.last?.millisecondsSinceEpoch, category: c.category, categoryId: c.categoryId,
+  categoryPosition: c.categoryPosition, position: c.position, canSend: c.canSend,
+  canStartThread: c.canStartThread, canStartPrivateThread: c.canStartPrivateThread,
+  canBrowseThreads: c.canBrowseThreads, slowmode: c.slowmode, nsfw: c.nsfw, announce: c.announce,
+  muted: c.muted, thread: c.thread, parent: c.parent, parentName: c.parentName,
+);
 
 /// A channel's menu, from its row or its name: its details, members and pins, its topic and purpose, leaving it.
 /// [more]: the list's own lines for it (Move to, lib/ui/workspace/workspace_screen.dart).
@@ -80,30 +90,35 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
   final ch = w?.channelOf(chatId);
   if (w == null || ch == null) return;
   final ws = w.workspaceOf(chatId);
+  final actions = core.workspaceMenu(
+    network: n.id, channel: linkedWorkspaceChannel(ch),
+    features: [for (final feature in WorkspaceFeature.values) if (w.offers(feature)) feature.name],
+    threads: n is AccountHelper && n.discordThreadActions, connected: ws?.connected ?? false,
+  );
   showChoices(context, anchor: anchor, title: '#${ch.name}', choices: [
-    if (n is AccountHelper && n.id == 'slack' && ch.member && !ch.archived && ch.unread > 0)
+    if (n is AccountHelper && actions.contains('read'))
       Choice('Mark as read', Lucide.checkCheck, () => n.markSlackChatRead(chatId)),
-    if (n is AccountHelper && n.discordThreadActions && !ch.thread && ch.member && !ch.archived) ...[
-      if (n.canStartThread(chatId) && !ch.announce)
+    if (n is AccountHelper) ...[
+      if (actions.contains('thread') && n.canStartThread(chatId))
         Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId)),
-      if (n.canStartThread(chatId, private: true))
+      if (actions.contains('privateThread') && n.canStartThread(chatId, private: true))
         Choice('Start private thread', Lucide.lock, () => _askDiscordThread(context, n, chatId, private: true)),
-      if (ch.canBrowseThreads)
+      if (actions.contains('archives'))
         Choice('Archived threads', Lucide.archive, () => openWorkspacePage(context,
           DiscordArchivePage(network: n, parent: chatId, title: ch.name, includePrivate: !ch.announce), 'archives:$chatId')),
     ],
-    if (w.offers(WorkspaceFeature.people)) Choice('Members', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws?.id ?? '', channel: chatId), 'members:$chatId')),
-    if (w.offers(WorkspaceFeature.pins)) Choice('Pinned messages', Lucide.pin, () => openWorkspacePage(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
-    if (w.offers(WorkspaceFeature.topic) && !ch.thread) Choice('Change the topic', Lucide.pencil, () => askCircleWords(context, title: 'Topic of #${ch.name}', initial: ch.topic, hint: 'No topic', then: (topic) => w.setTopic(chatId, topic).catchError((Object e) {
+    if (actions.contains('people')) Choice('Members', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws?.id ?? '', channel: chatId), 'members:$chatId')),
+    if (actions.contains('pins')) Choice('Pinned messages', Lucide.pin, () => openWorkspacePage(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
+    if (actions.contains('topic')) Choice('Change the topic', Lucide.pencil, () => askCircleWords(context, title: 'Topic of #${ch.name}', initial: ch.topic, hint: 'No topic', then: (topic) => w.setTopic(chatId, topic).catchError((Object e) {
           if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
-    if (w.offers(WorkspaceFeature.purpose)) Choice('Change what it\'s for', Lucide.info, () => askCircleWords(context, title: 'What #${ch.name} is for', initial: ch.purpose, hint: 'Nothing said', then: (purpose) => w.setPurpose(chatId, purpose).catchError((Object e) {
+    if (actions.contains('purpose')) Choice('Change what it\'s for', Lucide.info, () => askCircleWords(context, title: 'What #${ch.name} is for', initial: ch.purpose, hint: 'Nothing said', then: (purpose) => w.setPurpose(chatId, purpose).catchError((Object e) {
           if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
     // Discord's channels have no joining: a channel is the server's, there to read where it may be seen.
     ...more,
     if (ws != null && ws.url.isNotEmpty && n.id == 'discord') Choice('Open in Discord', Lucide.externalLink, () => Sms.instance.openLink('${ws.url}/${chatId.split(':').last}')),
-    if (w.offers(WorkspaceFeature.browse) && ch.member)
+    if (actions.contains('leave'))
       Choice('Leave #${ch.name}', Lucide.logOut, () async {
         try {
           await w.leave(chatId);
@@ -111,7 +126,7 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
           if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }
       }, danger: true)
-    else if (w.offers(WorkspaceFeature.browse))
+    else if (actions.contains('join'))
       Choice('Join #${ch.name}', Lucide.doorOpen, () => _join(context, n, chatId)),
   ]);
 }
@@ -204,6 +219,8 @@ class WorkspaceChannelsPage extends StatefulWidget implements UsagePage {
 class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
   final _query = TextEditingController();
   List<WorkspaceChannel>? _all;
+  Object? _browseKey;
+  Future<List<String>>? _browse;
   String? _error;
   bool _archived = false;
   final Set<String> _joining = {};
@@ -280,17 +297,16 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final q = _query.text.trim().toLowerCase().replaceFirst('#', '');
+    final q = core.panelChannelQuery(_query.text);
     final all = _all;
-    final shown = all == null
-        ? const <WorkspaceChannel>[]
-        : ([
-            for (final c in all)
-              if ((_archived || !c.archived) && (q.isEmpty || c.name.toLowerCase().contains(q) || c.topic.toLowerCase().contains(q) || c.purpose.toLowerCase().contains(q))) c,
-          ]..sort((a, b) => b.members.compareTo(a.members)));
+    final key = (all, q, _archived);
+    if (all != null && _browseKey != key) {
+      _browseKey = key;
+      _browse = core.workspaceBrowse(channels: all.map(linkedWorkspaceChannel).toList(), query: q, archived: _archived);
+    }
     return _Page(
       title: 'Channels'.t,
-      subtitle: all == null ? null : '${all.where((c) => !c.archived).length} channels',
+      subtitle: all == null ? null : '${core.workspaceOpenCount([for (final c in all) c.archived])} channels',
       actions: [
         IconTap(key: const ValueKey('channels-archived'), icon: Lucide.archive, label: _archived ? 'Hide archived channels'.t : 'Show archived channels'.t, color: _archived ? t.color('app-accent') : null, onPressed: () => setState(() => _archived = !_archived)),
         IconTap(key: const ValueKey('channels-new'), icon: Lucide.plus, label: 'New channel'.t, onPressed: () => showChoices(context, title: 'New channel'.t, choices: [
@@ -303,13 +319,18 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
           ? _Said(_error!, danger: true)
           : all == null
               ? BonedList(label: 'Loading', count: 14, fill: true, row: (context, i) => _row(WorkspaceChannel(chatId: 'bone-$i', name: boneWords(12, i), purpose: boneWords(26, i + 3), members: 10 + i, member: i % 3 != 2)))
-              : shown.isEmpty
+              : FutureBuilder<List<String>>(future: _browse, builder: (context, result) {
+                if (!result.hasData) return const SizedBox.shrink();
+                final byId = {for (final c in all) c.chatId: c};
+                final shown = [for (final id in result.data!) ?byId[id]];
+                return shown.isEmpty
                   ? _Said(q.isEmpty ? 'No channels'.t : 'No channel has "$q" in it')
                   : ListView.builder(
                       padding: EdgeInsets.only(bottom: t.space(6) + MediaQuery.paddingOf(context).bottom),
                       itemCount: shown.length,
                       itemBuilder: (context, i) => _row(shown[i]),
-                    ),
+                    );
+              }),
     );
   }
 }
@@ -374,10 +395,11 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
   String _lastQuery = '';
 
   void _typed() {
-    final q = _query.text.trim();
+    final q = core.screenForm(text: _query.text, busy: false, allowEmpty: true)!;
     if (q == _lastQuery) return;
     _lastQuery = q;
-    if (widget.channel != null) {
+    final delay = core.panelPeopleDelay(widget.channel != null);
+    if (delay == null) {
       setState(() {});
       return;
     }
@@ -388,7 +410,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
       _people = null;
     });
     _typing?.cancel();
-    _typing = Timer(const Duration(milliseconds: 300), () => unawaited(_find()));
+    _typing = Timer(Duration(milliseconds: delay), () => unawaited(_find()));
   }
 
   Future<void> _find({bool more = false}) async {
@@ -406,12 +428,12 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
           _next = page.next;
         });
       } else {
-        final list = await _w.members(widget.workspace, query: _query.text.trim());
+        final list = await _w.members(widget.workspace, query: core.screenForm(text: _query.text, busy: false, allowEmpty: true)!);
         if (!mounted || ask != _asked) return;
         added = list;
         setState(() => _people = list);
       }
-      final ids = [for (final p in added) if (p.presence.isEmpty && !p.bot) p.id];
+      final ids = core.screenWorkspacePresence([for (final p in added) (id: p.id, known: p.presence.isNotEmpty, bot: p.bot)]);
       if (ids.isNotEmpty) {
         unawaited(_w.presence(widget.workspace, ids).then((_) {
           if (mounted && ask == _asked) setState(() {});
@@ -445,11 +467,12 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final q = _query.text.trim().toLowerCase();
-    final people = [
-      for (final p in _people ?? const <WorkspaceMember>[])
-        if (widget.channel == null || q.isEmpty || p.name.toLowerCase().contains(q) || p.handle.toLowerCase().contains(q)) p,
-    ];
+    final source = _people ?? const <WorkspaceMember>[];
+    final indexes = core.panelFilterPeople(
+      channel: widget.channel != null, query: _query.text,
+      people: [for (final p in source) (name: p.name, handle: p.handle)],
+    );
+    final people = [for (final i in indexes) source[i]];
     final ch = widget.channel == null ? null : _w.channelOf(widget.channel!);
     return ListenableBuilder(
       listenable: _told,
@@ -663,7 +686,7 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
     final status = [if (p.statusEmoji.isNotEmpty) slackEmoji(p.statusEmoji), if (p.statusText.isNotEmpty) p.statusText].join(' ');
     final local = localTimeIn(p.tz);
     return GhostPage(
-      title: p.name,
+      title: 'Profile'.t,
       body: ListView(
         padding: EdgeInsets.only(bottom: t.space(8) + MediaQuery.paddingOf(context).bottom),
         children: [
@@ -675,7 +698,7 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
           SizedBox(height: t.space(1)),
           Center(
             child: Text(
-              [if (p.handle.isNotEmpty) '@${p.handle}', on ? 'Active'.t : 'Away'.t].join(' · '),
+              [if (p.handle.isNotEmpty) '@${p.handle}', if (on) 'Active'.t].join(' · '),
               style: pageText(t, t.fontSize('xs'), color: on ? t.online : t.color('app-ink-3')),
             ),
           ),
@@ -706,19 +729,8 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
 /// The time now where [tz] is ("14:05, Europe/London"), from the zone's name alone: Dart knows only this device's zone,
 /// so a handful of the common ones are kept here by their offset in winter; null for one not known.
 String? localTimeIn(String tz) {
-  if (tz.isEmpty) return null;
-  const winter = {
-    'Europe/London': 0, 'Europe/Dublin': 0, 'Europe/Lisbon': 0, 'Europe/Paris': 1, 'Europe/Berlin': 1, 'Europe/Madrid': 1, 'Europe/Rome': 1,
-    'Europe/Amsterdam': 1, 'Europe/Stockholm': 1, 'Europe/Warsaw': 1, 'Europe/Athens': 2, 'Europe/Kiev': 2, 'Europe/Kyiv': 2, 'Europe/Istanbul': 3,
-    'Europe/Moscow': 3, 'Asia/Dubai': 4, 'Asia/Kolkata': 5, 'Asia/Calcutta': 5, 'Asia/Singapore': 8, 'Asia/Shanghai': 8, 'Asia/Hong_Kong': 8,
-    'Asia/Tokyo': 9, 'Asia/Seoul': 9, 'Australia/Sydney': 11, 'Pacific/Auckland': 13, 'America/New_York': -5, 'America/Toronto': -5,
-    'America/Chicago': -6, 'America/Denver': -7, 'America/Phoenix': -7, 'America/Los_Angeles': -8, 'America/Sao_Paulo': -3,
-    'America/Mexico_City': -6, 'UTC': 0,
-  };
-  final hours = winter[tz];
-  if (hours == null) return null;
-  final at = DateTime.now().toUtc().add(Duration(hours: hours));
-  return '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}, ${tz.split('/').last.replaceAll('_', ' ')}';
+  final now = DateTime.now().toUtc();
+  return core.workspaceProfileClock(tz, now.hour * 60 + now.minute);
 }
 
 // --- search, pins, emoji -------------------------------------------------------------------------------------------
@@ -734,6 +746,12 @@ class DiscordThreadDirectory extends StatefulWidget {
   State<DiscordThreadDirectory> createState() => _DiscordThreadDirectoryState();
 }
 
+bool _panelAvailable(AccountHelper n, InboxWorkspace team, {required bool current, required bool activity}) => core.panelAccess(
+  (team: team.id, me: team.me, ready: n.state == InboxState.ready, current: current,
+   synced: n.synced(team.id), hidden: n.hidden(team.id), activity: activity),
+  [for (final w in n.workspaces) (id: w.id, me: w.me, connected: w.connected, muted: w.mutedNow)],
+);
+
 class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
   late final epoch = widget.network.accessEpoch;
   late var data = widget.network.threadDirectory(widget.team.id);
@@ -744,12 +762,7 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
     builder: (context, _) {
       final n = widget.network;
       final team = widget.team;
-      bool current() =>
-          n.accessEpoch == epoch &&
-          n.state == InboxState.ready &&
-          n.synced(team.id) &&
-          !n.hidden(team.id) &&
-          n.workspaces.any((w) => w.id == team.id && w.me == team.me && w.connected);
+      bool current() => _panelAvailable(n, team, current: n.accessEpoch == epoch, activity: false);
       return GhostPage(
         title: 'Threads & forums',
         subtitle: team.name,
@@ -758,77 +771,83 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
           builder: (context, snap) {
             if (!current() || snap.hasError) return const Center(child: Text('Server unavailable.'));
             final entries = snap.data;
-            if (entries == null) return const Center(child: Text('Loading threads…'));
             final rows = <Widget>[];
-            for (final e in entries) {
+            for (final e in entries ?? const <Map<String, Object?>>[]) {
               final id = '${e['id']}';
-              if (!RegExp(r'^\d+$').hasMatch(id)) continue;
-              final chat = 'guild:${team.id}:$id';
-              final forum = e['kind'] == 'forum';
               final archived = e['archived'] == true;
               final locked = e['locked'] == true;
+              final plan = core.panelDirectory(team: team.id, id: id, parent: "${e['parent']}", flags: (
+                actions: n.discordThreadActions, archived: archived, forum: e['kind'] == 'forum', locked: locked,
+                canReopen: e['can_reopen'] == true, browse: e['can_browse_threads'] == true,
+              ));
+              if (plan == null) continue;
+              final chat = plan.chat, parent = plan.parent, reopen = plan.reopen;
               final title = '${e['name']}';
-              final parent = 'guild:${team.id}:${e['parent']}';
-              final reopen = n.discordThreadActions && archived && e['can_reopen'] == true;
-              final label = switch (e['kind']) {
-                'forum' => e['can_post'] == true ? 'New post in Discord' : 'Forum in Discord',
-                _ when reopen => locked ? 'Reopen locked thread' : 'Reopen',
-                _ when locked => 'Locked',
-                _ when archived => 'Archived',
-                _ => 'Thread',
+              final line = switch (e['kind']) {
+                'forum' => e['can_post'] == true ? 'New post in Discord'.t : 'Forum in Discord'.t,
+                _ when reopen => locked ? 'Reopen locked thread'.t : 'Reopen'.t,
+                _ when locked => 'Locked'.t,
+                _ when archived => 'Archived'.t,
+                _ => '',
               };
               rows.add(
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: WorkspaceButton(
-                    onPressed: n.discordThreadActions && archived && !reopen
-                        ? null
-                        : () async {
-                            if (!current()) return;
-                            if (reopen) {
-                              final opened = await _askDiscordThread(context, n, parent, archived: e);
-                              if (mounted && opened != null && current()) {
-                                final updated = n.threadDirectory(team.id);
-                                setState(() {
-                                  data = updated;
-                                });
-                              }
-                              return;
+                WorkspaceChatTile(
+                  key: ValueKey('directory-$id'),
+                  network: n.id,
+                  icon: Lucide.messageSquare,
+                  name: title,
+                  line: line,
+                  onPress: plan.disabled
+                      ? null
+                      : () async {
+                          if (!current()) return;
+                          if (reopen) {
+                            final opened = await _askDiscordThread(context, n, parent, archived: _archiveRow(e));
+                            if (mounted && opened != null && current()) {
+                              final updated = n.threadDirectory(team.id);
+                              setState(() {
+                                data = updated;
+                              });
                             }
-                            if (!forum && !archived && (!locked || n.discordThreadActions) && n.channelOf(chat)?.member == true) {
-                              openWorkspaceChat(context, n, chat, title: title);
-                              return;
-                            }
-                            Sms.instance.openLink('https://discord.com/channels/${team.id}/$id');
-                          },
-                    child: Flexible(child: Text('$title · $label', overflow: TextOverflow.ellipsis)),
-                  ),
+                            return;
+                          }
+                          if (plan.local && n.channelOf(chat)?.member == true) {
+                            openWorkspaceChat(context, n, chat, title: title);
+                            return;
+                          }
+                          Sms.instance.openLink(plan.url);
+                        },
                 ),
               );
-              if (forum && n.discordThreadActions && e['can_browse_threads'] == true) {
+              if (plan.archives) {
                 rows.add(
-                  WorkspaceButton(
-                    small: true,
-                    onPressed: () => openWorkspacePage(
+                  WorkspaceChatTile(
+                    network: n.id,
+                    icon: Lucide.archive,
+                    name: 'Archived posts in {title}'.tf({'title': title}),
+                    onPress: () => openWorkspacePage(
                       context,
                       DiscordArchivePage(network: n, parent: chat, title: title, includePrivate: false),
                       'archives:$chat',
                     ),
-                    child: Flexible(child: Text('Archived posts in $title', overflow: TextOverflow.ellipsis)),
                   ),
                 );
               }
             }
+            Widget said(String words) => Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(words));
             return ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(vertical: 16),
               children: [
-                Text(
+                said(
                   n.discordThreadActions
                       ? 'For older threads, choose Archived threads in the channel menu.'
                       : 'Known threads and forums in this server. Replying in Discord can reopen an archived thread.',
                 ),
                 const SizedBox(height: 12),
-                if (rows.isEmpty) const Text('No threads or forums available.'),
+                if (entries == null)
+                  BonedList(count: 8, row: (context, i) => WorkspaceChatTile(network: n.id, icon: Lucide.messageSquare, name: boneWords(12, i), onPress: () {}))
+                else if (rows.isEmpty)
+                  said('No threads or forums available.'.t),
                 ...rows,
               ],
             );
@@ -857,11 +876,7 @@ class _WorkspaceActivityState extends State<WorkspaceActivity> {
     builder: (context, _) {
       final n = widget.network;
       final team = widget.team;
-      final available =
-          n.state == InboxState.ready &&
-          n.synced(team.id) &&
-          !n.hidden(team.id) &&
-          n.workspaces.any((w) => w.id == team.id && w.me == team.me && w.connected && !w.mutedNow);
+      final available = _panelAvailable(n, team, current: true, activity: true);
       final followed = {
         for (final source in n.sources.forOwner(n.id, team.me, team.id))
           if (source.watching && source.ref.check(n, WorkspaceEffect.openSource) == WorkspaceResult.completed)
@@ -871,33 +886,26 @@ class _WorkspaceActivityState extends State<WorkspaceActivity> {
       if (available) {
         for (final chat in n.shownChats) {
           final ch = n.channelOf(chat.id);
-          if (n.workspaceOf(chat.id)?.id != team.id || chat.muted || ch?.member == false || ch?.archived == true || ch?.muted == true) continue;
-          final all = n.shownMessages(chat.id);
-          final mine = {
-            for (final m in all)
-              if (m.mine) m.id,
-          };
-          final origin = n.threadOrigin(chat.id);
-          final repliedInChild = origin != null && n.shownMessages(origin.$1).any((m) => m.id == origin.$2 && m.mine);
-          final hits = <String, InboxMessage>{};
-          for (final m in all) {
-            if (m.mine || m.event || n.isBlocked(m.senderId)) continue;
-            final parent = m.thread ?? m.replyTo;
-            final direct = m.mentioned;
-            final reply = repliedInChild || mine.contains(parent) || m.replyAuthor == team.me;
-            final watched = followed.contains((chat.id, parent)) || (origin != null && followed.contains(origin));
-            if (!(switch (filter) {
-              1 => direct,
-              2 => reply,
-              3 => watched,
-              _ => direct || reply || watched,
-            })) {
-              continue;
-            }
-            final key = m.thread ?? m.id;
-            if (hits[key]?.unreadReply != true) hits[key] = m;
+          if (!core.panelActivity(
+            team: team.id, workspace: n.workspaceOf(chat.id)?.id, quiet: chat.muted, member: ch?.member,
+            archived: ch?.archived, muted: ch?.muted,
+          )) {
+            continue;
           }
-          for (final m in hits.values.toList().reversed) {
+          final all = n.shownMessages(chat.id);
+          final origin = n.threadOrigin(chat.id);
+          final hits = core.workspaceMentions(
+            messages: [for (final m in all) (
+              id: m.id, mine: m.mine, event: m.event, blocked: n.isBlocked(m.senderId),
+              thread: m.thread, reply: m.replyTo, author: m.replyAuthor, mentioned: m.mentioned, unread: m.unreadReply,
+            )],
+            me: team.me, filter: filter, followed: [for (final f in followed) if (f.$1 == chat.id) f.$2],
+            mineAtOrigin: origin != null && core.workspaceOriginMine(origin.$2, [for (final m in n.shownMessages(origin.$1)) (id: m.id, mine: m.mine)]),
+            watchOrigin: origin != null && followed.contains(origin),
+          );
+          final messages = {for (final m in all) m.id: m};
+          for (final id in hits) {
+            final m = messages[id]!;
             rows.add(_FoundRow(key: ValueKey((chat.id, m.id)), network: n, chatId: chat.id, message: m));
           }
         }
@@ -1032,8 +1040,8 @@ class _WorkspaceSearchPageState extends State<WorkspaceSearchPage> {
   }
 
   Future<void> _search() async {
-    final q = _query.text.trim();
-    if (q.isEmpty) return;
+    final q = core.screenForm(text: _query.text, busy: false, allowEmpty: false);
+    if (q == null) return;
     final ask = ++_asked;
     setState(() {
       if (_foundFor != q) _found = null;
@@ -1218,8 +1226,8 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _query.text.trim().toLowerCase().replaceAll(':', '');
-    final shown = [for (final e in _all ?? const <WorkspaceEmoji>[]) if (q.isEmpty || e.name.contains(q)) e];
+    final all = _all ?? const <WorkspaceEmoji>[];
+    final shown = [for (final i in core.workspaceEmoji(_query.text, [for (final e in all) e.name])) all[i]];
     return _Page(
       title: 'Custom emoji'.t,
       subtitle: _all == null ? null : '${_all!.length}',
@@ -1293,7 +1301,9 @@ WorkspaceChatPlace? workspaceChatPlace(InboxNetwork n, String chatId) {
   final ws = w?.workspaceOf(chatId);
   if (w == null || ws == null) return null;
   final ch = w.channelOf(chatId);
-  final title = n.chats.where((c) => c.id == chatId).firstOrNull?.title ?? (ch == null ? chatId : '#${ch.name}');
+  final chats = n.chats;
+  final index = core.threadIndex([for (final c in chats) c.id], chatId);
+  final title = index == null ? (ch == null ? chatId : '#${ch.name}') : chats[index].title;
   return WorkspaceChatPlace(
     network: n.id,
     workspace: ws.id,
@@ -1347,18 +1357,16 @@ class WorkspaceChatBar extends StatelessWidget {
     final typing = w.typingIn(chatId);
     final place = workspaceChatPlace(network, chatId);
     final plugins = place == null ? const <Widget>[] : PluginRegistry.instance.widgetsIn(Slots.workspaceAboveComposer, context, place, AppStore(AppState.of(context)));
-    final words = switch (typing.length) {
-      0 => '',
-      1 => '${typing[0]} is typing…',
-      2 => '${typing[0]} and ${typing[1]} are typing…',
-      _ => 'Several people are typing…'.t,
-    };
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ...plugins,
-      if (words.isNotEmpty)
+      // Its line is there while nobody types too, so the chat over it stays where it is as they begin and stop.
+      if (workspaceCanWrite(network, chatId))
         Padding(
-          padding: EdgeInsets.only(bottom: t.space(1), left: t.space(1)),
-          child: Text(words, key: const ValueKey('workspace-typing'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          padding: EdgeInsetsDirectional.only(bottom: t.space(1), start: t.space(1)),
+          child: ExcludeSemantics(
+            excluding: typing.isEmpty,
+            child: Text(typing.isEmpty ? '\u00a0' : typingWords(typing), key: const ValueKey('workspace-typing'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          ),
         ),
       if (ch != null && !ch.member && !ch.archived)
         Container(
@@ -1388,7 +1396,7 @@ class WorkspaceChatBar extends StatelessWidget {
       else if (ch != null && ch.slowmode > 0)
         Padding(
           key: const ValueKey('workspace-slowmode'),
-          padding: EdgeInsets.only(bottom: t.space(1), left: t.space(1)),
+          padding: EdgeInsetsDirectional.only(bottom: t.space(1), start: t.space(1)),
           child: Text('Slowmode: one message every ${slowmodeWords(ch.slowmode)}', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         ),
     ]);
@@ -1399,7 +1407,7 @@ class WorkspaceChatBar extends StatelessWidget {
 /// one it may only read.
 bool workspaceCanWrite(InboxNetwork n, String chatId) {
   final ch = workspacesOf(n)?.channelOf(chatId);
-  return ch == null || (ch.member && !ch.archived && ch.canSend);
+  return core.workspaceWrite(ch == null ? null : linkedWorkspaceChannel(ch));
 }
 
 /// A slowmode's wait in words: "10 seconds", "5 minutes", "1 hour".
@@ -1420,12 +1428,14 @@ List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, Strin
   if (w == null || ws == null || m.state == 'sending') return [?original];
   final place = WorkspaceMessagePlace(network: n.id, workspace: ws.id, chat: chatId, message: m.id, text: m.text, from: m.senderId, mine: m.mine, thread: m.thread);
   final reg = PluginRegistry.instance;
+  final thread = n is AccountHelper
+      ? core.screenSourceThread(canStart: n.canStartThread(chatId), url: url != null, child: n.childThread(chatId, m.id) != null, local: n.discordThreadActions)
+      : core.SourceThread.none;
   return [
-    if (n is AccountHelper && n.canStartThread(chatId) && url != null && n.childThread(chatId, m.id) == null)
-      if (n.discordThreadActions)
-        Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId, message: m))
-      else
-        Choice('Start thread in Discord', Lucide.messageSquare, () => Sms.instance.openLink(url), hint: 'Opens this message to finish in Discord.'),
+    if (thread == core.SourceThread.local && n is AccountHelper)
+      Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId, message: m))
+    else if (thread == core.SourceThread.external && url != null)
+      Choice('Start thread in Discord', Lucide.messageSquare, () => Sms.instance.openLink(url), hint: 'Opens this message to finish in Discord.'),
     ?original,
     ...sourceChoices(context, n, chatId, m),
     if (w.offers(WorkspaceFeature.pins))
@@ -1459,8 +1469,10 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
 
   // The tool can finish work after it has been disabled, or after switching
   // accounts. Check host effects even for tools with no message selection.
-  bool get _available => context.mounted && identical(registry, PluginRegistry.instance) &&
-      _authorized() && (_helper == null || _helper.accessEpoch == _epoch);
+  bool get _available => core.workspaceTools(
+    mounted: context.mounted, current: identical(registry, PluginRegistry.instance),
+    authorized: _authorized(), fresh: _helper?.accessEpoch == _epoch,
+  );
 
   bool get _active => _available && _helper != null &&
       selected?.check(_helper, WorkspaceEffect.openSource) == WorkspaceResult.completed;
@@ -1481,9 +1493,10 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
 
   @override
   WorkspaceResult removeSource(String handle) {
-    final source = _items.where((s) => s.ref.handle == handle).firstOrNull;
-    if (source == null) return WorkspaceResult.denied;
-    _helper!.sources.remove(source);
+    final items = _items;
+    final index = matchWorkspaceSource(items, handle).previous;
+    if (index == null) return WorkspaceResult.denied;
+    _helper!.sources.remove(items[index]);
     return WorkspaceResult.completed;
   }
 
@@ -1513,7 +1526,7 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   @override
   Future<WorkspaceResult> saveSelected(String label, {bool follow = false}) async {
     final ref = selected;
-    if (ref == null || ref.message.isEmpty || label.trim().isEmpty || label.length > 80) return WorkspaceResult.denied;
+    if (ref == null || !core.screenCanSaveSource(ref.message, label)) return WorkspaceResult.denied;
     var saved = WorkspaceResult.cancelled;
     final result = await _confirm(ref,follow ? WorkspaceEffect.follow : WorkspaceEffect.save,
         follow ? 'Save and follow changes on this device' : 'Save on this device',(){
@@ -1525,10 +1538,13 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
 
   @override
   Future<WorkspaceResult> openSource(String handle) async {
-    final item = _items.where((i)=>i.ref.handle==handle).firstOrNull;
-    final ref = selectedHandle == handle ? selected : item?.ref;
-    if (ref==null || item?.change==SelectedChange.deleted) return WorkspaceResult.stale;
-    return _confirm(ref,WorkspaceEffect.openSource,'Open source',(){
+    final items = _items;
+    final match = matchWorkspaceSource(items, handle, selected: selectedHandle);
+    final index = match.previous;
+    final item = index == null ? null : items[index];
+    final ref = match.selected ? selected : item?.ref;
+    if (ref == null || !match.open) return WorkspaceResult.stale;
+    return _confirm(ref,WorkspaceEffect.openSource,'Open original'.t,(){
       if (item!=null && !_items.contains(item)) return false;
       push<void>(context,(_)=>InboxChatScreen(network:_helper!,chatId:ref.chat,source:ref.message.isEmpty ? null : ref));
       return true;
@@ -1539,8 +1555,8 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   Future<WorkspaceResult> previewDraft(String text) async {
     final ref = selected;
     final before = draft?.call();
-    if (ref==null || before==null || insert==null || text.trim().isEmpty || text.length>1800) return WorkspaceResult.denied;
-    final next = before.isEmpty ? text : '$before\n$text';
+    if (ref==null || before==null || insert==null || !core.workspaceDraft(text, true)) return WorkspaceResult.denied;
+    final next = core.screenWorkspacePreview(before, text);
     return _confirm(ref,WorkspaceEffect.draft,'Insert draft',()=>insert!(before,next),preview:next);
   }
   final PluginRegistry registry;

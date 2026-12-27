@@ -132,7 +132,7 @@ void main() {
       ));
 
       final appearanceEntries = pageEntries(appearance.page(ctx, model)).map((e) => e.$1).toList();
-      expect(appearanceEntries, containsAll(['Mode', 'Look', 'Font', 'Text size', 'Animations', 'Chat background', 'Emoji & effects']));
+      expect(appearanceEntries, containsAll(['Mode', 'Manage looks', 'Font', 'Text size', 'Animations', 'Chat background', 'Emoji & effects']));
 
       final notifEntries = pageEntries(notifications.page(ctx, model)).map((e) => e.$1).toList();
       expect(notifEntries, containsAll(['Message previews', 'Copy code button', 'Mentions in spaces', 'Joins in circles', 'Android alerts']));
@@ -156,6 +156,7 @@ void main() {
         'Privacy & security',
         'Storage',
         'Devices & chat apps',
+        'Work apps',
         'Routes & VPN',
         'General',
       ]);

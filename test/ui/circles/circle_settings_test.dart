@@ -23,6 +23,8 @@ import 'package:glacier/glacier.dart';
 import '../../../tool/l10n.dart' as l10n;
 
 
+import '../../support/circle_records.dart';
+import '../../support/relay_words.dart';
 import '../../support/list_harness.dart' show settle;
 
 /// A circle's settings as Discord's server settings: the tri toggle a space's overrides are set with, the roles'
@@ -61,7 +63,7 @@ class _Cast {
   /// may write there, guests may not, everyone may not invite).
   Future<Circle> circle() async {
     final ownerKey = NetCrypto.hex(owner.public);
-    final grant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, maya.id)));
+    final grant = NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, maya.id)));
     final base = CircleManifest(owner: ownerKey, version: 1, name: 'Book Club', hue: 'coral', icon: 'book', spaces: [general, lounge, shelf], adminGrants: {maya.id: grant});
     final roled = base.next(extra: base.withRoles(roles: [leads, mods, readers, guests], assignments: {maya.id: [leads.id], theo: [mods.id, readers.id], sam: [readers.id], riley: [guests.id]}));
     final m = await _sign(roled.next(extra: roled.withOverrides({
@@ -97,7 +99,7 @@ void main() {
     installSettingsStyles(sheet);
     final c = (await tester.runAsync(cast.circle))!;
     Circles.instance.signerOverride = KeysSigner(as ?? cast.owner);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     Circles.instance.noteSeen(c, {cast.maya.id: 'Maya Chen', cast.theo: 'Theo Park', cast.sam: 'Sam Rivera', cast.riley: 'Riley'});
     addTearDown(() async {
       Circles.instance.signerOverride = null;
@@ -379,8 +381,6 @@ void main() {
   // The pictures: light and dark, a phone and a wide window.
   // B6: "Renew this circle's key", on the Overview for the owner and admins only.
   group('renew this circle\'s key', () {
-    setUp(() => Circles.instance.keys = CircleKeys.fresh());
-    tearDown(() => Circles.instance.keys = null);
     final row = find.byKey(const ValueKey('circle-renew-key'));
 
     testWidgets('the owner has it; pressed, a new key is made and said', (tester) async {
@@ -389,13 +389,13 @@ void main() {
       await pump(tester, CircleSettingsPage(seed: c.seed), size: const Size(1180, 1400));
       expect(row, findsOneWidget);
       expect(find.text('Renew this circle\'s key'), findsOneWidget);
-      final was = Circles.instance.keys!.newest(c.seed)?.epoch ?? 0;
+      final was = Circles.instance.keyOf(c);
       await tester.ensureVisible(row);
       await tester.pump();
       await tester.tap(row);
-      await _until(tester, () => (Circles.instance.keys!.newest(c.seed)?.epoch ?? 0) > was && !Circles.instance.renewingKey(c));
+      await _until(tester, () => Circles.instance.keyOf(c) > was && !Circles.instance.renewingKey(c));
       await settle(tester);
-      expect(Circles.instance.keys!.newest(c.seed)!.epoch, was + 1);
+      expect(Circles.instance.keyOf(c), was + 1);
       expect(find.text('Book Club has a new key'), findsOneWidget);
     });
 
@@ -407,6 +407,7 @@ void main() {
       await pump(tester, CircleSettingsPage(seed: c.seed), size: const Size(1180, 1400));
       expect(row, findsOneWidget);
       Circles.instance.signerOverride = KeysSigner(NetKeys.generate());
+      await Circles.instance.settled;
       expect(Circles.instance.mayRenewKey(c), isFalse);
       expect(circleSettingsShown(c), isNot(contains(CircleSettingsSection.overview)));
     });
@@ -548,6 +549,14 @@ void main() {
         CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),
         size: wide,
       );
+      expect(find.text('Admins'), findsNothing, reason: 'five people need no filter');
+      Circles.instance.noteSeen(c, {for (var i = 10; i < 20; i++) 'a$i': 'Guest $i'});
+      await pump(
+        tester,
+        CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),
+        size: wide,
+        key: 'fifteen',
+      );
       await tap(tester, find.text('Admins').last);
       expect(key('circle-person-${cast.sam}'), findsNothing);
       expect(key('circle-person-${cast.maya.id}'), findsOneWidget);
@@ -600,7 +609,7 @@ void main() {
       await changed(tester, c, (now) => space(now).section == 'Meetups');
       await tap(tester, key('space-slow'));
       await tap(tester, find.text('One message every 5 seconds'));
-      await changed(tester, c, (now) => slowModeOf(space(now)) == 5);
+      await changed(tester, c, (now) => space(now).slow == 5);
       await tap(tester, key('space-rename'));
       await words(tester, 'Planning');
       await changed(tester, c, (now) => space(now).name == 'Planning');
@@ -609,7 +618,7 @@ void main() {
       await changed(tester, c, (now) => space(now).kind == SpaceKind.text);
       final kept = space(Circles.instance.bySeed(c.seed)!);
       expect(kept.section, 'Meetups');
-      expect(slowModeOf(kept), 5);
+      expect(kept.slow, 5);
     });
 
     testWidgets('an invite copies the full local link and rejects invalid words before contacting the relay', (tester) async {
@@ -640,7 +649,7 @@ void main() {
         final cast = _Cast();
         final c = await join(tester, cast, as: deleting ? null : cast.maya);
         final other = (await tester.runAsync(_Cast().circle))!;
-        Circles.instance.join(other);
+        await Circles.instance.join(other);
         await pump(
           tester,
           CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),

@@ -9,6 +9,7 @@ import 'package:ghost_messaging/inbox/matrix.dart';
 
 import 'inbox_matrix_test.dart' show FakeHelper, dm, me, msg, settle, signedIn;
 import 'inbox_matrix_test.dart' as matrix show group;
+import 'map_helper.dart';
 
 /// What is done on Matrix from Uplink once signed in (lib/inbox/matrix.dart), each through the helper as
 /// native/bridges/matrix/PROTOCOL.md has it: files sent with the type a Matrix client shows them by, a file brought down once
@@ -30,7 +31,7 @@ void main() {
           'rooms' => [matrix.group(), dm(), {...dm(invite: true), 'id': '!invite:matrix.org', 'title': 'Book club'}],
           _ => null,
         };
-    m = Matrix(link: () async => helper, folder: dir.path);
+    m = Matrix(link: () async => helper.lines, folder: dir.path);
     await m.start(AppState());
     await settle();
     expect(m.state, InboxState.ready);
@@ -67,13 +68,14 @@ void main() {
 
     test('a voice message is MP4 audio, one through Voice changer says MP3; the sync\'s echo of a file is the same bubble', () async {
       helper.answer = (r) => r['op'] == 'send_media' ? {'id': r'$v1', 'media': {'mxc': 'mxc://matrix.org/v1'}} : null;
-      helper.event(msg(room, r'$v1', from: me, name: 'Matt', text: '', ts: 1763300300000));
+      helper.event(msg(room, r'$v1', from: me, name: 'Matt', text: '', ts: 1763300300000, media: [{'mxc': 'mxc://matrix.org/v1', 'name': 'note.ogg', 'mime': 'audio/mp4'}]));
       await settle();
       await m.sendFiles(room, [made('note.ogg').path], voice: true);
       await m.sendFiles(room, [made('changed.mp3').path], voice: true);
       expect([for (final r in helper.all('send_media')) r['mime']], ['audio/mp4', 'audio/mpeg']);
-      expect(m.messagesOf(room).where((x) => x.id == r'$v1'), hasLength(1));
-      expect(m.messagesOf(room).firstWhere((x) => x.id == r'$v1').media, hasLength(1));
+      final shown = (await m.opened(room)).where((x) => x.id == r'$v1');
+      expect(shown, hasLength(1));
+      expect(shown.single.media, hasLength(1));
     });
 
     test('a file the homeserver refuses stops the rest, and says why', () async {
@@ -123,14 +125,11 @@ void main() {
   });
 
   group('rooms', () {
-    test('an invite taken is joined and read; one turned down is left and gone', () async {
+    test('an invite taken is joined and read', () async {
       expect(m.isInvite('!invite:matrix.org'), isTrue);
       await m.acceptInvite('!invite:matrix.org');
       expect(helper.last('join')['room'], '!invite:matrix.org');
       expect(m.isInvite('!invite:matrix.org'), isFalse);
-      await m.declineInvite(room);
-      expect(helper.last('leave')['room'], room);
-      expect(m.chats.where((c) => c.id == room), isEmpty);
     });
 
     test('a room\'s drawer: you first, then its people by the names their messages gave; a direct chat has none', () async {

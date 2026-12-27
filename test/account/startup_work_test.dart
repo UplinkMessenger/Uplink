@@ -1,5 +1,4 @@
 // Work done as the app starts: checking a downloaded helper's bytes and deriving the account's keys.
-// The Mac has a native way for both, which must agree with the portable one. Off a Mac that comparison is not made.
 import 'dart:async';
 import 'dart:io';
 
@@ -7,23 +6,18 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/account_crypto.dart';
-import 'package:ghost_messaging/account/apple_seed.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/platform_info.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const system = MethodChannel('ghost_desktop/system');
   const sms = MethodChannel('ghost_messaging/sms');
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() {
-    messenger.setMockMethodCallHandler(system, null);
     messenger.setMockMethodCallHandler(sms, null);
   });
 
-  test('the Mac checks helper bytes on every start and retries an unavailable check portably', () async {
-    if (!PlatformInfo.isMacOS) return;
+  test('a helper\'s bytes are checked on every start', () async {
     final folder = await Directory.systemTemp.createTemp('uplink-helper-verify-');
     addTearDown(() => folder.delete(recursive: true));
     final bytes = List.generate(270000, (i) => i % 251);
@@ -32,7 +26,7 @@ void main() {
     final file = File('${folder.path}/signal/$digest/test-helper');
     await file.create(recursive: true);
     await file.writeAsBytes(bytes);
-    var checks = 0, downloads = 0;
+    var downloads = 0;
     final store = HelperStore(
       root: folder,
       platform: 'mac-arm64',
@@ -42,38 +36,14 @@ void main() {
         throw const FileSystemException('offline');
       },
     );
-    messenger.setMockMethodCallHandler(system, (call) async {
-      if (call.method != 'helperSha256') return null;
-      expect((call.arguments as Map)['path'], file.path);
-      checks++;
-      if (checks == 2) throw MissingPluginException();
-      if (checks == 3) return 'malformed';
-      return sha256.convert(await file.readAsBytes()).toString();
-    });
     for (var i = 0; i < 3; i++) {
       expect(await store.ensure('signal'), file.path);
     }
     expect(downloads, 0);
     await file.writeAsBytes(bytes.reversed.toList());
     expect(await store.ensure('signal'), isNull);
-    expect(checks, 4);
     expect(downloads, 1);
     expect(await file.exists(), isFalse);
-  });
-
-  test('Mac account setup matches the portable reader and returns a fresh buffer', () {
-    for (final byte in [0, 1, 128, 255]) {
-      final words = AccountCrypto.wordsOf(List.filled(16, byte));
-      final first = macAccountSeed(words);
-      if (!PlatformInfo.isMacOS) {
-        expect(first, isNull);
-        continue;
-      }
-      final expected = AccountCrypto.seedOf(words);
-      expect(first, expected);
-      first!.fillRange(0, first.length, 0);
-      expect(macAccountSeed(words), expected);
-    }
   });
 
   test('concurrent account startup preserves outputs and rechecks the current account', () async {

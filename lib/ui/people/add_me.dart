@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../../art/app_icon.dart';
 import '../../desktop/ui/qr.dart';
@@ -30,7 +31,7 @@ class AddMeSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final link = addMeLink(username, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl));
+    final link = addMeLink(username, id: Net.instance.id, relay: relayForLinks(Net.instance.hubUrl));
     return PaneSection(
       title: 'Your add-me link',
       description: const Tr('Anyone who opens it, or scans the code, can send you a friend request. You still choose whether to accept.'),
@@ -61,7 +62,7 @@ void showAddMeCode(BuildContext context, String username) {
           SignMark(name: username, size: t.lenOf('13rem'), wait: 320),
           SizedBox(height: t.space(4)),
         ],
-        QrView(key: const ValueKey('add-me-code'), data: addMeLink(username, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl)), size: t.lenOf(CallSign.on ? '7rem' : '15rem'), label: 'Your add-me link, as a QR code'),
+        QrView(key: const ValueKey('add-me-code'), data: addMeLink(username, id: Net.instance.id, relay: relayForLinks(Net.instance.hubUrl)), size: t.lenOf(CallSign.on ? '7rem' : '15rem'), label: 'Your add-me link, as a QR code'),
         SizedBox(height: t.space(3)),
         Text('@$username', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
         Text('Scan to add me on Uplink', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
@@ -92,14 +93,17 @@ void askToAdd(BuildContext context, String link, {String? acceptedCode}) {
   final name = addLinkUsername(link);
   if (name == null) return toast(context, 'That add-me link isn\'t complete. Ask for it again.', tone: GlacierToastTone.danger);
   final me = Me.instance;
-  if (me.username == name) return toast(context, 'That\'s your own add-me link.');
   final b = Buddies.instance;
-  final had = b.all.where((x) => x.username == name).firstOrNull;
-  final code = StoreBuild.on ? null : PendingAddLink.localCode(link);
-  final accepted = code != null && code == acceptedCode;
-  final friends = had?.state == 'yes';
-  if (friends && code == null) return toast(context, 'You and @$name are friends already.');
-  if (me.username == null) return toast(context, 'Choose a username first (Settings › Me › Profile), then open the link again.');
+  final i = screenPersonIndex([for (final x in b.all) x.username], name);
+  final had = i == null ? null : b.all[i];
+  final choice = screenAddChoice(
+    name: name, mine: me.username, state: had?.state, store: StoreBuild.on,
+    code: PendingAddLink.localCode(link), accepted: acceptedCode,
+  );
+  if (choice.stop == 'self') return toast(context, "That's your own add-me link.");
+  if (choice.stop == 'already') return toast(context, 'You and @$name are friends already.');
+  if (choice.stop == 'name') return toast(context, 'Choose a username first (Settings › Me › Profile), then open the link again.');
+  final code = choice.code, accepted = choice.accepted, friends = choice.friends;
   // An add-me link names a username, and usernames are kept on each relay apart (GMFB-25): on a relay of one's own the
   // name is looked up there, which may be someone else than whoever shared the link. Since relays talk to each other
   // (docs/network/open-network.md, section 4) someone on another relay can be added too, by @name@their.relay.
@@ -107,7 +111,7 @@ void askToAdd(BuildContext context, String link, {String? acceptedCode}) {
   // The start of their account's name, where the link carries it: the relay's answer must be that key.
   final key = addLinkKey(link);
   // Which relay the link says they are on (lib/friends/add_link.dart): none named is Uplink's own.
-  final plan = addPlan(name, theirs: addLinkRelay(link), mine: relayHostForLinks(net.hubUrl), onDefault: net.onDefaultHub, hubUrl: net.hubUrl, hasKey: key != null, here: (host) => net.homes?.isHere(host) ?? false);
+  final plan = addPlan(name, theirs: addLinkRelay(link), mine: relayForLinks(net.hubUrl), onDefault: net.onDefaultHub, hubUrl: net.hubUrl, hasKey: key != null, here: (host) => net.homes?.isHere(host) ?? false);
   final welcome = me.locked;
   showChoices(context, title: friends ? 'You and @$name are friends already.' : 'Send @$name a friend request?', header: accepted
       ? StardustPass(
@@ -148,12 +152,15 @@ void askToAdd(BuildContext context, String link, {String? acceptedCode}) {
 /// relay as a link would name it, null on Uplink's own ([onDefault]) and for a relay no link can name. [here]:
 /// whether a host is this app's relay under any of its names.
 ({String ask, String? then, String? note}) addPlan(String name, {required String? theirs, required String? mine, required bool onDefault, required String hubUrl, required bool hasKey, required bool Function(String host) here}) {
-  if (theirs != null) {
-    // On the relay this app uses: looked up here, as anyone on it is.
-    if (theirs == mine || here(theirs)) return (ask: name, then: null, note: null);
-    return (ask: '$name@$theirs', then: null, note: addMeOtherRelayWords(theirs, name));
-  }
-  if (onDefault) return (ask: name, then: null, note: null);
-  // A link that names no relay, opened on a relay of one's own: here first; with its key, Uplink's after.
-  return hasKey ? (ask: name, then: '$name@$ghostRelayHost', note: addMeUnnamedWords(hubUrl, name)) : (ask: name, then: null, note: addMeElsewhereWords(hubUrl, name));
+  final plan = screenAddLink(
+    name: name, theirs: theirs, mine: mine, local: theirs != null && theirs != mine && here(theirs),
+    defaultHub: onDefault, key: hasKey, official: ghostRelayHost,
+  );
+  final note = switch (plan.note) {
+    'other' => addMeOtherRelayWords(theirs!, name),
+    'unnamed' => addMeUnnamedWords(hubUrl, name),
+    'elsewhere' => addMeElsewhereWords(hubUrl, name),
+    _ => null,
+  };
+  return (ask: plan.ask, then: plan.fallback, note: note);
 }

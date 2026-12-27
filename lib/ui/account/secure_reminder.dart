@@ -15,6 +15,7 @@
 /// seen on another device of the account does not stop the reminder here until it is done here too.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import '../../account/account.dart';
@@ -28,7 +29,7 @@ const wordsBackedUpKey = 'words_backed_up';
 const secureRemindAtKey = 'secure_remind_at';
 
 /// How long the reminder waits: after sign-up, and after each Later.
-const remindEvery = Duration(days: 15);
+final remindEvery = Duration(milliseconds: core.entryRemindAt(0));
 
 /// Whether this device's account has neither a password of its person's nor its words backed up. Account.noPasswordYet
 /// is true only for a signed-in account made with no password typed; a test gives its own.
@@ -49,13 +50,15 @@ void startSecureReminder(AppState app, {DateTime? now}) => _remindFrom(app, now 
 /// Later: asked again [remindEvery] from [now], not before.
 void secureReminderLater(AppState app, {DateTime? now}) => _remindFrom(app, now ?? DateTime.now());
 
-void _remindFrom(AppState app, DateTime now) => app.set(secureRemindAtKey, '${now.add(remindEvery).millisecondsSinceEpoch}');
+void _remindFrom(AppState app, DateTime now) => app.set(secureRemindAtKey, '${core.entryRemindAt(now.millisecondsSinceEpoch)}');
 
 /// Whether the list shows the reminder at [now]: an account with no password and its words not backed up, once its
 /// date has come (at once where none is kept).
 bool secureReminderDue(AppState app, {DateTime? now}) {
-  if (app.flag(wordsBackedUpKey, fallback: false) || !accountWithoutPassword()) return false;
-  final at = int.tryParse(app.choice(secureRemindAtKey, ''));
-  if (at == null) return true;
-  return !(now ?? DateTime.now()).isBefore(DateTime.fromMillisecondsSinceEpoch(at));
+  return core.entryReminder(
+    now: (now ?? DateTime.now()).millisecondsSinceEpoch,
+    at: app.choice(secureRemindAtKey, ''),
+    noPassword: accountWithoutPassword(),
+    backedUp: app.flag(wordsBackedUpKey, fallback: false),
+  );
 }

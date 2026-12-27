@@ -32,6 +32,9 @@ void main() {
     final now = DateTime(2026, 11, 29, 12);
     expect(usernamePromptDue(app, none, followsPhone: false, now: now), isTrue);
     expect(usernamePromptDue(app, named, followsPhone: false, now: now), isFalse);
+    app.set('acct_address', '0xabc');
+    expect(usernamePromptDue(app, none, followsPhone: false, now: now), isFalse, reason: 'an account has one already');
+    app.set('acct_address', '');
     expect(usernamePromptDue(app, none, followsPhone: true, now: now), isFalse, reason: 'a paired computer takes its phone\'s');
     expect(usernamePromptDue(app, Me.forTest(), followsPhone: false, now: now), isFalse, reason: 'not loaded yet: nothing is known');
     // Put off: not for a week, then again.

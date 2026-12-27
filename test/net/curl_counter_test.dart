@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/curl_sync.dart';
+import 'package:ghost_messaging/inbox/inbox.dart' show InboxState;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -15,6 +19,8 @@ import 'package:ghost_messaging/plugins/plugin_sync.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/relay.dart';
+
+import '../inbox/map_helper.dart' show MapHelper;
 
 /// The counter `n` in the account's sealed blob (the extension's audit, 2026-12-11, finding L4): the blob said nothing
 /// of which copy it was, so a relay could hand back an older one, and a service the person stopped syncing came back.
@@ -28,43 +34,21 @@ Future<void> _until(bool Function() done, {String? reason}) async {
   expect(done(), isTrue, reason: reason);
 }
 
-/// Plugin sync's device, with one plugin switched on by hand (so it has a list to write) and the account's blob read
-/// and written through [me], as the app's own host does (AppPluginSyncHost).
-class _Host implements PluginSyncHost {
-  _Host(this.me);
-  final Me me;
-  int read_ = 0, kept_ = 0;
-  final prefs = <String, String>{};
+/// Plugin sync's device, with one plugin switched on by hand, so it has a list to write.
+class _Weather extends PluginSync {
   @override
-  Future<bool> ready() async => true;
-  @override
-  Future<Map<String, Object?>?> kept() {
-    read_++;
-    return me.curlKept(strict: true);
-  }
+  List<core.PluginHere> here() => const [(id: 'weather', on: true, signedIn: false, version: null, chosen: true)];
+}
 
+/// A network that is signed in to.
+class _Slack with MapHelper {
   @override
-  Future<void> keep(Map<String, Object?> whole) {
-    kept_++;
-    return me.curlKeep(whole);
-  }
-
+  Stream<Map<String, Object?>> get heard => _out.stream;
+  final _out = StreamController<Map<String, Object?>>.broadcast();
   @override
-  String get account => 'acct-1';
+  void say(Map<String, Object?> line) => scheduleMicrotask(() => _out.add({'id': line['id'], 'ok': true, 'result': {'linked': true, 'connected': true, 'me': 'me-1', 'name': 'Matt', 'handle': 'matt'}}));
   @override
-  PluginHere? here(String id) => const PluginHere(on: true);
-  @override
-  Future<void> turn(String id, bool on) async {}
-  @override
-  Future<PackFetch> fetch(String packId, String? version) async => PackFetch.never;
-  @override
-  Map<String, ({bool on, String? version})> chosen() => {'weather': (on: true, version: null)};
-  @override
-  String read(String key) => prefs[key] ?? '';
-  @override
-  void write(String key, String value) => prefs[key] = value;
-  @override
-  int now() => 1000;
+  Future<void> close() async {}
 }
 
 void main() {
@@ -75,6 +59,11 @@ void main() {
   final words = AccountCrypto.wordsOf(List.filled(16, 3));
   final key = Me.curlKeyOf(words);
   const wait = Duration(seconds: 5);
+
+  // What a device keeps of the highest number it has seen, and where: by a name that says nothing of the account.
+  final seenAs = 'curl_n_${NetCrypto.hex(NetCrypto.derive(key, 'curl counter')).substring(0, 16)}', seenAt = '${seenAs}_at';
+  // From when a copy without a number is refused by a device that has seen one with it.
+  final needed = DateTime.utc(2027, 2, 1);
 
   setUp(() async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -98,24 +87,26 @@ void main() {
     await live?.stop();
     live = null;
   });
-  Future<(Me, MemoryMeStore, Future<void> Function() back, HubCarrier Function() hub)> device() async {
+  Future<(Me, AppState, Future<void> Function() back, HubCarrier Function() hub)> device({Map<String, String> had = const {}}) async {
+    final me = Me.forTest();
     late HubCarrier hub;
     Future<void> connect() async {
       // The one before lets go first: left connected, it would come back by itself and put this one off in turn.
       await live?.stop();
-      live = hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+      live = hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys), now: () => me.curlNow());
       await hub.start();
       await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
     }
 
     await connect();
     final routes = ValueNotifier(0);
-    final store = MemoryMeStore();
-    final me = Me.forTest();
-    await me.start(store, routes, () => hub);
+    final app = AppState()..set('acct_address', 'acct-1');
+    had.forEach(app.set);
+    await me.start(AppMeStore(app), routes, () => hub);
+    addTearDown(() => me.seat.running.end());
     return (
       me,
-      store,
+      app,
       () async {
         await connect();
         routes.value++;
@@ -133,7 +124,26 @@ void main() {
     await by.curlKept().timeout(wait);
   }
 
-  int seen(MemoryMeStore store) => int.tryParse(store.choice(Me.curlSeenName(key), '')) ?? 0;
+  int seen(AppState app) => int.tryParse(app.choice(seenAs, '')) ?? 0;
+
+  /// Signs in to Slack on the device of [me], and has that kept for the account.
+  Future<void> share(Me me, AppState app) async {
+    final folder = Directory('${dir.path}/slack')..createSync();
+    File('${folder.path}/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc","cookies":{"d":"dee"}}]');
+    final slack = AccountHelper(slackService, link: () async => _Slack().lines, folder: folder.path);
+    await slack.start(AppState());
+    await _until(() => slack.state == InboxState.ready);
+    final sync = CurlSync.forTest(networks: () => [slack])..begin(app, seat: me.seat)..share('slack', {'d': 'dee', 'token': 'xoxc'});
+    await sync.pull().timeout(const Duration(seconds: 10));
+  }
+
+  /// Has each of what writes there try to: the plugins switched on, a sign-in, the profile's words.
+  Future<void> all(Me me, AppState app) async {
+    await share(me, app);
+    me.setProfile(bio: 'hello');
+    await me.syncOwnWords().timeout(const Duration(seconds: 10));
+    await (_Weather()..begin(app, me.seat)).sync();
+  }
 
   final discord = {
     'discord': {'cookies': {'token': 'x' * 40}, 'at': 1, 'from': 'Chrome'},
@@ -147,9 +157,8 @@ void main() {
     expect(kept['n'], 1);
     expect(seen(store), 1);
 
-    // The plugin list, as PluginSync keeps it (AppPluginSyncHost.keep is Me.curlKeep).
-    final list = {'weather': const SyncedPlugin(on: true, at: 5, version: '1.2.0')};
-    await me.curlKeep(PluginSyncList.blobWith(kept, list)).timeout(wait);
+    // The plugins that are on.
+    await (_Weather()..begin(store, me.seat)).sync();
     kept = (await me.curlKept(strict: true).timeout(wait))!;
     expect(kept['n'], 2);
 
@@ -160,16 +169,14 @@ void main() {
     expect(kept['n'], 3);
 
     // A sign-in made on this device.
-    final sync = CurlSync.forTest(networks: () => const [], me: () => me)..app = AppState();
-    addTearDown(() => sync.app = null);
-    await sync.share('slack', {'d': 'dee'}).timeout(const Duration(seconds: 10));
+    await share(me, store);
     kept = (await me.curlKept(strict: true).timeout(wait))!;
     expect(kept['n'], 4);
     expect(seen(store), 4);
 
     expect((kept['entries'] as Map)['discord'], discord['discord']);
-    expect(((kept['entries'] as Map)['slack'] as Map)['cookies'], {'d': 'dee'});
-    expect(PluginSyncList.parse(kept['plugins']), list);
+    expect(((kept['entries'] as Map)['slack'] as Map)['cookies'], {'d': 'dee', 'token': 'xoxc'});
+    expect((kept['plugins'] as Map)['list'], {'weather': {'on': true, 'at': isA<int>()}});
     expect((((kept['profile'] as Map)['words']) as Map)['t'], isA<int>());
 
     // A device that comes later takes the counter from what it reads, and writes above it.
@@ -200,15 +207,7 @@ void main() {
     expect(seen(phoneStore), 3);
 
     // None of the writers puts anything over what it couldn't read.
-    final sync = CurlSync.forTest(networks: () => const [], me: () => phone)..app = AppState();
-    addTearDown(() => sync.app = null);
-    await sync.share('slack', {'d': 'dee'}).timeout(const Duration(seconds: 10));
-    phone.setProfile(bio: 'hello');
-    await phone.syncOwnWords().timeout(const Duration(seconds: 10));
-    final host = _Host(phone);
-    await PluginSync(host: host).sync();
-    expect(host.read_, 1, reason: 'the plugin sync did read');
-    expect(host.kept_, 0, reason: 'and did not write its list');
+    await all(phone, phoneStore);
     final (reader, _, _, _) = await device();
     final there = (await reader.curlKept(strict: true).timeout(wait))!;
     expect(there, {'v': 1, 'entries': discord, 'n': 1});
@@ -237,13 +236,13 @@ void main() {
 
     // From the day: refused here, read by a device that has seen none.
     await raw(me, hub(), {'v': 1, 'entries': discord});
-    me.curlNow = () => Me.curlCounterNeededFrom;
+    me.curlNow = () => needed;
     expect(await me.curlKept().timeout(wait), isNull);
     await expectLater(me.curlKept(strict: true).timeout(wait), throwsA(isA<MeError>()));
-    me.curlNow = () => Me.curlCounterNeededFrom.subtract(const Duration(seconds: 1));
+    me.curlNow = () => needed.subtract(const Duration(seconds: 1));
     expect(await me.curlKept(strict: true).timeout(wait), isNotNull);
     final (fresh, _, _, _) = await device();
-    fresh.curlNow = () => Me.curlCounterNeededFrom;
+    fresh.curlNow = () => needed;
     expect(await fresh.curlKept(strict: true).timeout(wait), {'v': 1, 'entries': discord});
   });
 
@@ -251,7 +250,7 @@ void main() {
     final (me, store, _, hub) = await device();
     await me.curlKeep({'v': 1, 'entries': discord, 'plugins': {'kept': true}}).timeout(wait);
     expect(seen(store), 1);
-    expect(store.choice(Me.curlSeenAtName(key), ''), 'ws://127.0.0.1:$port/hub');
+    expect(store.choice(seenAt, ''), 'ws://127.0.0.1:$port/hub');
 
     // The relay's slot emptied, past Me: what a relay answering "none" looks like.
     expect(hub().sayHandles({'dir': 'curl-keep', 'blob': ''}), isTrue);
@@ -261,29 +260,20 @@ void main() {
     await expectLater(me.curlKept(strict: true).timeout(wait), throwsA(isA<MeError>()));
 
     // None of the writers makes a blob anew in its place.
-    final sync = CurlSync.forTest(networks: () => const [], me: () => me)..app = AppState();
-    addTearDown(() => sync.app = null);
-    await sync.share('slack', {'d': 'dee'}).timeout(const Duration(seconds: 10));
-    me.setProfile(bio: 'hello');
-    await me.syncOwnWords().timeout(const Duration(seconds: 10));
-    final host = _Host(me);
-    await PluginSync(host: host).sync();
-    expect(host.kept_, 0);
+    await all(me, store);
     final (reader, _, _, _) = await device();
     expect(await reader.curlKept(strict: true).timeout(wait), isNull, reason: 'a device that has seen nothing reads none, and nothing was written');
   });
 
   test('on a relay moved to, where this device has seen no copy, nothing kept is nothing kept', () async {
     // This relay keeps nothing; the copy this device saw was at another.
-    final (again, againStore, _, _) = await device();
-    againStore.set(Me.curlSeenName(key), '1');
-    againStore.set(Me.curlSeenAtName(key), 'wss://elsewhere.example/hub');
+    final (again, againStore, _, _) = await device(had: {seenAs: '1', seenAt: 'wss://elsewhere.example/hub'});
     expect(await again.curlKept(strict: true).timeout(wait), isNull);
     expect(again.curlLost.value, isFalse);
     await again.curlKeep({'v': 1, 'entries': discord}).timeout(wait);
     // Written above what it saw, and this relay is now the one.
     expect((await again.curlKept(strict: true).timeout(wait))!['n'], 2);
-    expect(againStore.choice(Me.curlSeenAtName(key), ''), 'ws://127.0.0.1:$port/hub');
+    expect(againStore.choice(seenAt, ''), 'ws://127.0.0.1:$port/hub');
   });
 
   test('a stale writer is rejected after reconnect and the first edit survives', () async {
@@ -303,15 +293,11 @@ void main() {
   });
 
   test('a blob that does not open is never taken for none by a writer', () async {
-    final (me, _, _, hub) = await device();
+    final (me, store, _, hub) = await device();
     expect(hub().sayHandles({'dir': 'curl-keep', 'blob': base64Encode(utf8.encode('not sealed with the account\'s key at all'))}), isTrue);
     expect(await me.curlKept().timeout(wait), isNull);
     await expectLater(me.curlKept(strict: true).timeout(wait), throwsA(isA<MeError>()));
-    final sync = CurlSync.forTest(networks: () => const [], me: () => me)..app = AppState();
-    addTearDown(() => sync.app = null);
-    await sync.share('slack', {'d': 'dee'}).timeout(const Duration(seconds: 10));
-    me.setProfile(bio: 'hello');
-    await me.syncOwnWords().timeout(const Duration(seconds: 10));
+    await all(me, store);
     await expectLater(me.curlKept(strict: true).timeout(wait), throwsA(isA<MeError>()), reason: 'still the one that does not open');
   });
 }

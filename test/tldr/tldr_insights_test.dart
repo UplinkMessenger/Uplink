@@ -33,7 +33,7 @@ void main() {
     event('Where is the cabin?', 1),
   ]);
   final second = card(2, [event('Another cabin #trip', 95), event('What about the cabin?', 20, who: 'Jo')], group: true);
-  final all = DashboardFilter(const TldrOptions(), now).messages([first, second]);
+  final all = DashboardFilter(const TldrOptions(), now).timeline([first, second]);
 
   test('Daily brief stays unchanged and legacy layouts still encode exactly', () {
     expect(TldrLayout.daily.encode(), '[["brief",0,0,7,6],["mentions",7,0,5,6],["unread",0,6,4,5],["dms",4,6,4,5],["upcoming",8,6,4,5]]');
@@ -91,7 +91,7 @@ void main() {
   });
 
   test('filter matches case-insensitive terms, combines dimensions and excludes muted or unavailable sources', () {
-    List<String> matches(TldrOptions o) => DashboardFilter(o, now).messages([first, second]).map((m) => m.event.id!).toList();
+    List<String> matches(TldrOptions o) => DashboardFilter(o, now).timeline([first, second]).map((m) => m.event.id!).toList();
     expect(matches(const TldrOptions(people: ' Jo, Maya ', keywords: ' CabIN , fish', exclude: '#trip,unknown', hours: 1)), ['1', '20']);
     expect(matches(const TldrOptions(sources: {'text:1'}, people: 'Jo')), isEmpty);
     expect(matches(const TldrOptions(sources: {'text:2'}, networks: {'text'}, hours: 1)), ['20']);
@@ -105,7 +105,7 @@ void main() {
     final a = VoiceChannel(seed: 'a' * 64, name: 'A'), b = VoiceChannel(seed: 'b' * 64, name: 'B');
     final group = card(3, [event('You there', 15, tagged: true, space: a), event('Yes', 5, mine: true, space: b)], group: true);
     final answered = card(4, [event('Are you there?', 10), event('Okay', 3, mine: true)]);
-    final pending = needsReply(DashboardFilter(const TldrOptions(), now).messages([group, answered]));
+    final pending = needsReply(DashboardFilter(const TldrOptions(), now).timeline([group, answered]));
     expect(pending.single.event.space, a);
   });
 
@@ -118,7 +118,7 @@ void main() {
   });
 
   test('activity windows reject future and expired items and count each message once', () {
-    final items = DashboardFilter(const TldrOptions(), now).messages([
+    final items = DashboardFilter(const TldrOptions(), now).timeline([
       card(5, [event('old', 60), event('first', 59), event('last', 1), event('future', -1)]),
     ]);
     expect(activityBuckets(items, now, 1), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
@@ -127,7 +127,7 @@ void main() {
   });
 
   test('decision selection cannot invent text, repeat a row or access an invalid row', () {
-    final items = DashboardFilter(const TldrOptions(), now).messages([
+    final items = DashboardFilter(const TldrOptions(), now).timeline([
       card(1, [event('Approved.', 3), event('Confirmed?', 1)]),
     ]);
     expect(actionIndices('2,1,2,0,8', items), [0, 1]);

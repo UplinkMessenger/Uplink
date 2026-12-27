@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app/finding.dart' show Writing;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/emoji/emoji.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
@@ -18,17 +19,16 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Emoji by shortcode in the composer (GMFB-22, Matt, Mac 0.12.6: "typing :joy: or something should expand the emoji
 /// to the joy emoji and auto suggest with a popup"): the rules (lib/emoji/emoji_shortcodes.dart), then a space's chat and a
 /// conversation of texts on the screen (lib/ui/chat/emoji_suggestions.dart).
-final _data = EmojiData.parse(File('assets/emoji/emoji.tsv').readAsStringSync());
-final _codes = EmojiShortcodes.of(_data);
 
 TextEditingValue _v(String text, [int? cursor]) => TextEditingValue(text: text, selection: TextSelection.collapsed(offset: cursor ?? text.length));
 
 /// [was] with [typed] written at its end, as a keyboard does it, and what the composer makes of it.
-String _typing(String was, String typed) => (_codes.expand(_v(was), _v('$was$typed')) ?? _v('$was$typed')).text;
+String _typing(String was, String typed) => (expandCode(_v(was), _v('$was$typed')) ?? _v('$was$typed')).text;
 
 class _Route implements VoiceRoute {
   _Route(this.me, this.key);
@@ -80,6 +80,8 @@ final _popup = find.byKey(const ValueKey('emoji-suggestions'));
 
 void main() {
   group('the rules', () {
+    setUpAll(() => EmojiData.parse(File('assets/emoji/emoji.tsv').readAsStringSync()));
+
     test('a whole known shortcode becomes its emoji as its closing colon is typed', () {
       expect(_typing('hi :joy', ':'), 'hi 😂');
       expect(_typing(':joy', ':'), '😂');
@@ -97,8 +99,8 @@ void main() {
     });
 
     test('words put in whole, a draft or a paste, keep their shortcodes as written', () {
-      expect(_codes.expand(_v(''), _v('hi :joy:')), isNull);
-      expect(_codes.expand(_v('hi :joy: there'), _v('hi :joy: there', 8)), isNull, reason: 'the cursor moved, nothing typed');
+      expect(expandCode(_v(''), _v('hi :joy:')), isNull);
+      expect(expandCode(_v('hi :joy: there'), _v('hi :joy: there', 8)), isNull, reason: 'the cursor moved, nothing typed');
     });
 
     test('the Slack and GitHub names the ticket asks for are all there', () {
@@ -107,30 +109,30 @@ void main() {
         'eyes': '👀', 'pray': '🙏', '100': '💯', 'ok_hand': '👌', 'wave': '👋', 'rocket': '🚀', '-1': '👎',
       };
       for (final MapEntry(:key, :value) in names.entries) {
-        expect(_codes.emojiFor(key), value, reason: ':$key:');
+        expect(_typing(':$key', ':'), value, reason: ':$key:');
       }
     });
 
     test('a query is a colon after a gap and at least two letters', () {
-      expect(ShortcodeQuery.at('hi :jo', 6), const ShortcodeQuery(3, 'jo'));
-      expect(ShortcodeQuery.at(':+1', 3), const ShortcodeQuery(0, '+1'));
-      expect(ShortcodeQuery.at('hi :j', 5), isNull, reason: 'one letter');
-      expect(ShortcodeQuery.at('10:30', 5), isNull);
-      expect(ShortcodeQuery.at('hi :jo there', 12), isNull);
+      expect(Writing.code('hi :jo', 6), const Writing(3, 'jo'));
+      expect(Writing.code(':+1', 3), const Writing(0, '+1'));
+      expect(Writing.code('hi :j', 5), isNull, reason: 'one letter');
+      expect(Writing.code('10:30', 5), isNull);
+      expect(Writing.code('hi :jo there', 12), isNull);
     });
 
     test('matches: the name itself, then names that start with it, then names with it inside; used lately first', () {
-      final thu = _codes.match('thu');
+      final thu = offeredEmoji('thu');
       expect(thu.first.emoji, '👍');
       expect(thu.map((m) => m.emoji), contains('👎'));
-      expect(thu.length, lessThanOrEqualTo(EmojiShortcodes.most));
-      expect(_codes.match('joy').first.emoji, '😂', reason: 'the name itself first');
-      final heart = _codes.match('heart');
+      expect(thu.length, lessThanOrEqualTo(offeredMost));
+      expect(offeredEmoji('joy').first.emoji, '😂', reason: 'the name itself first');
+      final heart = offeredEmoji('heart');
       expect(heart.first.emoji, '❤️');
       final rest = heart.skip(1).map((m) => m.emoji).toList();
       final liked = rest.last;
-      expect(_codes.match('heart', recent: [liked])[1].emoji, liked, reason: 'used lately: first after the exact name');
-      final ok = _codes.match('hand');
+      expect(offeredEmoji('heart', recent: [liked])[1].emoji, liked, reason: 'used lately: first after the exact name');
+      final ok = offeredEmoji('hand');
       expect(ok.every((m) => m.code.contains('hand')), isTrue);
       final starts = ok.indexWhere((m) => !m.code.startsWith('hand'));
       if (starts >= 0) expect(ok.skip(starts).every((m) => !m.code.startsWith('hand')), isTrue, reason: 'starts-with before contains');

@@ -1,5 +1,10 @@
-/// Lower-cased with curly quotes made straight, for matching words (Ghost Keyboard's settings_search.dart `fold`).
-String fold(String text) => text.toLowerCase().replaceAll(_singles, "'").replaceAll(_doubles, '"');
+import 'package:uplink_core/uplink_core.dart' as core;
 
-// Made once: a search folds every conversation's words at every key pressed.
-final RegExp _singles = RegExp('[‘’]'), _doubles = RegExp('[“”]');
+// In Unicode mode valid pairs are one scalar. Only isolated code units
+// need to stay on this side of the UTF-8 bridge.
+final _unpaired = RegExp(r'[\uD800-\uDFFF]', unicode: true);
+
+/// Match the same words and quotes as searches in the core.
+String fold(String text) => _unpaired.hasMatch(text)
+    ? text.splitMapJoin(_unpaired, onNonMatch: core.settingsFold)
+    : core.settingsFold(text);

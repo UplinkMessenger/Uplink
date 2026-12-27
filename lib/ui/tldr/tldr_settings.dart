@@ -44,20 +44,21 @@ class _WidgetPickerState extends State<_WidgetPicker> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final results = widget.ids.where((id) => id.label.toLowerCase().contains(query));
+    final plan = core.tileSearch(labels: [for (final id in widget.ids) id.label], query: query, picker: true);
+    final results = [for (final i in plan.results) widget.ids[i]];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.ids.length > 6) ...[
+          if (plan.show) ...[
             GlacierInput(
               key: const ValueKey('tldr-widget-search'),
               type: GlacierInputType.search,
               placeholder: 'Search'.t,
               ariaLabel: 'Search'.t,
-              onChange: (s) => setState(() => query = s.trim().toLowerCase()),
+              onChange: (s) => setState(() => query = s),
             ),
             const SizedBox(height: 8),
           ],
@@ -161,8 +162,9 @@ class _SettingButton extends StatelessWidget {
 
 String _scheduleSource(ScheduledMessage m) {
   if (m.kind != 'space') return m.conversation;
-  final room = Voice.instance.channels.where((c) => c.seed == m.target).firstOrNull;
-  return room == null ? '' : Snoozed.space(room.room);
+  final channels = Voice.instance.channels;
+  final i = core.pageItem([for (final channel in channels) channel.seed], m.target);
+  return i == null ? '' : Snoozed.space(channels[i].room);
 }
 
 class _WidgetSettings extends StatefulWidget {
@@ -187,31 +189,29 @@ class _WidgetSettingsState extends State<_WidgetSettings> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final id = widget.slot.id;
-    final isLive = id == TldrWidget.live || id == TldrWidget.seatingChart;
-    final upcoming = id == TldrWidget.upcoming;
-    final cards = widget.day.conversations.where(
-      (c) => switch (id) {
-        TldrWidget.circles => c.kind == TldrKind.circle,
-        TldrWidget.dms => c.kind == TldrKind.dm,
-        TldrWidget.chats => c.kind == TldrKind.chat,
-        _ => true,
-      },
+    final cards = widget.day.conversations;
+    final plan = core.tileSettings(
+      id: id.name, cards: [for (final c in cards) (kind: c.kind.name, network: c.networkId)],
+      networks: networks.toList(),
     );
+    final isLive = plan.live;
+    final upcoming = plan.upcoming;
     final groups = {
-      if (!isLive && !upcoming)
-        for (final c in cards) c.networkId: c.network?.name ?? (c.networkId == 'text' ? 'Messages'.t : 'Uplink'),
+      for (final i in plan.rows)
+        cards[i].networkId: cards[i].network?.name ?? (cards[i].networkId == 'text' ? 'Messages'.t : 'Uplink'),
     };
     final choices = <String, String>{
       if (upcoming) ...{
-        for (final m in Scheduled.instance.all.where(widget.day.includes))
+        for (final m in _tileRows(Scheduled.instance.all, widget.day.includes))
           if (_scheduleSource(m).isNotEmpty) _scheduleSource(m): m.who.isEmpty ? 'Scheduled message'.t : m.who,
       } else if (isLive)
         for (final room in _liveRooms(widget.day, includeEmpty: true)) room.id: room.title
       else
-        for (final card in cards)
-          if (networks.isEmpty || networks.contains(card.networkId)) card.sourceId: card.title,
+        for (final i in plan.choices) cards[i].sourceId: cards[i].title,
     };
-    final results = choices.entries.where((e) => e.value.toLowerCase().contains(search)).toList();
+    final rows = choices.entries.toList();
+    final matches = core.tileSearch(labels: choices.values.toList(), query: search, picker: false);
+    final results = [for (final i in matches.results) rows[i]];
     Widget label(String text) => Padding(
       padding: const EdgeInsets.only(top: 15, bottom: 7),
       child: Text(
@@ -313,7 +313,7 @@ class _WidgetSettingsState extends State<_WidgetSettings> {
                             ),
                         ]),
                       ],
-                      if (!upcoming && !isLive && (groups.length > 1 || networks.isNotEmpty)) ...[
+                      if (plan.groups) ...[
                         label('Networks'.t),
                         row([
                           _SettingButton('All'.t, networks.isEmpty, () => setState(networks.clear)),
@@ -327,7 +327,7 @@ class _WidgetSettingsState extends State<_WidgetSettings> {
                         ]),
                       ],
                       label(id == TldrWidget.favorites ? 'Favorites'.t : 'Sources'.t),
-                      if (choices.length > 8) field('search', 'Search'.t, search, (v) => setState(() => search = v.toLowerCase())),
+                      if (matches.show) field('search', 'Search'.t, search, (v) => setState(() => search = v.toLowerCase())),
                       if (choices.isEmpty)
                         Padding(
                           padding: const EdgeInsets.all(10),
@@ -389,15 +389,15 @@ class _WidgetSettingsState extends State<_WidgetSettings> {
                   primary: true,
                   onPressed: () => done(
                     TldrOptions(
-                      title: title.trim(),
+                      title: core.tileTrim(title)!,
                       hours: hours,
                       density: density,
                       tone: tone,
                       sources: Set.unmodifiable(sources),
                       networks: Set.unmodifiable(networks),
-                      people: people.trim(),
-                      keywords: keywords.trim(),
-                      exclude: exclude.trim(),
+                      people: core.tileTrim(people)!,
+                      keywords: core.tileTrim(keywords)!,
+                      exclude: core.tileTrim(exclude)!,
                       media: media,
                     ),
                   ),

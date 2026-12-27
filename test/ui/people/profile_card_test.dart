@@ -12,41 +12,12 @@ import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../../support/space_store.dart';
+import '../../support/vouch_world.dart';
 
 /// Profiles: a
 /// picture and a status go to friends with the name and line, a space hears the status and a mark of the picture and
 /// asks for the picture itself, and an "@username" written in a conversation can be pressed.
-
-/// A friends' port that only receives (what is sent to it is put in by hand, as another install would send it).
-class _Port implements BuddiesPort {
-  final keys = NetKeys.generate();
-  String list = '[]';
-  final _in = StreamController<({String from, Envelope envelope})>.broadcast();
-  final _hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => 'sam';
-  @override
-  String get displayName => 'Sam';
-  @override
-  String get bio => '';
-  /// The relay's directory: usernames to installs. A friend request is kept only where it says the username is the
-  /// sender's (Buddies._greeting).
-  final directory = <String, ({String id, String key})>{};
-  @override
-  Future<({String id, String key})?> whois(String username) async => directory[username];
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => _in.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => _hellos.stream;
-}
 
 /// Rooms on a hub stood in for: a packet to everyone else in the room.
 class _Hub {
@@ -122,24 +93,20 @@ void main() {
     expect(back.status, 'Out climbing');
     expect(Buddy.fromJson({'u': 'maya', 'i': 'm1', 'k': 'k'})!.picture, '', reason: 'a record from before has none');
 
-    final port = _Port();
-    final buddies = Buddies(port);
-    await buddies.start();
-    final maya = NetKeys.generate();
-    port.directory['maya'] = (id: maya.id, key: base64Encode(maya.public));
-    port._hellos.add((from: maya.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'maya', 'k': base64Encode(maya.public), 'n': 'Maya', 'b': '', 'p': _picture, 'st': 'Out climbing'})));
+    final world = VouchWorld(), port = VouchPort(world, 'sam'), buddies = await port.start(), maya = VouchPort(world, 'maya');
+    port.given(maya.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'maya', 'k': maya.key, 'n': 'Maya', 'b': '', 'p': _picture, 'st': 'Out climbing'}));
     await _until(() => buddies.requests.isNotEmpty);
     expect(buddies.requests.single.picture, _picture);
     expect(buddies.requests.single.status, 'Out climbing');
 
     await buddies.accept(buddies.requests.single);
     // A build from before says no status and no picture: what was known stays.
-    port._in.add((from: maya.id, envelope: Envelope(kind: 'buddy', body: {'s': 'me', 'u': 'maya', 'n': 'Maya C', 'b': ''})));
+    port.given(maya.keys, Envelope(kind: 'buddy', body: {'s': 'me', 'u': 'maya', 'n': 'Maya C', 'b': ''}));
     await _until(() => buddies.friends.single.name == 'Maya C');
     expect(buddies.friends.single.picture, _picture);
     expect(buddies.friends.single.status, 'Out climbing');
     // One from now that says a status and no picture has taken its picture away.
-    port._in.add((from: maya.id, envelope: Envelope(kind: 'buddy', body: {'s': 'me', 'u': 'maya', 'n': 'Maya C', 'b': '', 'st': 'Home'})));
+    port.given(maya.keys, Envelope(kind: 'buddy', body: {'s': 'me', 'u': 'maya', 'n': 'Maya C', 'b': '', 'st': 'Home'}));
     await _until(() => buddies.friends.single.status == 'Home');
     expect(buddies.friends.single.picture, '');
   });
@@ -188,6 +155,7 @@ void main() {
     await mine.close();
     // Another visit, with Beau away: nobody is present, and the username is there.
     final again = HangoutRoom(channel: c, route: _Route(hub, 'me-id'), name: 'Sam', store: store);
+    await pumpEventQueue();
     expect(again.present, isEmpty);
     expect(again.usernames['beau-id'], 'beau_1');
   });
@@ -209,6 +177,7 @@ void main() {
     expect(mine.wornBy('cleo-id').nameplate, 'galaxy');
     await mine.close();
     final again = HangoutRoom(channel: c, route: _Route(hub, 'me-id'), name: 'Sam', store: store);
+    await pumpEventQueue();
     expect(again.present, isEmpty);
     expect(again.wornBy('cleo-id').nameplate, 'galaxy', reason: 'kept for the next visit');
     expect(again.wornBy('nobody'), Cosmetics.none);

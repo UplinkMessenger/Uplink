@@ -3,73 +3,28 @@
 /// and a keeper's claim of their own relay, signed with this account's hub key.
 library;
 
-import 'dart:convert';
 import 'dart:io' show HttpClient;
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
 import '../platform_info.dart';
 import '../web/http.dart' show pageHttp;
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
+export 'package:uplink_core/uplink_core.dart' show RewardRules, RewardedRelay, rewardDefaults;
 import 'hub_carrier.dart' show NetSigner;
 import '../site.dart';
 
-typedef RewardsTransport = Future<({int status, Map<String, String> headers, Uint8List body})> Function(String method, Uri url, Map<String, String> headers, List<int> body, {required int most});
+typedef RewardsTransport =
+    Future<({int status, Map<String, String> headers, Uint8List body})> Function(String method, Uri url, Map<String, String> headers, List<int> body, {required int most});
 
-/// Where rewards are kept and paid: Uplink's own relay, whichever relay this app uses (Stardust lives there). At
-/// [backendHost]; in a browser at [siteHost], the one name the page's policy lets it speak to (tool/release/deploy-site.mjs).
-final Uri rewardsBase = Uri.parse('${kIsWeb ? 'https://$webAppHost' : backendUrl}/rewards');
+/// The native service uses the backend. Browsers use the address allowed by the page's connect-src.
+rust.RewardService rewardsServiceFor({required bool browser}) => rust.rewardService(browser: browser, site: webAppHost, backend: backendUrl);
 
-/// The day's rules, as the relay says them.
-@immutable
-class RewardRules {
-  const RewardRules({this.daily = 20, this.perStep = 1, this.step = 10 << 20, this.most = 200, this.up = 0.9, this.every = 10, this.proofs = false, this.quorum});
-  final int daily, perStep, step, most, every;
-  final double up;
+final _service = rewardsServiceFor(browser: kIsWeb);
+final Uri rewardsBase = Uri.parse(_service.base);
+Uri rewardClaimUrlFor(Uri base) => base.replace(path: rust.rewardClaimPath(base.path));
 
-  /// Whether a relay is paid only where several of Uplink's relays saw it up, each day posted on Monad
-  /// (services/relay/lib/relay_proofs.dart, docs/payments/relay-proofs.md), and how many must have (null until a day was paid so).
-  final bool proofs;
-  final int? quorum;
-
-  static RewardRules from(Object? j) => j is Map
-      ? RewardRules(
-          daily: (j['daily'] as num?)?.toInt() ?? 20,
-          perStep: (j['perStep'] as num?)?.toInt() ?? 1,
-          step: (j['step'] as num?)?.toInt() ?? (10 << 20),
-          most: (j['most'] as num?)?.toInt() ?? 200,
-          up: (j['up'] as num?)?.toDouble() ?? 0.9,
-          every: (j['every'] as num?)?.toInt() ?? 10,
-          proofs: j['proofs'] == true,
-          quorum: (j['quorum'] as num?)?.toInt(),
-        )
-      : const RewardRules();
-}
-
-/// One claimed relay's day so far.
-@immutable
-class RewardedRelay {
-  const RewardedRelay({required this.relay, required this.host, this.linked = false, this.probes = 0, this.up = 0, this.bytes = 0, this.paid = 0, this.last = 0, this.seen});
-  final String relay, host;
-  final bool linked;
-  final int probes, up, bytes, paid, last;
-
-  /// How many of Uplink's relays saw it up on the last day paid ([RewardRules.proofs]); null before one.
-  final int? seen;
-
-  /// Up for what share of today's looks; null before the first.
-  double? get uptime => probes == 0 ? null : up / probes;
-
-  static RewardedRelay? from(Object? j) {
-    if (j is! Map || j['relay'] is! String || j['host'] is! String) return null;
-    int n(String k) => (j[k] as num?)?.toInt() ?? 0;
-    return RewardedRelay(relay: j['relay'] as String, host: j['host'] as String, linked: j['linked'] == true, probes: n('probes'), up: n('up'), bytes: n('bytes'), paid: n('paid'), last: n('last'), seen: (j['seen'] as num?)?.toInt());
-  }
-}
-
-/// Why the relay said no: its words.
 class RewardsError implements Exception {
   const RewardsError(this.message);
   final String message;
@@ -79,9 +34,9 @@ class RewardsError implements Exception {
 
 class RelayRewards {
   RelayRewards({Uri? base, RewardsTransport? transport, DateTime Function()? now})
-      : base = base ?? rewardsBase,
-        _transport = transport ?? (PlatformInfo.isWeb ? pageHttp : _http),
-        _now = now ?? DateTime.now;
+    : base = base ?? rewardsBase,
+      _transport = transport ?? (PlatformInfo.isWeb ? pageHttp : _http),
+      _now = now ?? DateTime.now;
 
   final Uri base;
   final RewardsTransport _transport;
@@ -89,40 +44,38 @@ class RelayRewards {
   int _last = 0;
 
   /// The rules and every claimed relay, most carried today first.
-  Future<({RewardRules rules, List<RewardedRelay> relays})> list() async {
-    final j = await _call('GET', base, const {}, const []);
-    return (rules: RewardRules.from(j['rules']), relays: [for (final r in (j['relays'] as List? ?? const [])) ?RewardedRelay.from(r)]);
+  Future<({rust.RewardRules rules, List<rust.RewardedRelay> relays})> list() async {
+    final j = await _call(_service.listMethod, base, const {}, const []);
+    return (rules: j.rules, relays: j.relays);
   }
 
-  /// Claims the relay whose hub is at [hub] for this account ([signer]'s id), which that relay must name as its keeper.
   Future<({String relay, String host})> claim({required String hub, required NetSigner signer}) async {
-    final url = base.replace(path: '${base.path}/claim');
-    final bytes = utf8.encode(jsonEncode({'hub': hub.trim()}));
-    final time = _last = math.max(_now().millisecondsSinceEpoch, _last + 1);
-    final sig = await signer.sign(utf8.encode('ghost-files v1\nPOST\n${url.path}\n$time\n${NetCrypto.hex(NetCrypto.sha256(bytes))}'));
-    final j = await _call('POST', url, {'content-type': 'application/json', 'x-ghost-key': base64Encode(signer.publicKey), 'x-ghost-time': '$time', 'x-ghost-sig': base64Encode(sig)}, bytes);
-    return (relay: '${j['relay']}', host: '${j['host']}');
+    final url = rewardClaimUrlFor(base);
+    final claim = rust.rewardClaim(hub: hub, path: url.path, now: _now().millisecondsSinceEpoch, last: _last);
+    _last = claim.time;
+    final sig = await signer.sign(claim.words);
+    final headers = rust.rewardHeaders(key: signer.publicKey, time: claim.time, signature: sig);
+    final j = await _call(_service.claimMethod, url, {for (final pair in headers) pair.name: pair.value}, claim.body);
+    return (relay: j.relay, host: j.host);
   }
 
-  Future<Map> _call(String method, Uri url, Map<String, String> headers, List<int> body) async {
+  Future<rust.RewardList> _call(String method, Uri url, Map<String, String> headers, List<int> body) async {
     final ({int status, Map<String, String> headers, Uint8List body}) r;
     try {
-      r = await _transport(method, url, headers, body, most: 256 * 1024).timeout(const Duration(seconds: 20));
+      r = await _transport(method, url, headers, body, most: _service.most).timeout(Duration(milliseconds: _service.timeout));
     } catch (_) {
       throw const RewardsError('Uplink\'s relay couldn\'t be reached. Check your connection and try again.');
     }
-    Object? j;
-    try {
-      j = jsonDecode(utf8.decode(r.body));
-    } catch (_) {}
-    // No /rewards there (404), or a relay whose rewards are off, where the address falls through to its plain page (200).
-    if (j is! Map) throw RewardsError(r.status == 404 || r.status < 300 ? 'Uplink\'s relay doesn\'t pay for relays yet.' : 'Uplink\'s relay said ${r.status}.');
-    if (r.status >= 300) throw RewardsError(j['err'] is String ? j['err'] as String : 'Uplink\'s relay said ${r.status}.');
-    return j;
+    final j = rust.rewardList(r.status, r.body);
+    return switch (j.failed) {
+      null => j,
+      rust.RewardFailure.missing => throw const RewardsError("Uplink's relay doesn't pay for relays yet."),
+      rust.RewardFailure.refused || rust.RewardFailure.status => throw RewardsError(j.problem ?? "Uplink's relay said ${r.status}."),
+    };
   }
 
   static Future<({int status, Map<String, String> headers, Uint8List body})> _http(String method, Uri url, Map<String, String> headers, List<int> body, {required int most}) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient()..connectionTimeout = Duration(milliseconds: _service.connect);
     try {
       final req = await client.openUrl(method, url);
       headers.forEach(req.headers.set);

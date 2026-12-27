@@ -20,11 +20,13 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
+import '../support/listed_friends.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// What a circle space's chat costs as it is used (performance audit 6, batch "circlechat"): the rows, places and
 /// map marks made again for a notify that changed no message (circles4, rail2), "@" looking every member up through
@@ -83,12 +85,10 @@ class _Route implements VoiceRoute {
   Stream<({String room, List<String> members})> get looks => const Stream.empty();
 }
 
-class _Port extends Fake implements BuddiesPort {}
-
 /// The friends list, counting each time someone goes through it: for one id ([byId]: what "is this writer blocked" and
 /// a name asked of Voice each cost), or for everyone blocked.
 class _Friends extends Buddies {
-  _Friends(int n) : super(_Port()) {
+  _Friends(int n) : super(ListedFriends()) {
     all = [for (var i = 0; i < n; i++) Buddy(username: 'friend$i', id: 'friend-${'$i'.padLeft(4, '0')}', key: 'k', name: 'Friend $i')];
   }
   int walks = 0;
@@ -197,17 +197,7 @@ Future<void> _does(WidgetTester tester, FutureOr<void> Function() what) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // A device that keeps a month of a space (HangoutRoom.keepMost), as the phone and the computer do.
-  late Directory dir;
-  setUp(() {
-    dir = Directory.systemTemp.createTempSync('perf-circlechat');
-    SpaceHistory.instance.dirForTest = dir;
-  });
-  tearDown(() {
-    SpaceHistory.instance.dirForTest = null;
-    Buddies.instance = null;
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
-  });
+  tearDown(() => Buddies.instance = null);
 
   group('circles4, rail2: the chat\'s rows and map marks', () {
     /// A space's chat open on [n] messages by twelve people, with [friends] friends who are none of them, and someone
@@ -274,7 +264,7 @@ void main() {
         circles.signerOverride = null;
         await circles.clear();
       });
-      final c = circles.join(Circle(seed: 'c' * 64, owner: owner, mine: true, manifest: said));
+      final c = await circles.join(Circle(seed: 'c' * 64, owner: owner, mine: true, manifest: said));
       return (circle: c, keys: keys, general: c.channelOf(spaces.first), reads: c.channelOf(spaces.last));
     }
 
@@ -463,12 +453,20 @@ void main() {
       final at = DateTime.now().millisecondsSinceEpoch - 60000;
       final w = await open(tester, friends: 2, space: c.general, as: c.keys, messages: [for (final m in _said(60)) HangoutMessage(id: m.id, from: m.from, name: m.name, text: m.text, at: at)]);
       final own = [for (final m in w.room.timeline.reversed) m.id];
-      // While it greets, a chat is put in order of time, which these have in common: some have changed places.
-      expect([for (final m in w.marks()) m.id], allOf(unorderedEquals(own), isNot(own)));
+      expect(own, hasLength(60));
+      expect(c.circle.manifest.greetSpace, c.general.seed);
+      // Sorting in greetings used to shuffle equal times. Check the cache
+      // change directly now that both paths preserve the room's order.
+      final greeting = w.marks();
+      expect([for (final m in greeting) m.id], own);
       placed(tester);
       expect(await tester.runAsync(() => Circles.instance.setGreetSpace(c.circle, null)), isTrue);
       await settle(tester);
-      expect([for (final m in w.marks()) m.id], own);
+      expect(Circles.instance.bySeed(c.circle.seed)!.manifest.greetSpace, isNull);
+      final plain = w.marks();
+      expect(plain, isNot(same(greeting)), reason: 'the change of ordering mode invalidates the cached rows and marks');
+      expect([for (final m in plain) m.id], own);
+      expect([for (final m in plain) _fields(m)], [for (final m in greeting) _fields(m)]);
       placed(tester);
       await tester.pump(const Duration(seconds: 1));
     });
@@ -501,6 +499,8 @@ void main() {
       final w = await open(tester, n: 60, friends: 5);
       final row = find.byKey(const ValueKey('row-m000059'));
       final was = tester.element(row), marks = [for (final m in w.marks()) _fields(m)];
+      final dir = Directory.systemTemp.createTempSync('perf-circlechat');
+      addTearDown(() => dir.deleteSync(recursive: true));
       final file = File('${dir.path}/notes.txt')..writeAsStringSync('Notes');
       final uploads = _Uploads();
       final o = w.room.sendFiles([(path: file.path, owned: false)], uploads)!;
@@ -682,7 +682,7 @@ void main() {
         await circles.clear();
       });
       final c = Circle(seed: channel.circle!, owner: owner, mine: true, manifest: CircleManifest(owner: owner, version: 1, name: 'Night Owls', spaces: [CircleSpace(seed: channel.seed, name: 'General', kind: SpaceKind.text)]));
-      circles.join(c);
+      await circles.join(c);
       circles.noteSeen(c, {
         for (var i = 0; i < 500; i++) member(i): i % 9 == 0 ? '@amember$i' : (i % 50 == 49 ? '' : 'Avery Member $i'),
       });
@@ -698,17 +698,14 @@ void main() {
       final composer = tester.state<SpaceComposerState>(find.byType(SpaceComposer));
 
       final was = _offeredBefore(room);
-      Circles.seenInCalls = 0;
       spaceNameVisits = 0;
       final clock = Stopwatch()..start();
       final now = [for (final p in composer.mentionableForTest) _person(p)];
       clock.stop();
-      _perf('circles3', 'maps of everyone seen in the circle made to list who "@" offers (500 seen, 5,000 messages)', Circles.seenInCalls, 'maps');
       _perf('circles3', 'messages looked at for names to list who "@" offers (500 seen, 5,000 messages)', spaceNameVisits, 'messages');
       _perf('circles3', 'listing who "@" offers, once (noisy)', (clock.elapsedMicroseconds / 1000).toStringAsFixed(2), 'ms');
       expect(now, was, reason: 'the same people, names and order as each name asked for by itself');
-      // Before audit 6: 482 maps and 2,406,181 messages.
-      expect(Circles.seenInCalls, 1, reason: 'everyone seen in the circle is read once for the whole list');
+      // Before audit 6: 2,406,181 messages.
       expect(spaceNameVisits, room.messages.length, reason: 'each writer\'s name is read in the one pass that dates them, and nobody\'s searched for');
       expect(now, hasLength(502), reason: 'the five hundred, the one with a role nobody has seen, and Dana once');
       Object? of(String id) => now.where((p) => p.$1 == id).map((p) => p.$2).singleOrNull;
@@ -722,29 +719,25 @@ void main() {
       expect(of(unknown), 'Someone (unknow)', reason: 'never seen');
       expect(of(laptop), 'Dana', reason: 'two installs of one person: the one that wrote last');
       expect(of(phone), isNull);
-      // One person's name asked of the circle, with no map made: what the map has for them.
+      // One person's name asked of the circle: what the map has for them.
       final seen = circles.seenIn(c);
-      Circles.seenInCalls = 0;
       for (final id in [member(3), member(27), member(101), member(149), unknown, phone]) {
         expect(circles.seenNameIn(c, id), seen[id], reason: id);
       }
       for (final id in [member(3), member(4), member(7), member(27), member(101), member(149), unknown]) {
         expect(spaceNameOf(room, id), of(id), reason: 'asked for alone, the same name');
       }
-      expect(Circles.seenInCalls, 0);
       // Nothing is kept from one list to the next: a name the circle sees change is the name offered next.
       circles.noteSeen(c, {member(101): 'Robin Renamed'});
       expect(composer.mentionableForTest.firstWhere((p) => p.id == member(101)).name, 'Robin Renamed');
       expect([for (final p in composer.mentionableForTest) _person(p)], _offeredBefore(room));
 
       // One key pressed after the "@".
-      Circles.seenInCalls = 0;
       spaceNameVisits = 0;
       await _type(tester, '@a');
-      _perf('circles3', 'maps of everyone seen in the circle made for one key typed after "@" (500 seen, 5,000 messages)', Circles.seenInCalls, 'maps');
       _perf('circles3', 'messages looked at for names for one key typed after "@" (500 seen, 5,000 messages)', spaceNameVisits, 'messages');
       expect(find.byKey(const ValueKey('mention-suggestions')), findsOneWidget);
-      expect([Circles.seenInCalls, spaceNameVisits], [1, room.messages.length], reason: 'before audit 6: 482 maps and 2,406,181 messages');
+      expect(spaceNameVisits, room.messages.length, reason: 'before audit 6: 2,406,181 messages');
       await tester.pump(const Duration(seconds: 1));
     });
   });
@@ -759,22 +752,19 @@ void main() {
     });
     final manifest = await CircleManifest(owner: owner, version: 1, name: 'Night Owls').signedBy(keys.id, keys.public, (b) async => NetCrypto.sign(keys, b));
     Circle now() => circles.bySeed('d' * 64)!;
-    circles.join(Circle(seed: 'd' * 64, owner: owner, mine: true, manifest: manifest));
+    await circles.join(Circle(seed: 'd' * 64, owner: owner, mine: true, manifest: manifest));
     String member(int i) => 'member${'$i'.padLeft(4, '0')}'.padRight(32, 'a');
     circles.noteSeen(now(), {for (var i = 0; i < 500; i++) member(i): i == 9 ? '@avery9' : (i == 49 ? '' : 'Avery Member $i')});
-    Circles.seenInCalls = 0;
     // One seen by name, one by a handle, one with no name, and one never seen.
     for (final i in [101, 9, 49, 700]) {
       expect(await circles.removeMember(now(), member(i)), isTrue);
     }
-    _perf('circles3', 'maps of everyone seen in the circle made to write down the names of four people banned (500 seen)', Circles.seenInCalls, 'maps');
     expect([for (final n in circles.systemNotesIn(now())) n.line], [
       'Avery Member 101 was banned from the circle',
       'avery9 was banned from the circle',
       'Someone was banned from the circle',
       'Someone was banned from the circle',
     ]);
-    expect(Circles.seenInCalls, 0, reason: 'each name is asked for by itself: before audit 6, 5 maps');
   });
 
   group('circles8: a history lot handed over', () {
@@ -820,11 +810,8 @@ void main() {
       final r = await room(held);
       final end = held.last.at;
       final fresh = [for (var i = 0; i < 200; i++) HangoutMessage(id: 'new${'$i'.padLeft(4, '0')}', from: ann, name: 'Ann', text: 'What you missed, $i', at: end + 1 + i)];
-      HangoutRoom.historyLookups = 0;
       hand([for (final m in fresh) m.toStored()]);
       await heard();
-      _perf('circles8', 'held messages compared to take a lot of 200 new messages into a room holding 5,000', HangoutRoom.historyLookups, 'comparisons');
-      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 1,000,000 comparisons');
       // The newest 5,000 are kept: the oldest 200 made room.
       expect(r.messages, hasLength(5000));
       expect(said(r), [
@@ -843,18 +830,15 @@ void main() {
       final lot = hers.sublist(hers.length - 200);
       final edited = {for (var i = 0; i < lot.length; i += 20) lot[i].id};
       expect(edited, hasLength(10));
-      HangoutRoom.historyLookups = 0;
       hand([
         for (final m in lot)
           if (edited.contains(m.id)) {...m.toStored(), 'x': '${m.text}, put right', 'ed': m.at + 5} else m.toStored(),
       ]);
       await heard();
-      _perf('circles8', 'held messages compared to take a lot of 200 already held (10 edited) into a room holding 5,000', HangoutRoom.historyLookups, 'comparisons');
       expect(said(r), [
         for (final m in held)
           if (edited.contains(m.id)) '${m.id}|$ann|${m.text}, put right|${m.at + 5}' else '${m.id}|${m.from}|${m.text}|0',
       ], reason: 'exactly the ten edits, and nothing else changed');
-      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 799,200 comparisons');
     });
 
     test('200 new messages to a circle\'s space open to websites holding 5,000', () async {
@@ -869,7 +853,6 @@ void main() {
       await heard();
       expect([r.messages.last.id, r.circleOnly(r.messages.last)], ['asked', false]);
       final fresh = [for (var i = 0; i < 199; i++) HangoutMessage(id: 'new${'$i'.padLeft(4, '0')}', from: ann, name: 'Ann', text: 'What you missed, $i', at: asked.at + 1 + i)];
-      HangoutRoom.historyLookups = 0;
       // The first of hers Ann heard where pages do (`pu`); the visitor's words handed on by an app that does not say so.
       hand([
         {...fresh.first.toStored(), 'pu': 1},
@@ -877,7 +860,6 @@ void main() {
         asked.toStored(),
       ], inside: true);
       await heard();
-      _perf('circles8', 'held messages compared to take a lot of 199 new messages and one held into a circle\'s space open to websites, holding 5,000', HangoutRoom.historyLookups, 'comparisons');
       expect(r.messages, hasLength(5000));
       expect(said(r), [
         for (final m in held.skip(200)) '${m.id}|${m.from}|${m.text}|0',
@@ -885,7 +867,6 @@ void main() {
         for (final m in fresh) '${m.id}|$ann|${m.text}|0',
       ]);
       expect([for (final m in r.messages) if (!r.circleOnly(m)) m.id], ['asked', 'new0000'], reason: 'the circle\'s own is all of it but what a page heard or wrote');
-      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 1,995,000 comparisons');
     });
 
     test('one lot after another into a room holding 5,000 (a noisy timing)', () async {
@@ -914,13 +895,12 @@ void main() {
       expect(said(r), was, reason: 'nothing of it to take');
     });
 
-    test('what is taken of a lot with a message twice, one taken back, and one held twice', () async {
+    test('what is taken of a lot with a message twice, and what is none', () async {
       anns = NetKeys.generate();
       final ann = anns.id;
       final end = DateTime.now().millisecondsSinceEpoch - 60000;
       HangoutMessage hers(String id, String text, int at, {int? edited}) => HangoutMessage(id: id, from: ann, name: 'Ann', text: text, at: end + at, edited: edited == null ? null : end + edited);
-      // Held twice over under one id, as a store from before may have it: the first is the one that is asked.
-      final r = await room([..._said(20), hers('twice', 'As first held', -30, edited: 10), hers('twice', 'As held again', -20)]);
+      final r = await room([..._said(20), hers('twice', 'As it is held', -30, edited: 10)]);
       final was = said(r);
       hand([
         hers('twice', 'Edited before that', -30, edited: 5).toStored(),
@@ -931,7 +911,7 @@ void main() {
         'not a message',
       ]);
       await heard();
-      expect(said(r), [...was, 'fresh|$ann|New|0'], reason: 'an edit no newer than the first copy held is not taken; the first of a new one is');
+      expect(said(r), [...was, 'fresh|$ann|New, and again|${end + 20}'], reason: 'an edit no newer than what is held is not taken; the newest of a new one is');
       hand([hers('twice', 'Edited since', -30, edited: 30).toStored()]);
       await heard();
       expect(said(r).where((m) => m.contains('Edited since')), isNotEmpty);

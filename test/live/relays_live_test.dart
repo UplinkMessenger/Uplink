@@ -42,7 +42,7 @@ void main() {
       }
       final mesh = (m.body! as Map).cast<String, Object?>();
       if (mesh['url'] != r.hub) problems.add('${r.code} answered as ${mesh['url']}');
-      final links = OfficialRelays.linksFrom(mesh);
+      final links = linksIn(mesh);
       for (final other in officialRelays.where((o) => o != r)) {
         if (links[other.code]?.up != true) {
           problems.add('${r.code} → ${other.code} missing or down');

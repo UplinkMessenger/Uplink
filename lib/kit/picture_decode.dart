@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -6,6 +5,7 @@ import 'dart:ui' as ui show TargetImageSize;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Pictures unpacked no larger than they are drawn, and not unpacked again for nothing
 /// (docs/reports/performance-audit.md, finding 6): a face 40 points across was the whole photograph unpacked, and a picture
@@ -62,23 +62,17 @@ class _FittedPicture extends ResizeImage {
   }
 }
 
-/// The bytes a base64 picture is, the same run of bytes each time it is asked for (the newest [_most] kept): what the
+/// The bytes a base64 picture is, the same run of bytes each time it is asked for (the newest kept): what the
 /// image cache knows a picture by. Null where it is not base64.
 Uint8List? pictureBytes(String base64) {
   final had = _pictures.get(base64);
   if (had != null) return had;
-  final Uint8List bytes;
-  try {
-    bytes = base64Decode(base64);
-  } catch (_) {
-    return null;
-  }
-  _pictures.put(base64, bytes);
+  final bytes = core.lookPictureBytes(base64);
+  if (bytes != null) _pictures.put(base64, bytes);
   return bytes;
 }
 
-const _most = 96;
-final _pictures = _PictureStore(_most, 16 << 20);
+final _pictures = _PictureStore(files: false);
 
 /// A file's bytes, read once for as long as the file is as it was (its size and when it changed): for a picture
 /// shown from its bytes on the first frame, which was read from the disk again at every build. The newest few kept.
@@ -96,35 +90,41 @@ Uint8List? fileBytes(String path) {
   }
 }
 
-final _files = _PictureStore(4, 16 << 20);
+final _files = _PictureStore(files: true);
 
-/// Keep exact bytes and cache keys while bounding the cost of large photos.
-/// Large files can occupy one slot alone so a rebuild never re-reads the
-/// same file every frame. A live MemoryImage owns its bytes independently.
+/// Flutter keys MemoryImage by the identity of its bytes. Keep those handles
+/// locally and pass only slot numbers and sizes to the core.
 class _PictureStore {
-  _PictureStore(this.count, this.limit);
-  final int count, limit;
-  final _items = <String, Uint8List>{};
-  int _bytes = 0;
+  _PictureStore({required this.files});
+  final bool files;
+  final _items = <String, ({int slot, Uint8List bytes})>{};
+  final _keys = <int, String>{};
+  Uint8List _order = Uint8List(0);
 
   Uint8List? get(String key) {
-    final bytes = _items.remove(key);
-    if (bytes != null) _items[key] = bytes;
-    return bytes;
+    final item = _items[key];
+    if (item == null) return null;
+    _order = core.lookPictureHit(_order, item.slot);
+    return item.bytes;
   }
 
   void put(String key, Uint8List bytes) {
-    _items[key] = bytes;
-    _bytes += key.length + bytes.length;
-    while (_items.length > count || (_bytes > limit && _items.length > 1)) {
-      final first = _items.keys.first;
-      _bytes -= first.length + _items.remove(first)!.length;
+    final next = core.lookPictureInsert(
+      files: files, order: _order, key: key.length, bytes: bytes.length,
+      costs: [for (final i in _order) _keys[i]!.length + _items[_keys[i]]!.bytes.length],
+    );
+    for (final i in next.evicted) {
+      _items.remove(_keys.remove(i));
     }
+    _order = next.order;
+    _keys[next.slot] = key;
+    _items[key] = (slot: next.slot, bytes: bytes);
   }
 
   void clear() {
     _items.clear();
-    _bytes = 0;
+    _keys.clear();
+    _order = Uint8List(0);
   }
 }
 

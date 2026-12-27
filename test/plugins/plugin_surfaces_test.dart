@@ -19,8 +19,8 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/inbox/discord_cloner_screen.dart';
 import 'package:ghost_messaging/ui/plugins_page/catalog_art.dart';
-import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart';
 import 'package:ghost_messaging/ui/calls/voice_changer_ui.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../support/list_harness.dart';
 
 Future<void> _show(WidgetTester tester, Widget child) async {
@@ -29,7 +29,6 @@ Future<void> _show(WidgetTester tester, Widget child) async {
   await settle(tester);
 }
 
-Finder _key(String id) => find.byKey(ValueKey(id));
 
 void main() {
   testWidgets('only an active call or watch party may put controls over a conversation', (tester) async {
@@ -62,7 +61,7 @@ void main() {
       Column(
         children: [
           for (final unread in [0, 3]) MarkAllRead(unread: unread, onPress: () => actions.add('$unread')),
-          StrangerLine(address: '5550123', guess: 'business', away: () => actions.add('dismiss')),
+          StrangerLine(address: '5550123', guess: core.StrangerGuess.business, away: () => actions.add('dismiss')),
           GoWord('Continue', onPress: () => actions.add('continue')),
         ],
       ),
@@ -75,24 +74,19 @@ void main() {
     await tester.tap(find.text('Continue'));
     expect(actions, ['3', 'dismiss', 'continue']);
   });
-  testWidgets('a translation spotlight, the plugin entry and server importer are separate targets', (tester) async {
-    var opened = 0;
-    final registry = PluginRegistry([const TranslatePlugin()]);
+  testWidgets('a translation spotlight and the server importer say what they do', (tester) async {
     await _show(
       tester,
-      Column(
+      const Column(
         children: [
-          const SpotlightArt(plugin: TranslatePlugin()),
-          PluginsEntry(registry: registry, onOpen: () => opened++),
-          const DiscordClonerRow(),
+          SpotlightArt(plugin: TranslatePlugin()),
+          DiscordClonerRow(),
         ],
       ),
     );
     expect(find.text('¡Hola!'), findsOneWidget);
     expect(find.text('Hello!'), findsOneWidget);
     expect(find.text('Clone a Discord server'), findsOneWidget);
-    await tester.tap(_key('plugins-entry'));
-    expect(opened, 1);
   });
   testWidgets('choose a translation target by its native name and keep it after closing the picker', (tester) async {
     const plugin = TranslatePlugin();

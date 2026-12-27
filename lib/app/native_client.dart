@@ -23,7 +23,4 @@ enum NativeClient {
     if (PlatformInfo.isAndroid) return android;
     return other;
   }
-
-  /// The host provides both an arbitrary-file picker and local file export.
-  bool get nativeFiles => this == desktop || this == android;
 }

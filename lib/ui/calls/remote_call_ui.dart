@@ -4,6 +4,7 @@
 /// this device ("don't forget a switch to this device button would be important").
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -151,7 +152,8 @@ class RemoteCallPanel extends StatelessWidget {
     return ListenableBuilder(
       listenable: remote,
       builder: (context, _) {
-        final s = remote.elsewhere.where((x) => x.device == device).firstOrNull;
+        final index = core.pageItem([for (final x in remote.elsewhere) x.device], device);
+        final s = index == null ? null : remote.elsewhere[index];
         if (s == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (context.mounted) Navigator.of(context).maybePop();
@@ -177,7 +179,7 @@ class _Controls extends StatelessWidget {
     final soft = t.color('app-ink-3');
     final big = t.lenOf('9rem');
     // Muted by a moderator: shown muted, and not unmuted from here.
-    final canUnmute = !(s.locked && s.muted);
+    final canUnmute = core.controlsUnmute(s.locked, s.muted);
     final micColor = s.muted ? t.danger : t.online;
     return SingleChildScrollView(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(5), t.space(4), t.space(5), t.space(5)),

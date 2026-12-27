@@ -1,7 +1,9 @@
 import 'dart:async';
 
-/// Which devices are this account's own, for what its devices hand each other alone: a history ([Friends.historyAsk])
-/// and a catching up ([Friends.sinceAsk]).
+import 'package:uplink_core/uplink_core.dart' as core;
+
+/// Which devices are this account's own, for what its devices hand each other alone: a history and a catching up
+/// (native/core/src/friends).
 ///
 /// A device signed in to the account is on the account's list, and the relay vouches for it there by its number and its
 /// name on the hub together (Account.vouchesFor, GMFB-53). A computer paired with a phone is not: it took on the phone's
@@ -49,20 +51,24 @@ class OwnDevices {
   final Future<String?> Function(String address, String device, String hub) listed;
 
   /// This device among its account's: its number and its name. Null where it is in no account and holds no key of one.
-  ({String device, String name})? get here => address() != null || holdsKey() ? (device: device(), name: name()) : null;
+  ({String device, String name})? get here {
+    final signedIn = address() != null;
+    return core.ownDevicePresent(signedIn, !signedIn && holdsKey()) ? (device: device(), name: name()) : null;
+  }
 
   /// The name of the device numbered [device], where it is one of this account's and is [hub] on the hub (the name the
   /// hub says sent what is being answered): its name on the account's list, or '' for a computer paired with this
   /// phone, which is on no list. Null where it is neither.
   Future<String?> vouch(String device, String hub) async {
-    if (hub.isEmpty || device.isEmpty) return null;
-    final account = address() ?? phoneAddress();
-    if (account != null && account.isNotEmpty) {
+    if (!core.ownDeviceQuery(device, hub)) return null;
+    final signedIn = address();
+    final account = core.ownDeviceAccount(device: device, hub: hub, signedIn: signedIn, paired: signedIn == null ? phoneAddress() : null);
+    String? name;
+    if (account != null) {
       try {
-        final name = await listed(account, device, hub);
-        if (name != null) return name;
+        name = await listed(account, device, hub);
       } catch (_) {}
     }
-    return linked().contains(hub) ? '' : null;
+    return core.ownDeviceVouched(device: device, hub: hub, listed: name, linked: name == null ? linked().toList() : const []);
   }
 }

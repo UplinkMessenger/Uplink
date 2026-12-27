@@ -4,12 +4,15 @@
 /// (Me.badges), so drawing them asks the relay nothing more.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../me/me.dart';
+import '../../me/verified_numbers.dart';
 import '../plugins_page/plugin_art.dart' show PluginHues;
 import '../shell/nav_bar.dart' show HoverTip;
 
@@ -44,21 +47,28 @@ const specialBadges = [
 ];
 
 /// The badge with this id; null for one this build doesn't know.
-SpecialBadge? specialBadge(String id) => specialBadges.where((b) => b.id == id).firstOrNull;
+SpecialBadge? specialBadge(String id) {
+  final i = core.screenPersonIndex([for (final b in specialBadges) b.id], id);
+  return i == null ? null : specialBadges[i];
+}
 
 /// [ids] in the order [specialBadges] draws them, unknown ones left out.
-List<SpecialBadge> specialBadgesOf(Iterable<String> ids) => [for (final b in specialBadges) if (ids.contains(b.id)) b];
+List<SpecialBadge> specialBadgesOf(Iterable<String> ids) {
+  final order = core.screenSelected([for (final b in specialBadges) b.id], ids.toList());
+  return [for (final i in order) specialBadges[i]];
+}
 
 /// Who has which badge, as the relay last said with its verified-number answer: by `i:<id>` and `u:<username>`.
 class SpecialBadges extends ChangeNotifier {
   SpecialBadges() {
+    VerifiedNumbers.instance.addListener(notifyListeners);
     Me.onSpecial ??= (ids, names, byId, byName, showById, showByName) =>
         instance.heard(ids: ids, names: names, byId: byId, byName: byName, showById: showById, showByName: showByName);
   }
 
   static SpecialBadges instance = SpecialBadges();
 
-  final Map<String, List<String>> _known = {};
+  final Map<String, core.ScreenBadgeCache> _known = {};
 
   /// What the relay said of [ids] and [names] it was asked of: those with badges, and none for the rest.
   void heard({
@@ -69,61 +79,50 @@ class SpecialBadges extends ChangeNotifier {
     Map<String, String> showById = const {},
     Map<String, String> showByName = const {},
   }) {
+    final rows = core.screenBadgeBatch((
+      ids: ids,
+      names: names,
+      byId: [for (final e in byId.entries) (key: e.key, badges: e.value)],
+      byName: [for (final e in byName.entries) (key: e.key, badges: e.value)],
+      showById: [for (final e in showById.entries) (key: e.key, badge: e.value)],
+      showByName: [for (final e in showByName.entries) (key: e.key, badge: e.value)],
+    ));
     var changed = false;
-    void show(String key, String? now) {
-      if (_shown[key] != now) changed = true;
-      if (now == null) {
-        _shown.remove(key);
-      } else {
-        _shown[key] = now;
-      }
-    }
-
-    for (final i in ids) {
-      show('i:$i', showById[i]);
-    }
-    for (final n in names) {
-      show('u:${n.toLowerCase()}', showByName[n.toLowerCase()]);
-    }
-    void put(String key, List<String> now) {
-      final had = _known[key];
-      if (had == null || had.join(',') != now.join(',')) changed = true;
-      _known[key] = now;
-    }
-
-    for (final i in ids) {
-      put('i:$i', byId[i] ?? const []);
-    }
-    for (final n in names) {
-      put('u:${n.toLowerCase()}', byName[n.toLowerCase()] ?? byName[n] ?? const []);
+    for (final row in rows) {
+      final before = _known[row.key];
+      if (before?.shown != row.shown || !listEquals(before?.badges, row.badges)) changed = true;
+      _known[row.key] = row;
     }
     if (changed) notifyListeners();
   }
 
-  /// The one badge each shows beside their name, as the relay said: by `i:<id>` and `u:<username>`.
-  final Map<String, String> _shown = {};
-
   /// The badge [id] (or the person with [username]) shows beside their name: the one they chose, else their highest;
   /// this person's own for [me]. Null for none.
   SpecialBadge? shownOf(String id, {String? username, bool me = false}) {
-    final all = of(id, username: username, me: me);
-    if (all.isEmpty) return null;
-    final u = username == null || username.isEmpty ? null : 'u:${username.toLowerCase()}';
-    final chosen = me ? Me.instance.showcase : (_shown['i:$id'] ?? (u == null ? null : _shown[u]));
-    return all.where((b) => b.id == chosen).firstOrNull ?? all.first;
+    final i = _badges(id, username, me).shown;
+    return i == null ? null : specialBadges[i];
   }
 
   /// The badges [id] (or the person with [username]) has, as far as is known; this person's own for [me].
-  List<SpecialBadge> of(String id, {String? username, bool me = false}) {
-    if (me) return specialBadgesOf(Me.instance.special);
-    final u = username == null || username.isEmpty ? null : 'u:${username.toLowerCase()}';
-    return specialBadgesOf({...?_known['i:$id'], if (u != null) ...?_known[u]});
+  List<SpecialBadge> of(String id, {String? username, bool me = false}) => [
+    for (final i in _badges(id, username, me).owned) specialBadges[i],
+  ];
+
+  core.ScreenBadgeSelection _badges(String id, String? username, bool me) {
+    final face = me ? null : VerifiedNumbers.instance.face(id, username);
+    core.ScreenBadgeCache cached(String key) => _known[key] ?? (key: key, badges: const [], shown: null);
+    return core.screenBadgeSource([for (final b in specialBadges) b.id], (
+      mine: me ? (key: '', badges: Me.instance.special, shown: Me.instance.showcase) : null,
+      verified: face?.verified,
+      received: face == null ? null : (key: '', badges: face.badges, shown: face.shown),
+      id: cached('i:$id'),
+      username: username == null || username.isEmpty ? null : cached('u:${username.toLowerCase()}'),
+    ));
   }
 
   @visibleForTesting
   void reset() {
     _known.clear();
-    _shown.clear();
   }
 }
 

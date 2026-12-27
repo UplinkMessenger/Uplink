@@ -184,8 +184,12 @@ void main() {
     final patch = jsonDecode(update.readAsStringSync()) as Map;
     patch['changes']['theme'] = 'light';
     update.writeAsStringSync(jsonEncode(patch));
-    await expectLater(DeskStore(dir).prefs(), throwsFormatException);
-    expect(jsonDecode(prefs.readAsStringSync())['theme'], 'dark');
+    final snapshot = prefs.readAsBytesSync();
+    expect(await DeskStore(dir).prefs(), {'theme': 'dark', 'fs_seen': 'a'});
+    expect(prefs.readAsBytesSync(), snapshot);
+    expect(update.existsSync(), isFalse);
+    final saved = dir.listSync().whereType<File>().singleWhere((f) => f.path.startsWith('${update.path}.unreadable-'));
+    expect(jsonDecode(saved.readAsStringSync()), patch);
   });
 
   test('a Mac release needs a signing team to share the installed profile and Keychain', () async {
@@ -317,6 +321,16 @@ void main() {
     expect((await s.load())!.link, isNull);
     keychain.clear();
     await expectLater(s.load(), throwsA(isA<KeychainUnavailable>()));
+  });
+
+  test('an explicitly empty upgraded key is unavailable, never migrated to an unlinked pair', () async {
+    final store = DeskStore(dir);
+    final record = File('${dir.path}/pairing.json');
+    final text = jsonEncode({'id': 'pair-1', 'key': base64.encode(key), 'linked': true, 'link': ''});
+    record.writeAsStringSync(text);
+    await expectLater(store.load(), throwsA(isA<KeychainUnavailable>()));
+    expect(record.readAsStringSync(), text);
+    expect(keychain, isEmpty);
   });
 
   test('nothing kept, or a file that isn\'t a pairing, is no pairing', () async {

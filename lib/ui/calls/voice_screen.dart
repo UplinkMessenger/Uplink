@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -46,7 +47,6 @@ import '../chat/flat_line.dart' show pictureOfSpace;
 import '../../me/me.dart' show Me;
 import '../circles/new_circle.dart' show SpaceKindCards;
 import 'hangout_screen.dart';
-import '../spaces/space_groups_ui.dart';
 import '../space_designs/space_design.dart';
 import '../spaces/space_invite.dart';
 import 'screen_share.dart';
@@ -62,6 +62,13 @@ const bool _glacierPlainEnv = bool.fromEnvironment('GHOST_PLAIN');
 bool? debugVoicePlainBackdrop;
 
 bool get _glacierPlain => debugVoicePlainBackdrop ?? _glacierPlainEnv;
+
+Buddy? _callFriend(String? username) {
+  if (username == null) return null;
+  final all = Buddies.instance.all;
+  final i = core.pageItem([for (final b in all) b.username], username);
+  return i == null ? null : all[i];
+}
 
 /// Voice channels: each channel with who is in it, a press to hop in, and,
 /// while in one, everyone in it (their picture where their video is on) and the buttons for the microphone, the
@@ -100,7 +107,7 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
     if (s != null && s.channel.hangout) return HangoutScreen(key: ValueKey('hangout-${s.channel.room}'), channel: s.channel);
     // A hangout pressed in the list: its chat where a conversation would be, who is in it and Join at its top.
     final seen = v.viewing;
-    if (s == null && seen != null && v.channels.any((c) => c.seed == seen.seed)) return HangoutScreen(key: ValueKey('hangout-${seen.room}'), channel: seen);
+    if (s == null && seen != null && core.pageItem([for (final c in v.channels) c.seed], seen.seed) != null) return HangoutScreen(key: ValueKey('hangout-${seen.room}'), channel: seen);
     if (s != null) {
       // How its people are laid out (lib/ui/calls/call_layouts.dart): a layout that fits a great many by itself (the one
       // that picks for itself, where nobody chose), or the list as it was. Its ground is black in every look, and
@@ -224,12 +231,6 @@ class _ChannelRow extends StatelessWidget implements PaneRow {
   }
 }
 
-/// Puts [c]'s link on the clipboard: anyone with it can join from a browser (website/public/join).
-void copyInvite(BuildContext context, VoiceChannel c) {
-  Clipboard.setData(ClipboardData(text: c.link));
-  toast(context, 'Invite link copied. Anyone with it can join ${c.name} from a browser.');
-}
-
 /// The channel you're in: a picture for each who has video on, then everyone as a list, each face rippling
 /// while they talk.
 class CallPanel extends StatelessWidget {
@@ -274,9 +275,10 @@ class CallPanel extends StatelessWidget {
         final people = <({String id, String name, bool guest, bool muted, bool all, bool mine, MediaStream? video, bool me, bool screen})>[
           (id: 'me', name: 'You', guest: false, muted: session.roomMicOff, all: room?.mutedForAll(room.me) ?? false, mine: false, video: media?.localScreen.value ?? media?.localVideo.value, me: true, screen: media?.localScreen.value != null),
           for (final m in session.members.values)
-            (id: m.id, name: v.nameOf(m.id), guest: m.guest, muted: m.muted || v.silenced(m.id) || (room != null && !room.heard(m.id)), all: room?.mutedForAll(m.id) ?? false, mine: v.silenced(m.id), video: m.video ? media?.remote.value[m.id] : null, me: false, screen: m.screen),
+            (id: m.id, name: v.nameOf(m.id), guest: m.guest, muted: core.pageCallMuted(muted: m.muted, heard: room?.heard(m.id), silenced: v.silenced(m.id)), all: room?.mutedForAll(m.id) ?? false, mine: v.silenced(m.id), video: m.video ? media?.remote.value[m.id] : null, me: false, screen: m.screen),
         ];
-        final withVideo = [for (final p in people) if (p.video != null) p];
+        final view = core.pageCallList([for (final p in people) (music: false, video: p.video != null)]);
+        final withVideo = [for (final i in view.videos) people[i]];
         // Coming into the call: those the relay server says are in it, as bones under one's own row until each is
         // really there (CallWaitBuilder.coming).
         final coming = identical(v.session, session) ? CallWaitBuilder.coming(v) : 0;
@@ -350,7 +352,7 @@ class CallPanel extends StatelessWidget {
                         ),
                           // In a blend, the circle they're in it from (lib/circles/blend.dart).
                           if (room != null && room.channel.blend)
-                            if (shownTag(room.channel.seed, p.me ? room.blendTag?.call() : room.blendTags[p.id]) case final tag?) Padding(padding: const EdgeInsets.only(top: 2), child: CircleTagChip(tag: tag, small: true)),
+                            if (shownTag(room.channel.seed, p.me ? room.tag : room.blendTags[p.id]) case final tag?) Padding(padding: const EdgeInsets.only(top: 2), child: CircleTagChip(tag: tag, small: true)),
                           // How this device's connection to them stands, where it isn't simply through (GMFB-4).
                           LinkWords(id: p.id),
                         ]),
@@ -392,8 +394,10 @@ class CallVideos extends StatelessWidget {
   /// Whether anyone in [session] has video on now, this device included.
   static bool any(VoiceSession session) {
     final media = Voice.instance.media;
-    if (media?.localVideo.value != null || media?.localScreen.value != null) return true;
-    return session.members.values.any((m) => m.video && media?.remote.value[m.id] != null);
+    return core.pageCallList([
+      (music: false, video: media?.localVideo.value != null || media?.localScreen.value != null),
+      for (final m in session.members.values) (music: false, video: core.controlsStream(m.video, media?.remote.value[m.id] != null)),
+    ]).videos.isNotEmpty;
   }
 
   @override
@@ -408,14 +412,15 @@ class CallVideos extends StatelessWidget {
         final all = <({String id, String name, MediaStream stream, bool muted, bool me, bool screen})>[
           if (mine != null) (id: 'me', name: 'You', stream: mine, muted: session.roomMicOff, me: true, screen: media?.localScreen.value != null),
           for (final m in session.members.values)
-            if (m.video && media?.remote.value[m.id] != null) (id: m.id, name: m.guest ? '${v.nameOf(m.id)} (guest)' : v.nameOf(m.id), stream: media!.remote.value[m.id]!, muted: m.muted, me: false, screen: m.screen),
+            if (core.controlsStream(m.video, media?.remote.value[m.id] != null)) (id: m.id, name: m.guest ? '${v.nameOf(m.id)} (guest)' : v.nameOf(m.id), stream: media!.remote.value[m.id]!, muted: m.muted, me: false, screen: m.screen),
         ];
         if (all.isEmpty) return const SizedBox.shrink();
         // Whoever this device pinned takes the space (CallPin; a press on a picture has Pin), else someone else's
         // shared screen; the rest in a strip under it (GMFB-27).
         final pin = CallPin.inCall(session);
-        final shared = [for (final x in all) if (x.id == pin) x].firstOrNull ?? [for (final x in all) if (x.screen && !x.me) x].firstOrNull;
-        final tiles = shared == null ? all : [for (final x in all) if (!identical(x, shared)) x];
+        final plan = core.controlsTiles([for (final x in all) (id: x.id, screen: x.screen, me: x.me)], pin);
+        final shared = plan.main == null ? null : all[plan.main!];
+        final tiles = [for (final i in plan.others) all[i]];
         Widget tile(({String id, String name, MediaStream stream, bool muted, bool me, bool screen}) x) =>
             _Tile(onPressed: () => showPerson(context, session, x.id, x.me ? 'You' : v.nameOf(x.id)), name: x.screen ? '${x.name}\'s screen' : x.name, muted: x.muted, stream: x.stream, mirror: x.me && !x.screen && !session.backCamera, screen: x.screen, tools: x.me && !x.screen ? sessionVideoTools(context, session) : const []);
         if (shared != null) {
@@ -1187,92 +1192,6 @@ class RingCard extends StatelessWidget {
         );
 }
 
-/// A voice channel among the conversations: a card like a
-/// conversation's, who is in it now (live, in green) or when it last had anyone, and a press to hop in.
-class VoiceRow extends StatelessWidget {
-  const VoiceRow({super.key, required this.channel, required this.onPress});
-  final VoiceChannel channel;
-  final VoidCallback onPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final v = Voice.instance;
-    final face = t.lenOf('3rem');
-    final green = t.online;
-    final here = v.session?.channel.room == channel.room;
-    final inIt = here ? ['me', ...v.session!.members.keys] : v.inChannel(channel);
-    final live = inIt.isNotEmpty;
-    final last = v.lastActive(channel);
-    final who = here
-        ? (inIt.length == 1 ? 'You\'re in · just you' : 'You\'re in · ${inIt.where((i) => i != 'me').map(v.nameOf).join(', ')}')
-        : live
-            ? inIt.map(v.nameOf).join(', ')
-            : 'Nobody here · hop in any time';
-    // Held, or pressed with the other button: a hangout's menu.
-    void menu() {
-      if (channel.hangout) {
-        showHangoutMenu(context, channel, onOpen: onPress);
-      } else {
-        // A group's own space: it can still be put in one of the Spaces tab's groups.
-        showChoices(context, title: channel.name, choices: [
-          Choice('Open', LucideMore.headphones, onPress),
-          Choice('Move to group…', Lucide.folder, () => pickSpaceGroup(context, channel)),
-        ]);
-      }
-    }
-
-    return GestureDetector(
-      behavior: HitTestBehavior.deferToChild,
-      onLongPress: menu,
-      onSecondaryTap: menu,
-      child: GlacierPressable(
-      onPressed: onPress,
-      semanticLabel: '${channel.name}, space, ${live ? '${inIt.length} in it' : 'nobody in it'}',
-      builder: (context, state) => Padding(
-        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
-        child: Container(
-          decoration: BoxDecoration(
-            color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
-            borderRadius: BorderRadius.circular(t.lenOf('1rem')),
-            border: Border.all(color: here ? green : const Color(0x00000000), width: 2),
-          ),
-          padding: EdgeInsets.symmetric(horizontal: t.space(3) - 2, vertical: t.space(3) - 2),
-          child: Row(children: [
-            Container(
-              width: face,
-              height: face,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: live ? green.withValues(alpha: 0.16) : t.color('app-paper-3')),
-              alignment: Alignment.center,
-              child: AppIcon(channel.group != null ? Lucide.users : LucideMore.headphones, size: 20, wash: false, color: live ? green : t.color('app-ink-2')),
-            ),
-            SizedBox(width: t.space(3)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(child: Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: live ? 'bold' : 'semibold', color: t.color('app-ink')))),
-                  SizedBox(width: t.space(2)),
-                  if (live)
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: green)),
-                      SizedBox(width: t.space(1)),
-                      Text('Live', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: green)),
-                    ])
-                  else if (last != null)
-                    Text(listWhen(last), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                ]),
-                SizedBox(height: t.lenOf('0.15rem')),
-                Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color(live ? 'app-ink-2' : 'app-ink-3'))),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-    ),
-    );
-  }
-}
-
 /// The call you're in, as a banner in the sidebar just above the dock: a beating green dot, the channel, how long and
 /// who is talking, their faces rippling, and mute and leave. Pressed, it opens the call.
 ///
@@ -1320,7 +1239,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
     }
     if (calling) {
       // The time in the call, a second at a time.
-      _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      _tick ??= Timer.periodic(Duration(milliseconds: core.controlsTiming().clock), (_) {
         if (mounted && Voice.instance.session != null) setState(() {});
       });
       _heard();
@@ -1337,16 +1256,20 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
     // The label only needs crossings of the speaking threshold. The pulse
     // animates independently, even when every sample has a different volume.
     final levels = _levels!.value;
-    final before = _speaking.length;
-    _speaking.removeWhere((id) => (levels[id] ?? 0) <= RippleAvatar.talking);
-    var changed = before != _speaking.length;
-    levels.forEach((id, level) {
-      if (level > RippleAvatar.talking && _speaking.add(id)) changed = true;
-    });
-    if (changed) setState(() {});
+    final heard = core.controlsSpeakers(
+      before: _speaking.toList(),
+      levels: [for (final e in levels.entries) (id: e.key, level: e.value)],
+      threshold: RippleAvatar.talking,
+    );
+    if (heard.changed) {
+      _speaking
+        ..clear()
+        ..addAll(heard.ids);
+      setState(() {});
+    }
     if (_speaking.isEmpty) return;
     _hush?.cancel();
-    _hush = Timer(const Duration(milliseconds: 900), _rest);
+    _hush = Timer(Duration(milliseconds: core.controlsTiming().hush), _rest);
     if (moving) return;
     _beat.stop();
     _from = _beat.value;
@@ -1601,7 +1524,7 @@ Widget callFace(BuildContext context, VoiceChannel channel, String id, {required
     }
   }
   if (username == null) return face(null);
-  return ListenableBuilder(listenable: Buddies.instance, builder: (context, _) => face(Buddies.instance.all.where((b) => b.username == username).firstOrNull?.picture));
+  return ListenableBuilder(listenable: Buddies.instance, builder: (context, _) => face(_callFriend(username)?.picture));
 }
 
 /// Someone's light in a call (lib/ui/people/person_light.dart), from the picture [callFace] draws them with.
@@ -1616,7 +1539,7 @@ Widget callLight(BuildContext context, VoiceChannel channel, String id, {String?
     }
   }
   if (username == null) return LitBy(picture: null, builder: builder);
-  return ListenableBuilder(listenable: Buddies.instance, builder: (context, _) => LitBy(picture: Buddies.instance.all.where((b) => b.username == username).firstOrNull?.picture, builder: builder));
+  return ListenableBuilder(listenable: Buddies.instance, builder: (context, _) => LitBy(picture: _callFriend(username)?.picture, builder: builder));
 }
 
 /// The mark on someone who isn't heard (GMFB-49), so anyone can tell which mute it is: a lock where a moderator muted
@@ -1668,8 +1591,16 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                   builder: (context, _) {
                     final me = id == 'me';
                     final m = session.members[id];
-                    final gone = !me && m == null;
-                    final friend = m?.username == null ? null : Buddies.instance.all.where((b) => b.username == m!.username).firstOrNull;
+                    final friend = _callFriend(m?.username);
+                    final room = v.hangoutFor(session.channel);
+                    final actions = core.controlsPerson((
+                      me: me, present: m != null, username: m?.username != null, state: friend?.state,
+                      pinnable: CallPin.canPin(session, id), pinned: CallPin.inCall(session) == id,
+                      stage: room?.stage ?? false, manage: room?.canManage ?? false, outranks: room?.roster.outranks(room.me, id) ?? false,
+                      muted: room?.mutedForAll(id) ?? false, mayMute: room?.canMuteForAll(id) ?? false,
+                      video: session.video, screen: session.screen, camera: RtcMedia.choosesCamera,
+                    ));
+                    final gone = actions.gone;
                     return Padding(
                       padding: EdgeInsets.all(t.space(4)),
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1679,10 +1610,11 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-                              Text(
-                                me ? 'You' : gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : (m.username == null ? 'In the call' : '@${m.username}'),
-                                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-                              ),
+                              if (!me && (gone || m!.guest || m.username != null))
+                                Text(
+                                  gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : '@${m.username}',
+                                  style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
+                                ),
                             ]),
                           ),
                         ]),
@@ -1699,12 +1631,12 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           ),
                         // Their picture kept large on this device until unpinned (GMFB-27: "can pin it"), while
                         // their camera or screen is on. Nobody else is told.
-                        if (CallPin.canPin(session, id) || CallPin.inCall(session) == id)
+                        if (actions.pin)
                           SettingRow(
                             key: const ValueKey('sheet-pin'),
                             icon: AppIcon(CallPin.inCall(session) == id ? Lucide.pinOff : Lucide.pin, size: 18),
                             label: CallPin.inCall(session) == id ? 'Unpin' : 'Pin',
-                            hint: Text(CallPin.inCall(session) == id ? 'Back among the others.' : (me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.')),
+                            hint: CallPin.inCall(session) == id ? null : Text(me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.'),
                             onPress: () {
                               CallPin.toggle(session, id);
                               Navigator.of(context).pop();
@@ -1722,8 +1654,8 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           // that pops up when tapping on a video"): the other side of a phone, or another of a
                           // computer's (GMFB-68).
                           if (session.canFlipCamera)
-                            SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', hint: const Tr('Front or back'), onPress: () => unawaited(session.flipCamera()))
-                          else if (session.video && !session.screen && RtcMedia.choosesCamera)
+                            SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', onPress: () => unawaited(session.flipCamera()))
+                          else if (actions.camera)
                             SettingRow(
                               key: const ValueKey('sheet-camera'),
                               icon: AppIcon(Lucide.video, size: 18),
@@ -1734,7 +1666,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                                 unawaited(showCameraChoices(root.context));
                               },
                             ),
-                        ] else if (!gone) ...[
+                        ] else if (!gone && m != null) ...[
                           SettingRow(
                             icon: AppIcon(LucideMore.volumeX, size: 18),
                             label: 'Mute for me',
@@ -1742,7 +1674,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                             control: GlacierSwitch(checked: v.silenced(id), onCheckedChange: (on) => v.setSilenced(id, on), ariaLabel: 'Mute $name for me'),
                           ),
                           // Muted for everyone, for whoever can't change it (a moderator has the switch below).
-                          if (v.hangoutFor(session.channel) case final room? when room.mutedForAll(id) && !room.canMuteForAll(id))
+                          if (actions.moderatorMute)
                             SettingRow(
                               key: const ValueKey('muted-for-everyone'),
                               icon: AppIcon(Lucide.lock, size: 18),
@@ -1778,19 +1710,19 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           // (GMFB-29).
                           Builder(builder: (context) {
                             final room = v.hangoutFor(session.channel);
-                            if (room == null || !room.stage || !room.canManage || !room.roster.outranks(room.me, id)) return const SizedBox.shrink();
+                            if (room == null || !actions.moveToStage) return const SizedBox.shrink();
                             final listening = room.listens(id);
                             return SettingRow(
                               key: const ValueKey('stage-speaker'),
                               icon: AppIcon(listening ? Lucide.megaphone : LucideMore.headphones, size: 18),
-                              label: listening ? (m!.hand ? 'Bring up to speak (hand raised)' : 'Bring up to speak') : 'Move to the audience',
+                              label: listening ? (m.hand ? 'Bring up to speak (hand raised)' : 'Bring up to speak') : 'Move to the audience',
                               onPress: () async {
                                 final ok = await room.setSpeaker(id, listening);
                                 if (context.mounted && !ok) toast(context, 'That couldn\'t be changed');
                               },
                             );
                           }),
-                          if (m!.username != null && friend?.state != 'yes')
+                          if (actions.add)
                             SettingRow(
                               icon: AppIcon(Lucide.userPlus, size: 18),
                               label: friend?.state == 'asked' ? 'Friend request sent' : 'Add @${m.username} as a friend',
@@ -1884,14 +1816,14 @@ class _DevicePillState extends State<DevicePill> {
   bool _open = false;
   List<MediaDeviceInfo> _devices = const [];
 
-  void _setOpen(bool open) {
-    setState(() => _open = open);
-    if (open) _load();
-  }
-
-  Future<void> _load() async {
-    final found = await RtcMedia.devices(widget.kind);
-    if (mounted) setState(() => _devices = found);
+  /// Opens once the devices are known, so that no row comes in under the finger.
+  Future<void> _setOpen(bool open) async {
+    final found = open ? await RtcMedia.devices(widget.kind) : _devices;
+    if (!mounted) return;
+    setState(() {
+      _open = open;
+      _devices = found;
+    });
   }
 
   @override
@@ -1962,7 +1894,7 @@ class _DevicePillState extends State<DevicePill> {
           ),
           children: [
             GlacierMenuLabel(child: Text(camera ? 'Camera' : (input ? 'Microphone' : 'Speaker or headset'))),
-            row('', input ? 'The system\'s own' : 'The system\'s own'),
+            row('', 'System default'.t),
             // The Mac's "default" is the system's own, the row above.
             for (final d in _devices)
               if (d.deviceId != 'default') row(d.deviceId, d.label.isEmpty ? 'A device' : d.label),
@@ -2007,7 +1939,10 @@ class SpaceLiveBar extends StatelessWidget {
             child: BackdropFilter(
               enabled: !_glacierPlain,
               filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: Container(
+              child: GlacierPressable(
+                onPressed: onJoin,
+                semanticLabel: 'Join voice',
+                builder: (context, state) => Container(
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(1), t.space(1)),
                 foregroundDecoration: BoxDecoration(border: Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')), borderRadius: radius),
                 decoration: BoxDecoration(color: t.colorOf('color-mix(in srgb, var(--glacier-bg) 82%, transparent)'), borderRadius: radius),
@@ -2021,10 +1956,8 @@ class SpaceLiveBar extends StatelessWidget {
                     child: Text(inIt.length == 1 ? '${v.nameOf(inIt.first)} in voice' : '${inIt.length} in voice', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
                   ),
                   SizedBox(width: t.space(2)),
-                  GlacierPressable(
-                    onPressed: onJoin,
-                    semanticLabel: 'Join voice',
-                    builder: (context, state) => Container(
+                  ExcludeSemantics(
+                    child: Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
                       decoration: BoxDecoration(color: fill.withValues(alpha: state.buttonOpacity(.85)), borderRadius: radius),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -2035,7 +1968,7 @@ class SpaceLiveBar extends StatelessWidget {
                     ),
                   ),
                 ]),
-              ),
+              )),
             ),
           ),
         );

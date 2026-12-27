@@ -10,6 +10,7 @@
 /// - [AgentsOnlyFoot] & [SpaceAgentModePill]: clear indicators for `human` / `agents` spaces
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -166,8 +167,7 @@ class AgentDelegationChip extends StatelessWidget {
 String _principalName(HangoutRoom room, AgentAttribution agent) {
   if (HangoutRoom.samePerson(agent.principalId, room.me)) return 'You';
   final present = room.present[agent.principalId]?.name;
-  if (present != null && present.trim().isNotEmpty) return present.trim();
-  return agent.principalName;
+  return core.spaceNonempty(present ?? '') ?? agent.principalName;
 }
 
 /// Opens a panel inspecting a delegated agent's cryptographic verification
@@ -193,9 +193,14 @@ Future<void> showAgentAttributionSheet(
   );
   final revokedNow = AgentsManager.instance.isRevoked(agent.agentId, principalId: agent.principalId);
   final expiredNow = agent.delegation.isExpired();
-  final currentStatus = revokedNow ? 'Revoked' : (expiredNow ? 'Expired' : 'Active');
   final mine = HangoutRoom.samePerson(agent.principalId, room.me);
   final local = AgentsManager.instance.byId(agent.agentId);
+  final plan = core.windowAgent(mine: mine, revoked: revokedNow, expired: expiredNow, localRevoked: local?.revoked);
+  final currentStatus = switch (plan.status) {
+    core.WindowAgentStatus.revoked => 'Revoked',
+    core.WindowAgentStatus.expired => 'Expired',
+    core.WindowAgentStatus.active => 'Active',
+  };
   final principalName = _principalName(room, agent);
   final del = agent.delegation;
   final scopeLabel = del.allCircles
@@ -244,7 +249,7 @@ Future<void> showAgentAttributionSheet(
                     value: Text(verifiedWhenSent ? 'Verified when sent' : 'Unverified'),
                   ),
                   SettingRow(
-                    icon: AppIcon(revokedNow || expiredNow ? Lucide.shield : Lucide.shieldCheck, size: 18),
+                    icon: AppIcon(plan.status != core.WindowAgentStatus.active ? Lucide.shield : Lucide.shieldCheck, size: 18),
                     label: 'Current delegation status',
                     value: Text(currentStatus),
                   ),
@@ -275,7 +280,7 @@ Future<void> showAgentAttributionSheet(
                     value: Text(agent.agentId.length > 14 ? '${agent.agentId.substring(0, 14)}…' : agent.agentId),
                     onPress: () => copyWithFeedback(ctx, agent.agentId, 'Agent ID copied'),
                   ),
-                  if (mine && local != null && !local.revoked)
+                  if (plan.revoke)
                     SettingRow(
                       icon: AppIcon(Lucide.trash2, size: 18),
                       label: 'Revoke this agent',

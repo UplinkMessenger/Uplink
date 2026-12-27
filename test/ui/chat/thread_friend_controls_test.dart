@@ -11,14 +11,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart';
 import '../../support/mcp_images.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/effects.dart' show EffectSprites;
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
-import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/friends/friend_files.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
+import 'package:uplink_core/uplink_core.dart' show NewDevices, tipText;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/platform_info.dart';
@@ -30,7 +31,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/moves.dart' show Moves;
 import 'package:ghost_messaging/stardust/pay_to_dm.dart';
 import 'package:ghost_messaging/sms.dart' show Message, Person;
-import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/stardust/tips.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show RightClick;
@@ -53,8 +54,10 @@ import 'package:ghost_messaging/wallet/wallet.dart' show Wallet;
 import 'package:glacier/glacier.dart' show TokenSheet;
 
 import '../../support/chat_vault.dart';
+import '../../support/chat_words.dart';
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
+import '../../support/stardust_relay.dart';
 import '../../support/wallet_harness.dart' show mayaAddress;
 
 const _person = Person(address: '@maya', name: 'Maya');
@@ -63,6 +66,10 @@ final _maya = Buddy(username: 'maya', id: _recipient.id, key: base64Encode(_reci
 final _me = 'd4' * 16;
 
 class _Directory extends ProfileFriends {
+  List<NewDevices> devices = const [];
+  @override
+  Stream<List<NewDevices>> newDevicesOf(String id) => Stream.value(devices);
+
   String localId = _me;
   @override
   ({String id, String key}) get me => (id: localId, key: 'local');
@@ -137,16 +144,6 @@ class _ConversationHistory extends _Messages {
   String? idOf(String address) => address == _person.address ? _maya.id : null;
 }
 
-class _DeviceHistory extends FriendDevices {
-  _DeviceHistory(this.at) : super(MemoryMeStore());
-  final DateTime at;
-  @override
-  List<NewDeviceNote> notesFor(String peer) => [
-    NewDeviceNote(peer: peer, at: at.millisecondsSinceEpoch),
-    NewDeviceNote(peer: peer, at: at.subtract(const Duration(days: 30)).millisecondsSinceEpoch, count: 2),
-  ];
-}
-
 class _MoveHistory extends Moves {
   _MoveHistory(this.at);
   final DateTime at;
@@ -170,26 +167,17 @@ class _OfflineWallet extends Wallet {
   Future<bool> wake() async => false;
 }
 
-class _NoBridge extends Fake implements StardustBridgeApi {
-  @override
-  String get me => _me;
-}
-
-class _Dust extends StardustV2 {
-  _Dust() : super(api: _NoBridge.new);
-  @override
-  bool get on => true;
+class _Dust extends TipsPaid {
+  _Dust(super.relay) : super(me: _me);
   final attempts = <({String id, String to, int amount, String hash})>[];
-  Completer<StardustSpent>? pending;
+  Completer<bool>? pending;
   String? failure;
-  @override
-  Future<StardustHoldInfo?> holdInfo() async =>
-      const StardustHoldInfo(wallet: '', feeBps: 500, refundDays: 7, tipMin: 1, tipMax: 1000, dmMin: 5, dmMax: 1000);
   @override
   Future<StardustSpent> tip(String to, int n, String id, String m) async {
     attempts.add((id: id, to: to, amount: n, hash: m));
     if (failure case final code?) throw StardustSpendError(code, 'Tip unavailable');
-    return await pending?.future ?? const StardustSpent(state: 'done');
+    if (await pending?.future == false) return const StardustSpent(done: false);
+    return super.tip(to, n, id, m);
   }
 }
 
@@ -219,6 +207,7 @@ void main() {
   late _Messages messages;
   late TipBook book;
   late _Dust dust;
+  late StardustRelay relay;
   setUp(() {
     directory = _Directory()..all = [_maya];
     messages = _Messages();
@@ -226,9 +215,9 @@ void main() {
     final previous = FriendCalls.instance;
     final oldDust = StardustV2.instance;
     final oldBook = TipBook.instance;
-    book = TipBook(api: _NoBridge.new);
-    TipBook.instance = book;
-    StardustV2.instance = dust = _Dust();
+    StardustV2.instance = dust = _Dust(relay = StardustRelay());
+    Me.instance.seedChain({'chain': 10143, 'token': StardustRelay.token, 'balance': 900});
+    TipBook.instance = book = TipBook();
     Buddies.instance = directory;
     Friends.instance = messages;
     FriendCalls.instance = calls;
@@ -238,6 +227,7 @@ void main() {
       Buddies.instance = null;
       StardustV2.instance.dispose();
       StardustV2.instance = oldDust;
+      Me.instance.seedChain(null);
       TipBook.instance = oldBook;
       book.dispose();
     });
@@ -249,9 +239,10 @@ void main() {
     AppState? app,
     bool flat = false,
     Future<bool> Function()? validate,
+    int thread = 9,
   }) async {
-    final phone = ListPhone([ListPhone.conversation(9, _person.address, 'See you', name: 'Maya')]);
-    phone.messages[9] = lines ?? [_line(1, 'See you')];
+    final phone = ListPhone([ListPhone.conversation(thread, _person.address, 'See you', name: 'Maya')]);
+    phone.messages[thread] = lines ?? [_line(1, 'See you')];
     phone.install();
     final sheet = await loadSheet(t);
     final tokens = flat
@@ -260,7 +251,7 @@ void main() {
     await pumpScreen(
       t,
       tokens,
-      ThreadScreen(thread: 9, people: const [_person], validateDraft: validate),
+      ThreadScreen(thread: thread, people: const [_person], validateDraft: validate),
       app ?? AppState(),
       size: const Size(540, 1000),
     );
@@ -378,25 +369,64 @@ void main() {
     );
   }
 
+  testWidgets('A chat whose messages the core has loses one that is deleted, and gives back words that were refused', (t) async {
+    final chats = UsernameChats.app = UsernameChats(buddies: () => [_maya])..sendBy = (_, _) async => false;
+    addTearDown(() => UsernameChats.app = null);
+    await chats.open();
+    await chats.send(_person.address, 'Hi');
+    await open(t, thread: await chats.send(_person.address, 'See you'));
+    await t.longPress(find.text('See you'));
+    await settle(t);
+    await tap(t, find.text('Delete message'));
+    await settle(t);
+    await settle(t);
+    expect([find.text('See you').evaluate().length, find.text('Hi').evaluate().length], [0, 1]);
+    messages.refuseAt = 1;
+    final field = find.byType(EditableText);
+    await t.enterText(field, 'Tomorrow?');
+    await settle(t);
+    await tap(t, key('composer-send'));
+    expect(t.widget<EditableText>(field).controller.text, 'Tomorrow?');
+    expect(find.text('Tomorrow?'), findsOneWidget, reason: 'in the box, and no longer in the chat');
+    await close(t);
+  });
+
+  testWidgets('What comes sets off its effect over the chat, unless effects are off', (t) async {
+    final chats = UsernameChats.app = UsernameChats(buddies: () => [_maya])..sendBy = (_, _) async => false;
+    addTearDown(() => UsernameChats.app = null);
+    await chats.open();
+    final thread = await chats.send(_person.address, 'Hi');
+    final app = AppState()..setEffects(false);
+    await open(t, app: app, thread: thread);
+    for (final on in [false, true]) {
+      app.setEffects(on);
+      await chats.textIn(_person.address, 'pew pew', DateTime.now().millisecondsSinceEpoch);
+      await settle(t);
+      expect(EffectSprites.held, on ? 1 : 0, reason: 'the pictures of an effect are fetched as it is to play');
+    }
+    await close(t);
+  });
+
   testWidgets('A partial thread places recent account notices above the latest message', (t) async {
-    final previousDevices = FriendDevices.instance;
     final previousMoves = Moves.instance;
-    final devices = _DeviceHistory(DateTime(2026, 12, 12, 12, 1));
+    final seen = DateTime(2026, 12, 12, 12, 1);
     final moves = _MoveHistory(DateTime(2026, 12, 12, 12, 2));
-    FriendDevices.instance = devices;
     Moves.instance = moves;
     addTearDown(() {
-      FriendDevices.instance = previousDevices;
       Moves.instance = previousMoves;
-      devices.dispose();
       moves.dispose();
     });
     Friends.instance = messages = _ConversationHistory();
-    directory.all = [
-      _maya.copyWith(was: ['older', 'recent']),
-    ];
+    directory
+      ..all = [
+        _maya.copyWith(was: ['older', 'recent']),
+      ]
+      ..devices = [
+        (at: seen.subtract(const Duration(days: 30)).millisecondsSinceEpoch, count: 2),
+        (at: seen.millisecondsSinceEpoch, count: 1),
+      ];
     await open(t, lines: [for (var i = 120; i > 0; i--) _line(i, 'Update $i')]);
-    final device = key('device-line-${devices.at.millisecondsSinceEpoch}');
+    final device = key('device-line-${seen.millisecondsSinceEpoch}');
     final move = key('moved-line-${moves.at.millisecondsSinceEpoch}');
     expect(device, findsOneWidget);
     expect(move, findsOneWidget);
@@ -876,7 +906,7 @@ void main() {
       final id = 'e4' * 16;
       expect(tip.hashFor(id), tipHashInChat(_me, _maya.id, id));
       expect(await tip.said(25, id), isTrue);
-      expect(messages.sent.single, (_person.address, tipText(25, Message.from(_line(1, 'See you')), id)));
+      expect(messages.sent.single, (_person.address, tipText(amount: 25, on: 'See you', id: id)));
       Navigator.of(t.element(page)).pop();
       await settle(t);
       await close(t);
@@ -895,9 +925,17 @@ void main() {
     expect(find.text('Tip 25 to Maya'), findsOneWidget);
   }
 
-  for (final result in ['done', 'sent']) {
-    testWidgets('A tip is announced only after final confirmation ($result)', (t) async {
-      final approval = dust.pending = Completer<StardustSpent>();
+  /// The Stardust that the chat counts for the tip [id], once it was told of it.
+  Future<int> counted(WidgetTester t, String id) async {
+    TipTally tally() => book.tally([TipSaid(id: id, by: '', n: 25)], author: _maya.id, me: _me, hashOf: (tip) => tipHashInChat(_me, _maya.id, tip));
+    tally();
+    await settle(t);
+    return tally().n;
+  }
+
+  for (final confirmed in [true, false]) {
+    testWidgets('A tip is announced only after final confirmation (${confirmed ? 'done' : 'sent'})', (t) async {
+      final approval = dust.pending = Completer<bool>();
       await openTip(t);
       await tap(t, key('tip-send'));
       expect(messages.sent, isEmpty);
@@ -905,18 +943,17 @@ void main() {
       final attempt = dust.attempts.single;
       expect(attempt.to, _maya.id);
       expect(attempt.hash, tipHashInChat(_me, _maya.id, attempt.id));
-      final confirmed = result == 'done';
       if (confirmed) {
         Navigator.of(t.element(find.byType(TipScreen))).pop();
         await settle(t);
         await t.pump(const Duration(seconds: 2));
         expect(find.byType(TipScreen, skipOffstage: false), findsNothing);
       }
-      approval.complete(StardustSpent(state: result));
+      approval.complete(confirmed);
       await settle(t);
       if (confirmed) {
-        expect(book.paid(attempt.id)?.n, 25);
-        expect(messages.sent.single, (_person.address, tipText(25, Message.from(_line(1, 'See you')), attempt.id)));
+        expect(await counted(t, attempt.id), 25);
+        expect(messages.sent.single, (_person.address, tipText(amount: 25, on: 'See you', id: attempt.id)));
       } else {
         expect(book.paid(attempt.id), isNull);
         expect(messages.sent, isEmpty);
@@ -942,7 +979,7 @@ void main() {
       expect(dust.attempts.length, 2);
       final id = dust.attempts.last.id;
       expect(id == dust.attempts.first.id, failure == 'unreachable');
-      expect(book.paid(id)?.n, 25);
+      expect(await counted(t, id), 25);
       expect(messages.sent.single.$2, contains(id));
       expect(find.byType(TipScreen), findsNothing);
       await close(t);
@@ -952,7 +989,6 @@ void main() {
   for (final option in ['Off', '100']) {
     testWidgets('A declined request price update retains the saved price ($option)', (t) async {
       final price = _Price();
-      addTearDown(price.dispose);
       await pumpScreen(t, await loadSheet(t), Center(child: PayToDmPane(pay: price)), AppState());
       await tap(t, find.text(option));
       expect(price.price, 25);
@@ -968,20 +1004,17 @@ void main() {
     final good = 'a1' * 16, elsewhere = 'b2' * 16;
     final source = _line(1, 'See you');
     final target = Message.from(source);
+    relay
+      ..paid(good, from: _me, to: _maya.id, n: 25, of: tipHashInChat(_me, _maya.id, good))
+      ..paid(elsewhere, from: _me, to: 'elsewhere', n: 500, of: tipHashInChat(_me, 'elsewhere', elsewhere));
     await open(
       t,
       lines: [
-        _line(3, tipText(500, target, elsewhere), mine: true),
-        _line(2, tipText(25, target, good), mine: true),
+        _line(3, tipText(amount: 500, on: target.body, id: elsewhere), mine: true),
+        _line(2, tipText(amount: 25, on: target.body, id: good), mine: true),
         source,
       ],
     );
-    expect(find.byType(TipBadge), findsNothing);
-    book.madeHere(StardustTipPaid(id: good, from: _me, to: _maya.id, n: 25, m: tipHashInChat(_me, _maya.id, good)));
-    book.madeHere(
-      StardustTipPaid(id: elsewhere, from: _me, to: 'elsewhere', n: 500, m: tipHashInChat(_me, 'elsewhere', elsewhere)),
-    );
-    await settle(t);
     final badge = find.byType(TipBadge);
     expect(t.widget<TipBadge>(badge).tally.n, 25);
     await tap(t, badge);

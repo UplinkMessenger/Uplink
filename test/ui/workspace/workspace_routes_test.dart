@@ -20,6 +20,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_screen.dart';
 
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import '../../support/list_harness.dart' show loadSheet, pumpScreen;
+import '../../inbox/map_helper.dart';
 
 class _Inspector extends GhostPlugin {
   @override
@@ -81,14 +82,14 @@ void main() {
       ],
       _ => null,
     };
-    n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+    n = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
     plugin = _Inspector();
     final oldRegistry = PluginRegistry.instance;
     PluginRegistry.instance = PluginRegistry([plugin]);
     app = AppState()..setFlag(PluginRegistry.switchKey(plugin), true);
-    addTearDown(() {
+    addTearDown(() async {
       PluginRegistry.instance = oldRegistry;
-      n.flush();
+      await n.flush();
       n.dispose();
       dir.deleteSync(recursive: true);
     });
@@ -225,7 +226,7 @@ void main() {
     await choose(t, find.text('Undo').last);
     expect(n.hidden('100'), isFalse);
     expect(find.byKey(const ValueKey('rail-workspace-discord:100')), findsOneWidget);
-    n.flush();
+    await n.flush();
     await t.pumpWidget(const SizedBox());
   });
 

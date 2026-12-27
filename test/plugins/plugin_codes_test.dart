@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
@@ -14,6 +11,7 @@ import 'package:ghost_messaging/plugins/ui.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../support/list_harness.dart';
 
@@ -30,19 +28,10 @@ Finder _chip(String label) => find.descendant(
 
 void main() {
   group('what reads as a code', () {
-    test('the list\'s finder answers as the notification\'s does, on the examples both are held to', () {
-      // android/.../CodesTest.kt reads the same file for Notifier.otp.
-      final cases = (jsonDecode(File('test/code_vectors.json').readAsStringSync()) as Map<String, dynamic>)['cases'] as List;
-      expect(cases.length, greaterThanOrEqualTo(20));
-      for (final c in cases) {
-        expect(signInCode(c['text'] as String), c['code'], reason: c['text'] as String);
-      }
-    });
-
     test('a long text is not looked through', () {
       final filler = 'word ' * 80;
-      expect(signInCode('Your code is 482913 $filler'.substring(0, 400)), '482913');
-      expect(signInCode('Your code is 482913 $filler'.substring(0, 401)), isNull);
+      expect(core.signInCode('Your code is 482913 $filler'.substring(0, 400)), '482913');
+      expect(core.signInCode('Your code is 482913 $filler'.substring(0, 401)), isNull);
     });
   });
 

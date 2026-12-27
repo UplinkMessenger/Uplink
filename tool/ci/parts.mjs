@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the tests of one of the repositories Uplink is built from, and says what came of them (tool/ci/messaging-parts.yml).
 //
-//   node tool/ci/parts.mjs run <repo> <its folder> <result.json>     e.g. run crypto packages/uplink_crypto /tmp/r.json
+//   node tool/ci/parts.mjs run <repo> <its folder> <result.json>     e.g. run routes packages/uplink_routes /tmp/r.json
 //   node tool/ci/parts.mjs gather <folder of results> <status folder>
 //
 // `run` uses what the repository itself has (PARTS, below): its own test command, or, where it has no tests, the nearest

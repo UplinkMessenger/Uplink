@@ -27,9 +27,11 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
 import '../../inbox/inbox_account_helper_test.dart' as fake show FakeHelper, msg, settle;
+import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import '../../support/space_store.dart';
 
 Finder _key(String id) => find.byKey(ValueKey(id));
 
@@ -39,14 +41,14 @@ Future<void> _press(WidgetTester tester, Finder target) async {
   await settle(tester);
 }
 
-Circle _circle(String digit) {
+Future<Circle> _circle(String digit) async {
   final circle = Circle(seed: digit * 64, owner: '', manifest: CircleManifest(
     owner: '', version: 1, name: 'Library $digit', spaces: [
       CircleSpace(seed: '${digit}a' * 32, name: 'fiction', kind: SpaceKind.text),
       CircleSpace(seed: '${digit}b' * 32, name: 'poetry', kind: SpaceKind.text, order: 1),
     ],
   ));
-  Circles.instance.join(circle);
+  await Circles.instance.join(circle);
   final keys = NetKeys.generate();
   for (final space in circle.channels) {
     final store = MemoryHangoutStore()
@@ -116,7 +118,7 @@ void main() {
       ],
       _ => null,
     };
-    final n = AccountHelper(service, link: () async => helper, folder: '${folder.path}/${service.id}');
+    final n = AccountHelper(service, link: () async => helper.lines, folder: '${folder.path}/${service.id}');
     await n.start(app);
     await fake.settle();
     addTearDown(n.dispose);
@@ -144,7 +146,7 @@ void main() {
       expect(phone.lots, isEmpty);
       expect(helper.ops, isNot(contains('read')));
       expect(helper.ops, isNot(contains('history')));
-      bool scheduled(String target) => day.includes(ScheduledMessage(id: 's', kind: 'inbox', target: target, text: '', at: 0));
+      bool scheduled(String target) => day.includes((id: 's', revision: 0, kind: 'inbox', target: target, text: '', at: 0, who: '', stuck: false, problem: null));
       expect(scheduled('${n.id}:general'), isTrue);
       expect(scheduled('${n.id}:other0'), isFalse);
       expect(scheduled('${n.id}:dm'), service == slackService);
@@ -191,7 +193,8 @@ void main() {
   });
 
   test('one card and read action per space, without touching another circle', () async {
-    final a = _circle('1'), b = _circle('2');
+    final a = await _circle('1'), b = await _circle('2');
+    await pumpEventQueue();
     final scope = TldrScope.circle(a);
     final day = TldrDay(app: app, scope: scope)..start();
     addTearDown(day.dispose);
@@ -212,9 +215,10 @@ void main() {
     final (discord, _) = await connected(discordService);
     final a = TldrScope.workspace(slack, slack.workspaces.first);
     final b = TldrScope.workspace(discord, discord.workspaces.first);
-    final circle = _circle('4');
+    final circle = await _circle('4');
     final c = TldrScope.circle(circle);
-    final d = TldrScope.circle(_circle('5'));
+    final d = TldrScope.circle(await _circle('5'));
+    await pumpEventQueue();
     for (final scope in [a, c]) {
       scope.setEnabled(app, true);
       final day = TldrDay(app: app, scope: scope)..start();
@@ -259,7 +263,7 @@ void main() {
     final page = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
     expect((page.chatId, page.showMessage, page.showRoot), ('other0', '1700000002.000000', '1700000001.000000'));
     // Opening the real thread schedules the account's deferred save of the read receipt.
-    await tester.pump(AccountHelper.saveAfter);
+    await tester.pump(const Duration(seconds: 10));
     expect(helper.asked.where((op) => op['op'] == 'thread_read').last['target'], page.showRoot);
     expect(tester.takeException(), isNull);
   });
@@ -296,7 +300,7 @@ void main() {
     Inbox.instance = Inbox.of([n]);
     final a = TldrScope.workspace(n, n.workspaces.first);
     final b = TldrScope.workspace(n, n.workspaces.last);
-    final home = TldrLayout.daily.remove(TldrWidget.mentions).encode();
+    final home = TldrLayout.daily.removeSlot(TldrWidget.mentions.name).encode();
     app.set(TldrLayout.preference, home);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1440, 920), platform: 'desktop');
     final shell = AppShellState.live!;
@@ -400,12 +404,12 @@ void main() {
     await _press(tester, find.text('Remove TL;DR dashboard'));
     removed();
     expect(shown(), open);
-    await tester.pump(AccountHelper.saveAfter);
+    await tester.pump(const Duration(seconds: 10));
     expect(tester.takeException(), isNull);
   });
 
   testWidgets("a circle's dashboard is removed from its row, with Home's TL;DR on", (tester) async {
-    final circle = _circle('8');
+    final circle = await _circle('8');
     app.setFlag(tldrChoice, true);
     final scope = TldrScope.circle(circle)..setEnabled(app, true);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1440, 920), platform: 'desktop');
@@ -422,10 +426,13 @@ void main() {
     expect(shell.pageOpen, isTrue);
     expect(shell.circleOpen, isTrue);
     expect(tester.takeException(), isNull);
+    // The space it opens on asks for what was said in it.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets("on a phone a dashboard is removed by holding its row, or from its page", (tester) async {
-    final circle = _circle('9');
+    final circle = await _circle('9');
     final scope = TldrScope.circle(circle)..setEnabled(app, true);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(375, 820));
     AppShellState.live!.openCircle(circle);
@@ -454,34 +461,36 @@ void main() {
     final (n, helper) = (await tester.runAsync(() => connected(discordService, elsewhere: 15)))!;
     Inbox.instance = Inbox.of([n]);
     final scope = TldrScope.workspace(n, n.workspaces.last)..setEnabled(app, true);
-    ScheduledMessage schedule(String target) => Scheduled.instance.add(
+    Scheduled.instance.start(app);
+    Future<String> schedule(String target) => Scheduled.instance.add(
         (kind: 'inbox', target: target, who: target), 'Later', DateTime.now().add(const Duration(days: 1)));
-    final own = schedule('discord:other11'), foreign = schedule('discord:general'), dm = schedule('discord:dm');
+    final own = await schedule('discord:other11'), foreign = await schedule('discord:general'), dm = await schedule('discord:dm');
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1360, 880), platform: 'desktop');
     AppShellState.live!.openWorkspace(n, scope.workspace!);
     await settle(tester);
     expect(_key('tldr-widget-dms'), findsNothing);
     expect(_key('tldr-widget-recent'), findsOneWidget);
-    expect(_key('tldr-upcoming-${own.id}'), findsOneWidget);
-    expect(_key('tldr-upcoming-${foreign.id}'), findsNothing);
-    expect(_key('tldr-upcoming-${dm.id}'), findsNothing);
+    expect(_key('tldr-upcoming-$own'), findsOneWidget);
+    expect(_key('tldr-upcoming-$foreign'), findsNothing);
+    expect(_key('tldr-upcoming-$dm'), findsNothing);
     await _press(tester, _key('tldr-sources'));
     await tester.enterText(find.byType(EditableText).last, 'other11');
     await settle(tester);
     expect(_key('tldr-source-other10'), findsNothing);
     await _press(tester, _key('tldr-source-other11'));
     await _press(tester, _key('tldr-sources-save'));
-    expect(_key('tldr-upcoming-${own.id}'), findsNothing);
+    expect(_key('tldr-upcoming-$own'), findsNothing);
     await _press(tester, _key('tldr-edit'));
     await _press(tester, _key('tldr-remove-recent'));
     await _press(tester, _key('tldr-save'));
     expect(_key('tldr-widget-recent'), findsNothing);
     expect(helper.ops, isNot(contains('read')));
     expect(tester.takeException(), isNull);
+    Scheduled.instance.reset();
   });
 
   testWidgets('desktop circles open on their own recap, preserve unread spaces and return to Home', (tester) async {
-    final first = _circle('6'), second = _circle('7');
+    final first = await _circle('6'), second = await _circle('7');
     final a = TldrScope.circle(first)..setEnabled(app, true);
     final b = TldrScope.circle(second)..setEnabled(app, true);
     app.setFlag(tldrChoice, true);
@@ -514,7 +523,7 @@ void main() {
   });
 
   testWidgets('circle dashboard on a phone opens over the list, saves and returns to the list', (tester) async {
-    final circle = _circle('3');
+    final circle = await _circle('3');
     final scope = TldrScope.circle(circle);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(375, 820));
     AppShellState.live!.openCircle(circle);
@@ -545,7 +554,7 @@ void main() {
   });
 
   testWidgets('a standalone circle shortcut opens only its dashboard and leaves unread channels intact', (tester) async {
-    final current = _circle('6'), other = _circle('7');
+    final current = await _circle('6'), other = await _circle('7');
     final scope = TldrScope.circle(current)..setEnabled(app, true);
     await pumpScreen(tester, await loadSheet(tester), Center(child: CommunityDashboardRow(scope: scope)), app, size: const Size(1024, 760));
     expect(AppShellState.live, isNull);

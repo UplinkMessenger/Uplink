@@ -7,9 +7,9 @@
 //
 // And a third, of a room that keeps what was written in it (the account's own room, lib/net/own_room.dart): the time a
 // join asks the room from. Kept on the strength of the relay's answer, or of having stayed connected a while, it could
-// move past packets the room had yet to hand over, and those were never asked for again. Here whoever joins keeps the
-// time itself and is told a join's time only once a packet asked for after the join has come ([HubCarrier.join]'s
-// `after` and `settled`): the relay hands a connection its packets in the order it took them up.
+// move past packets the room had yet to hand over, and those were never asked for again. Here a join's time is kept only
+// once a packet asked for after the join has come ([HubCarrier.join]'s `own`): the relay hands a connection its packets
+// in the order it took them up.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -131,7 +131,7 @@ void main() {
       await up(r);
       var answer = 'none yet';
       unawaited(r.alive(within: const Duration(seconds: 30)).then((ok) => answer = '$ok'));
-      r.redial('the way out changed');
+      r.redial();
       await _until(() => r.state.value == CarrierState.up && links.isEmpty, 'signed in again on the second connection');
       expect(answer, 'false', reason: 'said as the connection asked on was let go');
       // The number the first asking went with, said on the connection made since: nothing waits for it.
@@ -160,6 +160,7 @@ void main() {
       link.fromApp.clear();
       var answer = 'none yet';
       unawaited(r.alive(rooms: true).then((ok) => answer = '$ok'));
+      await _tick(20);
       final asked = jsonDecode(link.fromApp.single as String) as Map;
       expect(asked.keys, ['look', 'token']);
       expect([RegExp(r'^[0-9a-f]{32}$').hasMatch(asked['look'] as String), RegExp(r'^[0-9a-f]{64}$').hasMatch(asked['token'] as String)], [true, true]);
@@ -177,7 +178,7 @@ void main() {
       await _tick(20);
       expect(answer, 'true');
       expect(jsonDecode(link.fromApp.last as String), {'unlook': asked['look']});
-      expect(r.looking.keys, ['ef' * 16], reason: 'only the room the relay spoke of unasked is taken for one looked at, as ever');
+      expect(r.looking, isEmpty, reason: 'nor is a room taken for one looked at that the relay spoke of unasked');
     });
 
     // A relay answers nothing about the rooms a connection looks at past its two hundredth (services/relay/lib/hub.dart
@@ -187,15 +188,18 @@ void main() {
       final r = HubCarrier(url: 'wss://scripted.test/hub', signer: KeysSigner(NetKeys.generate()), retry: const Duration(hours: 1), dial: (_) async => link);
       addTearDown(r.stop);
       await up(r);
-      for (var i = 0; i < HubCarrier.mostLooks - 1; i++) {
+      for (var i = 0; i < 149; i++) {
         r.look(i.toRadixString(16).padLeft(32, '0'), 'cd' * 32);
       }
+      await _tick(20);
       link.fromApp.clear();
       var first = 'none yet', second = 'none yet';
       unawaited(r.alive(rooms: true, within: const Duration(seconds: 30)).then((ok) => first = '$ok'));
+      await _tick(20);
       expect((jsonDecode(link.fromApp.single as String) as Map).keys, ['look', 'token'], reason: 'one more is within what the relay answers');
       // That asking, not answered yet, is one more room looked at: the next goes to the relay itself.
       unawaited(r.alive(rooms: true, within: const Duration(seconds: 30)).then((ok) => second = '$ok'));
+      await _tick(20);
       final ping = jsonDecode(link.fromApp.last as String) as Map;
       expect(ping.keys, ['ping']);
       link.tell(jsonEncode({'pong': ping['ping']}));
@@ -272,7 +276,7 @@ void main() {
       old.socket.add(jsonEncode({'here': ['ab' * 16]}));
       old.socket.add(_handed(2));
       // The way out changed: the connection is made again at once.
-      c.redial('the way out changed');
+      c.redial();
       await _until(() => memory.pairs.length == 2 && c.state.value == CarrierState.up, 'never made again');
       await _tick();
       expect(heard, [[1, 1, 1], [2, 2, 2]], reason: 'written before the connection was made again');
@@ -286,7 +290,7 @@ void main() {
       final rooms = <List<int>>[];
       c.roomPackets.listen((p) => rooms.add(p.bytes));
       memory.pairs.single.socket.add(Uint8List.fromList([2, ...NetCrypto.unhex(room), ...List.filled(16, 0xab), 5]));
-      c.redial('the way out changed');
+      c.redial();
       await _until(() => memory.pairs.length == 2 && c.state.value == CarrierState.up, 'never made again');
       await _tick();
       expect(rooms, [[5]]);
@@ -314,7 +318,7 @@ void main() {
       final got = <List<int>>[];
       r.arrived.listen((a) => got.add(a.bytes));
       await up(r);
-      r.redial('the way out changed');
+      r.redial();
       await _until(() => links.length == 2 && r.state.value == CarrierState.up, 'never made again');
       // Closed by the app, and the far end has yet to answer: what was on its way still comes.
       expect(links.first.closed, isTrue);
@@ -340,11 +344,12 @@ void main() {
     });
   });
 
-  group('a room whose time to ask from is its joiner\'s to keep', () {
+  group('the account\'s own room, whose time to ask from is this device\'s', () {
     const room = 'abababababababababababababababab';
     final token = 'cd' * 32;
-    // The room the join's mark is kept in (HubCarrier.join, `settled`).
-    final mark = HubCarrier.markOf(room, token);
+    // The room the join's mark is kept in, by a name and token that only who could join the room can make.
+    String hash(String of) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink room $of v1 $room $token')));
+    final mark = (room: hash('mark').substring(0, 32), token: hash('mark token'));
 
     /// A packet in the room [of] as the hub hands it to a member: `[2][room, 16 bytes][who sent it, 16 bytes][it]`.
     Uint8List inRoom(String of, int n) => Uint8List.fromList([2, ...NetCrypto.unhex(of), ...List.filled(16, 0xab), n]);
@@ -362,29 +367,44 @@ void main() {
     late _Scripted link;
     late HubCarrier r;
     late List<int> settled;
-    late int from;
+    const place = 'own_room_at||wss://scripted.test/hub|$room';
 
-    /// Joins the room as the account's own room does: the time to ask from its own, told of each join that is settled.
-    void join() => unawaited(r.join(room, token, after: () => from, settled: settled.add).then<void>((_) {}, onError: (Object _) {}));
+    /// Joins the room as the account's own room does.
+    Future<List<String>> join() => r.join(room, token, own: () async {});
+    void joinSoon() => unawaited(join().then<void>((_) {}, onError: (Object _) {}));
 
-    setUp(() async {
+    /// Signs in on [link], having taken in the room up to [from] before.
+    Future<void> signIn({int? from}) async {
       link = _Scripted();
       links = [link];
-      r = HubCarrier(url: 'wss://scripted.test/hub', signer: KeysSigner(NetKeys.generate()), retry: const Duration(hours: 1), dial: (_) async => links.removeAt(0));
       settled = [];
-      from = 0;
+      r = HubCarrier(
+        url: 'wss://scripted.test/hub',
+        signer: KeysSigner(NetKeys.generate()),
+        retry: const Duration(hours: 1),
+        dial: (_) async => links.removeAt(0),
+        kept: {if (from != null) place: '$from'},
+        keep: (name, value) {
+          expect(name, place);
+          settled.add(int.parse(value));
+        },
+      );
       await up(r);
       link.fromApp.clear();
-    });
+    }
+
+    setUp(signIn);
     tearDown(() async {
       HubCarrier.markWait = const Duration(seconds: 2);
       await r.stop();
     });
 
-    test('what it answers is said to the relay as it is, and a join\'s time is told once a packet from its mark\'s room has come', () async {
-      from = 1234567;
-      final joined = r.join(room, token, after: () => from, settled: settled.add);
-      expect(words(link).single, {'join': room, 'token': token, 'after': 1234567}, reason: 'as it is: whoever keeps the time takes off what grace it wants');
+    test('the time kept is what is asked from, less a few seconds, and a join\'s time is kept once a packet from its mark\'s room has come', () async {
+      await r.stop();
+      await signIn(from: 1234567);
+      final joined = join();
+      await _tick(20);
+      expect(words(link).single, {'join': room, 'token': token, 'after': 1229567});
       link.fromApp.clear();
       link.tell(joinedAt(room, 5000000));
       expect(await joined, isEmpty);
@@ -412,31 +432,25 @@ void main() {
       expect([settled, link.fromApp.length], [[5000000], 1]);
     });
 
-    test('a time before any is asked as none, and the route\'s own keeping of join times is neither asked nor told of such a room', () async {
-      final asked = <String>[], told = <String>[];
-      r
-        ..recallJoinedAt = (room) {
-          asked.add(room);
-          return null;
-        }
-        ..rememberJoinedAt = (room, at) => told.add('$room $at');
+    test('a time before any is asked as none, and a room of anyone\'s has no part in it', () async {
       const plain = 'efefefefefefefefefefefefefefefef';
-      from = -5;
-      join();
+      await r.stop();
+      await signIn(from: 5);
+      joinSoon();
       unawaited(r.join(plain, token).then<void>((_) {}, onError: (Object _) {}));
+      await _tick(20);
       expect(words(link), [{'join': room, 'token': token, 'after': 0}, {'join': plain, 'token': token, 'after': 0}]);
       link.tell(joinedAt(room, 5000000));
       link.tell(joinedAt(plain, 5000001));
       await _tick(150);
       // This legacy join has no replay fence.
-      expect([asked, told], [[plain], []]);
       expect(await r.keepRoom(plain, Uint8List.fromList([1]), within: const Duration(seconds: 1)), isFalse);
       expect(settled, isEmpty, reason: 'no length of time connected settles the other: only its mark');
     });
 
     test('where no mark comes in time one is kept there and asked for, once', () async {
       HubCarrier.markWait = const Duration(milliseconds: 120);
-      join();
+      joinSoon();
       link.tell(joinedAt(room, 5000000));
       await _tick(20);
       expect(words(link).last, {'join': mark.room, 'token': mark.token, 'after': 0});
@@ -453,17 +467,16 @@ void main() {
     });
 
     test('a join whose connection goes before its mark comes is never told of; the next connection\'s join asks again and waits for its own', () async {
-      join();
+      joinSoon();
       link.tell(joinedAt(room, 5000000));
       await _tick(20);
       expect(words(link).last, {'join': mark.room, 'token': mark.token, 'after': 0});
-      // The way out changed before anything came. Whoever keeps the time has another by now.
+      // The way out changed before anything came.
       final second = _Scripted();
       links.add(second);
-      from = 4000000;
-      r.redial('the way out changed');
+      r.redial();
       await _until(() => r.state.value == CarrierState.up && links.isEmpty, 'never signed in again');
-      expect(words(second).where((m) => m.containsKey('join')).single, {'join': room, 'token': token, 'after': 4000000}, reason: 'joined again by itself, from the time its joiner keeps now');
+      expect(words(second).where((m) => m.containsKey('join')).single, {'join': room, 'token': token, 'after': 0}, reason: 'joined again by itself, from the time it was taken in up to: none');
       // The mark asked for on the connection let go comes on it at last (its packets are taken until it ends): it says
       // nothing of the join made since, answered or not.
       link.tell(inRoom(mark.room, 1));
@@ -481,11 +494,11 @@ void main() {
     });
 
     test('a second join of the room on one connection has no mark of its own: the first\'s would come ahead of what it is owed', () async {
-      join();
+      joinSoon();
       link.tell(joinedAt(room, 5000000));
       await _tick(20);
       link.fromApp.clear();
-      join();
+      joinSoon();
       link.tell(joinedAt(room, 6000000));
       await _tick(20);
       expect(words(link), [{'join': room, 'token': token, 'after': 0}], reason: 'joined again, and no mark asked for again');
@@ -495,11 +508,12 @@ void main() {
     });
 
     test('a room left before its mark came is told of nothing, and the mark\'s room is left with it', () async {
-      join();
+      joinSoon();
       link.tell(joinedAt(room, 5000000));
       await _tick(20);
       link.fromApp.clear();
       r.leave(room);
+      await _tick(20);
       expect(words(link), [{'leave': mark.room}, {'leave': room}]);
       link.tell(inRoom(mark.room, 1));
       await _tick(20);
@@ -508,7 +522,7 @@ void main() {
 
     test('where the mark\'s room is refused nothing is kept there or asked for again, and the room joined is none the worse', () async {
       HubCarrier.markWait = const Duration(milliseconds: 80);
-      join();
+      joinSoon();
       link.tell(joinedAt(room, 5000000));
       await _tick(20);
       link.fromApp.clear();
@@ -519,16 +533,17 @@ void main() {
     });
 
     test('the relay replay fence waits for local storage on the first join and after reconnect', () async {
+      final c = HubCarrier(url: memory.url, signer: KeysSigner(NetKeys.generate()), dial: memory.dial, kept: const {}, keep: (_, value) => settled.add(int.parse(value)));
+      addTearDown(c.stop);
       await up(c);
       final barrier = Completer<void>();
-      c.flushReplay = (_) => barrier.future;
-      await c.join(room, token, after: () => from, settled: settled.add);
+      await c.join(room, token, own: () => barrier.future);
       await _tick(100);
       expect(settled, isEmpty, reason: 'local writes are still pending');
       barrier.complete();
       await _until(() => settled.length == 1, 'the first join was never settled');
       expect(memory.hub.keptIn(mark.room), 0);
-      c.redial('the way out changed');
+      c.redial();
       await _until(() => settled.length == 2, 'the join made again was never settled');
       expect(settled.last, greaterThanOrEqualTo(settled.first));
       await _tick(400);

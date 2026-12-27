@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
@@ -27,7 +28,7 @@ import 'package:uplink_voice/voice_settings.dart';
 
 /// How the music is sent: Opus in stereo at the most it has, with no silence left out and none of its bits spent on
 /// saying things twice in case they are lost, which takes them from the music.
-const musicKbps = 510;
+final musicKbps = core.musicTransport().kbps;
 String musicOpus(String sdp) => highestOpus(sdp, kbps: musicKbps, fec: false);
 
 /// Why Spotify did not do as it was asked: one of [MusicTrouble]'s words.
@@ -57,7 +58,6 @@ abstract class SpotifyApp {
   Future<void> play(String id);
   Future<void> pause();
   Future<void> resume();
-  Future<void> seek(Duration to);
 
   /// Told when Spotify is closed, or crashes.
   void Function()? onQuit;
@@ -159,8 +159,6 @@ class MacSpotify implements SpotifyApp, MusicSource {
   Future<void> pause() => SpotifyChannel.ask<void>('pause');
   @override
   Future<void> resume() => SpotifyChannel.ask<void>('resume');
-  @override
-  Future<void> seek(Duration to) => SpotifyChannel.ask<void>('seek', {'ms': to.inMilliseconds});
 
   @override
   Future<void> begin() async {
@@ -220,11 +218,7 @@ class MacSpotify implements SpotifyApp, MusicSource {
 
 /// Whether Windows' name for an app is Spotify's: the desktop app's, or the Microsoft Store's. Nothing is read from, or
 /// pressed in, any other player.
-bool isSpotifyAppId(Object? id) {
-  if (id is! String || id.length > 200) return false;
-  final s = id.toLowerCase();
-  return s == 'spotify.exe' || RegExp(r'^spotifyab\.spotifymusic_[a-z0-9]+!spotify$').hasMatch(s);
-}
+bool isSpotifyAppId(Object? id) => id is String && core.musicProgram([id]) != null;
 
 /// The PC's buttons: a song is opened by its own address, and the rest is Windows' media controls for Spotify alone.
 class WindowsSpotify implements SpotifyApp {
@@ -246,10 +240,11 @@ class WindowsSpotify implements SpotifyApp {
   /// only once it has played something).
   @visibleForTesting
   static Map<Object?, Object?>? ours(List<Object?> sessions) {
-    for (final s in sessions) {
-      if (s is Map && isSpotifyAppId(s['app'])) return s;
-    }
-    return null;
+    final index = core.musicProgram([
+      for (final session in sessions)
+        if (session is Map && session['app'] is String) session['app'] as String else '',
+    ]);
+    return index == null ? null : sessions[index] as Map<Object?, Object?>;
   }
 
   @override
@@ -272,8 +267,6 @@ class WindowsSpotify implements SpotifyApp {
   Future<void> pause() => SpotifyChannel.ask<void>('pause');
   @override
   Future<void> resume() => SpotifyChannel.ask<void>('resume');
-  @override
-  Future<void> seek(Duration to) => SpotifyChannel.ask<void>('seek', {'ms': to.inMilliseconds});
 }
 
 /// The PC's sound, sent on connections of flutter_webrtc's own: the native half makes one track of what Spotify plays
@@ -448,13 +441,15 @@ class WindowsMusic implements MusicSource {
   /// Whether either end of the way a connection goes now is a relay's; null where that can't be told.
   @visibleForTesting
   static bool? relayed(List<StatsReport> all) {
-    final by = {for (final r in all) r.id: r};
-    final way = [for (final r in all) if (r.type == 'transport') r.values['selectedCandidatePairId']].whereType<String>().firstOrNull;
-    final pair = by[way]?.values;
-    if (pair == null) return null;
-    final ends = [for (final end in const ['localCandidateId', 'remoteCandidateId']) by[pair[end]]?.values['candidateType']];
-    if (ends.contains('relay')) return true;
-    return ends.every((e) => e is String) ? false : null;
+    String? text(Object? value) => value is String ? value : null;
+    return core.musicRelay([
+      for (final r in all)
+        (
+          id: r.id, kind: r.type, pair: text(r.values['selectedCandidatePairId']),
+          local: text(r.values['localCandidateId']), remote: text(r.values['remoteCandidateId']),
+          route: text(r.values['candidateType']),
+        ),
+    ]);
   }
 
   @override

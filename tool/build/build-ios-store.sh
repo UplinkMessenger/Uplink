@@ -21,10 +21,10 @@ export BYPASS_PERMISSION_LOCATION_ALWAYS=1
 store=--dart-define=GHOST_STORE=appstore
 # Release builds use the same optional project key as the other platforms. Never echo its value.
 device_id=${2:-}
-# Flutter packages the search framework for the selected iOS SDK.
+# The core is built for the phone or the Simulator by native/core/dart/hook/build.dart, with the Rust it names.
 case "$want" in
-  ipa|device) (cd "$root/native/uplink_compute" && rustup target add aarch64-apple-ios) ;;
-  sim|sim-local) (cd "$root/native/uplink_compute" && rustup target add aarch64-apple-ios-sim x86_64-apple-ios) ;;
+  ipa|device) (cd "$root/native/core" && rustup target add aarch64-apple-ios) ;;
+  sim|sim-local) (cd "$root/native/core" && rustup target add aarch64-apple-ios-sim x86_64-apple-ios) ;;
 esac
 # The pinned native hook rejects an intentionally empty iOS runtime list.
 # Keep the override private to this build. Resolve the original lockfile on exit.
@@ -63,8 +63,8 @@ case "$want" in
     # Apple also checks the linked SDKs for location selectors after upload.
     executable=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Runner
     test -s "$executable" && test -s build/ios/ipa/Uplink.ipa || exit 1
-    test -s "$(dirname "$executable")/Frameworks/uplink_compute.framework/uplink_compute" || {
-      echo "Missing search framework in iOS archive" >&2
+    test -s "$(dirname "$executable")/Frameworks/uplink_core.framework/uplink_core" || {
+      echo "The iOS archive is without the core" >&2
       exit 1
     }
     if LC_ALL=C grep -aq 'requestAlwaysAuthorization' "$executable"; then

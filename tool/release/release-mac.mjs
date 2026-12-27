@@ -181,8 +181,6 @@ const clientArgs = ['GHOST_TEAMS_CLIENT_ID', 'GHOST_GCHAT_CLIENT_ID', 'GHOST_GCH
 // DeepFilterNet for calls (native/voicefx/deepfilter), built fresh so the app carries it; without it, RNNoise alone.
 say('> Building DeepFilterNet for calls');
 run('sh', [join(ROOT, 'native/voicefx/deepfilter/build.sh')], { cwd: ROOT });
-say('> Building the update engine');
-run('sh', [join(ROOT, 'tool/build/build-update.sh'), 'mac'], { cwd: ROOT });
 // The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), for both kinds of Mac in one file.
 const p2pCore = join(ROOT, 'build/p2p/mac/libghost_p2p.dylib');
 if (has('no-p2p')) {
@@ -198,8 +196,7 @@ say('> Building the Flutter app');
 run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, ...telegram.args, ...clientArgs], { cwd: ROOT });
 const built = join(ROOT, 'build/macos/Build/Products/Release', APP);
 if (!existsSync(join(built, 'Contents/Info.plist'))) fail(`No app at ${built}.`);
-
-if (!existsSync(join(built, 'Contents/Frameworks/uplink_compute.framework/uplink_compute'))) fail('Missing message search framework.');
+if (!existsSync(join(built, 'Contents/Frameworks/uplink_core.framework/uplink_core'))) fail('The app is without the core (native/core/dart/hook/build.dart).');
 
 // A copy is signed, never the build's own output: a second run starts from the same bytes.
 rmSync(OUT, { recursive: true, force: true });
@@ -223,8 +220,7 @@ if (existsSync(sidecarSource) && !fetched('gm')) {
 }
 
 mkdirSync(join(app, 'Contents/Frameworks'), { recursive: true });
-run('ditto', [join(ROOT, 'build/uplink-update/mac/libuplink_update.dylib'), join(app, 'Contents/Frameworks/libuplink_update.dylib')]);
-// The direct network's core beside it, where lib/net/p2p/node_ffi_io.dart opens it; signed with the rest below (its
+// The direct network's core, where lib/net/p2p/node_ffi_io.dart opens it; signed with the rest below (its
 // own signature is nobody's: tool/build/build-p2p.sh). Left out with --no-p2p, and the app finds none.
 if (!has('no-p2p')) run('ditto', [p2pCore, join(app, 'Contents/Frameworks/libghost_p2p.dylib')]);
 

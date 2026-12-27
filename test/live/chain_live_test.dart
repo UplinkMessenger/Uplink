@@ -1,8 +1,8 @@
 // ignore_for_file: avoid_print
-/// Everything of Uplink's on Monad's testnet (chain 10143), against the real chain and the real relays: the app's chain
-/// reader (lib/wallet/rpc.dart) straight and through the relay's /chain, Stardust v2 and its bridge
-/// (lib/stardust/), usernames on Monad (lib/me/name_chain.dart), paid circles' CirclePass (lib/circles/paid_circle.dart),
-/// the built-in wallet (lib/wallet/own_wallet.dart) and the VPN's authority (lib/vpn/vpn.dart).
+/// Everything of Uplink's on Monad's testnet (chain 10143), against the real chain and the real relays: how the app asks a
+/// chain, straight and through the relay's /chain (lib/wallet/rpc.dart), Stardust v2 and its bridge (lib/stardust/),
+/// usernames on Monad (lib/me/name_chain.dart), paid circles' CirclePass (lib/circles/paid_circle.dart), the built-in wallet
+/// (lib/wallet/own_wallet.dart) and the VPN's authority (lib/vpn/vpn.dart).
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/chain_live_test.dart
 ///
@@ -11,6 +11,8 @@
 /// UplinkNames' registrar): the chain runs every check, signatures included, and keeps nothing. A call that would get
 /// past the signature and stop on a balance this test's fresh wallet hasn't got (ERC20InsufficientBalance) is the
 /// signature taken. No key under ~/.config is read; every wallet and identity here is made fresh by the test.
+///
+/// What is signed is written out by a relay's own code (services/relay/lib), which the core is held to as well.
 library;
 
 import 'dart:async';
@@ -19,29 +21,34 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:uplink_crypto/account_crypto.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
-import 'package:ghost_messaging/me/chain_stardust.dart';
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/me/name_chain.dart';
-import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/net/relay_web.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
-import 'package:ghost_messaging/stardust/stardust_typed.dart';
-import 'package:ghost_messaging/stardust/stardust_voucher.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
-import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
-import 'package:pointycastle/export.dart' show ECCurve_secp256r1;
+import 'package:ghost_messaging/wallet/wallet.dart' show Wallet, WalletError;
+import 'package:ghost_relay/eip712.dart';
+import 'package:ghost_relay/eth_tx.dart' show Eip1559Tx;
+import 'package:ghost_relay/keccak.dart';
+import 'package:ghost_relay/stardust_v2.dart' show Abi, StardustV2Typed;
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
+import '../support/circle_records.dart';
+import '../support/pass_chain.dart' show PassChain, receiptOf;
+import '../support/vpn_harness.dart';
+import '../support/wallet_harness.dart' show MemoryVault, addressWord, signedText, testConfig;
 import 'live_kit.dart';
 
 // --- what the deployment record says (test/fixtures/contracts/monad-testnet.json) ----------------------------------------
@@ -80,7 +87,7 @@ int get firstClaimBlock => _at(_d, 'names.firstClaim')['block']! as int;
 
 // --- ABI, as little as these reads need -------------------------------------------------------------------------------
 
-String sel(String signature) => StardustCalls.hexOf(StardustCalls.selector(signature));
+String sel(String signature) => Eip712.hex0x(Abi.selector(signature));
 String word(BigInt v) => v.toRadixString(16).padLeft(64, '0');
 String wordN(int v) => word(BigInt.from(v));
 String wordA(String address) => address.substring(2).toLowerCase().padLeft(64, '0');
@@ -95,7 +102,7 @@ Uint8List bytesOf(String hex) {
 }
 
 BigInt wordAt(List<int> b, int i) => b.sublist(i * 32, i * 32 + 32).fold(BigInt.zero, (v, x) => (v << 8) | BigInt.from(x));
-String addressAt(List<int> b, int i) => EthAddress.tidy('0x${NetCrypto.hex(b.sublist(i * 32 + 12, i * 32 + 32))}')!;
+String addressAt(List<int> b, int i) => readAddress('0x${NetCrypto.hex(b.sublist(i * 32 + 12, i * 32 + 32))}')!;
 
 /// A `bytes` or `string` returned alone: its offset, its length, its bytes.
 Uint8List dynamicAt(List<int> b, int i) {
@@ -148,40 +155,48 @@ Future<String> ecrecoverOnChain(List<int> digest, List<int> sig) async {
   final v = sig[64] < 27 ? sig[64] + 27 : sig[64];
   final r = await Testnet.ethCall('0x0000000000000000000000000000000000000001', '0x${NetCrypto.hex(digest)}${wordN(v)}${NetCrypto.hex(sig.sublist(0, 32))}${NetCrypto.hex(sig.sublist(32, 64))}');
   expect(r.length, 66, reason: 'ecrecover gave no address: $r');
-  return EthAddress.tidy('0x${r.substring(r.length - 40)}')!;
+  return readAddress('0x${r.substring(r.length - 40)}')!;
 }
 
 /// A P-256 key's (x, y), from the 33 bytes the app keeps.
 ({Uint8List x, Uint8List y}) uncompressed(List<int> compressed) {
-  final p = ECCurve_secp256r1().curve.decodePoint(compressed)!.getEncoded(false);
+  final p = core.publicPoint(Uint8List.fromList(compressed))!;
   return (x: Uint8List.fromList(p.sublist(1, 33)), y: Uint8List.fromList(p.sublist(33, 65)));
 }
 
 /// A fresh built-in wallet, made as the app makes it: new recovery words, BIP-39's seed, m/44'/60'/0'/0/1; with its key
-/// worked out the same way, for a transaction signed as OwnWallet.send signs it.
-Future<({OwnWallet wallet, Uint8List key, List<String> words})> freshWallet() async {
+/// worked out the same way, for a transaction signed as the app's are.
+({OwnWallet wallet, Uint8List key, List<String> words}) freshWallet() {
   final words = AccountCrypto.newWords();
-  final w = (await OwnWallet.fromWords(words))!;
+  final w = OwnWallet.fromWords(words)!;
   final key = AccountCrypto.derive(AccountCrypto.seedOf(words), OwnWallet.path);
   expect(AccountCrypto.addressOf(AccountCrypto.publicOf(key)), w.address, reason: 'the key worked out again makes the same wallet');
   return (wallet: w, key: key, words: words);
 }
 
-/// The app's chain reader through [r]'s /chain (as a device on that relay asks), counting what it asks.
-class CountingRpc {
-  CountingRpc();
-  final List<String> methods = [];
-  late final ChainRpc rpc = ChainRpc(OwnChain.chain, post: (url, body) {
-    methods.add((jsonDecode(body) as Map)['method'] as String);
-    return ChainRpc.post(url, body);
-  });
+/// What the chain says through [post]: the app's way through the relay in use ([ChainRpc.relayHub], the box here), or
+/// straight. The relay's own refusal is an [HttpException].
+Future<Map<String, Object?>> answerOf(RpcPost post, String method, List<Object?> params) async {
+  final said = await post(Uri.parse(Testnet.rpcUrl), jsonEncode({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}));
+  if (said.status != HttpStatus.ok) throw HttpException('${said.status} by ${said.passed}');
+  return (jsonDecode(utf8.decode(said.body)) as Map).cast<String, Object?>();
 }
 
-/// The app's chain reader through the relay in use ([ChainRpc.relayHub], the box here).
-ChainRpc viaRelay() => ChainRpc(OwnChain.chain);
+Future<Object?> asked(RpcPost post, String method, List<Object?> params) async {
+  final it = await answerOf(post, method, params);
+  expect(it['error'], isNull, reason: method);
+  return it['result'];
+}
 
-/// The app's own straight reader (Monad's server asked from this device: NameChain.direct).
-ChainRpc straight() => NameChain.direct();
+Future<int> headOf(RpcPost post) async => hexNumber((await asked(post, 'eth_blockNumber', const []))! as String).toInt();
+
+/// So many whole Stardust, in the token's units.
+BigInt units(int whole) => BigInt.from(whole) * BigInt.from(10).pow(18);
+BigInt unitsSaid(String path) => BigInt.parse(_s(_d, path)) * units(1);
+
+/// The account of [keys] with the built-in wallet of [words], as the app has them.
+StardustV2 accountOf(NetKeys keys, List<String> words) =>
+    StardustV2(wallet: Wallet(seat: AppCore(), config: testConfig, vault: MemoryVault(), words: () async => words), api: StardustBridgeApi(hubUrl: box.hub, signer: KeysSigner(keys)));
 
 String hexBlock(int n) => '0x${n.toRadixString(16)}';
 
@@ -193,24 +208,18 @@ final errNotSpender = sel('NotSpender(address)');
 final errNotRegistrar = sel('NotRegistrar(address)');
 final errBadSignature = sel('BadSignature()');
 final errNotHeld = sel('NotHeld(bytes32)');
-final errNoTerms = sel('NoTerms()');
-final errNothingDeposited = sel('NothingDeposited()');
-
 void main() {
-  final namesWas = OwnChain.names;
   setUpAll(() async {
     openNetwork();
     ChainRpc.relayHub = () => box.hub;
-    ChainRpc.forget();
+    // test/flutter_test_config.dart turns usernames on Monad off for every test.
+    NameChain.isOn = true;
     NameChain.forgetProofs();
-    // test/flutter_test_config.dart turns usernames on Monad off for every test; these name the contract the app ships
-    // with (checked against lib/wallet/chains.dart's own text below).
-    OwnChain.names = names;
     // As the app does at start (the way off): the tunnel has read its settings, so a connection isn't held 10 s for them
     // (Tunnel.connect, which the VPN's own asks go through).
     await Tunnel.instance.useForApp(AppState(), install: false);
   });
-  tearDownAll(() => OwnChain.names = namesWas);
+  tearDownAll(() => NameChain.isOn = false);
 
   // --- 1. the app's chain reader ---------------------------------------------------------------------------------------
 
@@ -219,77 +228,48 @@ void main() {
       final id = hexNumber((await Testnet.call('eth_chainId', []))! as String).toInt();
       expect(id, Testnet.chainId);
       expect(OwnChain.chain.id, id);
-      expect(StardustChain.monadTestnet.id, id);
       expect(_d['chain'], id);
-      expect(OwnChain.chain.rpc, contains(Testnet.rpcUrl));
-      expect(OwnChain.stardustToken, v2Token, reason: 'the built-in wallet reads v2\'s token');
-      expect(StardustChain.monadTestnet.token, v2Token);
-      expect(StardustChain.monadTestnet.bridge, v2Bridge);
-      expect(OwnChain.circlePass, circlePass);
-      // OwnChain.names as the app ships it (a test turns it off: test/flutter_test_config.dart).
-      final shipped = RegExp(r"static String\? names = '(0x[0-9a-fA-F]{40})'").firstMatch(File('lib/wallet/chains.dart').readAsStringSync())?.group(1);
-      expect(shipped, names);
+      final app = core.moneyContracts();
+      expect((StardustChain.token, app.bridge, app.passes, app.names), (v2Token, v2Bridge, circlePass, names));
     }, skip: unlessLive);
 
     test('through the relay and straight, the app reads the same chain (fixed block)', () async {
-      final relay = viaRelay(), direct = straight();
-      final heads = await timed('head through the relay and straight', () => Future.wait([relay.head(), direct.head()]));
+      final heads = await timed('head through the relay and straight', () => Future.wait([headOf(ChainRpc.post), headOf(ChainRpc.straight)]));
       print('head: relay ${heads[0]}, straight ${heads[1]}');
       expect((heads[0] - heads[1]).abs(), lessThan(200), reason: 'the relay passes on the same chain, not one far behind');
       final at = hexBlock(heads[1] - 5);
-      for (final ask in <(String, List<Object?>)>[
+      for (final (method, params) in <(String, List<Object?>)>[
         ('eth_getBalance', [payer, at]),
         ('eth_getTransactionCount', [payer, at]),
         ('eth_call', [{'to': v2Token, 'data': sel('totalSupply()')}, at]),
         ('eth_getCode', [names, at]),
         ('eth_getBlockByNumber', [at, false]),
+        ('eth_getTransactionByHash', [firstClaimTx]),
+        ('eth_getTransactionReceipt', [firstClaimTx]),
       ]) {
-        final a = await relay.call(ask.$1, ask.$2), b = await direct.call(ask.$1, ask.$2);
-        expect(jsonEncode(a), jsonEncode(b), reason: '${ask.$1} through the relay and straight');
+        expect(jsonEncode(await asked(ChainRpc.post, method, params)), jsonEncode(await asked(ChainRpc.straight, method, params)), reason: '$method through the relay and straight');
       }
-      // The app's own helpers, through the relay.
-      expect(await relay.balance(payer), greaterThan(BigInt.zero));
-      expect(await relay.hasCode(v2Token), isTrue);
-      expect(await relay.hasCode(payer), isFalse);
-      expect(await relay.tokenBalance(v2Token, EthAddress.zero), BigInt.zero);
-      expect(await relay.nonce(payer), greaterThan(BigInt.zero));
-      expect(await relay.baseFee(), greaterThan(BigInt.zero));
-      expect(await relay.priorityFee(), greaterThanOrEqualTo(BigInt.zero));
-      final gas = await relay.estimateGas({'from': payer, 'to': '0x000000000000000000000000000000000000dEaD', 'value': '0x1', 'data': '0x'});
-      print('a plain transfer\'s gas: $gas (WalletChain.plainGas ${WalletChain.plainGas})');
-      expect(gas, BigInt.from(WalletChain.plainGas));
+      // What else the app asks through the relay: the fee, and, for a smart account's payment, the calls inside it.
+      expect(await asked(ChainRpc.post, 'eth_maxPriorityFeePerGas', const []), isA<String>());
+      expect(await asked(ChainRpc.post, 'eth_estimateGas', [{'from': payer, 'to': '0x000000000000000000000000000000000000dEaD', 'value': '0x1', 'data': '0x'}]), '0x5208');
+      expect(await asked(ChainRpc.post, 'debug_traceTransaction', [firstClaimTx, {'tracer': 'callTracer'}]), isA<Map<String, Object?>>());
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 2)));
 
-    test('the relay refuses eth_getLogs, and the app sees a refusal (RpcError), not an answer', () async {
-      final head = await straight().head();
+    test('the relay refuses eth_getLogs, and says that it was the relay', () async {
+      final head = await headOf(ChainRpc.straight);
       final logs = [
         {'fromBlock': hexBlock(head - 10), 'toBlock': hexBlock(head), 'address': names},
       ];
-      // Monad's own server answers it (the relay is what refuses)…
-      final r = await rawRpc('eth_getLogs', logs);
-      expect(r.error, isNull, reason: 'Monad itself answers eth_getLogs');
-      // …and the relay doesn't pass it on.
-      await expectLater(viaRelay().call('eth_getLogs', logs), throwsA(isA<RpcError>()));
-      // Nor anything it doesn't list (eth_chainId isn't one the app asks).
-      await expectLater(viaRelay().call('eth_chainId', const []), throwsA(isA<RpcError>()));
-      // The relay names itself as what passed (or refused) it: x-relay-pass: chain.
-      final url = relayHttpAt(box.hub, '/chain', query: {'u': Testnet.rpcUrl})!;
-      final client = HttpClient();
-      try {
-        final req = await client.postUrl(url);
-        req.headers.contentType = ContentType.json;
-        req.write(jsonEncode({'jsonrpc': '2.0', 'id': 1, 'method': 'eth_getLogs', 'params': logs}));
-        final res = await req.close();
-        await res.drain<void>();
-        expect(res.statusCode, HttpStatus.badRequest);
-        expect(res.headers.value(relayPassHeader), 'chain');
-      } finally {
-        client.close(force: true);
+      // Monad's own server answers it: the relay is what refuses, as it does anything it doesn't list.
+      expect((await rawRpc('eth_getLogs', logs)).error, isNull);
+      for (final (method, params) in [('eth_getLogs', logs), ('eth_chainId', const <Object?>[])]) {
+        final said = await ChainRpc.post(Uri.parse(Testnet.rpcUrl), jsonEncode({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}));
+        expect((said.status, said.passed), (HttpStatus.badRequest, 'chain'), reason: method);
       }
     }, skip: unlessLive);
 
     test('every official relay passes the app\'s chain reads on (a device asks its nearest)', () async {
-      final head = await straight().head();
+      final head = await headOf(ChainRpc.straight);
       final problems = <String>[];
       final was = ChainRpc.relayHub;
       try {
@@ -297,7 +277,7 @@ void main() {
           ChainRpc.relayHub = () => r.hub;
           final t0 = DateTime.now();
           try {
-            final h = await ChainRpc(OwnChain.chain).head();
+            final h = await headOf(ChainRpc.post);
             final ms = DateTime.now().difference(t0).inMilliseconds;
             print('${r.code} /chain: head $h in $ms ms');
             if ((h - head).abs() > 400) problems.add('${r.code}: head $h, straight $head');
@@ -310,33 +290,6 @@ void main() {
       }
       expect(problems, isEmpty);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
-
-    test('a transfer and its receipt read through the relay as straight, and the trace the app asks for', () async {
-      final proof = await NameChain.proof(Me.nameKeyOf(firstName));
-      final hash = proof?.tx;
-      expect(hash, isNotNull, reason: 'the first claim is found');
-      final relay = viaRelay(), direct = straight();
-      final t = await relay.transaction(hash!), t2 = await direct.transaction(hash);
-      expect(t, isNotNull);
-      expect(t!.from.toLowerCase(), payer.toLowerCase(), reason: 'the registrar (the relay\'s payer) sent it');
-      expect(t.to!.toLowerCase(), names.toLowerCase());
-      expect(t.value, BigInt.zero);
-      expect(t2!.from, t.from);
-      final rc = await relay.receipt(hash);
-      expect(rc, isNotNull);
-      expect(rc!.ok, isTrue);
-      expect(rc.block, firstClaimBlock);
-      expect(rc.logs.any((l) => l.address == names.toLowerCase() && l.topics.first == NameChain.claimedTopic), isTrue);
-      // debug_traceTransaction (ChainRpc.innerMoves, for a smart account's payment): one with no coins moves none.
-      try {
-        final moves = await relay.innerMoves(hash);
-        print('innerMoves of the claim: $moves');
-        expect(moves, isEmpty);
-      } on RpcError catch (e) {
-        print('debug_traceTransaction not offered through the relay: $e');
-        fail('the relay lists debug_traceTransaction and the app asks it for smart-account payments: $e');
-      }
-    }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 2)));
   });
 
   // --- 2. Stardust v2 --------------------------------------------------------------------------------------------------
@@ -348,16 +301,16 @@ void main() {
       final decimals = await readN(v2Token, 'decimals()');
       final supply = await readN(v2Token, 'totalSupply()');
       final cap = await readN(v2Token, 'cap()');
-      print('Stardust v2: $name ($symbol), $decimals places, supply ${StardustUnits.words(supply)} of ${StardustUnits.words(cap)}');
+      print('Stardust v2: $name ($symbol), $decimals places, supply ${coinsWords(supply)} of ${coinsWords(cap)}');
       expect(name, _s(_d, 'v2.token.name'));
       expect(symbol, _s(_d, 'v2.token.symbol'));
-      expect(decimals.toInt(), StardustUnits.places);
-      expect(cap, StardustUnits.ofWhole(BigInt.parse(_s(_d, 'v2.token.cap'))));
+      expect(decimals.toInt(), WalletAsset.stardust.places);
+      expect(cap, unitsSaid('v2.token.cap'));
       expect(supply <= cap, isTrue);
-      expect(StardustUnits.wholeOf(supply), isNotNull, reason: 'only whole Stardust is ever minted');
-      expect(await readN(v2Token, 'WHOLE()'), StardustUnits.one);
-      expect(await readW(v2Token, 'SPEND_TYPEHASH()'), '0x${NetCrypto.hex(StardustTypes.spendHash)}');
-      expect(await readW(v2Token, 'TRANSFER_TYPEHASH()'), '0x${NetCrypto.hex(StardustTypes.transferHash)}');
+      expect(supply.remainder(units(1)), BigInt.zero, reason: 'only whole Stardust is ever minted');
+      expect(await readN(v2Token, 'WHOLE()'), units(1));
+      expect(await readW(v2Token, 'SPEND_TYPEHASH()'), Eip712.hex0x(Eip712.typeHash(StardustV2Typed.spendType)));
+      expect(await readW(v2Token, 'TRANSFER_TYPEHASH()'), Eip712.hex0x(Eip712.typeHash(StardustV2Typed.transferType)));
       expect(await readA(v2Token, 'minter()'), v2Bridge);
       expect(await readA(v2Token, 'spender()'), payer);
       expect(await readA(v2Token, 'owner()'), owner);
@@ -365,62 +318,47 @@ void main() {
       expect(await readN(v2Token, 'paused()'), BigInt.zero, reason: 'Stardust v2 is not paused');
     }, skip: unlessLive);
 
-    test('the domain the app signs spends and sends under is the token\'s DOMAIN_SEPARATOR', () async {
+    test('the domain that spends and sends are signed under is the token\'s DOMAIN_SEPARATOR', () async {
       final chain = await readW(v2Token, 'domainSeparator()');
-      final app = '0x${NetCrypto.hex(StardustTypes.domain(chainId: Testnet.chainId, token: v2Token))}';
-      expect(app, chain);
+      expect(Eip712.hex0x(StardustV2Typed.domain(Testnet.chainId, v2Token)), chain);
       expect(chain, _s(_d, 'v2.token.domainSeparator'));
       // EIP-5267's eip712Domain(), where the token has it (OpenZeppelin's EIP712 does): name, version, chain, contract.
       final d = await read(v2Token, 'eip712Domain()');
-      expect(utf8.decode(dynamicAt(d, 1)), StardustTypes.domainName);
-      expect(utf8.decode(dynamicAt(d, 2)), StardustTypes.domainVersion);
+      expect(utf8.decode(dynamicAt(d, 1)), StardustV2Typed.domainName);
+      expect(utf8.decode(dynamicAt(d, 2)), StardustV2Typed.domainVersion);
       expect(wordAt(d, 3).toInt(), Testnet.chainId);
       expect(addressAt(d, 4), v2Token);
     }, skip: unlessLive);
 
     test('a Spend and a Transfer the built-in wallet signs are taken by the token (run as the payer would send them)', () async {
-      final me = await freshWallet(), friend = await freshWallet();
+      final me = freshWallet(), friend = freshWallet();
       final from = me.wallet.address;
       final nonce = await readN(v2Token, 'nonces(address)', wordA(from));
       expect(nonce, BigInt.zero, reason: 'a fresh wallet has used no nonce');
       final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 600;
-      const n = 3;
+      final n = units(3), what = keccak256(utf8.encode('shop:e2e-live'));
 
-      // A Spend as the relay asks it (services/relay/lib/stardust_v2.dart's `typed`), read and checked as the app reads it.
-      final spendJson = {
-        'domain': {'name': 'Stardust', 'version': '2', 'chainId': Testnet.chainId, 'verifyingContract': v2Token.toLowerCase()},
-        'primaryType': 'Spend',
-        'message': {'from': from.toLowerCase(), 'amount': StardustUnits.of(n).toString(), 'what': '0x${NetCrypto.hex(StardustTypes.what('shop:e2e-live'))}', 'nonce': '$nonce', 'deadline': deadline},
-      };
-      final spend = StardustTyped.fromJson(spendJson)!;
-      expect(spend.problemFor(wallet: from, chain: Testnet.chainId, token: v2Token, n: n, what: 'shop:e2e-live', now: DateTime.now()), isNull);
-      final spendArgs = '${wordA(from)}${word(StardustUnits.of(n))}${wordB(StardustTypes.what('shop:e2e-live'))}${word(nonce)}${wordN(deadline)}';
-      expect(await readW(v2Token, 'spendDigest((address,uint256,bytes32,uint256,uint64))', spendArgs), '0x${NetCrypto.hex(spend.digest)}', reason: 'the app\'s Spend digest is the token\'s');
-      final spendSig = bytesOf(me.wallet.signDigestHex(spend.digest));
-      expect(Eip712.signer(spend.digest, spendSig), from);
-      expect(await ecrecoverOnChain(spend.digest, spendSig), from, reason: 'Monad\'s ecrecover gets the wallet from the app\'s signature');
+      final spend = StardustV2Typed.spendDigest(Testnet.chainId, v2Token, from: from, amount: n, what: what, nonce: 0, deadline: deadline);
+      final spendArgs = '${wordA(from)}${word(n)}${wordB(what)}${word(nonce)}${wordN(deadline)}';
+      expect(await readW(v2Token, 'spendDigest((address,uint256,bytes32,uint256,uint64))', spendArgs), Eip712.hex0x(spend), reason: 'the relay\'s Spend digest is the token\'s');
+      final spendSig = me.wallet.sign(Uint8List.fromList(spend));
+      expect(await ecrecoverOnChain(spend, spendSig), from, reason: 'Monad\'s ecrecover gets the wallet from the app\'s signature');
       String spendCall(List<int> sig) => '${sel('spendWithSig((address,uint256,bytes32,uint256,uint64),bytes)')}$spendArgs${wordN(6 * 32)}${tailBytes(sig)}';
       // As the payer: past the signature, and stopped only by the fresh wallet's empty balance.
       final asPayer = await simulate(v2Token, spendCall(spendSig), from: payer);
       expect(asPayer, startsWith(errInsufficient), reason: 'the signature is taken; the burn finds no balance');
       expect(addressAt(bytesOf(asPayer!.substring(10)), 0), from);
       // A signature over anything else is refused as WrongSigner, from anyone but the payer as NotSpender.
-      final other = bytesOf(friend.wallet.signDigestHex(spend.digest));
+      final other = friend.wallet.sign(Uint8List.fromList(spend));
       expect(await simulate(v2Token, spendCall(other), from: payer), startsWith(errWrongSigner2));
       expect(await simulate(v2Token, spendCall(spendSig), from: from), startsWith(errNotSpender));
 
       // A Transfer to a friend's wallet.
       final to = friend.wallet.address;
-      final transferJson = {
-        'domain': {'name': 'Stardust', 'version': '2', 'chainId': Testnet.chainId, 'verifyingContract': v2Token},
-        'primaryType': 'Transfer',
-        'message': {'from': from, 'to': to, 'amount': StardustUnits.of(n).toString(), 'nonce': '$nonce', 'deadline': deadline},
-      };
-      final transfer = StardustTyped.fromJson(transferJson)!;
-      expect(transfer.problemFor(wallet: from, chain: Testnet.chainId, token: v2Token, n: n, what: 'send:e2e', send: true, to: to, now: DateTime.now()), isNull);
-      final transferArgs = '${wordA(from)}${wordA(to)}${word(StardustUnits.of(n))}${word(nonce)}${wordN(deadline)}';
-      expect(await readW(v2Token, 'transferDigest((address,address,uint256,uint256,uint64))', transferArgs), '0x${NetCrypto.hex(transfer.digest)}');
-      final transferSig = bytesOf(me.wallet.signDigestHex(transfer.digest));
+      final transfer = StardustV2Typed.transferDigest(Testnet.chainId, v2Token, from: from, to: to, amount: n, nonce: 0, deadline: deadline);
+      final transferArgs = '${wordA(from)}${wordA(to)}${word(n)}${word(nonce)}${wordN(deadline)}';
+      expect(await readW(v2Token, 'transferDigest((address,address,uint256,uint256,uint64))', transferArgs), Eip712.hex0x(transfer));
+      final transferSig = me.wallet.sign(Uint8List.fromList(transfer));
       final asPayer2 = await simulate(v2Token, '${sel('transferWithSig((address,address,uint256,uint256,uint64),bytes)')}$transferArgs${wordN(6 * 32)}${tailBytes(transferSig)}', from: payer);
       expect(asPayer2, startsWith(errInsufficient), reason: 'the send\'s signature is taken; the move finds no balance');
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 2)));
@@ -432,149 +370,88 @@ void main() {
       expect(await readA(v2Bridge, 'owner()'), owner);
       expect(await readN(v2Bridge, 'paused()'), BigInt.zero);
       final most = await readN(v2Bridge, 'maxPerClaim()'), day = await readN(v2Bridge, 'dailyMintCap()'), hard = await readN(v2Bridge, 'hardDailyCap()');
-      expect(most, StardustUnits.ofWhole(BigInt.parse(_s(_d, 'v2.bridge.maxPerClaim'))));
-      expect(day, StardustUnits.ofWhole(BigInt.parse(_s(_d, 'v2.bridge.dailyMintCap'))));
-      expect(hard, StardustUnits.ofWhole(BigInt.parse(_s(_d, 'v2.bridge.hardDailyCap'))));
+      expect(most, unitsSaid('v2.bridge.maxPerClaim'));
+      expect(day, unitsSaid('v2.bridge.dailyMintCap'));
+      expect(hard, unitsSaid('v2.bridge.hardDailyCap'));
       final left = await readN(v2Bridge, 'mintable()');
-      print('bridge v2: ${StardustUnits.words(left)} mintable now of ${StardustUnits.words(day)} a day');
+      print('bridge v2: ${coinsWords(left)} mintable now of ${coinsWords(day)} a day');
       expect(left <= day, isTrue);
-      expect(await readW(v2Bridge, 'VOUCHER_TYPEHASH()'), '0x${NetCrypto.hex(StardustVoucher.typeHash)}');
       expect(await readW(v2Bridge, 'domainSeparator()'), _s(_d, 'v2.bridge.domainSeparator'));
       expect(await readN(v1Bridge, 'paused()'), BigInt.one, reason: 'v1\'s bridge was paused when v2 went live');
       expect(await readW(v1Bridge, 'domainSeparator()'), _s(_d, 'bridge.domainSeparator'));
-      // Every bridge the app knows, v2's and the paused v1 ones: the domain it has on the chain is the one the app
-      // hashes a voucher naming it under, so an old v1 voucher still checks against v1's bridge.
-      expect(StardustChain.monadTestnet.bridges.map((b) => b.address), containsAll([v2Bridge, v1Bridge]));
-      for (final b in StardustChain.monadTestnet.bridges) {
-        final there = StardustVoucher(to: payer, amount: StardustUnits.one, id: '0x${'01' * 32}', deadline: 1767225600, chain: Testnet.chainId, bridge: b.address);
-        expect(await readW(b.address, 'domainSeparator()'), '0x${NetCrypto.hex(there.domainSeparator!)}', reason: '$b');
-        expect(await readN(b.address, 'paused()'), EthAddress.same(b.address, v2Bridge) ? BigInt.zero : BigInt.one, reason: '$b');
-      }
     }, skip: unlessLive);
 
-    test('a voucher for the bridge the app names is hashed under that bridge\'s own domain', () async {
-      // StardustChain.monadTestnet names v2's bridge; a voucher the app checks (StardustBridgeApi.checked, the open
-      // vouchers' Claim on the Withdraw screen) must hash as that bridge does, or a good voucher reads as forged.
-      final bridge = StardustChain.monadTestnet.bridge!;
-      expect(bridge, v2Bridge);
-      final chainDomain = await readW(bridge, 'domainSeparator()');
-      final holder = await freshWallet();
-      final v = StardustVoucher(to: holder.wallet.address, amount: StardustUnits.of(5), id: '0x${NetCrypto.hex(NetCrypto.randomBytes(32))}', deadline: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600, chain: Testnet.chainId, bridge: bridge);
-      final chainDigest = await readW(bridge, 'digest((address,uint256,bytes32,uint64))', '${wordA(v.to)}${word(v.amount)}${wordB(v.idBytes)}${wordN(v.deadline)}');
-      // The struct is right: hashed under the bridge's real domain ("Stardust Bridge", "2") the app's struct hash
-      // gives the bridge's digest.
-      final underV2 = Eip712.digest(Eip712.domainSeparator(name: 'Stardust Bridge', version: '2', chainId: Testnet.chainId, verifyingContract: bridge), v.structHash);
-      expect('0x${NetCrypto.hex(underV2)}', chainDigest);
-      // The claim call the app makes decodes on the bridge: signed by a key of this test's over the bridge's digest, the
-      // bridge gets as far as the signer, and names this test's key (WrongSigner(recovered)).
-      final signed = v.withSignature(AccountCrypto.signHash(holder.key, underV2));
-      final r = await simulate(bridge, signed.claimCall(), from: holder.wallet.address);
-      expect(r, startsWith(errWrongSigner1));
-      expect(addressAt(bytesOf(r!.substring(10)), 0), holder.wallet.address, reason: 'the app\'s claim call data is what the bridge reads');
-      // What the app hashes: the domain of the bridge the voucher names, v2's ("Stardust Bridge", "2"). Until
-      // 2026-12-11 it hashed every voucher under v1's "1", so a good v2 voucher read as signed by nobody.
-      expect(v.domainVersion, StardustBridgeAt.v2);
-      expect('0x${NetCrypto.hex(v.domainSeparator!)}', chainDomain, reason: 'StardustVoucher hashes under ("Stardust Bridge", "${v.domainVersion}"); the v2 bridge it names is ("Stardust Bridge", "2")');
-      expect('0x${NetCrypto.hex(v.digest!)}', chainDigest);
-      expect(signed.signer(), holder.wallet.address, reason: 'the app reads the signer the bridge reads');
-    }, skip: unlessLive);
-
-    test('GET /stardust agrees with the chain, read with the app\'s own StardustBridgeApi', () async {
+    test('GET /stardust agrees with the chain and the app', () async {
       final r = await relayGet(box, '/stardust');
       expect(r.status, 200);
       final j = (r.body! as Map).cast<String, Object?>();
       print('GET /stardust: ${r.text}');
       expect(j['on'], isTrue);
-      final api = StardustBridgeApi(hubUrl: box.hub, signer: null);
-      final v2 = await api.v2();
-      expect(v2, isNotNull, reason: 'the relay says v2 is on');
-      expect(v2!.chain, Testnet.chainId);
-      expect(v2.token, v2Token);
-      expect(v2.bridge, v2Bridge);
-      expect(v2.spender, payer);
+      final v2 = (j['v2']! as Map).cast<String, Object?>();
+      expect(v2['chain'], Testnet.chainId);
       // The chain's own word for each.
-      expect(await readA(v2Token, 'minter()'), v2.bridge);
-      expect(await readA(v2Token, 'spender()'), v2.spender);
-      expect(await readA(v2Bridge, 'token()'), v2.token);
-      expect(v2.onChain.token, StardustChain.monadTestnet.token);
-      expect(v2.onChain.bridge, StardustChain.monadTestnet.bridge);
+      expect(readAddress(v2['token']! as String), await readA(v2Bridge, 'token()'));
+      expect(readAddress(v2['bridge']! as String), await readA(v2Token, 'minter()'));
+      expect(readAddress(v2['spender']! as String), await readA(v2Token, 'spender()'));
       // The signer the app checks vouchers against is the bridge's (both bridges').
-      final signer = await api.bridgeSigner();
-      expect(EthAddress.tidy(signer), await readA(v2Bridge, 'signer()'));
-      expect(EthAddress.tidy(signer), await readA(v1Bridge, 'signer()'));
+      final signer = readAddress(j['signer']! as String);
+      expect(signer, await readA(v2Bridge, 'signer()'));
+      expect(signer, await readA(v1Bridge, 'signer()'));
       // The top level still names v1's token and bridge (withdraw and deposit, refused under v2: chain_only).
-      expect(EthAddress.tidy(j['token']! as String), v1Token);
-      expect(EthAddress.tidy(j['bridge']! as String), v1Bridge);
+      expect(readAddress(j['token']! as String), v1Token);
+      expect(readAddress(j['bridge']! as String), v1Bridge);
       expect(j['chain'], Testnet.chainId);
       final rules = (j['rules']! as Map).cast<String, Object?>();
-      expect(StardustUnits.of(rules['most']! as int), await readN(v2Bridge, 'maxPerClaim()'), reason: 'the most one withdrawal may be is the bridge\'s maxPerClaim');
+      expect(units(rules['most']! as int), await readN(v2Bridge, 'maxPerClaim()'), reason: 'the most one withdrawal may be is the bridge\'s maxPerClaim');
       expect(rules['walletWaitFreeLeft'], isA<int>());
       print('places left without the wallet wait: ${rules['walletWaitFreeLeft']}');
     }, skip: unlessLive);
 
     test('a fresh identity asks the relay as the app does: its Stardust on chain, and a spend refused (no wallet)', () async {
-      final keys = NetKeys.generate();
-      final api = StardustBridgeApi(hubUrl: box.hub, signer: KeysSigner(keys));
-      final souls = await timed('POST /stardust/souls', api.souls);
+      final stardust = accountOf(NetKeys.generate(), freshWallet().words);
+      final souls = await timed('POST /stardust/souls', stardust.account);
       print('souls for a fresh identity: $souls');
-      final chain = ChainStardust.from(souls['chain']);
+      final chain = core.stardustOnChain(jsonEncode(souls['chain']));
       expect(chain, isNotNull, reason: 'v2 is on, so the souls message says the chain');
-      expect(chain!.chain, Testnet.chainId);
-      expect(EthAddress.tidy(chain.token), v2Token);
-      expect(chain.wallet, isNull);
-      expect(chain.balance, 0);
+      expect((chain!.chain, readAddress(chain.token), chain.wallet, chain.balance), (Testnet.chainId, v2Token, null, 0));
       // A spend with no wallet linked: refused before anything is signed or sent.
-      await expectLater(api.spend({'kind': 'shop', 'item': 'frame:galaxy'}), throwsA(isA<StardustMoveError>().having((e) => e.code, 'code', 'no_wallet')));
+      Matcher refused(String code) => throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', code));
+      await expectLater(stardust.buy('frame:galaxy', 1), refused('no_wallet'));
       // Withdrawing (v1's way) is closed under v2.
-      await expectLater(api.withdraw(1000, to: (await freshWallet()).wallet.address), throwsA(isA<StardustMoveError>().having((e) => e.code, 'code', 'chain_only')));
+      await expectLater(stardust.withdraw(1000, (_) async => fail('nothing is claimed')), refused('chain_only'));
     }, skip: unlessLive);
   });
 
   // --- 3. usernames on Monad -------------------------------------------------------------------------------------------
 
   group('usernames on Monad', () {
-    test('UplinkNames reads as the record says: registrar the payer, not paused, its words the app\'s', () async {
+    test('UplinkNames reads as the record says: registrar the payer, not paused, its words', () async {
       expect(await readA(names, 'registrar()'), payer);
       expect(await readA(names, 'guardian()'), _s(_d, 'names.guardian'));
       expect(await readA(names, 'owner()'), _s(_d, 'names.owner'));
       expect(await readN(names, 'paused()'), BigInt.zero);
-      expect(utf8.decode(dynamicAt(await read(names, 'WORDS()'), 0)), NameChain.words);
-      expect((await readN(names, 'CLAIM()')).toInt(), NameChain.claimOp);
-      expect((await readN(names, 'RELEASE()')).toInt(), NameChain.releaseOp);
-      expect(NameChain.holderOfCall('00' * 32).substring(0, 10), sel('holderOf(bytes32)'));
-      expect(NameChain.claimedTopic, '0x${NetCrypto.hex(keccak256(utf8.encode('Claimed(bytes32,bytes16,bytes)')))}');
+      expect(utf8.decode(dynamicAt(await read(names, 'WORDS()'), 0)), 'ghost-name-chain v1\n');
     }, skip: unlessLive);
 
-    test('@matt\'s record reads back through the relay and straight, and its claim is found without eth_getLogs', () async {
-      final nameKey = Me.nameKeyOf(firstName);
-      final relayHolder = await NameChain.holder(nameKey, via: viaRelay());
-      final straightHolder = await NameChain.holder(nameKey, via: straight());
-      expect(relayHolder, isNotNull);
-      expect(relayHolder, straightHolder);
-      final key = base64Decode(relayHolder!.key);
-      expect(NetCrypto.idOf(key), relayHolder.id, reason: 'the key makes its id');
-      final xy = uncompressed(key);
+    test('@matt\'s record reads back, and its claim is found without eth_getLogs', () async {
+      final straight = ChainRpc.straight, methods = <String>[];
+      addTearDown(() => ChainRpc.straight = straight);
+      ChainRpc.straight = (url, body) {
+        methods.add((jsonDecode(body) as Map)['method'] as String);
+        return straight(url, body);
+      };
+      final proof = await timed('NameChain.proof', () => NameChain.proof(Me.nameKeyOf(firstName)));
+      print('proof read ${methods.length} times: ${methods.join(', ')}');
+      final NameProof(:holder, :tx, :page) = proof!;
+      expect((holder.id, tx, page), (_s(_d, 'names.firstClaim.id'), firstClaimTx, OwnChain.chain.txPage(firstClaimTx)));
+      final key = holder.key, xy = uncompressed(key);
+      expect(NetCrypto.idOf(key), holder.id, reason: 'the key makes its id');
       final onChainId = await read(names, 'idOf(uint8,bytes32)', '${wordN(key[0])}${wordB(xy.x)}');
-      expect(NetCrypto.hex(onChainId.sublist(0, 16)), relayHolder.id, reason: 'the contract makes the same id');
-      final raw = await Testnet.ethCall(names, NameChain.holderOfCall(nameKey));
-      final since = NameChain.sinceFrom(raw)!;
-      print('@$firstName: id ${relayHolder.id}, since $since');
-
-      NameChain.forgetProofs();
-      final counted = CountingRpc();
-      final proof = await timed('NameChain.proof (through the relay)', () => NameChain.proof(nameKey, via: counted.rpc));
-      print('proof read ${counted.methods.length} times: ${counted.methods.join(', ')}');
-      expect(proof, isNotNull);
-      expect(proof!.id, relayHolder.id);
-      expect(proof.since, since);
-      expect(proof.searched, isTrue);
-      expect(proof.tx, firstClaimTx);
-      expect(proof.id, _s(_d, 'names.firstClaim.id'));
-      expect(proof.page, NameChain.txPage(proof.tx!));
-      expect(counted.methods, isNot(contains('eth_getLogs')));
-      expect(counted.methods.length, lessThanOrEqualTo(30), reason: 'about eleven reads, far under the search\'s 48 + 16');
-      final rc = await straight().receipt(proof.tx!);
-      expect(rc!.block, firstClaimBlock);
+      expect(NetCrypto.hex(onChainId.sublist(0, 16)), holder.id, reason: 'the contract makes the same id');
+      expect(methods, isNot(contains('eth_getLogs')));
+      expect(methods.length, lessThanOrEqualTo(30), reason: 'about eleven reads, far under the search\'s 48 + 16');
+      final receipt = (await asked(straight, 'eth_getTransactionReceipt', [tx]))! as Map;
+      expect(hexNumber(receipt['blockNumber'] as String).toInt(), firstClaimBlock);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 2)));
 
     test('the relay\'s whois for @matt agrees with the chain (the "Verified on Monad" pill\'s reading)', () async {
@@ -589,12 +466,12 @@ void main() {
       print('whois $firstName: id ${w['id']}, chain ${w['chain']}');
       expect(w['id'], isA<String>());
       expect(w['chain'], isTrue, reason: 'the relay knows @$firstName is on the chain');
-      final verdict = await NameChain.compare(Me.nameKeyOf(firstName), relayId: w['id'] as String, relayKey: w['key'] as String, move: w['move'], via: straight());
-      expect(verdict.verdict, NameChainVerdict.same);
-      expect(verdict.chainId, w['id']);
+      final key = base64Decode(w['key'] as String), move = w['move'];
+      final there = await NameChain.compare(Me.nameKeyOf(firstName), id: w['id'] as String, key: key, moved: move == null ? null : jsonEncode(move));
+      expect((there.stands, there.holder?.id), (core.NameStands.same, w['id']));
       // A name nobody holds reads as not on the chain.
-      final nobody = await NameChain.compare(Me.nameKeyOf('e2e_${NetCrypto.hex(NetCrypto.randomBytes(5))}'), relayId: '', relayKey: '', via: straight());
-      expect(nobody.verdict, NameChainVerdict.notOnChain);
+      final nobody = await NameChain.compare(Me.nameKeyOf('e2e_${NetCrypto.hex(NetCrypto.randomBytes(5))}'), id: w['id'] as String, key: key);
+      expect(nobody.stands, core.NameStands.notThere);
     }, skip: unlessLive);
 
     test('the bytes a fresh identity signs for a claim and a release are the contract\'s, and its claim would be taken', () async {
@@ -607,29 +484,28 @@ void main() {
       final id = NetCrypto.idOf(key);
       final nonce = (await readN(names, 'nonceOf(bytes16)', '$id${'00' * 16}')).toInt();
       expect(nonce, 0, reason: 'a fresh identity has signed nothing');
-      final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
-      for (final op in [NameChain.claimOp, NameChain.releaseOp]) {
-        final app = NameChain.signedBytes(chainId: Testnet.chainId, contract: names, op: op, nameKey: nameKey, key: key, nonce: nonce, deadline: deadline);
-        final chain = dynamicAt(await read(names, 'signedBytes(uint8,bytes32,uint8,bytes32,uint64,uint64)', '${wordN(op)}${wordB(nameKey)}${wordN(key[0])}${wordB(xy.x)}${wordN(nonce)}${wordN(deadline)}'), 0);
-        expect(NetCrypto.hex(app), NetCrypto.hex(chain), reason: 'op $op: the app\'s signed bytes are the contract\'s');
+      core.NameWords words({bool lettingGo = false, int nonce = 0}) =>
+          core.nameWords(lettingGo: lettingGo, name: Me.nameKeyOf(name), key: key, nonce: nonce, now: DateTime.now().millisecondsSinceEpoch)!;
+      final claiming = words(), release = words(lettingGo: true), deadline = claiming.until;
+      for (final (act, it) in [(1, claiming), (2, release)]) {
+        final chain = dynamicAt(await read(names, 'signedBytes(uint8,bytes32,uint8,bytes32,uint64,uint64)', '${wordN(act)}${wordB(nameKey)}${wordN(key[0])}${wordB(xy.x)}${wordN(nonce)}${wordN(it.until)}'), 0);
+        expect(NetCrypto.hex(it.words), NetCrypto.hex(chain), reason: '$act: the app\'s signed bytes are the contract\'s');
       }
-      final bytes = NameChain.signedBytes(chainId: Testnet.chainId, contract: names, op: NameChain.claimOp, nameKey: nameKey, key: key, nonce: nonce, deadline: deadline);
-      final sig = await signer.sign(bytes); // as Me._toChain signs it: the identity key, r‖s
+      final sig = await signer.sign(claiming.words); // The identity key's, r‖s.
       expect(sig.length, 64);
       // Monad's P256VERIFY (0x100), which the contract's check uses.
-      final p256 = await Testnet.ethCall('0x0000000000000000000000000000000000000100', '0x${NetCrypto.hex(NetCrypto.sha256(bytes))}${NetCrypto.hex(sig)}${NetCrypto.hex(xy.x)}${NetCrypto.hex(xy.y)}');
+      final p256 = await Testnet.ethCall('0x0000000000000000000000000000000000000100', '0x${NetCrypto.hex(NetCrypto.sha256(claiming.words))}${NetCrypto.hex(sig)}${NetCrypto.hex(xy.x)}${NetCrypto.hex(xy.y)}');
       expect(hexNumber(p256), BigInt.one, reason: 'P256VERIFY takes the identity key\'s signature');
       // The claim as the relay sends it (claim(nameKey, x, y, deadline, r, s)), run as the registrar: it would go through.
       String claim(List<int> s) => '${sel('claim(bytes32,bytes32,bytes32,uint64,bytes32,bytes32)')}${wordB(nameKey)}${wordB(xy.x)}${wordB(xy.y)}${wordN(deadline)}${NetCrypto.hex(s)}';
       expect(await simulate(names, claim(sig), from: payer), isNull, reason: 'UplinkNames would take this claim from the registrar');
       // Signed over other bytes, refused; sent by anyone else, refused.
-      final wrong = await signer.sign(NameChain.signedBytes(chainId: Testnet.chainId, contract: names, op: NameChain.claimOp, nameKey: nameKey, key: key, nonce: nonce + 1, deadline: deadline));
+      final wrong = await signer.sign(words(nonce: 1).words);
       expect(await simulate(names, claim(wrong), from: payer), errBadSignature);
-      expect(await simulate(names, claim(sig), from: (await freshWallet()).wallet.address), startsWith(errNotRegistrar));
+      expect(await simulate(names, claim(sig), from: freshWallet().wallet.address), startsWith(errNotRegistrar));
       // A release of a name nobody holds is refused as not held (anyone may send a release).
-      final release = NameChain.signedBytes(chainId: Testnet.chainId, contract: names, op: NameChain.releaseOp, nameKey: nameKey, key: key, nonce: nonce, deadline: deadline);
-      final rs = await signer.sign(release);
-      expect(await simulate(names, '${sel('release(bytes32,bytes32,uint64,bytes32,bytes32)')}${wordB(nameKey)}${wordB(xy.y)}${wordN(deadline)}${NetCrypto.hex(rs)}', from: payer), startsWith(errNotHeld));
+      final rs = await signer.sign(release.words);
+      expect(await simulate(names, '${sel('release(bytes32,bytes32,uint64,bytes32,bytes32)')}${wordB(nameKey)}${wordB(xy.y)}${wordN(release.until)}${NetCrypto.hex(rs)}', from: payer), startsWith(errNotHeld));
     }, skip: unlessLive);
   });
 
@@ -644,46 +520,26 @@ void main() {
       expect(await readN(circlePass, 'NOTICE()'), BigInt.from(7 * 86400));
       expect((await readN(circlePass, 'MAX_FEE_BPS()')).toInt(), 1000);
       expect((await readN(circlePass, 'MAX_PERIODS()')).toInt(), 3650);
-      expect(await readN(circlePass, 'FOREVER()'), PaidAccess.forever);
-      // The receipt it takes, as the app chooses it: one that names its post, but for the passes from before those.
-      final before = OwnChain.circlePassesBefore.contains(circlePass.toLowerCase());
-      expect(await readW(circlePass, 'SPEND_TYPEHASH()'), '0x${NetCrypto.hex(before ? SpendReceipt.typeHashBefore : SpendReceipt.typeHash)}');
+      expect(await readN(circlePass, 'FOREVER()'), (BigInt.one << 64) - BigInt.one);
       final domain = await readW(circlePass, 'domainSeparator()');
       expect(domain, _s(_d, 'circlePass.domainSeparator'));
-      expect('0x${NetCrypto.hex(Eip712.domainSeparator(name: 'Uplink Circle Pass', version: '1', chainId: Testnet.chainId, verifyingContract: OwnChain.circlePass!))}', domain);
+      expect(Eip712.hex0x(Eip712.domainSeparator(name: 'Uplink Circle Pass', version: '1', chainId: Testnet.chainId, verifyingContract: circlePass)), domain);
     }, skip: unlessLive);
 
-    test('the app\'s CirclePass calls decode on the real contract, its reads through the relay, a receipt it signs', () async {
-      final circleOwner = await freshWallet(), member = await freshWallet();
-      final p = CirclePay(owner: circleOwner.wallet.address, tag: CirclePay.newTag(), chain: Testnet.chainId, contract: OwnChain.circlePass!, price: StardustUnits.of(10), periodDays: 30, postPrice: StardustUnits.of(1));
-      expect(p.here, isTrue);
-      final id = NetKeys.generate().id;
-      // Read as the app reads: PaidAccess through the relay's /chain.
-      final access = PaidAccess();
-      expect(await access.until(p, id), 0, reason: 'never bought');
-      final a = await access.account(p, id, member.wallet.address);
-      expect([a.deposited, a.collected, a.leavingAt, a.epoch], [BigInt.zero, BigInt.zero, 0, 0]);
-      final t = await access.terms(p);
-      expect(t.payee, EthAddress.zero, reason: 'no terms yet');
-      expect(t.price, BigInt.zero);
-      // circleOf, as the contract keys a circle (keccak(abi.encode(owner, tag))).
-      expect(await readW(circlePass, 'circleOf(address,bytes32)', '${wordA(p.owner)}${wordB(p.tagBytes)}'), '0x${NetCrypto.hex(keccak256([...bytesOf(wordA(p.owner)), ...p.tagBytes]))}');
-      // setTerms as the owner's wallet sends it would go through (the selector and arguments are the contract's).
-      expect(await simulate(circlePass, PassCalls.setTermsCall(p, circleOwner.wallet.address), from: circleOwner.wallet.address), isNull);
-      // With no terms on the chain, buying and depositing stop at NoTerms; collecting at NothingDeposited.
-      expect(await simulate(circlePass, PassCalls.buyCall(p, id, 1, p.price), from: member.wallet.address), errNoTerms);
-      expect(await simulate(circlePass, PassCalls.depositCall(p, id, p.postPrice), from: member.wallet.address), errNoTerms);
-      // A post's receipt: the app's digest is the contract's, and Monad's ecrecover gets the member's wallet from it.
-      final total = StardustUnits.of(2);
-      final r = SpendReceipt.sign(p, id, 'e2e', member.wallet.address, 0, total, member.wallet.signDigest);
-      expect(r.signedFor(p, id, 'e2e'), isTrue);
-      // Whichever CirclePass is deployed: the ones from before receipts named their post, or the one that does.
-      final post = r.post;
-      final chainDigest = await readW(circlePass, 'spendDigest(address,bytes32,bytes32,uint32,uint256${post == null ? '' : ',bytes32'})', '${wordA(p.owner)}${wordB(p.tagBytes)}${wordB(memberOf(p.tag, id))}${wordN(0)}${word(total)}${post == null ? '' : wordB(post)}');
-      expect('0x${NetCrypto.hex(SpendReceipt.digest(p, id, 0, total, post: post))}', chainDigest);
-      expect(await ecrecoverOnChain(bytesOf(chainDigest), r.sig), member.wallet.address);
-      expect(SpendReceipt.fromJson(r.toJson()), isNotNull, reason: 'v 27 or 28, as the contract takes');
-      expect(await simulate(circlePass, PassCalls.collectCall(p, id, r), from: circleOwner.wallet.address), errNothingDeposited);
+    test('a circle that is not on the chain reads as nothing, and a receipt for a post is signed as the contract has it', () async {
+      final owner = freshWallet(), member = freshWallet(), id = NetKeys.generate().id;
+      final p = CirclePay.make(owner: owner.wallet.address, price: units(10), days: 30, postPrice: units(1)).signedBy(NetKeys.generate());
+      final seat = AppCore(), access = PaidAccess(() => seat)..begin(seat, null);
+      addTearDown(seat.running.end);
+      await access.refresh(p, id, member.wallet.address);
+      expect(access.until(p, id), 0, reason: 'never bought');
+      final a = access.account(p, id, member.wallet.address)!;
+      expect((a.deposited, a.collected, a.leavingAt, a.epoch), ('0', '0', 0, 0));
+      // What a member signs for two Stardust of posts (test/support/pass_chain.dart, to which the app's receipts are held).
+      final circle = '${addressWord(p.owner).substring(2)}${p.tag.substring(2)}', total = units(2);
+      final receipt = receiptOf(p, id, member.wallet, total, epoch: 0), signature = bytesOf(receipt['s']! as String);
+      final digest = await readW(circlePass, 'spendDigest(address,bytes32,bytes32,uint32,uint256)', '$circle${word(PassChain.member(p, id))}${wordN(0)}${word(total)}');
+      expect(await ecrecoverOnChain(bytesOf(digest), signature), member.wallet.address);
     }, skip: unlessLive);
   });
 
@@ -691,42 +547,33 @@ void main() {
 
   group('built-in wallet', () {
     test('a fresh wallet: its address from the recovery words, a personal-sign and an EIP-712 digest recovered by Monad', () async {
-      final w = await freshWallet();
-      expect(AccountCrypto.goodAddress(w.wallet.address), isTrue);
-      expect(await viaRelay().balance(w.wallet.address), BigInt.zero);
+      final w = freshWallet();
+      expect(readAddress(w.wallet.address), w.wallet.address);
       // personal_sign (the wallet link, the VPN): Monad's ecrecover over the EIP-191 hash gets the wallet.
       const text = 'Uplink e2e: a fresh wallet signs';
-      final personal = bytesOf(w.wallet.signText(text));
+      final personal = bytesOf(signedText(w.wallet, text));
       expect(personal.length, 65);
       expect(personal[64], anyOf(27, 28));
       expect(await ecrecoverOnChain(AccountCrypto.personalHash(utf8.encode(text)), personal), w.wallet.address);
-      // A Stardust link's words signed, as the relay checks them.
-      final linkSig = bytesOf(w.wallet.signText(stardustLinkWords(w.wallet.address, NetKeys.generate().id, DateTime.now().millisecondsSinceEpoch)));
-      expect(linkSig.length, 65);
       // An EIP-712 digest under the token's domain.
-      final digest = Eip712.digest(StardustTypes.domain(chainId: Testnet.chainId, token: v2Token), keccak256(utf8.encode('e2e')));
-      expect(await ecrecoverOnChain(digest, bytesOf(w.wallet.signDigestHex(digest))), w.wallet.address);
+      final digest = Eip712.digest(StardustV2Typed.domain(Testnet.chainId, v2Token), keccak256(utf8.encode('e2e')));
+      expect(await ecrecoverOnChain(digest, w.wallet.sign(Uint8List.fromList(digest))), w.wallet.address);
     }, skip: unlessLive);
 
     test('a transfer from it is worked out through the relay, and Monad reads its signed bytes (and refuses: no MON)', () async {
-      final w = await freshWallet();
-      final rpc = viaRelay();
-      // OwnWallet.quote asks the nonce, the fee and the balance through the relay, then says it holds too little.
-      await expectLater(w.wallet.quote(rpc, WalletAsset.monTestnet, to: payer, value: BigInt.one), throwsA(isA<WalletError>()));
-      // The transaction it would sign, signed as OwnWallet.send signs it and handed to Monad through the relay.
-      final base = await rpc.baseFee(), tip = await rpc.priorityFee();
-      final tx = Eip1559Tx(chainId: Testnet.chainId, nonce: BigInt.zero, maxPriorityFeePerGas: tip, maxFeePerGas: base * BigInt.two + tip, gasLimit: BigInt.from(WalletChain.plainGas), to: payer, value: BigInt.one);
-      final raw = tx.signedWith(w.key);
-      try {
-        final hash = await rpc.sendRaw(hexOf(raw));
-        fail('Monad took a transfer from a wallet with nothing in it: $hash');
-      } on RpcError catch (e) {
-        print('Monad on a signed transfer from an empty wallet: ${e.message}');
-        expect(e.message.toLowerCase(), isNot(anyOf(contains('signature'), contains('chain id'), contains('chainid'), contains('rlp'), contains('decode'))), reason: 'refused for its balance, not its encoding');
-        expect(e.message.toLowerCase(), anyOf(contains('balance'), contains('fund')));
-        expect(e.message, startsWith('${OwnChain.chain.name} refused it ('), reason: 'Monad answered: what it said, not that it couldn\'t be reached');
-      }
-      expect(await rpc.transaction(txHashOf(raw)), isNull, reason: 'nothing was sent');
+      final w = freshWallet();
+      // The app asks the nonce, the fee and the balance through the relay, then says that it holds too little.
+      final wallet = accountOf(NetKeys.generate(), w.words).wallet;
+      Future<bool> approve(OwnSendQuote _) async => fail('there is nothing to approve');
+      await expectLater(wallet.send(asset: WalletAsset.monTestnet, to: payer, value: BigInt.one, address: '', approve: approve), throwsA(isA<WalletError>()));
+      // The transaction it would sign (test/wallet/own_wallet_test.dart holds it to these bytes), handed to Monad through the relay.
+      final block = (await asked(ChainRpc.post, 'eth_getBlockByNumber', ['latest', false]))! as Map;
+      final base = hexNumber(block['baseFeePerGas'] as String), tip = hexNumber((await asked(ChainRpc.post, 'eth_maxPriorityFeePerGas', const []))! as String);
+      final raw = Eip1559Tx(chainId: Testnet.chainId, nonce: 0, maxPriorityFee: tip, maxFee: base * BigInt.two + tip, gas: 21000, to: payer, value: BigInt.one).signed(w.key);
+      final refusal = '${((await answerOf(ChainRpc.post, 'eth_sendRawTransaction', [Eip712.hex0x(raw)]))['error']! as Map)['message']}'.toLowerCase();
+      print('Monad on a signed transfer from an empty wallet: $refusal');
+      expect(refusal, anyOf(contains('balance'), contains('fund')), reason: 'refused for its balance, not its encoding');
+      expect(await asked(ChainRpc.post, 'eth_getTransactionByHash', [Eip712.hex0x(keccak256(raw))]), isNull, reason: 'nothing was sent');
     }, skip: unlessLive);
   });
 
@@ -783,7 +630,7 @@ void main() {
 
     test('a lease asked with the built-in wallet\'s signature: the signature checks, and a fresh account is refused', () async {
       final keys = NetKeys.generate();
-      final w = await freshWallet();
+      final w = freshWallet();
       final address = w.wallet.address.toLowerCase();
       final vpn = Vpn(signer: () => KeysSigner(keys), vault: MemoryVpnVault(), offered: false, onStardust: (_) {}, askStardust: () {});
       await vpn.loadNodes();
@@ -798,13 +645,13 @@ void main() {
       // With it, as Vpn._newLease asks: past the signature, refused for the account.
       final c1 = await askSigned(keys, 'challenge', {});
       final words = vpnWalletWords(wallet: address, node: node.code, device: device, hubId: c1['id']! as String, nonce: c1['nonce']! as String);
-      final signed = await askSigned(keys, 'lease', {'nonce': c1['nonce'], 'node': node.code, 'device': device, 'wallet': address, 'walletSig': w.wallet.signText(words)});
+      final signed = await askSigned(keys, 'lease', {'nonce': c1['nonce'], 'node': node.code, 'device': device, 'wallet': address, 'walletSig': signedText(w.wallet, words)});
       print('lease for a fresh identity: ${signed['_status']} ${signed['error']}');
       expect(signed['error'], anyOf('no_account', 'too_new'), reason: 'the wallet\'s signature is taken; only the account stops it');
       expect(vpnProblemWords(VpnError(signed['error']! as String)), isNot(contains('Try again.')));
       // A signature over other words is the wallet's signature refused.
       final c2 = await askSigned(keys, 'challenge', {});
-      final bad = await askSigned(keys, 'lease', {'nonce': c2['nonce'], 'node': node.code, 'device': device, 'wallet': address, 'walletSig': w.wallet.signText('$words.')});
+      final bad = await askSigned(keys, 'lease', {'nonce': c2['nonce'], 'node': node.code, 'device': device, 'wallet': address, 'walletSig': signedText(w.wallet, '$words.')});
       expect(bad['error'], 'bad_wallet_signature');
       // Buying data isn't the authority's under v2 (`chain`: bought by a Spend on the token); nothing is bought.
       final buy = await askSigned(keys, 'buy', {'gb': vpn.packs.isEmpty ? 5 : vpn.packs.first, 'id': NetCrypto.hex(NetCrypto.randomBytes(16))});
@@ -842,7 +689,7 @@ void main() {
         final req = await client.postUrl(join);
         req.headers.contentType = ContentType.json;
         req.write(jsonEncode({
-          'lease': {'id': NetCrypto.hex(NetCrypto.randomBytes(16)), 'node': node.code, 'wallet': EthAddress.zero, 'until': DateTime.now().millisecondsSinceEpoch + 60000},
+          'lease': {'id': NetCrypto.hex(NetCrypto.randomBytes(16)), 'node': node.code, 'wallet': '0x${'00' * 20}', 'until': DateTime.now().millisecondsSinceEpoch + 60000},
           'sig': base64Encode(NetCrypto.randomBytes(64)),
         }));
         final res = await req.close();

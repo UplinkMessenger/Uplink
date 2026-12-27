@@ -1,6 +1,6 @@
 // A call's voices, each to a file of its own, and each made an AAC file, on Windows (lib/voice/recorder.dart). As the
 // Mac's
-// (macos/Runner/CallRecorder.swift) and Android's: 48 kHz mono 16-bit, each held to the clock, silence where a voice
+// (apple/CallRecorder.swift) and Android's: 48 kHz mono 16-bit, each held to the clock, silence where a voice
 // came late or stopped.
 //
 // - This device's own voice: the block VoiceFx has just cleaned (CallRecorderMic, from voice_fx.cpp), silence while

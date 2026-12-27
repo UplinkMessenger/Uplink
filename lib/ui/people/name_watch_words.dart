@@ -1,9 +1,9 @@
-/// What the name watch found, in words (lib/net/name_watch.dart): on a friend's card, in Settings › Routes, and said at
-/// once from the app's frame. Calm, in the screens' own ink: almost always the reason is an ordinary one, and the words
+/// What the watch on names found, in words (native/core/src/people/name_watch.rs): on a friend's card, in Settings ›
+/// Routes, and said at once from the app's frame. Calm, in the screens' own ink: almost always the reason is an ordinary one, and the words
 /// name it (the review, 2026-11-23, M1 and M2).
 library;
 
-import '../../net/name_watch.dart';
+import 'package:uplink_core/uplink_core.dart' show NameChange, NameKind;
 
 /// A friend's username now names another account on the relay: on their card, whole.
 String friendNameChangedWords(String username, String who) => '${friendNameChangedLabel(username)}. ${friendNameChangedHint(who)}';

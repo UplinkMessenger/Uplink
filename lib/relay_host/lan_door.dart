@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// What stands in front of the local network's door of a relay hosted from the app (relay_host_io.dart), between the
 /// listening socket and dart:io's HttpServer: every connection counted as it is taken, for its address and in all, and
 /// one past either closed at once; and a connection that hasn't finished its request ([through]) in [wait] closed.
@@ -12,7 +14,13 @@ import 'dart:typed_data';
 /// timeout. Each held one of the app's file descriptors (a Mac app from the Dock has 256): one device on the network
 /// could take them all, and the app could then open no file.
 class LanDoor extends Stream<Socket> implements ServerSocket {
-  LanDoor(this._listening, {this.most = 64, this.each = 8, this.eachThrough = 3, this.wait = const Duration(seconds: 5), this.localOk});
+  LanDoor(this._listening, {int? most, int? each, int? eachThrough, Duration? wait, this.localOk})
+      : most = most ?? _bounds.doorMost,
+        each = each ?? _bounds.doorEach,
+        eachThrough = eachThrough ?? _bounds.doorThrough,
+        wait = wait ?? Duration(milliseconds: core.hostingTimings().door);
+
+  static final _bounds = core.hostingDefaults();
 
   /// The most connections from one address that have finished their request (a device signed in, or signing in): an
   /// app needs one, and a check of the relay one more for a moment. Without it 8 addresses with 8 sign-ins each filled
@@ -52,8 +60,11 @@ class LanDoor extends Stream<Socket> implements ServerSocket {
     if (address == null || port == null) return true;
     final s = _byEnd[_end(address, port)];
     if (s == null || s.isThrough) return true;
-    final already = _open.where((o) => o.isThrough && o.from == address.address).length;
-    if (already >= eachThrough) {
+    if (!core.hostingThrough(
+      address: address.address,
+      open: [for (final link in _open) (address: link.from, through: link.isThrough)],
+      each: eachThrough,
+    )) {
       // Answered and closed by whoever asked (relay_host_io.dart), not destroyed: the far end is told why. It is no
       // longer timed: the answer goes at once.
       turnedAway++;
@@ -81,7 +92,7 @@ class LanDoor extends Stream<Socket> implements ServerSocket {
     } catch (_) {
       atOkAddress = false;
     }
-    if (_open.length >= most || mine >= each || !atOkAddress) {
+    if (!core.hostingAdmit(local: atOkAddress, open: _open.length, most: most, mine: mine, each: each)) {
       turnedAway++;
       raw.destroy();
       return null;

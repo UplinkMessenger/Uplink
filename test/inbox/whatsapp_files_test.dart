@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
+import 'package:uplink_core/uplink_core.dart' show LinkedService, helperLogLine;
 
 import 'inbox_whatsapp_test.dart' show FakeHelper, crew, drain, jo, me, sam;
 
@@ -25,7 +26,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
     dir = Directory.systemTemp.createTempSync('whatsapp-files-');
     helper = FakeHelper()..linked = true;
-    w = WhatsApp(link: () async => helper, folder: dir.path);
+    w = WhatsApp(link: () async => helper.lines, folder: dir.path);
     app = AppState();
     w.listStore = app;
     await w.start(app);
@@ -73,17 +74,10 @@ void main() {
     });
 
     test('a file the helper can\'t send stops the rest, and says why', () async {
-      helper.answer = (r) => r['op'] == 'send_media' ? throw StateError('unreachable') : null;
-      // The helper answering with an error, as it does for a file WhatsApp refused.
-      final refusing = _Refusing(helper, 'send_media', 'media upload failed');
-      final w2 = WhatsApp(link: () async => refusing, folder: dir.path);
-      w2.listStore = app;
-      await w2.start(app);
-      await drain();
-      await w2.sendFiles(jo, [made('a.png').path, made('b.png').path]);
-      expect(refusing.asked.where((r) => r['op'] == 'send_media'), hasLength(1));
-      expect(w2.error, contains('media upload failed'));
-      w2.dispose();
+      helper.answer = (r) => r['op'] == 'send_media' ? throw StateError('media upload failed') : null;
+      await w.sendFiles(jo, [made('a.png').path, made('b.png').path]);
+      expect(helper.asked.where((r) => r['op'] == 'send_media'), hasLength(1));
+      expect(w.error, contains('media upload failed'));
     });
   });
 
@@ -95,33 +89,25 @@ void main() {
     }
 
     test('one is brought down once, by its pointer, to a name its type says, however often it is asked for', () async {
-      final downloads = <Completer<Object?>>[];
-      final waiting = _Waiting(helper, 'download', downloads);
-      final w2 = WhatsApp(link: () async => waiting, folder: dir.path);
-      w2.listStore = app;
-      await w2.start(app);
-      await drain();
-      waiting.event({'ev': 'message', 'chat': crew, 'group': true, 'id': 'P1', 'from': sam, 'mine': false, 'ts': 1765400000000, 'text': '', 'media': [
-        {'pointer': {'kind': 'image', 'msg': {'directPath': '/v/p1'}}, 'mime': 'image/jpeg', 'name': '', 'size': 4096},
-      ]});
-      await drain();
-      final id = w2.messagesOf(crew).single.media.single.fileId;
-      final a = w2.fileOf(id), b = w2.fileOf(id);
-      // The folder is made on the disk before the helper is asked: waited for by what is asked, not by time.
-      for (var i = 0; i < 500 && downloads.isEmpty; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 2));
-      }
-      await drain();
-      expect(waiting.asked.where((r) => r['op'] == 'download'), hasLength(1), reason: 'the second ask waits for the first');
-      final asked = waiting.asked.lastWhere((r) => r['op'] == 'download');
-      expect(asked['pointer'], {'kind': 'image', 'msg': {'directPath': '/v/p1'}});
-      expect(asked['path'], '${dir.path}/files/$id.jpg');
-      downloads.single.complete(null);
+      final asked = Completer<Map<String, Object?>>(), finish = Completer<void>();
+      helper.answer = (r) async {
+        if (r['op'] != 'download') return null;
+        asked.complete(r);
+        await finish.future;
+        await File(r['path'] as String).writeAsBytes(List.filled(4096, 1));
+        return null;
+      };
+      final id = await arrives({'pointer': {'kind': 'image', 'msg': {'directPath': '/v/p1'}}, 'mime': 'image/jpeg', 'name': '', 'size': 4096});
+      final a = w.fileOf(id), b = w.fileOf(id);
+      final request = await asked.future.timeout(const Duration(seconds: 5));
+      expect(helper.asked.where((r) => r['op'] == 'download'), hasLength(1), reason: 'the second ask waits for the first');
+      expect(request['pointer'], {'kind': 'image', 'msg': {'directPath': '/v/p1'}});
+      expect(request['path'], '${dir.path}/files/$id.jpg');
+      finish.complete();
       expect(await a, '${dir.path}/files/$id.jpg');
       expect(await b, '${dir.path}/files/$id.jpg');
-      expect(await w2.fileOf(id), '${dir.path}/files/$id.jpg', reason: 'known now: nothing asked');
-      expect(waiting.asked.where((r) => r['op'] == 'download'), hasLength(1));
-      w2.dispose();
+      expect(await w.fileOf(id), '${dir.path}/files/$id.jpg', reason: 'known now: nothing asked');
+      expect(helper.asked.where((r) => r['op'] == 'download'), hasLength(1));
     });
 
     test('a document is named by its own ending; one with no pointer can\'t be had', () async {
@@ -133,17 +119,11 @@ void main() {
     });
 
     test('a download the helper fails is no file, and its reason is shown', () async {
-      final refusing = _Refusing(helper, 'download', 'media expired');
-      final w2 = WhatsApp(link: () async => refusing, folder: dir.path);
-      await w2.start(app);
-      await drain();
-      refusing.event({'ev': 'message', 'chat': jo, 'group': false, 'id': 'X', 'from': jo, 'mine': false, 'ts': 1765400000000, 'text': '', 'media': [
-        {'pointer': {'kind': 'video', 'msg': {}}, 'mime': 'video/mp4'},
-      ]});
-      await drain();
-      expect(await w2.fileOf(w2.messagesOf(jo).single.media.single.fileId), isNull);
-      expect(w2.error, contains('media expired'));
-      w2.dispose();
+      helper.answer = (r) => r['op'] == 'download' ? throw StateError('media expired') : null;
+      final id = await arrives({'pointer': {'kind': 'video', 'msg': {}}, 'mime': 'video/mp4'});
+      expect(await w.fileOf(id), isNull);
+      expect(w.error, contains('media expired'));
+      expect(File('${dir.path}/files/$id.mp4').existsSync(), isFalse);
     });
   });
 
@@ -225,70 +205,11 @@ void main() {
     });
 
     test('only its own lines about requests, and warnings, reach the Developer log, shortened', () {
-      expect(whatsAppLogLine('{"level":"info","message":"asked","op":"send","req":4,"text":"secret words"}'), 'info asked op=send req=4');
-      expect(whatsAppLogLine('{"level":"debug","message":"sent frame"}'), isNull);
-      expect(whatsAppLogLine('{"level":"warn","message":"retry","component":"socket"}'), 'warn retry component=socket');
-      expect(whatsAppLogLine('   '), isNull);
-      expect(whatsAppLogLine('plain ${'x' * 400}'), hasLength(300));
+      expect(helperLogLine(LinkedService.whatsApp, '{"level":"info","message":"asked","op":"send","req":4,"text":"secret words"}'), 'info asked op=send req=4');
+      expect(helperLogLine(LinkedService.whatsApp, '{"level":"debug","message":"sent frame"}'), isNull);
+      expect(helperLogLine(LinkedService.whatsApp, '{"level":"warn","message":"retry","component":"socket"}'), 'warn retry component=socket');
+      expect(helperLogLine(LinkedService.whatsApp, '   '), isNull);
+      expect(helperLogLine(LinkedService.whatsApp, 'plain ${'x' * 400}'), hasLength(300));
     });
   });
-}
-
-/// The helper, answering [op] with an error in [reason]'s words as native/bridges/whatsapp does, and the rest as [inner].
-class _Refusing extends FakeHelper {
-  _Refusing(this.inner, this.op, this.reason) {
-    linked = true;
-    answer = inner.answer;
-  }
-  final FakeHelper inner;
-  final String op, reason;
-  final _events = StreamController<Map<String, Object?>>.broadcast();
-
-  @override
-  Stream<Map<String, Object?>> get heard => _events.stream;
-
-  @override
-  void event(Map<String, Object?> e) => _events.add(e);
-
-  @override
-  void say(Map<String, Object?> line) {
-    asked.add(line);
-    final Map<String, Object?> out;
-    if (line['op'] == op) {
-      out = {'id': line['id'], 'ok': false, 'error': reason};
-    } else {
-      out = {'id': line['id'], 'ok': true, 'result': line['op'] == 'status' ? {'linked': true, 'jid': me, 'number': '+15550100199'} : answer(line)};
-    }
-    scheduleMicrotask(() => _events.add(out));
-  }
-}
-
-/// The helper, holding each [op] until the test answers it from [held].
-class _Waiting extends FakeHelper {
-  _Waiting(FakeHelper inner, this.op, this.held) {
-    linked = true;
-    answer = inner.answer;
-  }
-  final String op;
-  final List<Completer<Object?>> held;
-  final _events = StreamController<Map<String, Object?>>.broadcast();
-
-  @override
-  Stream<Map<String, Object?>> get heard => _events.stream;
-
-  @override
-  void event(Map<String, Object?> e) => _events.add(e);
-
-  @override
-  void say(Map<String, Object?> line) {
-    asked.add(line);
-    if (line['op'] == op) {
-      final c = Completer<Object?>();
-      held.add(c);
-      c.future.then((r) => _events.add({'id': line['id'], 'ok': true, 'result': r}));
-      return;
-    }
-    final r = line['op'] == 'status' ? {'linked': true, 'jid': me, 'number': '+15550100199'} : answer(line);
-    scheduleMicrotask(() => _events.add({'id': line['id'], 'ok': true, 'result': r}));
-  }
 }

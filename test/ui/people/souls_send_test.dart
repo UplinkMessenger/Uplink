@@ -8,19 +8,22 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/wallet/money_host.dart' show MoneyFault;
+import 'package:uplink_core/uplink_core.dart' show MoneyNo;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/people/souls_send.dart';
+import '../../support/gift_doubles.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 
 import '../../support/card_says.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
 
 /// Souls sent to a friend from a chat (GMFB-39, "Payments between friends"):
@@ -73,30 +76,6 @@ class _Relay {
   }
 }
 
-/// A list of friends kept nowhere and reached by nothing: the test puts Maya in it.
-class _NoBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
 class _LostReply extends SoulsApi {
   _LostReply({required super.hubUrl, required super.signer, required super.transport});
   bool lose = true;
@@ -128,7 +107,7 @@ class _Chain extends Fake implements StardustV2 {
   Future<StardustSpent> send(String to, int n, String id, {String? wallet}) async {
     calls.add((to: to, n: n, id: id, wallet: wallet));
     if (failure case final error?) throw error;
-    return pending == null ? const StardustSpent(state: 'done') : await pending!.future;
+    return pending == null ? const StardustSpent(done: true) : await pending!.future;
   }
 }
 
@@ -379,7 +358,7 @@ void main() {
       final h = await SpaceHarness.load(t);
       await h.shoot(
         t,
-        SendSoulsScreen(
+        testGiftScreen(
           to: maya.id,
           name: 'Maya',
           stardust: chain,
@@ -427,7 +406,7 @@ void main() {
           await loadSheet(t),
           ValueListenableBuilder(
             valueListenable: to,
-            builder: (_, id, _) => SendSoulsScreen(
+            builder: (_, id, _) => testGiftScreen(
               to: id,
               name: id == maya.id ? 'Maya' : 'Theo',
               wallet: () => 'fixture',
@@ -454,7 +433,7 @@ void main() {
         if (mode == 'refused') {
           pending.completeError(const StardustSpendError('declined', 'Declined for Maya'));
         } else if (link.on) {
-          pending.complete(const StardustSpent(state: 'done'));
+          pending.complete(const StardustSpent(done: true));
         }
         saved.complete(true);
         await settle(t);
@@ -482,7 +461,7 @@ void main() {
       await pumpScreen(
         t,
         await loadSheet(t),
-        SendSoulsScreen(
+        testGiftScreen(
           to: maya.id,
           name: 'Maya',
           stardust: _Chain()..on = false,
@@ -564,7 +543,7 @@ void main() {
       await pumpScreen(
         t,
         await loadSheet(t),
-        SendSoulsScreen(
+        testGiftScreen(
           to: maya.id,
           name: 'Maya',
           api: api,
@@ -618,6 +597,16 @@ void main() {
       await ask(t);
       await confirm(t);
       expect(find.textContaining('nothing is sent twice'), findsOneWidget);
+      expect(chain.calls, hasLength(1));
+      expect(written, isEmpty);
+      // The running core reports the same lost wallet reply via the money host.
+      chain.failure = const MoneyFault(MoneyNo.stardust, 'unreachable');
+      await ask(t);
+      await confirm(t);
+      expect(find.textContaining('nothing is sent twice'), findsOneWidget);
+      expect(chain.calls, hasLength(2));
+      expect(chain.calls.last.id, chain.calls.first.id);
+      expect(written, isEmpty);
       chain.failure = const StardustSpendError('refused', 'Declined by the test provider.');
       await ask(t);
       await confirm(t);
@@ -653,7 +642,7 @@ void main() {
       await ask(t);
       await confirm(t);
       expect(written, isEmpty);
-      chain.pending!.complete(const StardustSpent(state: 'sent'));
+      chain.pending!.complete(const StardustSpent(done: false));
       await settle(t);
       expect(written, hasLength(1));
       expect(find.textContaining('Maya got'), findsNothing);
@@ -671,7 +660,7 @@ void main() {
     final receipts = SoulsReceipts(app: AppState());
     await h.shoot(
       tester,
-      SendSoulsScreen(
+      testGiftScreen(
         to: maya.id,
         name: 'Maya',
         api: SoulsApi(hubUrl: hub, signer: me, transport: relay.call),
@@ -721,7 +710,7 @@ void main() {
     final written = <String>[];
     await h.shoot(
       tester,
-      SendSoulsScreen(
+      testGiftScreen(
         to: maya.id,
         name: 'Maya',
         api: SoulsApi(hubUrl: hub, signer: me, transport: relay.call),
@@ -777,7 +766,7 @@ void main() {
             return null;
         }
       });
-      Buddies.instance = Buddies(_NoBuddies())..all = [Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.publicKey), name: 'Maya')];
+      Buddies.instance = Buddies(ListedFriends())..all = [Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.publicKey), name: 'Maya')];
     });
     tearDown(() => Buddies.instance = null);
 

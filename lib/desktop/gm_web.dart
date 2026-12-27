@@ -5,9 +5,10 @@ import '../inbox/account_helper.dart' show AccountHelper;
 import '../inbox/helper_start.dart';
 import '../inbox/helper_store.dart';
 import '../platform_info.dart';
-import '../sms.dart' show gmGroupUnavailable, isGmPlaceholder;
+import '../sms.dart' show gmGroupUnavailable;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Google Messages on this computer, the way messages.google.com reaches it.
 ///
@@ -41,9 +42,20 @@ class GmWeb extends ChangeNotifier {
   /// The start after a stop, and how many stops there have been since it last said it was ready.
   Timer? _restart;
   var _restarts = 0;
+  static final _timeouts = core.gmTimeouts();
 
   /// Counts the stops for good ([stop]), so a start overtaken by one runs nothing.
   var _run = 0;
+  // Requests may finish after a different Google account takes over.
+  Object _session = Object();
+
+  void _forgetSession() {
+    _session = Object();
+    conversations.clear();
+    _thread.clear();
+    _conv.clear();
+    _part.clear();
+  }
 
   /// The sidecar is on this computer (built with the app), or this build can fetch it for this computer
   /// (lib/inbox/helper_store.dart); without it there is nothing to pair.
@@ -78,8 +90,7 @@ class GmWeb extends ChangeNotifier {
   final _conv = <int, String>{};
 
   /// A message's or a picture's number for the screens (which number them), and back.
-  final _messageId = <int, String>{};
-  final _part = <int, ({String media, String key, String mime})>{};
+  final _part = <int, core.GmMediaHandle>{};
 
   /// Told the thread that changed (-1 for the list): the desktop's own Sms.changes is fed from it.
   final changed = StreamController<int>.broadcast();
@@ -92,20 +103,26 @@ class GmWeb extends ChangeNotifier {
 
   /// Starts the sidecar with its session kept in [dir]; nothing where it is not on this computer.
   Future<void> start(Directory dir, {Map<String, String>? env}) async {
+    final run = _run;
     _binary = find(env ?? PlatformInfo.environment);
     _dir = Directory('${dir.path}${PlatformInfo.pathSeparator}gmessages');
     // Not beside the app: fetched, but only for a computer that paired before (its session is here). Anyone else's is
     // fetched when they start pairing ([_ready]), so nothing is downloaded for someone who never does.
-    if (_binary == null && await _dir!.exists() && !await _dir!.list().isEmpty) _fetched = true;
-    if (_binary == null && !_fetched) return;
-    await _spawn();
+    final saved = _binary == null && await _dir!.exists() && !await _dir!.list().isEmpty;
+    if (run != _run) return;
+    await _prepare(saved: saved, requested: false);
   }
 
   /// The sidecar running, fetched first where this computer has none yet: asked for as pairing starts.
   Future<void> _ready() async {
     if (standIn != null || _process != null) return;
-    if (_binary == null) _fetched = true;
-    await _spawn();
+    await _prepare(saved: false, requested: true);
+  }
+
+  Future<void> _prepare({required bool saved, required bool requested}) async {
+    final plan = core.gmSidecar(binary: _binary != null, fetched: _fetched, saved: saved, requested: requested);
+    _fetched = plan.fetched;
+    if (plan.spawn) await _spawn();
   }
 
   /// Runs the sidecar and listens to what it writes, a line at a time. Where it cannot be run, [problem] says so.
@@ -119,23 +136,35 @@ class GmWeb extends ChangeNotifier {
     if (dir == null || _process != null) return;
     final run = _run;
     // Looked for again at each start, the one after a stop as well: a file changed meanwhile is not run.
-    if (_fetched) _binary = await HelperStore.instance.locate('gm', beside: const []);
+    if (_fetched) {
+      final found = await HelperStore.instance.locate('gm', beside: const []);
+      if (run != _run) return;
+      _binary = found;
+    }
     final binary = _binary;
     if (binary == null) {
       problem = HelperStore.instance.error('gm') ?? problem;
       notifyListeners();
       // It ran before: tried again, as after a stop.
-      if (_restarts > 0 && run == _run) _later();
+      _later(missing: run);
       return;
     }
-    if (run != _run) return;
     try {
-      final p = await HelperSeal.start(binary, dir.path, key: await HelperSeal.keyFor('gmessages', dir.path));
+      final key = await HelperSeal.keyFor('gmessages', dir.path);
+      if (run != _run) return;
+      final p = await HelperSeal.start(binary, dir.path, key: key);
+      if (run != _run) {
+        p.kill();
+        return;
+      }
       _process = p;
-      p.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(_heard);
+      p.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+        if (_process == p) _heard(line);
+      });
       p.stderr.transform(utf8.decoder).listen((_) {});
       unawaited(p.exitCode.then((code) => _ended(p, code)));
     } catch (e) {
+      if (run != _run) return;
       problem = 'The Google Messages helper could not start ($e)';
       notifyListeners();
     }
@@ -154,23 +183,28 @@ class GmWeb extends ChangeNotifier {
     _later();
   }
 
+  core.GmReadPlan _plan({int count = 50, int polls = 0}) => core.gmReadPlan(
+      phone: false, requested: count, restarts: _restarts, polls: polls, paired: paired, connected: connected);
+
   /// Started again, more slowly each time it stops: a minute apart at most.
-  void _later() {
+  void _later({int? missing}) {
+    final retry = core.gmRetry(restarts: _restarts, missing: missing != null, current: missing == _run);
+    if (retry == null) return;
     _restart?.cancel();
-    final wait = Duration(seconds: (1 << _restarts.clamp(0, 6)).clamp(1, 60));
-    _restarts++;
-    _restart = Timer(wait, _spawn);
+    _restarts = retry.restarts;
+    _restart = Timer(Duration(milliseconds: retry.delay), _spawn);
   }
 
   /// Stops the sidecar for good: its input is closed, and it is killed where it has not gone in three seconds.
   Future<void> stop() async {
     _run++;
+    _session = Object();
     _restart?.cancel();
     final p = _process;
     _process = null;
     if (p != null) {
       await p.stdin.close();
-      await p.exitCode.timeout(const Duration(seconds: 3), onTimeout: () {
+      await p.exitCode.timeout(Duration(seconds: _timeouts.stop), onTimeout: () {
         p.kill();
         return -1;
       });
@@ -196,9 +230,11 @@ class GmWeb extends ChangeNotifier {
     final p = _process;
     if (p == null) throw StateError(available ? 'The Google Messages helper is not running' : 'This copy has no Google Messages helper');
     final id = _next++;
+    final line = core.gmRequest(id: id, op: op, args: jsonEncode(args));
+    if (line == null) throw StateError('Google Messages request unavailable');
     final done = _waiting[id] = Completer<Object?>();
-    p.stdin.writeln(jsonEncode({'id': id, 'op': op, ...args}));
-    final answer = await done.future.timeout(const Duration(seconds: 70), onTimeout: () {
+    p.stdin.writeln(line);
+    final answer = await done.future.timeout(Duration(seconds: _timeouts.ask), onTimeout: () {
       _waiting.remove(id);
       throw TimeoutException('Google Messages did not answer');
     });
@@ -207,122 +243,97 @@ class GmWeb extends ChangeNotifier {
 
   /// One line from the sidecar: with an `id`, the answer to an ask; with an `ev`, something that happened.
   void _heard(String line) {
-    final Object? said;
-    try {
-      said = jsonDecode(line);
-    } catch (_) {
-      return;
-    }
-    if (said is! Map) return;
-    final id = said['id'];
-    if (id is num) {
-      final w = _waiting.remove(id.toInt());
+    final result = core.gmDesktopLine(line, (
+      restarts: _restarts, paired: paired, connected: connected, inactive: inactive, qr: qr, emoji: emoji, problem: problem,
+    ));
+    if (result == null) return;
+    if (result.id case final id?) {
+      final w = _waiting.remove(id);
       if (w == null) return;
-      if (said['error'] != null) {
-        w.completeError(GmWebError('${said['error']}'));
+      if (result.error case final error?) {
+        w.completeError(GmWebError(error));
       } else {
-        w.complete(said['ok']);
+        w.complete(jsonDecode(result.answer!));
       }
       return;
     }
-    switch (said['ev']) {
-      case 'ready':
-        _restarts = 0;
-        unawaited(refresh());
-      case 'connected':
-        connected = true;
-        problem = null;
-        unawaited(refresh());
-      case 'qr':
-        qr = '${said['url']}';
-        notifyListeners();
-      case 'emoji':
-        emoji = '${said['emoji']}';
-        notifyListeners();
-      case 'paired':
-        qr = null;
-        emoji = null;
-        paired = true;
-        problem = null;
-        notifyListeners();
-        // How it stands at once, and again until it says connected (libgm sends no ready signal of its own now).
-        unawaited(refresh());
-        unawaited(() async {
-          for (var i = 0; i < 8 && paired && !connected; i++) {
-            await Future<void>.delayed(const Duration(seconds: 15));
-            await refresh();
-          }
-        }());
-      case 'pair_failed':
-        qr = null;
-        emoji = null;
-        problem = '${said['why']}';
-        notifyListeners();
-      case 'unpaired':
-        paired = false;
-        connected = false;
-        conversations.clear();
-        problem = '${said['why']}';
-        notifyListeners();
-        changed.add(-1);
-      case 'inactive':
-        inactive = true;
-        notifyListeners();
-        changed.add(-1);
-      case 'active':
-        inactive = false;
-        notifyListeners();
-        unawaited(refresh());
-      case 'phone':
-        problem = said['responding'] == true ? null : 'Your phone isn\'t answering Google Messages';
-        notifyListeners();
-      case 'conversation':
-        final c = (said['data'] as Map).cast<String, dynamic>();
-        conversations['${c['id']}'] = c;
-        changed.add(-1);
-      case 'message':
-        final m = (said['data'] as Map).cast<String, dynamic>();
-        final t = threadOf('${m['conv']}');
-        changed.add(t);
-        changed.add(-1);
+    final next = result.session;
+    _restarts = next.restarts;
+    qr = next.qr;
+    emoji = next.emoji;
+    problem = next.problem;
+    paired = next.paired;
+    connected = next.connected;
+    inactive = next.inactive;
+    if (result.clear) _forgetSession();
+    if (result.conversation case final id?) {
+      conversations[id] = jsonDecode(result.data!) as Map<String, dynamic>;
+    } else if (result.message case final conv?) {
+      changed.add(threadOf(conv));
+    } else {
+      notifyListeners();
+    }
+    if (result.changed) changed.add(-1);
+    if (result.refresh) unawaited(refresh());
+    if (result.watch) unawaited(_watch());
+  }
+
+  Future<void> _watch() async {
+    final session = _session;
+    for (var i = 0; ; i++) {
+      final delay = _plan(polls: i).watchMs;
+      if (delay == 0) return;
+      await Future<void>.delayed(Duration(milliseconds: delay));
+      if (_session != session) return;
+      await refresh();
     }
   }
 
   /// How it stands, and its conversations, read again.
   Future<void> refresh() async {
     try {
-      final s = await ask('status');
-      paired = s['paired'] == true;
-      connected = s['connected'] == true;
-      phone = '${s['phone'] ?? ''}';
+      final session = _session;
+      final answer = await ask('status');
+      if (session != _session) return;
+      final status = core.gmDesktopStatus(jsonEncode(answer), paired);
+      if (status == null) return;
+      if (status.forget) {
+        _forgetSession();
+        changed.add(-1);
+      }
+      paired = status.paired;
+      connected = status.connected;
+      phone = status.phone;
       notifyListeners();
-      if (!paired) return;
-      final list = await ask('conversations', {'count': 200});
-      conversations
-        ..clear()
-        ..addEntries([for (final c in (list['items'] as List? ?? const [])) MapEntry('${(c as Map)['id']}', c.cast<String, dynamic>())]);
+      final count = status.refresh;
+      if (count == null) return;
+      final list = await ask('conversations', {'count': count});
+      if (session != _session) return;
+      conversations.clear();
+      final rows = core.gmDesktopChats(jsonEncode(list));
+      if (rows == null) return;
+      conversations.addAll((jsonDecode(rows) as Map).cast<String, Map<String, dynamic>>());
       changed.add(-1);
       notifyListeners();
     } catch (_) {}
   }
 
   /// Starts pairing by QR code: the code comes as [qr], then "paired" or why not.
-  Future<void> pair() async {
+  Future<void> pair() => _pair(null);
+
+  Future<void> _pair(Map<String, String>? cookies) async {
+    final request = core.gmPairing(cookies != null);
     problem = null;
+    if (request.clearEmoji) emoji = null;
     notifyListeners();
     await _ready();
-    await ask('pair');
+    await ask(request.op, {'cookies': ?cookies});
   }
 
-  /// Pairs by Google account, from a signed-in browser's cookies (lib/gm/google_signin.dart): an "emoji" to tap on
-  /// the phone follows, then "paired". The words of why not, or null once asked.
+  /// Pairs by Google account. The helper displays an emoji challenge on the phone.
   Future<String?> pairGoogle(Map<String, String> cookies) async {
-    problem = null;
-    emoji = null;
-    notifyListeners();
     try {
-      await _ready();
-      await ask('pair_google', {'cookies': cookies});
+      await _pair(cookies);
       return null;
     } catch (e) {
       return '$e';
@@ -334,32 +345,24 @@ class GmWeb extends ChangeNotifier {
     AccountHelper.onUnshare?.call('gmessages');
     await ask('unpair');
     paired = false;
-    conversations.clear();
+    connected = false;
+    _forgetSession();
     notifyListeners();
     changed.add(-1);
   }
 
   // --- folded into the desktop's conversations (remote.dart) -------------------------------------------------------
 
-  static int _hash(String s) {
-    // FNV-1a, 30 bits: the same number on every run, for the same id.
-    var h = 0x811c9dc5;
-    for (final c in s.codeUnits) {
-      h = ((h ^ c) * 0x01000193) & 0xffffffff;
-    }
-    return h & 0x3fffffff;
-  }
-
   /// The thread number a conversation of Google Messages' is shown under: [threadBase] less a number made from
   /// its id, so it is the same on every run.
   int threadOf(String conv) => _thread.putIfAbsent(conv, () {
-        final t = threadBase - _hash(conv);
+        final t = core.gmNumber(kind: core.GmNumber.desktop, id: conv, kept: null);
         _conv[t] = conv;
         return t;
       });
 
   /// Whether a thread number is one of these, and not the phone's.
-  bool owns(int thread) => _conv.containsKey(thread) || thread <= threadBase;
+  bool owns(int thread) => core.gmDesktopOwns(thread, _conv.containsKey(thread));
 
   String? convOf(int thread) => _conv[thread];
 
@@ -367,205 +370,61 @@ class GmWeb extends ChangeNotifier {
   /// gives where a person's number would be ("acme_bank_4x7k2m9q_agent@rbm.goog"), and the stand-in the phone's own
   /// database keeps it under, that id in base32 at bot.rcs.google.com. Null for anyone else. The phone's row of a
   /// business chat has the stand-in and Google Messages' own has the id: they are one conversation, and were two.
-  static String? businessKey(String address) {
-    final a = address.trim();
-    const standIn = '@bot.rcs.google.com';
-    String? key(String s) {
-      final k = s.split('@').first.trim().toLowerCase();
-      return k.isEmpty ? null : k;
-    }
+  static String? businessKey(String address) => core.gmBusiness(address).key;
 
-    if (a.toLowerCase().endsWith(standIn)) {
-      final code = a.substring(0, a.length - standIn.length);
-      final said = _base32(code)?.split('\u001f').where((x) => x.trim().isNotEmpty).firstOrNull;
-      // One that is not base32 after all is still a business, known by its code.
-      return key(said ?? code);
-    }
-    final at = a.lastIndexOf('@');
-    if (at <= 0) return null;
-    final host = a.substring(at + 1).toLowerCase();
-    return host == 'goog' || host.endsWith('.goog') ? key(a) : null;
+  static String peopleKey(Iterable<String> addresses) => core.gmPeopleKey(addresses.toList());
+
+  String keyOf(Map<String,dynamic> c) => core.gmConversationKey(jsonEncode(c))!;
+
+  Map<String,dynamic> row(Map<String,dynamic> c) {
+    threadOf('${c['id']}');
+    return jsonDecode(core.gmRow(jsonEncode(c))!) as Map<String,dynamic>;
   }
 
-  /// Base32 (RFC 4648, either case, padded or not) as text; null for what is not base32, or not text.
-  static String? _base32(String code) {
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    final bytes = <int>[];
-    var buffer = 0, bits = 0;
-    for (final ch in code.trim().replaceAll(RegExp(r'=+$'), '').toUpperCase().split('')) {
-      final v = alphabet.indexOf(ch);
-      if (v < 0) return null;
-      buffer = ((buffer << 5) | v) & 0xfff;
-      bits += 5;
-      if (bits >= 8) {
-        bits -= 8;
-        bytes.add((buffer >> bits) & 0xff);
-      }
+  List<dynamic> fold(List<dynamic> phone, {bool archived = false}) {
+    final bindings = core.gmDesktopBindings(
+      paired: paired, present: conversations.isNotEmpty,
+      missing: [for (final id in conversations.keys) if (!_thread.containsKey(id)) id],
+    );
+    if (bindings == null) return phone;
+    // Retain the phone's original objects, even if two rows share a thread
+    // number. The core needs only their positions and the fields it compares.
+    final list = core.gmFold(
+      phone: jsonEncode([
+        for (final (index, row) in phone.cast<Map>().indexed)
+          {'source': index, 'date': row['date'], 'group': row['group'], 'people': row['people']},
+      ]),
+      conversations: jsonEncode(conversations.values.toList()),
+      archived: archived,
+    );
+    if (list == null) return phone;
+    for (final binding in bindings) {
+      _thread[binding.conversation] = binding.thread;
+      _conv[binding.thread] = binding.conversation;
     }
-    try {
-      final text = utf8.decode(bytes);
-      final plain = text.trim().isNotEmpty && !text.runes.any((r) => r != 0x1f && (r < 0x20 || (r >= 0x7f && r < 0xa0)));
-      return plain ? text : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// An address as two writings of it are compared: a number's last ten digits, a business by its id whichever way it
-  /// is written (an id has digits in it too, and is nobody's number), anything else in lower case.
-  static String _digits(String address) {
-    if (isGmPlaceholder(address)) return address.trim();
-    final business = businessKey(address);
-    if (business != null) return 'business:$business';
-    final d = address.replaceAll(RegExp(r'[^0-9]'), '');
-    return d.length >= 7 ? (d.length > 10 ? d.substring(d.length - 10) : d) : address.trim().toLowerCase();
-  }
-
-  /// Who a conversation is with, not counting the person: the key a phone's conversation is matched to it by.
-  static String peopleKey(Iterable<String> addresses) => (addresses.map(_digits).toSet().toList()..sort()).join(',');
-
-  /// Who a conversation is with, not counting you: you are not always marked as you, so also the one the conversation
-  /// sends from.
-  List<Map<String, dynamic>> _others(Map<String, dynamic> c) {
-    final outgoing = '${c['outgoing'] ?? ''}';
-    final seen = <String>{};
     return [
-      for (final p in (c['people'] as List? ?? const []))
-        if ((p as Map)['me'] != true && (outgoing.isEmpty || '${p['id']}' != outgoing) && seen.add(_digits('${p['number'] ?? ''}'))) p.cast<String, dynamic>(),
+      for (final row in (jsonDecode(list) as List).cast<Map>())
+        if (row['source'] case final int index) phone[index] else row,
     ];
   }
 
-  /// [peopleKey] for one of Google Messages' conversations.
-  String keyOf(Map<String, dynamic> c) => peopleKey(_others(c).map((p) => '${p['number'] ?? ''}'));
-
-  /// A conversation of Google Messages' as the desktop's list draws one (Sms Conversation.from).
-  Map<String, dynamic> row(Map<String, dynamic> c) {
-    final others = _others(c);
-    return {
-      'id': threadOf('${c['id']}'),
-      'date': (c['time'] as num?)?.toInt() ?? 0,
-      'count': 1,
-      'people': [
-        if (c['group'] == true && others.isEmpty) {'address': '', 'gmGroup': 'desktop:${c['id']}'},
-        for (final p in others)
-          // A business that writes by RCS is called what Google Messages calls it, and is nobody's contact (Person.business).
-          if (c['group'] == true)
-            {'address': '${p['number'] ?? ''}', 'name': p['name'], 'gmGroup': 'desktop:${c['id']}'}
-          else if (businessKey('${p['number'] ?? ''}') != null)
-            {'address': '${p['number'] ?? ''}', 'name': null, 'business': (p['name'] as String?)?.isNotEmpty == true ? p['name'] : ('${c['name'] ?? ''}'.isNotEmpty ? c['name'] : null)}
-          else
-            {'address': '${p['number'] ?? ''}', 'name': (p['name'] as String?)?.isNotEmpty == true ? p['name'] : null},
-      ],
-      'snippet': '${c['snippet'] ?? ''}',
-      'unread': c['unread'] == true,
-      'archived': c['archived'] == true,
-      'pinned': c['pinned'] == true,
-      'muted': false,
-      'name': c['group'] == true && '${c['name'] ?? ''}'.isNotEmpty ? c['name'] : null,
-      'draft': null,
-      'blocked': false,
-      'group': null,
-      'encrypted': false,
-      'error': false,
-      'heard': null,
-      'gm': true,
-      'rcs': c['rcs'] == true,
-    };
-  }
-
-  /// Fold duplicate direct chats only. Two groups can have exactly the same participants.
-  List<dynamic> fold(List<dynamic> phone, {bool archived = false}) {
-    if (!paired || conversations.isEmpty) return phone;
-    final mine = [for (final c in conversations.values) if (!archived || c['archived'] == true) c];
-    final keys = {for (final c in mine) if (c['group'] != true) keyOf(c)};
-    bool duplicate(Map row) {
-      final people = row['people'] as List? ?? const [];
-      if (row['group'] != null || people.length != 1) return false;
-      final person = people.single as Map;
-      final address = '${person['address'] ?? ''}';
-      return person['gmGroup'] == null && !isGmPlaceholder(address) && keys.contains(peopleKey([address]));
-    }
-    final kept = [for (final p in phone) if (!duplicate(p as Map)) p];
-    final all = [...kept, for (final c in mine) row(c)];
-    all.sort((a, b) => (b['date'] as num).compareTo(a['date'] as num));
-    return all;
-  }
-
-  /// A conversation's messages as the desktop's conversation draws them (Sms Message.from), newest first.
-  Future<List<Map<String, dynamic>>> messages(int thread, {int limit = 50}) async {
+  /// The media handles belong to the helper process and never enter the visible rows.
+  Future<List<Map<String,dynamic>>> messages(int thread, {int limit = 50}) async {
     final conv = _conv[thread];
     if (conv == null) return const [];
-    final r = await ask('messages', {'conv': conv, 'count': limit.clamp(1, 200)});
-    final c = conversations[conv];
-    final people = {for (final p in (c?['people'] as List? ?? const [])) '${(p as Map)['id']}': p};
-    final out = <Map<String, dynamic>>[];
-    for (final raw in (r['items'] as List? ?? const [])) {
-      final m = (raw as Map).cast<String, dynamic>();
-      // Google Messages' own lines about the conversation ("Texting with Jade (SMS/MMS)", its tombstones) and messages
-      // with nothing in them are not texts, as on the phone (GmWeb.kt).
-      if ('${m['status'] ?? ''}'.contains('tombstone')) continue;
-      // A picture message still coming down is told of with a stand-in ("Attachment", "SMS message from Jade") and
-      // again once it is had: left out until then, as on the phone (GmBridge.downloading).
-      if (downloading('${m['status'] ?? ''}')) continue;
-      final words = notDownloaded('${m['status'] ?? ''}') ?? '${m['text'] ?? ''}';
-      if (words.trim().isEmpty && (m['media'] as List? ?? const []).isEmpty) continue;
-      final id = _hash('m:${m['id']}');
-      _messageId[id] = '${m['id']}';
-      final from = people['${m['from']}'];
-      final status = '${m['status'] ?? ''}';
-      final reactions = [for (final x in (m['reactions'] as List? ?? const [])) '${(x as Map)['emoji']}'].where((e) => e.isNotEmpty).toList();
-      out.add({
-        'id': id,
-        'kind': 'gm',
-        'address': '${from?['number'] ?? ''}',
-        // Its reactions apart from its words, drawn once with the rest (lib/chat/reactions.dart).
-        'body': words,
-        'reactions': reactions,
-        'date': (m['time'] as num?)?.toInt() ?? 0,
-        'outgoing': m['me'] == true,
-        'state': _state(status, m['me'] == true),
-        'read': true,
-        'via': 'gm',
-        'parts': [
-          for (final p in (m['media'] as List? ?? const []))
-            () {
-              final media = (p as Map).cast<String, dynamic>();
-              final pid = _hash('p:${media['id']}');
-              _part[pid] = (media: '${media['id']}', key: '${media['key']}', mime: '${media['mime']}');
-              return {'id': pid, 'type': '${media['mime']}', 'name': media['name']};
-            }(),
-        ],
-      });
+    final session = _session;
+    final result = await ask('messages', {'conv': conv, 'count': _plan(count: limit).messages});
+    if (session != _session) return const [];
+    final rendered = core.gmDesktopRows(jsonEncode(conversations[conv] ?? const {}), jsonEncode(result));
+    if (rendered == null) return const [];
+    for (final handle in rendered.handles) {
+      _part[handle.id] = handle;
     }
-    out.sort((a, b) => (b['date'] as int).compareTo(a['date'] as int));
-    return out;
+    return (jsonDecode(rendered.rows) as List).cast<Map<String,dynamic>>();
   }
 
-  /// Whether Google Messages' status says a message is still being brought down (a picture message).
-  static bool downloading(String status) {
-    final s = status.toLowerCase();
-    return s.startsWith('incoming_') && (s.contains('downloading') || s.contains('retrying_auto_download') || s.contains('retrying_manual_download') || s.contains('awaiting_auto_download'));
-  }
-
-  /// What to say of a picture message that will not come down by itself; null for any other status.
-  static String? notDownloaded(String status) => switch (status.toLowerCase()) {
-        'incoming_yet_to_manual_download' => 'Picture message not downloaded: open it in Google Messages to download it',
-        'incoming_download_failed' || 'incoming_download_canceled' => 'Picture message could not be downloaded',
-        'incoming_download_failed_too_large' => 'Picture message too large to download',
-        'incoming_download_failed_sim_has_no_data' => 'Picture message not downloaded: no mobile data',
-        'incoming_expired_or_not_available' => 'Picture message expired before it was downloaded',
-        _ => null,
-      };
-
-  /// Google Messages' status for a message as one of the states the screens know ([Message.state]). The order
-  /// matters: a failure is asked first, since its status may name sending too.
-  static String _state(String status, bool mine) {
-    if (!mine) return 'received';
-    if (status.contains('fail') || status.contains('error') || status.contains('canceled')) return 'failed';
-    if (status.contains('sending') || status.contains('yet_to_send') || status.contains('resending')) return 'sending';
-    if (status.contains('delivered') || status.contains('display') || status.contains('read')) return 'delivered';
-    return 'sent';
-  }
+  static bool downloading(String status) => core.gmDownloading(status);
+  static String? notDownloaded(String status) => core.gmNotDownloaded(status);
 
   /// Whether a picture's number is one given out here, for a picture of Google Messages'.
   bool ownsPart(int id) => _part.containsKey(id);
@@ -576,7 +435,7 @@ class GmWeb extends ChangeNotifier {
     final dir = _dir;
     if (p == null || dir == null) return null;
     final cache = Directory('${dir.path}${PlatformInfo.pathSeparator}media')..createSync(recursive: true);
-    final file = File('${cache.path}${PlatformInfo.pathSeparator}${_hash(p.media)}');
+    final file = File('${cache.path}${PlatformInfo.pathSeparator}${p.cache}');
     if (!file.existsSync()) {
       try {
         await ask('media', {'media': p.media, 'key': p.key, 'path': file.path});
@@ -588,20 +447,17 @@ class GmWeb extends ChangeNotifier {
   }
 
   /// Only direct chats can be selected by address. Multiple groups may have exactly the same members.
-  String? convFor(List<String> addresses) {
-    if (addresses.length != 1 || isGmPlaceholder(addresses.single)) return null;
-    final key = peopleKey(addresses);
-    final matches = conversations.values.where((c) => c['group'] != true && keyOf(c) == key);
-    return matches.length == 1 ? matches.single['id'] as String? : null;
-  }
+  String? convFor(List<String> addresses) => core.gmDirect(
+      addresses, jsonEncode(conversations.values.toList()));
 
   Future<int> sendGroup(int thread, String selected, String body) async {
-    final id = convOf(thread);
-    if (!paired || !connected || inactive || id == null || selected != 'desktop:$id' ||
-        conversations[id]?['group'] != true || conversations[id]?['id'] != id ||
-        conversations.keys.where((c) => threadBase - _hash(c) == thread).length != 1) {
-      throw StateError(gmGroupUnavailable);
-    }
+    final id = core.gmDesktopSendGroup(
+      thread: thread, selected: selected, current: convOf(thread),
+      chats: [for (final c in conversations.entries)
+        (key: c.key, id: c.value['id'] is String ? c.value['id'] as String : null, group: c.value['group'] == true)],
+      paired: paired, connected: connected, inactive: inactive,
+    );
+    if (id == null) throw StateError(gmGroupUnavailable);
     return send(id, body);
   }
 
@@ -618,10 +474,13 @@ class GmWeb extends ChangeNotifier {
     final conv = _conv[thread];
     if (conv == null) return;
     try {
+      final session = _session;
       final newest = await ask('messages', {'conv': conv, 'count': 1});
-      final items = newest['items'] as List? ?? const [];
-      if (items.isEmpty) return;
-      await ask('read', {'conv': conv, 'msg': '${(items.first as Map)['id']}'});
+      if (session != _session) return;
+      final message = core.gmReadTo(jsonEncode(newest));
+      if (message == null) return;
+      await ask('read', {'conv': conv, 'msg': message});
+      if (session != _session) return;
       conversations[conv]?['unread'] = false;
       changed.add(-1);
     } catch (_) {}

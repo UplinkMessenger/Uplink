@@ -1,5 +1,11 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.bytes
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -40,11 +46,7 @@ object E2e {
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** A person's number as conversations are told apart by it: its last ten digits, or the address in lower case. */
-    fun norm(address: String): String {
-        if (GmGroup.placeholder(address)) return address.trim()
-        val digits = address.filter { it.isDigit() }
-        return if (digits.length >= 7) digits.takeLast(10) else address.trim().lowercase()
-    }
+    fun norm(address: String): String = Core.ask("sms_number") { text(address) }.text()
 
     // --- this phone's key --------------------------------------------------------------------------------------------
 
@@ -185,10 +187,27 @@ object E2e {
      */
     fun friend(context: Context, address: String): String = peer(context, address)?.optString("friend", "") ?: ""
 
+    private enum class Change { OFFER, RECEIVE, VERIFY, UNVERIFY, FRIEND, ARRIVED, DISMISS }
+    private data class Changed(val on: Boolean, val warn: Boolean)
+
+    @Synchronized private fun change(context: Context, address: String, action: Change, value: String = ""): Changed? {
+        val stored = peer(context,address)?.toString().orEmpty()
+        return Core.ask("sms_change") {
+            text(stored)
+            text(address)
+            u8(action.ordinal)
+            text(value)
+        }.optional {
+            val record = JSONObject(text())
+            val result = Changed(flag(), flag())
+            int // unseen, also included by sms_peer
+            save(context,address,record)
+            result
+        }
+    }
+
     fun setFriend(context: Context, address: String, state: String) {
-        val o = peer(context, address) ?: return
-        if (state.isEmpty()) o.remove("friend") else o.put("friend", state)
-        save(context, address, o)
+        change(context,address,Change.FRIEND,state)
     }
 
     /**
@@ -221,7 +240,6 @@ object E2e {
 
     // --- finding each other (GhostMark.kt) ---------------------------------------------------------------------------
 
-    private const val DAY = 24L * 60 * 60 * 1000
 
     /** Settings › Encryption › Find people who have Uplink: on unless switched off. */
     fun detect(context: Context): Boolean = context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("e2e_detect", "on") != "off"
@@ -233,13 +251,16 @@ object E2e {
      * Whether a text to [address] should carry the invisible mark that says this phone has the app: only while
      * nothing has been exchanged with them, and at most once a day.
      */
-    fun wantsMark(context: Context, address: String): Boolean {
-        if (!detect(context) || declined(context, address)) return false
-        if ((peer(context, address)?.optString("state", "none") ?: "none") != "none") return false
-        return System.currentTimeMillis() - prefs(context).getLong("marked:${norm(address)}", 0) >= DAY
-    }
+    fun hello(context: Context, address: String, body: String): String? = Core.ask("sms_hello") {
+        text(body)
+        flag(detect(context))
+        flag(declined(context, address))
+        text(peer(context, address)?.optString("state", "none") ?: "none")
+        i64(prefs(context).getLong("marked:${norm(address)}", 0))
+        i64(System.currentTimeMillis())
+    }.optional { text() }
 
-    /** A text to [address] has just carried the mark: [wantsMark] says no for a day. */
+    /** A text to [address] has just carried the mark: [hello] says no for a day. */
     fun marked(context: Context, address: String) {
         prefs(context).edit().putLong("marked:${norm(address)}", System.currentTimeMillis()).apply()
     }
@@ -249,54 +270,23 @@ object E2e {
 
     /** Where the conversation with [address] stands, for the screen. */
     fun state(context: Context, address: String): Map<String, Any?> {
-        val o = peer(context, address)
-        val state = o?.optString("state", "none") ?: "none"
-        val pub = o?.optString("pub", "")?.takeIf { it.isNotEmpty() }?.let { Base64.getDecoder().decode(it) }
-        return mapOf(
-            "address" to (o?.optString("address", address) ?: address),
-            "state" to state,
-            "verified" to (o?.optBoolean("verified", false) ?: false),
-            "changed" to (o?.optBoolean("changed", false) ?: false),
-            "safety" to (if (pub != null && hasIdentity(context)) E2eCrypto.safetyNumber(identity(context).second, pub) else null),
-            "theirKey" to pub?.let { E2eCrypto.fingerprint(it) },
-            // They are known to have the app (a text only it writes came from them): the conversation offers
-            // encryption in a banner, unless the person turned it off with them.
-            "hasGhost" to Backgrounds.allKnown(context, listOf(address)),
-            "declined" to declined(context, address),
-            "friend" to (o?.optString("friend", "") ?: ""),
-            // Their install's name, made from the key held for them: what Dart decides who is a friend by (the direct
-            // route links only with friends: lib/net/net.dart), never the address, which a group's admin can write.
-            "id" to pub?.let { Net.idOf(it) },
-            // Texts that came from them plain while encryption is on, and have not been put away ([arrived]).
-            "plain" to (if (state == "on") E2ePlain.unseen(o?.optInt("plain", 0) ?: 0, o?.optInt("plainSeen", 0) ?: 0) else 0),
-        )
+        val record = peer(context,address)?.toString().orEmpty()
+        val mine = if (hasIdentity(context)) identity(context).second else null
+        val state = JSONObject(Core.ask("sms_peer") {
+            text(address)
+            text(record)
+            optional(mine) { bytes(it) }
+            flag(Backgrounds.allKnown(context,listOf(address)))
+            flag(declined(context,address))
+        }.text())
+        return state.keys().asSequence().associateWith { k -> if (state.isNull(k)) null else state.get(k) }
     }
 
-    /**
-     * A text came from [address]. Where encryption is on with them and it came plain, it is counted on their record
-     * (Matt, 2026-11-14: "we need to be able to detect if a user is sending us unencrypted messages and let us know
-     * so we can disable it"): they may have turned it off, changed phones or left the app, and then cannot read what
-     * goes to them sealed. One that comes sealed again clears the count. True when this is the first plain one since
-     * the last sealed one, which is the moment to say so.
-     */
-    fun arrived(context: Context, address: String, body: String): Boolean {
-        val o = peer(context, address) ?: return false
-        if (o.optString("state") != "on") return false
-        val count = o.optInt("plain", 0)
-        val seen = o.optInt("plainSeen", 0)
-        val (nextCount, nextSeen) = E2ePlain.next(count, seen, E2ePlain.kindOf(body))
-        if (nextCount == count && nextSeen == seen) return false
-        o.put("plain", nextCount)
-        o.put("plainSeen", nextSeen)
-        save(context, address, o)
-        return count == 0 && nextCount == 1
-    }
+    fun arrived(context: Context, address: String, body: String): Boolean =
+        change(context,address,Change.ARRIVED,body)?.warn == true
 
-    /** The warning that their texts are coming plain was put away: it comes back with the next plain one. */
     fun plainSeen(context: Context, address: String) {
-        val o = peer(context, address) ?: return
-        o.put("plainSeen", o.optInt("plain", 0))
-        save(context, address, o)
+        change(context,address,Change.DISMISS)
     }
 
     /** Everyone something has been exchanged with, each as [state] gives them (the screens' `e2eList`). */
@@ -307,49 +297,21 @@ object E2e {
         }.filter { it["state"] != "none" }
 
     /** The text that carries this phone's key. */
-    fun keyMessage(context: Context): String = KEY_NOTE + "\n" + E2eCrypto.keyText(identity(context).second)
+    fun keyMessage(context: Context) = Core.ask("sms_key_text") {
+        bytes(identity(context).second)
+        flag(true)
+    }.text()
 
-    /**
-     * This phone sends its key to [address] (the caller sends [keyMessage]): turning encryption on where their key is
-     * already here, waiting for it where it is not.
-     */
     fun offered(context: Context, address: String) {
-        val o = peer(context, address) ?: JSONObject()
-        o.put("address", address)
-        o.put("sent", true)
-        o.put("changed", false)
-        o.put("state", if (o.optString("pub", "").isNotEmpty()) "on" else "offered")
-        save(context, address, o)
-        // Offered again: whatever "no" was said before is over.
+        change(context,address,Change.OFFER)
         prefs(context).edit().remove("declined:${norm(address)}").apply()
     }
 
-    /** A key arrived from [address]. Returns true when the conversation is now on. */
-    fun received(context: Context, address: String, publicKey: ByteArray): Boolean {
-        val o = peer(context, address) ?: JSONObject()
-        val b64 = Base64.getEncoder().encodeToString(publicKey)
-        val before = o.optString("pub", "")
-        o.put("address", address)
-        if (before == b64) {
-            // The key already held, sent again: nothing changes but that a conversation waiting for it is on.
-            if (o.optString("state") == "offered") o.put("state", "on")
-        } else if (before.isNotEmpty()) {
-            // A different key from someone already exchanged with: back to asking, and no longer verified.
-            o.put("pub", b64); o.put("state", "pending"); o.put("changed", true); o.put("verified", false); o.put("sent", false)
-            // Whoever holds the new key is not who was made a friend of.
-            o.remove("friend")
-        } else {
-            o.put("pub", b64)
-            o.put("state", if (o.optBoolean("sent", false)) "on" else "pending")
-        }
-        save(context, address, o)
-        return o.optString("state") == "on"
-    }
+    fun received(context: Context, address: String, publicKey: ByteArray) =
+        change(context,address,Change.RECEIVE,Base64.getEncoder().encodeToString(publicKey))?.on == true
 
     fun setVerified(context: Context, address: String, verified: Boolean) {
-        val o = peer(context, address) ?: return
-        o.put("verified", verified)
-        save(context, address, o)
+        change(context,address,if (verified) Change.VERIFY else Change.UNVERIFY)
     }
 
     /** Encryption off with [address]: their key is let go, and texts go as plain SMS again. */
@@ -390,27 +352,18 @@ object E2e {
     }
 
     /** A stored text for the screen: its words, and what it was ("encrypted", "undecryptable", "key", or null). */
-    fun read(context: Context, address: String, body: String): Pair<String, String?> {
-        if (E2eCrypto.isSealed(body)) {
-            val k = key(context, address)
-            val words = k?.let { E2eCrypto.open(it, body) }
-            return if (words != null) words to "encrypted" else "" to "undecryptable"
-        }
-        if (E2eCrypto.keyIn(body) != null) return "" to "key"
-        // The invisible hello between two copies of the app (GhostMark) is not part of the words.
-        return GhostMark.strip(body) to null
+    private fun reading(context: Context, address: String, body: String): Triple<String,String?,String> {
+        val pair = if (E2eCrypto.isSealed(body)) key(context,address) else null
+        return Core.ask("sms_read") { optional(pair) { bytes(it) }; text(body) }
+            .run { Triple(text(),optional { text() },text()) }
     }
 
-    /** One line for a conversation's preview. */
-    fun preview(context: Context, address: String?, body: String): String {
-        if (address == null) return body
-        val (words, kind) = read(context, address, body)
-        return when (kind) {
-            "undecryptable" -> "Encrypted message"
-            "key" -> "Encryption key"
-            else -> words
-        }
-    }
+    fun read(context: Context, address: String, body: String): Pair<String,String?> =
+        reading(context,address,body).let { it.first to it.second }
+
+    fun preview(context: Context, address: String?, body: String): String =
+        if (address == null) body else reading(context,address,body).third
+
 }
 
 /**

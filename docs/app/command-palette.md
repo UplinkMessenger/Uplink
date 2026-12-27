@@ -1,6 +1,6 @@
 # Search and automate with Command-K
 
-Open the palette with **⌘K** or **Ctrl K**. Graphite puts the filters under the search field. In the classic menu, choose **Quick filters and saved searches**. The existing shortcuts for people (`@`), spaces (`#`) and commands (`>`) still work.
+Open the palette with **⌘K** or **Ctrl K**. Graphite puts the kinds under the search field, and the filters under those once something is typed or a kind is chosen. In the classic menu, choose **Quick filters and saved searches**. The existing shortcuts for people (`@`), spaces (`#`) and commands (`>`) still work.
 
 [Quick filters](images/command-palette-preview.png) · [Live counts](images/command-palette-counts.png) · [Personal tags](images/command-palette-tags.png)
 
@@ -37,11 +37,12 @@ Open **Saved searches → Reminders** or **TL;DR** to return to the original ite
 
 ## Coverage and timing
 
-Global search starts with the newest phone conversation snippets and drafts, up to 30 locally available messages per connected chat or space, and local file listings. **Recent only** toggles extended coverage up to 200 cached messages per connected chat and 300 per space. **Search this chat** can load up to 300 messages from a phone thread. Tagged phone results and collections can recover older items from the device’s thread cache. Removed or unavailable items may disappear from results.
+Global search finds every message that this device keeps of its conversations with friends and of its spaces, and the files sent there. Of the chats that others keep it goes through less: the last message and the draft of each phone conversation, and up to 30 locally available messages of each connected chat. **Search older messages** extends that, while it is lit, to up to 200 cached messages of each connected chat. Local file listings are searched too. **Search this chat** can load up to 300 messages from a phone thread. Tagged phone results and collections can recover older items from the device’s thread cache. A space whose rooms keep nothing is not searched, and what was removed or hidden leaves the results at once.
 
-Saved searches, personal tags, reminders and rule history are local to this device and profile. The app saves the query and filter labels plus opaque item references. It does not copy result bodies into the search library. Automatic rules check recent data while Uplink is active and unlocked. In-app reminders surface on the next active session if the app was closed. Scoped and extended searches run on command. No rule sends a message or marks the source as read.
+Saved searches, personal tags, reminders and rule history are local to this device and profile. The app saves the query and filter labels plus opaque item references. It does not copy result bodies into the search library. Automatic rules check recent data while Uplink is active and unlocked, and in friends’ chats and spaces no further back than 30 days. In-app reminders surface on the next active session if the app was closed. Scoped and extended searches run on command. No rule sends a message or marks the source as read.
 
+[The Rust core](../development/rust-core.md) does the finding (native/core/src/search). Where it keeps the messages of friends and spaces in its database, it keeps beside each what a search goes through: the words in small letters, about 128 bytes a message. That goes when the message does, and there is none for a chat that is not kept. Everything else is handed to it while someone searches or a saved search runs on its own, and is let go of after.
 
 ## Check performance
 
-Run `flutter test --no-pub tool/perf/command_search_bench.dart` to compare a full sort with retaining the best 60 results, and a full scan with indexed filtering. It checks both pairs for identical results and prints median and p95 times for 1,000 and 10,000 synthetic candidates. The timings exclude index construction, data loading and painting.
+[tool/perf/core_bench.dart](../../tool/perf/core_bench.dart) times the search itself, in [the Rust core](../development/rust-core.md): 1,000 mixed rows, and 50,000 messages of 250 chats.

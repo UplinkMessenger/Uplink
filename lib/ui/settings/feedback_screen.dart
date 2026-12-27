@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -11,7 +12,6 @@ import 'package:glacier/glacier.dart';
 import '../look/interaction_motion.dart';
 import '../../art/app_icon.dart';
 import '../../feedback/feedback_api.dart';
-import '../../files/file_kinds.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../me/me.dart';
@@ -118,11 +118,10 @@ class FeedbackButton extends StatelessWidget {
 Future<void> showFeedbackDrawer(BuildContext context, {FeedbackSend? send, String? username, Future<List<({String name, Uint8List bytes})>> Function()? pickPictures}) => showMembersDrawer(
       context,
       title: 'Share feedback',
-      subtitle: 'It goes to the Uplink team',
       list: (_) => FeedbackScreen(key: const ValueKey('feedback-drawer'), drawer: true, send: send, username: username, pickPictures: pickPictures),
     );
 
-/// The feedback page: what it is (a select of [FeedbackType]), a short title, what happened, up to three
+/// The feedback page: what it is (one of [FeedbackType]), a short title, what happened, up to three
 /// screenshots, and whether to say the username, for a bug bounty. [drawer]: the form alone, for the drawer
 /// ([showFeedbackDrawer]), as tall as what it holds.
 class FeedbackScreen extends StatefulWidget implements UsagePage {
@@ -154,18 +153,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   final _textField = GlobalKey<EditableTextState>();
   var _type = FeedbackType.bug;
   final _shots = <FeedbackShot>[];
-  late bool _withName = (_username ?? '').isNotEmpty;
+  late bool _withName = _username != null;
   bool _sending = false;
   bool _picking = false;
 
-  /// Each screenshot at most this large, so three of them in base64 stay under the relay's 10 MB.
-  static const _shotTarget = 2400 * 1024;
-
-  /// The username the feedback can go with, without its @; null where there is none.
-  String? get _username {
-    final u = (widget.username ?? Me.instance.username)?.trim().replaceFirst(RegExp(r'^@'), '');
-    return u == null || u.isEmpty ? null : u;
-  }
+  core.FeedbackPage get _plan => core.feedbackPage(username: widget.username ?? Me.instance.username, text: _text.text, sending: _sending, picking: _picking, shots: _shots.length);
+  String? get _username => _plan.username;
 
   @override
   void initState() {
@@ -183,7 +176,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     super.dispose();
   }
 
-  bool get _ready => !_sending && !_picking && _text.text.trim().isNotEmpty;
+  bool get _ready => _plan.send;
 
   static LucideIcon _iconOf(FeedbackType type) => switch (type) {
         FeedbackType.bug => LucideMore.bug,
@@ -193,16 +186,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         FeedbackType.other => Lucide.ellipsis,
       };
 
-  void _chooseType() => showChoices(context, title: 'What is it?', choices: [
-        for (final type in FeedbackType.values) Choice(type.label, _iconOf(type), () => setState(() => _type = type)),
-      ]);
-
   /// The pictures chosen in the device's own picker, each read whole with its file's name.
   Future<List<({String name, Uint8List bytes})>> _pickFromDevice() async {
     final out = <({String name, Uint8List bytes})>[];
     for (final picked in await Sms.instance.pickImages()) {
       final path = await Sms.instance.cacheCopy(picked);
-      out.add((name: path.split(RegExp(r'[/\\]')).last, bytes: await File(path).readAsBytes()));
+      out.add((name: core.feedbackFilename(path), bytes: await File(path).readAsBytes()));
     }
     return out;
   }
@@ -210,14 +199,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   /// Adds the pictures picked as screenshots, up to the most a report takes; one that can't be used, and any left
   /// over, are said.
   Future<void> _addShot() async {
-    if (_picking || _shots.length >= FeedbackReport.mostShots) return;
+    if (!_plan.add) return;
     setState(() => _picking = true);
     try {
       final picked = await (widget.pickPictures ?? _pickFromDevice)();
       var refused = false, left = false;
       for (final p in picked) {
         if (!mounted) return;
-        if (_shots.length >= FeedbackReport.mostShots) {
+        if (!_plan.room) {
           left = true;
           break;
         }
@@ -244,8 +233,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   /// [bytes] as a screenshot the relay takes: as it is where it is a kind it takes and small enough, else drawn
   /// smaller as a PNG until it fits. Null where it isn't a picture.
   static Future<FeedbackShot?> _shotOf(String name, Uint8List bytes) async {
-    final mime = FileKind.mimeOf(name.toLowerCase());
-    if (FeedbackShot.mimes.contains(mime) && bytes.length <= _shotTarget) return FeedbackShot(name: name, mime: mime, bytes: bytes);
+    final plan = core.feedbackPicture(name, bytes.length);
+    if (plan.keep) return FeedbackShot(name: name, mime: plan.mime, bytes: bytes);
     ui.Image? image;
     try {
       final codec = await ui.instantiateImageCodec(bytes);
@@ -254,11 +243,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       } finally {
         codec.dispose();
       }
-      final long = math.max(image.width, image.height);
-      final base = name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
-      for (final most in const [2400, 1800, 1400, 1080, 800]) {
-        final k = math.min(1.0, most / long);
-        final w = math.max(1, (image.width * k).round()), h = math.max(1, (image.height * k).round());
+      for (final (width: w, height: h) in core.feedbackDimensions(image.width, image.height)) {
         final recorder = ui.PictureRecorder();
         ui.Canvas(recorder).drawImageRect(image, Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()), Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..filterQuality = FilterQuality.medium);
         final picture = recorder.endRecording();
@@ -275,7 +260,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         }
         if (png == null) continue;
         final out = png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
-        if (out.length <= _shotTarget) return FeedbackShot(name: '$base.png', mime: 'image/png', bytes: out);
+        if (core.feedbackPng(out.length)) return FeedbackShot(name: plan.name, mime: 'image/png', bytes: out);
       }
       return null;
     } catch (_) {
@@ -285,20 +270,28 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     }
   }
 
+  void _setSending(bool sending) {
+    // A browser's accessibility tree can detach the input while Flutter still has a text connection.
+    // End editing before readOnly changes, and keep the field from regaining focus until a refusal.
+    if (Sms.browser) _focus.canRequestFocus = !sending;
+    setState(() => _sending = sending);
+  }
+
   /// Sends the report with this platform and version, the username only where it was left ticked, thanks with the
   /// ticket's id where the relay gave one, and closes the form.
   Future<void> _send() async {
     if (!_ready) return;
+    final draft = core.feedbackDraft(title: _title.text, text: _text.text, username: _username, include: _withName);
     final report = FeedbackReport(
       type: _type,
-      title: _title.text.trim(),
-      text: _text.text.trim(),
-      username: _withName ? _username : null,
+      title: draft.title,
+      text: draft.text,
+      username: draft.username,
       platform: FeedbackReport.thisPlatform,
       version: FeedbackReport.thisVersion(appVersion),
       shots: List.of(_shots),
     );
-    setState(() => _sending = true);
+    _setSending(true);
     try {
       final id = await (widget.send ?? sendFeedbackLive)(report);
       if (!mounted) return;
@@ -307,7 +300,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       Navigator.of(context).maybePop();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _sending = false);
+      _setSending(false);
       toast(context, e is FeedbackError ? e.message : 'Couldn\'t send your feedback: $e', tone: GlacierToastTone.danger);
     }
   }
@@ -340,15 +333,15 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             shrinkWrap: shrinkWrap,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: parted(padding, [
-              PaneSection(children: [
-                SettingRow(
-                  key: const ValueKey('feedback-type'),
-                  icon: AppIcon(_iconOf(_type), size: 18).controlMotion(context, ControlEffect.feedback, value: _type),
-                  iconWash: _iconWash(t),
-                  label: 'What is it?',
-                  value: Text(_type.label),
-                  onPress: _sending ? null : _chooseType,
-                ),
+              PaneSection(title: 'What is it?', children: [
+                for (final type in FeedbackType.values)
+                  SettingRow(
+                    key: ValueKey('feedback-type-${type.name}'),
+                    icon: AppIcon(_iconOf(type), size: 18).onActivation(context, ControlEffect.feedback, _type == type),
+                    iconWash: _iconWash(t),
+                    label: type.label,
+                    control: Pick(checked: _type == type, label: type.label, disabled: _sending, onPress: () => setState(() => _type = type)),
+                  ),
               ]),
               PaneSection(title: 'Title', children: [
                 SettingRowBox(
@@ -364,13 +357,6 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               ]),
               PaneSection(
                 title: 'What happened?',
-                description: Text(switch (_type) {
-                  FeedbackType.bug => 'What you did, what you expected, and what happened instead.',
-                  FeedbackType.feature => 'What you\'d like Uplink to do, and what it would help with.',
-                  FeedbackType.confusing => 'Where you were, and what wasn\'t clear.',
-                  FeedbackType.praise => 'What you like.',
-                  FeedbackType.other => 'Tell us anything.',
-                }),
                 children: [
                   SettingRowBox(
                     child: GestureDetector(
@@ -381,7 +367,19 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         padding: EdgeInsets.all(t.space(3)),
                         decoration: BoxDecoration(color: _well(t), borderRadius: BorderRadius.circular(t.radius('md'))),
                         child: Stack(children: [
-                          if (_text.text.isEmpty) IgnorePointer(child: Tr('Describe it here', style: ink.copyWith(color: t.color('app-ink-3')))),
+                          if (_text.text.isEmpty)
+                            IgnorePointer(
+                              child: Text(
+                                switch (_type) {
+                                  FeedbackType.bug => 'What you did, what you expected, and what happened instead.'.t,
+                                  FeedbackType.feature => 'What you\'d like Uplink to do, and what it would help with.'.t,
+                                  FeedbackType.confusing => 'Where you were, and what wasn\'t clear.'.t,
+                                  FeedbackType.praise => 'What you like.'.t,
+                                  FeedbackType.other => 'Tell us anything.'.t,
+                                },
+                                style: ink.copyWith(color: t.color('app-ink-3')),
+                              ),
+                            ),
                           // In a browser, named and focused as a composer's words are there (composerSemantics): a bare
                           // EditableText under a label could be read and never written in with the page's tree for
                           // screen readers on. Elsewhere as it was.
@@ -435,14 +433,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       label: 'Not from a browser yet',
                       hint: const Tr('Say what you saw in words, or send screenshots from the app on your phone or computer.'),
                     )
-                  else if (_shots.length < FeedbackReport.mostShots)
+                  else if (_plan.room)
                     SettingRow(
                       key: const ValueKey('feedback-add-shot'),
                       icon: AppIcon(Lucide.imagePlus, size: 18),
                       iconWash: _iconWash(t),
                       label: _picking ? 'Adding…' : 'Add a screenshot',
-                      disabled: _sending || _picking,
-                      onPress: _sending || _picking ? null : _addShot,
+                      disabled: !_plan.choose,
+                      onPress: _plan.choose ? _addShot : null,
                     ),
                 ],
               ),
@@ -470,7 +468,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   icon: AppIcon(Lucide.send, size: 18),
                   iconWash: _iconWash(t),
                   label: _sending ? 'Sending…' : 'Send',
-                  hint: Text(_sending ? 'One moment.' : (_text.text.trim().isEmpty ? 'Say what happened first.' : feedbackGoesWords(Net.instance.hubUrl))),
+                  hint: Text(!_plan.words ? 'Say what happened first.' : feedbackGoesWords(Net.instance.hubUrl)),
                   disabled: !_ready,
                   onPress: _ready ? _send : null,
                 ),

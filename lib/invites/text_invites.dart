@@ -3,7 +3,10 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/me.dart';
 import '../net/hub_carrier.dart' show NetSigner;
@@ -33,11 +36,11 @@ class TextInvites {
     NetSigner? Function()? signer,
     Future<String?> Function()? ownNumber,
     Future<int> Function(List<String> numbers, WaitingInvite invite)? viaPhone,
-  })  : _sendText = sendText ?? ((to, words) => Sms.instance.send(to, words)),
-        _ask = ask ?? askAnyHub,
-        _signer = signer ?? (() => Net.instance.hub?.signer),
-        _ownNumber = ownNumber ?? _appOwnNumber,
-        _viaPhone = viaPhone ?? (ask == null ? _phoneLeaves : null);
+  }) : _sendText = sendText ?? ((to, words) => Sms.instance.send(to, words)),
+       _ask = ask ?? askAnyHub,
+       _signer = signer ?? (() => Net.instance.hub?.signer),
+       _ownNumber = ownNumber ?? _appOwnNumber,
+       _viaPhone = viaPhone ?? (ask == null ? _phoneLeaves : null);
 
   final Future<int> Function(List<String> to, String words) _sendText;
   final InviteAsk _ask;
@@ -60,33 +63,41 @@ class TextInvites {
   /// `invite-leave`): the computer has no connection of its own the relay would take them from.
   static Future<int> _phoneLeaves(List<String> numbers, WaitingInvite invite) async {
     final got = await Sms.instance.me({'dir': 'invite-leave', 'who': numbers, 'invite': invite.toJson()});
-    return (got['left'] as num?)?.toInt() ?? 0;
+    return _receipt(0, got);
   }
 
-  /// How many go to the relay in one message (its `Invites.maxAtOnce`).
-  static const _atOnce = 25;
+  static int _receipt(int kept, Map<String, dynamic> reply) {
+    return core.inviteReceipt(kept, jsonEncode(reply)) ?? (throw const FormatException('Invalid invitation receipt'));
+  }
+
+  static core.InviteTextReport _delivery(List<TextInvitee> who, List<bool>? sent) {
+    return core.inviteTextReport([for (final w in who) (number: w.number, onApp: w.onGhost)], sent);
+  }
 
   /// Texts [invite]'s words to each of [who], one text each (never a group text: they don't know each other), and
   /// gives back those it could not text. The copies for the relay are left after, for those reached, without
   /// waiting: the text has the link whether or not they are kept ([left] says how that went, for a test).
   Future<List<TextInvitee>> send(List<TextInvitee> who, WaitingInvite invite, String words) async {
-    final failed = <TextInvitee>[];
-    final reached = <TextInvitee>[];
-    for (final w in who) {
+    final people = List<TextInvitee>.of(who, growable: false);
+    final sent = <bool>[];
+    for (final to in core.inviteTexts([for (final w in people) w.number])) {
       try {
-        await _sendText([w.number], words);
-        reached.add(w);
+        await _sendText(to, words);
+        sent.add(true);
       } catch (_) {
-        failed.add(w);
+        sent.add(false);
       }
     }
-    left = leave(reached, invite);
-    unawaited(left!.catchError((Object e) {
-      // Nothing to tell the person: their text went, with the link in it.
-      Sms.instance.devLog('invites', 'not left on the relay: $e');
-      return 0;
-    }));
-    return failed;
+    final delivery = _delivery(people, sent);
+    left = _leave(delivery.copies, invite);
+    unawaited(
+      left!.catchError((Object e) {
+        // Nothing to tell the person: their text went, with the link in it.
+        Sms.instance.devLog('invites', 'not left on the relay: $e');
+        return 0;
+      }),
+    );
+    return [for (final i in delivery.failed) people[i]];
   }
 
   /// The last copies being left ([send]): how many the relay kept.
@@ -95,36 +106,35 @@ class TextInvites {
   /// Leaves a sealed copy of [invite] for each of [who] whose number's country is known ([copyNumber]), each signed
   /// by this install; gives back how many the relay kept.
   Future<int> leave(List<TextInvitee> who, WaitingInvite invite) async {
-    final wanted = [for (final w in who) if (!w.onGhost) w.number];
+    return _leave(_delivery(who, null).copies, invite);
+  }
+
+  Future<int> _leave(List<String> wanted, WaitingInvite invite) async {
     if (wanted.isEmpty) return 0;
     final phone = _viaPhone;
-    if (phone != null && Sms.paired) return phone(wanted, invite);
-    final own = await _ownNumber();
-    final signer = _signer();
-    final to = <({String e164, Uint8List? key, Uint8List? sig})>[];
-    final seen = <String>{};
-    for (final number in wanted) {
-      final n = copyNumber(number, own: own);
-      if (n == null || !seen.add(n)) continue;
-      Uint8List? sig;
-      if (signer != null) {
-        try {
-          sig = await signer.sign(inviteSigned(n, invite));
-        } catch (_) {
-          // Unsigned, it still opens; it is only never shown as a friend's.
-        }
-      }
-      to.add((e164: n, key: sig == null ? null : signer!.publicKey, sig: sig));
+    final paired = phone != null && Sms.paired;
+    final text = invite.record;
+    final plan = core.invitePlan(wanted: wanted, text: text, own: paired ? null : await _ownNumber(), paired: paired);
+    if (plan == null) return 0;
+    if (plan.phone case final request?) {
+      final numbers = ((jsonDecode(request) as Map)['who'] as List).cast<String>();
+      return phone!(numbers, invite);
     }
-    if (to.isEmpty) return 0;
-    final blobs = await sealInvites(to, invite);
-    final list = [
-      for (var i = 0; i < to.length; i++) {'h': numberHash(to[i].e164), 'b': blobs[i], 't': inviteTag(to[i].e164, invite.link)},
-    ];
+    final signer = _signer();
+    final to = <core.InviteTo>[];
+    for (final ask in plan.sign) {
+      Uint8List? signature;
+      try {
+        signature = await signer?.sign(ask.words);
+      } catch (_) {
+        // It still opens unsigned, without attributing it to a friend.
+      }
+      to.add((number: ask.number, key: signature == null ? null : signer?.publicKey, signature: signature));
+    }
     var kept = 0;
-    for (var i = 0; i < list.length; i += _atOnce) {
-      final got = await _ask({'dir': 'invite', 'list': list.sublist(i, i + _atOnce > list.length ? list.length : i + _atOnce)});
-      kept += (got['left'] as num?)?.toInt() ?? 0;
+    for (final question in await core.invitesLeave(text, to)) {
+      final got = await _ask((jsonDecode(question) as Map).cast<String, Object?>());
+      kept = _receipt(kept, got);
     }
     return kept;
   }

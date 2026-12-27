@@ -3,11 +3,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/ui/chat/synced_draft.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/shared_record.dart';
 
 void main() {
   late AppState app;
@@ -17,14 +17,11 @@ void main() {
   late bool closed;
   const key = 'group:trip';
 
-  setUp(() {
+  // In the time of the test itself.
+  void start() {
     app = AppState()..set('acct_address', 'first');
-    first = PortableSync.forTest(Me.forTest(), [])
-      ..start(app)
-      ..setEnabled(PortableTopic.drafts, true);
-    second = PortableSync.forTest(Me.forTest(), [])
-      ..start(AppState()..set('acct_address', 'first'))
-      ..setEnabled(PortableTopic.drafts, true);
+    first = carrying(app)..setEnabled(PortableTopic.drafts, true);
+    second = carrying(AppState()..set('acct_address', 'first'))..setEnabled(PortableTopic.drafts, true);
     text = TextEditingController();
     store = ValueNotifier(first);
     closed = false;
@@ -36,7 +33,7 @@ void main() {
         second.dispose();
       }
     });
-  });
+  }
 
   Future<void> open(WidgetTester t) async {
     await pumpScreen(
@@ -65,6 +62,7 @@ void main() {
   }
 
   testWidgets('Disabling draft sync cancels its pending change without clearing the text', (t) async {
+    start();
     await open(t);
     text.text = 'Stay local';
     await t.pump(const Duration(milliseconds: 100));
@@ -80,6 +78,7 @@ void main() {
   });
 
   testWidgets('Replacing a sync store flushes into the original store and moves the listener', (t) async {
+    start();
     await open(t);
     text.text = 'Old editor';
     await t.pump(const Duration(milliseconds: 100));
@@ -104,8 +103,9 @@ void main() {
 
   for (final replaced in [false, true]) {
     testWidgets('Discard removes only the selected revision (changed while menu open $replaced)', (t) async {
-      final original = first.saveDraft(key, 'Saturday');
-      first.saveDraft('group:other', 'Unrelated');
+      start();
+      final original = await first.saveDraft(key, 'Saturday');
+      await first.saveDraft('group:other', 'Unrelated');
       await open(t);
       await t.tap(find.text('Resume a synced draft'));
       await settle(t);

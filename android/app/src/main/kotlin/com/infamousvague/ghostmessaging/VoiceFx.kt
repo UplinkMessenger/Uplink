@@ -58,7 +58,6 @@ object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
                         nativeFeed(handle, call.argument<ByteArray>("pcm") ?: ByteArray(0), call.argument<Int>("rate") ?: 24000)
                         result.success(nativeQueued(handle))
                     }
-                    "queued" -> result.success(nativeQueued(handle))
                     // How loud each voice is (packages/uplink_voice/lib/rtc.dart): someone's track tapped, let go of, and what each
                     // has been at its loudest since last asked.
                     "hear" -> result.success(hear(call.argument<String>("key") ?: "", call.argument<String>("track") ?: ""))

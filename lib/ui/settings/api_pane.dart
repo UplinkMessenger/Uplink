@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
@@ -55,6 +56,10 @@ List<Widget> apiPane(BuildContext context, SettingsModel m, {
   final localOn = ApiServer.on(app);
   final remoteOn = ApiRemote.on(app);
   final methods = Api.instance.methods;
+  final groups = Api.instance.groups;
+  final plan = core.inspectionApi(
+    local: localOn, remote: remoteOn, groups: groups, methods: [for (final method in methods) method.name],
+  );
   return [
     PaneSection(
       title: 'On this phone',
@@ -85,9 +90,9 @@ List<Widget> apiPane(BuildContext context, SettingsModel m, {
           hint: const Tr('Served on the phone\'s address on your network too, for anyone on it who has the token.'),
           control: GlacierSwitch(
             checked: ApiServer.lan(app),
-            disabled: !localOn,
+            disabled: !plan.wifi,
             ariaLabel: 'Allow from Wi-Fi',
-            onCheckedChange: localOn
+            onCheckedChange: plan.wifi
                 ? (on) {
                     app.setFlag('api_lan', on);
                     local(app);
@@ -95,7 +100,7 @@ List<Widget> apiPane(BuildContext context, SettingsModel m, {
                 : null,
           ),
         ),
-        if (localOn) ...[
+        if (plan.localKeys) ...[
           SettingRow(icon: _icon(Lucide.keyRound), label: 'Copy the token', hint: const Tr('Authorization: Bearer <token>'), onPress: () => copyWithFeedback(context, ApiServer.token(app), 'Token copied')),
           SettingRow(
             icon: _icon(Lucide.copy),
@@ -136,7 +141,7 @@ List<Widget> apiPane(BuildContext context, SettingsModel m, {
             },
           ),
         ),
-        if (remoteOn) ...[
+        if (plan.remoteKeys) ...[
           SettingRow(icon: _icon(Lucide.keyRound), label: 'Copy the connection string', hint: const Tr('ghostapi1:… Whoever has it can call the API: keep it as you would a password.'), onPress: () => copyWithFeedback(context, ApiRemote.connection(app), 'Connection string copied')),
           SettingRow(
             icon: _icon(Lucide.copy),
@@ -159,7 +164,7 @@ List<Widget> apiPane(BuildContext context, SettingsModel m, {
           : PaneSection(
               title: 'Recent calls',
               children: [
-                for (final c in calls.take(8))
+                for (final c in calls.take(core.inspectionRecent(calls.length)))
                   SettingRow(
                     icon: AppIcon(c.ok ? Lucide.check : Lucide.circleAlert, size: 18, color: c.ok ? null : t.danger),
                     label: c.method,
@@ -173,11 +178,11 @@ List<Widget> apiPane(BuildContext context, SettingsModel m, {
       description: Text('${methods.length} methods. Each opens to what it takes and answers, with a place to try it. Those marked ⚠ change or remove something.'),
       children: const [],
     ),
-    for (final g in Api.instance.groups)
+    for (final (i, g) in groups.indexed)
       PaneSection(
         title: _groupNames[g] ?? g,
         children: [
-          for (final x in methods.where((x) => x.group == g))
+          for (final x in plan.groups[i].map((j) => methods[j]))
             SettingRow(
               label: '${x.name}${x.danger ? '  ⚠' : ''}',
               hint: Text(x.summary, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -205,11 +210,7 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
   bool _running = false;
 
   /// What the parameters field starts with: the method's example, or its required parameters' examples, on one line.
-  String _start() {
-    final m = widget.method;
-    final ex = m.example ?? {for (final p in m.params) if (p.required && p.example != null) p.name: p.example};
-    return jsonEncode(jsonSafe(ex));
-  }
+  String _start() => core.panelApiExample(jsonEncode(jsonSafe(widget.method.toJson())));
 
   @override
   void dispose() {
@@ -222,9 +223,9 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
   Future<void> _run() async {
     Map<String, Object?> params;
     try {
-      final text = _params.text.trim();
-      final v = text.isEmpty ? const <String, Object?>{} : (jsonDecodeObject(text));
-      params = v;
+      final text = core.panelApiParameters(_params.text);
+      if (text == null) throw const FormatException();
+      params = jsonDecodeObject(text);
     } catch (_) {
       setState(() {
         _ok = false;
@@ -232,10 +233,10 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
       });
       return;
     }
-    if (widget.method.danger) {
+    if (core.inspectionRun(widget.method.danger, null) == core.InspectionRun.confirm) {
       var go = false;
       await showChoices(context, title: '${widget.method.name} changes or removes something. Run it?', choices: [Choice('Run it', Lucide.play, () => go = true, danger: true)]);
-      if (!go || !mounted) return;
+      if (!mounted || core.inspectionRun(true, go) != core.InspectionRun.start) return;
     }
     setState(() => _running = true);
     try {

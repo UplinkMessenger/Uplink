@@ -10,6 +10,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/record_call.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/scribe.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
@@ -17,6 +18,7 @@ import 'package:ghost_messaging/voice/scribe.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Recording a call (lib/voice/recorder.dart, packages/uplink_voice/lib/mp4_names.dart, lib/plugins/record_call.dart).
 
@@ -216,7 +218,7 @@ void main() {
 
     final a = File('${dir.path}/a.pcm')..writeAsBytesSync(pcm([1000, -2000, 30000, 5]));
     final b = File('${dir.path}/b.pcm')..writeAsBytesSync(pcm([1000, -2000, 30000]));
-    mixPcm([a.path, b.path], '${dir.path}/mix.pcm');
+    await core.mixVoices(voices: [for (final f in [a, b]) (path: f.path, gains: const [], alone: null)], header: 0, out: '${dir.path}/mix.pcm');
     final d = ByteData.sublistView(File('${dir.path}/mix.pcm').readAsBytesSync());
     expect([for (var i = 0; i < d.lengthInBytes ~/ 2; i++) d.getInt16(i * 2, Endian.little)], [2000, -4000, 32767, 5]);
   });
@@ -248,7 +250,7 @@ void main() {
       final on = m.next(extra: m.withPlugin('recordcall', on: true));
       expect(on.pluginOn('recordcall'), isTrue);
       // An older build reads the body, keeps 'pl' among what it doesn't know, and writes it back unchanged.
-      final again = CircleManifest.fromJson(on.toJson());
+      final again = recordOf(on.toJson());
       expect(again, isNotNull);
       expect(again!.extra['pl'], on.extra['pl']);
       expect(again.next(name: 'Table 2').pluginOn('recordcall'), isTrue, reason: 'an unrelated change keeps it');
@@ -367,7 +369,7 @@ void main() {
     /// Lets what the recorder does after the session or the media changes run.
     Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
-    setUp(() {
+    setUp(() async {
       calls.clear();
       dir = Directory.systemTemp.createTempSync('gm-rec-');
       CallRecorder.folderForTest = dir;
@@ -376,12 +378,14 @@ void main() {
         return c.method == 'stop' ? <String, int>{} : true;
       });
       media = _SoundsMedia();
-      s = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: media, name: 'Matt')..joined = true;
+      s = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: media, name: 'Matt');
+      await s.join();
       Voice.instance.session = s;
     });
 
     tearDown(() async {
       await CallRecorder.instance.stop();
+      await s.leave();
       Voice.instance.session = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
       CallRecorder.folderForTest = null;

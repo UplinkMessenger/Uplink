@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/chat/composer_handoff.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/chat/scheduled.dart';
@@ -26,12 +26,58 @@ import 'package:ghost_messaging/ui/spaces/space_thread.dart';
 import 'package:ghost_messaging/ui/calls/voice.dart';
 import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
-import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
+
+class _FailingRoom extends HangoutRoom {
+  _FailingRoom(NetKeys keys, {this.immediate = false})
+      : super(
+          channel: VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public)),
+          route: OfflineVoiceRoute(keys.id),
+          name: 'Me',
+          signer: KeysSigner(keys),
+          store: MemoryHangoutStore(),
+        );
+
+  final bool immediate;
+  final result = Completer<bool>();
+
+  @override
+  Future<bool> send(String text, {List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
+    if (immediate) throw StateError('offline');
+    return result.future;
+  }
+}
+
+/// No signer or open room. Only the first completion is delayed.
+class _DeferredRoom extends HangoutRoom {
+  _DeferredRoom()
+      : super(
+          channel: VoiceChannel(seed: 'ab' * 32, name: 'Drafts'),
+          route: OfflineVoiceRoute('me'),
+          name: 'Me',
+          store: MemoryHangoutStore(),
+        );
+
+  final first = Completer<bool>();
+  final submitted = <String>[];
+
+  @override
+  bool mayWriteIn(String? thread) => true;
+
+  @override
+  void sayTyping(bool on) {}
+
+  @override
+  Future<bool> send(String text, {List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
+    submitted.add(text);
+    return submitted.length == 1 ? first.future : Future.value(true);
+  }
+}
 
 class _Uploads implements ChatUploads {
   final sent = <String>[];
@@ -75,9 +121,9 @@ void main() {
 
   File sample(String name) => File('${tmp.path}/$name')..writeAsStringSync('test file');
 
-  Future<HangoutRoom> show(WidgetTester tester, {_Uploads? uploads, Future<List<PickedFile>> Function({int most}) picker = FilePlatform.pick}) async {
+  Future<HangoutRoom> show(WidgetTester tester, {_Uploads? uploads, Future<List<PickedFile>> Function({int most}) picker = FilePlatform.pick, VoiceChannel? of}) async {
     final h = await SpaceHarness.load(tester);
-    final room = h.room();
+    final room = h.room(of: of);
     addTearDown(room.close);
     await pumpScreen(
       tester,
@@ -114,14 +160,16 @@ void main() {
     await tester.tap(_button('plus'));
     await settle(tester);
     expect(find.text('Photos and files'), findsOneWidget);
-    room.mayPost = (_) => false;
+    room.knows(factsOf(open: false));
+    await settle(tester);
     expect(spaceMayAttach(room), isFalse);
     await tester.tap(find.text('Photos and files'));
     await settle(tester);
     expect(calls, 0);
     expect(find.textContaining("Your role here can't send files"), findsOneWidget);
     expect(find.byType(SpacePickedStrip), findsNothing);
-    room.mayPost = (_) => true;
+    room.knows(factsOf());
+    await settle(tester);
     await add(tester);
     expect(calls, 1);
   });
@@ -212,6 +260,7 @@ void main() {
     final room = h.room(threaded: true);
     addTearDown(room.close);
     var current = room;
+    await tester.pump();
     final root = ValueNotifier(room.messages.first);
     addTearDown(root.dispose);
     await pumpScreen(
@@ -237,6 +286,7 @@ void main() {
     await tester.enterText(field, 'Keep this in the first space');
     current = h.room(threaded: true);
     addTearDown(current.close);
+    await tester.pump();
     root.value = current.messages.firstWhere((m) => m.id == '3');
     await settle(tester);
     expect(find.text('Keep this in the first space'), findsNothing);
@@ -316,6 +366,59 @@ void main() {
     expect(cancels, 1);
   });
 
+  for (final next in ['untouched', 'sent', 'erased']) {
+    testWidgets('late space refusal respects a draft left $next', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final room = _DeferredRoom();
+      addTearDown(room.dispose);
+      await pumpScreen(tester, h.sheet, Center(child: SpaceComposer(room: room)), AppState());
+      final editor = find.byType(EditableText).first;
+      String draft() => tester.widget<EditableText>(editor).controller.text;
+      await tester.enterText(editor, 'Original');
+      await settle(tester);
+      await tester.tap(_button('send'));
+      await tester.pump();
+      expect(draft(), isEmpty);
+      if (next != 'untouched') {
+        await tester.enterText(editor, 'Next');
+        await settle(tester);
+        if (next == 'sent') {
+          await tester.tap(_button('send'));
+        } else {
+          await tester.enterText(editor, '');
+        }
+        await settle(tester);
+      }
+      expect(room.submitted, ['Original', if (next == 'sent') 'Next']);
+      expect(draft(), isEmpty);
+      room.first.complete(false);
+      await settle(tester);
+      expect(draft(), next == 'untouched' ? 'Original' : '');
+    });
+  }
+
+  for (final (immediate, edited) in [(true, false), (false, false), (false, true)]) {
+    testWidgets('a send error preserves the right space draft (immediate $immediate, edited $edited)', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final room = _FailingRoom(NetKeys.generate(), immediate: immediate);
+      addTearDown(room.close);
+      await pumpScreen(tester, h.sheet, Center(child: SpaceComposer(room: room)), AppState());
+      final editor = find.byType(EditableText).first;
+      await tester.enterText(editor, 'Original');
+      await settle(tester);
+      await tester.tap(_button('send'));
+      await tester.pump();
+      if (!immediate) {
+        expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+        if (edited) await tester.enterText(editor, 'Next');
+        room.result.completeError(StateError('offline'));
+      }
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<EditableText>(editor).controller.text, edited ? 'Next' : 'Original');
+    });
+  }
+
   testWidgets('picker errors and cancellation preserve the draft', (tester) async {
     var count = 0;
     final room = await show(
@@ -342,8 +445,8 @@ void main() {
   testWidgets('suggested replies are editable and can be scheduled for this space exactly once', (tester) async {
     final h = await SpaceHarness.load(tester);
     final room = h.room();
+    Scheduled.instance.start(AppState());
     addTearDown(room.close);
-    addTearDown(Scheduled.instance.reset);
     final key = 'space:${room.channel.seed}';
     ComposerHandoff.put(key, 'Suggested reply');
     await pumpScreen(tester, h.sheet, Center(child: SpaceComposer(room: room)), AppState());
@@ -362,6 +465,7 @@ void main() {
     expect(pending.text, 'Agreed, see you tomorrow');
     expect(room.messages.map((m) => m.text), isNot(contains(pending.text)));
     expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+    Scheduled.instance.reset();
   });
 
   testWidgets('stopping an edit and a reply preserves the draft and its mention', (tester) async {
@@ -428,9 +532,9 @@ void main() {
 
   group('space composer checks', () {
     testWidgets('a local rule refuses a blocked message and keeps the text for correction', (tester) async {
-      final room = await show(tester);
-      expect(await room.setAutomod(const AutomodRules(level: AutomodLevel.strict, block: ['mixtape'])), isTrue);
-      room.roster = Roster.first('');
+      final room = await show(tester, of: VoiceChannel.make('Friday hang', owner: NetCrypto.hex(NetKeys.generate().public)));
+      room.knows(factsOf(automod: const AutomodRules(level: AutomodLevel.strict, block: ['mixtape'])));
+      await settle(tester);
       const draft = 'buy my MIXTAPES';
       expect(room.automodRefuses(draft), isNotNull);
       final field = find.byType(EditableText).first;
@@ -461,7 +565,7 @@ void main() {
       final c = (await tester.runAsync(() => cs.make(name: 'Team', spaces: [space])))!;
       expect(await cs.setOverride(c, space.seed, CircleManifest.everyoneId, CirclePerm.files, PermOverride.deny), isTrue);
       final current = cs.bySeed(c.seed)!;
-      final room = h.room()..channel = current.channelOf(current.space(space.seed)!);
+      final room = h.room(of: current.channelOf(current.space(space.seed)!));
       addTearDown(room.close);
       final uploads = _Uploads();
       await pumpScreen(
@@ -529,7 +633,7 @@ void main() {
     final circle = (await tester.runAsync(() => cs.make(name: 'Team', spaces: [space])))!;
     expect(await cs.setOverride(circle, space.seed, CircleManifest.everyoneId, CirclePerm.files, PermOverride.deny), isTrue);
     final now = cs.bySeed(circle.seed)!;
-    final room = h.room()..channel = now.channelOf(now.space(space.seed)!);
+    final room = h.room(of: now.channelOf(now.space(space.seed)!));
     addTearDown(room.close);
     final uploads = _Uploads();
     final audio = sample('unsent.m4a');

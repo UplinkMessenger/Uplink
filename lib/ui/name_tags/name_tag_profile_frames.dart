@@ -884,13 +884,12 @@ List<ProfileFrame> _spineStars() {
 /// How many levels the Star Spine frame has.
 const starSpineTop = 5;
 
-final _starSpineShape = RegExp(r'^star-spine-([1-5])-(prismatic|moonfae)$');
 final _starSpineMade = <String, ProfileFrame>{};
 
 /// The Star Spine frame [worn] names; its top level with Prismatic's wings for plain 'star-spine' or anything else.
 ProfileFrame starSpineOf(String worn) {
-  final m = _starSpineShape.firstMatch(worn);
-  return starSpine(m == null ? starSpineTop : int.parse(m.group(1)!), moonfae: m?.group(2) == 'moonfae');
+  final style = _tagStyle('star-spine', worn);
+  return starSpine(style.level, moonfae: style.moonfae);
 }
 
 /// The Star Spine frame at [level] with Moonfae's wings or Prismatic's, made once and kept.
@@ -1189,20 +1188,19 @@ void _orbitPlateAt(CardKit k, int lv) {
 /// How many levels the Orbit frame and the Orbit plate have.
 const orbitTop = 5;
 
-final _orbitShape = RegExp(r'^orbit-([1-5])-(prismatic|moonfae)$');
 final _orbitFramesMade = <String, AvatarFrame>{};
 final _orbitPlatesMade = <String, ProfileFrame>{};
 
 ({int level, bool moonfae}) _orbitWorn(String worn) {
-  final m = _orbitShape.firstMatch(worn);
-  return (level: m == null ? orbitTop : int.parse(m.group(1)!), moonfae: m?.group(2) == 'moonfae');
+  final style = _tagStyle('orbit', worn);
+  return (level: style.level, moonfae: style.moonfae);
 }
 
 /// Whether [id] is the Orbit plate as worn (`orbit-<level>-<wings>`).
-bool isOrbitPlate(String id) => _orbitShape.hasMatch(id);
+bool isOrbitPlate(String id) => _tagStyle('orbit', id).valid;
 
 /// Whether [id] is the Orbit frame, as worn or as it is shown before it is bought ('orbit').
-bool isOrbitFrame(String id) => id == 'orbit' || _orbitShape.hasMatch(id);
+bool isOrbitFrame(String id) => _tagStyle('orbit', id).frame;
 
 /// The Orbit frame [worn] names; its top level with Prismatic's core where [worn] says no level.
 AvatarFrame orbitFrameOf(String worn) {

@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui' show FrameTiming;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -19,42 +19,59 @@ void chooseSync(BuildContext context) {
   final circles = Circles.instance;
   final voice = Voice.instance;
   final shell = AppShell.maybeOf(context);
-  if (shell == null || voice.route == null) {
+  final need = core.diagnosticsSync(
+    online: shell != null && voice.route != null,
+    circles: circles.all.isNotEmpty,
+    spaces: core.settingsCount([for (final c in voice.channels) c.hangout]) > 0,
+    ready: false,
+    chosen: false,
+  );
+  if (shell == null || need == core.SyncNeed.connection) {
     toast(context, 'Connect to the relay server first.');
     return;
   }
-  if (circles.all.isEmpty && !voice.channels.any((c) => c.hangout)) {
+  if (need == core.SyncNeed.spaces) {
     toast(context, 'Join a circle or space first.');
     return;
   }
   void run(Circle? selected) {
     if (!context.mounted || !shell.mounted) return;
-    final circle = selected == null
-        ? circles.all.firstOrNull
-        : circles.bySeed(selected.seed);
-    if (selected != null && circle == null) return;
-    final channels = selected == null ? voice.channels : selected.channels;
-    final targets = selected == null ? circles.all : [selected];
+    final circlesNow = circles.all;
+    final index = core.inspectionCircle([for (final c in circlesNow) c.seed], selected?.seed);
+    if (selected != null && index == null) return;
+    final circle = index == null ? null : circlesNow[index];
+    final channels = selected?.channels ?? voice.channels;
+    final targets = selected == null ? circlesNow : [selected];
     final rooms = [
-      for (final c in channels)
-        if (c.hangout) voice.heldHangout(c),
+      for (final i in core.windowIndexes([for (final c in channels) c.hangout]))
+        voice.heldHangout(channels[i]),
     ];
     final route = voice.route;
-    if (route == null || (targets.isEmpty && rooms.every((r) => r == null))) {
+    final replay = core.inspectionReplay(
+      online: route != null, circles: [for (final c in targets) c.room], spaces: [for (final room in rooms) room?.hubRoom],
+    );
+    if (route == null || !replay.ready) {
       toast(context, 'Wait for the spaces to connect.');
       return;
     }
-    final ids = {
-      for (final c in targets) c.room,
-      for (final room in rooms) ?room?.hubRoom,
-    };
+    // History arrives in bursts for one room. Cache only the last answer
+    // for this immutable selection, with no packet bodies or sender data.
+    String? lastRoom;
+    var accepted = false;
+    bool accepts(String room) {
+      if (lastRoom != room) {
+        accepted = core.inspectionPacket(replay.rooms, room);
+        lastRoom = room;
+      }
+      return accepted;
+    }
     final overlay = Overlay.of(context, rootOverlay: true);
     _watch?.remove();
     _watch?.dispose();
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => _SyncWatch(
-        packets: route.packets.where((p) => ids.contains(p.room)),
+        packets: route.packets.where((p) => accepts(p.room)),
         refresh: () {
           PaintingBinding.instance.imageCache.clear();
           FxCache.clear();
@@ -140,7 +157,7 @@ class _SyncWatchState extends State<_SyncWatch> {
   late final StreamSubscription<Object> _packets;
   late final Timer _tick;
   int _total = 0, _ready = 0, _failed = 0, _received = 0;
-  int _frames = 0, _slow = 0, _peak = 0;
+  core.InspectionTotals _totals = (frames: 0, slow: 0, peak: 0);
   double _hz = 60;
   int _seconds = 0;
   bool _bottom = false;
@@ -151,11 +168,11 @@ class _SyncWatchState extends State<_SyncWatch> {
     _packets = widget.packets.listen((_) => _received++);
     WidgetsBinding.instance.addTimingsCallback(_timings);
     _tick = Timer.periodic(
-      const Duration(milliseconds: 200),
+      Duration(milliseconds: core.panelTiming().status),
       (timer) {
         // Fast feedback on opening, then one update a second for long runs.
-        if (timer.tick <= 5 || timer.tick % 5 == 0) {
-          setState(() => _seconds = timer.tick ~/ 5);
+        if (core.panelSyncTick(timer.tick) case final seconds?) {
+          setState(() => _seconds = seconds);
         }
       },
     );
@@ -185,19 +202,13 @@ class _SyncWatchState extends State<_SyncWatch> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final rate = View.of(context).display.refreshRate;
-    _hz = rate > 0 ? rate : 60;
+    _hz = core.inspectionHz(rate);
   }
 
   void _timings(List<FrameTiming> batch) {
-    for (final frame in batch) {
-      final longest = math.max(
-        frame.buildDuration.inMicroseconds,
-        frame.rasterDuration.inMicroseconds,
-      );
-      _peak = math.max(_peak, longest);
-      if (longest > 1000000 / _hz) _slow++;
-      _frames++;
-    }
+    _totals = core.inspectionFrames(previous: _totals, rate: _hz, batch: [
+      for (final frame in batch) (build: frame.buildDuration.inMicroseconds, raster: frame.rasterDuration.inMicroseconds),
+    ]);
   }
 
   @override
@@ -212,10 +223,15 @@ class _SyncWatchState extends State<_SyncWatch> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final progress = widget.progress;
-    final status = _failed > 0 ? 'Incomplete' : _ready < _total ? 'Syncing' : 'Watching sync';
-    final stats = _frames == 0
+    final status = switch (core.inspectionStatus(total: _total, ready: _ready, failed: _failed)) {
+      core.InspectionStatus.incomplete => 'Incomplete',
+      core.InspectionStatus.syncing => 'Syncing',
+      core.InspectionStatus.watching => 'Watching sync',
+    };
+    final (frames: frames, slow: slow, peak: peak) = _totals;
+    final stats = frames == 0
         ? 'Measuring frames…'
-        : '$_slow/$_frames slow · ${(_peak / 1000).toStringAsFixed(1)} ms peak · ${_hz.round()} Hz';
+        : '$slow/$frames slow · ${(peak / 1000).toStringAsFixed(1)} ms peak · ${_hz.round()} Hz';
     final text = pageText(t, t.fontSize('xs'), color: t.color('app-ink'));
     return SafeArea(
       child: Align(

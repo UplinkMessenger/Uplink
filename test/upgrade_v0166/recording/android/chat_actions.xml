@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="waiting">[{&quot;type&quot;:&quot;chatAction&quot;,&quot;do&quot;:&quot;reply&quot;,&quot;thread&quot;:41,&quot;text&quot;:&quot;Yes, at seven.&quot;},{&quot;type&quot;:&quot;chatAction&quot;,&quot;do&quot;:&quot;read&quot;,&quot;thread&quot;:41},{&quot;type&quot;:&quot;chatAction&quot;,&quot;do&quot;:&quot;mute&quot;,&quot;thread&quot;:41}]</string>
+</map>

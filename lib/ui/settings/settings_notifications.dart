@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -87,6 +88,7 @@ String bubbleSettingHint(String? system, {required bool on}) {
 /// the app run while the phone sleeps ([battery]; null where that can't be told), with a press that asks.
 PaneSection reachSection(AppState app, {required bool? battery, required void Function() askBattery}) {
   final on = KeepRunning.wanted(app);
+  final reach = core.settingsReach(on, battery);
   return PaneSection(
     title: 'While the app is closed',
     children: [
@@ -101,18 +103,18 @@ PaneSection reachSection(AppState app, {required bool? battery, required void Fu
           onCheckedChange: (v) {
             app.setFlag(KeepRunning.key, v);
             // Asked at once where Android would hold the app back: without its leave a call can't ring on a sleeping phone.
-            if (v && battery == false) askBattery();
+            if (core.settingsReach(v, battery).ask) askBattery();
           },
         ),
       ),
-      if (on && battery != null)
+      if (reach.allowed case final allowed?)
         SettingRow(
           key: const ValueKey('stay-reachable-sleep'),
           icon: _icon(Lucide.sunMoon),
           label: KeepRunning.sleepLabel,
-          hint: Text(battery ? KeepRunning.sleepAllowedHint : KeepRunning.sleepHint),
-          value: Text(battery ? 'Allowed' : 'Not allowed'),
-          onPress: battery ? null : askBattery,
+          hint: Text(allowed ? KeepRunning.sleepAllowedHint : KeepRunning.sleepHint),
+          value: Text(allowed ? 'Allowed' : 'Not allowed'),
+          onPress: reach.ask ? askBattery : null,
         ),
     ],
   );
@@ -138,7 +140,7 @@ List<SettingRow> _activitySwitches(AppState app) => [
 List<Widget> _sounds(BuildContext context, SettingsModel m, OpenSettingsSection openSection) {
   final s = Sounds.instance;
   final t = context.tokens;
-  final quiet = pluginPages().where((p) => p.id == 'plugin-quiet' && settingsHere(p, m)).firstOrNull;
+  final quiet = settingsNamed(pluginPages(), 'plugin-quiet', m);
   return [
     if (Sms.remote) ...[
       _NotificationSample(showMessage: m.app.flag('notif_preview')),
@@ -195,11 +197,16 @@ List<Widget> _sounds(BuildContext context, SettingsModel m, OpenSettingsSection 
   ];
 }
 
+core.SettingsNotifications _alerts(SmsStatus? s) => core.settingsNotifications(
+  store: StoreBuild.on, remote: Sms.remote, android: PlatformInfo.isAndroid, permission: s?.notifications,
+);
+
 List<Widget> _notifications(BuildContext context, SettingsModel m, OpenSettingsSection openSection) {
   final app = m.app;
   final s = m.status;
+  final alerts = _alerts(s);
   return [
-    if (!StoreBuild.on && s?.notifications == false)
+    if (alerts.openSettings)
       PaneSection(children: [
         SettingRow(
           icon: _icon(Lucide.bell),
@@ -227,7 +234,7 @@ List<Widget> _notifications(BuildContext context, SettingsModel m, OpenSettingsS
           ),
       ],
     ),
-    if (s != null && !Sms.remote && PlatformInfo.isAndroid) reachSection(app, battery: s.battery, askBattery: () => Sms.instance.askBattery()),
+    if (alerts.showReach) reachSection(app, battery: s!.battery, askBattery: () => Sms.instance.askBattery()),
     if (m.status?.beside ?? false)
       PaneSection(
         title: 'Beside Google Messages',
@@ -293,14 +300,15 @@ class _NotificationSample extends StatelessWidget {
 List<Widget> _androidAlerts(BuildContext context, SettingsModel m) {
   final app = m.app;
   final s = m.status;
+  final alerts = _alerts(s);
   return [
     PaneSection(title: 'Android', children: [
       SettingRow(
         icon: _icon(Lucide.bell),
         label: 'Notifications',
-        hint: s != null && !s.notifications ? const Tr('Android isn\'t letting this app notify you. Tap to allow it.') : null,
+        hint: alerts.request ? const Tr('Android isn\'t letting this app notify you. Tap to allow it.') : null,
         value: s == null && m.waiting('status') ? const BonedText('Allowed', label: null) : Text(s == null ? '' : (s.notifications ? 'Allowed' : 'Off')),
-        onPress: s == null || s.notifications
+        onPress: !alerts.request
             ? null
             : () async {
                 await Sms.instance.requestPermissions();

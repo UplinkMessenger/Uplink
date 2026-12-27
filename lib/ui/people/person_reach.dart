@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 
 import '../../art/app_icon.dart';
@@ -24,36 +25,44 @@ Future<List<Reach>> otherReaches(BlockTarget who) async {
   if (network == null) {
     number = who.id;
   } else {
-    here = network.contacts.where((c) => c.id == who.id).firstOrNull;
+    final listed = network.contacts;
+    final index = core.screenPersonIndex([for (final c in listed) c.id], who.id);
+    here = index == null ? null : listed[index];
     number = here?.number;
   }
   // A network's contact with no number: the phone's contact of the same name gives one, where there is just one.
   final phone = <PhoneContact>[];
-  if (number != null && number.isNotEmpty) {
-    phone.add(PhoneContact(address: number, name: who.name));
-  } else if (!Sms.remote || Sms.can('searchContacts')) {
+  final reach = core.screenReach(number: number, remote: Sms.remote, search: Sms.can('searchContacts'));
+  if (reach.number case final known?) {
+    phone.add(PhoneContact(address: known, name: who.name));
+  } else if (reach.lookup) {
     try {
-      final found = [for (final c in await Sms.instance.searchContacts(who.name)) if ((c['name'] ?? '').trim().toLowerCase() == who.name.trim().toLowerCase()) c];
-      if (found.length == 1 && (found.single['address'] ?? '').isNotEmpty) phone.add(PhoneContact(address: found.single['address']!, name: who.name));
+      final found = await Sms.instance.searchContacts(who.name);
+      final number = core.contactNumber(who.name, [for (final c in found) (name: c['name'] ?? '', address: c['address'] ?? '')]);
+      if (number != null) phone.add(PhoneContact(address: number, name: who.name));
     } catch (_) {}
   }
   final people = gather(phone, contacts);
-  bool isHere(Reach r) => network == null ? r.contact == null && numberKey(r.address) == numberKey(who.id) : r.contact?.network == network.id && r.contact?.id == who.id;
-  // The row this conversation's person is: by this way of reaching them, or by their name for a chat whose contact the
-  // network has not listed.
-  final them = people.where((s) => s.reaches.any(isHere)).firstOrNull ??
-      (here == null ? people.where((s) => s.name.trim().toLowerCase() == who.name.trim().toLowerCase()).firstOrNull : null);
-  if (them == null) return const [];
-  return [for (final r in them.reaches) if (!isHere(r) && !(network != null && r.contact?.network == network.id)) r];
+  final other = core.contactOthers(
+    network: network?.id,
+    id: who.id,
+    name: who.name,
+    listed: here != null,
+    all: [
+      for (final s in people) (name: s.name, reaches: [for (final r in s.reaches) (network: r.contact?.network, id: r.contact?.id ?? r.address!)]),
+    ],
+  );
+  if (other == null) return const [];
+  return [for (final i in other.reaches) people[other.person].reaches[i]];
 }
 
 /// The menu's lines for [reaches]: one a way, each opening a chat with them there.
 List<Choice> reachChoices(BuildContext context, String name, List<Reach> reaches) {
-  final friends = {for (final f in Friends.instance.friends) Friends.digits(f.address)};
+  final friends = core.screenReachFriends([for (final r in reaches) r.address], [for (final f in Friends.instance.friends) f.address]);
   return [
-    for (final r in reaches)
+    for (final (i, r) in reaches.indexed)
       if (r.contact == null)
-        friends.contains(Friends.digits(r.address!))
+        friends[i]
             ? Choice('New chat on Uplink', Lucide.userCheck, () => openReach(context, name, r), hint: '${r.address} · over the internet')
             : Choice('New text message', Lucide.messageSquare, () => openReach(context, name, r), hint: r.address)
       else
@@ -86,7 +95,7 @@ Future<void> openReach(BuildContext context, String name, Reach r) async {
     final account = network.account;
     final chat = await network.chatWith(c);
     if (!context.mounted) return;
-    if (!identical(network, Inbox.instance.named(c.network)) || account != network.account) {
+    if (!core.screenContactCurrent(identical(network, Inbox.instance.named(c.network)), account == network.account)) {
       toast(context, 'The account changed. Choose the contact again.');
       return;
     }
@@ -94,7 +103,9 @@ Future<void> openReach(BuildContext context, String name, Reach r) async {
       toast(context, 'Couldn\'t start a chat with $name on ${network.name}');
       return;
     }
-    openInboxChat(context, network, network.chats.where((x) => x.id == chat).firstOrNull ?? InboxChat(network: network.id, id: chat, title: c.name, date: DateTime.now(), avatar: c.avatar));
+    final chats = network.chats;
+    final index = core.screenPersonIndex([for (final x in chats) x.id], chat);
+    openInboxChat(context, network, index == null ? InboxChat(network: network.id, id: chat, title: c.name, date: DateTime.now(), avatar: c.avatar) : chats[index]);
   } catch (e) {
     if (context.mounted) toast(context, 'Couldn\'t start that chat: ${plainError(e)}');
   }

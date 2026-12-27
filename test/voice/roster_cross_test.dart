@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/roles.dart';
+import '../support/space_store.dart';
 
 /// The browser checks rosters the app signs (website/public/join/voice.js Roster.trusted): this writes a few, signed here, for
 /// tool/voicebench/roster_check.mjs to check there (it runs this first).

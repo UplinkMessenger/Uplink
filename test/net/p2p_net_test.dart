@@ -4,27 +4,33 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show nodeOffered;
 import 'package:ghost_messaging/account/account.dart';
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart' show Buddy;
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/me.dart' show AppMeStore, Me;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore, MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore, MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/kept_files.dart';
 import 'package:ghost_messaging/net/ledger.dart';
+import '../support/release/ledger.dart' show LedgerSent;
+import '../support/release/p2p.dart' show P2pDevice;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/card.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/net/p2p/node_factory.dart' show p2pCoreHere;
 import 'package:ghost_messaging/net/p2p/p2p.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/relay.dart';
 
 import '../support/direct_world.dart' show HandEnd, LinkWords, PlainCarrier;
+import '../support/fake_friends.dart' show Own;
 import '../support/fake_p2p.dart';
 
 /// The direct route as the app holds it (lib/net/net.dart): there only where the build has the core
@@ -246,7 +252,7 @@ void main() {
     expect([card.account, card.device, card.nodeId], [me.id, app.choice('hub_device', ''), p2p.nodeId]);
     expect(card, p2p.card, reason: 'signed through the phone, whose key it is');
     // A phone's policy: the node is not started for any of this.
-    expect([p2p.policy.stayUp, node.starts], [false, 0]);
+    expect([p2p.computer, node.starts], [false, 0]);
 
     // The people the routes reach are four; the friends are two. Only they were told anything, and by the relay's
     // route alone.
@@ -332,8 +338,10 @@ void main() {
 
     // Invisible: no friend's device is let in. Seen again: let in again.
     Net.instance.setMode('invisible');
+    await Net.instance.board!.core.running.settled;
     expect([p2p.mayLink(sam.id), node.allowed], [false, isEmpty]);
     Net.instance.setMode('online');
+    await Net.instance.board!.core.running.settled;
     expect([p2p.mayLink(sam.id), node.allowed.keys], [true, [theirs.nodeId]]);
 
     // Put away, and back on the screen: the direct network knows which, and the node, where it is up, looks at its
@@ -345,6 +353,7 @@ void main() {
     expect(p2p.inUse, isTrue);
     await p2p.up();
     Net.instance.resume(const Duration(minutes: 2));
+    await Net.instance.board!.core.running.settled;
     expect(node.networkChanges, 1);
 
     // The friend by number is one no longer (the phone's own record says so): not a friend to the direct route.
@@ -389,6 +398,7 @@ void main() {
     expect(node.allowed, isEmpty, reason: 'and his device is not let in');
     // Seen again: let in, and told.
     Net.instance.setMode('online');
+    await Net.instance.board!.core.running.settled;
     expect(node.allowed, hasLength(1));
     await _until(() => hub.to.contains(sam.id), 'Sam was told once the person was seen again');
   });
@@ -426,14 +436,14 @@ void main() {
     expect(Net.instance.board!.carriers.map((c) => c.id), ['hub', 'p2p', 'sms']);
   });
 
-  // GMFB-21's copies (lib/friends/friends.dart, copyKind) went by the relay alone. With the relay away they now go
+  // GMFB-21's copies (native/core/src/friends/copies.rs) went by the relay alone. With the relay away they now go
   // straight to the account's other device.
   test('a copy of a friend\'s words reaches the account\'s own other device directly when the relay can\'t be reached', () async {
     // An account on this install: its words where the install keeps its keys, which make the key its devices share.
     final words = AccountCrypto.newWords();
     secrets['account_words'] = words.join(' ');
     final mineKey = Me.mineKeyOf(words);
-    // Sam as a friend by username, as the phone's records say (UsernameChats.states): by the install his key makes.
+    // Sam as a friend by username, as the phone's records say (FriendDirectory.states): by the install his key makes.
     e2e.add({'address': '@sam', 'state': 'on', 'friend': 'yes', 'id': sam.id});
     Net.p2pNode = () => node;
     final hub = PlainCarrier('hub');
@@ -441,10 +451,14 @@ void main() {
     await Net.instance.start(app, carriers: [hub]);
     final p2p = Net.instance.p2p!;
     await _until(() => p2p.loaded && p2p.card != null, 'what the direct network keeps was read');
+    final chats = UsernameChats.app = UsernameChats(seat: Net.instance.board!.core, buddies: () => [Buddy.fromJson(buddy('sam', sam, 'yes'))!]);
+    await chats.open();
     await Friends.instance.start(app);
     addTearDown(() async {
       await Friends.instance.shutdown();
       Friends.instance = null;
+      await chats.close();
+      UsernameChats.app = null;
     });
 
     // The account's other device: a node of its own, whose card it tells through the account's own name.
@@ -465,6 +479,7 @@ void main() {
     // The relay can't be reached. A friend's words come all the same (by whatever way), and are copied on.
     hub.state.value = CarrierState.down;
     final byRelay = hub.to.length;
+    // The friends protocol sends a text. The transport's generic 'words' fixture does not go to friends.
     final words_ = Envelope(kind: 'text', body: {'t': 'see you at 7'}, ack: false);
     hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(keyWith(sam), words_.encode())), from: sam.id);
     await _until(() => taken().isNotEmpty, 'the copy came straight to the other device');
@@ -472,7 +487,7 @@ void main() {
     final packet = Packet.parse(taken().single)!;
     expect([packet.from, packet.sealed], [me.id, true]);
     final copy = Envelope.decode(NetCrypto.open(mineKey, packet.payload)!)!;
-    expect(copy.kind, Friends.copyKind);
+    expect(copy.kind, Own.copy);
     expect([copy.body['a'], copy.body['t'], copy.body['i'], copy.body['o']], ['@sam', 'see you at 7', words_.id, false]);
     expect(hub.to, hasLength(byRelay), reason: 'nothing went by the relay, which was away');
     expect(node.pathTo(other.nodeId!)!.kind, P2pPathKind.direct);
@@ -510,9 +525,15 @@ void main() {
     theirs.allow(p2p.nodeId!, {P2pChannel.packets});
     final ends = <HandEnd>[];
     theirs.opened.listen((s) => ends.add(HandEnd(s, linkKey: LinkWords.linkKey(keyWith(sam)), account: sam.id, node: theirs.nodeId!, them: me.id)));
+    var told = 0;
+    void tell() => told++;
+    Friends.instance.port.changed.addListener(tell);
     expect(await p2p.carrier.send(Peer(id: sam.id, key: keyWith(sam)), Packet.wrap(from: me.id, sealed: true, payload: NetCrypto.seal(keyWith(sam), Envelope(kind: 'ping', ack: false).encode()))), Handed.passed);
     expect(ends.single.proved, isTrue);
     expect(Friends.instance.online, isTrue);
+    await pumpEventQueue();
+    expect(told, isPositive, reason: 'what waits for an answer goes that way now');
+    Friends.instance.port.changed.removeListener(tell);
   });
 
   // The second review: hub_device travels in backed-up choices, so a backup restored onto another device gave the two
@@ -601,19 +622,19 @@ void main() {
     await Net.instance.start(app, carriers: [hub]);
     final ledger = Net.instance.ledger!;
     await _until(() => ledger.loaded && Net.instance.p2p!.loaded, 'read');
-    expect([Net.instance.board!.log, Net.instance.check], [same(ledger), isNotNull]);
+    expect([Net.instance.board!.log, Net.instance.check], [isNull, isNotNull]);
     // To a friend: listed. To someone who has only asked: not.
-    final toSam = Envelope(kind: 'text', body: {'t': 'hi'}), toAsker = Envelope(kind: 'text', body: {'t': 'hi'});
+    final toSam = Envelope(kind: 'words', body: {'t': 'hi'}), toAsker = Envelope(kind: 'words', body: {'t': 'hi'});
     await Net.instance.send(Net.instance.byId(sam.id)!, toSam, only: {'hub'});
     await Net.instance.send(Net.instance.byId(asker.id)!, toAsker, only: {'hub'});
-    expect([for (final x in ledger.sentTo(sam.id)) [x.id, x.via]], [[toSam.id, 'hub']]);
-    expect(ledger.sentTo(asker.id), isEmpty);
+    expect([for (final x in await ledger.sentTo(sam.id)) [x.id, x.via]], [[toSam.id, 'hub']]);
+    expect(await ledger.sentTo(asker.id), isEmpty);
     // The records change (the asker said yes), read again: listed from now, as the records say now.
     buddies[1]['s'] = 'yes';
     await Net.instance.refresh();
-    final again = Envelope(kind: 'text', body: {'t': 'hi again'});
+    final again = Envelope(kind: 'words', body: {'t': 'hi again'});
     await Net.instance.send(Net.instance.byId(asker.id)!, again, only: {'hub'});
-    expect([for (final x in ledger.sentTo(asker.id)) x.id], [again.id]);
+    expect([for (final x in await ledger.sentTo(asker.id)) x.id], [again.id]);
     await ledger.flush();
     expect([for (final name in [Ledger.indexName, Ledger.bookName(sam.id), Ledger.bookName(asker.id)]) await files.read(name)], everyElement(isNotEmpty));
     expect(await files.read(Ledger.bookName(sam.id)), isNot(contains('hi')), reason: 'no words');
@@ -624,7 +645,7 @@ void main() {
     app.set('acct_address', '0x52908400098527886E0F7030069857D2E4169EE7');
     await account.check();
     expect(folder.listSync(), isEmpty);
-    expect(ledger.sentTo(sam.id), isEmpty);
+    expect(await ledger.sentTo(sam.id), isEmpty);
   });
 
   test('where no routes were ever set up, signing out still deletes what the direct network kept', () async {
@@ -692,7 +713,7 @@ void main() {
     expect([made, app.choice(Net.directName, ''), app.choice('net_off', ''), Net.instance.board!.off], [1, 'on', '', isEmpty]);
     expect(Net.instance.board!.carriers.map((c) => c.id), ['hub', 'p2p', 'sms'], reason: 'after the relay\'s, as ever');
     expect(Net.instance.friends.map((p) => p.id), unorderedEquals([sam.id, nell.id]));
-    expect([Net.instance.ledger, Net.instance.check, Net.instance.board!.log], [isNotNull, isNotNull, same(Net.instance.ledger)]);
+    expect([Net.instance.ledger, Net.instance.check, Net.instance.board!.log], [isNotNull, isNotNull, isNull]);
     await _until(() => p2p.loaded && p2p.card != null && hub.to.length >= 2, 'read, and the friends told');
     expect([p2p.on, p2p.carrier.state.value], [true, CarrierState.up]);
     // A friend's device: its card taken, it let in, and a link made for a send (a phone's node comes up for it).
@@ -739,14 +760,19 @@ void main() {
     final url = 'ws://127.0.0.1:${await one.start(port: 0)}/hub';
     addTearDown(one.stop);
     Net.p2pNode = () => node;
-    await Net.instance.start(AppState()..set('net_hub', url));
+    final app = AppState()
+      ..set('net_hub', url)
+      ..set(P2p.helpersName, jsonEncode(['https://stale.example']));
+    await Net.instance.start(app);
     await _until(() => Net.instance.hub!.state.value == CarrierState.up, 'signed in to the relay');
     expect([Net.instance.relayHelpers, Net.instance.p2p], [['https://link.one.example'], null]);
     await Net.instance.setDirect(true);
     final p2p = Net.instance.p2p!;
+    await Net.instance.board!.core.running.settled;
     expect(p2p.helpers, ['https://link.one.example'], reason: 'the relay names them only as the app signs in to it');
     await _until(() => p2p.loaded, 'read');
     await p2p.up();
+    expect(node.configs.first.helpers, ['https://link.one.example'], reason: 'the saved choices must not overwrite the welcome during startup');
     expect(node.config!.helpers, ['https://link.one.example']);
   });
 
@@ -895,7 +921,12 @@ void main() {
     }
     // These tests run on a computer whose builds carry it.
     expect(p2pCoreHere, isTrue);
-    expect(File('lib/net/p2p/node_factory.dart').readAsStringSync(), contains('PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux'));
+    for (final os in ['android', 'macos', 'windows', 'linux']) {
+      expect(nodeOffered(os), isTrue, reason: os);
+    }
+    for (final os in ['ios', 'web', 'unknown']) {
+      expect(nodeOffered(os), isFalse, reason: os);
+    }
     // The iPhone's project links no core (tool/build/build-p2p.sh ios makes one it does not use yet): no Direct offered there.
     for (final f in Directory('ios').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.pbxproj') || f.path.endsWith('Podfile'))) {
       expect(f.readAsStringSync(), isNot(anyOf(contains('GhostP2p'), contains('ghost_p2p'))), reason: f.path);
@@ -930,4 +961,25 @@ class _Gone implements AccountRelay {
   String get hubId => '';
   @override
   Future<Map<String, dynamic>> ask(Map<String, Object?> what) async => {'known': false};
+}
+
+/// Read exactly what the new peer kept, using the earlier app's reader.
+extension on CoreLedger {
+  Future<List<LedgerSent>> sentTo(String account) async {
+    await flush();
+    final raw = await store.read(Ledger.bookName(account));
+    if (raw == null || raw.isEmpty) return const [];
+    final rows = (jsonDecode(raw) as Map)['s'] as List? ?? const [];
+    return rows.map(LedgerSent.fromJson).whereType<LedgerSent>().toList();
+  }
+}
+
+/// Read the saved cards with the previous app's decoder.
+extension on DirectNode {
+  List<P2pDevice> devicesOf(String account) {
+    final raw = keptForTest[P2p.cardsName];
+    if (raw == null || raw.isEmpty) return const [];
+    final kept = (jsonDecode(raw) as Map)[account] as List? ?? const [];
+    return [for (final d in kept) ?P2pDevice.fromJson(d, now: DateTime.now().millisecondsSinceEpoch, known: true)];
+  }
 }

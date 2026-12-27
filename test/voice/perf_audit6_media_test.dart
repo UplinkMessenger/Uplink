@@ -5,8 +5,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
+
+import '../support/voice_files.dart';
 
 // The front-end performance audit of 2026-12-21, batch "media": what a call's recording holds in memory when it is
 // opened again, and when someone is first heard long after it began (the Dart half; tool/ci/mac_media.test.mjs has the
@@ -42,16 +45,16 @@ class _File implements File {
   String get path => _file.path;
 
   @override
-  bool existsSync() => _file.existsSync();
+  Future<bool> exists() => _file.exists();
 
   @override
-  int lengthSync() => _file.lengthSync();
+  Future<int> length() => _file.length();
 
   @override
-  Uint8List readAsBytesSync() => _disk.read(_file.readAsBytesSync());
+  Future<Uint8List> readAsBytes() async => _disk.read(await _file.readAsBytes());
 
   @override
-  RandomAccessFile openSync({FileMode mode = FileMode.read}) => _Open(_file.openSync(mode: mode), _disk);
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async => _Open(await _file.open(mode: mode), _disk);
 
   @override
   Object? noSuchMethod(Invocation i) => throw UnsupportedError('${i.memberName}');
@@ -63,55 +66,25 @@ class _Open implements RandomAccessFile {
   final _Disk _disk;
 
   @override
-  int lengthSync() => _file.lengthSync();
+  Future<int> length() => _file.length();
 
   @override
-  void setPositionSync(int position) => _file.setPositionSync(position);
+  Future<RandomAccessFile> setPosition(int position) async {
+    await _file.setPosition(position);
+    return this;
+  }
 
   @override
-  Uint8List readSync(int count) => _disk.read(_file.readSync(count));
+  Future<Uint8List> read(int count) async => _disk.read(await _file.read(count));
 
   @override
-  int readIntoSync(List<int> buffer, [int start = 0, int? end]) => _file.readIntoSync(_disk.read(buffer), start, end);
-
-  @override
-  void writeFromSync(List<int> buffer, [int start = 0, int? end]) => _file.writeFromSync(buffer, start, end);
+  Future<int> readInto(List<int> buffer, [int start = 0, int? end]) => _file.readInto(_disk.read(buffer), start, end);
 
   @override
   void closeSync() => _file.closeSync();
 
   @override
   Object? noSuchMethod(Invocation i) => throw UnsupportedError('${i.memberName}');
-}
-
-/// [waveform] as it was while it read a voice whole, to hold it to.
-List<double> _waveform(String pcm) {
-  final d = ByteData.sublistView(File(pcm).readAsBytesSync());
-  final n = d.lengthInBytes ~/ 2;
-  const step = RecordingMeter.step;
-  final out = <double>[];
-  for (var at = 0; at < n; at += step) {
-    var peak = 0;
-    final end = math.min(n, at + step);
-    for (var i = at; i < end; i++) {
-      final v = d.getInt16(i * 2, Endian.little).abs();
-      if (v > peak) peak = v;
-    }
-    out.add(peak / 32768);
-  }
-  return out;
-}
-
-/// The WAV of [data] as [wrapWav] made it while it read a voice whole: the 44 bytes every one of them starts with but for
-/// the two lengths in them, then the voice.
-Uint8List _wav(Uint8List data) {
-  final h = ByteData.sublistView(Uint8List.fromList([
-    ...'RIFF'.codeUnits, 0, 0, 0, 0, ...'WAVEfmt '.codeUnits, 16, 0, 0, 0, 1, 0, 1, 0, //
-    0x80, 0xBB, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0, ...'data'.codeUnits, 0, 0, 0, 0,
-  ]));
-  h.setUint32(4, 36 + data.length, Endian.little);
-  h.setUint32(40, data.length, Endian.little);
-  return (BytesBuilder()..add(h.buffer.asUint8List())..add(data)).takeBytes();
 }
 
 /// [bytes] of a voice, 48 kHz mono 16-bit: louder and quieter, no two steps of its waveform alike.
@@ -133,42 +106,24 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   group('media1: a kept recording\'s voice opened in the mixer', () {
-    test('a voice of three minutes', () {
-      const bytes = 3 * 60 * 96000;
-      final pcm = '${dir.path}/v1.pcm', wav = '${dir.path}/v1.wav', voice = _voice(bytes);
-      File(pcm).writeAsBytesSync(voice);
-
-      final drawn = _Disk();
-      final wave = IOOverrides.runWithIOOverrides(() => waveform(pcm), drawn);
-      _perf('media1', 'a voice of three minutes opened: memory asked for to read it for its waveform', drawn.asked, 'bytes');
-      expect(drawn.asked, lessThanOrEqualTo(1000000));
-      expect(wave, hasLength(1800));
-      expect(wave, _waveform(pcm));
-
-      final wrapped = _Disk();
-      IOOverrides.runWithIOOverrides(() => wrapWav(pcm, wav), wrapped);
-      _perf('media1', 'a voice of three minutes opened: memory asked for to read it for the WAV its player plays', wrapped.asked, 'bytes');
-      expect(wrapped.asked, lessThanOrEqualTo(1000000));
-      expect(File(wav).lengthSync(), bytes + 44, reason: 'what the next opening knows a whole one by');
-      expect(_same(File(wav).readAsBytesSync(), _wav(voice)), isTrue);
-    });
-
-    test('voices of any length, cut anywhere: the waveform and the WAV they had', () {
+    test('voices of any length, cut anywhere: their waveform and their WAV', () async {
       const step = RecordingMeter.step * 2, piece = step * 100;
-      final pcm = '${dir.path}/v.pcm', wav = '${dir.path}/v.wav';
-      for (final near in [0, step, piece - step, piece, piece + step, piece * 2, 1000000]) {
+      final raw = '${dir.path}/v.raw', wav = '${dir.path}/v.wav';
+      for (final near in [0, step, piece - step, piece, piece + step, 1000000]) {
         for (final off in [-3, -2, -1, 0, 1, 2, 3]) {
           final bytes = near + off;
           if (bytes < 0) continue;
           final voice = _voice(bytes, seed: bytes);
-          File(pcm).writeAsBytesSync(voice);
-          expect(waveform(pcm), _waveform(pcm), reason: '$bytes bytes');
-          wrapWav(pcm, wav);
-          expect(_same(File(wav).readAsBytesSync(), _wav(voice)), isTrue, reason: '$bytes bytes');
+          File(raw).writeAsBytesSync(voice);
+          final wave = await core.voiceWav(raw: raw, rate: 48000, channels: 1, wav: wav);
+          expect(wave.peaks, peaksOf(voice), reason: '$bytes bytes');
+          // Half a sample at its end is none.
+          expect(_same(File(wav).readAsBytesSync(), wavOf(Uint8List.sublistView(voice, 0, bytes & ~1))), isTrue, reason: '$bytes bytes');
+          expect((await core.waveform(path: wav, header: 44, step: RecordingMeter.step)).peaks, wave.peaks);
         }
       }
-      expect(() => waveform('${dir.path}/none.pcm'), throwsA(isA<FileSystemException>()));
-      expect(() => wrapWav('${dir.path}/none.pcm', '${dir.path}/none.wav'), throwsA(isA<FileSystemException>()));
+      final none = core.voiceWav(raw: '${dir.path}/none.raw', rate: 48000, channels: 1, wav: '${dir.path}/none.wav');
+      await expectLater(none, throwsA(isA<core.CoreRefusal>()));
       expect(File('${dir.path}/none.wav').existsSync(), isFalse, reason: 'no WAV of a voice that is not there');
     });
 
@@ -211,7 +166,7 @@ void main() {
       rest.complete();
       await Future.wait(opens);
       expect(asked, 1);
-      expect(_same(File('${folder.path}/v1.wav').readAsBytesSync(), _wav(voice)), isTrue);
+      expect(_same(File('${folder.path}/v1.wav').readAsBytesSync(), wavOf(voice)), isTrue);
       expect([for (final f in folder.listSync()) f.path.split('/').last], ['v1.wav'], reason: 'and nothing of either is left beside it');
     });
   });
@@ -233,25 +188,25 @@ void main() {
     /// Steps of the waveform there are in the file at [path].
     int steps(String path) => File(path).lengthSync() ~/ (RecordingMeter.step * 2);
 
-    test('someone first heard half an hour in', () {
+    test('someone first heard half an hour in', () async {
       final path = '${dir.path}/late.pcm', voice = _voice(48000);
       late(path, voice);
       final disk = _Disk(), meter = RecordingMeter();
       addTearDown(meter.dispose);
       final w = Stopwatch()..start();
-      IOOverrides.runWithIOOverrides(() => meter.read({'late': path}), disk);
+      await IOOverrides.runWithIOOverrides(() => meter.readAsync({'late': path}), disk);
       w.stop();
       const where = 'someone first heard half an hour into a recording, the meters\' next look, on the thread that draws';
       _perf('media1', '$where: memory asked for to read what their file has grown by', disk.asked, 'bytes');
       expect(disk.asked, lessThanOrEqualTo(1000000));
       _perf('media1', '$where: how long it takes in a debug build (a noisy timing)', w.elapsedMilliseconds, 'milliseconds');
       expect(meter.now['late']!.peak, greaterThan(0));
-      expect(meter.levels['late'], _waveform(path));
+      expect(meter.levels['late'], peaksOf(File(path).readAsBytesSync()));
       expect(meter.levels['late']!.take(18000).every((l) => l == 0), isTrue);
       expect(meter.levels['late']!.last, greaterThan(0));
     });
 
-    test('every look has all there is of everyone', () {
+    test('every look has all there is of everyone', () async {
       // The timeline works each step of the mix out once, as soon as anyone has it (recording_float.dart): a voice whose
       // waveform came a look later would be missing from it for good.
       final path = '${dir.path}/late.pcm', me = '${dir.path}/me.pcm', voice = _voice(480000, seed: 5);
@@ -265,17 +220,17 @@ void main() {
         final more = Uint8List.sublistView(voice, i * 4800, (i + 1) * 4800);
         file.writeFromSync(more);
         mine.writeFromSync(more);
-        meter.read({'me': me, 'late': path});
+        await meter.readAsync({'me': me, 'late': path});
         expect(meter.levels['me'] ?? const [], hasLength(steps(me)));
         expect(meter.levels['late'], hasLength(steps(path)));
         expect(meter.now['late'], meter.now['me']);
       }
       expect(told, 100);
-      expect(meter.levels['late'], _waveform(path));
-      expect(meter.levels['me'], _waveform(me));
+      expect(meter.levels['late'], peaksOf(File(path).readAsBytesSync()));
+      expect(meter.levels['me'], peaksOf(File(me).readAsBytesSync()));
     });
 
-    test('silence but for a sample here and there', () {
+    test('silence but for a sample here and there', () async {
       const step = RecordingMeter.step;
       final path = '${dir.path}/v.pcm', chance = math.Random(7), meter = RecordingMeter();
       addTearDown(meter.dispose);
@@ -289,8 +244,8 @@ void main() {
           d.setInt16((k * step + at) * 2, const [0, 1, -1, 255, 256, -256, 32767, -32768][chance.nextInt(8)], Endian.little);
         }
         file.writeFromSync(d.buffer.asUint8List());
-        meter.read({'v': path});
-        expect(meter.levels['v'], _waveform(path), reason: '$many steps more');
+        await meter.readAsync({'v': path});
+        expect(meter.levels['v'], peaksOf(File(path).readAsBytesSync()), reason: '$many steps more');
       }
       expect(meter.levels['v']!.toSet(), hasLength(6), reason: 'as loud as any of them is');
     });

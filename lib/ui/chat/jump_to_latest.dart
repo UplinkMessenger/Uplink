@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show precisionErrorTolerance;
@@ -342,6 +343,7 @@ class _JumpToLatestState extends State<JumpToLatest> {
   @override
   void didUpdateWidget(JumpToLatest old) {
     super.didUpdateWidget(old);
+    _unreadCount = null;
     if (old.controller != widget.controller) {
       old.controller.removeListener(_scrolled);
       widget.controller.addListener(_scrolled);
@@ -386,6 +388,7 @@ class _JumpToLatestState extends State<JumpToLatest> {
     // Nothing written by anyone yet (or not read yet): what comes later is counted only once something has been seen,
     // so a chat whose messages arrive after it opens does not count them all as new.
     if (newest == null && !_seenKnown) return;
+    _unreadCount = null;
     _seen = newest;
     _seenKnown = true;
   }
@@ -466,15 +469,11 @@ class _JumpToLatestState extends State<JumpToLatest> {
   /// What others wrote after the newest seen at the foot, up to 100 (shown as 99+). None where that one is no longer
   /// held (deleted, or a page of the chat read afresh): better no count than a wrong one, so the walk goes on past the
   /// cap to be sure it is still there.
-  int get _unread {
-    if (!_seenKnown) return 0;
-    var n = 0;
-    for (final id in widget.incoming) {
-      if (id == _seen) return math.min(n, 100);
-      n++;
-    }
-    return _seen == null ? math.min(n, 100) : 0;
-  }
+  int? _unreadCount;
+  int get _unread => _unreadCount ??= core.railUnread(
+    known: _seenKnown, seen: _seen != null,
+    matches: [for (final id in widget.incoming) id == _seen],
+  );
 
   /// The list was moved by anything but the spot being put back: a drag, a mouse wheel or trackpad, the keyboard's Page
   /// Up and Down. A spot still waiting to be put back is the person's to leave now; before, a wheel did not count, and

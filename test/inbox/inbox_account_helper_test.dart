@@ -6,39 +6,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
-import 'package:ghost_messaging/inbox/cookie_paste.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:uplink_core/uplink_core.dart' show LinkedService, cookiesIn, helperLogLine, tokenIn;
+
+import 'map_helper.dart';
 
 /// A stand-in for an account helper (native/bridges/ACCOUNT_HELPERS.md): answers what it is asked, and says what the service
 /// would.
-class FakeHelper implements HelperLink {
-  final asked = <Map<String, Object?>>[];
-  final _out = StreamController<Map<String, Object?>>.broadcast();
-
-  /// What each op answers; throw a [StateError] for the helper's own refusal.
-  Object? Function(Map<String, Object?> r) answer = (_) => null;
+class FakeHelper extends ReplyHelper {
   bool linked = false;
-
-  void event(Map<String, Object?> e) => _out.add(e);
-
   @override
-  Stream<Map<String, Object?>> get heard => _out.stream;
-
-  @override
-  void say(Map<String, Object?> line) {
-    asked.add(line);
-    Map<String, Object?> reply;
-    try {
-      final r = line['op'] == 'status' ? {'linked': linked, 'connected': linked, 'me': 'me-1', 'name': 'Matt', 'handle': linked ? 'matt' : ''} : answer(line);
-      reply = {'id': line['id'], 'ok': true, 'result': r};
-    } on StateError catch (e) {
-      reply = {'id': line['id'], 'ok': false, 'error': e.message};
-    }
-    scheduleMicrotask(() => _out.add(reply));
-  }
-
-  @override
-  Future<void> close() async {}
+  Map<String, Object?> get status => {'linked': linked, 'connected': linked, 'me': 'me-1', 'name': 'Matt', 'handle': linked ? 'matt' : ''};
 
   Iterable<String> get ops => asked.map((r) => '${r['op']}');
 }
@@ -65,17 +43,19 @@ void main() {
 
   const igCurl = "curl 'https://www.instagram.com/api/v1/direct_v2/inbox/' -H 'accept: */*' -H 'cookie: mid=AAA; csrftoken=tok123; ds_user_id=42; sessionid=42%3Aabc%3A7; other=x' --compressed";
 
+  Map<String, String> cookiesOf(String pasted, [Set<String> names = const {}]) => {for (final it in cookiesIn(pasted, [...names])) it.name: it.value};
+
   group('cookies pasted', () {
     test('from a copied request, a header, pairs, or JSON; only those asked for', () {
       const names = {'sessionid', 'csrftoken', 'ds_user_id', 'mid'};
-      expect(cookiesIn(igCurl, names: names), {'mid': 'AAA', 'csrftoken': 'tok123', 'ds_user_id': '42', 'sessionid': '42%3Aabc%3A7'});
-      expect(cookiesIn('Cookie: sessionid=s; csrftoken=c', names: names), {'sessionid': 's', 'csrftoken': 'c'});
-      expect(cookiesIn('sessionid=s; ds_user_id=9', names: names), {'sessionid': 's', 'ds_user_id': '9'});
-      expect(cookiesIn('{"sessionid": "s", "junk": "j"}', names: names), {'sessionid': 's'});
+      expect(cookiesOf(igCurl, names), {'mid': 'AAA', 'csrftoken': 'tok123', 'ds_user_id': '42', 'sessionid': '42%3Aabc%3A7'});
+      expect(cookiesOf('Cookie: sessionid=s; csrftoken=c', names), {'sessionid': 's', 'csrftoken': 'c'});
+      expect(cookiesOf('sessionid=s; ds_user_id=9', names), {'sessionid': 's', 'ds_user_id': '9'});
+      expect(cookiesOf('{"sessionid": "s", "junk": "j"}', names), {'sessionid': 's'});
       // Chrome's -b form, and Windows cmd's escapes.
-      expect(cookiesIn("curl 'https://x' -b 'sessionid=s; csrftoken=c'", names: names), {'sessionid': 's', 'csrftoken': 'c'});
-      expect(cookiesIn('curl ^"https://x^" -H ^"cookie: sessionid=s; csrftoken=c^"', names: names), {'sessionid': 's', 'csrftoken': 'c'});
-      expect(cookiesMissing({'sessionid': 's'}, const ['sessionid', 'csrftoken']), ['csrftoken']);
+      expect(cookiesOf("curl 'https://x' -b 'sessionid=s; csrftoken=c'", names), {'sessionid': 's', 'csrftoken': 'c'});
+      expect(cookiesOf('curl ^"https://x^" -H ^"cookie: sessionid=s; csrftoken=c^"', names), {'sessionid': 's', 'csrftoken': 'c'});
+      expect(instagramService.missing({'sessionid': 's', 'ds_user_id': '9'}), ['csrftoken']);
     });
 
     // What it kept goes.
@@ -88,7 +68,7 @@ void main() {
     });
 
     test('LinkedIn: every cookie of the site, and JSESSIONID without its quotes', () {
-      final got = cookiesIn("curl 'https://www.linkedin.com/voyager/api/x' -H 'cookie: bcookie=\"v=2&abc\"; li_at=AQED; JSESSIONID=\"ajax:123\"; lang=v=2'");
+      final got = cookiesOf("curl 'https://www.linkedin.com/voyager/api/x' -H 'cookie: bcookie=\"v=2&abc\"; li_at=AQED; JSESSIONID=\"ajax:123\"; lang=v=2'");
       expect(got['li_at'], 'AQED');
       expect(got['JSESSIONID'], 'ajax:123');
       expect(got['bcookie'], 'v=2&abc');
@@ -118,20 +98,38 @@ void main() {
       expect(discordService.taken, {'token'});
       expect(xService.taken, {'auth_token', 'ct0', 'twid'});
       expect(slackService.taken, {'d', 'token', 'd-s', 'b'});
-      expect(cookiesIn('token=abc; __dcfduid=x; locale=en', names: discordService.taken!), {'token': 'abc'});
-      expect(cookiesIn('auth_token=a; ct0=c; twid=u; guest_id=g; _ga=t', names: xService.taken!), {'auth_token': 'a', 'ct0': 'c', 'twid': 'u'});
-      expect(cookiesIn('d=xoxd-1; d-s=17; b=bb; _ga=t; OptanonConsent=o', names: slackService.taken!), {'d': 'xoxd-1', 'd-s': '17', 'b': 'bb'});
+      expect(cookiesOf('token=abc; __dcfduid=x; locale=en', discordService.taken!), {'token': 'abc'});
+      expect(cookiesOf('auth_token=a; ct0=c; twid=u; guest_id=g; _ga=t', xService.taken!), {'auth_token': 'a', 'ct0': 'c', 'twid': 'u'});
+      expect(cookiesOf('d=xoxd-1; d-s=17; b=bb; _ga=t; OptanonConsent=o', slackService.taken!), {'d': 'xoxd-1', 'd-s': '17', 'b': 'bb'});
     });
   });
 
   group('a network through its helper', () {
-    Future<(AccountHelper, FakeHelper)> started({bool linked = false, HelperService service = instagramService}) async {
+    Future<(AccountHelper, FakeHelper)> started({bool linked = false, HelperService service = instagramService, AppState? app}) async {
       final helper = FakeHelper()..linked = linked;
-      final n = AccountHelper(service, link: () async => helper, folder: dir.path);
-      await n.start(AppState());
+      final n = AccountHelper(service, link: () async => helper.lines, folder: dir.path);
+      await n.start(app ?? AppState());
       await settle();
       return (n, helper);
     }
+
+    test('an older helper refuses the whole upload before sending an uncaptioned first file', () async {
+      final (n, helper) = await started(linked: true, service: discordService);
+      addTearDown(n.dispose);
+      expect(n.conversationV2, isFalse);
+      var accepted = 0;
+      await expectLater(
+        n.sendFiles(
+          't1', ['first.png', 'second.png'],
+          caption: '  Jo!  ',
+          entities: const [{'user': 'jo', 'start': 2, 'length': 2}],
+          acceptedFile: () => accepted++,
+        ),
+        throwsUnsupportedError,
+      );
+      expect(helper.ops, isNot(contains('send_media')));
+      expect(accepted, 0);
+    });
 
     test('Slack resolves missing names on hover and identifies the signed-in user', () async {
       final (n, helper) = await started(linked: true, service: slackService);
@@ -226,7 +224,7 @@ void main() {
       final n = AccountHelper(discordService, link: () async {
         made++;
         await gate.future;
-        return helper;
+        return helper.lines;
       }, folder: dir.path);
       final first = n.start(AppState()), second = n.start(AppState());
       gate.complete();
@@ -296,7 +294,7 @@ void main() {
       // The service's chats, named by it: a group with no title is its people, never an id.
       expect(n.chats.map((c) => (c.title, c.unread, c.snippet, c.group)), [('Jo Park', 2, 'see you there', false), ('Jo Park, Sam', 0, '', true)]);
       // The cookies are the helper's to keep (its session.json): nothing of them in what this class keeps.
-      n.flush();
+      await n.flush();
       final kept = File('${dir.path}/chats.json');
       expect(kept.existsSync() ? kept.readAsStringSync() : '', isNot(contains('42%3Aabc')));
       n.dispose();
@@ -329,11 +327,13 @@ void main() {
 
       // Sent from here: shown at once, then said back by the service with its own id. One bubble, not two.
       helper.answer = (r) => r['op'] == 'send' ? {'id': 'm2', 'ts': 2000} : null;
+      final states = <String>[];
+      n.addListener(() => states.add(n.messagesOf('t1').last.state));
       final sending = n.send('t1', ' on my way ');
-      expect(n.messagesOf('t1').last.state, 'sending');
       helper.event(msg('t1', 'm2', 'on my way', from: 'me-1', mine: true, ts: 2000));
       await sending;
       await settle();
+      expect(states.first, 'sending');
       expect(n.messagesOf('t1').map((m) => (m.text, m.mine, m.state)), [('coming tonight?', false, 'sent'), ('on my way', true, 'sent')]);
       expect(helper.asked.firstWhere((r) => r['op'] == 'send')['text'], 'on my way');
       expect(n.chats.single.lastFromMe, isTrue);
@@ -469,9 +469,10 @@ void main() {
       // Replying in the thread: sent with the quote that puts it there, and shown in the thread at once while it goes.
       var sends = 0;
       helper.answer = (r) => r['op'] == 'send' ? {'id': '170000001${sends++}.000000', 'ts': 9000 + sends} : null;
-      final sent = n.replyInThread('T1-C1', '1700000001.000000', 'on my way');
-      expect(n.messagesOf('T1-C1').where((m) => m.text == 'on my way').single.thread, '1700000001.000000', reason: 'in its thread while it is still going');
-      await sent;
+      final threads = <String?>[];
+      n.addListener(() => threads.add(n.messagesOf('T1-C1').where((m) => m.text == 'on my way').single.thread));
+      await n.replyInThread('T1-C1', '1700000001.000000', 'on my way');
+      expect(threads.first, '1700000001.000000', reason: 'in its thread while it is still going');
       final send = helper.asked.lastWhere((r) => r['op'] == 'send');
       expect((send['to'], send['text'], (send['quote'] as Map)['id']), ('T1-C1', 'on my way', '1700000001.000000'));
       expect(n.messagesOf('T1-C1').where((m) => m.text == 'on my way').single.thread, '1700000001.000000');
@@ -570,21 +571,21 @@ void main() {
       helper.event({'ev': 'chat', 'id': 't1', 'title': 'Jo Park', 'group': false, 'unread': 1, 'last': 1000});
       helper.event(msg('t1', 'm1', 'hi', ts: 1000));
       await settle();
-      n.flush();
+      await n.flush();
       n.dispose();
 
       final again = FakeHelper()..linked = true;
-      final n2 = AccountHelper(instagramService, link: () async => again, folder: dir.path);
+      final n2 = AccountHelper(instagramService, link: () async => again.lines, folder: dir.path);
       await n2.start(AppState());
       await settle();
       expect(n2.chats.single.title, 'Jo Park');
-      expect(n2.messagesOf('t1').single.text, 'hi');
+      expect((await n2.heldMessages('t1')).single.text, 'hi');
 
       await n2.signOut();
       expect(again.ops, contains('unlink'));
       expect(n2.state, InboxState.signedOut);
       expect(n2.chats, isEmpty);
-      n2.flush();
+      await n2.flush();
       expect(jsonDecode(File('${dir.path}/chats.json').readAsStringSync())['messages'], isEmpty);
       n2.dispose();
     });
@@ -677,7 +678,7 @@ void main() {
           'open' => {'id': 'direct-6'},
           _ => null,
         };
-        final n = AccountHelper(service, link: () async => h, folder: dir.path);
+        final n = AccountHelper(service, link: () async => h.lines, folder: dir.path);
         n.listStore = AppState();
         addTearDown(n.dispose);
         await n.start(AppState());
@@ -723,7 +724,7 @@ void main() {
         'open' => {'id': "${r['team']}-D"},
         _ => null,
       };
-      final n = AccountHelper(slackService, link: () async => helper, folder: dir.path);
+      final n = AccountHelper(slackService, link: () async => helper.lines, folder: dir.path);
       addTearDown(n.dispose);
       final app = AppState();
       n.listStore = app;
@@ -756,7 +757,7 @@ void main() {
         'open' => {'id': 'dm-4'},
         _ => null,
       };
-      final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+      final n = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
       addTearDown(n.dispose);
       await n.start(AppState()..set('discord_workspaces_off', '2'));
       await settle();
@@ -773,7 +774,7 @@ void main() {
 
     test('Slack: the workspace is asked for people, and a chat is opened with one there is none with (GMFB-61)', () async {
       final helper = FakeHelper()..linked = true;
-      final n = AccountHelper(slackService, link: () async => helper, folder: dir.path);
+      final n = AccountHelper(slackService, link: () async => helper.lines, folder: dir.path);
       await n.start(AppState());
       await settle();
       helper.event({'ev': 'chat', 'id': 'T1-D1', 'title': 'Ann Lee', 'group': false, 'members': [{'id': 'UANN', 'name': 'Ann Lee'}], 'unread': 0, 'last': 2});
@@ -805,28 +806,27 @@ void main() {
     // seconds after the last change, however long changes kept coming: with a busy account (names, messages elsewhere,
     // reactions, each a change) a chat read was never written, and the app opened again with it unread.
     test('a chat read is on the disk soon, however many changes keep coming after it', () async {
-      final after = AccountHelper.saveAfter, within = AccountHelper.saveWithin;
-      AccountHelper.saveAfter = const Duration(milliseconds: 150);
-      AccountHelper.saveWithin = const Duration(milliseconds: 500);
-      addTearDown(() {
-        AccountHelper.saveAfter = after;
-        AccountHelper.saveWithin = within;
-      });
-      final (n, helper) = await started(linked: true);
+      final app = AppState();
+      await openChats(app, dir);
+      final (n, helper) = await started(linked: true, app: app);
       helper.event({'ev': 'chat', 'id': 't1', 'title': 'Jo Park', 'group': false, 'unread': 0, 'last': 1000});
       helper.event(msg('t1', 'm1', 'hi', ts: 1000));
       await settle();
       expect(n.chats.single.unread, 1);
       await n.markRead('t1');
-      // Something else changes every 50 ms for two seconds: never 150 ms of quiet.
       for (var i = 0; i < 40; i++) {
         helper.event(msg('t2', 'x$i', 'elsewhere', mine: true, ts: 2000 + i));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
       }
-      // The app is closed without a word (no flush, as a quit gives none) and opened again.
-      final again = FakeHelper()..linked = true;
-      final n2 = AccountHelper(instagramService, link: () async => again, folder: dir.path);
-      await n2.start(AppState());
+      await settle();
+      // The app is closed without a word and opened again.
+      final kept = Directory('${dir.path}/again')..createSync();
+      for (final f in dir.listSync().whereType<File>()) {
+        f.copySync('${kept.path}/${f.uri.pathSegments.last}');
+      }
+      final again = FakeHelper()..linked = true, reopened = AppState();
+      await openChats(reopened, kept);
+      final n2 = AccountHelper(instagramService, link: () async => again.lines, folder: kept.path);
+      await n2.start(reopened);
       await settle();
       expect(n2.chats.where((c) => c.id == 't1').map((c) => c.unread), [0], reason: 'read before the app closed');
       n2.dispose();
@@ -840,7 +840,7 @@ void main() {
       }
       await settle();
       expect(n.messagesOf('t1'), hasLength(450));
-      n.flush();
+      await n.flush();
       final kept = (jsonDecode(File('${dir.path}/chats.json').readAsStringSync())['messages'] as Map)['t1'] as List;
       expect(kept, hasLength(400));
       expect((kept.last as Map)['id'], 'm449');
@@ -858,8 +858,8 @@ void main() {
   });
 
   test('a helper\'s log: warnings and its own request lines are kept, the rest is not', () {
-    expect(helperLogLine('{"level":"info","message":"asked","op":"send","req":4}'), 'info asked op=send req=4');
-    expect(helperLogLine('{"level":"debug","message":"socket frame"}'), isNull);
-    expect(helperLogLine('{"level":"warn","message":"reconnecting","error":"eof"}'), 'warn reconnecting error=eof');
+    expect(helperLogLine(LinkedService.discord, '{"level":"info","message":"asked","op":"send","req":4}'), 'info asked op=send req=4');
+    expect(helperLogLine(LinkedService.discord, '{"level":"debug","message":"socket frame"}'), isNull);
+    expect(helperLogLine(LinkedService.discord, '{"level":"warn","message":"reconnecting","error":"eof"}'), 'warn reconnecting error=eof');
   });
 }

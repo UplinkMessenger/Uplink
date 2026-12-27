@@ -235,7 +235,7 @@ void main() {
       link.said.listen((data) => !first.isCompleted ? first.complete(data) : !second.isCompleted ? second.complete(data) : after.add(data), onDone: done.complete);
       final hello = await first.future.timeout(const Duration(seconds: 5));
       expect(hello, isA<String>(), reason: 'the hub\'s JSON comes as a String');
-      final sig = NetCrypto.sign(keys, [...utf8.encode(HubCarrier.greeting), ...NetCrypto.unhex((jsonDecode(hello as String) as Map)['hello'] as String)]);
+      final sig = NetCrypto.sign(keys, [...utf8.encode('ghost-hub v1 '), ...NetCrypto.unhex((jsonDecode(hello as String) as Map)['hello'] as String)]);
       link.say(jsonEncode({'id': keys.id, 'key': base64Encode(keys.public), 'sig': base64Encode(sig)}));
       return (answer: jsonDecode(await second.future.timeout(const Duration(seconds: 5)) as String) as Map, after: after, done: done.future);
     }

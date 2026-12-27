@@ -80,20 +80,10 @@ jobs:
           GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
         run: flutter build windows --release --build-name="$env:APP_VERSION" --build-number="$env:APP_BUILD" --dart-define="GHOST_BUILD=$env:APP_BUILD" --dart-define="GHOST_VERSION=$env:APP_VERSION" --dart-define="KLIPY_APP_KEY=$env:KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$env:POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$env:WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$env:GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$env:GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$env:GHOST_GCHAT_CLIENT_SECRET"
 
-      - name: Verify bundled message search
+      - name: Verify the core is in it
         shell: pwsh
         run: |
-          if (!(Test-Path build/windows/x64/runner/Release/uplink_compute.dll -PathType Leaf)) { throw 'Missing message search DLL' }
-
-      - name: Build the update engine
-        uses: ./.github/actions/uplink-rust
-        with:
-          crate: native/uplink-update
-          library: uplink_update.dll
-          rebuild: ${{ inputs.rebuild_native || false }}
-
-      - name: Include the update engine
-        run: Copy-Item native/uplink-update/target/release/uplink_update.dll build/windows/x64/runner/Release/uplink_update.dll
+          if (!(Test-Path build/windows/x64/runner/Release/uplink_core.dll -PathType Leaf)) { throw 'The app is without its core' }
 
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names (rustup, on the runner, installs it):

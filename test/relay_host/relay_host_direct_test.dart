@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/p2p/p2p.dart';
+import 'package:ghost_messaging/relay_host/relay_stats.dart' show DriveChoice;
 import 'package:ghost_messaging/relay_host/hosting.dart';
 
 import '../support/direct_world.dart';
@@ -24,13 +25,20 @@ void main() {
   test('a quick phone relay waits for Wi-Fi before dialing and keeps Direct closed', () async {
     final phone = w.install(w.account('hana'), computer: false);
     await phone.start();
+    // The simulated phone's storage is independent of free space on the build machine.
+    const gb = 1000000000;
+    var free = 5 * gb;
     var online = false;
     final host = makeHost(
       Kept(), phone: true, lan: true, p2p: () => phone.p2p,
+      drives: () async => [DriveChoice(mount: '/', path: '/relay', total: 100 * gb, free: free, own: true)],
       addresses: () async => online ? ['192.168.1.2'] : [],
       viaDial: (_) async => throw const SocketException('test link'),
     );
     addTearDown(host.shutdown);
+    expect(await host.prepareForCircles(), 'Free up space on this device or choose another drive in Host Relay.');
+    expect(host.on, isFalse);
+    free = 30 * gb;
     expect(await host.prepareForCircles(), isNull);
     await host.setOn(true);
     expect(host.on, isTrue);

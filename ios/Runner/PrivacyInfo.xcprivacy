@@ -9,8 +9,9 @@
      - not collected: messages, pictures, files, calls and circles, which are sealed end to end on the device and which
        neither the relay nor anyone running it can open.
      The APIs Apple asks a reason for: files' sizes and dates inside the app's own folders (C617.1: the files store,
-     the call recorder, Dart's own File.stat), the app's own settings (CA92.1), and time since the device started, for
-     how long things take inside the app (35F9.1). -->
+     the call recorder, Dart's own File.stat), the app's own settings (CA92.1), time since the device started, for how
+     long things take inside the app (35F9.1), and the room on the disk, looked at before the conversations are moved
+     to where the core keeps them (E174.1: with too little the app says so). -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
@@ -166,6 +167,14 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>35F9.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
 			</array>
 		</dict>
 	</array>

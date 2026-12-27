@@ -1,3 +1,5 @@
+import '../support/home_records.dart';
+import '../support/listed_friends.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,10 +14,8 @@ import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/home_record.dart';
-import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/add_me.dart';
@@ -54,42 +54,18 @@ class _Relay {
   }
 }
 
-/// Friends as the phone keeps them, over the app's own routes ([Net.instance]) for where anyone lives.
-class _Friends implements BuddiesPort, BuddiesAcross {
-  _Friends(this.list);
-  String list;
+/// The friends are fixtures, but the current relay itself announces whether it federates.
+class _RelayFriends extends ListedFriends implements BuddiesAcross {
+  _RelayFriends(Iterable<Buddy> list, String id) : super(list, 'alex', id);
+
   @override
-  Homes? get homes => Net.instance.homes;
+  bool get relayTalks => Net.instance.hub?.relay?.fed ?? false;
   @override
-  Listenable get homesChanged => Net.instance;
+  String? refusedWhy(String id) => Net.instance.hub?.refusedWhy[id];
   @override
-  bool passedOn(String id) => false;
+  String recall(String key) => Net.instance.recall(key);
   @override
-  String? refusedWhy(String id) => null;
-  @override
-  String recall(String key) => '';
-  @override
-  void remember(String key, String value) {}
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => '';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
+  void remember(String key, String value) => Net.instance.remember(key, value);
 }
 
 Future<void> _until(bool Function() ok, String what) async {
@@ -214,17 +190,19 @@ void main() {
     }
     await _until(() => one.hub.seenOf(maya.id) != null && one.hub.seenOf(anna.id) != null, 'the relay never saw them go');
     // Maya has since moved to another relay, as her record says; Anna lives on this one.
-    final moved = (await HomeRecord.make(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
-    final here = (await HomeRecord.make(anna, addresses: [one.url], count: 1)).toJson();
-    Buddies.instance = Buddies(_Friends(jsonEncode([
-      Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved).toJson(),
-      Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here).toJson(),
-    ])));
+    final moved = (await homeRecord(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
+    final here = (await homeRecord(anna, addresses: [one.url], count: 1)).toJson();
+    Buddies.instance = Buddies(_RelayFriends([
+      Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved),
+      Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here),
+    ], keys.id), seat: Net.instance.board!.core);
     addTearDown(() {
       Buddies.instance.dispose();
       Buddies.instance = null;
     });
     await Buddies.instance.start();
+    await pumpEventQueue();
+    expect(Buddies.instance.relayTalks, isTrue);
     expect([for (final b in Buddies.instance.friends) Buddies.instance.elsewhere(b)], [true, false]);
     // Asked of the relay for both, as an app from before would: it says when it last saw each.
     Net.instance.watchToo([maya.id, anna.id]);
@@ -254,7 +232,7 @@ void main() {
     });
 
     test('the add-friend screen, an add-me link on a relay of one\'s own, a friend\'s card and a call say what is true', () {
-      expect(addFriendWords('matt'), 'Type their username. For someone on another relay, add the relay after it: @name@their.relay. You\'re @matt.');
+      expect(addFriendWords(), 'For someone on another relay, type @name@their.relay');
       expect(addUnreachedWords('maya@relay.example'), 'Found @maya@relay.example, but your relay doesn\'t pass messages to theirs yet. The request is kept, and sent again by itself for two weeks.');
       expect(addUnreachedWords('maya@relay.example', 'their relay would not take it'), 'Found @maya@relay.example, but their relay would not take it. The request is kept, and sent again by itself for two weeks.');
       final link = addMeElsewhereWords('wss://relay.example.com/hub', 'maya');

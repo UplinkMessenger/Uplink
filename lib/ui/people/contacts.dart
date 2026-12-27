@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -33,6 +34,10 @@ import 'username_friends.dart';
 import '../motion/motion.dart';
 
 part 'contact_views.dart';
+
+core.ScreenContact _contactFacts(Someone s) => (
+  friend: s.friend, inPhone: s.inPhone, routes: [for (final r in s.reaches) r.kind],
+);
 
 /// One query and one network selection across all three views.
 class ContactsScreen extends StatefulWidget implements UsagePage {
@@ -108,7 +113,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
       unawaited(_openOn(c));
     } else {
       // A friend by username's name is theirs, not a contact's, and goes with them.
-      unawaited(_open(Person(address: r.address!, name: s.inPhone || r.address!.startsWith('@') ? s.name : null, photo: s.photo)));
+      unawaited(_open(Person(address: r.address!, name: core.screenContactName(s.inPhone, r.address!) ? s.name : null, photo: s.photo)));
     }
   }
 
@@ -126,19 +131,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   /// A selected service is an explicit choice of where to write.
   /// Long-press still offers all the routes.
-  List<Reach> _routes(Someone s) {
-    final ways = [for (final r in s.reaches) if (r.contact != null || s.friend || _search.hasPhone) r];
-    if (_search.filter == 'all') return ways;
-    final kind = _search.filter == 'friends' ? 'phone' : _search.filter;
-    return ways.where((r) => r.kind == kind).toList();
+  List<Reach> _routes(Someone s, {String? filter}) {
+    final rows = core.screenRoutes(person: _contactFacts(s), filter: filter ?? _search.filter, phone: _search.hasPhone);
+    return [for (final i in rows) s.reaches[i]];
   }
 
   /// A line for each way to write to [s], with the way's own mark.
   List<Choice> _ways(Someone s) => [
-        for (final r in s.reaches)
-          if (r.contact == null && (s.friend || _search.hasPhone))
+        for (final r in _routes(s, filter: 'all'))
+          if (r.contact == null)
             Choice(s.friend ? 'Uplink' : 'Text message', s.friend ? Lucide.userCheck : Lucide.messageSquare, () => _reach(s, r), hint: s.friend ? '${r.address} · over the internet' : r.address)
-          else if (r.contact != null)
+          else
             Choice(
               Inbox.instance.named(r.contact!.network)?.name ?? r.contact!.network,
               Lucide.messageSquare,
@@ -149,20 +152,19 @@ class _ContactsScreenState extends State<ContactsScreen> {
       ];
 
   /// Someone's menu, from a finger held on their row or a mouse's other button: each way to write to them, their
-  /// number to copy, and Block or Unblock for a number the phone can block (lib/ui/people/blocking.dart).
+  /// number to copy, and Block for a number the phone can block (lib/ui/people/blocking.dart), undone in Blocked.
   void _menu(Someone s) {
-    final number = s.number;
-    // An Uplink friend (an `@username` here): blocked in one step, as from their card (App Review 1.2).
-    final buddy = number != null && number.startsWith('@') ? Buddies.instance.standingFor(number) : null;
+    final menu = core.screenContactMenu(s.number, Sms.can('setBlocked'));
+    final number = menu.copy;
+    final buddy = menu.username == null ? null : Buddies.instance.standingFor(menu.username!);
     showChoices(context, title: s.name, choices: [
       ..._ways(s),
-      if (number != null && number.isNotEmpty)
-        Choice(number.startsWith('@') ? 'Copy username' : 'Copy number', Lucide.copy, () {
+      if (number != null)
+        Choice(menu.username != null ? 'Copy username' : 'Copy number', Lucide.copy, () {
           Clipboard.setData(ClipboardData(text: number));
           toast(context, 'Copied');
         }, hint: number),
-      if (number != null && number.isNotEmpty && !number.startsWith('@') && Sms.can('setBlocked'))
-        Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.number(number, s.name)), danger: true),
+      if (menu.blockNumber) blockChoice(context, BlockTarget.number(number!, s.name), blocked: false),
       if (buddy != null)
         Choice('Block', Lucide.ban, () => unawaited(askBlockGhost(context, id: buddy.id, username: buddy.username, name: buddy.name, key: buddy.key)), danger: true),
     ]);
@@ -182,7 +184,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.of(context);
-    final view = _ContactView.values.where((v) => v.name == app.choice('contacts_view', '')).firstOrNull ?? _ContactView.directory;
+    final view = _ContactView.values.byName(core.screenContactView(app.choice('contacts_view', '')));
     return LayoutBuilder(builder: (context, bounds) {
       final wide = bounds.maxWidth >= 760;
       return GhostPage(

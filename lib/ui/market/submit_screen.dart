@@ -9,6 +9,7 @@
 /// whether it would take the plugin at all (route 8's check: the id, the username, the quotas).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -48,44 +49,36 @@ import 'my_submissions.dart';
 import 'try_pack.dart';
 import '../../l10n/words.dart';
 
-/// Where the form is drawn, as it decides what it offers: Android and a Mac choose files; Windows has no picture panel;
-/// a computer pastes pictures.
-String get _platform => SubmitPluginScreen.debugPlatform ?? (PlatformInfo.isAndroid ? 'android' : (PlatformInfo.isMacOS ? 'macos' : (PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isIOS ? 'ios' : 'linux'))));
-bool get _canPickFile => SubmitPluginScreen.debugPlatform == null ? canPickPluginFile : (_platform == 'android' || _platform == 'macos');
-bool get _canChoosePicture => _platform != 'windows';
-bool get _computer => SubmitPluginScreen.debugPlatform == null ? Sms.computer : (_platform == 'macos' || _platform == 'windows' || _platform == 'linux');
-
-/// The fields a check's issue belongs under, by the first part of its path; anything else is the plugin's own (its id,
-/// rules, permissions, settings), under "The plugin".
-const Map<String, String> _sectionOf = {
-  'name': 'listed', 'tagline': 'listed', 'description': 'listed', 'icon': 'listed', 'symbol': 'listed', 'hue': 'listed', 'shelf': 'listed', 'labels': 'listed',
-  'version': 'version', 'whatsNew': 'version', 'support': 'version', 'minApp': 'version',
-  'shots': 'shots',
-  'developer': 'send',
-};
-
-/// The form's name for the field at [path], for the list of problems.
-String _fieldName(String path) {
-  final top = path.split(RegExp(r'[.\[]')).first;
-  return switch (top) {
-    'name' => 'Name',
-    'tagline' => 'Short line',
-    'description' => 'Description',
-    'icon' => 'Icon',
-    'hue' => 'Colour',
-    'shelf' => 'Category',
-    'labels' => 'Tags',
-    'version' => 'Version',
-    'whatsNew' => 'What\'s new',
-    'support' => 'Help link or email',
-    'shots' => 'Screenshots',
-    'developer' => 'Username',
-    _ => 'The plugin',
-  };
+core.AuthorChooser get _chooser {
+  final debug = SubmitPluginScreen.debugPlatform;
+  return core.authorChooser(
+    platform: debug ?? PlatformInfo.operatingSystem,
+    simulated: debug != null, files: debug == null && canPickPluginFile, computer: debug == null && Sms.computer,
+  );
 }
 
-/// [i]'s words without the path the checker puts in front of them, for under the field it is about.
-String _bare(PackIssue i) => i.path.isNotEmpty && i.message.startsWith('${i.path}: ') ? i.message.substring(i.path.length + 2) : i.message;
+/// The form's name for the issue's field.
+String _fieldName(String field) => switch (field) {
+  'name' => 'Name',
+  'tagline' => 'Short line',
+  'description' => 'Description',
+  'icon' => 'Icon',
+  'hue' => 'Colour',
+  'shelf' => 'Category',
+  'labels' => 'Tags',
+  'version' => 'Version',
+  'whatsNew' => 'What\'s new',
+  'support' => 'Help link or email',
+  'shots' => 'Screenshots',
+  'developer' => 'Username',
+  _ => 'The plugin',
+};
+
+/// The same field label and explanation below the field and in the list above Send.
+String submissionIssue(PackIssue issue) {
+  final problem = core.authorIssueText(path: issue.path, code: issue.code, message: issue.message);
+  return '${_fieldName(problem.field)}: ${problem.detail ?? 'is needed.'}';
+}
 
 /// A loaded pack in a few words: its id and version, then how many tag rules, tabs, kinds and buttons it has.
 String packSummary(PluginPack p) {
@@ -93,7 +86,8 @@ String packSummary(PluginPack p) {
   if (p.mcp != null) return '${p.id} · ${p.version} · MCP images';
   if (p.core != null) return '${p.id} · ${p.version} · Built-in ${p.name} feature';
   String n(int count, String one, String many) => '$count ${count == 1 ? one : many}';
-  final tabs = p.rules.sections.where((s) => s.kind == 'tab').length, kinds = p.rules.sections.length - tabs;
+  final sections = marketTabs(p);
+  final tabs = sections.tabs, kinds = sections.kinds;
   return [
     '${p.id} · ${p.version}',
     if (p.form case final form?) n(form.fields.length, 'form field', 'form fields')
@@ -103,21 +97,12 @@ String packSummary(PluginPack p) {
 }
 
 /// Leave malformed input for the form to explain instead of overwriting it.
-bool needsVersionBump(String version, String current) =>
-    packVersionPattern.hasMatch(version) &&
-    packVersionPattern.hasMatch(current) &&
-    compareVersions(version, current) <= 0;
+bool needsVersionBump(String version, String current) => core.authorVersion(value: version, current: current, approved: false).bump;
+String nextVersion(String version) => core.authorVersion(value: version, approved: false).next;
 
-/// [version] with its last part one higher (1.2.3 → 1.2.4), or as it is where it isn't a version.
-String nextVersion(String version) {
-  final m = packVersionPattern.firstMatch(version);
-  if (m == null) return version;
-  final patch = int.parse(m.group(3)!);
-  // A patch component is limited to five digits. Leave the choice of a
-  // new minor or major version to the author when that range is exhausted.
-  if (patch == 99999) return version;
-  return '${m.group(1)}.${m.group(2)}.${patch + 1}';
-}
+core.AuthorEarlier _earlier(SubmissionView s) => (
+  plugin: s.plugin, shots: s.shots, listed: s.listing != null, approved: s.status == 'approved',
+);
 
 /// One of the form's screenshots: new bytes the app made (a plain PNG), or one kept from an earlier submission of the
 /// plugin by its SHA-256, its thumbnail fetched once (route 12).
@@ -187,7 +172,8 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   /// The pack as loaded from its file, and its JSON, which every send starts from a deep copy of.
   PluginPack? _pack;
-  Map<String, Object?> _base = const {};
+  String _base = '';
+  core.AuthorForm? _authorForm;
 
   /// What was wrong with a file that didn't load at all.
   List<PackIssue> _fileIssues = const [];
@@ -229,13 +215,24 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     // What route 9 says of this developer (blocked, their plugins' versions, earlier screenshots), read again now.
     if (_api.signer != null) unawaited(_market.readMine().then((_) => _changedLater()));
     final asked = widget.startFor == null ? null : InstalledPlugins.instance.devOf(widget.startFor!);
-    if (widget.start == null && asked != null && asked.pack == null) {
-      _fileIssues = asked.issues.isEmpty ? [PackIssue('invalid', '', '${asked.id}\'s newest copy doesn\'t load: see its problems in Settings › Developer.')] : asked.issues;
-      return;
-    }
     final remembered = _market.submitting;
-    final start = widget.start ?? (remembered == null ? null : (InstalledPlugins.instance.devOf(remembered.id)?.pack ?? remembered));
-    if (start != null) _apply(start, startVersion: widget.start != null ? widget.startVersion : null);
+    final device = remembered == null ? null : InstalledPlugins.instance.devOf(remembered.id)?.pack;
+    switch (core.authorStart(
+      given: widget.start != null, broken: asked != null && asked.pack == null,
+      kept: remembered != null, device: device != null,
+    )) {
+      case core.AuthorStart.given:
+        _apply(widget.start!, startVersion: widget.startVersion);
+      case core.AuthorStart.broken:
+        final draft = asked!;
+        _fileIssues = draft.issues.isEmpty ? [PackIssue('invalid', '', '${draft.id}\'s newest copy doesn\'t load: see its problems in Settings › Developer.')] : draft.issues;
+      case core.AuthorStart.device:
+        _apply(device!);
+      case core.AuthorStart.kept:
+        _apply(remembered!);
+      case core.AuthorStart.none:
+        return;
+    }
   }
 
   /// Written to disk as the app goes to the background: Android may end it there, Choose a picture's picker among the
@@ -260,10 +257,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   void _changedLater() {
     if (!mounted) return;
     final pack = _pack, current = _current;
-    final bump = pack != null && current != null && !_changed.contains('version') && needsVersionBump(_version.text.trim(), current);
-    if (bump) _version.text = nextVersion(current);
+    final bump = core.authorBump(loaded: pack != null, current: current, changed: _changed.toList(), value: _version.text);
+    if (bump != null) _version.text = bump;
     setState(_reparse);
-    if (bump) {
+    if (bump != null) {
       _keep();
       unawaited(_maybeCheck());
     }
@@ -302,41 +299,34 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   /// The form filled from [pack]: each field from the draft kept for its id where the person changed it there, else
   /// from the file; the notes, the listing switch, the agreement and the screenshots from the draft where there is one.
   void _apply(PluginPack pack, {String? startVersion}) {
-    final d = _market.draftOf(pack.id);
-    bool mine(String field) => d != null && d.changed.contains(field);
+    final saved = _market.draftOf(pack.id);
+    _base = jsonEncode(pack.json);
+    final opened = core.authorOpen(
+      base: _base, draft: saved == null ? null : jsonEncode(saved.toJson()), current: _market.currentVersionOf(pack.id),
+      start: startVersion, from: widget.from == null ? null : _earlier(widget.from!),
+      earlier: [for (final s in _market.mine?.submissions ?? const <SubmissionView>[]) _earlier(s)],
+    )!;
+    final d = SubmitDraft.fromJson(jsonDecode(opened.fields) as Map);
     _pack = pack;
     _market.submitting = pack;
     _fileIssues = const [];
-    _base = (jsonDecode(jsonEncode(pack.json)) as Map).cast<String, Object?>();
-    _changed = {...?d?.changed};
-    _name.text = mine('name') ? d!.name ?? pack.name : pack.name;
-    _tagline.text = mine('tagline') ? d!.tagline ?? pack.tagline : pack.tagline;
-    _description.text = mine('description') ? d!.description ?? pack.description : pack.description;
-    _icon = mine('icon') ? d!.icon : (pack.json['icon'] is String ? pack.json['icon'] as String : null);
-    _hue = mine('hue') ? d!.hue ?? pack.hue : pack.hue;
-    _shelf = mine('shelf') ? d!.shelf ?? pack.shelf : pack.shelf;
-    _labels = mine('labels') ? [...?d!.labels] : [...pack.labels];
-    final current = _market.currentVersionOf(pack.id);
-    _version.text = mine('version') ? d!.version ?? pack.version : (startVersion ?? (current != null && needsVersionBump(pack.version, current) ? nextVersion(current) : pack.version));
-    _whatsNew.text = mine('whatsNew') ? d!.whatsNew ?? '' : (pack.whatsNew ?? '');
-    _support.text = mine('support') ? d!.support ?? '' : (pack.support ?? '');
-    _notes.text = d?.notes ?? '';
-    _list = d?.list ?? true;
-    _agree = d?.agree ?? false;
-    if (mine('shots')) {
-      _shots = [for (final s in d!.shots) if (s.keep != null) _Shot.kept(s.keep!) else if (s.bytes != null) _Shot.fresh(s.bytes!)];
-    } else {
-      // A new version of a plugin starts with the screenshots it has, kept by their SHA-256 so an update never empties
-      // "How it looks": those its package names that an earlier submission of it holds (a submission's own package
-      // names exactly its screenshots), else those of the submission "Submit a new version" was pressed on, or of its
-      // current version. A hash no earlier submission holds can't be kept, and is left out.
-      final holders = [?widget.from, ...?_market.mine?.submissions.where((s) => s.plugin == pack.id)];
-      final known = {for (final h in holders) ...h.shots};
-      final named = [for (final sha in pack.shots) if (known.contains(sha)) sha];
-      final earlier = widget.from ?? holders.where((s) => s.shots.isNotEmpty && (s.listing != null || s.status == 'approved')).firstOrNull;
-      final kept = named.isNotEmpty ? named : (earlier?.plugin == pack.id ? earlier!.shots : const <String>[]);
-      _shots = [for (final sha in kept.take(PackLimits.shots)) _Shot.kept(sha)];
-    }
+    _changed = {...d.changed};
+    _name.text = d.name ?? '';
+    _tagline.text = d.tagline ?? '';
+    _description.text = d.description ?? '';
+    _icon = d.icon;
+    _hue = d.hue ?? pack.hue;
+    _shelf = d.shelf ?? pack.shelf;
+    _labels = [...?d.labels];
+    _version.text = d.version ?? pack.version;
+    _whatsNew.text = d.whatsNew ?? '';
+    _support.text = d.support ?? '';
+    _notes.text = d.notes;
+    _list = d.list;
+    _agree = d.agree;
+    _shots = opened.ownShots ? [
+      for (final shot in saved!.shots) if (shot.keep != null) _Shot.kept(shot.keep!) else if (shot.bytes != null) _Shot.fresh(shot.bytes!),
+    ] : [for (final sha in opened.keep) _Shot.kept(sha)];
     _check = null;
     _checked = false;
     _checkedVersion = null;
@@ -352,12 +342,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   /// A kept screenshot's thumbnail: route 12 for an earlier submission that holds it, shown only where its bytes are it.
   Future<void> _thumbOf(_Shot s) async {
     final holders = [?widget.from, ...?_market.mine?.submissions];
-    for (final h in holders) {
-      final n = h.shots.indexOf(s.sha);
-      if (n < 0) continue;
+    for (final location in core.authorPictures(s.sha, [for (final h in holders) h.shots])) {
       try {
-        final bytes = await _api.submissionShot(h.sid, n);
-        if (sha256Hex(bytes) != s.sha || !mounted) continue;
+        final bytes = await _api.submissionShot(holders[location.submission].sid, location.shot);
+        if (!core.marketMatches(s.sha, bytes) || !mounted) continue;
         setState(() => s.bytes = bytes);
         return;
       } catch (_) {}
@@ -373,6 +361,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         _fileIssues = parse.errors.isEmpty ? parse.issues : parse.errors.toList();
         _pack = null;
         _parse = null;
+        _authorForm = null;
       });
       return;
     }
@@ -382,18 +371,20 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   /// Loads [pack], asking first where it is another plugin than the one in the form.
   Future<void> _loadPack(PluginPack pack) async {
     final had = _pack;
-    if (had != null && had.id != pack.id) {
+    final replacing = core.authorReplacing(had?.id, pack.id);
+    if (replacing) {
+      final previous = had!;
       var again = false;
-      await showChoices(context, title: 'Start again with ${pack.id}? What you filled in for ${had.id} is kept for when you load it again.', choices: [
+      await showChoices(context, title: 'Start again with ${pack.id}? What you filled in for ${previous.id} is kept for when you load it again.', choices: [
         Choice('Start again with ${pack.id}', Lucide.rotateCcw, () => again = true),
-        Choice('Keep ${had.id}', Lucide.x, () {}),
+        Choice('Keep ${previous.id}', Lucide.x, () {}),
       ]);
       if (!again || !mounted) return;
     }
     // What the form holds now is kept first: a corrected copy of the same plugin takes it back. Another plugin's is
     // written to disk too, as the sheet promised: the form writes only the plugin it holds when it goes, so what was
     // typed for this one was in memory alone, and gone with the app (review, 2026-11-20).
-    _keep(toDisk: had != null && had.id != pack.id);
+    _keep(toDisk: replacing);
     if (!mounted) return;
     setState(() {
       _refused = null;
@@ -416,10 +407,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   Future<void> _pasted() async {
     final data = await Clipboard.getData('text/plain');
-    final text = data?.text?.trim() ?? '';
+    final bytes = core.authorPaste(data?.text);
     if (!mounted) return;
-    if (text.isEmpty) return toast(context, 'Copy the plugin\'s words first, then paste them here.');
-    await _loadBytes(utf8.encode(text));
+    if (bytes == null) return toast(context, 'Copy the plugin\'s words first, then paste them here.');
+    await _loadBytes(bytes);
   }
 
   void _fromDev() {
@@ -441,37 +432,13 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     return u == null ? null : tidyHandle(u);
   }
 
-  /// The loaded pack's JSON, a deep copy, with the form's fields set: what is sent.
-  Map<String, Object?> _merged() {
-    final m = (jsonDecode(jsonEncode(_base)) as Map).cast<String, Object?>();
-    m['name'] = _name.text.trim();
-    m['tagline'] = _tagline.text.trim();
-    // Line ends one kind: a description pasted from Windows held \r, which the format refuses, unseen (review, 2026-11-20).
-    m['description'] = marketWords(_description.text);
-    if (_icon == null) {
-      m.remove('icon');
-    } else {
-      m['icon'] = _icon;
-    }
-    m['hue'] = _hue;
-    m['shelf'] = _shelf;
-    m['labels'] = [..._labels];
-    m['version'] = _version.text.trim();
-    final news = marketWords(_whatsNew.text);
-    if (news.isEmpty) {
-      m.remove('whatsNew');
-    } else {
-      m['whatsNew'] = news;
-    }
-    m['support'] = _support.text.trim();
-    final who = _username;
-    if (who != null) m['developer'] = who;
-    m['shots'] = [for (final s in _shots) s.sha];
-    return m;
-  }
-
   void _reparse() {
-    _parse = _pack == null ? null : parsePackJson(_merged(), appVersion: appVersion, submission: true);
+    final form = _authorForm = _pack == null ? null : core.authorForm(
+      base: _base, fields: jsonEncode(_draft().toJson()), user: _username,
+      shots: [for (final shot in _shots) shot.sha], app: appVersion, current: _current,
+      available: core.authorAvailable(_api.signer != null, _serverOther),
+    );
+    _parse = form == null ? null : checkedPack(form.check, utf8.encode(form.merged));
   }
 
   /// The version the Marketplace holds as current for the loaded plugin, where it has one.
@@ -482,14 +449,13 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   List<String> get _formProblems {
     final out = <String>[];
     final current = _current;
-    final version = _version.text.trim();
-    if (current != null && needsVersionBump(version, current)) out.add('Version: higher than $current, the version listed.');
-    if (current != null && _whatsNew.text.trim().isEmpty) out.add('What\'s new: say what\'s new in this version.');
+    if (_authorForm?.versionNeeded == true) out.add('Version: higher than $current, the version listed.');
+    if (_authorForm?.newsNeeded == true) out.add('What\'s new: say what\'s new in this version.');
     final check = _check;
     if (check != null) out.add(check.message);
     // The notes are held to a plugin's own rule for words by the relay, which answers a slip with "Something in that
     // isn't right." alone: said here, under its name (review, 2026-11-20).
-    final notes = marketWordsProblem(marketWords(_notes.text), MarketMost.notes);
+    final notes = _authorForm?.notesProblem == null ? null : marketWordsProblem(marketWords(_notes.text), MarketMost.notes);
     if (notes != null) out.add('Notes: $notes');
     return out;
   }
@@ -498,7 +464,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   bool get _serverOther => marketHubIsOther(widget.hub);
 
-  bool get _ready => _pack != null && !_sending && !_sent && _agree && !_serverOther && _errors.isEmpty && _formProblems.isEmpty && _parse?.canonical != null && _api.signer != null && _username != null;
+  bool get _ready => core.authorReady(
+    ready: _authorForm?.ready == true, sending: _sending, sent: _sent, refused: _check != null,
+    valid: _parse?.ok == true, other: _serverOther, identity: _api.signer != null,
+  );
 
   /// A field the person changed: kept as theirs, the form checked again, and the Marketplace asked again where it was
   /// the version.
@@ -520,22 +489,23 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   Future<void> _maybeCheck({bool force = false}) async {
     final parse = _parse;
     final bytes = parse?.canonical;
-    if (_pack == null || bytes == null || _api.signer == null || _serverOther) return;
-    final version = _version.text.trim();
-    if (!packVersionPattern.hasMatch(version)) return;
-    final sha = sha256Hex(bytes);
-    final sentAlready = _check?.code == 'duplicate' && sha != _checkedSha;
-    final again = (_checkWasIncomplete && parse!.errors.isEmpty) || sentAlready || force;
-    if (_checkedVersion == version && !again) return;
-    _checkedVersion = version;
+    if (bytes == null) return;
+    final sha = _authorForm!.check.sha256!;
+    final plan = core.authorProbe((
+      loaded: _pack != null, identity: _api.signer != null, other: _serverOther,
+      value: _version.text, previous: _checkedVersion, hash: sha, checkedHash: _checkedSha,
+      refusal: _check?.code, incomplete: _checkWasIncomplete, clean: parse!.errors.isEmpty, force: force,
+    ));
+    if (plan == null) return;
+    _checkedVersion = plan.version;
     _checkedSha = sha;
     _checkWasIncomplete = false;
     final mine = ++_checks;
     setState(() {
       _checking = true;
       // Not these bytes' refusal any more: Send is the Marketplace's to judge again.
-      if (sentAlready || force) _check = null;
-      if (force) _unreachable = false;
+      if (plan.clearRefusal) _check = null;
+      if (plan.clearOffline) _unreachable = false;
     });
     // One at a time, the newest only: two at once ("1.0.1", then "1.0.10"), the Marketplace answers the second
     // rate_limited where the plugin is large (one large body at a time from one key), and that one is the answer kept
@@ -560,18 +530,11 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     if (!mounted || mine != _checks) return;
     setState(() {
       _checking = false;
-      // What the form says itself (its problems) isn't the check's to repeat: the check is for what only the
-      // Marketplace knows. Unreachable says so, and holds nothing back.
-      final incomplete = refused != null && (refused.code == 'invalid_package' || refused.code == 'not_canonical' || refused.code == 'bad_shot');
-      // A Marketplace too busy to ask, or broken (503, 500, a proxy's 502), didn't judge the plugin at all: it is as if
-      // it couldn't be reached, which holds nothing back, since Send is checked in full anyway. Its "Too much at once.
-      // Try again in a minute." held Send back for good over a form with nothing to try again with (review,
-      // 2026-11-20). rate_limited stays a refusal: the day's submissions answer the check with it as well.
-      final transient = refused != null && (refused.code == 'unreachable' || refused.code == 'busy' || refused.code == 'broken' || refused.status >= 500);
-      _checkWasIncomplete = incomplete;
-      _check = refused == null || incomplete || transient || refused.code == 'no_identity' ? null : refused;
-      _checked = refused == null || !(incomplete || transient);
-      _unreachable = transient;
+      final answer = core.authorAnswer(refused?.code, refused?.status ?? 0);
+      _checkWasIncomplete = answer.incomplete;
+      _check = answer.refused ? refused : null;
+      _checked = answer.checked;
+      _unreachable = answer.offline;
     });
   }
 
@@ -624,7 +587,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   /// Adds the picture [get] gives as a screenshot, up to [PackLimits.shots] of them and never the same one twice.
   Future<void> _shotFrom(Future<Uint8List?> Function() get) async {
-    if (_busy || _shots.length >= PackLimits.shots) return;
+    if (!core.authorShot(busy: _busy, hashes: [for (final s in _shots) s.sha])) return;
     setState(() => _busy = true);
     try {
       final bytes = await get();
@@ -633,7 +596,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
       final png = await (widget.shotOf ?? shrinkScreenshot)(bytes);
       if (!mounted) return;
       if (png == null) return toast(context, 'Couldn\'t use that picture: a screenshot is 64 to 2,400 pixels a side.', tone: GlacierToastTone.danger);
-      if (_shots.any((s) => s.sha == sha256Hex(png))) return toast(context, 'That screenshot is in already.');
+      if (!core.authorShot(busy: false, hashes: [for (final s in _shots) s.sha], incoming: sha256Hex(png))) return toast(context, 'That screenshot is in already.');
       _shots = [..._shots, _Shot.fresh(png)];
       _edited('shots');
       _keep(toDisk: true);
@@ -693,12 +656,9 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   }
 
   void _label(String wire) {
-    if (_labels.contains(wire)) {
-      _labels = [..._labels]..remove(wire);
-    } else {
-      if (_labels.length >= PackLimits.labels) return toast(context, 'Up to ${PackLimits.labels} tags.');
-      _labels = [..._labels, wire];
-    }
+    final labels = core.authorLabel(_labels, wire);
+    if (labels == null) return toast(context, 'Up to ${PackLimits.labels} tags.');
+    _labels = labels;
     _edited('labels');
   }
 
@@ -709,8 +669,9 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   Future<void> _send() async {
     if (!_ready) return;
     final pack = _pack!;
-    final parse = parsePackJson(_merged(), appVersion: appVersion, submission: true);
-    if (parse.errors.isNotEmpty || parse.canonical == null) return setState(() => _parse = parse);
+    _reparse();
+    if (!_ready) return setState(() {});
+    final parse = _parse!;
     setState(() {
       _sending = true;
       _refused = null;
@@ -810,7 +771,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   Widget? _issuesUnder(Tokens t, List<PackIssue> issues) {
     if (issues.isEmpty) return null;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (final i in issues.take(12)) Text('${_fieldName(i.path)}: ${_bare(i)}', style: TextStyle(color: t.danger)),
+      for (final i in issues.take(12)) Text(submissionIssue(i), style: TextStyle(color: t.danger)),
       if (issues.length > 12) Text('And ${issues.length - 12} more.', style: TextStyle(color: t.danger)),
     ]);
   }
@@ -818,14 +779,22 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   List<Widget> _form(BuildContext context, Tokens t, Widget gap) {
     final pack = _pack;
     final errors = _errors;
-    List<PackIssue> under(String section) => [for (final e in errors) if ((_sectionOf[e.path.split(RegExp(r'[.\[]')).first] ?? 'plugin') == section) e];
+    final chooser = _chooser;
+    final groups = core.authorIssueGroups([for (final issue in errors) issue.path], _authorForm?.check.issues ?? const []);
+    List<PackIssue> under(List<int> indices) => [for (final i in indices) errors[i]];
     final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-2'));
     final mono = TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: t.fontSize('xs'), height: 1.45, color: t.color('app-ink-2'));
     final devs = InstalledPlugins.instance.dev;
     final face = pack == null ? null : MarketFace(id: pack.registryId, name: _name.text.ifEmpty(pack.name), symbol: pack.symbol, hue: _hue, iconPng: _iconBytes);
     final current = _current;
     final who = _username ?? '';
-    final ownerOff = pack != null && (_market.mine?.plugins.any((p) => p.id == pack.id && p.listing == 'unlisted' && p.by == 'owner') ?? false);
+    final ownerOff = core.authorUnlisted(pack?.id, [
+      for (final p in _market.mine?.plugins ?? const <PluginState>[]) (id: p.id, listing: p.listing, by: p.by),
+    ]);
+    final controls = core.authorControls((
+      loaded: pack != null, checking: _checking, refused: _check != null, offline: _unreachable,
+      sending: _sending, busy: _busy, listed: _list, unlisted: ownerOff,
+    ));
     final checkLine = _checking
         ? 'Asking the Marketplace whether it can take it…'
         : _check != null
@@ -836,10 +805,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                     ? 'The Marketplace can take it.'
                     : null;
     final problems = [
-      for (final e in errors) '${_fieldName(e.path)}: ${_bare(e)}',
+      for (final e in errors) submissionIssue(e),
       ..._formProblems,
       if (_refused != null && _refused!.code != 'invalid_package') _refused!.message,
-      for (final i in _refused?.issues ?? const <PackIssue>[]) '${_fieldName(i.path)}: ${_bare(i)}',
+      for (final i in _refused?.issues ?? const <PackIssue>[]) submissionIssue(i),
     ];
     final sendHint = _sending
         ? 'One moment.'
@@ -856,10 +825,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
       PaneSection(
         title: 'The plugin',
         description: const Tr('A .uplinkplugin file: the plugin\'s rules, and what it says about itself.'),
-        footer: _issuesUnder(t, under('plugin')),
+        footer: _issuesUnder(t, under(groups.plugin)),
         children: [
-          if (_canPickFile)
-            SettingRow(key: const ValueKey('market-submit-file'), icon: const AppIcon(Lucide.folderOpen, size: 18), label: 'Choose the plugin file', disabled: _sending || _busy, onPress: _fromFile),
+          if (chooser.file)
+            SettingRow(key: const ValueKey('market-submit-file'), icon: const AppIcon(Lucide.folderOpen, size: 18), label: 'Choose the plugin file', disabled: controls.disabled, onPress: _fromFile),
           SettingRow(key: const ValueKey('market-submit-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste the plugin', hint: const Tr('Its words, copied from anywhere.'), disabled: _sending, onPress: () => unawaited(_pasted())),
           if (devs.isNotEmpty) SettingRow(key: const ValueKey('market-submit-dev'), icon: const AppIcon(Lucide.flaskConical, size: 18), label: 'Use one in development', disabled: _sending, onPress: _fromDev),
           if (pack != null)
@@ -872,7 +841,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
           // Whatever the check last said but "it can take it", it can be asked again: a busy Marketplace, a day's
           // submissions or a username's week pass with time, and nothing in the form changes for them (review,
           // 2026-11-20).
-          if (pack != null && !_checking && (_check != null || _unreachable))
+          if (controls.retry)
             SettingRow(key: const ValueKey('market-submit-check-again'), icon: const AppIcon(Lucide.refreshCw, size: 18), label: 'Ask the Marketplace again', disabled: _sending, onPress: () => unawaited(_maybeCheck(force: true)))
           else if (pack == null && _fileIssues.isNotEmpty)
             SettingRowBox(
@@ -891,18 +860,18 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         gap,
         PaneSection(
           title: 'How it\'s listed',
-          footer: _issuesUnder(t, under('listed')),
+          footer: _issuesUnder(t, under(groups.listed)),
           children: [
             SettingRow(
               key: const ValueKey('market-submit-icon'),
               icon: face == null ? const AppIcon(Lucide.image, size: 18) : PluginTile(plugin: face, size: t.lenOf('1.85rem')),
               label: 'Icon',
               hint: Text(_icon == null ? 'A square picture, 64 to 512 pixels a side. Needed to send it.' : 'Its own picture, as it shows on its card and page.'),
-              value: _canChoosePicture ? const Tr('Choose a picture') : null,
-              disabled: _sending || _busy,
-              onPress: _canChoosePicture ? () => unawaited(_iconFrom(_choose)) : null,
+              value: chooser.picture ? const Tr('Choose a picture') : null,
+              disabled: controls.disabled,
+              onPress: chooser.picture ? () => unawaited(_iconFrom(_choose)) : null,
             ),
-            if (_computer) SettingRow(key: const ValueKey('market-submit-icon-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', hint: const Tr('A copied picture becomes its icon.'), disabled: _sending || _busy, onPress: () => unawaited(_iconFrom(widget.pastePicture ?? pastePicture))),
+            if (chooser.paste) SettingRow(key: const ValueKey('market-submit-icon-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', hint: const Tr('A copied picture becomes its icon.'), disabled: controls.disabled, onPress: () => unawaited(_iconFrom(widget.pastePicture ?? pastePicture))),
             SettingRowBox(child: GlacierInput(key: const ValueKey('market-submit-name'), controller: _name, placeholder: 'Name'.t, ariaLabel: 'Name', maxLength: PackLimits.name, autoCapitalize: TextCapitalization.words, size: GlacierFieldSize.md, readOnly: _sending, onChange: (_) => _edited('name'))),
             SettingRowBox(child: GlacierInput(key: const ValueKey('market-submit-tagline'), controller: _tagline, placeholder: 'Short line: what it does, in a few words'.t, ariaLabel: 'Short line', maxLength: PackLimits.tagline, autoCapitalize: TextCapitalization.sentences, size: GlacierFieldSize.md, readOnly: _sending, onChange: (_) => _edited('tagline'))),
             SettingRowBox(child: MarketTextArea(key: const ValueKey('market-submit-description'), controller: _description, label: 'Description', placeholder: 'Description: what it does, and what it never does'.t, most: PackLimits.description, readOnly: _sending, onChanged: (_) => _edited('description'))),
@@ -924,7 +893,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         gap,
         PaneSection(
           title: 'This version',
-          footer: _issuesUnder(t, under('version')),
+          footer: _issuesUnder(t, under(groups.version)),
           children: [
             SettingRow(
               icon: const AppIcon(Lucide.tag, size: 18),
@@ -946,13 +915,13 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         PaneSection(
           title: 'Screenshots',
           description: const Tr('Everyone sees these once it\'s listed. Use made-up texts, never real conversations or anyone\'s number.'),
-          footer: _issuesUnder(t, under('shots')) ?? Text('Up to ${PackLimits.shots}.'),
+          footer: _issuesUnder(t, under(groups.shots)) ?? Text('Up to ${PackLimits.shots}.'),
           children: [
             if (_shots.isNotEmpty) SettingRowBox(child: Wrap(spacing: t.space(3), runSpacing: t.space(3), children: [for (final (i, s) in _shots.indexed) _thumb(t, i, s)])),
-            if (_shots.length < PackLimits.shots) ...[
-              if (_canChoosePicture) SettingRow(key: const ValueKey('market-submit-shot-add'), icon: const AppIcon(Lucide.imagePlus, size: 18), label: _busy ? 'Adding…' : 'Add a screenshot', disabled: _sending || _busy, onPress: () => unawaited(_shotFrom(_choose))),
-              if (_computer) SettingRow(key: const ValueKey('market-submit-shot-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', disabled: _sending || _busy, onPress: () => unawaited(_shotFrom(widget.pastePicture ?? pastePicture))),
-              SettingRow(key: const ValueKey('market-submit-shot-samples'), icon: const AppIcon(Lucide.listChecks, size: 18), label: 'Add a picture of the samples', hint: const Tr('The list\'s rows for the sample texts it sorts: made-up texts, safe to show.'), disabled: _sending || _busy, onPress: () => unawaited(_samples())),
+            if (core.authorShot(busy: false, hashes: [for (final s in _shots) s.sha])) ...[
+              if (chooser.picture) SettingRow(key: const ValueKey('market-submit-shot-add'), icon: const AppIcon(Lucide.imagePlus, size: 18), label: _busy ? 'Adding…' : 'Add a screenshot', disabled: controls.disabled, onPress: () => unawaited(_shotFrom(_choose))),
+              if (chooser.paste) SettingRow(key: const ValueKey('market-submit-shot-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', disabled: controls.disabled, onPress: () => unawaited(_shotFrom(widget.pastePicture ?? pastePicture))),
+              SettingRow(key: const ValueKey('market-submit-shot-samples'), icon: const AppIcon(Lucide.listChecks, size: 18), label: 'Add a picture of the samples', hint: const Tr('The list\'s rows for the sample texts it sorts: made-up texts, safe to show.'), disabled: controls.disabled, onPress: () => unawaited(_samples())),
             ],
           ],
         ),
@@ -971,7 +940,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                   : _list
                       ? 'It goes in the Marketplace as soon as it\'s approved.'
                       : 'Approved, it waits until you list it in My submissions.'),
-              control: GlacierSwitch(key: const ValueKey('market-submit-list'), checked: _list && !ownerOff, disabled: _sending || ownerOff, onCheckedChange: (on) => setState(() {
+              control: GlacierSwitch(key: const ValueKey('market-submit-list'), checked: controls.listed, disabled: controls.fixed, onCheckedChange: (on) => setState(() {
                 _list = on;
                 _keep();
               }), ariaLabel: 'List it once it\'s approved'),
@@ -994,20 +963,25 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                 readOnly: _sending,
                 // Checked as they change, and a refusal of what was sent is no longer what the form holds.
                 onChanged: (_) {
-                  setState(() => _refused = null);
+                  setState(() { _refused = null; _reparse(); });
                   _keep();
                 },
               ),
             ),
-            _PressToggle(
+            SettingRow(
               key: const ValueKey('market-submit-agree'),
+              icon: const AppIcon(Lucide.circleCheck, size: 18),
               label: 'I made this plugin, and it follows the Marketplace guidelines',
-              checked: _agree,
-              disabled: _sending,
-              onChanged: (on) => setState(() {
-                _agree = on;
-                _keep();
-              }),
+              control: GlacierSwitch(
+                checked: _agree,
+                disabled: _sending,
+                ariaLabel: 'I made this plugin, and it follows the Marketplace guidelines',
+                onCheckedChange: (on) => setState(() {
+                  _agree = on;
+                  _reparse();
+                  _keep();
+                }),
+              ),
             ),
             SettingRow(key: const ValueKey('market-submit-guidelines'), icon: const AppIcon(Lucide.bookOpen, size: 18), label: 'Read the Marketplace guidelines', onPress: () => openDocs('plugin-guidelines')),
           ],
@@ -1091,27 +1065,6 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   }
 }
 
-/// A row with a switch whose whole row toggles it: the agreement, which is read before it is switched.
-class _PressToggle extends StatelessWidget implements PaneRow {
-  const _PressToggle({super.key, required this.label, required this.checked, required this.onChanged, this.disabled = false});
-  final String label;
-  final bool checked, disabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => GlacierPressable(
-        // The switch already supplies keyboard focus and the accessible label.
-        canRequestFocus: false,
-        excludeSemantics: true,
-        onPressed: disabled ? null : () => onChanged(!checked),
-        builder: (context, state) => settingsRowSurface(context, state, SettingRow(
-          icon: const AppIcon(Lucide.circleCheck, size: 18),
-          label: label,
-          control: GlacierSwitch(checked: checked, disabled: disabled, onCheckedChange: onChanged, ariaLabel: label),
-        )),
-      );
-}
-
 /// The list's rows for the sample texts [pack] sorts, each as the list draws a sorted conversation (its tab or kind,
 /// its row's value and caption, the words), drawn off the screen and made a plain PNG: a screenshot of made-up texts
 /// alone, never anyone's conversations. Null where it sorts none of them, or the picture couldn't be made.
@@ -1120,7 +1073,7 @@ Future<Uint8List?> samplesPicture(BuildContext context, PluginPack pack) async {
   for (final s in packSamples) {
     try {
       final r = tryPack(pack, text: s.text, from: s.from);
-      if (r.seen && r.section != null) rows.add((s, r));
+      if (core.authorSample(r.seen, r.section)) rows.add((s, r));
     } catch (_) {}
   }
   if (rows.isEmpty) return null;
@@ -1158,7 +1111,7 @@ class _SampleRows extends StatelessWidget {
     final t = context.tokens;
     final ink = t.color('app-ink');
     final face = MarketFace.ofPack(pack);
-    String label(String key) => pack.rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;
+    String label(String key) => marketSectionLabel(pack, key) ?? key;
     return ColoredBox(
       color: t.color('glacier-bg'),
       child: Padding(

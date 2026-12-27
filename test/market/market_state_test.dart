@@ -15,6 +15,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/codes.dart';
+import 'package:ghost_relay/market.dart' show Market;
 
 import '../support/market_fakes.dart';
 
@@ -52,13 +53,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  /// The runtime's own check of each approval, counted.
-  Future<List<bool>> counted(List<ApprovalCheck> checks) {
-    verified += checks.length;
-    return MarketState.verifyApprovals(checks);
-  }
-
-  MarketState market({InstalledPlugins? on}) => marketOver(relay, Directory('${dir.path}/market'), installed: on ?? installed, verify: counted);
+  MarketState market({InstalledPlugins? on}) => marketOver(relay, Directory('${dir.path}/market'), installed: on ?? installed, verified: (count) => verified += count);
 
   test('a catalog of 9 MiB is too large, and the app keeps answering', () async {
     relay.catalogBytes = Uint8List(9 * 1024 * 1024)..fillRange(0, 9 * 1024 * 1024, 0x20);
@@ -74,6 +69,56 @@ void main() {
     await m.refresh(force: true);
     expect(m.problem, isNull);
     expect([for (final l in m.listings) l.id], ['xbills']);
+  });
+
+  test('unsigned catalogs keep the ETag across refresh and restart, and ask both withdrawal sources', () async {
+    final asked = <Uri>[];
+    var catalogs = 0;
+    final api = MarketApi(
+      hubUrl: 'wss://relay.test/hub',
+      transport: (method, url, headers, body, {required most}) async {
+        expect(method, 'GET');
+        expect(headers, isNot(contains('x-ghost-sig')));
+        asked.add(url);
+        if (url.path == '/market/catalog') {
+          catalogs++;
+          if (catalogs == 1) {
+            expect(headers['if-none-match'], isNull);
+            return (status: 200, headers: {'etag': 'first'}, body: utf8.encode('{"ok":true,"v":1,"at":23,"plugins":[]}'));
+          }
+          expect(headers['if-none-match'], 'first');
+          return (status: 304, headers: <String, String>{}, body: Uint8List(0));
+        }
+        expect(url.path, '/market/revoked');
+        return (status: 200, headers: <String, String>{}, body: utf8.encode('{"ok":true,"retired":[],"revoked":[]}'));
+      },
+    );
+    MarketState start() => MarketState(api: () => api, installed: installed, cache: dir);
+    final first = start();
+    await first.refresh();
+    expect(first.catalog?.at, 23);
+    expect(asked.map((url) => url.host), ['relay.test', 'relay.test', 'deepspaceshipping.co']);
+    await first.refresh();
+    expect(catalogs, 1);
+    final later = start();
+    await later.refresh(force: true);
+    expect(catalogs, 2);
+    expect(later.catalog?.at, 23);
+    expect(later.catalog?.etag, 'first');
+    expect(later.checking, 0);
+    expect(later.problem, isNull);
+  });
+
+  test('unsigned screenshot caching accepts only the requested bytes', () async {
+    final key = sha256Hex(billsIcon);
+    relay.shots[key] = Uint8List.fromList([1, 2]);
+    final m = market();
+    expect(await m.shotOf(key), isNull);
+    relay.shots[key] = billsIcon;
+    expect(await m.shotOf(key), billsIcon);
+    relay.down = true;
+    expect(await m.shotOf(key), billsIcon);
+    expect(relay.paths, hasLength(2));
   });
 
   test('Marketplace info decodes both replies and refusals at the root route', () async {
@@ -109,6 +154,45 @@ void main() {
     expect([for (final r in installed.revocations) r.why], ['It copied texts it shouldn\'t have'], reason: 'only what a pinned key signed is kept');
     expect(installed.storeOf('bills')!.problem, 'revoked');
     expect(PluginRegistry.instance.plugins.any((p) => p.id == 'xbills'), isFalse, reason: 'withdrawn, it is off');
+  });
+
+  test('the app reads up to the relay limits on withdrawals, retirements and bytes', () async {
+    late Uint8List response;
+    late int requested;
+    final api = MarketApi(
+      hubUrl: 'https://relay.test',
+      transport: (method, url, headers, body, {required int most}) async {
+        requested = most;
+        return (status: 200, headers: const <String, String>{}, body: response);
+      },
+    );
+    // These are counted at the API boundary, before the installer checks individual signatures.
+    Uint8List list(int revoked, int retired) => utf8.encode(jsonEncode({
+      'ok': true,
+      'v': 1,
+      'at': 0,
+      'revoked': List.filled(revoked, const <String, Object?>{}),
+      'retired': List.filled(retired, const <String, Object?>{}),
+    }));
+    final tooLarge = throwsA(isA<MarketError>().having((e) => e.code, 'code', 'too_large'));
+    response = list(Market.revocationsMost, Market.retirementsMost);
+    final got = (await api.revoked())!;
+    expect(requested, Market.withdrawalsMost);
+    expect(got.revoked, hasLength(Market.revocationsMost));
+    expect(got.retired, hasLength(Market.retirementsMost));
+    response = list(Market.revocationsMost + 1, 0);
+    await expectLater(api.revoked(), tooLarge);
+    response = list(0, Market.retirementsMost + 1);
+    await expectLater(api.revoked(), tooLarge);
+
+    // Pad valid JSON with whitespace so only the response size changes.
+    final padded = Uint8List(Market.withdrawalsMost + 1)
+      ..fillRange(0, Market.withdrawalsMost + 1, 0x20)
+      ..setAll(0, list(0, 0));
+    response = Uint8List.sublistView(padded, 0, Market.withdrawalsMost);
+    expect((await api.revoked())!.revoked, isEmpty);
+    response = padded;
+    await expectLater(api.revoked(), tooLarge);
   });
 
   test('a withdrawals list longer than 1 MiB and 5,000 is read whole, and its newest withdrawal is taken', () async {
@@ -258,6 +342,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       expect(relay.inFlight, 4);
+      final first = [for (final r in relay.asked) if (r.url.path.contains('/packages/')) r.url.pathSegments.last];
+      expect(first, unorderedEquals(relay.catalog.plugins.reversed.take(4).map((p) => p.sha256)), reason: 'the newest changes occupy the first four slots');
     } finally {
       release.complete();
       await refresh;
@@ -380,6 +466,33 @@ void main() {
     expect(Directory('${dir.path}/market/drafts/bills').existsSync(), isFalse);
   });
 
+  test('a malformed submission is rejected before identity and leaves the next request untouched', () async {
+    final api = MarketApi(hubUrl: 'https://relay.test', transport: relay.call);
+    await expectLater(api.submission('bad'), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'bad_request')));
+    await expectLater(api.submission('a' * 24), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'no_identity')));
+    expect(relay.asked, isEmpty);
+  });
+
+  test('a Marketplace refusal keeps its HTTP status, text and issues even when its code is used locally', () async {
+    final api = MarketApi(hubUrl: 'https://relay.test', transport: relay.call);
+    for (final code in ['unreachable', 'too_large', 'review_denied']) {
+      relay.answers['GET /market'] = (status: 429, body: {
+        'ok': false,
+        'error': code,
+        'message': 'Relay refusal',
+        'issues': [{'code': 'bad_text', 'path': 'tagline', 'message': 'Check the tagline.'}],
+      });
+      await expectLater(
+        api.info(),
+        throwsA(isA<MarketError>()
+            .having((e) => e.code, 'code', code)
+            .having((e) => e.status, 'status', 429)
+            .having((e) => e.message, 'message', 'Relay refusal')
+            .having((e) => e.issues.single.path, 'path', 'tagline')),
+      );
+    }
+  });
+
   test('signed calls sign the method, the path, the time and the body\'s hash, and say the body\'s headers', () async {
     var t = DateTime.fromMillisecondsSinceEpoch(1763600000000);
     final keys = NetKeys.generate();
@@ -405,7 +518,7 @@ void main() {
     await expectLater(nobody.mine(), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'no_identity').having((e) => e.message, 'message', startsWith('Submitting needs your Uplink identity'))));
   });
 
-  test('a PNG decoded in Dart alone: the plain ones drawn, an interlaced one or a broken one not', () {
+  test('a PNG decoded in the core: the plain ones drawn, an interlaced one or a broken one not', () {
     final rgba = pngPixelsInDart(billsIcon)!;
     final info = pngInfo(billsIcon)!;
     expect(rgba.length, info.width * info.height * 4);

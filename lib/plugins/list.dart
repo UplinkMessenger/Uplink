@@ -8,17 +8,15 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../sms.dart';
 import '../ui/common/common.dart';
 import '../ui/dialup/bevel.dart' show isBevelChrome;
-import 'codes.dart' show signInCode;
-import 'pack/format.dart' show packMayHoldCode;
 import 'plugin.dart';
 import 'registry.dart';
-import 'spam.dart' show SpamPlugin;
 import 'tag_store.dart';
 import 'ui.dart';
 
@@ -52,22 +50,16 @@ class SmsEffects implements PluginEffects {
 
   /// Android's notification for a conversation lists its newest unread texts (Notifier.kt, eight at most): these are
   /// read newest first, which is more than it can hold.
-  static const int _looked = 20;
-
-  @override
-  Future<bool> codeWaiting(int thread) async {
-    final newest = await Sms.instance.messages(thread, limit: _looked);
-    // The wider rule a pack is held to as well as Notifier's: "G-482913 is your Google verification code." waits too.
-    return newest.any((m) => !m.outgoing && !m.read && (signInCode(m.body) != null || packMayHoldCode(m.body)));
+  Future<core.PluginUnreadView> _unread(int thread) async {
+    final newest = await Sms.instance.messages(thread, limit: core.pluginUnreadLimit());
+    return core.pluginUnread([for (final m in newest) (outgoing: m.outgoing, read: m.read, body: m.body)]);
   }
 
   @override
-  Future<List<String>?> unreadIncoming(int thread) async {
-    final newest = await Sms.instance.messages(thread, limit: _looked);
-    // As many as were asked for, the oldest of them unread too: there may be more under them.
-    if (newest.length >= _looked && !newest.last.outgoing && !newest.last.read) return null;
-    return [for (final m in newest) if (!m.outgoing && !m.read) m.body];
-  }
+  Future<bool> codeWaiting(int thread) async => (await _unread(thread)).waiting;
+
+  @override
+  Future<List<String>?> unreadIncoming(int thread) async => (await _unread(thread)).words;
 
   @override
   Future<void> markRead(int thread) => Sms.instance.markRead(thread);
@@ -102,7 +94,10 @@ class Sorted {
   final int others;
 
   /// Whether [section] is one to show: it has a conversation, or its tab is there always.
-  bool has(String? section) => section != null && (counts.containsKey(section) || sections.any((s) => s.id == section && s.section.alwaysNow));
+  bool has(String? section) {
+    final check = core.hostTabCheck(section: section, counted: counts.containsKey(section), tabs: [for (final s in sections) s.id]);
+    return core.hostListHas(check.present, [for (final i in check.inspect) sections[i].section.alwaysNow]);
+  }
 }
 
 /// The list's side of the plugins, one for the list's screen: it keeps each conversation's tags ([TagStore]), sorts
@@ -140,7 +135,7 @@ class ListPlugins {
   void take(Iterable<Conversation> fresh) {
     // A computer can't ask its phone whether it may read its contacts: a name on any conversation from it says so
     // (SmsFacts.contactsReadable). Until then a plugin from another developer sees nothing here.
-    if (Sms.remote && !SmsFacts.contactsReadable && fresh.any((c) => c.people.any((p) => (p.name ?? '').isNotEmpty))) SmsFacts.contactsReadable = true;
+    SmsFacts.heardContacts(fresh);
     if (!registry.isEmpty) tags.take(fresh);
   }
 
@@ -148,20 +143,20 @@ class ListPlugins {
   /// ([PluginEffects.codeWaiting]): a code, then "Never share this code" a moment later, whose one notification still
   /// holds the code. A plugin from another developer neither sorts nor draws them, nor marks them read nor takes that
   /// notification away, until they are read (review, 2026-11-20).
-  final _codeWaiting = <int>{};
+  final _codes = <int, core.PluginCode>{};
   int _codeVersion = 0;
 
-  /// What each conversation was when the phone was last asked about it (its date and words): it is asked again only
-  /// once something new has come, not every time the plugins' switches have everything classified again.
-  final _codeLooked = <int, (int, String)>{};
+  core.PluginRowState _row(Conversation c, {bool? archived}) {
+    final code = _codes[c.id];
+    return (archived: archived ?? c.archived, unread: c.unread, waiting: code?.waiting ?? false, protected: code?.protected ?? false);
+  }
 
-  /// The conversations the phone is being asked about now, by what they were then: until it answers, a plugin from
-  /// another developer judges each as if a code waited in it, so none is sorted into its tab and back out a moment
-  /// later, the code in it the while (review, 2026-11-20).
-  final _codeAsking = <int, (int, String)>{};
-
-  /// [c]'s facts as the plugins judge it: [facts] with a waiting code marked where there is one, or might be.
-  MessageFacts _judged(Conversation c, MessageFacts facts) => c.unread && (_codeWaiting.contains(c.id) || _codeAsking.containsKey(c.id)) ? facts.withCodeWaiting() : facts;
+  MessageFacts _judged(Conversation c, MessageFacts facts) {
+    if (!_codes.containsKey(c.id)) return facts;
+    // A row already on screen may have been archived since the last sort.
+    final row = core.pluginSortRows([_row(c, archived: false)]).single;
+    return row.protect ? facts.withCodeWaiting() : facts;
+  }
 
   void dispose() {
     _gone = true;
@@ -171,10 +166,7 @@ class ListPlugins {
   // --- which section each conversation is in ------------------------------------------------------------------------
 
   List<Conversation>? _sortedOf;
-  int _sortedTags = -1;
-  int _sortedStamp = -1;
-  int _sortedChats = 0;
-  int _sortedCodes = -1;
+  core.PluginSortStamp? _sortedStamp;
   Sorted _sorted = Sorted.none;
 
   /// Each chat on another network sorted with the texts (Signal's, Telegram's), by its key (`network:chat`): the
@@ -188,7 +180,7 @@ class ListPlugins {
 
   /// A number for a chat on another network as the plugins know a conversation: never one of Android's (which are
   /// above nothing) nor the bridge's own (just below).
-  static int chatThread(String key) => -(0x10000000000) - (key.hashCode & 0x3fffffff);
+  static int chatThread(String key) => core.pluginChatThread(key);
 
   /// Sorts [all] into sections, and [chats] (Signal's and Telegram's, each its key, what it says of itself, whether it
   /// is unread) with them. Worked out again only when the list, the chats, some conversation's
@@ -200,90 +192,89 @@ class ListPlugins {
     final store = _store;
     if (store == null || all == null) {
       _chatAt = const {};
+      _chatFacts.clear();
+      _sortedOf = null;
+      _sortedStamp = null;
       return _sorted = Sorted.none;
     }
     final sections = registry.sections(store);
-    final chatsSeen = Object.hashAll([
-      for (final s in sections) if (s.section.filter) shown(s),
-      for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing, networkSpam[c.key])
+    final filters = core.hostListMatches([for (final s in sections) s.section.filter], true);
+    final chatsSeen = core.hostChatStamp([for (final i in filters) shown(sections[i])], [
+      for (final c in chats) (
+        key: c.key, words: c.facts.text.hashCode, unread: c.facts.unread, contact: c.facts.contact,
+        outgoing: c.facts.outgoing, spam: networkSpam[c.key],
+      ),
     ]);
-    if (identical(all, _sortedOf) && _sortedTags == tags.version && _sortedStamp == store.stamp && _sortedChats == chatsSeen && _sortedCodes == _codeVersion) return _sorted;
+    final stamp = (tags: tags.version, choices: store.stamp, chats: chatsSeen, codes: _codeVersion);
+    final plan = core.pluginSortPlan(
+      previous: identical(all, _sortedOf) ? _sortedStamp : null,
+      current: stamp, builtin: [for (final s in sections) s.plugin.source == PluginSource.builtIn],
+      muted: store.read(mutedKey) != null,
+    );
+    if (plan.reuse) return _sorted;
     _sortedOf = all;
-    _sortedTags = tags.version;
-    _sortedStamp = store.stamp;
-    _sortedChats = chatsSeen;
-    _sortedCodes = _codeVersion;
+    _sortedStamp = stamp;
+    if (!plan.classify) {
+      _chatAt = const {};
+      _chatFacts.clear();
+      return _sorted = Sorted.none;
+    }
     final views = <String, Map<int, PluginSection>>{};
-    final tabs = [for (final s in sections)
-      if (s.plugin.source != PluginSource.builtIn && !s.section.filter && !s.section.leavesMain) s];
-    // With no section there is nothing to sort, unless a plugin that is now off left conversations muted.
-    if (sections.isEmpty && store.read(mutedKey) == null) return _sorted = Sorted.none;
+    final tabs = [for (final i in plan.tabs) sections[i]];
+    final columns = sections.map(_column).toList();
+    final extra = core.hostListExtra(tabs.isNotEmpty, columns).toSet();
     final at = <int, PluginSection>{};
-    final counts = <String, int>{};
-    final unread = <String>{};
-    final unreadCounts = <String, int>{};
-    final listed = <int>{};
-    for (final c in all) {
-      if (c.archived) continue;
+    final texts = <core.PluginTally>[];
+    final listed = <core.PluginThread>[];
+    for (final row in core.pluginSortRows(all.map(_row).toList())) {
+      final c = all[row.index];
       final facts = tags.facts(c.id);
-      if (facts == null) continue;
-      listed.add(c.id);
-      // Read since a code was waiting in it: what the plugins may do to it is as its words say again.
-      if (!c.unread) _codeWaiting.remove(c.id);
-      final judged = _judged(c, facts);
-      final s = registry.sectionOf(judged, tags.of(c.id), store, among: sections);
-      if (s == null) continue;
-      at[c.id] = s;
-      if (tabs.isNotEmpty && !_leaves(s)) {
-        for (final view in registry.additionalViews(judged, tags.of(c.id), store, s, tabs)) {
-          (views[view.id] ??= {})[c.id] = view;
-          counts[view.id] = (counts[view.id] ?? 0) + 1;
+      final also = <String>[];
+      PluginSection? s;
+      if (facts != null) {
+        if (row.clear) _code(facts, 'read');
+        final judged = row.protect ? facts.withCodeWaiting() : facts;
+        s = registry.sectionOf(judged, tags.of(c.id), store, among: sections);
+        listed.add((thread: c.id, section: s?.id));
+        if (s != null) {
+          at[c.id] = s;
+          if (extra.contains(s.id)) {
+            for (final view in registry.additionalViews(judged, tags.of(c.id), store, s, tabs)) {
+              (views[view.id] ??= {})[c.id] = view;
+              also.add(view.id);
+            }
+          }
         }
       }
-      counts[s.id] = (counts[s.id] ?? 0) + 1;
-      if (c.unread) {
-        unread.add(s.id);
-        unreadCounts[s.id] = (unreadCounts[s.id] ?? 0) + 1;
-      }
+      texts.add((section: s?.id, unread: c.unread, flagged: null, also: also));
     }
-    _settle(at, listed);
-    var others = all.where((c) => !c.archived && at[c.id] == null).length;
-    // The other networks' chats, by what their newest message says, as a text is by its.
-    final chatAt = <String, PluginSection?>{};
-    final spam = networkSpam.isEmpty ? null : sections.where((s) => s.id == SpamPlugin.section).firstOrNull;
-    // What a chat was tagged holds while its words and the plugins' choices do.
+    _settle(listed);
+    final linked = <core.PluginTally>[];
     final switches = registry.switches(store);
+    final marks = core.pluginLinkedMarks(switches, [
+      for (final c in chats) (key: c.key, text: c.facts.text, previous: _chatTags[c.key]?.$1),
+    ]);
     _chatFacts.clear();
-    for (final c in chats) {
+    for (final (i, c) in chats.indexed) {
       _chatFacts[c.facts.thread] = c.facts;
-      final seen = '$switches\u0000${c.facts.text}';
-      final had = _chatTags[c.key];
-      final tagged = had != null && had.$1 == seen ? had.$2 : registry.classify(c.facts, store);
-      _chatTags[c.key] = (seen, tagged);
+      final mark = marks[i];
+      final tagged = mark == null ? _chatTags[c.key]!.$2 : registry.classify(c.facts, store);
+      if (mark != null) _chatTags[c.key] = (mark, tagged);
       // Provider warnings and a user's Not spam choice affect the filter,
       // its unread count and navigation together, even without any SMS.
-      var s = registry.sectionOf(c.facts, tagged, store, among: sections);
-      final flagged = networkSpam[c.key];
-      if (spam != null && flagged != null) {
-        if (flagged) {
-          s = spam;
-        } else if (s?.id == spam.id) {
-          s = null;
-        }
-      }
-      chatAt[c.key] = s;
-      if (s == null) {
-        others++;
-        continue;
-      }
-      counts[s.id] = (counts[s.id] ?? 0) + 1;
-      if (c.facts.unread) {
-        unread.add(s.id);
-        unreadCounts[s.id] = (unreadCounts[s.id] ?? 0) + 1;
-      }
+      final s = registry.sectionOf(c.facts, tagged, store, among: sections);
+      linked.add((section: s?.id, unread: c.facts.unread, flagged: networkSpam[c.key], also: const <String>[]));
     }
-    _chatAt = chatAt;
-    return _sorted = Sorted(at, [for (final s in sections) if (counts.containsKey(s.id) || s.section.alwaysNow) s], counts, unread, others: others, unreadCounts: unreadCounts, views: views);
+    final byId = {for (final s in sections) s.id: s};
+    final tally = core.pluginTally(columns: columns, texts: texts, chats: linked);
+    _chatAt = {for (final (i, chat) in chats.indexed) chat.key: byId[tally.chats[i]]};
+    final totals = core.hostListCounts(tally.sections);
+    final unread = {for (final i in totals.unread) tally.sections[i].id: tally.sections[i].unread};
+    return _sorted = Sorted(
+      at, [for (final s in tally.sections) byId[s.id]!],
+      {for (final i in totals.counts) tally.sections[i].id: tally.sections[i].count},
+      unread.keys.toSet(), others: tally.others, unreadCounts: unread, views: views,
+    );
   }
 
   PluginSection? sectionOfText(int id) => _sorted.at[id];
@@ -291,67 +282,69 @@ class ListPlugins {
   /// The section a chat on another network was sorted into ([sort]); null for none.
   PluginSection? sectionOfChat(String key) => _chatAt[key];
 
-  /// Whether the chat [key] is shown in [section] as [pick] shows a conversation: a section's own, the hidden kinds'
-  /// view, or the main list without what is taken out of it or hidden by the filter.
-  bool showsChat(String key, String? section, {required bool searching}) {
-    final s = _chatAt[key];
-    if (section == hiddenView) return _hidden(s);
-    if (section != null) return s?.id == section;
-    if (searching) return true;
-    return s == null ? othersShown() : !_leaves(s);
+  core.PluginColumn _column(PluginSection s) => (
+    id: s.id, filter: s.section.filter, shown: s.section.filter ? shown(s) : _filter(s).tabShown,
+    hidden: s.section.hidden, always: s.section.alwaysNow,
+  );
+
+  bool _visible(String key, String? section, bool searching, bool others) {
+    final column = _chatAt[key];
+    return core.pluginVisible(column: column == null ? null : _column(column), selected: section, searching: searching, others: others);
   }
 
-  /// Whether the chat [key] is kept out of its network's own tab: a kind the filter hides, Spam, or a section that
-  /// takes what it has out of the main list. A search finds it all the same.
-  bool hidesChat(String key, {required bool searching}) {
-    if (searching) return false;
-    final s = _chatAt[key];
-    return s != null && _leaves(s);
-  }
+  bool hidesChat(String key, {required bool searching}) => !_visible(key, null, searching, true);
 
-  /// What the list shows in place of a section: every conversation of a kind the filter hides ("N hidden · Show").
   static const hiddenView = '*hidden';
 
+  // Section metadata is immutable and queried for each classified row.
+  static final _filters = Expando<core.PluginFilterChoice>();
+  static core.PluginFilterChoice _filter(PluginSection kind) => _filters[kind.section] ??= core.pluginFilter(
+    id: kind.id, hidden: kind.section.hidden, leaves: kind.section.leavesMain,
+  );
+  static final _others = core.pluginFilter(id: null, hidden: false, leaves: false);
+
   /// The filter: which kinds Messages shows. Set by the list from the person's choices ([kindShown]).
-  bool Function(PluginSection kind) shown = (k) => !k.section.hidden;
+  bool Function(PluginSection kind) shown = (k) => _filter(k).fallback;
 
   /// Whether the person shows [kind] in Messages: their choice, else the kind's own default.
-  static bool kindShown(AppState app, PluginSection kind) => app.flag('filter_${kind.id}', fallback: !kind.section.hidden);
+  static bool kindShown(AppState app, PluginSection kind) {
+    final filter = _filter(kind);
+    return app.flag(filter.key, fallback: filter.fallback);
+  }
 
   /// Whether Messages shows the conversations no kind has (personal texts and the rest): the filter's "Personal &
   /// other" row.
-  bool Function() othersShown = () => true;
+  bool Function() othersShown = () => _others.fallback;
 
   /// The person's choice for [othersShown]: shown until they untick it.
-  static bool othersShownFor(AppState app) => app.flag(othersKey, fallback: true);
-  static const othersKey = 'filter_other';
+  static bool othersShownFor(AppState app) => app.flag(othersKey, fallback: _others.fallback);
+  static String get othersKey => _others.key;
 
   int get othersCount => _sorted.others;
 
-  bool _hidden(PluginSection? s) => s == null ? !othersShown() : s.section.filter && !shown(s);
+  core.PluginListControls _controls(List<PluginSection> sections) => core.pluginListControls(
+    columns: sections.map(_column).toList(), counts: [for (final s in sections) countOf(s.id)],
+    others: _sorted.others, showOthers: othersShown(),
+  );
 
-  bool _leaves(PluginSection s) => s.section.filter ? !shown(s) : s.section.leavesMain;
-
-  /// The conversations of [all] that the chosen tab shows: a section's own, the conversations of hidden kinds
-  /// ([hiddenView]), or the main list without the ones a section has taken out of it and the kinds the filter hides.
-  /// A search from the main list looks through all of them.
   List<Conversation> pick(List<Conversation> all, String? section, {required bool searching}) {
-    final at = _sorted.at;
-    if (at.isEmpty && kinds.isEmpty) return section == null ? all : const [];
-    if (section == hiddenView) return [for (final c in all) if (_hidden(at[c.id])) c];
-    if (section != null) return [for (final c in all) if (at[c.id]?.id == section || _sorted.views[section]?[c.id] != null) c];
-    if (searching) return all;
-    return [for (final c in all) if (at[c.id] == null ? othersShown() : !_leaves(at[c.id]!)) c];
+    if (_sorted.at.isEmpty) {
+      final plain = core.pluginUnclassified(kinds.isNotEmpty, section);
+      if (plain != null) return plain ? all : const [];
+    }
+    final indices = core.pluginPick(
+      columns: _sorted.sections.map(_column).toList(),
+      rows: [for (final c in all) (thread: c.id, section: _sorted.at[c.id]?.id)],
+      also: _sorted.views[section]?.keys.toList() ?? const [], selected: section, searching: searching, others: othersShown(),
+    );
+    return [for (final i in indices) all[i]];
   }
 
-  /// The kinds the filter can show or hide (each plugin's [ListSection.filter] sections that are on), and how many
-  /// conversations each has.
   List<PluginSection> get kinds {
     final store = _store;
     if (store == null) return const [];
-    // Those hidden as the app ships first (Spam with them), then those shown, each in its plugin's order.
-    final all = [for (final s in registry.sections(store)) if (s.section.filter) s];
-    return [...all.where((s) => s.section.hidden), ...all.where((s) => !s.section.hidden)];
+    final all = registry.sections(store);
+    return [for (final i in _controls(all).kinds) all[i]];
   }
 
   int countOf(String kind) => _sorted.counts[kind] ?? 0;
@@ -359,58 +352,42 @@ class ListPlugins {
   /// The conversations of [all] that are not archived, by what they were sorted as: each section that has any, then
   /// those no section has (Personal & other). For the header's buttons (the Cleaner).
   List<ListGroup> groups(List<Conversation> all) {
-    final at = _sorted.at;
-    final by = <String, List<int>>{};
-    final others = <int>[];
-    for (final c in all) {
-      if (c.archived) continue;
-      final s = at[c.id];
-      if (s == null) {
-        others.add(c.id);
-      } else {
-        (by[s.id] ??= []).add(c.id);
-      }
-    }
+    final sections = {for (final s in _sorted.sections) s.id: s};
+    final groups = core.pluginActiveGroups(sections.keys.toList(), [
+      for (final c in all) (thread: c.id, section: _sorted.at[c.id]?.id, archived: c.archived),
+    ]);
     return [
-      for (final s in _sorted.sections)
-        if (by[s.id] != null) ListGroup(id: s.id, label: s.section.label, icon: s.section.icon, threads: by[s.id]!),
-      if (others.isNotEmpty) ListGroup(id: ListGroup.othersId, label: 'Personal & other', icon: LucideMore.messageCircle, threads: others),
+      for (final g in groups)
+        if (sections[g.id] case final s?)
+          ListGroup(id: g.id, label: s.section.label, icon: s.section.icon, threads: g.threads)
+        else
+          ListGroup(id: ListGroup.othersId, label: 'Personal & other', icon: LucideMore.messageCircle, threads: g.threads),
     ];
   }
 
-  /// How many conversations each section has, and which have something unread: for what the plugins put over the
-  /// list.
   Map<String, int> get counts => _sorted.counts;
   Set<String> get unreadSections => _sorted.unread;
 
   /// How many conversations the filter is hiding from Messages now.
-  int get hiddenCount => [for (final s in _sorted.sections) if (s.section.filter && !shown(s)) countOf(s.id)].fold(0, (a, b) => a + b) + (othersShown() ? 0 : _sorted.others);
+  int get hiddenCount => _controls(_sorted.sections).hidden;
 
-  // --- what the screen draws ----------------------------------------------------------------------------------------
-
-  /// The tabs under the search field, or null while no section has a conversation in it and none is there always. [onMenu] is asked for a
-  /// tab's menu (a press with the other button, or a long one).
   SectionTabs? tabs(String? chosen, ValueChanged<String?> onPick, {ValueChanged<String?>? onMenu, Map<String, Widget> marks = const {}, List<({String id, LucideIcon icon, String label, int count})> extra = const []}) {
     // The kinds are the filter's, not tabs.
     final s = _sorted;
     // A tab that is there always (Codes) is there from the first frame, before the list has been sorted: it came a
     // moment after, between Messages and Circles, and the toggle changed shape as the app opened.
     final store = _store;
-    final tabs = store == null
-        ? [for (final t in s.sections) if (!t.section.filter) t]
-        : [for (final t in registry.sections(store)) if (!t.section.filter && (t.section.alwaysNow || s.sections.any((x) => x.id == t.id))) t];
+    final all = store == null ? s.sections : registry.sections(store);
+    final tabs = [for (final i in _controls(all).tabs) all[i]];
     if (tabs.isEmpty && extra.isEmpty) return null;
     return SectionTabs(sections: tabs, counts: s.unreadCounts, unread: s.unread, chosen: chosen, onPick: onPick, onMenu: onMenu, extra: extra, marks: marks);
   }
 
   /// What a tab is called: "Messages" for the main list, else its section's own name.
   String tabName(String? section) {
-    if (section == null) return 'Messages';
     if (section == hiddenView) return 'Hidden';
-    for (final s in _sorted.sections) {
-      if (s.id == section) return s.section.label;
-    }
-    return 'Messages';
+    final i = core.hostListIndex([for (final s in _sorted.sections) s.id], section);
+    return i == null ? 'Messages' : _sorted.sections[i].section.label;
   }
 
   ConversationPlace _place(Conversation c) => ConversationPlace(SmsFacts.conversation(c), tags.of(c.id), section: _sorted.at[c.id]?.id);
@@ -430,8 +407,11 @@ class ListPlugins {
   PluginHost? hostFor(BuildContext context, String id) {
     final store = _store;
     if (store == null) return null;
-    final plugin = registry.plugins.where((p) => p.id == id).firstOrNull;
-    if (plugin == null || !registry.isOn(plugin, store)) return null;
+    final plugins = registry.plugins;
+    final i = core.hostListIndex([for (final p in plugins) p.id], id);
+    if (i == null) return null;
+    final plugin = plugins[i];
+    if (!registry.isOn(plugin, store)) return null;
     return _Host(this, plugin, context);
   }
 
@@ -487,161 +467,132 @@ class ListPlugins {
 
   Future<void> _queue = Future<void>.value();
 
+  // Classification can deliver thousands of rows at once. These routes depend
+  // on three flags only, so reuse the answer even when the registry changes.
+  static final _routes = <(bool, bool, bool), core.PluginDelivery>{};
+  static core.PluginDelivery _delivery(bool remote, {bool unread = false, bool muted = false}) =>
+      _routes[(remote, unread, muted)] ??= core.pluginDelivery(remote: remote, unread: unread, muted: muted);
+
   /// A conversation has been classified. Where it is unread, its newest message has just come (or came while the app
   /// was closed): the plugins' rules are asked what to do with it. On a computer the phone runs them; it is still asked
   /// whether a code waits there before a plugin from another developer sorts the conversation (review, 2026-11-20: a
   /// computer sorted a code's conversation into a pack's tab by the words that came after it, the phone not).
   void _arrived(MessageFacts facts, TagSet tags) {
     final store = _store;
-    if (!facts.unread || store == null) return;
     final remote = Sms.remote;
-    final asked = remote ? const <BoundIncoming>[] : registry.incoming(facts, tags, store);
+    final route = _delivery(remote, unread: facts.unread);
+    if (!route.consider || store == null) return;
+    final asked = route.ask ? registry.incoming(facts, tags, store) : const <BoundIncoming>[];
     // Where a plugin from another developer would sort it or act on it, the phone is asked first whether a code waits
     // unread under these words, which they never show it.
     final section = registry.sectionOf(facts, tags, store);
-    final others = asked.any((b) => b.plugin.source != PluginSource.builtIn) || (section != null && section.plugin.source != PluginSource.builtIn);
-    if (asked.isEmpty && !others) return;
-    if (others) {
-      final seen = (facts.date?.millisecondsSinceEpoch ?? 0, facts.text);
-      if (_codeLooked[facts.thread] != seen && _codeAsking[facts.thread] != seen) {
-        _codeAsking[facts.thread] = seen;
-        _codeVersion++;
-      }
-    }
-    // After the frame that is being built, one conversation at a time.
+    final arrival = core.pluginArrival(
+      external: [for (final b in asked) b.plugin.source != PluginSource.builtIn],
+      section: section != null && section.plugin.source != PluginSource.builtIn,
+      remote: remote,
+    );
+    if (!arrival.inspect && !arrival.apply) return;
+    if (arrival.inspect) _code(facts, 'queued');
     _queue = _queue.then((_) async {
-      if (others) await _lookForCode(facts);
-      if (!remote) await _apply(facts, tags, asked, store);
+      if (_gone) return;
+      if (arrival.inspect && _code(facts, 'begin')) {
+        bool? result;
+        try {
+          result = await effects.codeWaiting(facts.thread);
+        } catch (_) {
+          // The core treats no answer as a possible unread code.
+        }
+        _code(facts, 'answer', result);
+      }
+      if (arrival.apply) await _apply(facts, tags, asked, store);
     }).catchError((_) {});
   }
 
-  /// Asks the phone whether a sign-in code waits unread in [facts]' conversation, once for each state of it (its
-  /// date and words), and keeps the answer in [_codeWaiting].
-  Future<void> _lookForCode(MessageFacts facts) async {
-    final thread = facts.thread;
-    final seen = (facts.date?.millisecondsSinceEpoch ?? 0, facts.text);
-    if (_gone) return;
-    if (_codeLooked[thread] == seen) return _answered(thread, seen, changed: false);
-    _codeLooked[thread] = seen;
-    bool waiting;
-    try {
-      waiting = await effects.codeWaiting(thread);
-    } catch (_) {
-      // Not known is taken as waiting: a plugin from another developer leaves it alone until it is read, or until the
-      // phone is asked again and answers (a computer's link to it was down).
-      waiting = true;
-      if (_codeLooked[thread] == seen) _codeLooked.remove(thread);
-    }
-    _answered(thread, seen, changed: waiting ? _codeWaiting.add(thread) : _codeWaiting.remove(thread));
-  }
-
-  /// The phone has answered for [thread] as it was ([seen]): no longer being asked, and drawn again where the answer
-  /// changed how the plugins judge it.
-  void _answered(int thread, (int, String) seen, {required bool changed}) {
-    final asking = _codeAsking[thread] == seen && _codeAsking.remove(thread) != null;
-    if (!changed && !asking) return;
-    _codeVersion++;
-    if (!_gone) this.changed();
+  bool _code(MessageFacts facts, String event, [bool? result]) {
+    final next = core.pluginCode(
+      state: _codes[facts.thread], event: event,
+      mark: (at: facts.date?.millisecondsSinceEpoch ?? 0, text: facts.text), result: result,
+    );
+    _codes[facts.thread] = next.state;
+    if (next.changed) _codeVersion++;
+    if (next.notify && !_gone) changed();
+    return next.inspect;
   }
 
   /// Does what the incoming rules [asked] of a text that just came: marks read, mutes, moves. A plugin from another
   /// developer is held to more than a built-in is, as said at each step.
   Future<void> _apply(MessageFacts facts, TagSet tags, List<BoundIncoming> asked, PluginStore store) async {
     if (_gone) return;
-    var reread = false;
-    // The conversation's unread texts, asked of the phone once, and only for a plugin from another developer's mark
-    // read or silence; null where they couldn't be read, or there may be more.
+    core.PluginIncomingTask? task;
     List<String>? unread;
-    var unreadAsked = false;
     for (final b in asked) {
-      if (b.plugin.source != PluginSource.builtIn && (b.action is MarkRead || b.action is MuteNotification)) {
-        // A plugin from another developer never marks read, nor silences, a conversation with a code waiting unread in it.
-        if (_codeWaiting.contains(facts.thread)) continue;
-        // Nor one with any other text unread in it that isn't one it would mark read or silence itself: Android marks
-        // the whole conversation read and takes away its one notification, which lists them all, so a receipt it
-        // was agreed to mark read took a bank's fraud alert under it with it (review, 2026-11-20).
-        if (!unreadAsked) {
-          unreadAsked = true;
-          try {
-            unread = await effects.unreadIncoming(facts.thread);
-          } catch (_) {
-            unread = null;
-          }
-          if (_gone) return;
-        }
-        if (unread == null || !_allItsOwn(facts, unread, b, store)) continue;
-      }
-      switch (b.action) {
-        case MarkRead():
-          await effects.markRead(facts.thread);
-          reread = true;
-        case MuteNotification():
-          // A plugin from another developer silences one text at a time: the notification Android has shown for it is
-          // taken away, and nothing else. Never the conversation's lasting mute, which Android obeys while the app is
-          // closed, nor a plugins_muted entry, so the next text notifies unless it too is one the pack silences.
-          if (b.plugin.source != PluginSource.builtIn) {
+      final action = b.action;
+      var attempts = const <core.PluginRequested>[];
+      while (true) {
+        final next = task = core.pluginIncomingTask(
+          previous: task, count: unread?.length, attempts: attempts,
+          effect: (
+            action: _action(action), builtin: b.plugin.source == PluginSource.builtIn,
+            waiting: _codes[facts.thread]?.waiting ?? false, already: facts.muted,
+            raw: store.read(mutedKey) ?? '', thread: facts.thread,
+          ),
+        );
+        switch (next.step) {
+          case core.PluginIncomingOp.fetch:
+            try {
+              unread = await effects.unreadIncoming(facts.thread);
+            } catch (_) {
+              unread = null;
+            }
+            if (_gone) return;
+            continue;
+          case core.PluginIncomingOp.check:
+            final each = facts.withText(unread![next.index]);
+            final actions = registry.incoming(each, registry.classify(each, store), store);
+            attempts = [
+              for (final x in actions) (same: identical(x.plugin, b.plugin), action: _action(x.action)),
+            ];
+            continue;
+          case core.PluginIncomingOp.read:
+            await effects.markRead(facts.thread);
+          case core.PluginIncomingOp.cancel:
             await effects.cancelNotification(facts.thread);
+          case core.PluginIncomingOp.mute:
+            await effects.mute(facts.thread, true);
+            final section = registry.sectionOf(facts, tags, store)?.id ?? Filing.main;
+            store.write(mutedKey, core.pluginMuted(store.read(mutedKey) ?? '', (thread: facts.thread, plugin: b.plugin.id, section: section)));
+          case core.PluginIncomingOp.move:
+            if (action case MoveToSection(:final section)) registry.move(facts, tags, section, store);
+          case core.PluginIncomingOp.skip:
             break;
-          }
-          if (facts.muted || _muted(store).any((m) => m.$1 == facts.thread)) break;
-          await effects.mute(facts.thread, true);
-          final section = registry.sectionOf(facts, tags, store)?.id ?? Filing.main;
-          _setMuted(store, [..._muted(store), (facts.thread, b.plugin.id, section)]);
-          reread = true;
-        case MoveToSection(:final section):
-          registry.move(facts, tags, section, store);
+        }
+        break;
       }
     }
-    if (reread && !_gone) await refresh();
+    if (task?.refresh == true && !_gone) await refresh();
   }
 
-  /// Whether [b]'s plugin would ask [b]'s action for each of [unread] as it came, each judged as [facts]' newest words
-  /// were: then marking the conversation read, or taking its notification away, does to each text what it was agreed
-  /// to do as that text came ("Can mark Receipts texts as read as they come"), and to nothing else.
-  bool _allItsOwn(MessageFacts facts, List<String> unread, BoundIncoming b, PluginStore store) {
-    for (final words in unread) {
-      final each = facts.withText(words);
-      final asked = registry.incoming(each, registry.classify(each, store), store);
-      if (!asked.any((x) => identical(x.plugin, b.plugin) && (b.action is MarkRead ? x.action is MarkRead : x.action is MuteNotification))) return false;
-    }
-    return true;
-  }
+  static String _action(IncomingAction action) => action is MarkRead ? 'read' : action is MuteNotification ? 'mute' : 'move';
 
   /// The conversations a plugin muted, each with the plugin's id and the section it was in then; kept in one choice
   /// as `thread:plugin:section`, commas between.
-  List<(int, String, String)> _muted(PluginStore store) {
-    final raw = store.read(mutedKey);
-    if (raw == null) return const [];
-    final out = <(int, String, String)>[];
-    for (final part in raw.split(',')) {
-      final bits = part.split(':');
-      final thread = int.tryParse(bits.first);
-      if (thread != null && bits.length == 3) out.add((thread, bits[1], bits[2]));
-    }
-    return out;
-  }
-
-  void _setMuted(PluginStore store, List<(int, String, String)> muted) => store.write(mutedKey, [for (final m in muted) '${m.$1}:${m.$2}:${m.$3}'].join(','));
-
-  /// A conversation a plugin muted is given its notifications back once that plugin is off or the conversation has
-  /// left the section it was muted in ("Not spam"). [listed] are the conversations the list holds that are not
-  /// archived: one that is archived, or not read yet (an older one, on a phone with thousands), is left as it is.
-  void _settle(Map<int, PluginSection> at, Set<int> listed) {
+  void _settle(List<core.PluginThread> listed) {
     final store = _store;
-    if (store == null || Sms.remote) return;
-    final muted = _muted(store);
-    if (muted.isEmpty) return;
-    final on = {for (final p in registry.plugins) if (registry.isOn(p, store)) p.id};
-    final undo = [
-      for (final m in muted)
-        if (listed.contains(m.$1) && (!on.contains(m.$2) || (at[m.$1]?.id ?? Filing.main) != m.$3)) m,
-    ];
+    if (store == null) return;
+    final raw = store.read(mutedKey);
+    if (!_delivery(Sms.remote, muted: raw?.isNotEmpty ?? false).settle) return;
+    final plugins = registry.plugins;
+    final enabled = core.hostListMatches([for (final p in plugins) registry.isOn(p, store)], true);
+    final undo = core.pluginToUnmute(
+      raw: raw!, listed: listed,
+      enabled: [for (final i in enabled) plugins[i].id],
+    );
     if (undo.isEmpty) return;
     _queue = _queue.then((_) async {
       if (_gone) return;
-      _setMuted(store, [for (final m in _muted(store)) if (!undo.contains(m)) m]);
+      store.write(mutedKey, core.pluginUnmuted(store.read(mutedKey) ?? '', undo));
       for (final m in undo) {
-        await effects.mute(m.$1, false);
+        await effects.mute(m.thread, false);
       }
       if (!_gone) await refresh();
     }).catchError((_) {});
@@ -681,16 +632,17 @@ class _Host implements PluginHost {
   @override
   void move(int thread, String? section) {
     final facts = list.tags.facts(thread);
-    if (facts != null) {
-      list.registry.move(facts, list.tags.of(thread), section, list._store!);
-      return;
-    }
-    // A chat on another network.
     final chat = list._chatFacts[thread];
-    if (chat == null) return;
-    final key = list._chatAt.keys.firstWhere((k) => ListPlugins.chatThread(k) == thread, orElse: () => '');
-    final tags = list._chatTags[key]?.$2 ?? TagSet.none;
-    list.registry.move(chat, tags, section, list._store!);
+    switch (core.hostListMove(facts != null, chat != null)) {
+      case core.HostListMove.text:
+        list.registry.move(facts!, list.tags.of(thread), section, list._store!);
+      case core.HostListMove.linked:
+        final key = core.pluginChatKey(list._chatAt.keys.toList(), thread);
+        final tags = list._chatTags[key]?.$2 ?? TagSet.none;
+        list.registry.move(chat!, tags, section, list._store!);
+      case core.HostListMove.none:
+        return;
+    }
   }
 
   /// The list has nothing being written.

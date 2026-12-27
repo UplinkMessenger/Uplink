@@ -1,5 +1,12 @@
 part of 'workspace_pages.dart';
 
+core.ThreadArchiveRow _archiveRow(Map<String, Object?> row) => (
+  id: row['id'] as String,
+  name: "${row['name']}",
+  locked: row['locked'] == true,
+  canReopen: row['can_reopen'] == true,
+);
+
 /// Wait for a confirmed child chat before navigating. A dialog that is
 /// cancelled or loses its original workspace cannot redirect another page.
 Future<String?> _askDiscordThread(
@@ -8,7 +15,7 @@ Future<String?> _askDiscordThread(
   String parent, {
   InboxMessage? message,
   bool private = false,
-  Map<String, Object?>? archived,
+  core.ThreadArchiveRow? archived,
 }) async {
   final team = network.workspaceOf(parent);
   if (team == null) return null;
@@ -25,11 +32,11 @@ Future<String?> _askDiscordThread(
       private: private,
     ),
   );
-  if (id == null ||
-      !context.mounted ||
-      epoch != network.accessEpoch ||
-      network.workspaceOf(id)?.me != team.me ||
-      network.channelOf(id)?.member != true) {
+  if (id == null || !context.mounted) return null;
+  if (!core.linkedThreadResult(
+    epoch: epoch, active: network.accessEpoch, actor: team.me,
+    current: network.workspaceOf(id)?.me, member: network.channelOf(id)?.member,
+  )) {
     return null;
   }
   openWorkspaceChat(context, network, id);
@@ -52,7 +59,7 @@ class _DiscordThreadAction extends StatefulWidget {
   final int epoch;
   final bool private;
   final InboxMessage? message;
-  final Map<String, Object?>? archived;
+  final core.ThreadArchiveRow? archived;
 
   @override
   State<_DiscordThreadAction> createState() => _DiscordThreadActionState();
@@ -69,10 +76,11 @@ class _DiscordThreadActionState extends State<_DiscordThreadAction> {
     super.dispose();
   }
 
+  bool get _canSubmit => core.screenForm(text: _name.text, busy: _busy, allowEmpty: widget.archived != null) != null;
+
   Future<void> _submit() async {
-    if (_busy) return;
+    if (!_canSubmit) return;
     final entry = widget.archived;
-    if (entry == null && _name.text.trim().isEmpty) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -81,7 +89,7 @@ class _DiscordThreadActionState extends State<_DiscordThreadAction> {
       final n = widget.network;
       final id = entry == null
           ? await n.startDiscordThread(widget.parent, _name.text, message: widget.message?.id, epoch: widget.epoch, private: widget.private)
-          : await n.reopenDiscordThread(widget.parent, entry['id'] as String, epoch: widget.epoch);
+          : await n.reopenDiscordThread(widget.parent, entry.id, epoch: widget.epoch);
       if (!mounted) return;
       if (ModalRoute.of(context)?.isCurrent == false) {
         setState(() => _busy = false);
@@ -152,12 +160,12 @@ class _DiscordThreadActionState extends State<_DiscordThreadAction> {
                 ),
               ] else ...[
                 Text(
-                  '${entry['name']}',
+                  entry.name,
                   style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')),
                 ),
                 SizedBox(height: t.space(2)),
                 Text(
-                  entry['locked'] == true
+                  entry.locked
                       ? 'This thread will become active again and stay locked. No message will be sent.'
                       : 'This thread will become active again. No message will be sent.',
                 ),
@@ -171,7 +179,7 @@ class _DiscordThreadActionState extends State<_DiscordThreadAction> {
                   WorkspaceButton(
                     key: const ValueKey('discord-thread-submit'),
                     filled: true,
-                    onPressed: _busy || entry == null && _name.text.trim().isEmpty ? null : _submit,
+                    onPressed: _canSubmit ? _submit : null,
                     child: Text(_busy ? 'Working…' : action),
                   ),
                   WorkspaceButton(onPressed: _busy ? null : () => Navigator.of(context).maybePop(), child: const Text('Cancel')),
@@ -199,11 +207,8 @@ class DiscordArchivePage extends StatefulWidget {
 
 class _DiscordArchivePageState extends State<DiscordArchivePage> {
   late final _epoch = widget.network.accessEpoch;
-  final _entries = <String, Map<String, Object?>>{};
-  bool _private = false, _loading = false;
-  String _cursor = '';
+  core.ThreadArchive? _held;
   String? _error;
-  int _request = 0;
 
   @override
   void initState() {
@@ -212,35 +217,56 @@ class _DiscordArchivePageState extends State<DiscordArchivePage> {
   }
 
   Future<void> _load({bool reset = false, bool? private}) async {
-    if (!reset && _loading) return;
-    final request = ++_request;
+    final request = core.linkedArchiveStart(held: _held, reset: reset, private: private);
+    if (request == null) return;
     setState(() {
-      if (reset) {
-        _private = private ?? _private;
-        _cursor = '';
-        _entries.clear();
-      }
-      _loading = true;
+      _held = request;
       _error = null;
     });
+    void finish({String? cursor, List<core.ThreadArchiveRow> rows = const [], Object? error}) {
+      if (!mounted) return;
+      final updated = core.linkedArchiveFinish(held: _held!, request: request.request, next: cursor, rows: rows);
+      if (updated == null) return;
+      setState(() {
+        _held = updated;
+        _error = error == null ? null : plainError(error);
+      });
+    }
+
     try {
-      final page = await widget.network.archivedThreads(widget.parent, epoch: _epoch, cursor: _cursor, private: _private);
-      if (!mounted || request != _request) return;
-      _cursor = page.next;
-      for (final entry in page.threads) {
-        _entries[entry['id'] as String] = entry;
-      }
+      final page = await widget.network.archivedThreads(widget.parent, epoch: _epoch, cursor: request.cursor, private: request.private);
+      finish(cursor: page.next, rows: page.threads.map(_archiveRow).toList());
     } catch (e) {
-      if (mounted && request == _request) _error = plainError(e);
-    } finally {
-      if (mounted && request == _request) setState(() => _loading = false);
+      finish(error: e);
     }
   }
 
-  Future<void> _reopen(Map<String, Object?> row) async {
+  Future<void> _reopen(core.ThreadArchiveRow row) async {
     final opened = await _askDiscordThread(context, widget.network, widget.parent, archived: row);
-    if (opened != null && mounted) setState(() => _entries.remove(row['id']));
+    if (opened != null && mounted) setState(() => _held = core.linkedArchiveReopened(_held!, row.id));
   }
+
+  Widget _row(Tokens t, core.ThreadArchiveRow row) => Padding(
+        padding: EdgeInsets.symmetric(vertical: t.space(2)),
+        child: Row(
+          children: [
+            Expanded(child: Text(row.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
+            SizedBox(width: t.space(2)),
+            if (row.canReopen)
+              WorkspaceButton(
+                key: ValueKey('reopen-${row.id}'),
+                small: true,
+                onPressed: () => _reopen(row),
+                child: Text(row.locked ? 'Reopen locked thread' : 'Reopen'),
+              )
+            else
+              Text(
+                row.locked ? 'Locked' : 'Read only',
+                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
+              ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -255,6 +281,7 @@ class _DiscordArchivePageState extends State<DiscordArchivePage> {
           if (n.discordThreadWorkspace(widget.parent, _epoch) == null || n.channelOf(widget.parent)?.canBrowseThreads == false) {
             return const Center(child: Text('This archive is no longer available.'));
           }
+          final held = _held!;
           return ListView(
             padding: EdgeInsets.all(t.space(4)),
             children: [
@@ -265,55 +292,34 @@ class _DiscordArchivePageState extends State<DiscordArchivePage> {
                   if (widget.includePrivate) ...[
                     WorkspaceButton(
                       small: true,
-                      filled: !_private,
+                      filled: !held.private,
                       onPressed: () => _load(reset: true, private: false),
                       child: const Text('Public'),
                     ),
                     WorkspaceButton(
                       small: true,
-                      filled: _private,
+                      filled: held.private,
                       onPressed: () => _load(reset: true, private: true),
                       child: const Text('Joined private'),
                     ),
                   ],
-                  WorkspaceButton(small: true, onPressed: _loading ? null : () => _load(reset: true), child: const Text('Refresh')),
+                  WorkspaceButton(small: true, onPressed: held.loading ? null : () => _load(reset: true), child: const Text('Refresh')),
                 ],
               ),
               SizedBox(height: t.space(3)),
-              for (final row in _entries.values)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: t.space(2)),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text('${row['name']}', maxLines: 2, overflow: TextOverflow.ellipsis)),
-                      SizedBox(width: t.space(2)),
-                      if (row['can_reopen'] == true)
-                        WorkspaceButton(
-                          key: ValueKey('reopen-${row['id']}'),
-                          small: true,
-                          onPressed: () => _reopen(row),
-                          child: Text(row['locked'] == true ? 'Reopen locked thread' : 'Reopen'),
-                        )
-                      else
-                        Text(
-                          row['locked'] == true ? 'Locked' : 'Read only',
-                          style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-                        ),
-                    ],
-                  ),
-                ),
-              if (_loading)
-                const Center(child: Text('Loading archived threads…'))
+              for (final row in held.rows) _row(t, row),
+              if (held.loading && held.rows.isEmpty)
+                BonedList(count: 6, row: (context, i) => _row(t, (id: 'bone-$i', name: boneWords(18, i), canReopen: true, locked: false)))
               else if (_error != null) ...[
                 Text(_error!),
                 Center(
                   child: WorkspaceButton(onPressed: _load, child: const Text('Retry')),
                 ),
-              ] else if (_cursor.isNotEmpty)
+              ] else if (held.cursor.isNotEmpty)
                 Center(
-                  child: WorkspaceButton(onPressed: _load, child: const Text('Load more')),
+                  child: WorkspaceButton(onPressed: held.loading ? null : _load, child: const Text('Load more')),
                 )
-              else if (_entries.isEmpty)
+              else if (held.rows.isEmpty)
                 const Text('No archived threads here.'),
             ],
           );

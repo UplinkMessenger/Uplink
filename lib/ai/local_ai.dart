@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -7,7 +8,6 @@ import 'summary_language.dart';
 import 'summary_pacer.dart';
 import 'summary_sync.dart';
 import 'summary_prompt.dart';
-import '../topics/chat_topics.dart' show topicFromSummary;
 import '../perf/profile.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
@@ -23,7 +23,7 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 ///
 /// - On an Android phone, replies by ML Kit's Smart Reply (android/.../SmartReplies.kt: a few megabytes inside the
 ///   app, on every phone, English only) and summaries by Gemini Nano where the phone has it (Summaries.kt).
-/// - On a Mac or an iPhone, both by Apple Intelligence's own model (macos/Runner/LocalAi.swift, macOS and iOS 26 on,
+/// - On a Mac or an iPhone, both by Apple Intelligence's own model (apple/LocalAi.swift, macOS and iOS 26 on,
 ///   where Apple Intelligence is on).
 /// - Without an available provider: [replies] and [summarize] answer null and
 ///   lib/plugins/replies.dart keeps to its own replies, worked out from the words.
@@ -36,7 +36,6 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 class LocalAi {
   LocalAi._() {
     Qwen.instance.selection.addListener(_replies.clear);
-    Qwen.instance.summaryChanges.addListener(_summaries.clear);
   }
   static final LocalAi instance = LocalAi._();
 
@@ -53,10 +52,6 @@ class LocalAi {
     return PlatformInfo.isAndroid ? 'Gemini Nano' : 'On this device'.t;
   }
 
-  // Android owns the SMS method channel. Both Apple apps install a desktop
-  // (remote SMS) transport, even when paired with an Android phone.
-  bool get _useApple => appleDevice && Sms.remote;
-
   // Replies and automatic recaps can arrive together. Keep a single Apple
   // generation in flight, rechecking stale requests when their turn arrives.
   Future<void> _turn = Future.value();
@@ -67,54 +62,52 @@ class LocalAi {
   bool? _here;
 
   final Map<String, Future<List<String>?>> _replies = {};
-  final Map<String, Future<String?>> _summaries = {};
-  static const _kept = 200;
 
-  Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted}) async {
+  Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted, String? transcript}) async {
     final test = debugCalls;
     if (test != null) return test(method, args);
     final qwen = Qwen.instance;
     if (Qwen.deviceRunsIt) await qwen.look();
-    if (wanted?.call() == false) return null;
-    if (Qwen.deviceRunsIt && method == 'status' && qwen.usingOllama) return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
-    if (Qwen.deviceRunsIt && ((method == 'summarize' || method == 'status') ? qwen.summaryReady : qwen.ready)) {
-      return switch (method) {
-        'replies' => qwen.replies([
-            for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
-          ].join('\n'), wanted: wanted),
-        'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted),
-        'topic' => qwen.topic(args['text'] as String, earlier: (args['earlier'] as List).cast<String>()),
-        _ => 'available',
-      };
+    final route = core.recapRoute((
+      method: method, inference: Qwen.deviceRunsIt, ollama: qwen.usingOllama, general: qwen.ready,
+      summaries: qwen.summaryReady, apple: appleDevice, remote: Sms.remote, wanted: wanted?.call() ?? true,
+    ));
+    switch (route.backend) {
+      case core.RecapBackend.skip:
+        return null;
+      case core.RecapBackend.ollama:
+        return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
+      case core.RecapBackend.replies:
+        return qwen.replies(transcript!, wanted: wanted);
+      case core.RecapBackend.summarize:
+        return qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted);
+      case core.RecapBackend.available:
+        return 'available';
+      default:
+        if (!route.serial) return _profileSystem(route.backend, method, args);
+        final next = _turn.then((_) => wanted?.call() == false ? Future<Object?>.value() : _profileSystem(route.backend, method, args));
+        _turn = next.then<void>((_) {}, onError: (Object _) {});
+        return next;
     }
-    // A phone whose own model only sums up (Gemini Nano): the topic is drawn from its summary. (A Mac's or an iPhone's
-    // Apple Intelligence is asked for it itself, below.)
-    if (method == 'topic' && !Sms.remote) return _topicFromSummary(args);
-    if (_useApple && method != 'status') {
-      final next = _turn.then((_) => wanted?.call() == false ? Future<Object?>.value() : _profileSystem(method, args));
-      _turn = next.then<void>((_) {}, onError: (Object _) {});
-      return next;
-    }
-    return _profileSystem(method, args);
   }
 
-  Future<Object?> _profileSystem(String method, Map<String, Object?> args) async {
-    final native = method == 'summarize' ? ProfileSession.begin(ProfileTask.systemSummary) : null;
+  Future<Object?> _profileSystem(core.RecapBackend backend, String method, Map<String, Object?> args) async {
+    final native = backend == core.RecapBackend.platformSummary ? ProfileSession.begin(ProfileTask.systemSummary) : null;
     Object? answer;
     try {
-      answer = await _systemCall(method, args);
+      answer = await _systemCall(backend, method, args);
       return answer;
     } finally {
       native?.end(empty: answer == null || answer == '');
     }
   }
 
-  Future<Object?> _systemCall(String method, Map<String, Object?> args) async {
+  Future<Object?> _systemCall(core.RecapBackend backend, String method, Map<String, Object?> args) async {
     if (!Sms.remote) {
-      // The Android phone's own channel.
-      return switch (method) {
-        'replies' => Sms.instance.smartReplies(args['messages'] as List),
-        'summarize' => _androidSummary(args),
+      // Re-read the phone channel when a queued request reaches the front.
+      return switch (backend) {
+        core.RecapBackend.platformReplies => Sms.instance.smartReplies(args['messages'] as List),
+        core.RecapBackend.platformSummary => _androidSummary(args),
         _ => Sms.instance.summaryStatus(),
       };
     }
@@ -124,8 +117,6 @@ class LocalAi {
       _here = true;
       return r;
     } on MissingPluginException {
-      // A Mac's or an iPhone's side from before it named topics answers the rest still.
-      if (method == 'topic') return _topicFromSummary(args);
       _here = false;
       return null;
     } catch (_) {
@@ -140,22 +131,12 @@ class LocalAi {
     final target = args['language'] as String?;
     if (answer == null || target == null) return answer;
     final result = await Sms.instance.translate(answer, to: target, fetch: false);
-    return switch (result['state']) {
-      'same' => answer,
-      'done' => result['text'] as String?,
-      _ => null,
-    };
+    return core.modelTranslation(state: result['state'] as String? ?? '', answer: answer, translated: result['text'] as String?);
   }
 
   Future<String?> review(String instructions, String text) async {
     if (!appleDevice) return null;
     return await _call('review', {'instructions': instructions, 'text': text}) as String?;
-  }
-
-  Future<String?> _topicFromSummary(Map<String, Object?> args) async {
-    final text = args['text'] as String;
-    final said = await _call('summarize', {'text': text, 'kind': 'conversation', if (SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code}) as String?;
-    return said == null ? null : topicFromSummary(said, text, earlier: (args['earlier'] as List).cast<String>());
   }
 
   /// Where the model for summaries stands here: "available", "downloading", "downloadable" or "unavailable".
@@ -169,9 +150,10 @@ class LocalAi {
   /// no model here, the newest is the person's own, a language it doesn't read, nothing that fits. The model is run for
   /// them only if somebody who asked still wants them ([wanted]) when its turn comes.
   Future<List<String>?> replies(List<AiLine> lines, {bool Function()? wanted}) {
-    final talk = [for (final l in lines.length > 12 ? lines.sublist(lines.length - 12) : lines) if (l.text.trim().isNotEmpty) l];
-    if (talk.isEmpty || talk.last.mine) return Future.value(null);
-    final key = [for (final l in talk) '${l.mine ? 1 : 0}${l.who}\u0001${l.text}'].join('\u0000');
+    final question = core.modelQuestion([for (final line in lines) (mine: line.mine, who: line.who, text: line.text)]);
+    if (question == null) return Future.value(null);
+    final talk = question.indices.map((i) => lines[i]);
+    final key = question.key;
     if (_replies[key] case final had?) {
       _askers[had]?.add(wanted);
       return had;
@@ -181,14 +163,14 @@ class LocalAi {
       final span = ProfileSession.begin(ProfileTask.replies);
       final r = await _call('replies', {
         'messages': [for (final l in talk) {'mine': l.mine, 'who': l.who, 'text': l.text, 'at': l.at}],
-      }, wanted: () {
+      }, transcript: question.transcript, wanted: () {
         if (askers.any((wants) => wants?.call() ?? true)) return true;
         // Nobody's now: whoever asks from here on asks anew.
         _replies.removeWhere((_, kept) => identical(_askers[kept], askers));
         return false;
       }).whenComplete(() => span?.end());
-      final list = [for (final s in (r as List?) ?? const []) if (s is String && s.trim().isNotEmpty) s.trim()];
-      return list.isEmpty ? null : list.take(3).toList();
+      final list = core.recapReplyChoices((r as List? ?? const []).whereType<String>().toList());
+      return list.isEmpty ? null : list;
     });
     _askers[answer] = askers;
     unawaited(answer.whenComplete(() => _askers[answer] = null));
@@ -197,78 +179,32 @@ class LocalAi {
 
   /// Keep an independent answer for each use of the same transcript.
   Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation, bool refresh = false, ProfileTask task = ProfileTask.manual, bool Function()? wanted}) {
-    if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
-    final target = kind == SummaryKind.actions ? '' : SummaryLanguage.code;
-    bool current() => (kind == SummaryKind.actions || target == SummaryLanguage.code) && (wanted?.call() ?? true);
-    final key = '$target:${kind.name}:$text';
-    if (refresh) _summaries.remove(key);
-    Future<String?> local() {
-      if (_summaries.containsKey(key)) ProfileSession.cacheHit();
-      return _keep(_summaries, key, () async {
-        final answer = await _generate(text, kind, task, current);
-        return current() ? answer : null;
-      });
-    }
-    final automatic = task == ProfileTask.unread || task == ProfileTask.dashboard || task == ProfileTask.map || task == ProfileTask.prefetch || task == ProfileTask.week;
-    if (refresh || !automatic || _summaries.containsKey(key) || !SummarySync.instance.receiving) return local();
-    // Keep network waiting out of the model queue. Manual work stays
-    // responsive, and a remote answer never enters the local answer cache.
-    return _waitForDesktop(kind, text, current, local);
+    if (!kind.allows(text)) return Future.value(null);
+    return SummarySync.instance.ask(text, kind, task, (job, live) async => await _call('summarize', {
+      'text': job.text,
+      'kind': job.kind,
+      if (job.instructions != null) 'instructions': job.instructions,
+      if (job.language.isNotEmpty) 'language': job.language,
+    }, wanted: live) as String?, refresh: refresh, wanted: wanted);
   }
-
-  Future<String?> _waitForDesktop(SummaryKind kind, String text, bool Function()? wanted, Future<String?> Function() local) async {
-    final span = ProfileSession.begin(ProfileTask.desktopWait);
-    final answer = await SummarySync.instance.waitForDesktop(kind, text);
-    span?.end(empty: answer == null);
-    if (wanted?.call() == false) return null;
-    if (answer != null) return answer;
-    return local();
-  }
-
-  Future<String?> _generate(String text, SummaryKind kind, ProfileTask task, bool Function()? wanted) =>
-    SummaryPacer.instance.run(task, () async {
-      final r = await _call('summarize', {
-        'text': text,
-        'kind': kind.name,
-        if (kind.isRecap) 'instructions': kind.instructions(text),
-        if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code,
-      }, wanted: wanted);
-      if (kind.isRecap) return SummaryKind.clean(r as String?);
-      final s = (r as String?)?.trim();
-      return s == null || s.isEmpty ? null : s;
-    }, wanted: wanted);
 
   /// Fixed inputs, through the usual model and pacing with no answer cache,
   /// conversation lookup, sync, model preparation or download.
   Future<ProfileEnd> benchmark(ProfileSession profile) async {
-    if (await status() != 'available') return ProfileEnd.unavailable;
+    final available = await status();
     bool current() => profile.running && profile.model == Qwen.instance.summaryModel && profile.ollama == Qwen.instance.usingOllama;
-    for (var i = 0; i < ProfileSession.trials; i++) {
-      if (!current()) return ProfileEnd.changedModel;
-      final chat = 'Alex: Is the train to the coast still leaving from platform ${i + 1}?\n'
-          'You: The departure board just changed.\n'
-          'Alex: It now says platform ${i + 4} at 10:30.\n'
-          'You: I can bring the tickets.\n'
-          'Alex: Can you meet me by the ticket office ten minutes before departure?';
-      await _generate(chat, SummaryKind.tldr, ProfileTask.trial, current);
-      if (!current()) return ProfileEnd.changedModel;
-    }
-    return ProfileEnd.completed;
-  }
-
-  /// What a part of a conversation ([text], its lines as [summarize] reads them) is about, in one to three words, for
-  /// the chat's map (lib/topics/chat_topics.dart): one of [earlier] (the chat's topics so far, oldest first) where it is back
-  /// on one of them. Null where the device has no model or it can't say. Not kept here: the map keeps its own.
-  Future<String?> topic(String text, {List<String> earlier = const []}) async {
-    if (text.trim().isEmpty) return null;
-    try {
-      final target = SummaryLanguage.code;
-      final r = await _call('topic', {'text': text, 'earlier': earlier, if (target.isNotEmpty) 'language': target});
-      if (target != SummaryLanguage.code) return null;
-      final s = (r as String?)?.trim();
-      return s == null || s.isEmpty ? null : s;
-    } catch (_) {
-      return null;
+    for (var i = 0; ; i++) {
+      final trial = core.recapBenchmark(status: available, live: current(), completed: i);
+      if (trial.end case final end?) return ProfileEnd.values.byName(end);
+      final text = trial.message!;
+      await SummaryPacer.instance.run(ProfileTask.trial, () async {
+        const kind = SummaryKind.tldr;
+        final answer = await _call('summarize', {
+          'text': text, 'kind': kind.name, 'instructions': kind.instructions(text),
+          if (SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code,
+        }, wanted: current);
+        return SummaryKind.clean(answer as String?);
+      }, wanted: current);
     }
   }
 
@@ -283,20 +219,22 @@ class LocalAi {
     unawaited(f.then((answer) {
       if (answer == null && identical(kept[key], f)) kept.remove(key);
     }));
-    while (kept.length > _kept) {
-      kept.remove(kept.keys.first);
+    final drop = core.recapTrimCache(kept.length, false);
+    for (final old in kept.keys.take(drop).toList()) {
+      kept.remove(old);
     }
     return f;
   }
 
   void _clearAnswers() {
     _replies.clear();
-    _summaries.clear();
+    SummarySync.instance.reset();
   }
 
   /// Forgets what was kept, for tests.
   void debugReset() {
     _clearAnswers();
+    SummaryPacer.instance.debugReset();
     _here = null;
     _turn = Future.value();
   }

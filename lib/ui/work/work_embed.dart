@@ -2,6 +2,7 @@
 /// theirs can, or as the post itself says; and where the app isn't connected, an offer to connect it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -12,7 +13,6 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../work/work_link.dart';
-import '../../work/work_net.dart';
 import '../common/common.dart';
 import 'work_card.dart';
 import 'work_ledger.dart';
@@ -41,11 +41,9 @@ class _WorkEmbedsState extends State<WorkEmbeds> {
   /// they get the card of any other link.
   final _open = <String>{};
 
-  static bool _public(WorkLink l) => l.unsure || l.service == WorkService.figma || l.service == WorkService.notion && Uri.parse(l.url).host.endsWith('.notion.site');
-
   void _seen(WorkEntry e, WorkSeen seen) {
-    final trouble = seen.error?.trouble;
-    final gone = seen.item == null && e.from == null && _public(e.link) && (trouble == WorkTrouble.hidden || trouble == WorkTrouble.signedOut);
+    final gone = core.workCardFallback(service: e.link.service.name, host: Uri.parse(e.link.source).host,
+        unsure: e.link.unsure, supplied: e.from != null, item: seen.item != null, trouble: seen.error?.trouble.name ?? '');
     if (gone && widget.plain?.call(e.link) != null && _open.add(e.key)) setState(() {});
   }
 
@@ -53,32 +51,46 @@ class _WorkEmbedsState extends State<WorkEmbeds> {
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     // Only an account of the person's has to be known of first.
-    if (PlatformInfo.isWeb || widget.entries.every((e) => e.link.service == WorkService.github || e.still)) return _build(context, app);
+    final plan = core.workEmbedPlan(PlatformInfo.isWeb, [
+      for (final e in widget.entries) (service: e.link.service.name, still: e.still, copy: e.copy != null, supplied: e.from != null),
+    ]);
+    if (!plan.observe) return _build(context, app, plan);
     final work = WorkHere.of(app);
     // Read by the first message with such a link, and every one is told.
     if (!work.loaded) work.load().ignore();
-    return ListenableBuilder(listenable: work, builder: (context, _) => _build(context, app));
+    return ListenableBuilder(listenable: work, builder: (context, _) => _build(context, app, plan));
   }
 
-  Widget _build(BuildContext context, AppState app) {
+  Widget _build(BuildContext context, AppState app, core.WorkEmbedPlan plan) {
     final shown = <WorkEntry>[], rest = <Widget>[];
-    final offered = <WorkService>{};
-    for (final e in widget.entries) {
+    final plain = <int, Widget>{};
+    final entries = <core.WorkOfferRow>[];
+    for (final (i, e) in widget.entries.indexed) {
       final s = e.link.service;
-      if (e.still || e.copy != null || e.from != null || WorkHere.reads(app, s) && !_open.contains(e.key)) {
-        shown.add(e);
-      } else if (widget.offer && !PlatformInfo.isWeb && s != WorkService.github && !_public(e.link) && !WorkPrefs.skips(app, s)) {
-        if (WorkHere.of(app).loaded && offered.add(s)) rest.add(WorkOffer(key: ValueKey('work-offer-${s.name}'), link: e.link));
-      } else if (PlatformInfo.isWeb || WorkHere.of(app).loaded) {
-        // Not before the accounts are known: one of them may open it.
-        if (widget.plain?.call(e.link) case final card?) rest.add(card);
+      final reads = plan.readers.contains(i) && WorkHere.reads(app, s);
+      if (widget.plain?.call(e.link) case final card?) plain[i] = card;
+      entries.add((service: s.name, host: Uri.parse(e.link.source).host, unsure: e.link.unsure,
+          still: e.still, copy: e.copy != null, supplied: e.from != null, reads: reads, open: _open.contains(e.key),
+          skipped: WorkPrefs.skips(app, s), plain: plain.containsKey(i)));
+    }
+    final rows = core.workCardRows(entries: entries, offer: widget.offer, web: PlatformInfo.isWeb,
+        loaded: plan.checkLoaded && WorkHere.of(app).loaded);
+    for (final row in rows) {
+      final e = widget.entries[row.index];
+      switch (row.kind) {
+        case 'work':
+          shown.add(e);
+        case 'offer':
+          rest.add(WorkOffer(key: ValueKey('work-offer-${e.link.service.name}'), link: e.link));
+        case 'plain':
+          rest.add(plain[row.index]!);
       }
     }
     final gap = context.tokens.space(1);
     final parts = [
       if (shown.isNotEmpty && WorkLook.of(app) == WorkLook.ledger) WorkLedger(entries: shown, onSeen: _seen)
       else for (final e in shown) WorkCard(key: ValueKey('work-card-${e.key}'), entry: e, onSeen: _seen),
-      ...rest.take(2),
+      ...rest,
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -102,14 +114,13 @@ class WorkOffer extends StatelessWidget {
       child: Row(children: [
         WorkMark(s),
         SizedBox(width: t.space(3)),
+        // In one line where both fit; at large text, or on a narrow phone, the button is under the words.
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(workKindName(link), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'), height: 1.35)),
-            Text('Connect {app} to see it here.'.tf({'app': s.label}), maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), height: 1.35)),
+          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: t.space(2), runSpacing: t.space(1), children: [
+            Text(workKindName(link), maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'), height: 1.35)),
+            WorkButton(key: const ValueKey('work-connect'), label: 'Connect {app}'.tf({'app': s.label}), icon: Lucide.link, onPressed: () => openWorkAccounts(context, s)),
           ]),
         ),
-        SizedBox(width: t.space(2)),
-        WorkButton(key: const ValueKey('work-connect'), label: 'Connect'.t, icon: Lucide.link, onPressed: () => openWorkAccounts(context, s)),
         IconTap(
           key: const ValueKey('work-skip'), icon: Lucide.x, size: 15, box: 34, label: 'Not for {app}'.tf({'app': s.label}),
           onPressed: () => WorkPrefs.skip(AppState.of(context), s, true),

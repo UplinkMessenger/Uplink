@@ -1,5 +1,7 @@
 // Blends, spaces that two circles share (lib/ui/circles/blend_ui.dart): inviting by link or QR code, accepting,
 // leaving, and what an owner, an admin and a guest may each do.
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -14,9 +16,13 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch, TokenSheet;
+import 'package:ghost_messaging/voice/space_facts.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
+import '../../support/open_space_fakes.dart' show FakeHub, FakeRoute;
 
 void main() {
   final circles = Circles.instance;
@@ -153,9 +159,7 @@ void main() {
       final h = await SpaceHarness.load(tester);
       await join(tester);
       final channel = host.channelOf(host.space(seed)!);
-      final room = h.room()
-        ..channel = channel
-        ..blendTag = () => circles.blends.tagFor(channel);
+      final room = h.room(of: channel)..facts = () => factsFrom(circles, channel);
       await show(tester, BlendWritingAs(room: room));
       final base = tester.element(find.byType(BlendWritingAs));
       expect(find.text('Owls'), findsOneWidget);
@@ -228,6 +232,18 @@ void main() {
       expect(waiting, findsNothing);
     });
 
+    testWidgets('a waiting invite\'s menu takes the place of the drawer it was pressed in', (tester) async {
+      await setupPair(tester);
+      ListPhone(const []).install();
+      await show(tester, const SizedBox(key: ValueKey('entry')));
+      showInviteCircle(tester.element(key('entry')), host, seed, circles: circles);
+      await settle(tester);
+      await press(tester, key('invite-circle-waiting-${invite.id}'));
+      expect(find.byType(InviteCircleList), findsNothing);
+      await press(tester, find.text('Show the link'));
+      expect(find.bySemanticsLabel('The invite link, as a QR code'), findsOneWidget);
+    });
+
     testWidgets('a new QR code and copied link use the same invitation', (tester) async {
       await setupPair(tester);
       final phone = ListPhone(const [])..install();
@@ -285,7 +301,7 @@ void main() {
     await setupPair(tester);
     final blends = circles.blends;
     Future<void> offer() async {
-      expect(blends.offer(invite.link, from: 'Maya'), isNotNull);
+      expect((await blends.offer(invite.link, from: 'Maya')), isNotNull);
       await settle(tester);
       expect(key('blend-offer-banner-${invite.id}'), findsOneWidget);
     }
@@ -310,7 +326,7 @@ void main() {
   testWidgets('deferred blend invitations can be reviewed from either list and dismissed', (tester) async {
     await setupPair(tester);
     final blends = circles.blends;
-    expect(blends.offer(invite.link, from: 'Maya'), isNotNull);
+    expect((await blends.offer(invite.link, from: 'Maya')), isNotNull);
     await show(
       tester,
       ListenableBuilder(
@@ -362,7 +378,7 @@ void main() {
       final h = await SpaceHarness.load(tester);
       await setupPair(tester);
       final channel = host.channelOf(host.space(seed)!);
-      final room = h.room()..channel = channel;
+      final room = h.room(of: channel);
       v.putHangout(room);
       addTearDown(room.close);
       addTearDown(v.clearHangouts);
@@ -380,12 +396,14 @@ void main() {
       final h = await SpaceHarness.load(tester);
       await setupPair(tester);
       final channel = host.channelOf(host.space(seed)!);
-      final room = h.room()
-        ..channel = channel
-        ..opened = true;
+      final hub = FakeHub(), room = HangoutRoom(channel: channel, route: FakeRoute(hub, 'a' * 32), name: 'Me', store: MemoryHangoutStore());
       v.putHangout(room);
       addTearDown(room.close);
       addTearDown(v.clearHangouts);
+      // Somebody is there who has yet to say what was said.
+      unawaited(FakeRoute(hub, 'b' * 32).join(room.hubRoom, ''));
+      unawaited(room.open());
+      await tester.pump();
       expect(circles.loadingPeople(host), isTrue);
       await pumpScreen(tester, h.sheet, HangoutStage(channel: channel), AppState(), size: const Size(485, 950));
       final members = key('space-members');
@@ -403,15 +421,12 @@ void main() {
       guest = circles.bySeed(guest.seed)!;
       final channel = host.channelOf(host.space(seed)!);
       final guestTag = circles.blends.tagFor(guest.channelOf(guest.space(seed)!))!;
-      final room = h.room()
-        ..channel = channel
-        ..blendTag = () => circles.blends.tagFor(channel);
+      final room = h.room(of: channel)..facts = () => factsFrom(circles, channel);
       v.putHangout(room);
       addTearDown(room.close);
       addTearDown(v.clearHangouts);
-      room.present['a'] = HangoutPerson('a', circle: guestTag);
-      room.present['b'] = const HangoutPerson('b');
-      room.blendTags['b'] = const BlendTag(id: 'old', name: 'Retired');
+      await room.greets(HangoutPerson('a', circle: guestTag));
+      await room.greets(const HangoutPerson('b', circle: BlendTag(id: 'old', name: 'Retired')));
       final groups = blendPeopleByCircle(room, [room.me, 'a', 'b', 'unknown', 'also-mine'], mine: {'also-mine'});
       expect(groups.map((g) => g.tag?.name), ['Owls', 'Comets', 'Retired', null]);
       expect(groups.first.ids, [room.me, 'also-mine']);
@@ -452,13 +467,13 @@ void main() {
 
     testWidgets('beveled invitations switch between banners, active cards and waiting rows', (tester) async {
       await setupPair(tester);
-      final friend = CircleInvite(guest, 'Maya', DateTime.now(), fresh: true);
-      final offer = circles.blends.offer(invite.link, from: 'Sam')!;
+      final other = (await Circles.forTest(signer: KeysSigner(NetKeys.generate())).make(name: 'Moths'))!;
+      final offer = (await circles.blends.offer(invite.link, from: 'Sam'))!;
       await bevel(tester, CircleInviteBanner(circles: circles));
       expect(key('blend-offer-banner-${offer.id}'), findsOneWidget);
       await tester.tap(key('blend-offer-banner-open'));
       await settle(tester);
-      circles.invites = [friend];
+      final friend = (await circles.offer(other, from: 'Maya'))!;
       await bevel(tester, CircleInviteBanner(circles: circles));
       expect(key('circle-invite-banner-${friend.seed}'), findsOneWidget);
       await tester.tap(key('circle-invite-banner-open'));

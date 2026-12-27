@@ -3,7 +3,7 @@
 /// point of it and also its price: where WebRTC takes the echo of what it plays out of the microphone by itself, it knows
 /// nothing of what this plays ([MusicWay]).
 ///
-/// - **Mac and iPhone**: AVAudioEngine (macos/Runner/MusicSink.swift, ios/Runner/MusicSink.swift).
+/// - **Mac and iPhone**: AVAudioEngine (apple/MusicSink.swift).
 /// - **Android**: AudioTrack, as media (MusicSink.kt).
 /// - **Windows**: WASAPI, shared (windows/runner/music_sink.cpp).
 /// - **Linux and a browser**: none; the Opus plays there.

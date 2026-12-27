@@ -7,12 +7,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/ci/journey_step.dart';
-import '../../tool/ci/live_e2e.dart' show Went, mediaPath, relaysIn;
+import '../../tool/ci/live_e2e.dart' show Went, mediaPath, relayList, relaysIn;
 import '../../tool/ci/live_once.dart' show cases, cleanStream, exactNames, journeySteps, problems, withoutFiles;
 
 void main() {
   final inventory = cases();
-  final fleet = relaysIn(File('lib/net/official_relays.dart').readAsStringSync()).keys.toSet();
+  final fleet = relaysIn(File(relayList).readAsStringSync()).keys.toSet();
   final all = [
     for (final entry in inventory.entries)
       for (final title in entry.value) Went(entry.key, title, 'passed'),

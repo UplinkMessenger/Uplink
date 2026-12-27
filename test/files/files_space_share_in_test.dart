@@ -22,6 +22,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart';
+import 'file_turns.dart';
 
 const _own = VoiceChannel(seed: '7171717171717171717171717171717171717171717171717171717171717171', name: 'Hand-ins', kind: SpaceKind.files);
 const _photos = VoiceChannel(seed: '7272727272727272727272727272727272727272727272727272727272727272', name: 'Photos', kind: SpaceKind.files, circle: _owlsSeed);
@@ -392,33 +393,36 @@ void main() {
         final oldSpaces = Voice.instance.own;
         final root = Directory.systemTemp.createTempSync('files-drop-');
         final store = FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: root);
-        addTearDown(() async {
+        addTearDown(() {
           Voice.instance.own = oldSpaces;
           Voice.instance.notifyListeners();
           FilesStore.instance = old;
-          await store.clear();
           root.deleteSync(recursive: true);
         });
-        Voice.instance.own = [_own];
-        final original = File('${root.path}/new.txt')..writeAsStringSync('new');
-        final key = GlobalKey<NavigatorState>();
-        FilesShareIn.attach(key);
-        Voice.instance.notifyListeners();
-        await pumpScreen(t, await loadSheet(t), Navigator(key: key, onGenerateRoute: (_) =>
-          PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox())), AppState());
-        final event = const StandardMethodCodec().encodeMethodCall(MethodCall('dropped', {'paths': [original.path]}));
-        await t.binding.defaultBinaryMessenger.handlePlatformMessage('ghost_desktop/drop', event, (_) {});
-        await settle(t);
-        expect(find.text('Add “new.txt” to'), findsOneWidget);
-        expect(store.transfers, isEmpty);
-        await t.tap(find.text('Hand-ins'));
-        await settle(t);
-        expect(store.transfers.single.name, 'new.txt');
-        expect(store.transfers.single.space.seed, _own.seed);
-        await t.runAsync(() => store.cancel(store.transfers.single));
-        await t.pumpWidget(const SizedBox());
-        await t.pump(const Duration(seconds: 6));
-        expect(original.readAsStringSync(), 'new');
+        try {
+          Voice.instance.own = [_own];
+          final original = File('${root.path}/new.txt')..writeAsStringSync('new');
+          final key = GlobalKey<NavigatorState>();
+          FilesShareIn.attach(key);
+          Voice.instance.notifyListeners();
+          await pumpScreen(t, await loadSheet(t), Navigator(key: key, onGenerateRoute: (_) =>
+            PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox())), AppState());
+          final event = const StandardMethodCodec().encodeMethodCall(MethodCall('dropped', {'paths': [original.path]}));
+          await t.binding.defaultBinaryMessenger.handlePlatformMessage('ghost_desktop/drop', event, (_) {});
+          await settle(t);
+          expect(find.text('Add “new.txt” to'), findsOneWidget);
+          expect(store.transfers, isEmpty);
+          await t.tap(find.text('Hand-ins'));
+          await settle(t);
+          expect(store.transfers.single.name, 'new.txt');
+          expect(store.transfers.single.space.seed, _own.seed);
+          await finishFileTurns(t, store.cancel(store.transfers.single));
+          await t.pumpWidget(const SizedBox());
+          await t.pump(const Duration(seconds: 6));
+          expect(original.readAsStringSync(), 'new');
+        } finally {
+          await finishFileTurns(t, store.clear());
+        }
       });
     }
 

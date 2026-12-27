@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../circles/circles.dart';
@@ -14,7 +15,6 @@ import '../../voice/voice.dart';
 import '../plugin.dart';
 import '../registry.dart';
 import 'format.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
 import 'pack_plugin.dart';
 
 class CallMediaRuntime extends ChangeNotifier {
@@ -68,30 +68,40 @@ class CallMediaRuntime extends ChangeNotifier {
   }
 
   bool _eligible(PackPlugin plugin) {
-    if (_ended || !stillHere() || plugin.paused || plugin.pack.tool?.usesCall != true || !registry.isOn(plugin, store)) {
+    if (!core.pluginCallEligible(
+      ended: _ended, current: stillHere(), paused: plugin.paused, calls: plugin.pack.tool?.usesCall ?? false,
+      development: plugin.source == PluginSource.dev, mode: store.read('dev_mode'),
+    )) {
       return false;
     }
-    if (plugin.source == PluginSource.dev && store.read('dev_mode') != 'on') return false;
-    if (session.channel.circle == null) return plugin.pack.tool!.music == null;
-    return circleAllows(plugin);
+    final inCircle = session.channel.circle != null;
+    return registry.isOnIn(plugin, store, inCircle: inCircle, circleOn: inCircle && circleAllows(plugin));
   }
 
-  bool get hasPads => _grants.keys.any((p) => p.pack.permissions.contains(PackPermission.sounds) && _eligible(p));
-  bool get hasMusic => _grants.keys.any((p) => p.pack.permissions.contains(PackPermission.music) && _eligible(p));
+  core.PackHostGrants _access(Iterable<PackPlugin> plugins) => core.packHostGrants([
+    for (final p in plugins) (
+      held: _grants.containsKey(p), eligible: _eligible(p),
+      sounds: p.pack.permissions.contains(PackPermission.sounds),
+      music: p.pack.permissions.contains(PackPermission.music),
+    ),
+  ], _grants.length);
+
+  bool get hasPads => _access(_grants.keys).sounds;
+  bool get hasMusic => _access(_grants.keys).music;
 
   bool _musicOn() => nativeMusic() || hasMusic;
 
   void _refresh() {
     if (_ended) return;
-    final allowed = registry.plugins.whereType<PackPlugin>().where(_eligible).toSet();
-    final changed = !setEquals(allowed, _grants.keys.toSet());
+    final plugins = registry.plugins.whereType<PackPlugin>().toList();
+    final plan = _access(plugins);
+    final allowed = {for (final i in plan.allowed) plugins[i]};
     _grants.removeWhere((p, _) => !allowed.contains(p));
     for (final p in allowed) {
       _grants.putIfAbsent(p, Object.new);
     }
-    final on = _musicOn();
-    if (changed || _wasOn != on) {
-      final request = on && !_wasOn;
+    final on = nativeMusic() || plan.music;
+    if (core.pluginMediaRefresh(changed: plan.changed, previous: _wasOn, on: on) case final request?) {
       _wasOn = on;
       music.refreshAccess(requestState: request);
       notifyListeners();
@@ -102,30 +112,45 @@ class CallMediaRuntime extends ChangeNotifier {
   /// same build off and back on. A new call always has a different runtime.
   CallMediaGrant? bind(PackPlugin plugin, String space, PluginSession prefs) {
     final token = _grants[plugin];
-    if (session.channel.seed != space || token == null || !_eligible(plugin) || !prefs.deviceActive) return null;
+    // Don't read a preference handle after the grant has gone away.
+    final eligible = token != null && _eligible(plugin);
+    if (!core.packHostBind(
+      space: space, current: session.channel.seed, token: token != null,
+      eligible: eligible, active: eligible && prefs.deviceActive,
+    )) {
+      return null;
+    }
     return CallMediaGrant._(
       this,
       plugin,
-      () => !_ended && identical(token, _grants[plugin]) && prefs.deviceActive && _eligible(plugin),
+      () {
+        // A disposed call must not touch the old preference or circle handles.
+        if (_ended) return false;
+        final same = identical(token, _grants[plugin]);
+        final active = same && prefs.deviceActive;
+        return core.packHostBound(ended: _ended, same: same, device: active, eligible: active && _eligible(plugin));
+      },
     );
   }
 
   BoardSound? _resolve(String sender, String key) {
-    if (_ended || !stillHere() || key.length > 71) return null;
-    final parts = key.split(':');
-    if (parts.length != 3 || parts.first != 'pad' || parts[1].length != 64) return null;
-    final index = int.tryParse(parts.last);
-    if (index == null || index < 0 || '$index' != parts.last) return null;
-    if (sender != session.route.me && !session.members.containsKey(sender)) return null;
-    if (!music.maySpeak(sender)) return null;
-    for (final plugin in _grants.keys) {
-      if (plugin.digest != parts[1] || !_eligible(plugin) || !plugin.pack.permissions.contains(PackPermission.sounds)) continue;
-      final pads = plugin.pack.tool!.pads;
-      if (index >= pads.length) return null;
-      final pad = pads[index];
-      return BoardSound(id: key, name: pad.label, emoji: '🔊', pad: pad);
-    }
-    return null;
+    if (_ended) return null;
+    final current = stillHere();
+    if (!current) return null;
+    final input = core.pluginPadRead(key: key, own: sender == session.route.me, member: session.members.containsKey(sender));
+    if (input == null) return null;
+    final plugins = _grants.keys.toList();
+    final index = core.packHostPad(
+      current: current, maySpeak: music.maySpeak(sender), digest: input.digest, index: input.index,
+      plugins: [
+        for (final p in plugins) (
+          digest: p.digest, eligible: _eligible(p), sounds: p.pack.permissions.contains(PackPermission.sounds), count: p.pack.tool!.pads.length,
+        ),
+      ],
+    );
+    if (index == null) return null;
+    final pad = plugins[index].pack.tool!.pads[input.index];
+    return BoardSound(id: key, name: pad.label, emoji: '🔊', pad: pad);
   }
 
   @override
@@ -152,11 +177,14 @@ class CallMediaGrant {
   SpotifyMusic get _music => _runtime.music;
   Soundboard get _board => _runtime.board;
   Listenable get changes => Listenable.merge([_runtime, _runtime.session, _music, _board]);
-  bool _may(PackPermission permission) => active() && plugin.pack.permissions.contains(permission);
+  bool _may(PackPermission permission) => core.packHostPermission(active(), plugin.pack.permissions.contains(permission));
 
   String? pad(int index) {
-    if (!_may(PackPermission.sounds) || index < 0 || index >= plugin.pack.tool!.pads.length) return 'Sound unavailable.';
-    return _board.pressPad('pad:${plugin.digest}:$index');
+    final key = core.pluginPadKey(
+      digest: plugin.digest, index: index, count: plugin.pack.tool!.pads.length,
+      active: active(), sounds: plugin.pack.permissions.contains(PackPermission.sounds),
+    );
+    return key == null ? 'Sound unavailable.' : _board.pressPad(key);
   }
 
   int get soundVolume => _board.volume;
@@ -169,11 +197,24 @@ class CallMediaGrant {
     if (_may(PackPermission.sounds)) _board.setQuiet(!quiet);
   }
 
-  bool get musicAllowed => _may(PackPermission.music);
-  bool get canChoose => musicAllowed && _music.mayChoose;
-  bool get canStart => _may(PackPermission.dj) && canChoose && _music.canDj && !_music.starting && _music.dj == null;
-  bool get mine => musicAllowed && _music.mine;
-  bool get live => musicAllowed && _music.dj != null;
+  // Looking up the desktop player can open a platform adapter. Only ask
+  // for it when checking Start, while the grant still belongs to this call.
+  core.PluginMusicAccess _musicAccess({bool player = false}) {
+    final valid = active();
+    return core.pluginMusicAccess((
+      active: valid, music: plugin.pack.permissions.contains(PackPermission.music),
+      dj: plugin.pack.permissions.contains(PackPermission.dj), choose: valid && _music.mayChoose,
+      supported: valid && player && _music.canDj, starting: _music.starting, live: _music.dj != null, mine: _music.mine,
+    ));
+  }
+
+  core.PluginMusicAccess get _access => _musicAccess();
+
+  bool get musicAllowed => _access.allowed;
+  bool get canChoose => _access.choose;
+  bool get canStart => _musicAccess(player: true).start;
+  bool get mine => _access.mine;
+  bool get live => _access.live;
   int get volume => _music.volume;
   void changeVolume(int by) {
     if (musicAllowed) _music.setVolume(volume + by);
@@ -193,31 +234,30 @@ class CallMediaGrant {
   }
 
   List<QueuedSong> get queue => musicAllowed ? _music.state?.next ?? const [] : const [];
-  bool mayRemove(QueuedSong item) => canChoose && queue.contains(item) && _music.mayRemove(item);
+  bool mayRemove(QueuedSong item) => core.pluginMusicRemove(access: _access, present: queue.contains(item), allowed: _music.mayRemove(item));
   void remove(QueuedSong item) {
     if (mayRemove(item)) _music.remove(item.id);
   }
 
   void moveUp(QueuedSong item) {
-    if (!mine || !canChoose) return;
-    final place = queue.indexOf(item);
-    if (place > 0) _music.move(item.id, place - 1);
+    final place = core.pluginMusicMove(_access, queue.indexOf(item));
+    if (place != null) _music.move(item.id, place);
   }
 
   Future<String?> add(String value) async {
-    if (!canChoose || !live) return 'Join a live music queue with permission to speak.';
-    final id = songIn(value).id;
-    if (id == null) return pasteASong;
+    if (!_access.controls) return 'Join a live music queue with permission to speak.';
+    final track = core.packHostSong(value);
+    if (track == null) return pasteASong;
     final target = _music.dj;
-    return _music.add('spotify:track:$id', allowed: () => canChoose && target == _music.dj);
+    return _music.add(track, allowed: () => core.packHostPermission(canChoose, target == _music.dj));
   }
 
   void toggle() {
-    if (canChoose && live) _music.toggle();
+    if (_access.controls) _music.toggle();
   }
 
   void skip() {
-    if (canChoose && live) _music.skip();
+    if (_access.controls) _music.skip();
   }
 
   Future<String?> start() async {

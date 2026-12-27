@@ -1,5 +1,9 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
@@ -22,7 +26,7 @@ import org.json.JSONObject
  * What is here:
  * - A friend's words are **kept with the phone's own messages**, as a text is: the conversation, the list, search,
  *   notifications and a paired computer show them with no second store to read. They are kept sealed, as an
- *   encrypted text is. Which rows came or went by the routes is remembered apart ([isNet]) so the screen can say.
+ *   encrypted text is. Which rows came or went by the routes is remembered apart ([netIds]) so the screen can say.
  * - **The wake.** A message the relay server is keeping for a friend whose app is closed is followed by one data
  *   text ([isWake]): nothing is in it, and it is on no screen. The phone it reaches says a message is waiting; the
  *   message itself is fetched when the app opens.
@@ -41,14 +45,12 @@ object Friends {
     fun netIds(context: Context): Set<Long> =
         (prefs(context).getString("net", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.toSet()
 
-    fun isNet(context: Context, id: Long): Boolean = id in netIds(context)
-
     /** Notes that the text in row [id] came or went by the routes; the newest [KEEP] are remembered. */
     @Synchronized
     private fun mark(context: Context, id: Long) {
-        val all = (prefs(context).getString("net", "") ?: "").split(',').filter { it.isNotEmpty() }.toMutableList()
-        all.add(id.toString())
-        prefs(context).edit().putString("net", kept(all, KEEP).joinToString(",")).apply()
+        val kept = prefs(context).getString("net", "").orEmpty()
+        val next = Core.ask("sms_mark_row") { text(kept); i64(id) }.text()
+        prefs(context).edit().putString("net", next).apply()
     }
 
     /** The newest [most] of [ids], in the order they were added. */
@@ -111,16 +113,11 @@ object Friends {
     // --- the wake -------------------------------------------------------------------------------------------------------
 
     /**
-     * Whether [bytes], a data text's, are the wake: a whole packet (packages/uplink_crypto/lib/packet.dart: a byte of version and
+     * Whether [bytes], a data text's, are the wake: a whole packet (packages/crypto/lib/packet.dart: a byte of version and
      * flags, the sender's name in 16 bytes, the envelope), not sealed, whose envelope's kind is `wake`. It is sent
      * in the clear on purpose: there is nothing in it, and the phone can know it for one without the app's screens.
      */
-    fun isWake(bytes: ByteArray): Boolean {
-        if (bytes.size <= 17) return false
-        val flags = bytes[0].toInt() and 0x0f
-        if (flags and 1 != 0 || flags and 2 != 0) return false
-        return try { JSONObject(String(bytes, 17, bytes.size - 17, Charsets.UTF_8)).optString("k") == "wake" } catch (_: Exception) { false }
-    }
+    fun isWake(bytes: ByteArray): Boolean = Core.ask("sms_wake") { bytes(bytes) }.flag()
 
     /**
      * A data text came. Where it is the wake, from a friend, and the app's screens are not there to fetch what is

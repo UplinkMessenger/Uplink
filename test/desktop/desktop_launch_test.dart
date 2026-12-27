@@ -22,9 +22,9 @@ import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/people/username_prompt.dart' show usernamePromptLive;
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:uplink_voice/rtc.dart' show CallSeen;
-import 'package:ghost_messaging/voice/space_history.dart';
 
 import '../support/list_harness.dart';
+import '../support/unreadable_store.dart';
 
 // The root entry point accepts no launch arguments. Keep the app directory
 // and any subfolders in the fixture even when the host sets GHOST_DESK_DIR.
@@ -60,7 +60,7 @@ class _InProgress extends MacUpdates {
 void main() {
   for (final activity in [true, false]) {
     testWidgets(
-      'desktop preserves a damaged ${activity ? "activity snapshot" : "split conversation store"} and explains the failed launch',
+      'desktop preserves a damaged ${activity ? "activity snapshot" : "conversation store"} and explains the failed launch',
       (tester) async {
         final dir = Directory.systemTemp.createTempSync('uplink-launch-');
         final appFolder = AppAccountProfiles.appFolder;
@@ -78,10 +78,9 @@ void main() {
           dir.deleteSync(recursive: true);
         });
 
-        // Keep a split store with no history in both fixtures so neither could
+        // The conversations can't be opened in either, so neither could
         // proceed to service startup, even if the activity file were ignored.
-        final existing = File('${dir.path}/standalone/standalone.json')..createSync(recursive: true);
-        existing.writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
+        final existing = UnreadableStore(Directory('${dir.path}/standalone'));
         final snapshot = File('${dir.path}/prefs.activity.json');
         if (activity) {
           File('${dir.path}/prefs.json').writeAsStringSync('{"__uplink_activity_base_v1":"v1"}');
@@ -118,9 +117,13 @@ void main() {
         await settle(tester);
         expect(find.byType(StoreUnreadableNotice), findsOneWidget);
         expect(find.textContaining('Nothing was changed'), findsOneWidget);
-        expect(existing.readAsStringSync(), '{"history":1,"prefs":{"me_username":"local"}}');
-        if (activity) expect(snapshot.readAsStringSync(), '{"base":false}');
-        expect(File('${dir.path}/standalone/identity.key').existsSync(), isFalse);
+        existing.expectUntouched();
+        if (activity) {
+          expect(snapshot.existsSync(), isFalse);
+          final saved = dir.listSync().whereType<File>().singleWhere((f) => f.path.startsWith('${snapshot.path}.unreadable-'));
+          expect(saved.readAsStringSync(), '{"base":false}');
+          expect(File('${dir.path}/prefs.json').readAsStringSync(), '{"__uplink_activity_base_v1":"v1"}');
+        }
       },
     );
   }
@@ -146,7 +149,6 @@ void main() {
     });
     var frames = 0;
     CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-    SpaceHistory.instance.dirForTest = null;
     addTearDown(() {
       for (final start in starts) {
         start.desktop.updates?.dispose();
@@ -169,7 +171,7 @@ void main() {
       await local.load();
       await local.invokeMethod('setPref', {'key': 'theme', 'value': 'light'});
       await local.flushed();
-      local.close();
+      await local.chats.close();
       final previousFiles = IOOverrides.current;
       if (const bool.fromEnvironment('UPLINK_REVIEW') && Platform.isMacOS) {
         // Resume a review monitor without creating a review reset request.

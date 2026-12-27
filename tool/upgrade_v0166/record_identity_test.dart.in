@@ -1,0 +1,197 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/agents/agents.dart';
+import 'package:ghost_messaging/app_lock/app_lock.dart';
+import 'package:ghost_messaging/app_lock/totp.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart' show Circles;
+import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/standalone/store_files.dart';
+import 'package:ghost_messaging/vault/device_store.dart';
+import 'package:ghost_messaging/vault/vault.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
+import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:ghost_relay/accounts.dart';
+import 'package:ghost_relay/handles.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+
+import '../account/account_flow_test.dart' show Device, FakeTexts;
+import '../app_lock/app_lock_second_step_test.dart' show FakeKey;
+import '../app_lock/app_lock_test.dart' show FakeDevice;
+import '../support/wallet_harness.dart';
+
+final _root = Directory('test/upgrade_v0166/recording/identity');
+
+class _Pause implements Exception {}
+
+class _Phone extends Device {
+  _Phone(super.relayAccounts, super.handles, this.files) : super(hasFriends: true, keys: NetKeys.fromScalar(List<int>.filled(32, 17)));
+  final StandaloneFiles files;
+  @override
+  Future<String?> secretRead(String name) => files.readSecret(name);
+  @override
+  Future<void> secretKeep(String name, String value) async {
+    if (value.isEmpty) {
+      await files.deleteSecret(name);
+    } else {
+      await files.writeSecret(name, value);
+    }
+    // Stop directly after the released app commits its first recovery checkpoint.
+    if (name == Recovery.secretName && value.isNotEmpty) throw _Pause();
+  }
+}
+
+class _Secrets implements FsStore {
+  _Secrets(this.files);
+  final StandaloneFiles files;
+  @override
+  Future<String?> read(String name) => files.readSecret(name);
+  @override
+  Future<void> write(String name, String value) => value.isEmpty ? files.deleteSecret(name) : files.writeSecret(name, value);
+}
+
+class _WalletStore implements WalletVault {
+  _WalletStore(this.files);
+  final StandaloneFiles files;
+  @override
+  Future<String?> read() => files.readSecret('wallet');
+  @override
+  Future<void> write(String value) => files.writeSecret('wallet', value);
+}
+
+// The preferences are checkpointed by the actual desktop writer below.
+class _State extends AppState {
+  final prefs = <String, String>{};
+  @override
+  String choice(String key, String fallback) => prefs[key] ?? fallback;
+  @override
+  void set(String key, String value) => prefs[key] = value;
+  @override
+  void keep(String key, String value) => set(key, value);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('Maya writes a released identity, credentials and local records', () async {
+    if (_root.existsSync() && _root.listSync().isNotEmpty) {
+      // Re-running the recorder must not reuse the first device's secrets.
+      _root.renameSync('${_root.path}-earlier-${DateTime.now().microsecondsSinceEpoch}');
+    }
+    _root.createSync(recursive: true);
+    Directory folder(String name) => Directory('${_root.path}/$name')..createSync(recursive: true);
+    void keep(String name, Object value) => File('${_root.path}/$name.json').writeAsStringSync(jsonEncode(value), flush: true);
+    final files = StandaloneFiles(folder('device'), keychain: false);
+    final relay = folder('relay');
+    final handles = Handles(dataDir: relay, texts: FakeTexts())..load();
+    final accounts = Accounts(dataDir: relay, handles: handles);
+    final d = _Phone(accounts, handles, files);
+    await files.writeIdentity(NetCrypto.hex(d.keys.scalar));
+    await d.claim('maya');
+    final draft = d.account.draft();
+    expect(await d.account.create(draft, 'Maya test fixture 0166'), isFalse);
+    final roster = await d.account.devices();
+    expect(roster.single.here, isTrue);
+    accounts.save();
+    handles.save();
+    await accounts.settled();
+    expect(File('${relay.path}/accounts.json').existsSync(), isTrue);
+    keep('maya', {'words': draft.words, 'scalar': d.keys.scalar.toList(), 'address': d.account.address!, 'device': d.account.device});
+
+    final time = DateTime.now();
+    final proof = <String, Object?>{'identity': d.keys.id, 'time': time.millisecondsSinceEpoch, 'roster': roster.single.name, 'mode': d.account.mode};
+    final lock = AppLock(
+      store: FolderLockStore(folder('lock'), keychain: false),
+      platform: FakeDevice(),
+      keyPlatform: FakeKey(),
+      now: () => time,
+      desktop: false,
+      timers: false,
+    );
+    await lock.load();
+    await lock.setPin('482915');
+    await lock.setAfter(300);
+    await lock.setBiometric(true);
+    final totp = lock.newCodeSecret();
+    expect(await lock.turnOnCode(totp, Totp.code(Totp.unbase32(totp)!, Totp.stepAt(time))), isTrue);
+    final key = await lock.addKey('Maya test key');
+    expect(key, isNotNull);
+    proof.addAll({'code': totp, 'key': key!.id});
+    lock.dispose();
+
+    final store = DeviceStore(root: folder('vault'), readKey: files.readSecret, writeKey: files.writeSecret);
+    final vault = await Vault.unlock(d.keys.id, store);
+    final group = await vault.createFolder('Maya travel');
+    for (final kind in SecretKind.values) {
+      await vault.save(Secret('Travel ${kind.name}', kind, 'Maya', 'Synthetic ${kind.name} ✨', folder: group));
+    }
+    final friend = NetKeys.generate().id;
+    final once = await vault.share(vault.items.first.id, friend, Lifetime.forever, once: true);
+    final together = await vault.share(group, friend, Lifetime.forever, collection: true);
+    proof.addAll({
+      'folder': group,
+      'items': [for (final item in vault.items) item.toJson(local: true)],
+      'grants': [once.toJson(), together.toJson()],
+    });
+    await vault.close();
+
+    final signer = KeysSigner(d.keys);
+    final state = _State();
+    final agents = AgentsManager.forTest(
+      secrets: _Secrets(files),
+      circles: Circles.forTest(signer: signer),
+      now: () => time,
+    );
+    await agents.start(state);
+    final live = await agents.create(name: 'Maya notes', principalName: 'Maya', signer: signer, allCircles: false, circlesScope: ['ab' * 32]);
+    final retired = await agents.create(name: 'Maya archive', principalName: 'Maya', signer: signer);
+    expect(await agents.revoke(retired.id, signer: signer), isTrue);
+    expect((await agents.keysFor(live.id))!.id, live.id);
+    proof.addAll({'agent': live.id, 'token': live.token, 'retired': retired.id, 'delegation': live.delegation.toJson()});
+    final desk = DeskStore(folder('preferences'), keychain: false);
+    await desk.savePrefs({...d.store.kept, ...state.prefs});
+    await desk.flushPrefs();
+    expect((await desk.prefs())['agents_records_v2'], isNotEmpty);
+    agents.dispose();
+
+    final bridge = FakeWcRelay();
+    final remote = FakeWallet(bridge);
+    final wallet = Wallet(
+      config: testConfig,
+      dial: bridge.dial,
+      vault: _WalletStore(files),
+      rpc: (chain) => FakeChain(chain).rpc,
+      words: d.account.walletWords,
+      open: (_) async => false,
+      write: (_, _) async => false,
+      now: () => time,
+    );
+    try {
+      await wallet.startConnecting();
+      remote.pair(wallet.connectUri!);
+      for (var i = 0; i < 100 && wallet.session == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(wallet.session, isNotNull, reason: wallet.connectProblem);
+      proof.addAll({'wallet': wallet.own!.address, 'peer': wallet.walletName, 'peerAddress': wallet.addressOn(WalletChain.monad)!});
+      await wallet.useOwn(true);
+      expect(wallet.usingOwn, isTrue);
+      expect(jsonDecode((await files.readSecret('wallet'))!)['session'], isNotNull);
+    } finally {
+      await wallet.shut();
+    }
+
+    final recovery = Recovery(d.account);
+    final next = d.account.draft();
+    await expectLater(recovery.begin(next, 'Maya replacement fixture 0166'), throwsA(isA<_Pause>()));
+    expect(recovery.underway, isTrue);
+    proof['replacement'] = next.address;
+    recovery.dispose();
+    keep('expected', proof);
+    files.close();
+  }, timeout: const Timeout(Duration(minutes: 4)));
+}

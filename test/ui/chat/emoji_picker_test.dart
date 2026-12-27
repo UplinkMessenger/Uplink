@@ -16,7 +16,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
-  test('every group has emoji, none newer than a font has, and the hand has five tones', () {
+  test('every group has emoji, and the hand has five tones', () {
     expect(_data.all.length, greaterThan(1700));
     for (final (group, _, name) in EmojiData.groups) {
       final entries = _data.inGroup(group);
@@ -25,7 +25,6 @@ void main() {
       expect(_data.inGroup(group), same(entries));
       expect(entries.clear, throwsUnsupportedError);
     }
-    expect(_data.all.every((e) => e.version <= EmojiData.newest), isTrue);
     final wave = _data.all.firstWhere((e) => e.emoji == '👋');
     expect(wave.toned(3), '👋🏽');
     expect(wave.toned(0), '👋');

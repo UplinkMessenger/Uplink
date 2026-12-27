@@ -2,6 +2,7 @@
 /// use. What it can change and what keeps it from breaking the app are in lib/appearance/custom_css.dart.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -49,9 +50,6 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
     super.dispose();
   }
 
-  /// Whether what is in the box is what is kept.
-  bool get _changed => _text.text != CustomCss.text(widget.app);
-
   /// Keeps what is written and uses it. The app's sheet is made with it as the page is built again, and what could
   /// not be used is listed under the box then.
   void _apply() {
@@ -63,16 +61,8 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
   /// Every property the stylesheets name with its value on this page, as a rule to paste and cut down.
   Future<void> _copyVariables() async {
     final t = context.tokens;
-    final b = StringBuffer(':root {\n');
-    var count = 0;
-    for (final name in CustomCss.known) {
-      final value = t.raw(name);
-      if (value == null || value.isEmpty) continue;
-      b.writeln('  $name: $value;');
-      count++;
-    }
-    b.writeln('}');
-    await copyWithFeedback(context, b.toString(), 'Copied $count variables with their values on this page');
+    final copy = core.screenCssCopy([for (final name in CustomCss.known) (name: name, value: t.raw(name))]);
+    await copyWithFeedback(context, copy.text, 'Copied ${copy.count} variables with their values on this page');
   }
 
   @override
@@ -81,7 +71,8 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
     final app = widget.app;
     final on = CustomCss.on(app);
     // Made as the app above this page was built with what is kept: null while none is in use.
-    final result = on && !_changed ? CustomCss.last : null;
+    final plan = core.screenCssState(typed: _text.text, saved: CustomCss.text(app), on: on);
+    final result = plan.active ? CustomCss.last : null;
     final mono = pageText(t, t.fontSize('sm'), color: t.color('app-ink'), mono: true, height: 1.45);
     return GhostPage(
       title: 'Custom CSS',
@@ -144,8 +135,8 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
                 SettingRow(
                   key: const ValueKey('custom-css-apply'),
                   icon: _icon(Lucide.check),
-                  label: on && !_changed ? 'In use' : 'Use it',
-                  disabled: on && !_changed,
+                  label: plan.active ? 'In use' : 'Use it'.t,
+                  disabled: plan.active,
                   onPress: _apply,
                 ),
               ],
@@ -167,7 +158,7 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
               title: 'Help',
               footer: const Tr('Rules about elements (button, div) and plain properties (color: red) do nothing: the app is drawn from variables. Fonts can only be ones the app has.'),
               children: [
-                if (_text.text.trim().isEmpty)
+                if (plan.sample)
                   SettingRow(
                     key: const ValueKey('custom-css-example'),
                     icon: _icon(Lucide.fileCode),
@@ -181,7 +172,7 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
                   hint: const Tr('All the names the app reads, with their values now, to paste and change'),
                   onPress: _copyVariables,
                 ),
-                if (_text.text.isNotEmpty)
+                if (plan.clear)
                   SettingRow(
                     key: const ValueKey('custom-css-clear'),
                     icon: _icon(Lucide.eraser),

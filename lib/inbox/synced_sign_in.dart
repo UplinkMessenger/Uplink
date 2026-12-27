@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 /// A sign-in to one of the services, whole, as the account's devices hand it to each other (lib/inbox/curl_sync.dart):
@@ -31,50 +34,24 @@ class SyncedSignIn {
     yield* others;
   }
 
-  /// The same sign-in, made at [at].
-  SyncedSignIn made(int at) => SyncedSignIn(cookies, at: at, agent: agent, site: site, others: others);
-
   /// What the account keeps: null for anything that is no sign-in.
-  static SyncedSignIn? read(Object? entry) {
-    if (entry is! Map || entry['cookies'] is! Map) return null;
-    final cookies = {for (final c in (entry['cookies'] as Map).entries) '${c.key}': '${c.value}'};
-    if (cookies.isEmpty) return null;
-    String words(String key) => entry[key] is String ? entry[key] as String : '';
+  static SyncedSignIn? read(Object? entry) => _unpack(jsonEncode(entry));
+
+  static SyncedSignIn? _unpack(String text) {
+    final packet = core.signInUnpack(text);
+    if (packet == null) return null;
     return SyncedSignIn(
-      cookies,
-      at: (entry['at'] as num?)?.toInt() ?? 0,
-      agent: words('agent'),
-      site: words('site'),
-      others: [
-        if (entry['others'] case final List more)
-          for (final m in more) ?read(m),
-      ],
+      {for (final c in packet.cookies) c.name: c.value},
+      at: packet.at, agent: packet.agent, site: packet.site,
+      others: [for (final other in packet.others) ?_unpack(other)],
     );
   }
 
-  /// As it is kept, [from] the device of that name.
-  Map<String, Object?> toJson({String? from}) => {
-        'cookies': cookies,
-        if (at > 0) 'at': at,
-        'from': ?from,
-        if (agent.isNotEmpty) 'agent': agent,
-        if (site.isNotEmpty) 'site': site,
-        if (others.isNotEmpty) 'others': [for (final o in others) o.toJson()],
-      };
+  String _pack(String? from) => core.signInPack((
+    cookies: [for (final c in cookies.entries) (name: c.key, value: c.value)],
+    at: at, agent: agent, site: site,
+    others: [for (final other in others) other._pack(null)],
+  ), from);
 
-  /// Whether [other] signs in to the same as this one does, whenever each was made.
-  bool same(SyncedSignIn other) =>
-      mapEquals(cookies, other.cookies) &&
-      agent == other.agent &&
-      site == other.site &&
-      others.length == other.others.length &&
-      [for (var i = 0; i < others.length; i++) others[i].same(other.others[i])].every((s) => s);
-
-  /// Whether this one, of the same session as [other], says everything that one does and something more: the browser it
-  /// was made in, its site, or another workspace. Builds up to 0.16.3 kept the cookies alone.
-  bool completes(SyncedSignIn other) {
-    if (other.agent.isNotEmpty && other.agent != agent || other.site.isNotEmpty && other.site != site) return false;
-    if (!other.others.every((o) => others.any((mine) => mine.cookies['token'] == o.cookies['token']))) return false;
-    return agent != other.agent || site != other.site || others.length > other.others.length;
-  }
+  Map<String, Object?> toJson({String? from}) => (jsonDecode(_pack(from)) as Map).cast<String, Object?>();
 }

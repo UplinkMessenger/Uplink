@@ -9,6 +9,7 @@
 /// SHA-256 worked out here: never over anything the relay said, so a relay can't have a different package approved.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import '../common/boned.dart';
@@ -51,156 +52,9 @@ import '../../l10n/words.dart';
 /// [json] (a pack's decoded file) as the reviewer reads it: two spaces, keys sorted, the icon as `<icon: N bytes>`, and
 /// inside a phrase every character outside U+0020 to U+007E as `\u{…}`, so a look-alike letter or an invisible one
 /// shows for what it is.
-String prettyPack(Object? json) {
-  final out = StringBuffer();
-  void write(Object? v, String indent, {bool phrase = false, String key = '', bool top = false}) {
-    if (v is Map) {
-      if (v.isEmpty) return out.write('{}');
-      final keys = [for (final k in v.keys) '$k']..sort();
-      out.writeln('{');
-      for (final (i, k) in keys.indexed) {
-        out.write('$indent  ${jsonEncode(k)}: ');
-        if (top && k == 'icon' && v[k] is String) {
-          out.write('<icon: ${_iconBytes(v[k] as String)} bytes>');
-        } else {
-          write(v[k], '$indent  ', key: k, phrase: phrase);
-        }
-        out.writeln(i == keys.length - 1 ? '' : ',');
-      }
-      out.write('$indent}');
-    } else if (v is List) {
-      if (v.isEmpty) return out.write('[]');
-      // A tag rule's any, all and none are its phrases.
-      final phrases = phrase || key == 'any' || key == 'all' || key == 'none';
-      out.writeln('[');
-      for (final (i, x) in v.indexed) {
-        out.write('$indent  ');
-        write(x, '$indent  ', phrase: phrases);
-        out.writeln(i == v.length - 1 ? '' : ',');
-      }
-      out.write('$indent]');
-    } else if (v is String) {
-      final quoted = jsonEncode(v);
-      if (!phrase) return out.write(quoted);
-      for (final r in quoted.runes) {
-        r >= 0x20 && r <= 0x7E ? out.writeCharCode(r) : out.write('\\u{${r.toRadixString(16).toUpperCase().padLeft(4, '0')}}');
-      }
-    } else {
-      out.write(jsonEncode(v));
-    }
-  }
-
-  write(json, '', top: true);
-  return out.toString();
-}
-
-int _iconBytes(String b64) {
-  try {
-    return base64Decode(b64).length;
-  } catch (_) {
-    return b64.length;
-  }
-}
-
-/// The line diff of [a] to [b] by Myers' O((N+M)·D) algorithm: each line of the result is "  ", "- " or "+ " and the
-/// line; null where more than [most] lines differ ("Too different to compare here"), so a pack rewritten whole costs
-/// a bounded time and memory. Run in an isolate (Isolate.run): a pack is up to a few thousand lines.
-List<String>? lineDiff(List<String> a, List<String> b, {int most = 2000}) {
-  // Shared ends first: the diff is of what lies between.
-  var start = 0;
-  while (start < a.length && start < b.length && a[start] == b[start]) {
-    start++;
-  }
-  var endA = a.length, endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] == b[endB - 1]) {
-    endA--;
-    endB--;
-  }
-  final x0 = a.sublist(start, endA), y0 = b.sublist(start, endB);
-  final n = x0.length, m = y0.length;
-  final middle = <String>[];
-  if (n > 0 || m > 0) {
-    // V by diagonal k, offset so k = -(d+1) .. d+1 fit; each step's V kept for the way back.
-    final width = 2 * (most + 2) + 1;
-    final off = most + 2;
-    final v = Int32List(width);
-    final trace = <Int32List>[];
-    var found = -1;
-    for (var d = 0; d <= most; d++) {
-      trace.add(Int32List.fromList(v.sublist(off - d - 1, off + d + 2)));
-      for (var k = -d; k <= d; k += 2) {
-        int x;
-        if (k == -d || (k != d && v[off + k - 1] < v[off + k + 1])) {
-          x = v[off + k + 1];
-        } else {
-          x = v[off + k - 1] + 1;
-        }
-        var y = x - k;
-        while (x < n && y < m && x0[x] == y0[y]) {
-          x++;
-          y++;
-        }
-        v[off + k] = x;
-        if (x >= n && y >= m) {
-          found = d;
-          break;
-        }
-      }
-      if (found >= 0) break;
-    }
-    if (found < 0) return null;
-    // The way back, from the end to the start, each step's snake then its one edit.
-    var x = n, y = m;
-    final back = <String>[];
-    for (var d = found; d >= 0; d--) {
-      final row = trace[d];
-      int at(int k) => row[k + d + 1];
-      final k = x - y;
-      final prevK = (k == -d || (k != d && at(k - 1) < at(k + 1))) ? k + 1 : k - 1;
-      final prevX = d == 0 ? 0 : at(prevK);
-      final prevY = prevX - prevK;
-      while (x > prevX && y > prevY) {
-        back.add('  ${x0[x - 1]}');
-        x--;
-        y--;
-      }
-      if (d > 0) {
-        if (x == prevX) {
-          back.add('+ ${y0[y - 1]}');
-        } else {
-          back.add('- ${x0[x - 1]}');
-        }
-      }
-      x = prevX;
-      y = prevY;
-    }
-    middle.addAll(back.reversed);
-  }
-  return [for (final l in a.sublist(0, start)) '  $l', ...middle, for (final l in a.sublist(endA)) '  $l'];
-}
-
-/// Only the changed lines of a [diff], with [context] lines round each, the rest as "…".
-List<String> diffShown(List<String> diff, {int context = 2}) {
-  final keep = List<bool>.filled(diff.length, false);
-  for (var i = 0; i < diff.length; i++) {
-    if (diff[i].startsWith('  ')) continue;
-    for (var j = math.max(0, i - context); j <= math.min(diff.length - 1, i + context); j++) {
-      keep[j] = true;
-    }
-  }
-  final out = <String>[];
-  var skipped = false;
-  for (var i = 0; i < diff.length; i++) {
-    if (keep[i]) {
-      if (skipped && out.isNotEmpty) out.add('…');
-      out.add(diff[i]);
-      skipped = false;
-    } else {
-      skipped = true;
-    }
-  }
-  return out;
-}
+String prettyPack(Object? json) => core.reviewPretty(utf8.encode(jsonEncode(json))) ?? '';
+List<String>? lineDiff(List<String> a, List<String> b, {int most = 2000}) => core.reviewDiff(before: a, after: b, most: most);
+List<String> diffShown(List<String> diff, {int context = 2}) => core.reviewShown(diff, context);
 
 // --- what to look at closely ------------------------------------------------------------------------------------------
 
@@ -235,7 +89,7 @@ List<String> lookClosely(PluginPack pack) {
   for (final name in rules.compute.keys) {
     out.add('rules.messages.compute.$name · reads ${rules.compute[name]!.reads.toSet().join(', ')}');
   }
-  String label(String key) => rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;
+  String label(String key) => marketSectionLabel(pack, key) ?? key;
   void from(PackWhen? w, String path) {
     if (w == null || w.from.isEmpty) return;
     // An entry with nothing to compare (no digit, no letter) holds for no one, and says so rather than showing blank.
@@ -295,7 +149,9 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// The package as sent and what this device makes of it.
   Uint8List _bytes = Uint8List(0);
   String _sha = '';
+  core.ReviewAudit? _audit;
   bool _canonical = false;
+  List<String> _shotShas = const [];
   PackParse? _parse;
   PluginPack? _previous;
   String? _pretty;
@@ -386,14 +242,24 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final previous = item.previous;
     final previousBytes = previous == null ? null : _decode(previous.package);
     final previousPack = _parsed(previous?.package);
-    final sha = sha256Hex(bytes);
+    final view = item.submission.view;
+    final audit = core.reviewAudit(
+      bytes: bytes, app: appVersion, previous: previousBytes, advertised: previous?.sha256,
+      row: (plugin: view.plugin, version: view.version, sha256: view.sha256, developer: view.developer, shots: view.shots, status: view.status),
+    );
+    final revision = core.reviewRevision(
+      seen: _item == null ? null : (hash: _sha, shots: _shotShas, revoke: _revokePrevious),
+      hash: audit.sha256,
+      previous: audit.previousSha,
+      parsed: parse.pack?.shots,
+      listed: view.shots,
+    );
     setState(() {
-      if (_item != null && (sha != _sha || !listEquals(_shotShas, parse.pack?.shots ?? item.submission.view.shots))) {
+      if (revision.reset) {
         // Images, review decisions and notes belong to one revision only.
         _clearPictures();
         _held = null;
         _heldUnreachable = false;
-        _revokePrevious = false;
         _note.clear();
       }
       _diff = _diffAsked = null;
@@ -401,25 +267,23 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       _error = null;
       _item = item;
       _bytes = bytes;
-      _sha = sha;
+      _sha = audit.sha256;
+      _shotShas = revision.shots;
       _parse = parse;
-      _canonical = parse.canonical != null && listEquals(parse.canonical, bytes);
+      _audit = audit;
+      _canonical = audit.canonical;
       _previous = previousPack;
       // Nothing of the relay's is signed as it says: the hash of the bytes it sent, where that is the hash it named and
       // the package is this plugin's. A relay broken into could otherwise have the reviewer withdraw another plugin
       // altogether with one switch (review, 2026-11-20).
-      final previousSha = previousBytes == null || previousBytes.isEmpty ? null : sha256Hex(previousBytes);
-      _previousSha = previousSha != null && previousSha == previous!.sha256 && previousPack != null && previousPack.id == parse.pack?.id ? previousSha : null;
-      if (_previousSha == null) _revokePrevious = false;
+      _previousSha = audit.previousSha;
+      _revokePrevious = revision.revoke;
       _pretty = _prettyOf(bytes);
     });
     unawaited(_diffs(item));
-    unawaited(_pictures(item, parse.pack?.shots ?? item.submission.view.shots));
+    unawaited(_pictures(item, _shotShas));
     unawaited(_iconOf(parse.pack?.icon));
   }
-
-  /// The hashes of the screenshots shown: the package's own where it parses (what an approval covers), else the row's.
-  List<String> get _shotShas => _pack?.shots ?? _row?.view.shots ?? const [];
 
   /// The icon [png], decoded in Dart: it is a stranger's bytes on the one device that holds the review key and the
   /// admin session, as every submission's screenshot is, so it never reaches the platform's codecs here (D.10, G.5).
@@ -439,25 +303,9 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
 
   /// The plugin's id as the package itself says, where it parses; else as its JSON says, for a package this app no
   /// longer reads but which was approved once.
-  String? _idInPackage() {
-    final pack = _pack;
-    if (pack != null) return pack.id;
-    try {
-      final json = jsonDecode(utf8.decode(_bytes));
-      final id = json is Map ? json['id'] : null;
-      return id is String && packIdPattern.hasMatch(id) ? id : null;
-    } catch (_) {
-      return null;
-    }
-  }
+  String? _idInPackage() => core.packId(_bytes);
 
-  static String? _prettyOf(List<int> bytes) {
-    try {
-      return prettyPack(jsonDecode(utf8.decode(bytes)));
-    } catch (_) {
-      return null;
-    }
-  }
+  static String? _prettyOf(List<int> bytes) => core.reviewPretty(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
 
   /// The file's changes since the version listed and since the reviewer asked, worked out on an isolate.
   Future<void> _diffs(ReviewItem item) async {
@@ -539,37 +387,38 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// draw the package's own (D.4), under "Reviewed by Uplink"; a relay that is wrong or broken into could show
   /// the reviewer other pictures and another "By @" (review, 2026-11-20).
   String? get _listingWrong {
-    final row = _row, pack = _pack;
-    if (row == null || pack == null) return null;
-    if (!listEquals(row.view.shots, pack.shots) || pack.developer != row.developer || _shotsWrong.isNotEmpty) return 'The store\'s listing isn\'t the one this package names. Don\'t approve it.';
-    return null;
+    if (_pack == null) return null;
+    return _audit?.mismatch == true || _shotsWrong.isNotEmpty ? "The store's listing isn't the one this package names. Don't approve it." : null;
   }
 
-  // --- deciding ---------------------------------------------------------------------------------------------------
-
-  /// Why Approve can't be pressed, or null where it can.
   String? get _approveWhy {
-    final row = _row;
     final signer = _api.signer;
-    if (signer == null) return 'This device has no Uplink identity of its own: review from your phone.';
     final here = InstalledPlugins.instance;
-    if (_api.reviewer == null && !isReviewKey(signer.publicKey, keys: here.reviewKeys, retired: here.retiredKeys)) return 'This build doesn\'t trust this device\'s key for reviews: its approvals wouldn\'t install.';
-    final pack = _pack;
-    if (row == null || pack == null || (_parse?.errors.isNotEmpty ?? true) || _sha != row.view.sha256 || !_canonical || pack.id != row.plugin || pack.version != row.version) return 'The plugin has problems.';
-    if (row.status != 'submitted' && row.status != 'in_review') return 'It isn\'t waiting for a decision.';
-    final listing = _listingWrong;
-    if (listing != null) return listing;
-    // Every picture its page will show is seen here first.
-    if (_shotsFailed.isNotEmpty) return 'A screenshot couldn\'t be loaded. Refresh to try again.';
-    if (pack.shots.indexed.any((e) => !_shots.containsKey(e.$1))) return 'Its screenshots are still loading.';
-    if (pack.shots.indexed.any((e) => _shots[e.$1] == null)) return 'A screenshot can\'t be shown on this device, so it can\'t be checked: ask for changes.';
-    return null;
+    final audit = _audit;
+    if (audit == null || _pack == null) return 'The plugin has problems.';
+    final reason = core.reviewBlocked(audit, (
+      identity: signer != null,
+      trusted: _api.reviewer != null || (signer != null && isReviewKey(signer.publicKey, keys: here.reviewKeys, retired: here.retiredKeys)),
+      wrong: _shotsWrong.isNotEmpty, failed: _shotsFailed.isNotEmpty,
+      received: _shots.length, unreadable: _shots.values.any((image) => image == null),
+    ));
+    return switch (reason) {
+      null => null,
+      'identity' => 'This device has no Uplink identity of its own: review from your phone.',
+      'trust' => "This build doesn't trust this device's key for reviews: its approvals wouldn't install.",
+      'closed' => "It isn't waiting for a decision.",
+      'listing' => _listingWrong,
+      'failed' => "A screenshot couldn't be loaded. Refresh to try again.",
+      'loading' => 'Its screenshots are still loading.',
+      'picture' => "A screenshot can't be shown on this device, so it can't be checked: ask for changes.",
+      _ => 'The plugin has problems.',
+    };
   }
 
   /// The note as the Marketplace takes it, or null where it can't be sent, said in a toast: the relay answers a slip
   /// with "Something in that isn't right." alone (review, 2026-11-20).
   String? _noteFor(int most) {
-    final note = marketCut(marketWords(_note.text), most);
+    final note = core.marketCut(marketWords(_note.text), most);
     final problem = note.isEmpty ? null : marketWordsProblem(note, most);
     if (problem == null) return note;
     toast(context, 'The note: $problem', tone: GlacierToastTone.danger);
@@ -583,8 +432,8 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final pack = _pack!, signer = _api.signer!, item = _item!;
     if (_deciding != null) return;
     final reviewer = _api.reviewer;
-    final sha = _sha, previousSha = _previousSha;
-    final withdraw = _revokePrevious && item.previous != null && previousSha != null;
+    final sha = _sha;
+    final previousSha = core.reviewPrevious(chosen: _revokePrevious, previous: item.previous != null, hash: _previousSha);
     setState(() => _deciding = 'signing');
     try {
       final approval = reviewer == null
@@ -593,7 +442,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       if (!mounted || _item != item) return;
       final why = 'Replaced by ${pack.version}: update it from its page.';
       final revokes = <PackRevocation>[
-        if (withdraw)
+        if (previousSha != null)
           reviewer == null
               ? await signRevocation(signer, plugin: pack.id, sha256: previousSha, why: why)
               : await reviewer.revoke(pack.id, previousSha, why),
@@ -623,10 +472,12 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       _deciding = d.decision;
       _heldUnreachable = false;
     });
+    core.ReviewDelivery result(String? error) => core.reviewDelivery(decision: d.decision, delegated: _api.reviewer != null, error: error);
     try {
       final done = await _api.decide(widget.sid, d);
+      final plan = result(null);
       _held = null;
-      if (_api.reviewer != null && d.decision == 'approve') unawaited(MarketState.instance.refresh(force: true));
+      if (plan.refresh) unawaited(MarketState.instance.refresh(force: true));
       if (!mounted) return;
       toast(context, switch (d.decision) {
         'start' => 'Review started',
@@ -636,20 +487,21 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
         'changes' => 'Changes asked for',
         _ => 'Rejected',
       }, tone: GlacierToastTone.success);
-      if (d.decision != 'start') _note.clear();
+      if (plan.clearNote) _note.clear();
       unawaited(_read());
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (e.code == 'not_admin') {
-        _held = d;
-        unawaited(_signInThen(d));
-      } else if (e.code == 'unreachable') {
-        setState(() {
+      switch (result(e.code).retry) {
+        case core.ReviewRecovery.signIn:
           _held = d;
-          _heldUnreachable = true;
-        });
-      } else {
-        toast(context, e.message, tone: GlacierToastTone.danger);
+          unawaited(_signInThen(d));
+        case core.ReviewRecovery.manual:
+          setState(() {
+            _held = d;
+            _heldUnreachable = true;
+          });
+        case null:
+          toast(context, e.message, tone: GlacierToastTone.danger);
       }
     } finally {
       if (mounted) setState(() => _deciding = null);
@@ -695,7 +547,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     askCircleWords(context, title: 'Why withdraw $name?', hint: 'One line, shown to everyone who has it: "It mutes texts it shouldn\'t".', then: (why) {
       // Asked over this page once the words' page has gone: it pops itself just after saying them.
       Timer.run(() {
-        if (mounted) unawaited(_revokeFor(row, signer, name, why.trim()));
+        if (mounted) unawaited(_revokeFor(row, signer, name, core.authorText(why)));
       });
     });
   }
@@ -704,22 +556,27 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// worked out here, its id its own), never a hash or an id the relay names alone.
   String? get _revokeWhy {
     final row = _row;
-    if (row == null) return 'It hasn\'t been read yet.';
     final signer = _api.signer;
-    if (signer == null) return 'This device has no Uplink identity of its own: review from your phone.';
-    // A withdrawal counts on a device only where that build pins its key (verifyRevocation), a retired one among them;
-    // one signed by a key it doesn't pin switched nothing off, while the store took it, unlisted the plugin and
-    // kept it as the one withdrawal of that version (review, 2026-11-20).
-    if (_api.reviewer == null && !InstalledPlugins.instance.reviewKeys.contains(base64Encode(signer.publicKey))) return 'This build doesn\'t trust this device\'s key: no app would take its withdrawal.';
-    if (_sha != row.view.sha256 || _idInPackage() != row.plugin) return 'This package isn\'t the one the store lists: it can\'t be withdrawn from here.';
-    return null;
+    final reason = core.reviewWithdraw(
+      listed: row?.view.sha256, plugin: row?.plugin,
+      identity: signer == null ? null : base64Encode(signer.publicKey),
+      delegated: _api.reviewer != null, keys: InstalledPlugins.instance.reviewKeys,
+      hash: _sha, package: row == null ? null : _idInPackage(),
+    );
+    return switch (reason) {
+      null => null,
+      'unread' => "It hasn't been read yet.",
+      'identity' => 'This device has no Uplink identity of its own: review from your phone.',
+      'trust' => "This build doesn't trust this device's key: no app would take its withdrawal.",
+      _ => "This package isn't the one the store lists: it can't be withdrawn from here.",
+    };
   }
 
   Future<void> _revokeFor(ReviewRow row, NetSigner signer, String name, String words) async {
-    if (words.isEmpty || words.length > 200 || !packTextOk(words)) return toast(context, 'Say why in one line of up to 200 characters.', tone: GlacierToastTone.danger);
+    if (!core.reviewReason(words)) return toast(context, 'Say why in one line of up to 200 characters.', tone: GlacierToastTone.danger);
     // A refresh can replace the listing while either question is open.
     // A valid new package must never inherit consent to withdraw the old one.
-    String? changed() => row.view.sha256 == _sha && row.plugin == _row?.plugin
+    String? changed() => core.reviewSame(listed: row.view.sha256, plugin: row.plugin, hash: _sha, current: _row?.plugin)
         ? _revokeWhy
         : 'The package changed. Review it again before withdrawing it.';
     final why = changed();
@@ -777,7 +634,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       if (mounted) toast(context, e.message, tone: GlacierToastTone.danger);
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (e.code == 'not_admin') {
+      if (core.reviewRetry(e.code)) {
         await pushAdminSignIn(context, words: 'The Marketplace wants a fresh admin sign-in for that.', key: const ValueKey('market-review-act-signin'), ask: widget.ask, signedIn: () {
           if (mounted) unawaited(_act(call, done));
         });
@@ -819,7 +676,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       actions: [IconTap(icon: Lucide.refreshCw, label: 'Refresh', onPressed: () => unawaited(_read()))],
       body: item == null
           ? ListView(padding: EdgeInsets.all(t.space(4)), children: [
-              if (error?.code == 'not_admin')
+              if (core.reviewRetry(error?.code))
                 KeyedSubtree(key: const ValueKey('market-review-signin'), child: AdminSignIn(ask: widget.ask, onDone: _read))
               else if (error?.code == 'unreachable')
                 MarketUnreachable(onRetry: () => unawaited(_read()))
@@ -856,11 +713,17 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final listingWrong = _listingWrong;
     final shotShas = _shotShas;
     final closely = pack == null ? const <String>[] : lookClosely(pack);
-    final closelyBefore = previous == null ? null : lookClosely(previous).toSet();
+    final closelyBefore = previous == null ? null : lookClosely(previous);
     final approveWhy = _approveWhy;
-    final open = row.status == 'submitted' || row.status == 'in_review';
-    final current = row.view.listing != null ? row.view : item.history.where((h) => h.listing != null).firstOrNull;
-    final developerNote = row.view.notes.where((n) => n.by == 'developer').firstOrNull;
+    final open = _audit?.open ?? false;
+    final history = [row.view, ...item.history];
+    final view = core.reviewHistoryView(
+      listed: [for (final h in history) h.listing != null],
+      notes: [for (final n in row.view.notes) n.by],
+      previous: closelyBefore, current: closely,
+    );
+    final current = view.current == null ? null : history[view.current!];
+    final developerNote = view.note == null ? null : row.view.notes[view.note!];
     final side = math.max(t.space(4), (MediaQuery.sizeOf(context).width - 760) / 2);
     Widget lines(List<String> ls, {TextStyle? style}) => SettingRowBox(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final l in ls) Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: Text(l, style: style ?? quiet))]));
     Widget diffBox(List<String> diff) => SettingRowBox(
@@ -906,7 +769,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
           else ...[
             for (final r in packReaches(pack, here: 'phone')) SettingRow(icon: AppIcon(r.icon, size: 18), label: r.label, hint: r.hint == null ? null : Text(r.hint!)),
             for (final a in packAdds(pack, here: 'phone')) SettingRow(icon: const AppIcon(Lucide.plus, size: 18), label: a),
-            if (previous != null && grew != null && (grew.reaches.isNotEmpty || grew.adds.isNotEmpty)) ...[
+            if (previous != null && grew != null && grew.ask) ...[
               SettingRowBox(key: const ValueKey('market-review-new'), child: Text('New in this version:', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink')))),
               for (final r in grew.reaches) SettingRow(icon: AppIcon(r.icon, size: 18), label: r.label, hint: r.hint == null ? null : Text(r.hint!)),
               for (final a in grew.adds) SettingRow(icon: const AppIcon(Lucide.plus, size: 18), label: a),
@@ -922,10 +785,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
             if (closely.isEmpty) SettingRowBox(child: Tr('Nothing: it only tags and sorts.', style: quiet)) else lines(closely, style: mono),
             if (closelyBefore != null) ...[
               SettingRowBox(child: Text('Since ${item.previous!.version}:', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
-              lines([
-                for (final l in closely) if (!closelyBefore.contains(l)) '+ $l',
-                for (final l in closelyBefore) if (!closely.contains(l)) '- $l',
-              ].ifNone('No change among these.'), style: mono),
+              lines(view.differences.ifNone('No change among these.'), style: mono),
             ],
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
+import 'package:ghost_messaging/files/file_digest.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/required_version.dart';
 
@@ -178,7 +179,7 @@ void main() {
         final local = '${dir.path}/local';
         host = WindowsUpdateHost(env: {'LOCALAPPDATA': local}, exe: '$local\\Programs\\Ghost Messaging\\ghost_messaging.exe', build: 400);
         final installer = File('${dir.path}/source.exe')..writeAsBytesSync(zip);
-        final d = says(url: 'ghost-messaging-setup.exe')..['sha256'] = await fileSha256(installer);
+        final d = says(url: 'ghost-messaging-setup.exe')..['sha256'] = await shaOfFile(installer.path);
         final key = NetKeys.generate();
         keys.add(NetCrypto.hex(key.public));
         final statement = UpdateSignature.statement(UpdateSignature.windows, MacRelease.parse(jsonEncode(d), feed)!);

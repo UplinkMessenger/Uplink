@@ -219,9 +219,9 @@ void main() {
     expect(sam.sound.volume, 100);
     sam.sound.setVolume(40);
     expect([first.volume, sam.app.choice(ScreenSound.volumeKey, ''), maya.sound.volume], [0.4, '40', 100], reason: 'kept here, and nobody else\'s');
-    sam.session.setDeafened(true);
+    await sam.session.setDeafened(true);
     expect(first.silent, isTrue);
-    sam.session.setDeafened(false);
+    await sam.session.setDeafened(false);
     expect(first.silent, isFalse);
     // All the way down: the connection is let go, and none is asked for.
     sam.sound.setVolume(0);

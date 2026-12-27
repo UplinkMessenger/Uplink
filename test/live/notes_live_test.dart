@@ -17,6 +17,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_core/uplink_core.dart' show OwnHow;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
@@ -87,15 +88,13 @@ class _Device implements PeerBook, NotesPort {
 
   @override
   Peer? byId(String id) => id == keys.id ? self : null;
+  @override
+  Iterable<Peer> get people => const [];
 
   Future<void> up() async {
-    hub = HubCarrier(url: relay.hub, signer: KeysSigner(keys), dial: (url) async => _DeviceLink(await dialHub(url), device));
-    board = Switchboard(me: keys.id, peers: this, carriers: [hub]);
-    own = OwnRoom(hub: hub, key: mine, device: device, read: (k) => choices[k] ?? '', write: (k, v) => choices[k] = v, handled: () => board.handled);
-    board
-      ..add(own.kept)
-      ..add(own.live);
-    own.start();
+    hub = HubCarrier(url: relay.hub, signer: KeysSigner(keys), dial: (url) async => _DeviceLink(await dialHub(url), device), kept: {...choices}, keep: (k, v) => choices[k] = v);
+    board = Switchboard(me: keys.id, peers: this, carriers: [hub], core: hub.core);
+    own = OwnRoom(hub: hub, key: mine, device: device);
     doc = NotesDoc(this);
     // As AppNotesPort.listen: the note's messages from the account's own name, and a device saying it is here.
     _subs.add(
@@ -116,16 +115,9 @@ class _Device implements PeerBook, NotesPort {
     unawaited(doc.ask());
   }
 
-  /// Says it is here, kept in the account's room for the devices away, as lib/net/net.dart does on each join.
-  Future<Delivery> sayHere() => sendToOwn(
-    board,
-    self,
-    Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false),
-    hubOnly: true,
-    room: 'kept',
-    own: own,
-    relay: false,
-  );
+  /// Says it is here, kept in the account's room for the devices away, as the app does when it first comes in.
+  Future<Delivery> sayHere() =>
+      board.sendToOwn(Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false), key: mine, hubOnly: true, room: OwnHow.kept, relay: false);
 
   /// The app closed: its connection goes. [back] opens it again, into the room, and says it is here.
   Future<void> away() async {
@@ -144,9 +136,10 @@ class _Device implements PeerBook, NotesPort {
     for (final s in _subs) {
       await s.cancel();
     }
-    await own.dispose();
+    own.dispose();
     await hub.stop();
     await board.dispose();
+    await hub.dispose();
   }
 
   // --- NotesPort: kept in memory, sent as Net.sendMine sends it (by the relay, and by the account's own room) ---------
@@ -160,14 +153,7 @@ class _Device implements PeerBook, NotesPort {
   Future<bool> send(Map<String, Object?> body, {required bool keep}) async {
     if (hub.state.value != CarrierState.up) return false;
     try {
-      return (await sendToOwn(
-        board,
-        self,
-        Envelope(kind: NotesDoc.kind, body: body),
-        hubOnly: true,
-        room: keep ? 'kept' : 'live',
-        own: own,
-      )).sent;
+      return (await board.sendToOwn(Envelope(kind: NotesDoc.kind, body: body), key: mine, hubOnly: true, room: keep ? OwnHow.kept : OwnHow.live)).sent;
     } catch (_) {
       return false;
     }

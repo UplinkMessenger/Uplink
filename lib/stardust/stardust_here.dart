@@ -4,12 +4,13 @@
 library;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../platform_info.dart';
 
 abstract final class StardustHere {
   /// Whether Stardust is spent and sent from this device: everywhere but an iPhone, unless a test says.
-  static bool get spends => !(_iPhone ?? PlatformInfo.isIOS);
+  static bool get spends => core.stardustSpendsHere(_iPhone ?? PlatformInfo.isIOS);
   static bool? _iPhone;
 
   /// A test drawn as an iPhone (true), as any other device (false), or as it runs (null).

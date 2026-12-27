@@ -9,6 +9,9 @@
 /// Pure: no relay here (only relay_host_io.dart may name it, test/source_guards_test.dart).
 library;
 
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// How the relay's share with everyone stands, for the dashboard's line: as the official relays answered (`public`
 /// admitted; `waiting`, watched for [wait] more; `full`, no room for it just now; `off`, not shared or not linked), and
 /// what it keeps for everyone.
@@ -44,25 +47,7 @@ abstract class PublicSharing {
 /// The bytes the public share may keep, out of [limits] (`limits.json`): the `"shares"` weight of `"public"` out of all
 /// the weights (section 9; one each where not said), else half of the Files part (70%) of `disk`. 1 GB where there is
 /// no `disk`.
-int publicDiskOf(Map<String, Object?> limits) {
-  final disk = limits['disk'];
-  final total = disk is int && disk > 0 ? disk : 1 << 30;
-  final shares = limits['shares'];
-  if (shares is Map && shares.isNotEmpty) {
-    num weight(Object? w) => w is num && w >= 0 ? w : 1;
-    final all = shares.values.fold<num>(0, (a, w) => a + weight(w));
-    final mine = shares.containsKey('public') ? weight(shares['public']) : 1;
-    final sum = shares.containsKey('public') ? all : all + 1;
-    if (sum <= 0) return 0;
-    return (total * mine / sum).floor();
-  }
-  return total * 70 ~/ 100 ~/ 2;
-}
+int publicDiskOf(Map<String, Object?> limits) => core.hostingPublicDisk(jsonEncode(limits));
 
-/// [limits] with sharing turned [on]; where there were none, the least `limits.json` the relay reads (1 GB, no caps).
-Map<String, Object?> limitsWithPublic(Map<String, Object?>? limits, bool on) => {
-      ...?(limits?.isNotEmpty ?? false
-          ? limits
-          : const {'v': 1, 'disk': 1 << 30, 'up': 0, 'down': 0, 'month': 0, 'resetDay': 1, 'wifiOnly': false, 'drive': ''}),
-      'public': on,
-    };
+Map<String, Object?> limitsWithPublic(Map<String, Object?>? limits, bool on) =>
+    jsonDecode(core.hostingShare(jsonEncode(limits), on)) as Map<String, Object?>;

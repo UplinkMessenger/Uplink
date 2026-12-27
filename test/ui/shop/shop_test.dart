@@ -1,3 +1,4 @@
+import 'package:ghost_messaging/stardust/stardust_v2.dart' show StardustSpent;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
@@ -35,11 +36,22 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
-  tearDown(() {
+  setUp(() async {
+    // Installing the fake directory starts a profile if there is none. A
+    // profile change clears the previous account's balance, so start first.
+    await Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    ShopPage.sampleCheckout = (item, _) async {
+      await Me.instance.buy(item);
+      return const StardustSpent(done: true);
+    };
+  });
+  tearDown(() async {
     CosmeticCatalog.testPieces = [];
+    ShopPage.sampleOffers = null;
+    ShopPage.sampleCheckout = null;
     Me.instance.asking = null;
-    Me.instance.forgetOwned();
-    Me.instance.seedSouls(0);
+    await Me.instance.forgetOwned();
+    await Me.instance.seedSouls(0);
   });
 
   test('a piece with a price is sold, and worn only once bought', () {
@@ -55,7 +67,7 @@ void main() {
 
   testWidgets('the profile\'s shop button opens the shop, which sells the gift name effects', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(1250);
+    await Me.instance.seedSouls(1250);
     await h.shoot(tester, const GhostPage(title: 'Profile', body: Padding(padding: EdgeInsets.all(16), child: ShopCta())), 'shop-cta');
     expect(find.text('1,250'), findsOneWidget);
     await tester.tap(_key('profile-shop'));
@@ -70,7 +82,7 @@ void main() {
   // store to be more like a marketplace".
   testWidgets('a marketplace: a featured piece, chips for each kind and for yours, cards that play, a press opening one large', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(1250);
+    await Me.instance.seedSouls(1250);
     final asked = <Map<String, Object?>>[];
     Me.instance.asking = (what) async {
       asked.add(what);
@@ -138,7 +150,8 @@ void main() {
   testWidgets('buying: asked first, the relay\'s answer taken (Stardust and what is owned), then Put on', (tester) async {
     final h = await SpaceHarness.load(tester);
     CosmeticCatalog.testPieces = [_aurora];
-    Me.instance.seedSouls(700);
+    ShopPage.sampleOffers = () => CosmeticCatalog.forSale;
+    await Me.instance.seedSouls(700);
     final asked = <Map<String, Object?>>[];
     Me.instance.asking = (what) async {
       asked.add(what);
@@ -167,7 +180,7 @@ void main() {
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'me'), ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     var souls = 20000;
-    Me.instance.seedSouls(souls);
+    await Me.instance.seedSouls(souls);
     final owned = <String>[];
     final asked = <Object?>[];
     Me.instance.asking = (what) async {
@@ -226,7 +239,7 @@ void main() {
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'me'), ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     var souls = 20000;
-    Me.instance.seedSouls(souls);
+    await Me.instance.seedSouls(souls);
     final owned = <String>[];
     final asked = <Object?>[];
     Me.instance.asking = (what) async {
@@ -274,7 +287,7 @@ void main() {
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'me'), ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     var souls = 10000;
-    Me.instance.seedSouls(souls);
+    await Me.instance.seedSouls(souls);
     final owned = <String>[];
     final asked = <Object?>[];
     Me.instance.asking = (what) async {
@@ -322,7 +335,8 @@ void main() {
   testWidgets('without the Stardust it says how much more, and asks the relay nothing', (tester) async {
     final h = await SpaceHarness.load(tester);
     CosmeticCatalog.testPieces = [_aurora];
-    Me.instance.seedSouls(120);
+    ShopPage.sampleOffers = () => CosmeticCatalog.forSale;
+    await Me.instance.seedSouls(120);
     var asked = 0;
     Me.instance.asking = (what) async {
       asked++;

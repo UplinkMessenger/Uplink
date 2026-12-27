@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -17,6 +18,7 @@ import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person, Sms;
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
@@ -28,6 +30,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/fake_friends.dart';
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 /// The phone, answering for one conversation of texts, with what the conversation's page asked of it in [asked]:
 /// `open n` (the conversation in front, -1 for none) and `read n`.
@@ -146,11 +149,7 @@ HangoutRoom _room(String name) {
 }
 
 /// Maya writes in [room], as its chat takes what comes.
-void _says(HangoutRoom room, String words, int at) {
-  room.messages = [...room.messages, HangoutMessage(id: 'new-$at', from: 'a', name: 'Maya', text: words, at: at)];
-  // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-  room.notifyListeners();
-}
+Future<void> _says(HangoutRoom room, String words, int at) => room.says(HangoutMessage(id: 'new-$at', from: 'a', name: 'Maya', text: words, at: at));
 
 /// Where the app is, moved only as an app can move (in front, on the screen without the keys, hidden, put away).
 AppLifecycleState? _at;
@@ -343,17 +342,18 @@ void main() {
       v.clearHangouts();
       v.clearRead();
     });
+    await tester.pump();
     expect(v.unreadIn(room.channel), 5);
     await pumpScreen(tester, sheet, HangoutChat(room: room), AppState());
     expect(v.unreadIn(room.channel), 0, reason: 'read as it opens');
-    _says(room, 'Chapter 4 tonight?', _base + 20 * 60000);
+    await _says(room, 'Chapter 4 tonight?', _base + 20 * 60000);
     await settle(tester);
     expect(v.unreadIn(room.channel), 0, reason: 'and as each message comes');
 
     _behind(tester);
     await settle(tester);
-    _says(room, 'Are you there?', _base + 21 * 60000);
-    _says(room, 'Hello?', _base + 22 * 60000);
+    await _says(room, 'Are you there?', _base + 21 * 60000);
+    await _says(room, 'Hello?', _base + 22 * 60000);
     await settle(tester);
     expect(find.text('Hello?'), findsOneWidget);
     expect(v.unreadIn(room.channel), 2, reason: 'nobody is looking');
@@ -366,12 +366,13 @@ void main() {
   group('a space read on another device of the account', () {
     late HangoutRoom room;
     late Voice v;
-    setUp(() {
+    setUp(() async {
       room = _room('Book club');
       v = Voice.instance;
       v.own = [room.channel];
       v.putHangout(room);
       v.clearRead();
+      await pumpEventQueue();
     });
     tearDown(() async {
       v.own = [];
@@ -412,7 +413,7 @@ void main() {
     // A space was read up to its chat's newest message, which leaves its threads' replies out (GMFB-102),
     // while its unread count counts them: a reply newer than the chat's own newest message was unread for good, and
     // the mark the other devices were told stopped short of it too.
-    test('a reply in one of its threads, newer than its chat\'s newest message, is read with it here and on the account\'s other devices', () {
+    test('a reply in one of its threads, newer than its chat\'s newest message, is read with it here and on the account\'s other devices', () async {
       final seed = room.channel.seed;
       final cancelled = <String>[];
       final was = MentionAlerts.instance;
@@ -420,7 +421,7 @@ void main() {
       addTearDown(() => MentionAlerts.instance = was);
       // Maya answers in the thread of her first message after the chat's newest (this device's, at 9), naming it.
       final at = _base + 12 * 60000;
-      room.messages = [...room.messages, HangoutMessage(id: 'reply', from: 'a', name: 'Maya', text: '@Me which chapter?', at: at, thread: '0', mentions: [Mention(0, 3, room.me)])];
+      await room.says(HangoutMessage(id: 'reply', from: 'a', name: 'Maya', text: '@Me which chapter?', at: at, thread: '0', mentions: [Mention(0, 3, room.me)]));
       expect(v.lastMessage(room.channel)?.id, '9', reason: 'the space still says its chat\'s newest, not a thread\'s (GMFB-102)');
       expect(v.unreadIn(room.channel), 6);
       expect(v.mentionsIn(room.channel), 1);
@@ -443,20 +444,37 @@ void main() {
 
     test('read here, the account\'s other devices are told its mark', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
-      final port = FakePort('@matt')..twin = FakePort('@matt');
+      // In the app the list of spaces and the account's conversations run in
+      // the same core. Setting Voice.own alone only draws the list.
+      final app = AppState();
+      final chats = UsernameChats(seat: AppCore.of(app), buddies: () => const []);
+      await chats.open();
+      final port = FakePort('@matt', chats: chats)..twin = FakePort('@matt');
       final friends = Friends(port);
       Friends.instance = friends;
-      await friends.start();
+      final previous = v.app;
+      v.testApp = app;
+      addTearDown(() async {
+        v.testApp = previous;
+        await friends.shutdown();
+        await port.net.leave();
+        await chats.close();
+        await chats.seat.end();
+      });
+      await friends.start(app);
+      await v.takeShared(room.channel);
+      await chats.seat.running.settled;
+      expect(v.unreadIn(room.channel), 5);
       v.markRead(room.channel);
       expect(v.unreadIn(room.channel), 0);
-      for (var i = 0; i < 200 && !port.mineSent.any((e) => e.kind == Friends.readKind); i++) {
+      for (var i = 0; i < 200 && !port.mineSent.any((e) => e.kind == Own.read); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
-      expect(port.mineSent.where((e) => e.kind == Friends.readKind).single.body['r'], {'s:${room.channel.seed}': _base + 9 * 60000});
+      expect(port.mineSent.where((e) => e.kind == Own.read).single.body['r'], {'s:${room.channel.seed}': _base + 9 * 60000});
       // Read again with nothing new: nothing more is said.
       v.markRead(room.channel);
-      await Future<void>.delayed(Friends.readSettle * 2);
-      expect(port.mineSent.where((e) => e.kind == Friends.readKind).length, 1);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(port.mineSent.where((e) => e.kind == Own.read).length, 1);
     });
   });
 }

@@ -1,18 +1,23 @@
 // Which addresses name something in a work app (lib/work/work_link.dart), and what Slack's copy of an app's post is about
 // (lib/work/work_from_card.dart).
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/work/work_from_card.dart';
 import 'package:ghost_messaging/work/work_item.dart';
 import 'package:ghost_messaging/work/work_link.dart';
 
+import '../inbox/cards.dart';
+
 const _page = 'https://app.notion.com/p/The-map-page-0123456789abcdef0123456789abcdef?pvs=6&n=slack';
 final _hexB = 'b' * 32, _hexC = 'c' * 32;
 
 /// Notion's post in Slack, as the helper gives it: the page a named link in the words, the properties as fields, the picture
 /// Notion's own mark, and the database in small under it with its emoji by name.
-InboxCard notionPost() => InboxCard.of({
+InboxCard notionPost() => cardOf({
       'text': 'The map page ($_page)',
       'fields': [
         {'title': 'User Device Type', 'value': 'Mobile: Android', 'short': true},
@@ -30,6 +35,31 @@ InboxMessage post(String id, InboxCard card, {String text = 'Anonymous added in 
     InboxMessage(id: id, text: text, date: at ?? DateTime(2026, 12, 25, 17, 10), mine: mine, sender: 'Notion', cards: [card]);
 
 void main() {
+  test('the same bot card produces the same work item in both readers', () {
+    final cases = jsonDecode(File('native/core/vectors/work_cards_v1.json').readAsStringSync()) as List;
+    for (final row in cases.cast<List>()) {
+      final item = workFromCard(cardOf(row[0] as Map<String, Object?>));
+      expect(item == null ? null : [
+        item.link.key, item.title, item.where, item.words, item.state?.tone.name, item.owner?.name,
+        item.ownable, item.needs, [for (final field in item.fields) field.name],
+      ], row[1], reason: row[0].toString());
+    }
+  });
+
+  test('work addresses and message order match the shared examples', () {
+    final examples = jsonDecode(File('native/core/vectors/work_v1.json').readAsStringSync()) as Map;
+    for (final row in (examples['addresses'] as List).cast<List>()) {
+      final url = row[0] as String;
+      final l = WorkLink.parse(url);
+      expect(l == null ? null : [l.service.name, l.kind.name, l.id, l.place, l.part, l.unsure, l.key], row[1], reason: url);
+      if (l != null) expect(l.url, url.trim());
+    }
+    for (final row in (examples['messages'] as List).cast<List>()) {
+      final text = row[0] as String;
+      expect(WorkLink.allIn(text, most: row[1] as int).map((l) => l.key).toList(), row[2], reason: text);
+    }
+  });
+
   test('an address is read as the thing it names', () {
     const right = {
       _page: 'notion:01234567-89ab-cdef-0123-456789abcdef page ',

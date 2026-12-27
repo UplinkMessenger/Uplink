@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/app/bubble.dart';
 import 'package:ghost_messaging/main.dart' show bubbleMain;
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/sms.dart' show SmsStatus;
 import 'package:ghost_messaging/ui/settings/settings_panes.dart' show bubbleSettingHint, bubbleSettingWords, bubblesKey;
 
@@ -112,7 +111,6 @@ void main() {
 
   testWidgets('the Android bubble entry point loads only the requested thread', (tester) async {
     final asked = _phone();
-    SpaceHistory.instance.dirForTest = null;
     // Warm-up frames use the binding's most recent frame timestamp.
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => bubbleMain(['4']));
@@ -121,6 +119,24 @@ void main() {
     expect(find.text('Bubbles would be nice'), findsOneWidget);
     expect(asked.where((call) => call.method == 'requestPermissions'), isEmpty);
     expect(asked.where((call) => call.method == 'openRequest'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+  });
+
+  testWidgets('a bubble puts nothing off to later, which the app beside it would not know of', (tester) async {
+    _phone();
+    await pumpScreen(tester, await loadSheet(tester), const BubbleConversation(thread: 4), AppState());
+    await settle(tester);
+    await tester.longPress(find.text('Bubbles would be nice'));
+    await settle(tester);
+    expect([find.text('Copy text').evaluate().length, find.text('Snooze…').evaluate().length], [1, 0]);
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText), 'Later');
+    await settle(tester);
+    await tester.longPress(find.byKey(const ValueKey('composer-send')));
+    await settle(tester);
+    expect(find.text('Send later'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await settle(tester);
   });

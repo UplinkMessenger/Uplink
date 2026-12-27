@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -27,13 +28,18 @@ class SpaceGroupHeading {
 /// What the Spaces tab lists, in order: [VoiceChannel]s and [SpaceGroupHeading]s.
 List<Object> spaceRows(List<VoiceChannel> voices) {
   final groups = SpaceGroups.instance;
-  final known = {for (final g in groups.groups) g.id};
-  final out = <Object>[for (final c in voices) if (!known.contains(groups.groupOf(c.seed))) c];
-  for (final g in groups.groups) {
-    final inIt = [for (final c in voices) if (groups.groupOf(c.seed) == g.id) c];
-    out.add(SpaceGroupHeading(id: g.id, name: g.name, count: inIt.length));
-    if (!groups.folded(g.id)) out.addAll(inIt);
-  }
+  final folders = groups.groups;
+  final rows = core.spaceFolderRows(
+    [for (final g in folders) (id: g.id, folded: groups.folded(g.id))],
+    [for (final c in voices) groups.groupOf(c.seed)],
+  );
+  final out = <Object>[
+    for (final row in rows)
+      if (row.heading)
+        SpaceGroupHeading(id: folders[row.index].id, name: folders[row.index].name, count: row.count)
+      else
+        voices[row.index],
+  ];
   return out;
 }
 
@@ -117,8 +123,9 @@ class _GroupNamePageState extends State<_GroupNamePage> {
   }
 
   void _done() {
-    if (_name.text.trim().isEmpty) return;
-    widget.then(_name.text.trim());
+    final name = core.spaceNonempty(_name.text);
+    if (name == null) return;
+    widget.then(name);
     Navigator.of(context).maybePop();
   }
 

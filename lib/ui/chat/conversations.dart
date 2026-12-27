@@ -17,9 +17,9 @@ import '../../appearance/backgrounds.dart' show inkOn, lookCorner, lookRim;
 import '../../circles/circles.dart';
 import '../../claude/claude_network.dart';
 import '../../chat/chat.dart';
-import '../../compute/palette.dart';
+import '../../app/finding.dart';
 import '../../files/drive.dart' show Drive;
-import '../../friends/buddies.dart' show Buddies;
+import '../../friends/buddies.dart' show Buddies, Buddy;
 import '../../friends/file_card.dart';
 import '../../friends/groups.dart';
 import '../../inbox/chat_links.dart';
@@ -72,7 +72,9 @@ import '../inbox/inbox_selector.dart';
 import '../inbox/inbox_ui.dart';
 import '../look/interaction_motion.dart';
 import '../motion/motion.dart';
-import 'list_order.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../../app_core.dart';
+import '../../chat/chat_list.dart';
 import 'merged_chat_ui.dart';
 import '../people/new_group.dart' show NewGroupScreen;
 import 'notes_screen.dart';
@@ -132,9 +134,6 @@ class ConversationsScreen extends StatefulWidget {
   /// Archived page.
   static ConversationList? live;
 
-  /// How many times the other networks' unread chats have been counted: a test counts by it.
-  @visibleForTesting
-  static int unreadChatWalks = 0;
   // The palette only observes this while open or running a saved rule.
   static final searchChanges = ValueNotifier<int>(0);
 
@@ -188,28 +187,10 @@ abstract class ConversationList {
   void openSpace(VoiceChannel v);
 }
 
-/// A row brought up in the list: a conversation with something unread that is not muted, a space with unread messages.
-bool isUnreadRow(Object row) => switch (row) {
-      Conversation c => c.unread && !c.muted,
-      InboxChat c => c.unread > 0 && !c.muted,
-      VoiceChannel v => !Voice.instance.loadingHistory(v) && Voice.instance.unreadIn(v) > 0,
-      _ => false,
-    };
-
-/// [row] as the list's order sees it (lib/ui/chat/list_order.dart): its own name, when its newest message was written
-/// ([at], for a space, whose time is its newest message's or its call's), and whether it is brought up ([unread],
-/// where the list knows better than the row: the conversation open in front of the person is being read).
-ListEntry listEntry(Object row, {bool pinned = false, DateTime? at, bool? unread}) => switch (row) {
-      Conversation c => ListEntry(row: c, key: ListEntry.textKey(c.id), at: at ?? c.date, unread: unread ?? isUnreadRow(c), pinned: pinned),
-      InboxChat c => ListEntry(row: c, key: ListEntry.chatKey(c.network, c.id), at: at ?? c.date, unread: unread ?? isUnreadRow(c), pinned: pinned),
-      VoiceChannel v => ListEntry(row: v, key: ListEntry.spaceKey(v.room), at: at ?? DateTime.fromMillisecondsSinceEpoch(0), unread: unread ?? isUnreadRow(v), pinned: pinned),
-      _ => throw ArgumentError('not a row of the list: $row'),
-    };
-
 class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsBindingObserver implements ConversationList {
   /// The conversations of texts in the order they are drawn: what the keys that step through them go by.
   @override
-  List<Conversation> get order => _drawn.isEmpty ? _shown : [for (final r in _drawn) if (r is Conversation) r];
+  List<Conversation> get order => _drawn.whereType<Conversation>().toList();
 
   @override
   bool get searchReady => _feed.items != null && !_feed.more;
@@ -226,7 +207,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       : section.section.filter && !_plugins.shown(section);
 
   @override
-  List<Conversation> get every => [for (final c in _all ?? const <Conversation>[]) if (!c.archived) c];
+  List<Conversation> get every {
+    final rows = _all ?? const <Conversation>[];
+    return [for (final i in core.hostListMatches([for (final c in rows) c.archived], false)) rows[i]];
+  }
+
+  Conversation? _heldText(int thread) {
+    final rows = _all ?? const <Conversation>[];
+    final index = core.screenTextIndex([for (final c in rows) c.id], thread);
+    return index == null ? null : rows[index];
+  }
 
   @override
   void openConversation(Conversation c) => unawaited(_open(c));
@@ -234,14 +224,27 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   @override
   Future<void> markShownRead() => _markAllRead(_section);
 
+  Map<InboxNetwork, int> _stamps = const {};
+  List<InboxNetwork> get _sources => [...Inbox.instance.ready, ...ClaudeNetwork.visible];
+
   @override
-  int get unreadShown => _unreadTexts(_section).length + _unreadChats(_section).length + _unreadSpaces(_section).length;
+  int get unreadShown {
+    // A network can replace its chats before telling the list. Only a
+    // direct enquiry during that gap needs a count outside the feed.
+    if (!_building && _drawnBesides != null) {
+      final sources = _sources;
+      if (sources.length != _stamps.length || sources.any((n) => _stamps[n] != n.stamp)) {
+        return _showList(_sort(), countAt: AppCore.clock().millisecondsSinceEpoch);
+      }
+    }
+    return _list.unread(_section);
+  }
 
   @override
   List<Conversation> saying(String query) {
     final q = fold(query.trim());
     if (q.isEmpty) return const [];
-    return filterInbox(every, q, (c) => MatchFields(_folded(c).$1));
+    return filterInbox(every, q, (c) => foundBy([fold(c.snippet), if (c.draft != null) fold(c.draft!)].join('\u001f')));
   }
 
   @override
@@ -258,7 +261,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void openSpace(VoiceChannel v) => unawaited(_openVoice(v));
 
   /// The conversations and how the reading of them stands (lib/chat/conversation_feed.dart): read there, drawn here.
-  late final ConversationFeed _feed = ConversationFeed(archived: widget.archived, onRead: (lot) => _plugins.take(lot), stale: () => _besides != _drawnBesides)..addListener(_fed);
+  late final ConversationFeed _feed = ConversationFeed(running: _running, archived: widget.archived, onRead: (lot) => _plugins.take(lot), stale: () => _besides != _drawnBesides)..addListener(_fed);
   List<Conversation>? get _all => _feed.items;
 
   /// What the list is drawn by that comes with a reading and is in none of the conversations read: how the plugins have
@@ -286,59 +289,52 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// How many conversations are archived, for the row that leads to them.
   int _archived = 0;
   int _counted = 0;
+  List<Conversation> _archiveLinks = const [];
 
   /// The whole readings acted on, and when the last one was asked for.
   int _wholeSeen = 0;
   DateTime _loadedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// The rows held where they are though they have been read (lib/ui/chat/list_order.dart), the view they were held in
-  /// (the tab, and whether a search is on), and the rows as last drawn.
-  final ListHold _hold = ListHold();
-  String? _view;
+  late final core.Core _running;
+  late final ChatList _list;
+  bool _started = false;
+  bool _watching = true;
   List<Object> _drawn = const [];
 
-  /// Lets the rows held go once the list has been left alone ([ListHold.due]); never while a finger is on it.
-  Timer? _letGo;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    _running = AppCore.of(AppState.of(context)).running;
+    _list = ChatList(_running, archived: widget.archived)
+      ..watching = _watching
+      ..addListener(_redraw);
+    _load();
+  }
 
-  /// The list was touched: what is held stays a while longer.
-  void _touched() => _hold.touch();
-
-  /// Sets [_letGo] for when the rows held are due to go; nothing while none is held.
-  void _armLetGo() {
-    final due = _hold.due;
-    if (due == null) {
-      _letGo?.cancel();
-      _letGo = null;
-      return;
-    }
-    final wait = due.difference(ListHold.clock());
-    _letGo?.cancel();
-    _letGo = Timer(wait.isNegative ? Duration.zero : wait + const Duration(milliseconds: 20), () {
-      _letGo = null;
-      if (!mounted) return;
-      // A finger is on the list: once it is off, and the list has been left alone again.
-      if (_hold.touching) {
-        _hold.touch();
-        return _armLetGo();
-      }
-      setState(() {});
+  Timer? _hover;
+  void _touched() {
+    _hover ??= Timer(const Duration(milliseconds: 100), () {
+      _hover = null;
+      _list.motion(core.ListMotion.touch);
     });
   }
 
   /// [list] with every touch of it noted: a finger down or up, a wheel turned, the pointer moved over it.
   Widget _watched(Widget list) => Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _hold.down(),
-        onPointerUp: (_) => _hold.up(),
-        onPointerCancel: (_) => _hold.up(),
+        onPointerDown: (_) => _list.motion(core.ListMotion.down),
+        onPointerUp: (_) => _list.motion(core.ListMotion.up),
+        onPointerCancel: (_) => _list.motion(core.ListMotion.up),
         onPointerHover: (_) => _touched(),
         onPointerSignal: (_) => _touched(),
         child: list,
       );
 
   /// [row] is being read by something done to it here: held where it is once it comes back read
-  /// (lib/ui/chat/list_order.dart).
-  void _readHere(Object row) => _hold.readHere(listEntry(row).key);
+  /// (native/core/src/list/hold.rs).
+  void _readHere(Object row) => _list.press(row);
 
   /// The conversation open in the frame's pane as the list last knew: its row is read again as it gives way.
   int? _openWas;
@@ -412,10 +408,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   late final ListPlugins _plugins = ListPlugins(
     changed: () {
       if (mounted && !widget.archived) ConversationsScreen.searchChanges.value++;
-      if (mounted) setState(() {});
+      _summed();
     },
     open: (thread) {
-      final c = _all?.where((c) => c.id == thread).firstOrNull;
+      final c = _heldText(thread);
       if (c != null) _open(c);
     },
     refresh: _load,
@@ -431,6 +427,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _look();
     final was = _openWas;
     _openWas = _shell?.thread;
+    if (_openWas != was) _queueList();
     _countArchived();
     _feed.changed(was ?? -1);
   }
@@ -445,44 +442,38 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
     final whole = _feed.whole != _wholeSeen;
     _wholeSeen = _feed.whole;
-    setState(() {
-      if (!whole) return;
-      // A conversation that has gone is no longer chosen.
-      _selected.removeWhere((id) => !items.any((c) => c.id == id));
-      // Opened to choose them all: once, as they first arrive.
-      if (widget.archived && widget.selectAll && !_choseAll) {
-        _choseAll = true;
-        _selected.addAll(items.map((c) => c.id));
-      }
+    final plan = core.listFeedChanged((
+      whole: whole, archive: widget.archived, selectAll: widget.selectAll, choseAll: _choseAll,
+      selected: _selected.toList(), previous: _inMessages,
+      items: [for (final c in items) (id: c.id, archived: c.archived)],
+    ));
+    _changeList(() {
+      _choseAll = plan.choseAll;
+      _selected..clear()..addAll(plan.selected);
     });
     // The Archive ring's menu says how many are here; its number, how many of them are unread (GMFB-14).
     if (whole && widget.archived) {
       _shell?.archived.value = items.length;
-      _shell?.archivedUnread.value = items.where((c) => c.unread).length;
+      _shell?.archivedUnread.value = archivedTextCount(items);
     }
     // One gone from Messages since the last reading (archived from its own settings where the list leaves the archived
     // out, say): the archive is counted again.
-    if (!widget.archived) {
-      final shown = {for (final c in items) if (!c.archived) c.id};
-      final left = _inMessages.any((id) => !shown.contains(id));
-      _inMessages = shown;
-      if (left) _recountSoon();
-    }
+    _inMessages = plan.shown;
+    if (plan.recount) _recountSoon();
   }
 
   /// The app or its window was left, or come back to. Left: the rows held where they were go to their own places
-  /// while nobody is looking (lib/ui/chat/list_order.dart). Come back to after a while: everything is read again.
+  /// while nobody is looking (native/core/src/list/hold.rs). Come back to after a while: everything is read again.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final watching = state == AppLifecycleState.resumed;
-    if (watching == _hold.watching) return;
-    _hold.watching = watching;
-    if (!watching) {
-      if (_hold.settle() && mounted) setState(() {});
-    } else {
+    if (watching == _watching) return;
+    _list.watching = _watching = watching;
+    if (watching) {
+      if ((context as Element).dirty) _queueList();
       // If the device clock was corrected while away, the previous read
       // can appear to be in the future. Don't wait for it to catch up.
-      final age = ListHold.clock().difference(_loadedAt);
+      final age = AppCore.clock().difference(_loadedAt);
       if (age.isNegative || age > const Duration(minutes: 1)) _load();
     }
   }
@@ -518,12 +509,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _wanted();
     // Telegram's and Bluesky's chats (lib/inbox): each signed-in network is a tab, and its chats come into it.
     _inbox.addListener(_summed);
+    if (!widget.archived) ChatLinks.instance.addListener(_recountSoon);
     _heard = Look(Inbox.instance.changes, _inboxNow, _summed);
     _assisting = Look(ClaudeNetwork.changes, _assistantsNow, _summed);
     WidgetsBinding.instance.addObserver(this);
-    _hold.watching = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
+    _watching = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
     _openWas = _shell?.thread;
-    _load();
     _look();
     // A text came or went: it is among the newest, so those are read again, and its conversation by itself where it
     // is not among them.
@@ -532,12 +523,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // out), or one it holds as archived (a text brings it back out). On every change it read the whole archive twice
     // over on Android (review, 2026-12-04).
     _changes = Sms.instance.changes.stream.listen((thread) {
-      final held = thread == -1 ? null : _all?.where((c) => c.id == thread).firstOrNull;
+      final recount = core.screenArchiveChanged(thread, [
+        for (final c in _all ?? const <Conversation>[]) (id: c.id, archived: c.archived),
+      ]);
       _feed.changed(thread);
-      if (held == null || held.archived) _recountSoon();
+      if (recount) _recountSoon();
     });
     // A conversation was marked read from here: its row alone.
-    _readsHere = Sms.instance.reads.stream.listen(_feed.refresh);
+    _readsHere = Sms.instance.reads.stream.listen((thread) => _feed.refresh(thread));
   }
 
   // The links between one person's chats too (lib/inbox/chat_links.dart): a chat linked or let go is drawn again.
@@ -562,7 +555,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (!_building && ((context as Element).dirty || !WidgetsBinding.instance.framesEnabled)) return [Object()];
     final tab = widget.archived ? null : inboxOfTab(_section);
     return [
-      ListHold.clock().day,
+      AppCore.clock().day,
       for (final n in Inbox.instance.networks) ...[
         n.soon,
         n.enabled,
@@ -575,8 +568,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           ChatsSeen(n.archivedChats),
           n.localList('pinned'),
           n.localList('notspam'),
-          // As the build read them, where it is the build that asks ([_tabChats]).
-          if (identical(n, tab)) ChatsSeen(_tabChats ?? n.chats),
+          if (identical(n, tab)) ChatsSeen(n.chats),
         ],
       ],
     ];
@@ -587,24 +579,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// which no row says, and each saying drew the whole list again (the sixth performance audit, list33).
   late final Look _assisting;
   List<Object?> _assistantsNow() => [
-        ListHold.clock().day,
+        AppCore.clock().day,
         for (final n in ClaudeNetwork.visible) ...[n.id, ChatsSeen(n.shownChats), ChatsSeen(n.archivedChats), n.localList('pinned')],
       ];
 
-  /// The chats of the network whose own tab is shown, as the build under way read them; null outside a build.
-  List<InboxChat>? _tabChats;
-
-  /// One person's linked chats as this page lists them (lib/inbox/merged_chats.dart: the archived ones on the Archived
-  /// page). Each asking walks every linked person's chats, and a build of Messages asked three times: the rows, and
-  /// the unread count twice. Asked once for a build now, and never kept past it ([_building]): what they are made
-  /// from changes without a word to this list, and a menu or the command palette asks between builds.
-  List<InboxChat> get _linkedHere {
-    final merged = MergedChats.instance;
-    if (!_building) return widget.archived ? merged.archivedChats : merged.shownChats;
-    return _linked ??= widget.archived ? merged.archivedChats : merged.shownChats;
-  }
-
-  List<InboxChat>? _linked;
   bool _building = false;
 
   /// The archive's number as the archive's page last counted it (AppShellState.archived), for the Archived row.
@@ -620,22 +598,22 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void _archivedIs(int n) {
     if (!mounted) return;
     if (n != _archived) setState(() => _archived = n);
-    final held = [for (final c in _all ?? const <Conversation>[]) if (c.archived) c.id];
-    if (held.length <= n) return;
-    for (final id in held) {
+    final rows = _all ?? const <Conversation>[];
+    for (final id in core.listRecheckArchive(ids: [for (final c in rows) c.id], archived: [for (final c in rows) c.archived], total: n)) {
       _feed.refresh(id);
     }
   }
 
   /// What Messages showed at the last reading, to tell when one leaves it ([_fed]).
-  Set<int> _inMessages = const {};
+  List<int> _inMessages = const [];
 
   /// The archive counted again a moment after the last of a run of changes ([_countArchived]); not on its own page.
   Timer? _recount;
   void _recountSoon() {
-    if (widget.archived) return;
+    final delay = core.listRecountAfter(widget.archived);
+    if (delay == null) return;
     _recount?.cancel();
-    _recount = Timer(const Duration(milliseconds: 600), _countArchived);
+    _recount = Timer(Duration(milliseconds: delay), _countArchived);
   }
 
   /// Who is blocked, whose words are summed up on no row.
@@ -644,15 +622,54 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// Every row says its time by the day ("Yesterday"), and nothing tells of midnight: the list is drawn again then.
   Timer? _midnight;
   void _untilMidnight() {
-    final now = ListHold.clock();
-    _midnight = Timer(DateTime(now.year, now.month, now.day + 1).difference(now) + const Duration(seconds: 1), () {
+    final now = AppCore.clock();
+    final next = DateTime(now.year, now.month, now.day + 1);
+    final delay = core.listRedrawAtMidnight(now.microsecondsSinceEpoch, next.microsecondsSinceEpoch);
+    _midnight = Timer(Duration(microseconds: delay), () {
       _untilMidnight();
       _summed();
     });
   }
 
-  void _summed() {
+  /// A core reply changes only the output. Do not submit it as another input.
+  void _redraw() {
     if (mounted) setState(() {});
+  }
+
+  void _summed() {
+    if (mounted) _changeList(() {});
+  }
+
+  void _changeList(VoidCallback change) {
+    setState(change);
+    _queueList();
+  }
+
+  /// Give the core worker the first change immediately. If a network announces
+  /// each chat separately, submit the rest together just before the frame builds.
+  bool _queued = false;
+  Sorted? _prepared;
+  void _queueList() {
+    if (_queued || _drawnBesides == null) return;
+    _queued = true;
+    void prepare() {
+      _queued = false;
+      if (!mounted || !WidgetsBinding.instance.framesEnabled) return;
+      final sorted = _sort();
+      _showList(sorted);
+      _prepared = sorted;
+    }
+    if (_prepared == null) {
+      scheduleMicrotask(prepare);
+    } else {
+      WidgetsBinding.instance.scheduleFrameCallback((_) => prepare());
+    }
+  }
+
+  Sorted _sort() {
+    final networkSpam = <String, bool>{};
+    return _plugins.sort(widget.archived ? null : _all,
+        chats: widget.archived ? const [] : _chatFacts(networkSpam), networkSpam: networkSpam);
   }
 
   /// What this list shows of the spaces: the newest message, the counts and how many are in the call of each space of
@@ -663,12 +680,19 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// And what tells nothing here, which any word of a space drew: the day, by which every row says its time (after a
   /// sleep such a word may come before the timer, [_untilMidnight]), and what friends are called and look like.
   late final Look _spoken;
+  Iterable<Buddy> _orderedContacts() sync* {
+    final all = Buddies.instance.all;
+    for (final i in core.listContactOrder([for (final b in all) b.id])) {
+      yield all[i];
+    }
+  }
+
   List<Object?> _spokenNow() {
     final v = Voice.instance, tab = _section == circlesTab;
     return [
-      ListHold.clock().day,
+      AppCore.clock().day,
       // By their ids: whoever was heard from last is put at the end of the friends.
-      for (final b in [...Buddies.instance.all]..sort((a, b) => a.id.compareTo(b.id))) (b.id, b.state, b.name, b.username, b.picture),
+      for (final b in _orderedContacts()) (b.id, b.state, b.name, b.username, b.picture),
       ...Groups.instance.all,
       if (!_railed) for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty,
       for (final c in [...v.channels, if (tab) for (final c in Circles.instance.all) ...c.channels])
@@ -683,9 +707,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ];
   }
 
+  List<VoiceChannel> _standaloneSpaces() {
+    final channels = Voice.instance.channels;
+    final rows = core.listSpaceRows([for (final c in channels) (hangout: c.hangout, circle: c.circle != null)]);
+    return [for (final i in rows) channels[i]];
+  }
+
   /// The spaces a row here says something of: those that stand by themselves, and every circle's in the Circles tab.
   Iterable<VoiceChannel> _spacesHere() => [
-        for (final c in Voice.instance.channels) if (c.hangout && c.circle == null) c,
+        ..._standaloneSpaces(),
         if (_section == circlesTab) for (final c in Circles.instance.all) ...c.channels,
       ];
 
@@ -712,7 +742,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final want = ConversationsScreen.wantTab.value;
     if (want == null || widget.archived) return;
     ConversationsScreen.wantTab.value = null;
-    if (mounted) setState(() => _section = want);
+    if (mounted) _changeList(() => _section = want);
   }
 
   @override
@@ -728,6 +758,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     Circles.instance.removeListener(_summed);
     ConversationsScreen.wantTab.removeListener(_wanted);
     _inbox.removeListener(_summed);
+    if (!widget.archived) ChatLinks.instance.removeListener(_recountSoon);
     _heard.dispose();
     _assisting.dispose();
     _shell?.closed.removeListener(_back);
@@ -735,7 +766,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _recount?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _plugins.dispose();
-    _letGo?.cancel();
+    _hover?.cancel();
+    _list.dispose();
     _changes?.cancel();
     _readsHere?.cancel();
     _feed
@@ -762,7 +794,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// Reads the conversations again, all of them (lib/chat/conversation_feed.dart: the first lot at once, the rest behind
   /// it), and how many are archived.
   Future<void> _load() {
-    _loadedAt = ListHold.clock();
+    _loadedAt = AppCore.clock();
     _countArchived();
     return _feed.load();
   }
@@ -776,94 +808,48 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // is its archive's length (review, 2026-12-04: on Android the two were each a whole reading of it).
     Sms.instance.conversationsPage(archived: true).then((page) {
       if (!mounted || asked != _counted) return;
-      final n = page.items.length;
-      _archivedIs(n);
-      _shell?.archived.value = n;
-      _shell?.archivedUnread.value = page.items.where((c) => c.unread).length;
+      final archive = core.screenArchive([
+        for (final c in page.items) (
+          group: c.group, people: c.people.length, archived: c.archived,
+          linked: ChatLinks.instance.personOf(ChatLinks.text(c.people.firstOrNull?.address ?? '')) != null,
+          mark: (key: listKey(c), unread: c.unread),
+        ),
+      ]);
+      final linked = [for (final i in archive.linked) page.items[i]];
+      if (!sameConversations(linked, _archiveLinks)) _changeList(() => _archiveLinks = linked);
+      _archivedIs(archive.total);
+      _shell?.archived.value = archive.total;
+      _shell?.archivedUnread.value = archive.unread;
     }).catchError((_) {});
   }
 
-  /// The list's rows in their order: the texts with Telegram's and Bluesky's chats and the spaces among them, every
-  /// kind ordered by the one rule (lib/ui/chat/list_order.dart): the
-  /// pinned first, what is unread before what is not, the newest first, and a row that has been read held where it
-  /// was. While older texts are still being read, a read chat older than the texts held so far waits for them, so the
-  /// list does not jump.
-  List<Object> _mixed(List<Conversation> shown) {
-    // Codes: a Telegram sign-in code is there among the texted ones; any other section is the texts' own.
+  /// The plugins supply their tags. The core puts each row in its tabs and hands the list back in order.
+  int _showList(Sorted sorted, {int? countAt}) {
     final codes = !widget.archived && _codesHost != null;
-    final q = _query.toLowerCase();
-    // Every other kind the filters sort, as a text is (ListPlugins.sort's chats).
-    bool sorted(InboxChat c) => widget.archived || _plugins.showsChat('${c.network}:${c.id}', _section, searching: q.isNotEmpty);
-    // Search, archive and network tabs also include workspace channels.
-    final workspaceChatsHere = widget.archived || q.isNotEmpty || inboxOfTab(_section) != null;
-    // One person's chats on several networks, linked as theirs, are one row in Messages and the Archive (lib/inbox/
-    // merged_chats.dart); each chat is still in its own network's tab and a filter's section.
-    final merged = MergedChats.instance;
-    final folding = _section == null;
-    if (folding) {
-      merged.noteTexts([...?_all, ...shown]);
-      // The linked chats are made from the texts just told of.
-      _linked = null;
-    }
-    final chats = filterInbox([
-      for (final n in [...Inbox.instance.ready, if (folding) merged, if (folding) ...ClaudeNetwork.visible])
-        for (final c in identical(n, merged) ? _linkedHere : widget.archived ? n.archivedChats : n.shownChats)
-          if ((workspaceChatsHere || !workspaceOnly(c)) &&
-              !(folding && merged.folds(c)) &&
-              switch (_section) {
-                CodesPlugin.section => (codes && inboxCode(c) != null) || sorted(c),
-                _ => !(codes && inboxCode(c) != null) && sorted(c),
-              })
-            c,
-    ], q, (c) => MatchFields(c.title.toLowerCase(), other: c.snippet.toLowerCase(),
-        group: c.network == MergedChats.networkId && merged.answers(c.id, q) ? 1 : 0));
-    // Spaces: in Messages among the conversations, by their newest message (or now, while anyone is in the call), each
-    // with a preview of it. A group's own is not one of them: its conversation stands for it.
-    // An archived one is in Archive instead (Voice.archive). A circle's spaces are in their circle (the Circles tab).
-    final spaces = _section != null ? const <(DateTime, Object)>[] : [
-      for (final v in filterInbox(
-        Voice.instance.channels.where((v) => v.hangout && v.circle == null && Voice.instance.archived(v) == widget.archived),
-        q, (v) => MatchFields(v.name.toLowerCase(), other: Voice.instance.lastMessage(v)?.summary.toLowerCase() ?? ''),
-      )) (_spaceDate(v), v as Object),
-    ];
-    // In a section its own conversations stand newest first whether pinned or not; in the main list the pinned ones
-    // head it, a network's among the texts'.
-    final main = _section == null;
-    bool pinnedChat(InboxChat c) => main && (Inbox.instance.named(c.network)?.isPinned(c) ?? false);
-    // The date everything newer than which is held, while older texts are still being read.
-    final floor = main ? _feed.floor : null;
-    bool here(ListEntry e) => floor == null || e.pinned || e.unread || !e.at.isBefore(floor);
-    // The conversation open in the pane with the app in front is being read: it is ordered as read, as its row is
-    // drawn, whatever the phone still says of it. It was ordered as unread and drawn as read, so a conversation that
-    // could not be marked read (a paired computer whose phone is away) stood at the top looking read.
-    final open = _hold.watching ? _shell?.thread : null;
-    final entries = <ListEntry>[
-      for (final c in shown)
-        if (!(folding && merged.foldsText(c))) listEntry(c, pinned: main && c.pinned, unread: c.id == open ? false : null),
-      for (final e in [for (final c in chats) listEntry(c, pinned: pinnedChat(c)), for (final v in spaces) listEntry(v.$2, at: v.$1)])
-        if (here(e)) e,
-    ];
-    final held = _hold.follow(entries);
-    // What is held is let go once the list has been left alone (ListHold.due).
-    _armLetGo();
-    return [for (final e in arranged(entries, held: held)) e.row];
-  }
-
-  /// Snoozed conversations out of the list until their time, and those back from a snooze at its top until opened
-  /// (GMFB-36). A search finds a snoozed one, and the archive is as it was.
-  List<Object> _snoozing(List<Object> rows) {
-    final z = Snoozed.instance;
-    // A space's chat in Messages is snoozed as a conversation is.
-    String? keyOf(Object r) => r is Conversation ? Snoozed.text(r.id) : r is VoiceChannel ? Snoozed.space(r.room) : null;
-    if (widget.archived || (z.count == 0 && !rows.any((r) => keyOf(r) != null && z.woken(keyOf(r)!)))) return rows;
-    final searching = _query.isNotEmpty;
-    final woken = <Object>[], rest = <Object>[];
-    for (final r in rows) {
-      final key = keyOf(r);
-      if (key != null && z.hides(key) && !searching) continue;
-      (key != null && z.woken(key) ? woken : rest).add(r);
-    }
-    return [...woken, ...rest];
+    final sources = _sources;
+    if (countAt == null) _stamps = {for (final n in sources) n: n.stamp};
+    return _list.show(
+      countAt: countAt,
+      section: _section, typed: _query, open: _shell?.thread, floor: _feed.floor,
+      kinds: [
+        for (final s in sorted.sections) (
+          id: s.id, filter: s.section.filter, shown: s.section.filter ? _plugins.shown(s) : !s.section.leavesMain,
+          foreign: s.plugin.source != PluginSource.builtIn,
+        ),
+      ],
+      others: _plugins.othersShown(), texts: _all ?? const [],
+      otherTexts: widget.archived ? ConversationsScreen.live?.every ?? const [] : _archiveLinks,
+      textTags: (c) => [
+        ?sorted.at[c.id]?.id,
+        for (final view in sorted.views.entries) if (view.value.containsKey(c.id)) view.key,
+      ],
+      chatTags: (c) => [
+        if (codes && inboxCode(c) != null) CodesPlugin.section
+        else ?_plugins.sectionOfChat('${c.network}:${c.id}')?.id,
+      ],
+      networks: sources,
+      spaces: _standaloneSpaces(),
+    );
   }
 
   /// When the snoozed conversation kept under [key] comes back, in words; null where it isn't snoozed.
@@ -894,21 +880,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ]);
   }
 
-  /// When [v] last had anything happen: now while anyone is in its call, else its newest message or its call's last.
-  DateTime _spaceDate(VoiceChannel v) {
-    final voice = Voice.instance;
-    if (voice.live(v)) return DateTime.now();
-    final said = voice.loadingHistory(v) ? 0 : voice.lastMessage(v)?.at ?? 0;
-    final active = voice.lastActive(v)?.millisecondsSinceEpoch ?? 0;
-    return DateTime.fromMillisecondsSinceEpoch(said > active ? said : active);
-  }
-
-  /// Which chat [row] is, and what moves it in the list ([RefreshableList.rowOf]); null for what is no chat. [inbox] is
-  /// the network whose own tab is shown.
-  ({String key, Object? news})? _rowIn(Object row, InboxNetwork? inbox) => switch (row) {
-        Conversation c => (key: ListEntry.textKey(c.id), news: (c.date, c.unread, c.pinned)),
-        InboxChat c => (key: ListEntry.chatKey(c.network, c.id), news: (c.date, c.unread, (inbox ?? Inbox.instance.named(c.network))?.isPinned(c))),
-        VoiceChannel v => (key: ListEntry.spaceKey(v.room), news: (Voice.instance.lastMessage(v)?.id, Voice.instance.unreadIn(v), _inCall(v) > 0)),
+  /// Which chat [row] is, and what moves it in the list ([RefreshableList.rowOf]).
+  ({String key, Object? news})? _rowIn(Object row) => switch (row) {
+        Conversation() || InboxChat() || VoiceChannel() => _list.placeOf(row),
         Circle c => (key: 'c:${c.seed}', news: null),
         _ => null,
       };
@@ -917,7 +891,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   static int _inCall(VoiceChannel v) {
     final voice = Voice.instance;
     final here = voice.session?.channel.room == v.room;
-    return here ? 1 + voice.session!.members.length : voice.inChannel(v).length;
+    return core.listCallSize(here ? voice.session!.members.length : null, here ? 0 : voice.inChannel(v).length);
   }
 
   /// How many are in the call of the group of friends whose conversation [c] is; null where it is not one.
@@ -939,15 +913,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (last != null) {
       final who = last.from == me ? 'You' : (last.name.isNotEmpty ? last.name : voice.nameOf(last.from));
       snippet = '$who: ${last.summary}';
-    } else if (inCall > 0) {
-      snippet = '$inCall in voice · Join any time';
     } else {
       snippet = loading ? '' : voice.heldHangout(v)?.historyUnavailable == true ? 'Waiting for the relay server…'.t : 'No messages yet';
     }
-    final unread = loading ? 0 : voice.unreadIn(v);
+    final activity = core.listSpaceActivity((
+      live: voice.live(v), loading: loading, message: last?.at, last: voice.lastActive(v)?.millisecondsSinceEpoch,
+      unread: loading ? 0 : voice.unreadIn(v), mentions: loading ? 0 : voice.mentionsIn(v), now: DateTime.now().millisecondsSinceEpoch,
+    ));
+    final unread = activity.unread;
     final c = Conversation(
       id: -(v.seed.hashCode & 0x3fffffff) - 1,
-      date: _spaceDate(v),
+      date: DateTime.fromMillisecondsSinceEpoch(activity.at),
       people: [Person(address: 'space:${v.seed}', name: v.name)],
       snippet: snippet,
       unread: unread > 0,
@@ -959,17 +935,20 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       key: ValueKey('space-row-${v.room}'),
       conversation: c,
       typing: SidebarTyping.space(v),
-      loadingPreview: loading && inCall == 0,
-      timed: last != null || voice.lastActive(v) != null,
+      loadingPreview: loading,
+      timed: activity.timed,
       unreadCount: unread,
-      mentioned: !loading && voice.mentionsIn(v) > 0,
+      mentioned: activity.mentioned,
       selected: selected,
       live: inCall,
       // Its kind's mark: headphones, a speech bubble for texting, a folder for files (lib/ui/circles/circle_face.dart).
       badge: AppIcon(spaceKindIcon(v.kind), size: 12, strokeWidth: 2.4, wash: false, color: t.color(inCall > 0 ? 'app-ink' : 'app-ink-2')),
       onPress: () => _openVoice(v),
       // Snoozed from its menu as a conversation is (GMFB-36).
-      onLongPress: () => showHangoutMenu(context, v, onOpen: () => _openVoice(v), more: [if (!widget.archived) _snoozeChoice(Snoozed.space(v.room), v.name)]),
+      onLongPress: () => showHangoutMenu(context, v, onOpen: () => _openVoice(v), more: [
+        if (!widget.archived) _snoozeChoice(Snoozed.space(v.room), v.name),
+        Choice('Leave space', Lucide.logOut, () => confirmLeaveHangout(context, v)),
+      ]),
     );
   }
 
@@ -980,24 +959,28 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final checkSpam = _spamHost != null;
     for (final n in Inbox.instance.ready) {
       final trusted = checkSpam ? n.localList('notspam') : const <String>{};
-      for (final c in n.shownChats) {
-        if (workspaceOnly(c)) continue;
-        final key = '${c.network}:${c.id}';
-        if (trusted.contains(c.id)) {
-          networkSpam[key] = false;
-        } else if (checkSpam && scamOf(c) != null) {
-          networkSpam[key] = true;
-        }
+      final shown = n.shownChats;
+      final rows = core.screenNetworkRows([
+        for (final c in shown) (
+          network: c.network, id: c.id, workspace: workspaceOnly(c), stranger: c.stranger,
+          service: c.service, unread: c.unread, trusted: trusted.contains(c.id),
+        ),
+      ], checkSpam);
+      for (final row in rows) {
+        final c = shown[row.index];
+        final key = row.key;
+        if (row.trusted) networkSpam[key] = false;
+        if (row.inspect && scamOf(c) != null) networkSpam[key] = true;
         chats.add((
           key: key,
           facts: MessageFacts(
             thread: ListPlugins.chatThread(key),
             senders: [c.title],
             text: c.snippet,
-            contact: !c.stranger && !c.service,
+            contact: row.contact,
             group: c.group,
             date: c.date,
-            unread: c.unread > 0,
+            unread: row.unread,
             muted: c.muted,
             outgoing: c.lastFromMe,
           ),
@@ -1073,37 +1056,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     return PluginRow(conversation: c, look: RowLook(value: code, end: copy, tap: copy, title: network.name), host: host, onPress: () => openInboxChat(context, network, chat), onLongPress: () => openInboxChat(context, network, chat), onSecondary: () => _pluginActions(chat, network, host, copy));
   }
 
-  /// The conversations the list shows now: this page's (archived or not), the chosen section's, pinned ones first,
-  /// and narrowed by the search.
-  List<Conversation> get _shown {
-    // Pinned conversations first, each group newest first (the order they arrive in).
-    final held = (_all ?? const <Conversation>[]).where((c) => c.archived == widget.archived).toList();
-    // Plugins: a section's own conversations, the newest first whether pinned or not; else the main list without
-    // the ones a section has taken out of it.
-    final all = widget.archived ? held : _plugins.pick(held, _section, searching: _query.trim().isNotEmpty);
-    final list = _section != null ? all : [...all.where((c) => c.pinned), ...all.where((c) => !c.pinned)];
-    if (_query.trim().isEmpty) return list;
-    final q = fold(_query.trim());
-    final digits = q.replaceAll(_notDigit, '');
-    // Each conversation's words and numbers are folded once for as long as it is held, not at every key pressed
-    // (docs/reports/performance-audit.md, finding 8): a search of thousands is then a look through strings made already.
-    return filterInbox(list, q, (c) {
-      final (said, names, numbers) = _folded(c);
-      return MatchFields(said, other: names, title: numbers);
-    }, digits: digits);
-  }
-
-  /// What the search looks through of [c], folded once for as long as it is held: what was last said in it and what is
-  /// half written ([saying] looks through these alone), its people's names, and their numbers' digits.
-  static (String, String, String) _folded(Conversation c) => _searched[c] ??= (
-        [fold(c.snippet), if (c.draft != null) fold(c.draft!)].join('\u001f'),
-        [for (final p in c.people) fold(p.label)].join('\u001f'),
-        [for (final p in c.people) p.address.replaceAll(_notDigit, '')].join('\u001f'),
-      );
-
-  static final RegExp _notDigit = RegExp(r'[^0-9]');
-  static final Expando<(String, String, String)> _searched = Expando();
-
   // --- the tabs --------------------------------------------------------------------------------------------------------
 
   /// The Circles tab, where the Spaces tab was: each circle, which opens in the list's place (AppShell.openCircle),
@@ -1117,9 +1069,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // A group of friends' space is its conversation (he chose
     // one chat for both): it opens there, where its call is joined from the top.
     final group = c.group == null ? null : Groups.instance.of(c.group!);
-    if (group != null && !group.gone && group.thread >= 0 && Voice.instance.session?.channel.room != c.room) {
-      final held = (_all ?? const <Conversation>[]).where((x) => x.id == group.thread).firstOrNull;
-      await _open(held ?? Conversation(id: group.thread, date: DateTime.now(), people: [for (final m in group.others) m.person], snippet: '', unread: false, error: false, archived: false));
+    final thread = core.screenGroupChat(thread: group?.thread, gone: group?.gone ?? false, inCall: Voice.instance.session?.channel.room == c.room);
+    if (group != null && thread != null) {
+      final held = _heldText(thread);
+      await _open(held ?? Conversation(id: thread, date: DateTime.now(), people: [for (final m in group.others) m.person], snippet: '', unread: false, error: false, archived: false));
       return;
     }
     // In its call already, where no shell draws it: its page (lib/ui/space_designs).
@@ -1159,22 +1112,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       push(context, (_) => const VoiceScreen());
     }
   }
-
-  /// One tab's conversations (null: the main list's), whatever is typed in the search: not the archived ones.
-  List<Conversation> _of(String? section) {
-    // Asked several times a build (the tabs' counts, Mark all read): worked out once for each list held.
-    if (!identical(_ofFor, _all)) {
-      _ofFor = _all;
-      _ofMemo.clear();
-    }
-    return _ofMemo[section] ??= () {
-      final held = (_all ?? const <Conversation>[]).where((c) => !c.archived).toList();
-      return _plugins.pick(held, section, searching: false);
-    }();
-  }
-
-  List<Conversation>? _ofFor;
-  final Map<String?, List<Conversation>> _ofMemo = {};
 
   /// The row under the search field: the tabs as a segmented toggle and, at its end, the filter. With neither there
   /// is no row. Mark all read is at the end of the title row.
@@ -1258,21 +1195,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       yield* rows;
       return;
     }
-    bool pinned(Object row) => switch (row) {
-      Conversation c => c.pinned,
-      InboxChat c => Inbox.instance.named(c.network)?.isPinned(c) ?? false,
-      _ => false,
-    };
     Widget heading(String text) => Padding(
       key: ValueKey('heading-$text'),
       padding: const EdgeInsetsDirectional.fromSTEB(18, 11, 12, 7),
       child: Text(text.toUpperCase(), style: t.sectionLabel),
     );
-    final start = rows.indexWhere(pinned);
-    final end = rows.lastIndexWhere(pinned);
+    final start = _list.pinnedStart;
+    final end = _list.pinnedEnd;
     for (final (i, row) in rows.indexed) {
-      if (i == start) yield heading('Pinned'.t);
-      if (i == end + 1) yield heading('Recent'.t);
+      if (start < end && i == start) yield heading('Pinned'.t);
+      if (start < end && i == end) yield heading('Recent'.t);
       yield row;
     }
   }
@@ -1283,7 +1215,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     return _plugins.registry.plugins.any((p) => p.source == PluginSource.dev && _plugins.registry.isOn(p, store));
   }
 
-  bool _hasNetworkTab(InboxNetwork n) => !n.soon && n.enabled;
+  bool _hasNetworkTab(InboxNetwork n) => core.listServiceTab(n.soon, n.enabled);
 
   /// The row under the search field: the sections' toggle and the plugins' kinds; null where there is neither.
   Widget? _tabsRow(Tokens t) {
@@ -1294,20 +1226,24 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         for (final network in Inbox.instance.networks)
           if (_hasNetworkTab(network)) network,
     ];
-    final tabs = _plugins.tabs(_section, (section) => setState(() => _section = section), onMenu: _tabMenu,
+    final tabs = _plugins.tabs(_section, (section) => _changeList(() => _section = section), onMenu: _tabMenu,
       marks: {for (final n in services) inboxTab(n): inboxMark(n, size: 17)},
       extra: [
       for (final n in services) (id: inboxTab(n), icon: Lucide.messageSquare, label: n.name, count: 0),
       // Counted by how many circles have anyone in voice now, and the invites not yet answered or put off. Not under
       // the rail, which shows the circles itself; their invites are then atop Messages.
-      if (!AppShell.railOf(context)) (id: circlesTab, icon: Lucide.circleDot, label: 'Circles', count: Circles.instance.all.where((c) => Circles.instance.liveSpaces(c).isNotEmpty).length + Circles.instance.invites.where((i) => !i.later).length + Circles.instance.blends.offers.where((o) => !o.later).length),
+      if (!AppShell.railOf(context)) (id: circlesTab, icon: Lucide.circleDot, label: 'Circles', count: core.listCircleCount(
+        live: [for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty],
+        invites: [for (final i in Circles.instance.invites) i.later],
+        offers: [for (final o in Circles.instance.blends.offers) o.later],
+      )),
     ]);
     final kinds = _plugins.kinds;
     // The chats the Human check holds, a line in the filter's menu (lib/plugins/human_check.dart): the button is there
     // for them even where no plugin has a kind.
     final held = heldCount(Inbox.instance);
     if (tabs == null && kinds.isEmpty && held == 0) return null;
-    final only = _section != null && (_section == ListPlugins.hiddenView || kinds.any((k) => k.id == _section));
+    final only = core.listOnlySection(section: _section, hidden: ListPlugins.hiddenView, kinds: [for (final k in kinds) k.id]);
     return Padding(
       // From the search field's edge, which is the cards' edge too.
       padding: t.graphite ? const EdgeInsets.symmetric(horizontal: 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), 0, t.space(2), t.space(2)),
@@ -1342,7 +1278,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 child: Text(_section == ListPlugins.hiddenView ? 'Hidden by the filter' : 'Only ${_plugins.tabName(_section)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'))),
               ),
               GlacierPressable(
-                onPressed: () => setState(() => _section = null),
+                onPressed: () => _changeList(() => _section = null),
                 builder: (context, state) => Padding(
                   padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
                   child: Text('Show all', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed ? 'app-ink-3' : 'app-ink'))
@@ -1370,7 +1306,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final t = context.tokens;
     bool on(PluginSection k) => ListPlugins.kindShown(app, k);
     final others = ListPlugins.othersShownFor(app);
-    final all = others && kinds.every(on);
+    final all = core.listAllKinds(others, [for (final k in kinds) on(k)]);
     Widget tick(bool shown) => shown ? AppIcon(Lucide.check, size: 16, color: t.color('app-ink')) : const SizedBox(width: 16, height: 16);
     Widget row(String label, int n, bool shown) => Opacity(
           opacity: shown ? 1 : 0.5,
@@ -1431,113 +1367,88 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ];
   }
 
-  /// The texts of a tab that are unread: none in a network's own tab, which holds that network's chats alone.
-  List<Conversation> _unreadTexts(String? section) =>
-      inboxOfTab(section) != null || section == circlesTab ? const [] : _of(section).where((c) => c.unread && !(section == null && MergedChats.instance.foldsText(c))).toList();
+  Future<void> _pinChat(InboxNetwork network, InboxChat chat) async {
+    final on = await _list.pin(chat);
+    if (mounted && on != null) await network.pin(chat.id, on);
+  }
 
-  /// Marks every unread conversation of a tab as read, texts and chats alike: from the button at the title row's
-  /// end, or a tab's own menu.
+  Future<void> _archiveChat(InboxNetwork network, InboxChat chat) async {
+    final on = await _list.archive(chat);
+    if (mounted && on != null) await network.archive(chat.id, on);
+  }
+
+  /// The core names every row of the tab that its badge counts, including those off screen.
   Future<void> _markAllRead(String? section) async {
-    final unread = _unreadTexts(section);
-    // A space's chat is one of the list's chats here: counted and read with them.
-    final spaces = _unreadSpaces(section);
-    final chats = [..._unreadChats(section), ...spaces];
-    // Read by this button: each stays where it is (lib/ui/chat/list_order.dart).
-    for (final row in [...unread, ...chats]) {
-      _readHere(row);
-    }
+    final rows = await _list.readAll(section);
+    if (!mounted) return;
+    final unread = rows.whereType<Conversation>().toList();
+    final spaces = rows.whereType<VoiceChannel>();
+    final chats = rows.whereType<InboxChat>();
     final receipts = Future.wait([
-      for (final c in chats.whereType<InboxChat>()) _markChatRead(Inbox.instance.named(c.network), c, report: false),
+      for (final c in chats) _markChatRead(Inbox.instance.named(c.network), c, report: false),
     ]);
     for (final v in spaces) {
       Voice.instance.markRead(v);
     }
-    if (unread.isEmpty && chats.isEmpty) {
+    if (rows.isEmpty) {
       toast(context, 'Nothing is unread in ${inboxOfTab(section)?.name ?? _plugins.tabName(section)}');
       return;
     }
     // Shown at once: the dots go as the button is let go, not as the phone gets round to each.
     final ids = {for (final c in unread) c.id};
     if (ids.isNotEmpty) _feed.patchAll(ids, (c) => c.copyWith(unread: false));
-    var failed = 0;
+    final results = <bool>[for (final _ in spaces) true];
     for (final c in unread) {
       try {
         await Sms.instance.markRead(c.id);
+        results.add(true);
       } catch (_) {
-        failed++;
+        results.add(false);
       }
     }
     if (unread.isNotEmpty && mounted) _load();
-    failed += (await receipts).where((read) => !read).length;
+    results.addAll(await receipts);
     if (!mounted) return;
-    final count = unread.isEmpty ? '${chats.length}' : _count(unread.length + chats.length);
+    final (:read, :failed) = core.listReadResult(results);
+    final count = unread.isEmpty ? '$read' : _count(read);
     toast(
       context,
-      failed == 0 ? '$count marked as read' : '${unread.length + chats.length - failed} marked as read. $failed could not be marked.',
+      failed == 0 ? '$count marked as read' : '$read marked as read. $failed could not be marked.',
       tone: failed == 0 ? GlacierToastTone.neutral : GlacierToastTone.danger,
     );
   }
 
-  /// Every unread chat of Signal's, Telegram's and the rest that [section] holds, whether or not it is drawn yet: it
-  /// once took only the rows the list had drawn, which left out a chat older than the oldest text
-  /// read so far, one a filter hid, and every chat where the tab was a network's own. Messages is all of them.
-  /// The spaces with unread messages that [section] holds: the main list's.
-  List<VoiceChannel> _unreadSpaces(String? section) =>
-      section != null || widget.archived ? const [] : [for (final v in Voice.instance.channels) if (v.hangout && v.circle == null && !Voice.instance.archived(v) && Voice.instance.unreadIn(v) > 0) v];
-
-  /// The other networks' chats with unread messages that [section] holds; the archived ones on the Archived page.
-  List<InboxChat> _unreadChats(String? section) {
-    ConversationsScreen.unreadChatWalks++;
-    // One person's linked chats count once in Messages and the Archive, as their one row (lib/inbox/merged_chats.dart).
-    final merged = MergedChats.instance;
-    if (widget.archived) return [for (final n in [...Inbox.instance.ready, merged]) for (final c in identical(n, merged) ? _linkedHere : n.archivedChats) if (c.unread > 0 && !merged.folds(c)) c];
-    if (section == circlesTab) return const [];
-    final net = inboxOfTab(section);
-    if (net != null) return net.state == InboxState.ready ? [for (final c in net.shownChats) if (c.unread > 0) c] : const [];
-    return [
-      for (final n in [...Inbox.instance.ready, if (section == null) merged, if (section == null) ...ClaudeNetwork.visible])
-        for (final c in identical(n, merged) ? _linkedHere : n.shownChats)
-          // Use the same eligibility as the main list and its filters.
-          if (c.unread > 0 &&
-              !workspaceOnly(c) &&
-              !(section == null && merged.folds(c)) &&
-              switch (section) {
-                null => true,
-                CodesPlugin.section => inboxCode(c) != null || _plugins.sectionOfChat('${c.network}:${c.id}')?.id == section,
-                _ => _plugins.showsChat('${c.network}:${c.id}', section, searching: false),
-              })
-            c,
-    ];
-  }
-
   /// A tab's menu: a press with the
   /// other button on it, or a long press where there is no other button.
-  void _tabMenu(String? section) {
+  void _tabMenu(String? section) async {
     if (section == circlesTab) return;
     final network = inboxOfTab(section);
     if (network != null) {
-      final unread = _unreadChats(section).length;
+      final unread = _list.unread(section);
       showChoices(context, title: '${network.name} · ${unread == 0 ? 'nothing unread' : '$unread unread'}', choices: [
         Choice('Mark all as read', Lucide.checkCheck, () => _markAllRead(section)),
       ]);
       return;
     }
-    final all = _of(section);
-    final unread = all.where((c) => c.unread).length + _unreadChats(section).length + _unreadSpaces(section).length;
+    final all = await _list.select(section);
+    if (!mounted) return;
+    final unread = _list.unread(section);
     final name = _plugins.tabName(section);
     // The plugin a tab is from, so a puzzling new tab leads back to it: its page in Settings › Plugins, its settings,
     // Report and Remove (Plugins since 2026-12-04).
-    final from = section == null ? null : _plugins.registry.sections(AppStore(AppState.of(context))).where((s) => s.id == section).firstOrNull?.plugin;
+    final sections = section == null ? const <PluginSection>[] : _plugins.registry.sections(AppStore(AppState.of(context)));
+    final index = core.hostListIndex([for (final s in sections) s.id], section);
+    final from = index == null ? null : sections[index].plugin;
     showChoices(context, title: '$name · ${unread == 0 ? 'nothing unread' : '$unread unread'}', choices: [
       Choice('Mark all as read', Lucide.checkCheck, () => _markAllRead(section)),
       // Every conversation of the tab chosen at once, for the bar at the top to archive or delete.
       if (all.isNotEmpty)
         Choice('Select all', Lucide.listChecks, () {
-          setState(() {
+          _changeList(() {
             _section = section;
             _selected
               ..clear()
-              ..addAll(all.map((c) => c.id));
+              ..addAll(all);
           });
         }),
       if (from != null && _shell != null) Choice('About ${from.name}', pluginIcon, () => _shell?.plugins(plugin: from.id)),
@@ -1632,9 +1543,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       Choice(c.muted ? 'Unmute' : 'Mute notifications', c.muted ? Lucide.bell : GhostIcons.bellOff, () => _mute(c)),
       Choice(c.archived ? 'Unarchive' : 'Archive', c.archived ? Lucide.archiveRestore : Lucide.archive, () => _archive(c)),
       // A conversation with one person linked to their chats elsewhere (lib/ui/chat/merged_chat_ui.dart).
-      if (c.people.length == 1 && !c.group) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
+      if (core.mergedPrivate(c.people.length, c.group)) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
       // On a computer, blocking and deleting are offered when the phone it is paired with does them for one.
-      if (!c.group && c.people.isNotEmpty && Sms.can('setBlocked'))
+      if (core.screenBlockContact(group: c.group, eligible: c.people.isNotEmpty, allowed: Sms.can('setBlocked')))
         blockChoice(context, BlockTarget.number(c.people.first.address, c.title, thread: c.id), blocked: c.blocked, done: _load),
       if (Sms.can('deleteThreads')) Choice('Delete conversation', Lucide.trash2, () => _confirmDelete(c), danger: true),
     ]);
@@ -1646,8 +1557,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// Mutes [c]'s notifications, or lets them sound again: from its menu, or the command palette.
   Future<void> _mute(Conversation c) async {
+    final muted = await _list.mute(c);
+    if (!mounted || muted == null) return;
     try {
-      await Sms.instance.threadFlag('muted', c.id, !c.muted);
+      await Sms.instance.threadFlag('muted', c.id, muted);
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t ${c.muted ? 'unmute' : 'mute'}: $e', tone: GlacierToastTone.danger);
       return;
@@ -1658,30 +1571,36 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   /// Archives [c], or takes it back out: from its menu, or by dragging its row to the left.
-  Future<void> _archive(Conversation c) => _changeArchive([c.id], !c.archived);
+  Future<void> _archive(Conversation c) async {
+    final to = await _list.archive(c);
+    if (mounted && to != null) await _changeArchive([c.id], to);
+  }
 
   /// One write per thread, including for Undo. Keep refused rows selected and
   /// only offer to reverse moves that actually reached the phone.
   Future<void> _changeArchive(List<int> ids, bool to, {bool selection = false, bool undo = false}) async {
-    final moved = <int>[];
+    final results = <bool>[];
     Object? failure;
     if (ids.length == 1 && mounted) _patch(ids.single, (x) => x.copyWith(archived: to));
     for (final id in ids) {
       try {
         await Sms.instance.archive(id, to);
-        moved.add(id);
+        results.add(true);
       } catch (e) {
+        results.add(false);
         failure ??= e;
         if (ids.length == 1 && mounted) _patch(id, (x) => x.copyWith(archived: !to));
       }
     }
     if (!mounted) return;
+    final changes = core.listArchiveResult(ids: ids, results: results, archived: to, undo: undo);
+    final moved = changes.moved;
     if (selection) setState(() => _selected.removeAll(moved));
     await _load();
     if (!mounted || (undo && failure == null)) return;
-    final action = undo || moved.isEmpty ? null : GlacierToastAction(label: 'Undo', onPress: () => _changeArchive(moved, !to, undo: true));
+    final action = changes.undo == null ? null : GlacierToastAction(label: 'Undo', onPress: () => _changeArchive(moved, changes.undo!, undo: true));
     if (failure != null) {
-      final failed = selection || ids.length > 1 ? ' ${_count(ids.length - moved.length)}' : '';
+      final failed = selection || ids.length > 1 ? ' ${_count(changes.failed)}' : '';
       toast(context, 'Couldn\'t ${to ? 'archive' : 'unarchive'}$failed: $failure', tone: GlacierToastTone.danger, action: action);
       return;
     }
@@ -1696,9 +1615,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// Pins [c] to the top, or lets it go: from its menu, or by dragging its row to the right.
   Future<void> _pin(Conversation c) async {
-    previewPin(c.id, !c.pinned);
+    final pinned = await _list.pin(c);
+    if (!mounted || pinned == null) return;
+    previewPin(c.id, pinned);
     try {
-      await Sms.instance.threadFlag('pinned', c.id, !c.pinned);
+      await Sms.instance.threadFlag('pinned', c.id, pinned);
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t ${c.pinned ? 'unpin' : 'pin'}: $e', tone: GlacierToastTone.danger);
     }
@@ -1803,8 +1724,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _spoken.drawn();
       return page;
     } finally {
-      _tabChats = null;
-      _linked = null;
       _building = false;
     }
   }
@@ -1812,8 +1731,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   Widget _listPage(BuildContext context) {
     final t = context.tokens;
     final app = AppState.of(context);
-    // What a tab holds is worked out again for each build (the filters may have changed), once ([_of]).
-    _ofMemo.clear();
     // Plugins: given the person's choices, then asked which section each conversation is in. A section that has
     // emptied gives way to the main list.
     if (!widget.archived) {
@@ -1822,9 +1739,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _plugins.shown = (k) => ListPlugins.kindShown(app, k);
       _plugins.othersShown = () => ListPlugins.othersShownFor(app);
     }
-    final networkSpam = <String, bool>{};
-    final sorted = _plugins.sort(widget.archived ? null : _all,
-        chats: widget.archived ? const [] : _chatFacts(networkSpam), networkSpam: networkSpam);
+    final prepared = _prepared;
+    _prepared = null;
+    final sorted = prepared ?? _sort();
+    final tab = _section;
     _drawnBesides = _besides;
     final network = widget.archived ? null : inboxOfTab(_section);
     final inbox = network != null && (t.graphite ? _hasNetworkTab(network) : network.state == InboxState.ready) ? network : null;
@@ -1836,59 +1754,35 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       final now = _section;
       WidgetsBinding.instance.addPostFrameCallback((_) => ConversationsScreen.shownTab.value = now);
     }
-    final shown = _shown;
-    // Another tab, or a search begun or ended: the rows held where they were are let go, each to its own place.
-    final view = '$_section\u001f${_query.trim().isEmpty}';
-    if (view != _view) {
-      _view = view;
-      _hold.settle();
-    }
-    _drawn = const [];
-    // What the list holds: conversations, the voice channels in their tab, or a network's chats in its.
-    final List<Object> rows = inbox != null
-        // A network's own tab leaves out what the filters hide from Messages, as Messages does; a search finds it.
-        ? filterInbox<InboxChat>([
-            for (final c in inbox.state == InboxState.ready ? (_tabChats = inbox.chats) : const <InboxChat>[])
-              // Held by the Human check (lib/inbox/human_check.dart, GMFB-23): on its page, from the filter's menu, not here.
-              if (!inbox.heldIds.contains(c.id) &&
-                  !_plugins.hidesChat('${c.network}:${c.id}', searching: _query.isNotEmpty))
-                c,
-          ], _query.toLowerCase(), (c) => MatchFields(c.title.toLowerCase(), other: c.snippet.toLowerCase()))
-        : _section == circlesTab
-            // Circles offered and not yet joined at the top (lib/ui/circles/circle_invite_card.dart), then each circle.
-            ? _circlesTabRows()
-            : [
-                // Circle invites waiting, at the top of Messages where the rail has taken the Circles tab's place.
-                if (railed && _section == null && _query.isEmpty && !widget.archived && !_selecting) ...circleInviteRows(context, Circles.instance.invites),
-                ..._grouped(t, _snoozing(_drawn = _mixed(shown))),
-              ];
+    if (prepared == null || tab != _section) _showList(sorted);
+    _drawn = _list.rows;
+    final shown = order;
+    final List<Object> rows = _section == circlesTab ? _circlesTabRows() : [
+      if (railed && _section == null && _query.isEmpty && !widget.archived && !_selecting) ...circleInviteRows(context, Circles.instance.invites),
+      ..._grouped(t, _drawn),
+    ];
     // How many are archived: the backend's own count (Sms.archivedCount), which knows before every conversation has been
     // read and is the only one to count a friend's chat where the list leaves the archived out (a computer with no
     // phone, an iPhone, the web), or the list's own where it is more (one archived here a moment ago). The spaces put
     // away are in the archive too, and counted with the rest: beside the rail its row is the way to them.
-    final listedArchived = (_all ?? const <Conversation>[]).where((c) => c.archived).length;
-    final archivedCount = widget.archived
-        ? 0
-        : (_archived > listedArchived ? _archived : listedArchived) +
-            Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.length) +
-            Voice.instance.channels.where((v) => v.hangout && v.circle == null && Voice.instance.archived(v)).length;
-    // Older conversations still arriving: said at the foot of the list, and in place of "Nothing found".
-    final texts = _section != circlesTab && inbox == null;
-    final more = texts && _more && !widget.archived;
-    // Another network still starting (signed in, its chats not listed yet: Telegram takes seconds as the app opens):
-    // its chats are coming, and the list says so with a few rows in bones at its foot, as it does for older texts.
-    // They used to arrive into a list that looked complete.
-    bool starting(InboxNetwork n) => !n.soon && n.state == InboxState.signingIn && n.step == InboxStep.none;
-    final netsComing = !widget.archived && _query.isEmpty && !_selecting && (inbox != null ? starting(inbox) : (_section == null && Inbox.instance.networks.any(starting)));
-    final coming = more || netsComing;
+    core.ListStartup startup(InboxNetwork n) => (soon: n.soon, signingIn: n.state == InboxState.signingIn, waiting: n.step == InboxStep.none);
+    final surface = core.listIndicators((
+      archive: widget.archived,
+      listed: [for (final c in _all ?? const <Conversation>[]) c.archived],
+      fromPhone: _archived,
+      linked: [for (final net in Inbox.instance.ready) net.archivedChats.length],
+      channels: [for (final v in Voice.instance.channels) (hangout: v.hangout, circle: v.circle != null, archived: Voice.instance.archived(v))],
+      main: _section == null,
+      circles: _section == circlesTab,
+      network: inbox == null ? null : startup(inbox),
+      services: [for (final n in Inbox.instance.networks) startup(n)],
+      hasMore: _more, searching: _query.isNotEmpty, selecting: _selecting, beside: _beside,
+      likely: _arriving.rcsLikely, explain: app.flag('rcs_notice'), secure: secureReminderDue(app), partial: app.flag('history_partial', fallback: false),
+    ));
+    final archivedCount = surface.archived, texts = surface.texts, more = surface.more;
+    final netsComing = surface.starting, coming = surface.coming;
+    final notice = surface.notice, wordsDue = surface.words, partDue = surface.partial;
     final gutter = t.space(4);
-    // Texts from people who use RCS may still be going to the app this one replaced: said until it is dismissed.
-    final notice = !widget.archived && _query.isEmpty && !_selecting && _section == null && _arriving.rcsLikely && !_beside && app.flag('rcs_notice');
-    // An account with neither its recovery words backed up nor a password (lib/ui/account/secure_reminder.dart): reminded
-    // here when it is due.
-    final wordsDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && secureReminderDue(app);
-    // The conversations another device handed over were cut short (Friends.historyKind's `e: 2`): said once, here.
-    final partDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && app.flag('history_partial', fallback: false);
     // The conversation open in the pane, and whether that is beside the list: its row is marked for it there.
     final open = AppShell.threadOf(context);
     // Noted for when it gives way (_back): one opened into an empty pane closes nothing, so nothing else says it.
@@ -1905,8 +1799,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final card = dialup ? (inset: EdgeInsets.zero, radius: 0.0) : (inset: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')), radius: t.lenOf('1rem'));
 
     // The Messages ring's number (GMFB-17): what is unread in Messages itself, whichever tab is open here.
-    final inMessages = widget.archived || _all == null ? null : _unreadTexts(null).length + _unreadChats(null).length + _unreadSpaces(null).length;
-    // While Messages is the tab shown that is this tab's count too: every network's chats are walked once for it.
+    final inMessages = widget.archived || _all == null ? null : _list.unread(null);
+    // While Messages is the tab shown that is this tab's count too.
     final unreadHere = _section == null && inMessages != null ? inMessages : unreadShown;
     if (inMessages != null) {
       final shell = _shell;
@@ -2103,19 +1997,19 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         filter: _section ?? '',
         firstResult: extras,
         order: [for (final row in rows) _rowId(row)],
-        // Pulled down to read it again: put straight too (lib/ui/chat/list_order.dart).
+        // Pulled down to read it again: put straight too (native/core/src/list/hold.rs).
         onRefresh: () {
-          _hold.settle();
+          _list.motion(core.ListMotion.settle);
           return _load();
         },
         itemCount: extras + rows.length + (foot ? 1 : 0) + (tail ? 1 : 0) + (coming ? 1 : 0) + 1,
-        rowOf: (i) => i < extras || i >= extras + rows.length ? null : _rowIn(rows[i - extras], inbox),
+        rowOf: (i) => i < extras || i >= extras + rows.length ? null : _rowIn(rows[i - extras]),
         itemBuilder: (context, i) {
           if (i < extras) return headers[i];
           final at = i - extras;
           if (at < rows.length && rows[at] is InboxChat) {
             final chat = rows[at] as InboxChat;
-            final network = inbox ?? Inbox.instance.named(chat.network);
+            final network = inbox?.id == chat.network ? inbox : Inbox.instance.named(chat.network);
             if (network == null) return const SizedBox.shrink();
             if (!widget.archived) ChatMapWarmup.instance.inboxInView(network.id, chat.id);
             final code = _section == CodesPlugin.section ? inboxCode(chat) : null;
@@ -2132,9 +2026,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               archiveIcon: widget.archived ? Lucide.archiveRestore : Lucide.archive,
               pinLabel: pinned ? 'Unpin' : 'Pin',
               pinIcon: pinned ? Lucide.pinOff : Lucide.pin,
-              onArchive: () => network.archive(chat.id, !widget.archived),
+              onArchive: () => _archiveChat(network, chat),
               onDelete: () => confirmInboxDelete(context, network, chat, slid: true),
-              onPin: () => network.pin(chat.id, !pinned),
+              onPin: () => _pinChat(network, chat),
               card: card,
               child: code != null && codesHost != null
                   ? _inboxCodeRow(chat, network, code, codesHost)
@@ -2164,13 +2058,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                             _readHere(chat);
                             _markChatRead(network, chat);
                           }),
-                        Choice(pinned ? 'Unpin' : 'Pin', pinned ? Lucide.pinOff : Lucide.pin, () => network.pin(chat.id, !pinned)),
-                        Choice(widget.archived ? 'Unarchive' : 'Archive', widget.archived ? Lucide.archiveRestore : Lucide.archive, () => network.archive(chat.id, !widget.archived)),
+                        Choice(pinned ? 'Unpin' : 'Pin', pinned ? Lucide.pinOff : Lucide.pin, () => _pinChat(network, chat)),
+                        Choice(widget.archived ? 'Unarchive' : 'Archive', widget.archived ? Lucide.archiveRestore : Lucide.archive, () => _archiveChat(network, chat)),
                         if (chat.group) Choice('Group details', Lucide.users, () => showGroupDrawer(context, network, chat.id)),
                         // One person's chats as one (lib/ui/chat/merged_chat_ui.dart): linked from here, or let go.
                         if (network is MergedChats) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, chat.id, title: chat.title)),
                         if (linkable(chat)) combineChoice(context, chatAddressOf(network, chat), chat.title),
-                        if (!chat.group && !chat.service && network.canBlock) Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.network(network, chat.id, chat.title)), danger: true),
+                        if (core.screenBlockContact(group: chat.group, eligible: !chat.service, allowed: network.canBlock)) Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.network(network, chat.id, chat.title)), danger: true),
                         Choice('Delete', Lucide.trash2, () => confirmInboxDelete(context, network, chat),
                             hint: network is MergedChats ? 'All linked chats on every network' : chat.group ? 'Leave and delete on ${network.name}' : 'On ${network.name}', danger: true),
                       ]),
@@ -2187,18 +2081,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             final v = rows[at] as VoiceChannel;
             final archived = Voice.instance.archived(v);
             if (!archived) ChatMapWarmup.instance.spaceInView(v.room);
-            // Slid as a conversation is: left
-            // archives, further deletes (asked first), right leaves (asked first).
+            // Slid left as a conversation is: archived, further deleted (asked first). To the right a conversation is
+            // pinned, which a space can't be: leaving it is in its menu.
             return SwipeActions(
               key: ValueKey('swipe-space-${v.room}'),
               enabled: !_selecting,
               archiveLabel: archived ? 'Unarchive' : 'Archive',
               archiveIcon: archived ? Lucide.archiveRestore : Lucide.archive,
-              pinLabel: 'Leave',
-              pinIcon: Lucide.logOut,
               onArchive: () => setState(() => Voice.instance.archive(v, !archived)),
               onDelete: () => confirmDeleteHangout(context, v),
-              onPin: () => confirmLeaveHangout(context, v),
               card: card,
               // Selected only while the pane beside the list shows it: a space opened before and left for another chat
               // stays Voice's viewing one, and was drawn as open with that chat beside it.
@@ -2244,7 +2135,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           }
           if (foot && at == rows.length) {
             return GlacierPressable(
-              onPressed: () => setState(() => _section = ListPlugins.hiddenView),
+              onPressed: () => _changeList(() => _section = ListPlugins.hiddenView),
               semanticLabel: '$hiddenNow hidden by the filter. Show them.',
               builder: (context, state) => insetRow(t, state, vertical: t.space(4),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -2380,7 +2271,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                     onValueChange: (v) {
                       // That the list was searched, once for each search begun: never what was typed.
                       if (_query.trim().isEmpty && v.trim().isNotEmpty) Analytics.instance.capture(UsageEvent.searched, {'where': widget.archived ? 'archived' : 'conversations'});
-                      setState(() => _query = v);
+                      _changeList(() => _query = v);
                     },
                   );
                   final search = dialup ? DialupWell(child: field) : field;
@@ -2419,7 +2310,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               if (!widget.archived)
                 ..._plugins.above(
                   context,
-                  ListPlace(section: _section, shown: shown.length, counts: _plugins.counts, unread: _plugins.unreadSections, show: (section) => setState(() => _section = section)),
+                  ListPlace(section: _section, shown: shown.length, counts: _plugins.counts, unread: _plugins.unreadSections, show: (section) => _changeList(() => _section = section)),
                 ),
               // Requests paid to reach this account (GMFB-161): here, above the conversations, not in Contacts.
               if (!widget.archived && !_selecting) const PaidRequests(),
@@ -2778,69 +2669,33 @@ class _RcsNotice extends StatelessWidget {
 /// What Notes' row says to a screen reader for its preview (which says nothing itself): the note's first words with
 /// their Markdown marks off, a heading's hashes, a list's bullets and boxes, a quote's bar, emphasis.
 String notePreviewWords(String note, {int most = 200}) {
-  // Line by line, and no further than the words it says: a row reads this at every key typed in the note.
-  String? words;
-  for (var from = 0; from < note.length && (words?.length ?? 0) <= most;) {
-    final end = note.indexOf('\n', from);
-    final line = note.substring(from, end < 0 ? note.length : end);
-    from += line.length + 1;
-    assert(() {
-      notePreviewRead += line.length;
-      return true;
-    }());
-    final w = line.replaceFirst(_noteLead, '').trim();
-    if (w.isEmpty || w.startsWith('```') || _noteRule.hasMatch(w)) continue;
-    final plain = MessageFormat.plain(w);
-    words = (words == null ? plain : '$words $plain').replaceAll(_noteSpaces, ' ');
-  }
-  if (words == null) return '';
-  return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
+  final result = _preview(note, most);
+  assert(() {
+    notePreviewRead += result.read;
+    return true;
+  }());
+  final cut = result.end;
+  return cut == null ? result.words : '${result.words.substring(0, cut)}…';
 }
 
-final _noteLead = RegExp(r'^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)+');
-final _noteRule = RegExp(r'^[-|: ]+$');
-final _noteSpaces = RegExp(r'\s+');
-
-/// How many characters of notes [notePreviewWords] has read: for a test to count, in debug builds alone.
 @visibleForTesting
 int notePreviewRead = 0;
 
-/// As much of [note] as Notes' row draws, of which [ConversationRow.notePeekLines] lines show: its first forty lines
-/// (front matter is never longer), and on from there to the first at which whatever stands above it is over: a blank
-/// one, a heading, an item of a list. So nothing below the cut has a say in how what is above it is drawn. The whole
-/// note where there is no such line by the sixty-fifth, and where a block that runs on over blank lines is in the way:
-/// a code block still open there, and any formula on lines of its own, HTML, or code block in a quote or a list.
-///
-/// The whole of a note was parsed and laid out here at every key typed on the page beside the list (the sixth
-/// performance audit, list22): a key typed below the cut now leaves the row the words it has drawn.
-String notePreviewHead(String note) {
-  const least = 40, most = 64;
-  // The marks the code block at this line was opened with.
-  String? fence;
-  for (var from = 0, n = 0; n <= most; n++) {
-    final end = note.indexOf('\n', from);
-    final line = note.substring(from, end < 0 ? note.length : end);
-    // Another way to end a line, which the note's drawing knows and this does not.
-    if (line.contains('\r')) return note;
-    if (fence != null) {
-      if (_noteFenceEnd.firstMatch(line)?[1]?.startsWith(fence) ?? false) fence = null;
-    } else if (n >= least && _noteBreak.hasMatch(line)) {
-      return note.substring(0, from - 1);
-    } else if (_noteFence.firstMatch(line) case final open?) {
-      fence = open[1];
-    } else if (_noteRunsOn.hasMatch(line)) {
-      return note;
-    }
-    if (end < 0) return note;
-    from = end + 1;
+/// Give the core a bounded prefix. The same note can be several megabytes long.
+core.NoteSlice _preview(String note, int? most) {
+  var amount = 512;
+  while (true) {
+    final whole = note.length <= amount;
+    final result = core.listNoteSlice(note: whole ? note : note.substring(0, amount), whole: whole, most: most);
+    if (!result.more) return result;
+    amount *= 2;
   }
-  return note;
 }
 
-final _noteBreak = RegExp(r'^[ \t]*$|^ {0,3}(#{1,6}( |$)|[-+*][ \t]+[^\s|:-])');
-final _noteFence = RegExp(r'^(`{3,}(?=[^`]*$)|~{3,})');
-final _noteFenceEnd = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
-final _noteRunsOn = RegExp(r'^[\s>*+\-\d.)]*(<|```|~~~)|^\s*\$\$\s*$');
+String notePreviewHead(String note) {
+  final cut = _preview(note, null).end;
+  return cut == null ? note : note.substring(0, cut);
+}
 
 /// What a conversation's row says of its newest message, from its [snippet]: a reaction in words, a card without the
 /// line that is the app's, the marks of formatting gone, all on one line.
@@ -2881,6 +2736,12 @@ class ConversationRow extends StatelessWidget {
     if (c.people.length != 1 || !isNotes(c.people.first.address)) return null;
     return notes ?? (NotesDoc.ready ? NotesDoc.instance : null);
   }
+
+  /// Texts to this number go sealed (Uplink's own encryption), as those to most numbers don't. What is written to a
+  /// username or a group of friends always is, and has no mark for it.
+  bool get _sealedTexts => core.listSealedTexts(
+    encrypted: conversation.encrypted, group: conversation.groupId != null, addresses: [for (final p in conversation.people) p.address],
+  );
 
   /// How many of the note's lines its preview may be tall: Ghost.md's dense card's (its own default is 6.2).
   static const double notePeekLines = 4.2;
@@ -2992,8 +2853,7 @@ class ConversationRow extends StatelessWidget {
                             Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
                             ?nameBadge,
                             ?typing,
-                            // Texts with this person go sealed (Uplink's own encryption).
-                            if (c.encrypted) ...[
+                            if (_sealedTexts) ...[
                               SizedBox(width: t.space(1)),
                               Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))),
                             ],
@@ -3180,7 +3040,7 @@ class ConversationRow extends StatelessWidget {
                           ?nameBadge,
                           ?typing,
                           if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
-                          if (c.encrypted) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],
+                          if (_sealedTexts) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],
                         ]),
                       ),
                       if (c.pinned) ...[const SizedBox(width: 4), AppIcon(Lucide.pin, size: 13, color: soft)],

@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -20,39 +21,39 @@ import '../../sms.dart';
 import '../common/common.dart' show IconTap, toast;
 import '../account/desk_setup.dart' show DeskSetup, SetupFrame, SetupStep, setupRoute;
 import '../account/desk_setup_steps.dart' show SetupApp, SetupApps, androidTexts, setupApps;
+import '../motion/motion.dart' show Pace;
 import 'inbox_ui.dart' show openInboxSignIn;
 import '../shell/shell.dart' show AppShellState;
 
 /// Whether the rail has it: on a computer. A browser has none of the networks, and a phone its own ways in.
-bool get connectHere => Sms.computer && !Sms.browser;
+bool get connectHere => core.loginOnDesktop(Sms.computer, Sms.browser);
 
 /// What can be connected on this device: the best known first, as setting up shows them, then the others by the order
 /// Settings has them in. One this build has no way in to is left out.
-List<SetupApp> connectApps() {
-  bool here(InboxNetwork n) => n.canConnect || n.state == InboxState.ready;
-  final inbox = Inbox.instance;
-  final known = {for (final app in setupApps) app.id};
-  return [
-    for (final app in setupApps)
-      if (app.id == androidTexts || inbox.networks.any((n) => n.id == app.id && here(n))) app,
-    for (final n in inbox.networks)
-      if (!known.contains(n.id) && here(n)) (id: n.id, name: n.name),
-  ];
-}
+List<SetupApp> connectApps() => core.loginApps(
+  known: setupApps,
+  networks: [
+    for (final n in Inbox.instance.networks)
+      (app: (id: n.id, name: n.name), available: n.canConnect, ready: n.state == InboxState.ready),
+  ],
+  texts: androidTexts,
+);
 
 /// Installs [n]'s plugin where it isn't on yet, waiting for what it needs to be fetched, and opens its sign-in, in a window
 /// over the one it is asked from; done once that is closed. One that kept its session is signed in by that alone. What went
 /// wrong is said, and nothing is opened. Setting up a new computer signs in by it too ([DeskSetup.signIn], lib/desktop/main.dart).
 Future<void> connectNetwork(BuildContext context, InboxNetwork n) async {
-  if (!n.enabled || n.state == InboxState.unavailable) {
+  var action = core.loginConnect(n.enabled, n.state.name);
+  if (action.install) {
     // As its switch in Settings does it. The account's other computers keep their own
     // download decision; its phones fetch it once there is a sign-in for them (lib/inbox/curl_sync.dart).
     PluginSync.instance.switched('net${n.id}', true);
     await Inbox.instance.enable(n);
+    action = core.loginConnect(n.enabled, n.state.name);
   }
   // Closed meanwhile, or another app's sign-in is up.
-  if (!context.mounted || n.state == InboxState.ready || ModalRoute.of(context)?.isCurrent == false) return;
-  if (n.state == InboxState.unavailable) return toast(context, n.error ?? 'Not in this build'.t, tone: GlacierToastTone.danger);
+  if (!context.mounted || action.skip || ModalRoute.of(context)?.isCurrent == false) return;
+  if (action.unavailable) return toast(context, n.error ?? 'Not in this build'.t, tone: GlacierToastTone.danger);
   await openInboxSignIn(context, n);
 }
 
@@ -63,7 +64,8 @@ Future<void> showConnect(BuildContext context) async {
   await Navigator.of(context, rootNavigator: true).push(setupRoute<void>(context, 'connect', (_) => const ConnectWindow(), dismissible: true));
 }
 
-/// The window. A sign-in opens in a window of its own over it (lib/ui/inbox/sign_in_window.dart), and leaves back to the apps.
+/// The window. A sign-in has a window of its own (lib/ui/inbox/sign_in_window.dart): this one is out of sight while that is
+/// up, and back with the apps after.
 class ConnectWindow extends StatefulWidget {
   const ConnectWindow({super.key});
 
@@ -81,7 +83,13 @@ class _ConnectWindowState extends State<ConnectWindow> {
   }
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
+  Widget build(BuildContext context) => AnimatedOpacity(
+        opacity: ModalRoute.isCurrentOf(context) == false ? 0 : 1,
+        duration: Pace.time(context, Pace.small),
+        child: _window(context),
+      );
+
+  Widget _window(BuildContext context) => CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(_back())},
         child: SetupFrame(
           key: const ValueKey('connect-window'),

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
@@ -18,37 +19,63 @@ enum MemoryTier {
 /// Thresholds, hysteresis bands, debounce counts, hold windows, and cache budgets
 /// for [MemoryPolicyController].
 class MemoryPolicyConfig {
-  const MemoryPolicyConfig({
-    this.sampleInterval = const Duration(seconds: 15),
-    this.minSampleGap = const Duration(seconds: 2),
-    this.enterSavingBytes = 1024 << 20,
-    this.exitSavingBytes = 1536 << 20,
-    this.enterCriticalBytes = 512 << 20,
-    this.exitCriticalBytes = 768 << 20,
-    this.tightenSamples = 2,
-    this.criticalTightenSamples = 1,
-    this.recoverSamples = 3,
-    this.minHoldAfterTighten = const Duration(seconds: 45),
-    this.pressureHold = const Duration(minutes: 2),
-    this.fallbackRecoverStep = const Duration(minutes: 3),
-    this.normalDecodedBytes = 100 << 20,
-    this.savingDecodedBytes = 48 << 20,
-    this.criticalDecodedBytes = 24 << 20,
-    this.normalEffectBytes = 32 << 20,
-    this.savingEffectBytes = 16 << 20,
-    this.criticalEffectBytes = 8 << 20,
-    this.normalHiddenAfter = const Duration(minutes: 5),
-    this.savingHiddenAfter = const Duration(minutes: 1),
-    this.criticalHiddenAfter = const Duration(seconds: 30),
-    this.normalHiddenKeepBytes = 16 << 20,
-    this.criticalHiddenKeepBytes = 8 << 20,
-  }) : assert(enterCriticalBytes > 0),
-       assert(enterCriticalBytes < exitCriticalBytes),
-       assert(exitCriticalBytes < enterSavingBytes),
-       assert(enterSavingBytes < exitSavingBytes),
-       assert(tightenSamples >= 1),
-       assert(criticalTightenSamples >= 1),
-       assert(recoverSamples >= 1);
+  static final _defaults = core.memoryDefaults(false);
+
+  MemoryPolicyConfig({
+    Duration? sampleInterval,
+    Duration? minSampleGap,
+    int? enterSavingBytes,
+    int? exitSavingBytes,
+    int? enterCriticalBytes,
+    int? exitCriticalBytes,
+    int? tightenSamples,
+    int? criticalTightenSamples,
+    int? recoverSamples,
+    Duration? minHoldAfterTighten,
+    Duration? pressureHold,
+    Duration? fallbackRecoverStep,
+    int? normalDecodedBytes,
+    int? savingDecodedBytes,
+    int? criticalDecodedBytes,
+    int? normalEffectBytes,
+    int? savingEffectBytes,
+    int? criticalEffectBytes,
+    Duration? normalHiddenAfter,
+    Duration? savingHiddenAfter,
+    Duration? criticalHiddenAfter,
+    int? normalHiddenKeepBytes,
+    int? criticalHiddenKeepBytes,
+  }) : sampleInterval = sampleInterval ?? Duration(microseconds: _defaults.interval),
+       minSampleGap = minSampleGap ?? Duration(microseconds: _defaults.gap),
+       enterSavingBytes = enterSavingBytes ?? _defaults.rules.saving,
+       exitSavingBytes = exitSavingBytes ?? _defaults.rules.leaveSaving,
+       enterCriticalBytes = enterCriticalBytes ?? _defaults.rules.critical,
+       exitCriticalBytes = exitCriticalBytes ?? _defaults.rules.leaveCritical,
+       tightenSamples = tightenSamples ?? _defaults.rules.tighten,
+       criticalTightenSamples = criticalTightenSamples ?? _defaults.rules.urgent,
+       recoverSamples = recoverSamples ?? _defaults.rules.recover,
+       minHoldAfterTighten = minHoldAfterTighten ?? Duration(microseconds: _defaults.rules.hold),
+       pressureHold = pressureHold ?? Duration(microseconds: _defaults.rules.pressure),
+       fallbackRecoverStep = fallbackRecoverStep ?? Duration(microseconds: _defaults.rules.fallback),
+       normalDecodedBytes = normalDecodedBytes ?? _defaults.pictures.normal.decoded,
+       savingDecodedBytes = savingDecodedBytes ?? _defaults.pictures.saving.decoded,
+       criticalDecodedBytes = criticalDecodedBytes ?? _defaults.pictures.critical.decoded,
+       normalEffectBytes = normalEffectBytes ?? _defaults.pictures.normal.effects,
+       savingEffectBytes = savingEffectBytes ?? _defaults.pictures.saving.effects,
+       criticalEffectBytes = criticalEffectBytes ?? _defaults.pictures.critical.effects,
+       normalHiddenAfter = normalHiddenAfter ?? Duration(microseconds: _defaults.pictures.normal.after),
+       savingHiddenAfter = savingHiddenAfter ?? Duration(microseconds: _defaults.pictures.saving.after),
+       criticalHiddenAfter = criticalHiddenAfter ?? Duration(microseconds: _defaults.pictures.critical.after),
+       normalHiddenKeepBytes = normalHiddenKeepBytes ?? _defaults.pictures.normal.keep,
+       criticalHiddenKeepBytes = criticalHiddenKeepBytes ?? _defaults.pictures.critical.keep {
+    assert(this.enterCriticalBytes > 0);
+    assert(this.enterCriticalBytes < this.exitCriticalBytes);
+    assert(this.exitCriticalBytes < this.enterSavingBytes);
+    assert(this.enterSavingBytes < this.exitSavingBytes);
+    assert(this.tightenSamples >= 1);
+    assert(this.criticalTightenSamples >= 1);
+    assert(this.recoverSamples >= 1);
+  }
 
   final Duration sampleInterval;
   final Duration minSampleGap;
@@ -91,10 +118,10 @@ class MemoryPolicyConfig {
 class MemoryPolicyController {
   MemoryPolicyController({
     required bool forcedLowMemory,
-    MemoryPolicyConfig config = const MemoryPolicyConfig(),
+    MemoryPolicyConfig? config,
     DateTime Function()? now,
   }) : _forcedLowMemory = forcedLowMemory,
-       _config = config,
+       _config = config ?? MemoryPolicyConfig(),
        _now = now ?? _defaultNow,
        _tier = ValueNotifier<MemoryTier>(forcedLowMemory ? MemoryTier.saving : MemoryTier.normal),
        _constrained = ValueNotifier<bool>(forcedLowMemory);
@@ -108,12 +135,20 @@ class MemoryPolicyController {
   final ValueNotifier<MemoryTier> _tier;
   final ValueNotifier<bool> _constrained;
 
-  int _savingLowStreak = 0;
-  int _criticalLowStreak = 0;
-  int _recoverStreak = 0;
-  DateTime? _lastTightenedAt;
-  DateTime? _lastPressureAt;
-  DateTime? _lastStepChangeAt;
+  core.MemoryReading? _state;
+
+  core.MemoryReading _read({int? bytes, bool pressure = false, bool wake = false}) => core.memoryReading(
+    rules: (saving: _config.enterSavingBytes, critical: _config.enterCriticalBytes,
+        leaveSaving: _config.exitSavingBytes, leaveCritical: _config.exitCriticalBytes, tighten: _config.tightenSamples,
+        urgent: _config.criticalTightenSamples, recover: _config.recoverSamples, hold: _config.minHoldAfterTighten.inMicroseconds,
+        pressure: _config.pressureHold.inMicroseconds, fallback: _config.fallbackRecoverStep.inMicroseconds, forced: _forcedLowMemory),
+    prior: _state, now: _now().microsecondsSinceEpoch, available: bytes, pressure: pressure, wake: wake,
+  );
+
+  bool _apply(core.MemoryReading reading) {
+    _state = reading;
+    return _setTier(MemoryTier.values[reading.tier]);
+  }
 
   bool get forcedLowMemory => _forcedLowMemory;
   MemoryPolicyConfig get config => _config;
@@ -125,145 +160,42 @@ class MemoryPolicyController {
   /// True whenever forced low-memory mode or automatic saving/critical mode is active.
   ValueListenable<bool> get constrained => _constrained;
 
-  int get decodedBytes => switch (_tier.value) {
-    MemoryTier.normal => _config.normalDecodedBytes,
-    MemoryTier.saving => _config.savingDecodedBytes,
-    MemoryTier.critical => _config.criticalDecodedBytes,
-  };
+  core.PictureBudget? _budget;
+  core.PictureBudget get budget => _budget ??= core.pictureBudget((
+    normal: (decoded: _config.normalDecodedBytes, effects: _config.normalEffectBytes,
+        after: _config.normalHiddenAfter.inMicroseconds, keep: _config.normalHiddenKeepBytes),
+    saving: (decoded: _config.savingDecodedBytes, effects: _config.savingEffectBytes,
+        after: _config.savingHiddenAfter.inMicroseconds, keep: _config.normalHiddenKeepBytes),
+    critical: (decoded: _config.criticalDecodedBytes, effects: _config.criticalEffectBytes,
+        after: _config.criticalHiddenAfter.inMicroseconds, keep: _config.criticalHiddenKeepBytes),
+  ), tier.index);
 
-  int get effectBytes => switch (_tier.value) {
-    MemoryTier.normal => _config.normalEffectBytes,
-    MemoryTier.saving => _config.savingEffectBytes,
-    MemoryTier.critical => _config.criticalEffectBytes,
-  };
-
-  Duration get hiddenAfter => switch (_tier.value) {
-    MemoryTier.normal => _config.normalHiddenAfter,
-    MemoryTier.saving => _config.savingHiddenAfter,
-    MemoryTier.critical => _config.criticalHiddenAfter,
-  };
-
-  int get hiddenKeepBytes => switch (_tier.value) {
-    MemoryTier.normal => _config.normalHiddenKeepBytes,
-    MemoryTier.saving => _config.normalHiddenKeepBytes,
-    MemoryTier.critical => _config.criticalHiddenKeepBytes,
-  };
+  int get decodedBytes => budget.decoded;
+  int get effectBytes => budget.effects;
+  Duration get hiddenAfter => Duration(microseconds: budget.after);
+  int get hiddenKeepBytes => budget.keep;
 
   /// Feeds a system RAM snapshot and returns whether the active [tier] changed.
-  bool recordSample(MemorySample sample) {
-    final now = _now();
-    final available = sample.availableBytes;
+  bool recordSample(MemorySample sample) => _apply(_read(bytes: sample.availableBytes));
 
-    if (available <= _config.enterCriticalBytes) {
-      _criticalLowStreak++;
-      _savingLowStreak++;
-      _recoverStreak = 0;
-    } else if (available <= _config.enterSavingBytes) {
-      _criticalLowStreak = 0;
-      _savingLowStreak++;
-      _recoverStreak = 0;
-    } else {
-      _criticalLowStreak = 0;
-      _savingLowStreak = 0;
-    }
+  bool recordPressure() => _apply(_read(pressure: true));
 
-    if (_tier.value != MemoryTier.critical && _criticalLowStreak >= _config.criticalTightenSamples) {
-      _lastTightenedAt = now;
-      _lastStepChangeAt = now;
-      _recoverStreak = 0;
-      return _setTier(MemoryTier.critical);
-    }
-
-    if (_tier.value == MemoryTier.normal && _savingLowStreak >= _config.tightenSamples) {
-      _lastTightenedAt = now;
-      _lastStepChangeAt = now;
-      _recoverStreak = 0;
-      return _setTier(MemoryTier.saving);
-    }
-
-    if (_tier.value == ceiling) {
-      _recoverStreak = 0;
-      return false;
-    }
-
-    final (exitBytes, nextTier) = switch (_tier.value) {
-      MemoryTier.critical => (_config.exitCriticalBytes, MemoryTier.saving),
-      MemoryTier.saving => (_config.exitSavingBytes, MemoryTier.normal),
-      MemoryTier.normal => (0, MemoryTier.normal),
-    };
-
-    if (available < exitBytes) {
-      _recoverStreak = 0;
-      return false;
-    }
-
-    _recoverStreak++;
-    final earliest = _earliestSampleRecoveryAt();
-    if (_recoverStreak >= _config.recoverSamples && (earliest == null || !now.isBefore(earliest))) {
-      _recoverStreak = 0;
-      _lastStepChangeAt = now;
-      return _setTier(nextTier);
-    }
-
-    return false;
-  }
-
-  /// Reacts immediately to an OS memory pressure signal from Flutter.
-  ///
-  /// Tightens to [MemoryTier.critical] and restarts pressure cooldowns.
-  /// Returns whether [tier] changed.
-  bool recordPressure() {
-    final now = _now();
-    _lastPressureAt = now;
-    _lastTightenedAt = now;
-    _lastStepChangeAt = now;
-    _savingLowStreak = 0;
-    _criticalLowStreak = 0;
-    _recoverStreak = 0;
-    return _setTier(MemoryTier.critical);
-  }
-
-  /// Delay until the next conservative recovery step on platforms without a RAM sampler.
-  ///
-  /// Returns `null` when already at [ceiling].
   Duration? nextFallbackRecoveryDelay() {
-    if (_tier.value == ceiling) return null;
-    final eligibleAt = _fallbackRecoveryAt();
-    if (eligibleAt == null) return null;
-    final remaining = eligibleAt.difference(_now());
-    return remaining.isNegative ? Duration.zero : remaining;
+    final delay = _read().delay;
+    return delay == null ? null : Duration(microseconds: delay);
   }
 
-  /// Advances one conservative recovery step when running without a RAM sampler
-  /// and the hold window has elapsed.
-  bool maybeRecoverWithoutSamples() {
-    final delay = nextFallbackRecoveryDelay();
-    if (delay == null || delay > Duration.zero) return false;
-    final nextTier = switch (_tier.value) {
-      MemoryTier.critical => MemoryTier.saving,
-      MemoryTier.saving => ceiling,
-      MemoryTier.normal => MemoryTier.normal,
-    };
-    _recoverStreak = 0;
-    _lastStepChangeAt = _now();
-    return _setTier(nextTier);
-  }
+  bool maybeRecoverWithoutSamples() => _apply(_read(wake: true));
 
-  /// Resets state in place without replacing [tierListenable] or [constrained] instances.
   void reset({
     required bool forcedLowMemory,
-    MemoryPolicyConfig config = const MemoryPolicyConfig(),
+    MemoryPolicyConfig? config,
     DateTime Function()? now,
   }) {
     _forcedLowMemory = forcedLowMemory;
-    _config = config;
+    _config = config ?? MemoryPolicyConfig();
     _now = now ?? _defaultNow;
-    _savingLowStreak = 0;
-    _criticalLowStreak = 0;
-    _recoverStreak = 0;
-    _lastTightenedAt = null;
-    _lastPressureAt = null;
-    _lastStepChangeAt = null;
+    _state = null;
     _setTier(ceiling);
   }
 
@@ -272,33 +204,12 @@ class MemoryPolicyController {
     _constrained.dispose();
   }
 
-  DateTime? _earliestSampleRecoveryAt() {
-    DateTime? earliest;
-    void requireAt(DateTime candidate) {
-      if (earliest == null || candidate.isAfter(earliest!)) earliest = candidate;
-    }
-
-    if (_lastTightenedAt case final t?) requireAt(t.add(_config.minHoldAfterTighten));
-    if (_lastStepChangeAt case final t?) requireAt(t.add(_config.minHoldAfterTighten));
-    if (_lastPressureAt case final t?) requireAt(t.add(_config.pressureHold));
-    return earliest;
-  }
-
-  DateTime? _fallbackRecoveryAt() {
-    final base = _lastStepChangeAt ?? _lastPressureAt ?? _lastTightenedAt;
-    if (base == null) return null;
-    return switch (_tier.value) {
-      MemoryTier.critical => base.add(_config.pressureHold),
-      MemoryTier.saving => base.add(_config.fallbackRecoverStep),
-      MemoryTier.normal => null,
-    };
-  }
-
   bool _setTier(MemoryTier next) {
-    final clamped = _forcedLowMemory && next == MemoryTier.normal ? MemoryTier.saving : next;
-    final changed = _tier.value != clamped;
-    _tier.value = clamped;
-    _constrained.value = _forcedLowMemory || clamped != MemoryTier.normal;
+    // memoryReading already applies the forced ceiling on sample and timer recovery.
+    final changed = _tier.value != next;
+    _budget = null;
+    _tier.value = next;
+    _constrained.value = next != MemoryTier.normal;
     return changed;
   }
 }

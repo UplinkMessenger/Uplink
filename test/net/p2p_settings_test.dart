@@ -168,7 +168,7 @@ void main() {
       Future<void> routes() => Net.instance.start(state, carriers: [PlainCarrier('hub')]);
       Future<void> send(int times) async {
         for (var i = 0; i < times; i++) {
-          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
         }
       }
 
@@ -205,9 +205,9 @@ void main() {
       expect(find.text('WHICH ROUTE EACH CONVERSATION IS ON'), findsNothing);
       expect(find.byKey(ValueKey('used-${sam.id}')), findsNothing);
       await tester.runAsync(() async {
-        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
         final sms = Net.instance.board!.carrier('sms')! as PlainCarrier;
-        sms.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', ack: false).encode())));
+        sms.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'words', ack: false).encode())));
         for (var i = 0; i < 400 && Net.instance.board!.used[sam.id]?.cameBy == null; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
@@ -220,7 +220,7 @@ void main() {
       // What they send next by the relay is what is shown, as it comes.
       await tester.runAsync(() async {
         final hub = Net.instance.board!.carrier('hub')! as PlainCarrier;
-        hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', ack: false).encode())));
+        hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'words', ack: false).encode())));
         for (var i = 0; i < 400 && Net.instance.board!.used[sam.id]?.cameBy != 'hub'; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
@@ -303,7 +303,8 @@ void main() {
       await _until(tester, () => Net.instance.p2p?.card != null);
       expect([made, state.choice(Net.directName, ''), state.choice('net_off', 'x')], [1, 'on', 'x']);
       expect(routes(), ['route-hub', 'route-p2p', 'route-sms', 'route-lora', 'route-page-p2p']);
-      expect(_words(tester, 'route-p2p'), ['Direct', 'Ready']);
+      // (Its switch says that it is on; words come only where something is amiss.)
+      expect(_words(tester, 'route-p2p'), ['Direct']);
       expect(tester.widget<GlacierSwitch>(_switchIn('route-p2p')).checked, isTrue);
       expect(find.text(directOnWords), findsOneWidget);
       expect(_words(tester, 'direct-known'), ['No friend\'s device known yet', directKnownHint(0)]);
@@ -338,7 +339,7 @@ void main() {
       // And on again: the same node.
       await _flip(tester, 'route-p2p', true);
       await _until(tester, () => Net.instance.p2p?.card != null);
-      expect([made, _words(tester, 'route-p2p').last], [1, 'Ready']);
+      expect([made, ..._words(tester, 'route-p2p')], [1, 'Direct']);
       // Everything that was started is stopped before the page goes.
       await tester.runAsync(() => Net.instance.shutdown());
       await tester.pumpWidget(const SizedBox());
@@ -433,4 +434,4 @@ void main() {
   });
 }
 
-Envelope _mine() => Envelope(kind: 'mine', body: const {'t': 'to my other device'});
+Envelope _mine() => Envelope(kind: 'own-words', body: const {'t': 'to my other device'});

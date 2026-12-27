@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -106,12 +107,12 @@ Future<bool> scrollToShown(ScrollController controller, GlobalKey key, {int step
     }
     if (!controller.hasClients) return false;
     final p = controller.position;
-    if (p.pixels >= p.maxScrollExtent) {
-      // At the oldest end: older ones may be on their way (a conversation reads them a page at a time).
-      if (++stuck > 10) return false;
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+    final step = core.railFetch(stuck, p.pixels >= p.maxScrollExtent);
+    if (step.stop) return false;
+    stuck = step.tries;
+    if (step.wait case final wait?) {
+      await Future<void>.delayed(Duration(milliseconds: wait));
     } else {
-      stuck = 0;
       controller.jumpTo(math.min(p.pixels + p.viewportDimension * 0.8, p.maxScrollExtent));
     }
     await WidgetsBinding.instance.endOfFrame;

@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../desktop/profile.dart' show DeskProfile;
@@ -43,21 +44,17 @@ class PackEntry {
 
   /// One of the hub's list, or null where it is not a pack this can take (no branch or commit, or names with more in
   /// them than a branch's and a commit's letters, which go into an address and a file's name).
-  static PackEntry? from(Object? j) {
-    if (j is! Map) return null;
-    final id = '${j['internalName'] ?? j['id'] ?? ''}', commit = '${j['commit'] ?? ''}';
-    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$').hasMatch(id) || !RegExp(r'^[0-9a-f]{40}$').hasMatch(commit)) return null;
-    final name = '${j['displayName'] ?? j['name'] ?? id}'.trim();
-    return PackEntry(
-      id: id,
-      name: name.isEmpty ? id : (name.length > 60 ? name.substring(0, 60) : name),
-      author: '${j['author'] ?? ''}'.trim(),
-      commit: commit,
-      tags: [for (final t in (j['tags'] as List? ?? const [])) '$t'],
-    );
+  static PackEntry? from(Object? j) => _parse(jsonEncode(j));
+
+  static PackEntry? _parse(String text) {
+    final e = core.resourceEntry(text);
+    return e == null ? null : _entry(e);
   }
 
-  Map<String, Object?> toJson() => {'internalName': id, 'displayName': name, 'author': author, 'commit': commit, 'tags': tags};
+  static PackEntry _entry(core.ResourceEntry e) => PackEntry(id: e.id, name: e.name, author: e.author, commit: e.commit, tags: e.tags);
+  core.ResourceEntry get _value => (id: id, name: name, author: author, commit: commit, tags: tags);
+  String get _record => core.resourceRecord(_value);
+  Map<String, Object?> toJson() => jsonDecode(_record) as Map<String, Object?>;
 }
 
 /// The colours a pack's pictures are, read off them, so what the look fills flat (a page behind its windows, a row)
@@ -84,19 +81,10 @@ class ResourcePack {
   ui.Image? operator [](String name) => sprites[name];
 
   /// The pictures the look draws with, and no others are read from a pack.
-  static const wanted = [
-    'chatbox/button', 'chatbox/button_hovered', 'chatbox/button_selected', 'chatbox/button_new_messages', //
-    'chatbox/background', 'chatbox/buttons_background_stones', //
-    'dialog/background', 'dialog/background_brighter', //
-    'button/corner_top_left', 'button/corner_top_right', 'button/corner_bottom_left', 'button/corner_bottom_right', //
-    'button/edge_top', 'button/edge_bottom', 'button/edge_left', 'button/edge_right', 'button/middle', //
-    'button/options_square', 'other/window_close_button', 'other/window_close_button_hovered', //
-    'resizeable_mode/side_panel_background', 'resizeable_mode/tab_stone_middle', 'other/minimap_orb_frame_small', 'icon',
-  ];
-
-  /// The most a pack's archive and one of its pictures may be: the hub's are half a megabyte to two, a picture a few
-  /// kilobytes and at most the chatbox's 519 across.
-  static const mostArchive = 16 * 1024 * 1024, mostPicture = 1024 * 1024, mostSide = 1024;
+  static final _limits = core.resourceLimits();
+  static List<String> get wanted => _limits.wanted;
+  static int get mostArchive => _limits.archive;
+  static int get mostSide => _limits.side;
 
   /// Reads [zip], a pack's archive as the hub serves one (every file under one folder named for the commit).
   /// Throws a [FormatException] where it is not one: no picture of [wanted] in it at all.
@@ -109,13 +97,9 @@ class ResourcePack {
       throw const FormatException('The pack could not be opened.');
     }
     final sprites = <String, ui.Image>{};
-    final names = wanted.toSet();
-    for (final file in archive.files) {
-      if (!file.isFile || !file.name.endsWith('.png')) continue;
-      // Under the archive's one folder: "resource-packs-<commit>/chatbox/button.png".
-      final slash = file.name.indexOf('/');
-      final name = file.name.substring(slash + 1, file.name.length - 4);
-      if (!names.contains(name) || file.size > mostPicture) continue;
+    final pictures = core.resourceSprites([for (final file in archive.files) (file: file.isFile, name: file.name, size: file.size)]);
+    for (final (:index, :name) in pictures) {
+      final file = archive.files[index];
       try {
         final codec = await ui.instantiateImageCodec(file.content);
         final image = (await codec.getNextFrame()).image;
@@ -124,11 +108,15 @@ class ResourcePack {
         // A picture that is not one is left out: that piece is drawn flat.
       }
     }
-    if (sprites.isEmpty) throw const FormatException('This is not a resource pack: none of its pictures are in it.');
+    if (sprites.length < _limits.minimumSprites) throw const FormatException('This is not a resource pack: none of its pictures are in it.');
     final frame = await _frameOf(sprites);
     if (frame != null) sprites['button/frame'] = frame;
-    final colours = await _coloursOf(sprites);
-    final edge = await _edgeOf(sprites['chatbox/background'], colours.parchment);
+    final picked = await _coloursOf(sprites);
+    final edge = picked.edge;
+    final colours = PackColours(
+      window: ui.Color(picked.window), panel: ui.Color(picked.panel), parchment: ui.Color(picked.parchment),
+      band: ui.Color(picked.band), button: ui.Color(picked.button), line: ui.Color(picked.line),
+    );
     // The parchment inside the chatbox's frame, as a picture of its own: laid side by side over a well of any size,
     // where stretching the whole chatbox to it would draw the paper's grain out into streaks.
     final box = sprites['chatbox/background'];
@@ -140,20 +128,6 @@ class ResourcePack {
       sprites['chatbox/ground'] = await recorder.endRecording().toImage(w.round(), h.round());
     }
     return ResourcePack(entry: entry, sprites: sprites, colours: colours, parchmentEdge: edge);
-  }
-
-  /// How far in from [image]'s left edge, along its middle row, its ground ([ground], within a little) begins.
-  static Future<int> _edgeOf(ui.Image? image, ui.Color ground) async {
-    final data = await image?.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (image == null || data == null) return 6;
-    final y = image.height ~/ 2;
-    final r = (ground.r * 255).round(), g = (ground.g * 255).round(), b = (ground.b * 255).round();
-    for (var x = 0; x < image.width ~/ 4; x++) {
-      final i = (y * image.width + x) * 4;
-      final off = (data.getUint8(i) - r).abs() + (data.getUint8(i + 1) - g).abs() + (data.getUint8(i + 2) - b).abs();
-      if (data.getUint8(i + 3) > 200 && off < 48) return x.clamp(2, 12);
-    }
-    return 6;
   }
 
   /// The box the game draws from nine pieces (a corner each, an edge each, a middle), put together as one picture
@@ -181,57 +155,20 @@ class ResourcePack {
     return recorder.endRecording().toImage(side, side);
   }
 
-  static Future<PackColours> _coloursOf(Map<String, ui.Image> s) async {
-    // The mean of a picture's middle half, where its face is and its frame is not.
-    Future<ui.Color?> mean(String name) async {
-      final image = s[name];
-      if (image == null) return null;
+  static Future<core.ResourceColours> _coloursOf(Map<String, ui.Image> sprites) async {
+    final samples = <core.ResourceSample>[];
+    for (final name in _limits.samples) {
+      final image = sprites[name];
+      if (image == null) continue;
       final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (data == null) return null;
-      final w = image.width, h = image.height;
-      var r = 0, g = 0, b = 0, n = 0;
-      for (var y = h ~/ 4; y < h - h ~/ 4; y++) {
-        for (var x = w ~/ 4; x < w - w ~/ 4; x++) {
-          final i = (y * w + x) * 4;
-          if (data.getUint8(i + 3) < 200) continue;
-          r += data.getUint8(i);
-          g += data.getUint8(i + 1);
-          b += data.getUint8(i + 2);
-          n++;
-        }
-      }
-      return n == 0 ? null : ui.Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n);
+      if (data == null) continue;
+      final sample = core.resourceSample(
+        name: name, width: image.width, height: image.height,
+        rgba: data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      if (sample != null) samples.add(sample);
     }
-
-    // The darkest opaque pixel along a picture's middle row: the line round it.
-    Future<ui.Color?> darkest(String name) async {
-      final image = s[name];
-      final data = await image?.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (image == null || data == null) return null;
-      ui.Color? found;
-      var least = 1 << 30;
-      final y = image.height ~/ 2;
-      for (var x = 0; x < image.width; x++) {
-        final i = (y * image.width + x) * 4;
-        if (data.getUint8(i + 3) < 200) continue;
-        final sum = data.getUint8(i) + data.getUint8(i + 1) + data.getUint8(i + 2);
-        if (sum < least) {
-          least = sum;
-          found = ui.Color.fromARGB(255, data.getUint8(i), data.getUint8(i + 1), data.getUint8(i + 2));
-        }
-      }
-      return found;
-    }
-
-    final window = await mean('dialog/background') ?? await mean('button/middle') ?? const ui.Color(0xFF2E2E2E);
-    return PackColours(
-      window: window,
-      panel: await mean('resizeable_mode/side_panel_background') ?? window,
-      parchment: await mean('chatbox/background') ?? const ui.Color(0xFFBEBEBE),
-      band: await mean('chatbox/buttons_background_stones') ?? window,
-      button: await mean('chatbox/button') ?? window,
-      line: await darkest('chatbox/button') ?? const ui.Color(0xFF000000),
-    );
+    return core.resourceColours(samples);
   }
 
   /// The look's flat colours as this pack's pictures have them: rules laid over the stylesheets after Runestone's own
@@ -302,24 +239,27 @@ Directory packsRoot() {
 
 /// The packs on this device, the one in use, and the hub they come from.
 class ResourcePacks extends ChangeNotifier {
-  ResourcePacks({Directory? root, HttpClient Function()? http, this.listUrl = hubList, String Function(PackEntry e)? archiveUrl})
+  ResourcePacks({Directory? root, HttpClient Function()? http, String? listUrl, String Function(PackEntry e)? archiveUrl})
       : _root = root,
+        _listUrl = listUrl,
         _http = http ?? HttpClient.new,
         _archiveUrl = archiveUrl ?? archiveOf;
 
   /// Where the hub's list and a pack's archive are asked for: the hub's own, unless a test stands in for it.
-  final String listUrl;
+  final String? _listUrl;
+  String get listUrl => _listUrl ?? hubList;
   final String Function(PackEntry e) _archiveUrl;
 
   static ResourcePacks instance = ResourcePacks();
 
   /// The choice the pack in use is kept under, by its id; plain stone where empty, and [usual] where nothing was ever
   /// chosen ([chosen]).
-  static const pref = 'resource_pack';
+  static String get pref => ResourcePack._limits.preference;
 
   /// The pack Runestone is drawn with unless another is chosen: its branch in the hub, and its name for a row in
   /// Settings before the hub has been asked.
-  static const usual = 'pack-duckscape', usualName = 'Duckscape';
+  static String get usual => ResourcePack._limits.usual;
+  static const usualName = 'Duckscape';
 
   /// The pack [app] has chosen, by its id: [usual] until something is chosen, empty for plain stone.
   static String chosen(AppState app) => app.choice(pref, usual);
@@ -329,14 +269,14 @@ class ResourcePacks extends ChangeNotifier {
   static String nameOf(PackEntry entry) => entry.id == usual ? usualName : entry.name;
 
   /// The hub: its list, and a pack's archive at the commit the list names.
-  static const hubList = 'https://raw.githubusercontent.com/melkypie/resource-packs/github-actions/manifest.js';
-  static String archiveOf(PackEntry e) => 'https://github.com/melkypie/resource-packs/archive/${e.commit}.zip';
-  static String pageOf(PackEntry e) => 'https://github.com/melkypie/resource-packs/tree/${e.id}';
+  static String get hubList => ResourcePack._limits.hub;
+  static String archiveOf(PackEntry e) => core.resourceLinks(e.id, e.commit).archive;
+  static String pageOf(PackEntry e) => core.resourceLinks(e.id, e.commit).page;
 
   /// Whether this device can have packs: everywhere but a browser, which may speak to its own address alone.
   /// Never in the App Store build either (lib/store_build.dart): the packs are drawn from the game's own pictures, which
   /// App Review reads as someone else's work in the app (5.2.1). The look is drawn in plain stone there.
-  static bool get here => !PlatformInfo.isWeb && !StoreBuild.on;
+  static bool get here => core.resourceHere(PlatformInfo.isWeb, StoreBuild.on);
 
   Directory? _root;
   final HttpClient Function() _http;
@@ -348,32 +288,69 @@ class ResourcePacks extends ChangeNotifier {
 
   /// The pack being fetched for the look by itself ([fetch]), by its id, and the one whose fetching last failed: what
   /// Settings › Appearance › Textures says of the pack chosen while it is not on this device.
-  String? fetching, failed;
+  String? get fetching => _state.fetching;
+  String? get failed => _state.failed;
 
-  /// The choices followed ([start]), and whether Runestone was their look when last looked at.
   AppState? _app;
-  bool _runestone = false;
+  core.ResourceState _state = (pictures: false, fetching: null, failed: null);
+  /// Tell the core what completed before applying its next effects. A download
+  /// may finish after a different pack was selected or the look changed.
+  Future<void> _run(AppState app, String event, {String id = '', ResourcePack? pack}) async {
+    final choice = chosen(app);
+    final next = core.resourceStep(
+      state: _state, event: event, here: here, pictures: app.look.pictures,
+      chosen: choice, current: current?.entry.id, id: id,
+    );
+    _state = next.state;
+    for (final job in next.jobs) {
+      switch (job) {
+        case core.ResourceJob.watch:
+          if (!identical(_app, app)) {
+            _app?.removeListener(_looked);
+            _app = app..addListener(_looked);
+          }
+        case core.ResourceJob.read:
+          await _run(app, 'read');
+        case core.ResourceJob.plain:
+          current = null;
+        case core.ResourceJob.open:
+          await _open(app, choice);
+        case core.ResourceJob.fetch:
+          unawaited(fetch(app, id));
+        case core.ResourceJob.download:
+          await _download(app, id);
+        case core.ResourceJob.draw:
+          current = pack;
+        case core.ResourceJob.select:
+          app.set(pref, id);
+        case core.ResourceJob.clear:
+          await use(app, '');
+        case core.ResourceJob.notify:
+          notifyListeners();
+        case core.ResourceJob.changed:
+          app.changed();
+      }
+    }
+  }
 
   /// The pack whose pictures [app]'s look draws with now, and whose colours are laid over its stylesheet.
   ResourcePack? usedBy(AppState app) => app.look.pictures ? current : null;
 
-  File _zip(String id) => File('${root.path}${PlatformInfo.pathSeparator}$id.zip');
-  File _about(String id) => File('${root.path}${PlatformInfo.pathSeparator}$id.json');
+  File _file(String name) => File('${root.path}${PlatformInfo.pathSeparator}$name');
 
   /// The packs kept on this device, by name.
   List<PackEntry> installed() {
     if (!here) return const [];
     try {
       if (!root.existsSync()) return const [];
-      final found = <PackEntry>[];
-      for (final f in root.listSync().whereType<File>()) {
-        if (!f.path.endsWith('.json')) continue;
+      final files = root.listSync().whereType<File>().toList();
+      final records = <String>[];
+      for (final i in core.resourceMetadata([for (final f in files) f.path])) {
         try {
-          final e = PackEntry.from(jsonDecode(f.readAsStringSync()));
-          if (e != null && _zip(e.id).existsSync()) found.add(e);
+          records.add(files[i].readAsStringSync());
         } catch (_) {}
       }
-      return found..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return core.resourceInstalled(records, [for (final f in files) f.uri.pathSegments.last]).map(PackEntry._entry).toList();
     } catch (_) {
       return const [];
     }
@@ -382,98 +359,55 @@ class ResourcePacks extends ChangeNotifier {
   /// Reads the pack [app] chose, as the app starts and whenever the choice changes; tells [app] once it is drawn with.
   /// One that is not on this device is fetched for the look ([fetch]), which this does not wait for: the look is flat
   /// stone until it is here. From here on [app]'s look is followed, so the same is done as Runestone is chosen.
-  Future<void> start(AppState app) async {
-    if (!here) return;
-    if (!identical(_app, app)) {
-      _app?.removeListener(_looked);
-      _app = app..addListener(_looked);
-    }
-    _runestone = app.look.pictures;
-    await _read(app);
-  }
+  Future<void> start(AppState app) => _run(app, 'start');
 
-  /// [_app]'s choices changed: where Runestone has just become the look, its pack is read, and fetched if need be.
   void _looked() {
     final app = _app;
-    if (app == null) return;
-    final now = app.look.pictures;
-    if (now == _runestone) return;
-    _runestone = now;
-    if (now) unawaited(_read(app));
+    if (app != null) unawaited(_run(app, 'look'));
   }
 
-  Future<void> _read(AppState app) async {
-    final id = chosen(app);
-    if (id == current?.entry.id) return;
-    if (id.isEmpty) {
-      current = null;
-      notifyListeners();
-      app.changed();
-      return;
-    }
+  Future<void> _open(AppState app, String id) async {
     ResourcePack? pack;
     try {
-      final entry = PackEntry.from(jsonDecode(await _about(id).readAsString()));
-      if (entry != null) pack = await ResourcePack.read(entry, await _zip(id).readAsBytes());
+      final files = core.resourcePair(id);
+      final entry = PackEntry._parse(await _file(files.metadata).readAsString());
+      if (entry != null) pack = await ResourcePack.read(entry, await _file(files.archive).readAsBytes());
     } catch (_) {
       // Never fetched, gone from the disk, or not a pack any more.
     }
-    // Another was chosen while this one was being read: that one is the one drawn with.
-    if (chosen(app) != id) return;
-    if (pack != null) {
-      current = pack;
-      notifyListeners();
-      app.changed();
-    } else if (app.look.pictures) {
-      // Not on this device: the choice stays, and where Runestone is the look in use it is fetched, and drawn with
-      // once it is here. Until then the look is drawn as it was (flat stone, as the app starts).
-      unawaited(fetch(app, id));
-    }
+    await _run(app, pack == null ? 'missing' : 'loaded', id: id, pack: pack);
   }
 
   /// Fetches the pack [id] for the look by itself: the hub's list, for the commit it stands at, then its archive,
   /// kept as [install] keeps one. One at a time. Where it can't be fetched (no connection, the hub away, no such
   /// pack) nothing throws: [failed] says so, the look stays flat stone, and it is tried again as the app next starts
   /// in the look, as the look is next chosen, or from Settings.
-  Future<void> fetch(AppState app, String id) async {
-    if (!here || id.isEmpty || fetching != null) return;
-    fetching = id;
-    failed = null;
-    notifyListeners();
-    app.changed();
+  Future<void> fetch(AppState app, String id) => _run(app, 'fetch', id: id);
+
+  Future<void> _download(AppState app, String id) async {
+    ResourcePack? pack;
     try {
-      PackEntry? entry;
-      for (final e in await hub()) {
-        if (e.id == id) entry = e;
-      }
+      final entry = core.resourceFind([for (final e in await hub()) e._value], id);
       if (entry == null) throw const FormatException('The hub has no pack by that name.');
-      final pack = await _keep(entry);
-      // Still the one chosen: plain stone, or another pack, may have been pressed while it was on its way.
-      if (chosen(app) == id) current = pack;
+      pack = await _keep(PackEntry._entry(entry));
     } catch (_) {
-      failed = id;
-    } finally {
-      fetching = null;
-      notifyListeners();
-      app.changed();
+      // Report the failure to the same state machine as a completed download.
     }
+    await _run(app, pack == null ? 'failed' : 'downloaded', id: id, pack: pack);
   }
 
   /// The hub's packs, by name. Throws where the hub can't be reached or its list is not one.
   Future<List<PackEntry>> hub() async {
-    final list = jsonDecode(utf8.decode(await _get(listUrl, most: 4 * 1024 * 1024)));
-    if (list is! List) throw const FormatException('The list of packs was not a list.');
-    return [for (final j in list) ?PackEntry.from(j)]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final list = core.resourceHub(await _get(listUrl, most: ResourcePack._limits.manifest));
+    if (list == null) throw const FormatException('The list of packs was not a list.');
+    return list.map(PackEntry._entry).toList();
   }
 
   /// Fetches [entry] from the hub, keeps it, and makes it the pack [app] draws with. Throws where it can't be fetched
   /// or is not a pack; what was in use stays in use then.
   Future<void> install(AppState app, PackEntry entry) async {
     final pack = await _keep(entry);
-    current = pack;
-    failed = null;
-    app.set(pref, entry.id);
-    notifyListeners();
+    await _run(app, 'installed', id: entry.id, pack: pack);
   }
 
   /// [entry]'s archive from the hub, read and, being a pack, kept on this device: the archive whole and what it is.
@@ -481,40 +415,41 @@ class ResourcePacks extends ChangeNotifier {
     final zip = await _get(_archiveUrl(entry), most: ResourcePack.mostArchive);
     final pack = await ResourcePack.read(entry, zip);
     root.createSync(recursive: true);
-    await _zip(entry.id).writeAsBytes(zip, flush: true);
-    await _about(entry.id).writeAsString(jsonEncode(entry.toJson()), flush: true);
+    for (final member in core.resourceChanges(entry.id)) {
+      final file = _file(member.filename);
+      if (member.archive) {
+        await file.writeAsBytes(zip, flush: true);
+      } else {
+        await file.writeAsString(entry._record, flush: true);
+      }
+    }
     return pack;
   }
 
   /// Draws with the pack [id], or with none where it is empty (plain stone, which then stays until another is
   /// chosen). One of those kept here is read; one that is not here is fetched ([fetch]).
-  Future<void> use(AppState app, String id) async {
-    if (!here) return;
-    failed = null;
-    app.set(pref, id);
-    await _read(app);
-  }
+  Future<void> use(AppState app, String id) => _run(app, 'use', id: id);
 
   /// Takes the pack [id] off this device; the look is flat stone again where it was the one in use.
   Future<void> remove(AppState app, String id) async {
-    for (final f in [_zip(id), _about(id)]) {
+    for (final member in core.resourceChanges(id)) {
+      final f = _file(member.filename);
       try {
         if (f.existsSync()) f.deleteSync();
       } catch (_) {}
     }
     // Plain stone, said outright: the usual pack taken off is not fetched again behind the person's back.
-    if (chosen(app) == id) await use(app, '');
-    notifyListeners();
+    await _run(app, 'remove', id: id);
   }
 
   Future<Uint8List> _get(String url, {required int most}) async {
     final client = _http();
     try {
-      final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
-      final response = await request.close().timeout(const Duration(seconds: 30));
-      if (response.statusCode != 200) throw HttpException('The hub answered ${response.statusCode}.', uri: Uri.parse(url));
+      final request = await client.getUrl(Uri.parse(url)).timeout(Duration(seconds: ResourcePack._limits.connect));
+      final response = await request.close().timeout(Duration(seconds: ResourcePack._limits.wait));
+      if (response.statusCode != ResourcePack._limits.status) throw HttpException('The hub answered ${response.statusCode}.', uri: Uri.parse(url));
       final bytes = BytesBuilder(copy: false);
-      await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+      await for (final chunk in response.timeout(Duration(seconds: ResourcePack._limits.wait))) {
         bytes.add(chunk);
         if (bytes.length > most) throw const FormatException('The hub sent more than a pack should be.');
       }

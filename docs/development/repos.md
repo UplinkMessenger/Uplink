@@ -12,6 +12,7 @@ The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a
 | [assets](../../assets/) and [shaders](../../shaders/) | Runtime files declared in [pubspec.yaml](../../pubspec.yaml) |
 | [packages](../../packages/) | Local Dart packages including Glacier, icons, crypto, routing, plugin APIs and voice |
 | [Notes](https://github.com/UplinkMessenger/notes) | Markdown editor, merge library, renderer, fonts and editor tests, pinned in the [app manifest](../../pubspec.yaml) |
+| [apple](../../apple/) | Swift that the Mac's app and the iPhone's share, in both Xcode projects |
 | [native](../../native/) including [bridges](https://github.com/UplinkMessenger/bridges) | Native libraries and network helpers, built by the scripts in [tool](../../tool/) |
 | [sidecar/whatsapp](../../sidecar/whatsapp/) | One page, at the source address that installed copies of the WhatsApp helper give. Keep it |
 | [services/relay](https://github.com/UplinkMessenger/relay) | Dart relay server, also used when hosting inside the app |
@@ -58,11 +59,11 @@ These folders are submodules. Uplink builds with the commit it pins, and the cod
 
 | Folder | Repository | Contents |
 | --- | --- | --- |
+| native/core | [core](https://github.com/UplinkMessenger/core) | [The Rust core](rust-core.md): everything the app does that isn't drawing, on its way out of Dart |
 | native/bridges | [bridges](https://github.com/UplinkMessenger/bridges) | The network helpers |
 | native/p2p | [p2p](https://github.com/UplinkMessenger/p2p) | Direct connections, Tor and post-quantum keys |
 | native/voicefx | [voicefx](https://github.com/UplinkMessenger/voicefx) | Noise removal and voice effects for calls |
 | packages/glacier | [glacier-flutter](https://github.com/UplinkMessenger/glacier-flutter) | The UI kit |
-| packages/uplink_crypto | [crypto](https://github.com/UplinkMessenger/crypto) | Message sealing, keys and account cryptography |
 | packages/uplink_icons | [icons](https://github.com/UplinkMessenger/icons) | The icons |
 | packages/uplink_plugin_kit | [plugin-kit](https://github.com/UplinkMessenger/plugin-kit) | The format of installable plugins |
 | packages/uplink_routes | [routes](https://github.com/UplinkMessenger/routes) | The local network and LoRa |
@@ -97,6 +98,7 @@ These use Uplink's code or are used by it, and are released on their own.
 | [design](https://github.com/UplinkMessenger/design) | The artwork, and the scripts that make the app's icons, stickers, effects, sounds and cosmetics from it. It holds this repository as a submodule and writes into it |
 | [website](https://github.com/UplinkMessenger/website) | The website and the docs, and the tools that build them. [More below](#website) |
 | [contracts](https://github.com/UplinkMessenger/contracts) | The Monad contracts, their tests and deployment scripts |
+| [crypto](https://github.com/UplinkMessenger/crypto) | The app's sealing and keys in Dart alone, for programs without the core. The app's own is [packages/crypto](../../packages/crypto/), over [the core](rust-core.md), and seals the same bytes |
 
 Admin and Relay pin one commit of Uplink. A change here reaches them when their pin moves. Each also runs nightly against the newest main here, so a change that breaks them shows the next day.
 

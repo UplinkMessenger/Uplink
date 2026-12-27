@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -14,7 +15,8 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart' show pictureBytes;
-import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
+import 'package:ghost_messaging/me/me.dart' show Me;
+import 'package:ghost_messaging/me/picture_make.dart' show ProfilePicture;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
@@ -22,9 +24,9 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/shown_store.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
-import 'package:ghost_messaging/stardust/stardust_bridge_api.dart' show StardustBridgeApi, StardustTipPaid;
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart' show StardustV2;
-import 'package:ghost_messaging/stardust/tips.dart' show TipBook, tipHashInChat;
+import 'package:ghost_messaging/stardust/tips.dart' show TipBook, TipSaid, tipHashInChat;
 import 'package:ghost_messaging/ui/chat/chat_rows.dart' show ChatListView, SendBubble;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap, messageWhen;
 import 'package:ghost_messaging/ui/chat/message_hover_bar.dart';
@@ -32,8 +34,10 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:ghost_messaging/ui/calls/watched.dart' show DrawnFor;
 
+import '../support/chat_words.dart';
 import '../support/list_harness.dart';
 import '../support/profile_actions.dart';
+import '../support/stardust_relay.dart';
 
 /// The sixth front-end performance audit, batch "dm": of a direct message's page, what is drawn again for one message,
 /// one step of its receipt, one return to the window (lib/ui/chat/thread.dart). Each measure is a count, printed as
@@ -48,7 +52,7 @@ void _perf(String what, num number, String unit) {
 const _film = bool.fromEnvironment('DM_FILM');
 
 const _friendId = '04040404040404040404040404040404', _myId = '05050505050505050505050505050505';
-const _maya = Person(address: '@maya', name: 'Maya', photo: '${UsernameChats.photoPrefix}$_friendId');
+const _maya = Person(address: '@maya', name: 'Maya', photo: '${FriendDirectory.photoPrefix}$_friendId');
 const _number = Person(address: '+15551230007', name: 'Maya');
 const _ann = Person(address: '+15551230001', name: 'Ann Lee'), _ben = Person(address: '+15551230002', name: 'Ben Ito');
 
@@ -75,34 +79,34 @@ String _said(int n) => switch (n % 8) {
 /// own does (lib/standalone/standalone.dart). What it says can be done from here ([caps]) is the test's to change, as a
 /// computer hears it of its phone.
 class _Own implements SmsCalls, CapableCalls {
-  _Own(List<Buddy> Function() buddies) : chats = UsernameChats(save: () {}, buddies: buddies, photos: true);
+  _Own(List<Buddy> Function() buddies) : chats = UsernameChats(buddies: buddies, photos: true);
   final UsernameChats chats;
 
   @override
   Set<String> caps = const {'editMessage', 'deleteMessage', 'resendMms', 'retryDownload'};
 
   @override
-  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => _answer(method, (arguments as Map?) ?? const {}) as T?;
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => await _answer(method, (arguments as Map?) ?? const {}) as T?;
 
-  Object? _answer(String method, Map a) {
+  Future<Object?> _answer(String method, Map a) async {
     int thread() => (a['thread'] as num).toInt();
     switch (method) {
       case 'messages':
         return chats.messages(thread(), (a['limit'] as num?)?.toInt() ?? 0);
       case 'conversation':
-        final t = chats.threads[thread()];
-        return t == null ? null : chats.conversation(t);
+        final chat = chats[thread()];
+        return chat == null ? null : chats.conversation(chat);
       case 'conversationsPage':
-        return {'items': [for (final t in chats.sorted(archived: a['archived'] == true)) chats.conversation(t)], 'next': null};
+        return {'items': [for (final chat in await chats.sorted(archived: a['archived'] == true)) chats.conversation(chat)], 'next': null};
       case 'archivedCount':
         return 0;
       case 'e2e':
-        return chats.stateOf('${a['address']}');
+        return chats.friends.stateOf('${a['address']}');
       case 'markRead':
-        chats.markRead(thread());
+        await chats.markRead(thread());
         return null;
       case 'setOpenThread':
-        chats.open = (a['thread'] as num?)?.toInt() ?? -1;
+        await chats.setOpen((a['thread'] as num?)?.toInt() ?? -1);
         return null;
       case 'prefs':
         return <String, String>{};
@@ -182,12 +186,6 @@ class _Phone implements SmsCalls, PhoneSide {
 }
 
 class _NoPort extends Fake implements FriendsPort {}
-
-/// A relay's word on tips that is never had: what was paid is said by the test ([TipBook.madeHere]).
-class _NoRelay extends Fake implements StardustBridgeApi {
-  @override
-  String get me => _myId;
-}
 
 /// Friends with no route behind them: what is sent to one goes by [sends], and nobody is told of typing.
 class _Friends extends Friends {
@@ -490,7 +488,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Friends friends;
   late ProfileFriends buddies;
-  late MemoryMeStore me;
 
   setUpAll(() async {
     final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
@@ -520,9 +517,9 @@ void main() {
   /// A computer of its own with one friend, Maya, and [count] messages with her.
   Future<({_Own own, int thread})> computer(int count) async {
     buddies = ProfileFriends()..all = [const Buddy(username: 'maya', id: _friendId, key: '', name: 'Maya', picture: _red)];
-    me = await startProfile(buddies);
+    await startProfile(buddies);
     final own = _Own(() => buddies.all);
-    own.chats.load({
+    final kept = {
       'threads': [
         {
           'id': 1, 'a': '@maya', 'm': _at(0).millisecondsSinceEpoch, 'u': false, //
@@ -530,7 +527,8 @@ void main() {
         },
       ],
       'next': 5000,
-    });
+    };
+    await own.chats.open(record: utf8.encode(jsonEncode(kept)));
     Sms.calls = own;
     Sms.standalone = true;
     return (own: own, thread: 1);
@@ -602,19 +600,19 @@ void main() {
         expect(_wrote('Are you there?'), findsOneWidget);
         sees('a message comes', come, keyOf(5000));
         late int id;
-        await event('ours is kept, on its way', () => id = byName ? own!.chats.textOut('@maya', 'On my way', at: _at(408).millisecondsSinceEpoch) : texts!.adds('On my way', _at(408), mine: true));
-        void state(String to) => byName ? own!.chats.textState(id, to) : texts!.becomes(id, {'state': to});
-        for (final to in ['sent', 'delivered']) {
+        await event('ours is kept, on its way', () async => id = byName ? await own!.chats.textOut('@maya', 'On my way', at: _at(408).millisecondsSinceEpoch) : texts!.adds('On my way', _at(408), mine: true));
+        Future<void> state(String to) async => byName ? await own!.chats.textState(id, ChatState.values.byName(to)) : texts!.becomes(id, {'state': to});
+        for (final (to, said) in const [('sent', 'Sent'), ('delivered', 'Delivered')]) {
           final c = await event('ours is $to', () => state(to));
           sees('ours is $to', c, keyOf(id));
-          expect(_ticks(keyOf(id), to), findsOneWidget);
+          expect(_ticks(keyOf(id), said), findsOneWidget);
         }
         // From the box: drawn at once, kept, handed on.
         friends.sends = (address, words) async {
           if (!byName) return false;
-          id = own!.chats.textOut(address, words, at: _now());
+          id = await own!.chats.textOut(address, words, at: _now());
           await Future<void>.delayed(const Duration(milliseconds: 120));
-          own.chats.textState(id, 'sent');
+          await own.chats.textState(id, ChatState.sent);
           return true;
         };
         await writes(tester, 'Written in the box');
@@ -625,10 +623,10 @@ void main() {
             await tester.pump(const Duration(milliseconds: 50));
           }
           id = texts!.rows.first['id']! as int;
-          state('sent');
+          await state('sent');
         });
         expect(_wrote('Written in the box'), findsOneWidget);
-        expect(_ticks(keyOf(id), 'sent'), findsOneWidget);
+        expect(_ticks(keyOf(id), 'Sent'), findsOneWidget);
         await event('read again with nothing new in it', () => Sms.instance.changes.add(thread));
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
         await event('back at the window with nothing new', () => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
@@ -722,15 +720,15 @@ void main() {
 
       await page.happens('a message comes', () => chats.textIn('@maya', 'Are you there?', later(8)), shows: ['"Are you there?"'], most: 0);
       await page.happens('another comes a minute after', () => chats.textIn('@maya', 'Hello again', later(1)), shows: ['"Hello again"'], most: 1);
-      theirs = chats.threads[thread]!.rows.last.id;
-      await page.happens('ours is kept, on its way', () => id = chats.textOut('@maya', 'On my way', at: later(8)), shows: ['"On my way"', 'label: "sending"'], most: 1);
-      await page.happens('it is sent', () => chats.textState(id, 'sent'), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"'], most: 1);
-      await page.happens('it is delivered', () => chats.textState(id, 'delivered'), shows: ['label: "delivered"', '"Delivered · '], hides: ['label: "sent"'], most: 1);
+      theirs = chats[thread]!.last!.id;
+      await page.happens('ours is kept, on its way', () async => id = await chats.textOut('@maya', 'On my way', at: later(8)), shows: ['"On my way"', 'label: "Sending"'], most: 1);
+      await page.happens('it is sent', () => chats.textState(id, ChatState.sent), shows: ['label: "Sent"'], hides: ['label: "Sending"'], most: 1);
+      await page.happens('it is delivered', () => chats.textState(id, ChatState.delivered), shows: ['label: "Delivered"'], hides: ['label: "Sent"'], most: 1);
       page.times();
       await page.happens('she reacts to it', () => chats.textIn('@maya', 'Loved “On my way”', later(1)), shows: ['"❤️"'], most: 1);
       await page.happens('she takes it back', () => chats.textIn('@maya', 'Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved'], most: 1);
-      await page.happens('we react to hers', () => chats.textOut('@maya', 'Liked “Hello again”', at: later(1), state: 'sent'), shows: ['"👍"'], most: 1);
-      await page.happens('one of ours does not go', () => chats.textState(lost = chats.textOut('@maya', 'This is lost', at: later(8)), 'failed'), shows: ['"Not sent. Tap to try again."'], most: 1);
+      await page.happens('we react to hers', () => chats.textOut('@maya', 'Liked “Hello again”', at: later(1), state: ChatState.sent), shows: ['"👍"'], most: 1);
+      await page.happens('one of ours does not go', () async => chats.textState(lost = await chats.textOut('@maya', 'This is lost', at: later(8)), ChatState.failed), shows: ['"Not sent. Tap to try again."'], most: 1);
       await page.happens('what can be done from here is less', () {
         own.caps = const {};
         Sms.instance.changes.add(-1);
@@ -749,8 +747,8 @@ void main() {
         buddies.all = [for (final b in buddies.all) b.copyWith(name: 'Maya Chen')];
         again();
       }, shows: ['label: "Maya Chen"'], hides: ['label: "Maya"']);
-      await page.happens('our picture is another, and nobody says', () {
-        me.set('me_picture', _red);
+      await page.happens('our picture is another, and nobody says', () async {
+        await Me.instance.setPicture(const ProfilePicture(sharp: _red, small: _red));
         again();
       }, shows: [_picture(_red)]);
       await page.happens('the reactions offered first are others', () => ReactionUsage.note(page.app, '🦆'), shows: ['offers [🦆']);
@@ -759,13 +757,13 @@ void main() {
       await page.happens('and is given up', () => tester.tap(find.byKey(const ValueKey('thread-replying-stop'))), most: 0);
       page.holds('the answer is not given up', find.byKey(const ValueKey('thread-replying')).evaluate().isEmpty);
       friends.sends = (address, words) async {
-        id = chats.textOut(address, words, at: _now());
+        id = await chats.textOut(address, words, at: _now());
         await Future<void>.delayed(const Duration(milliseconds: 120));
-        chats.textState(id, 'sent');
+        await chats.textState(id, ChatState.sent);
         return true;
       };
       await writes(tester, 'Written in the box');
-      await page.happens('ours is sent from the box', () => sends(tester), shows: ['"Written in the box"', 'label: "sent"'], film: false, most: 1);
+      await page.happens('ours is sent from the box', () => sends(tester), shows: ['"Written in the box"', 'label: "Sent"'], film: false, most: 1);
       friends.sends = (_, _) async => false;
       await writes(tester, 'Not to be');
       await page.happens('one from the box does not go, and is taken back', () => sends(tester), hides: ['Not to be'], still: false, film: false);
@@ -792,9 +790,9 @@ void main() {
 
       await page.happens('a message comes', () => texts.adds('Are you there?', later(8)), shows: ['"Are you there?"'], most: 0);
       await page.happens('another comes a minute after', () => texts.adds('Hello again', later(1)), shows: ['"Hello again"'], most: 1);
-      await page.happens('ours is kept, on its way', () => id = texts.adds('On my way', later(8), mine: true), shows: ['label: "sending"'], most: 1);
-      await page.happens('it is sent', () => texts.becomes(id, {'state': 'sent'}), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"'], most: 1);
-      await page.happens('it is delivered', () => texts.becomes(id, {'state': 'delivered'}), shows: ['"Delivered · '], hides: ['label: "sent"'], most: 1);
+      await page.happens('ours is kept, on its way', () => id = texts.adds('On my way', later(8), mine: true), shows: ['label: "Sending"'], most: 1);
+      await page.happens('it is sent', () => texts.becomes(id, {'state': 'sent'}), shows: ['label: "Sent"'], hides: ['label: "Sending"'], most: 1);
+      await page.happens('it is delivered', () => texts.becomes(id, {'state': 'delivered'}), shows: ['label: "Delivered"'], hides: ['label: "Sent"'], most: 1);
       page.times();
       await page.happens('she reacts to it', () => texts.adds('Loved “On my way”', later(1)), shows: ['"❤️"'], most: 1);
       await page.happens('she takes it back', () => texts.adds('Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved'], most: 1);
@@ -906,8 +904,9 @@ void main() {
       tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
       addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
       final was = (tips: TipBook.instance, dust: StardustV2.instance);
-      final tips = TipBook.instance = TipBook(api: _NoRelay.new);
-      StardustV2.instance = StardustV2(api: _NoRelay.new);
+      final relay = StardustRelay();
+      TipBook.instance = TipBook();
+      StardustV2.instance = TipsPaid(relay, me: _myId);
       addTearDown(() {
         TipBook.instance = was.tips;
         StardustV2.instance = was.dust;
@@ -917,13 +916,18 @@ void main() {
       final chats = own.chats, one = 'a1' * 16, other = 'b2' * 16;
       var clock = _at(39);
       int later(int minutes) => (clock = clock.add(Duration(minutes: minutes))).millisecondsSinceEpoch;
-      void paid(String id, String from, String to, int n) => tips.madeHere(StardustTipPaid(id: id, from: from, to: to, n: n, m: tipHashInChat(_myId, _friendId, id)));
-      chats.textOut('@maya', 'On my way', at: later(8), state: 'sent');
-      chats.textIn('@maya', 'See you there', later(8));
+      void paid(String id, String from, String to, int n) => relay.paid(id, from: from, to: to, n: n, of: tipHashInChat(_myId, _friendId, id));
+      await chats.textOut('@maya', 'On my way', at: later(8), state: ChatState.sent);
+      await chats.textIn('@maya', 'See you there', later(8));
+      // One's own is known to be paid before its line is written.
       paid(one, _myId, _friendId, 25);
-      await page.happens('we tip hers', () => chats.textOut('@maya', 'Tipped ✦25 to “See you there” · tip $one', at: later(1), state: 'sent'), shows: ['"25"'], hides: ['Tipped'], most: 0);
+      TipBook.instance.tally([TipSaid(id: one, by: _myId, n: 25)], author: _friendId, hashOf: (tip) => tipHashInChat(_myId, _friendId, tip));
+      await page.happens('we tip hers', () => chats.textOut('@maya', 'Tipped ✦25 to “See you there” · tip $one', at: later(1), state: ChatState.sent), shows: ['"25"'], hides: ['Tipped'], most: 0);
       await page.happens('she tips ours', () => chats.textIn('@maya', 'Tipped ✦5 to “On my way” · tip $other', later(1)), hides: ['Tipped', '"5"'], most: 0);
-      await page.happens('and the relay says it was paid', () => paid(other, _friendId, _myId, 5), shows: ['"5"', '"25"']);
+      await page.happens('and the relay says it was paid', () {
+        paid(other, _friendId, _myId, 5);
+        return tester.pump(const Duration(minutes: 1));
+      }, shows: ['"5"', '"25"']);
       page.ends();
     });
   });

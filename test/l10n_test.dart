@@ -214,7 +214,7 @@ void main() {
     await h.shoot(tester, const SettingsScreen(), 'l10n-es-settings-fonts');
     expect(find.text('Apariencia'), findsWidgets);
     await h.shoot(tester, const SettingsSectionScreen('language'), 'l10n-es-language-fonts');
-    expect(find.text('IDIOMA'), findsOneWidget);
+    expect(find.text('Idioma'), findsOneWidget);
     await tester.runAsync(() async {
       app.set(Words.key, 'en');
       await Words.instance.settled;
@@ -233,7 +233,7 @@ void main() {
     expect(find.text('Appearance'), findsNothing);
     await pumpScreen(tester, sheet, const SettingsSectionScreen('language'), app, size: const Size(412, 1400));
     await settle(tester);
-    expect(find.text('IDIOMA'), findsOneWidget);
+    expect(find.text('Idioma'), findsOneWidget, reason: 'the page named in Spanish');
     expect(find.text('Español'), findsOneWidget, reason: 'the language chosen, named in itself');
     await tester.runAsync(() async {
       app.set(Words.key, 'en');

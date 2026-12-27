@@ -12,6 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
@@ -31,19 +32,22 @@ import 'relay_pill.dart' show RelaySources, pingText, pingWords, relayHue;
 import '../settings/settings.dart' show SettingsSectionScreen;
 import '../shell/shell.dart' show AppShell, AppShellState;
 import 'world_tiles.dart';
+import 'vpn_page.dart' show vpnInspection;
 import '../motion/motion.dart';
 
 /// The whole world as the relay map frames it (lib/ui/network/relay_web.dart).
 const _world = WorldBox(west: -168, east: 180, north: 74, south: -50);
 
 /// The country a VPN place is in, by its relay's code; empty where it isn't one of Uplink's relays.
-String vpnCountryOf(VpnNodeInfo n) => officialRelayByCode(n.code)?.country ?? '';
+String vpnCountryOf(VpnNodeInfo n) => _placeState(n).country;
+
+core.VpnPlaceState _placeState(VpnNodeInfo n, [String? chosen]) =>
+    core.vpnPlace(code: n.code, chosen: chosen, full: n.full, lat: n.lat, lon: n.lon);
 
 /// Where a VPN place is on the map: its own place where the authority says it, else its relay's.
 ({double lon, double lat})? vpnPlaceOf(VpnNodeInfo n) {
-  if (n.lon != null && n.lat != null) return (lon: n.lon!, lat: n.lat!);
-  final r = officialRelayByCode(n.code);
-  return r == null ? null : (lon: r.lon, lat: r.lat);
+  final place = _placeState(n);
+  return place.lon == null ? null : (lon: place.lon!, lat: place.lat!);
 }
 
 /// The face flags are drawn in: the emoji set chosen, and where that is the computer's own on Windows, whose emoji have
@@ -120,7 +124,7 @@ class _VpnPillState extends State<VpnPill> {
       if (_vpn.offered) {
         unawaited(() async {
           await _vpn.load();
-          if (_vpn.nodes.isEmpty) await _vpn.loadNodes();
+          if (vpnInspection(_vpn).loadNodes) await _vpn.loadNodes();
           await _vpn.refreshUsage();
         }());
       }
@@ -156,7 +160,8 @@ class _VpnPillState extends State<VpnPill> {
       listenable: _vpn,
       builder: (context, _) {
         final v = _vpn;
-        final busy = v.phase == VpnPhase.connecting || v.phase == VpnPhase.signing;
+        final plan = vpnInspection(v);
+        final busy = plan.busy;
         final hue = !v.offered ? t.color('app-ink-3') : (v.on ? t.online : (busy ? t.warn : t.color('app-ink-3')));
         final node = v.node;
         final flag = v.on && node != null ? countryFlag(vpnCountryOf(node)) : '';
@@ -267,7 +272,8 @@ class VpnCard extends StatelessWidget {
       sources: [vpn, relays, vpn.wallet],
       builder: (context, _) {
         final v = vpn;
-        final busy = v.phase == VpnPhase.connecting || v.phase == VpnPhase.signing;
+        final plan = vpnInspection(v);
+        final busy = plan.busy;
         final city = v.node?.city;
         final line = !v.offered
             ? 'The VPN is coming soon on this device.'.t
@@ -304,7 +310,7 @@ class VpnCard extends StatelessWidget {
                     Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                   ]),
                 ),
-                if (v.offered) GlacierSwitch(key: const ValueKey('vpn-card-switch'), checked: v.wanted || v.on, onCheckedChange: (on) => unawaited(on ? v.turnOn() : v.turnOff()), ariaLabel: 'VPN'),
+                if (v.offered) GlacierSwitch(key: const ValueKey('vpn-card-switch'), checked: plan.checked, onCheckedChange: (on) => unawaited(on ? v.turnOn() : v.turnOff()), ariaLabel: 'VPN'),
               ]),
             ),
             if (v.problem != null)
@@ -344,14 +350,14 @@ class VpnCard extends StatelessWidget {
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 248),
-                child: v.nodes.isEmpty && !v.nodesAsked
+                child: plan.locations == core.InspectionLocations.finding
                     ? Boned(
                         label: 'Finding relays…',
                         child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
-                          for (final r in officialRelays.take(8)) _place(context, v, VpnNodeInfo(code: r.code, city: r.city, endpoint: '', server: '', api: ''), family),
+                          for (final r in officialRelays.take(plan.placeholders)) _place(context, v, VpnNodeInfo(code: r.code, city: r.city, endpoint: '', server: '', api: ''), family),
                         ]),
                       )
-                    : v.nodes.isEmpty
+                    : plan.locations == core.InspectionLocations.empty
                     ? Padding(
                         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
                         child: Text('No relays offer the VPN yet'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
@@ -394,15 +400,16 @@ class VpnCard extends StatelessWidget {
   /// chosen. Pressed, it is chosen (and while on, the connection moves there).
   Widget _place(BuildContext context, Vpn v, VpnNodeInfo n, String? family) {
     final t = context.tokens;
-    final chosen = v.node?.code == n.code;
-    final relay = officialRelayByCode(n.code);
+    final place = _placeState(n, v.node?.code);
+    final chosen = place.checked;
+    final relay = place.official == null ? null : officialRelays[place.official!];
     final status = relay == null ? null : relays.statusOf(relay);
     final ping = relay == null ? '' : pingWords(status);
-    final flag = countryFlag(vpnCountryOf(n));
+    final flag = countryFlag(place.country);
     return GlacierPressable(
       key: ValueKey('vpn-place-${n.code}'),
       semanticLabel: [n.city, if (ping.isNotEmpty) ping, if (n.full) 'Full'.t, if (chosen) 'chosen'.t].join(', '),
-      onPressed: chosen || n.full ? null : () => unawaited(v.choose(n.code)),
+      onPressed: place.quick ? () => unawaited(v.choose(n.code)) : null,
       builder: (context, press) => Container(
         color: press.pressed ? t.color('app-paper-2') : null,
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),

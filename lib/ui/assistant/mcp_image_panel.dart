@@ -1,8 +1,9 @@
 // The panel that makes a picture, sticker or reaction with an image plugin, and the entries to it in the pickers.
 // The request is lib/mcp_images/mcp.dart. A picture joins the draft only when the person adds it.
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization;
@@ -29,7 +30,9 @@ export '../../mcp_images/mcp.dart' show McpImageKind;
 McpImageProvider? mcpProviderOf(BuildContext context, {String? id}) {
   final app = AppState.maybeOf(context);
   if (app == null) return null;
-  return imagePlugins(app).where((e) => id == null || id == e.plugin.pack.id).firstOrNull?.provider;
+  final options = imagePlugins(app).toList();
+  final selected = core.screenImageProviders([for (final e in options) e.plugin.pack.id], id).selected;
+  return selected == null ? null : options[selected].provider;
 }
 
 bool mcpImagesEnabled(BuildContext context) => mcpProviderOf(context) != null;
@@ -45,7 +48,7 @@ Widget mcpImageMark(McpImageProvider provider, double size) => Image.memory(
 
 bool _multipleImages(BuildContext context) {
   final app = AppState.maybeOf(context);
-  return app != null && imagePlugins(app).skip(1).isNotEmpty;
+  return app != null && core.screenImageProviders([for (final e in imagePlugins(app)) e.plugin.pack.id], null).multiple;
 }
 
 Choice createImageChoice(BuildContext context, VoidCallback create) {
@@ -110,10 +113,7 @@ class McpImageMedia {
 
   Future<File> save() async {
     final dir = await getTemporaryDirectory();
-    final random = Random.secure();
-    final id = List.generate(12, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-    final prefix = kind == McpImageKind.image ? 'mcp' : 'ghost-sticker-mcp';
-    final file = File('${dir.path}/$prefix-${kind.name}-$id.png');
+    final file = File('${dir.path}/${core.pictureAttachment(kind.kind)}');
     await file.create(exclusive: true);
     try {
       await file.writeAsBytes(bytes);
@@ -146,7 +146,7 @@ Future<void> attachMcpImage(
   if (app == null) return;
   final options = imagePlugins(app).toList();
   McpImageProvider? selected;
-  if (options.length > 1) {
+  if (core.screenImageProviders([for (final e in options) e.plugin.pack.id], null).multiple) {
     await showChoices(
       context,
       title: 'Create with',
@@ -227,14 +227,40 @@ class _McpImagePanelState extends State<McpImagePanel> {
   final _field = GlobalKey<EditableTextState>();
   late McpImageKind _kind = widget.initial;
   String? _busy, _error;
-  bool _connected = false;
+
+  /// The account is taken to be connected until it is known, as it nearly always is; nothing is made before then.
+  /// [McpImagePanel.settings] is about the connection itself, and waits.
+  late bool _connected = !widget.settings;
+  bool _checked = false;
+  core.ScreenImageInputs get _inputs => core.screenImageInputs(
+    checked: _checked, prompt: _prompt.text, supported: McpImageCodex.supported,
+    codexClient: _provider.codexClient.isNotEmpty, client: _provider.clientId.isNotEmpty, hasToken: core.circleSecret(_token.text) != null,
+  );
   Uint8List? _picture;
 
   @override
   void initState() {
     super.initState();
-    _run('Checking connection…', () async {
-      _connected = await widget.session.connected();
+    if (widget.settings) {
+      _run('Checking connection…', () async => _connected = await widget.session.connected());
+    } else {
+      unawaited(_check());
+    }
+  }
+
+  Future<void> _check() async {
+    var connected = false;
+    String? error;
+    try {
+      connected = await widget.session.connected();
+    } catch (_) {
+      error = McpImageProblem.network.message;
+    }
+    if (!mounted) return;
+    setState(() {
+      _connected = connected;
+      _checked = true;
+      _error = error;
     });
   }
 
@@ -280,7 +306,7 @@ class _McpImagePanelState extends State<McpImagePanel> {
   });
 
   void _generate() {
-    if (_prompt.text.trim().isEmpty) return;
+    if (!_inputs.generate) return;
     FocusScope.of(context).unfocus();
     _run('Creating your ${_kind.label.toLowerCase()}…', () async {
       _picture = await widget.session.generate(_kind, _prompt.text);
@@ -576,7 +602,7 @@ class _McpImagePanelState extends State<McpImagePanel> {
     );
     final button = _button(
       'Generate ${_kind.label.toLowerCase()}',
-      _prompt.text.trim().isEmpty ? null : _generate,
+      !_inputs.generate ? null : _generate,
       primary: true,
       icon: Lucide.wandSparkles,
       id: 'mcp-image-generate',
@@ -630,7 +656,7 @@ class _McpImagePanelState extends State<McpImagePanel> {
           note(
             'Connect your $_name account at ${_provider.endpoint.host}. Only the prompt and format are shared. Generation can use credits.',
           ),
-          if (McpImageCodex.supported && _provider.codexClient.isNotEmpty) ...[
+          if (_inputs.codex) ...[
             gap,
             _button(
               'Connect through Codex',
@@ -642,7 +668,7 @@ class _McpImagePanelState extends State<McpImagePanel> {
             SizedBox(height: t.space(2)),
             note('Requires the Codex CLI on this computer. Approve the connection in your browser.'),
           ],
-          if (_provider.clientId.isNotEmpty) ...[gap, _button('Sign in with $_name', () => _connect(oauth: true), primary: true)],
+          if (_inputs.oauth) ...[gap, _button('Sign in with $_name', () => _connect(oauth: true), primary: true)],
           gap,
           GlacierInput(
             key: const ValueKey('mcp-image-token'),
@@ -655,11 +681,11 @@ class _McpImagePanelState extends State<McpImagePanel> {
             placeholder: '$_name MCP access token',
             onChange: (_) => setState(() {}),
             onSubmitted: (_) {
-              if (_token.text.trim().isNotEmpty) _connect();
+              if (_inputs.token) _connect();
             },
           ),
           SizedBox(height: t.space(2)),
-          _button('Connect with token', _token.text.trim().isEmpty ? null : () => _connect(), id: 'mcp-image-connect'),
+          _button('Connect with token', !_inputs.token ? null : () => _connect(), id: 'mcp-image-connect'),
         ] else if (widget.settings) ...[
           note('Connected on this device. Choose Create with $_name from a chat’s attachment or sticker menu.'),
           gap,

@@ -92,9 +92,6 @@ class _VideoBubbleState extends State<VideoBubble> {
         final maxHeight = most * 1.3;
         final height = (width / shape).clamp(math.min(t.lenOf('6rem'), maxHeight), maxHeight).toDouble();
         final disc = t.lenOf('3rem');
-        // Under it, how large it came. The size always; why, where it came small from someone else.
-        final facts = preview?.facts;
-        final quiet = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3);
         final player = MenuTarget(
           open: () {
             final video = widget.video;
@@ -156,14 +153,14 @@ class _VideoBubbleState extends State<VideoBubble> {
             ),
           ),
         );
-        if (facts == null) return player;
+        // Why it is small, where it came so from someone else.
+        if (!widget.received || !(preview?.small ?? false)) return player;
         return SizedBox(
           width: width,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             player,
             SizedBox(height: t.space(1)),
-            Text(facts, style: quiet),
-            if (widget.received && preview!.small) Text(shrunkNote, style: quiet),
+            Text(shrunkNote, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3)),
           ]),
         );
       },

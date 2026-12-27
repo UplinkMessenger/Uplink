@@ -7,19 +7,20 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
-import 'package:ghost_messaging/friends/buddies.dart' show Buddies, BuddiesPort;
+import 'package:ghost_messaging/friends/buddies.dart' show Buddies;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -31,6 +32,8 @@ import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:ghost_relay/federation.dart';
 import 'package:ghost_relay/hub.dart';
 
+import '../support/listed_friends.dart';
+import '../support/network.dart' show saysNothing;
 import '../support/relay_app.dart' show DeviceLink;
 
 /// The sixth performance audit, batch "assistants" (lib/claude, lib/voice/remote_call.dart): what a task's line of what
@@ -56,9 +59,12 @@ Future<void> _until(bool Function() ok, String what) async {
 /// A connection as the relay holds it, telling [heard] of each packet the app says on it: its kind (Hub.toPeer, to a
 /// person or the account's own name; Hub.toRoom, to whoever is in a room now) and its length.
 class _Tapped implements HubSocket {
-  _Tapped(this._ws, this.heard);
+  _Tapped(this._ws, this.heard, this.handed);
   final WebSocket _ws;
   final void Function(int kind, int length) heard;
+
+  /// Told of each packet the relay hands to the app.
+  final void Function() handed;
 
   @override
   Stream<Object?> get incoming => _ws.map((said) {
@@ -70,7 +76,11 @@ class _Tapped implements HubSocket {
   bool _closing = false;
 
   @override
-  void add(Object data) => _ws.add(data);
+  void add(Object data) {
+    if (data is List<int>) handed();
+    _ws.add(data);
+  }
+
   @override
   bool get isOpen => !_closing && _ws.readyState == WebSocket.open;
   @override
@@ -90,17 +100,22 @@ class _Relay {
   /// Each connection's packets, in the order the connections were made: how many of each kind, and their bytes.
   final said = <({Map<int, int> packets, Map<int, int> bytes})>[];
 
+  /// How many packets the relay handed to each.
+  final handed = <int>[];
+
   static Future<_Relay> open() async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final url = 'ws://127.0.0.1:${server.port}/hub';
     final r = _Relay._(server, Hub(federation: Federation(config: FedConfig(mode: FedMode.open, publicHub: url))), url);
     server.listen((request) async {
       final one = (packets: <int, int>{}, bytes: <int, int>{});
+      final number = r.said.length;
       r.said.add(one);
+      r.handed.add(0);
       r.hub.attach(_Tapped(await WebSocketTransformer.upgrade(request), (kind, length) {
         one.packets[kind] = (one.packets[kind] ?? 0) + 1;
         one.bytes[kind] = (one.bytes[kind] ?? 0) + length;
-      }));
+      }, () => r.handed[number]++));
     });
     return r;
   }
@@ -119,13 +134,13 @@ class _Book implements PeerBook {
   final Peer me;
   @override
   Peer? byId(String id) => id == me.id ? me : null;
+  @override
+  Iterable<Peer> get people => [me];
 }
-
-class _NoFriends extends Fake implements BuddiesPort {}
 
 /// This account's own name, by which what its other devices say is known for theirs.
 class _Mine extends Buddies {
-  _Mine(this.id) : super(_NoFriends());
+  _Mine(this.id) : super(ListedFriends());
   final String id;
   @override
   ({String id, String key}) get me => (id: id, key: '');
@@ -217,48 +232,38 @@ class _Saying implements RemoteCallPort {
   Future<void> sendMine(Envelope envelope, {bool live = false}) async => said.add((body: envelope.body, live: live));
 }
 
-/// A timer that never fires by itself.
-class _Held implements Timer {
-  @override
-  bool isActive = true;
-  @override
-  int get tick => 0;
-  @override
-  void cancel() => isActive = false;
-}
-
-/// A call here, followed and said by the app's own [RemoteCall] and its own port, whose 20-second beat the test fires.
-/// (Its two asks of the other devices, 3 and 12 seconds after it starts, never come: how long a test takes is no
-/// matter.)
+/// A call here with the core's clock advanced one beat at a time. The two startup probes are held back.
 class _Call {
   _Call(_Here here, {RemoteCallPort? port}) {
-    var starting = true;
-    call = runZoned(
-      () {
-        final call = RemoteCall(here: here, port: port)..watch();
-        starting = false;
-        return call;
-      },
-      zoneSpecification: ZoneSpecification(
-        createTimer: (self, parent, zone, after, f) => starting && after >= const Duration(seconds: 3) ? _Held() : parent.createTimer(zone, after, f),
-        createPeriodicTimer: (self, parent, zone, every, f) {
-          if (every != RemoteCall.beat) return parent.createPeriodicTimer(zone, every, f);
-          final timer = _Held();
-          _beat = () {
-            if (timer.isActive) f(timer);
-          };
-          return timer;
-        },
-      ),
-    );
+    seat = AppCore(now: () => _clock, timer: (after, wake) {
+      if (after > const Duration(seconds: 1)) said = true;
+      final due = _clock.add(after);
+      return Timer(after, () {
+        if (_clock.isBefore(due)) _clock = due;
+        wake();
+      });
+    });
+    call = RemoteCall(here: here, port: port, seat: seat, probe: false)..watch();
+    addTearDown(seat.end);
   }
 
+  late final AppCore seat;
   late final RemoteCall call;
-  void Function()? _beat;
+  bool said = false;
+  DateTime _clock = DateTime.now();
 
-  /// Whether the call here has been said, so its beat goes from now on.
-  bool get said => _beat != null;
-  void beat() => _beat!();
+  Future<void> beat({VoidCallback? justBefore}) async {
+    final next = _clock.add(const Duration(seconds: 20));
+    if (justBefore != null) {
+      // A notification queues a core turn. Deliver it while the beat is still in the future,
+      // within the 150 ms in which the call normally groups several changes.
+      _clock = next.subtract(const Duration(milliseconds: 1));
+      justBefore();
+      await seat.running.settled;
+    }
+    _clock = next;
+    await seat.running.settled;
+  }
 }
 
 // --- assistants2 and 3: a device that hears another's task --------------------------------------------------------------
@@ -285,19 +290,19 @@ class _Kept implements ClaudeDmPort {
   /// What it was asked to send, and how.
   final sent = <({Map<String, Object?> body, bool keep, bool live})>[];
   @override
-  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async {
-    sent.add((body: body, keep: keep, live: live));
+  Future<bool> send(String packetKind, Map<String, Object?> body, core.TaskWay way) async {
+    sent.add((body: body, keep: way == core.TaskWay.kept, live: way == core.TaskWay.line));
     other?.heard((jsonDecode(jsonEncode(body)) as Map).cast<String, Object?>());
     return true;
   }
 }
 
 /// A chat of [messages] on the device it is heard on, about 3 KB each: at a hundred, the owner's own size.
-({ClaudeDm dm, _Kept port}) _chat({int messages = 100}) {
+Future<({ClaudeDm dm, _Kept port})> _chat({int messages = 100}) async {
   final port = _Kept();
   final dm = ClaudeDm(port);
   for (var i = 0; i < messages; i++) {
-    dm.heard({'m': ClaudeMessage(id: 'm$i', by: i.isEven ? ClaudeBy.me : ClaudeBy.claude, text: 'Message $i. ${'Words of a step, and what came of it. ' * 80}', at: 1764800000000 + i, root: i.isEven ? null : 'm${i - 1}').toJson()});
+    await dm.heard({'m': ClaudeMessage(id: 'm$i', by: i.isEven ? ClaudeBy.me : ClaudeBy.claude, text: 'Message $i. ${'Words of a step, and what came of it. ' * 80}', at: 1764800000000 + i, root: i.isEven ? null : 'm${i - 1}').toJson()});
   }
   return (dm: dm, port: port);
 }
@@ -379,11 +384,14 @@ ClaudeAgent _agent(ClaudeApiSend send, {Future<void> Function()? during}) => Cla
       }),
     );
 
+Future<ClaudeDm> _reload(_Kept port) async {
+  final dm = ClaudeDm(_Kept()..kept = port.kept);
+  await dm.running.settled;
+  return dm;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  // Sealing and opening inline, for speed (test/friends/forward_secrecy_test.dart holds it to the other isolate).
-  ForwardSecrecy.offThread = false;
-
   // The app's own routes (lib/net/net.dart) against a relay on this machine, as test/net/own_room_test.dart holds them: only
   // the phone is stood in for (its key, its signing, its secret store).
   group('assistants1: lines meant for the devices that are there', () {
@@ -443,8 +451,8 @@ void main() {
       await first?.call(r);
       final dm = ClaudeDm(AppClaudeDmPort(app));
       stops.add(() async => dm.dispose());
-      final task = dm.write('Release it');
-      dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
+      final task = await dm.write('Release it');
+      await dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
       final here = _Here()..channel = const VoiceChannel(seed: '7777777777777777777777777777777777777777777777777777777777777777', name: 'Friday hang');
       final call = _Call(here);
       stops.add(() async => call.call.dispose());
@@ -455,16 +463,12 @@ void main() {
     /// The account's other device, on [r] and in the account's own room.
     Future<_Phone> phoneOn(_Relay r) async {
       final hub = HubCarrier(url: r.url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), 'phone'));
-      final board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [hub]);
-      final own = OwnRoom(hub: hub, key: mine, device: 'phone', handled: () => board.handled);
-      board
-        ..add(own.kept)
-        ..add(own.live);
-      own.start();
+      final board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [hub], core: hub.core);
+      final own = OwnRoom(hub: hub, key: mine, device: 'phone', pace: saysNothing);
       final got = <Received>[];
       board.received.listen(got.add);
       stops.add(() async {
-        await own.dispose();
+        own.dispose();
         await hub.stop();
         await board.dispose();
       });
@@ -487,12 +491,12 @@ void main() {
     }
 
     /// Fifty lines of what the task is doing now, and ten beats of the call.
-    void sixty(ClaudeDm dm, String task, _Call call) {
+    Future<void> sixty(ClaudeDm dm, String task, _Call call) async {
       for (var i = 0; i < 50; i++) {
-        dm.say(dm.stateOf(task).copyWith(doing: 'Running step $i'), live: true);
+        await dm.say(dm.stateOf(task).copyWith(doing: 'Running step $i'), live: true);
       }
       for (var i = 0; i < 10; i++) {
-        call.beat();
+        await call.beat();
       }
     }
 
@@ -501,7 +505,7 @@ void main() {
       await gone(relay, live: 1);
       var held = relay.hub.heldFor(keys.id);
       var room = relay.packets(0, Hub.toRoom), peer = relay.packets(0, Hub.toPeer), bytes = relay.bytes(0, Hub.toPeer);
-      sixty(dm, task, call);
+      await sixty(dm, task, call);
       await gone(relay, live: room + 60);
       // (Less the mark.)
       final kept = relay.hub.heldFor(keys.id) - held - 1;
@@ -514,7 +518,7 @@ void main() {
 
       // What does change something is kept for the device that is away, as ever.
       held = relay.hub.heldFor(keys.id);
-      dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      await dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.done, doing: ''));
       await _until(() => relay.hub.heldFor(keys.id) == held + 1, 'a task\'s end was not kept');
       room = relay.packets(0, Hub.toRoom);
       await here.leave();
@@ -525,22 +529,22 @@ void main() {
     test('with another device there, on the relay and in the room: how many copies of each it is handed', () async {
       late final _Phone phone;
       final (:relay, :dm, :task, here: _, :call) = await atWork(first: (r) async => phone = await phoneOn(r));
-      final (:board, :hub, :own, :got) = phone;
+      final (:board, hub: _, own: _, :got) = phone;
       int lines() => got.where((x) => x.envelope.kind == 'claude-dm-live').length;
       int beats() => got.where((x) => x.envelope.kind == 'voice' && x.envelope.body['t'] == 'rcs').length;
       await _until(() => beats() == 1 && got.any((x) => x.envelope.kind == 'claude-dm'), 'the phone never heard the call\'s first word');
       await gone(relay, live: 1);
       await _until(() => got.any((x) => x.envelope.kind == 'mark' && x.envelope.body['n'] == marks), 'the mark never came');
-      var copies = 0;
-      final subs = [hub.arrived.listen((_) => copies++), own.live.arrived.listen((_) => copies++)];
+      final had = relay.handed[1];
       final answered = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer);
       final room = relay.packets(0, Hub.toRoom);
-      sixty(dm, task, call);
+      await sixty(dm, task, call);
       await gone(relay, live: room + 60);
       await _until(() => lines() == 50 && beats() == 11 && got.any((x) => x.envelope.kind == 'mark' && x.envelope.body['n'] == marks), 'the phone heard ${lines()} lines and ${beats()} beats');
       // Each is passed on once, however many copies of it come, in the order they were said, as the newest wins.
       expect(got.lastWhere((x) => x.envelope.kind == 'claude-dm-live').envelope.body['s'], containsPair('d', 'Running step 49'));
       // The phone's own answers are back at the relay once its own mark is.
+      final copies = relay.handed[1] - had;
       await board.send(Peer(id: keys.id, key: mine), Envelope(kind: 'mark', body: const {'n': 'phone'}, ack: false), only: const {'hub'});
       final said = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer) - answered - 1;
       perf('assistants1', 'copies another open device is handed, and opens, of 50 "doing" lines and 10 call beats', copies - 1, 'packets');
@@ -548,9 +552,6 @@ void main() {
       // Before: two copies of each, sealed apart, and an answer to every one of them.
       expect(copies - 1, 60);
       expect(said, 0);
-      for (final s in subs) {
-        await s.cancel();
-      }
     });
 
     test('a device that comes back, and asks, is told how the task and the call stand, though none of it was kept', () async {
@@ -566,14 +567,14 @@ void main() {
 
       Net.instance.listen(calls);
       stops.add(() async => Net.instance.unlisten(calls));
-      dm.here('Mac');
+      await dm.here('Mac');
       await gone(relay, live: 2);
       await _until(() => phone.got.any((x) => x.envelope.kind == 'mark'), 'the mark never came');
 
       await phone.hub.stop();
       await _until(() => relay.hub.connected == 1, 'the phone never went');
       final held = relay.hub.heldFor(keys.id), room = relay.packets(0, Hub.toRoom);
-      sixty(dm, task, call);
+      await sixty(dm, task, call);
       await gone(relay, live: room + 60);
       expect(relay.hub.heldFor(keys.id), held + 1, reason: 'the mark alone');
       phone.got.clear();
@@ -639,11 +640,11 @@ void main() {
       });
       await gone(relay, live: 1);
       final held = relay.hub.heldFor(keys.id);
-      dm.say(dm.stateOf(task).copyWith(doing: 'Running make'), live: true);
+      await dm.say(dm.stateOf(task).copyWith(doing: 'Running make'), live: true);
       await gone(relay, live: 2);
       near.other = far;
       far.other = near;
-      dm.say(dm.stateOf(task).copyWith(doing: 'Running tests'), live: true);
+      await dm.say(dm.stateOf(task).copyWith(doing: 'Running tests'), live: true);
       await _until(() => heard.isNotEmpty, 'the linked device heard nothing');
       expect(heard, ['Running tests'], reason: 'by a link that is open, and none is dialled for a line');
       await gone(relay, live: 3);
@@ -654,8 +655,8 @@ void main() {
       final (:relay, :dm, :task, here: _, :call) = await atWork();
       await gone(relay, live: 1);
       final held = relay.hub.heldFor(keys.id);
-      await Net.instance.own!.dispose();
-      sixty(dm, task, call);
+      Net.instance.own!.dispose();
+      await sixty(dm, task, call);
       await _until(() => relay.hub.heldFor(keys.id) >= held + 60, 'the relay was handed ${relay.hub.heldFor(keys.id) - held} of the 60');
       await gone(relay, live: 0);
       expect(relay.hub.heldFor(keys.id), held + 61, reason: 'each once, and the mark');
@@ -664,33 +665,45 @@ void main() {
 
   group('assistants1: what is said to the devices that are there alone', () {
     test('a task\'s line of what it is doing now, and nothing else of the chat', () async {
-      final (:dm, :port) = _chat(messages: 2);
-      List<(String, bool, bool)> said(void Function() during) {
+      final (:dm, :port) = await _chat(messages: 2);
+      Future<List<(String, bool, bool)>> said(Future<void> Function() during) async {
         port.sent.clear();
-        during();
+        await during();
         return [for (final s in port.sent) (s.body.keys.single, s.keep, s.live)];
       }
 
-      expect(said(() => dm.say(dm.stateOf('m0').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'))), [('s', true, false)]);
-      expect(said(() => dm.say(dm.stateOf('m0').copyWith(doing: 'Running make'), live: true)), [('s', false, true)]);
-      expect(said(() => dm.write('Hurry', root: 'm0')), [('m', true, false)]);
-      expect(said(() => dm.archive('m0')), [('a', true, false)]);
-      expect(said(() => dm.here('Mac')), [('here', false, false)]);
+      expect(await said(() => dm.say(dm.stateOf('m0').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'))), [('s', true, false)]);
+      expect(await said(() => dm.say(dm.stateOf('m0').copyWith(doing: 'Running make'), live: true)), [('s', false, true)]);
+      expect(await said(() => dm.write('Hurry', root: 'm0')), [('m', true, false)]);
+      expect(await said(() => dm.archive('m0')), [('a', true, false)]);
+      expect(await said(() => dm.here('Mac')), [('here', false, false)]);
       // A device that asks may have only just signed in, and not be in the room yet: all it is told goes by the relay too.
       port.sent.clear();
-      dm.heard({'ask': 1});
-      await Future<void>.delayed(Duration.zero);
-      expect([for (final s in port.sent) s.body.keys.single], ['here', 'm', 'm', 'm', 's', 'a']);
+      await dm.heard({'ask': 1});
+      await _until(() => port.sent.length >= 6, 'the device has not received the whole chat');
+      // Only the task waits for its status. Replies and the archive flag are stored by id.
+      expect([for (final s in port.sent) s.body.keys.single], ['here', 's', 'm', 'm', 'a', 'm']);
+      expect(port.sent[1].body['s'], dm.stateOf('m0').toJson());
+      expect((port.sent[4].body['a'] as Map)['k'], 'm0');
+      expect((port.sent.last.body['m'] as Map)['i'], 'm0');
       expect(port.sent.any((s) => s.keep || s.live), isFalse);
+      final receiver = ClaudeDm(_Kept());
+      addTearDown(receiver.dispose);
+      for (final packet in port.sent) {
+        await receiver.heard(packet.body);
+      }
+      expect(receiver.messages.map((m) => m.id), dm.messages.map((m) => m.id));
+      expect(receiver.stateOf('m0').toJson(), dm.stateOf('m0').toJson());
+      expect(receiver.archived('m0'), isTrue);
 
       // One that has come back is told how the tasks at work on this computer stand, as they stand, and no others.
-      dm.heard({'s': ClaudeTaskState(task: 'm1', status: ClaudeTaskStatus.running, at: dm.stateOf('m0').at + 1, runner: 'PC', doing: 'Running tests').toJson()});
+      await dm.heard({'s': ClaudeTaskState(task: 'm1', status: ClaudeTaskStatus.running, at: dm.stateOf('m0').at + 1, runner: 'PC', doing: 'Running tests').toJson()});
       port.writes = 0;
-      expect(said(dm.sayRunning), [('s', false, true)]);
+      expect(await said(dm.sayRunning), [('s', false, true)]);
       expect(port.sent.single.body['s'], dm.stateOf('m0').toJson());
       expect(port.writes, 0);
-      dm.say(dm.stateOf('m0').copyWith(status: ClaudeTaskStatus.done, doing: ''));
-      expect(said(dm.sayRunning), isEmpty);
+      await dm.say(dm.stateOf('m0').copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      expect(await said(dm.sayRunning), isEmpty);
       dm.dispose();
     });
 
@@ -702,19 +715,18 @@ void main() {
       await _until(() => call.said, 'the call here was never said');
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 0, false)]);
       port.said.clear();
-      call.beat();
-      call.beat();
+      await call.beat();
+      await call.beat();
       // Another device has just started, and asks.
-      call.call.received({'t': 'rcq', 'd': 'phone-1'}, mine: true);
+      await call.call.received({'t': 'rcq', 'd': 'phone-1'}, mine: true);
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 0, true), ('rcs', 0, true), ('rcs', 0, false)]);
       port.said.clear();
       // Muted, and the beat comes before that has been said: it is what says so, to every device, and the change's own
       // word a moment after has nothing to add.
-      here.setMuted(true);
-      call.beat();
+      await call.beat(justBefore: () => here.setMuted(true));
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 1, false)]);
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      call.beat();
+      await call.beat();
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 1, false), ('rcs', 1, true)]);
       port.said.clear();
       await here.leave();
@@ -723,45 +735,45 @@ void main() {
     });
   });
 
-  test('assistants1: a beat that comes behind what was said after it, by a quicker way, says nothing', () {
+  test('assistants1: a beat that comes behind what was said after it, by a quicker way, says nothing', () async {
     final phone = RemoteCall(port: _Saying(), here: _Here());
     addTearDown(phone.dispose);
-    void hears(int at, {bool muted = false, bool over = false}) => phone.received({
+    Future<void> hears(int at, {bool muted = false, bool over = false}) => phone.received({
           't': 'rcs',
           'd': 'mac-2',
           if (over) 'e': 1 else ...{'n': 'Mac', 'c': {'s': '7' * 64, 'n': 'Friday hang'}, 'm': muted ? 1 : 0, 'f': 0, 'o': 100},
         }, mine: true, at: at);
-    hears(1764850000000);
-    hears(1764850020000);
+    await hears(1764850000000);
+    await hears(1764850020000);
     expect(phone.shown?.muted, isFalse);
     // Muted a moment after a beat, and heard first.
-    hears(1764850040100, muted: true);
-    hears(1764850040000);
+    await hears(1764850040100, muted: true);
+    await hears(1764850040000);
     expect(phone.shown?.muted, isTrue);
-    hears(1764850060000);
+    await hears(1764850060000);
     expect(phone.shown?.muted, isFalse, reason: 'the next one is heard as ever');
     // Over a moment after a beat, and heard first.
-    hears(1764850080100, over: true);
-    hears(1764850080000);
+    await hears(1764850080100, over: true);
+    await hears(1764850080000);
     expect(phone.shown, isNull, reason: 'a call that is over is not shown again');
-    hears(1764850081000);
+    await hears(1764850081000);
     expect(phone.shown, isNotNull, reason: 'joined again at once');
     // That computer's clock set back an hour: believed all the same.
-    hears(1764850100000 - 3600000, muted: true);
+    await hears(1764850100000 - 3600000, muted: true);
     expect(phone.shown?.muted, isTrue);
   });
 
   group('assistants2: another device\'s line of what a task is doing now, heard', () {
-    test('50 lines that say nothing else new', () {
-      final (:dm, :port) = _chat();
+    test('50 lines that say nothing else new', () async {
+      final (:dm, :port) = await _chat();
       var s = const ClaudeTaskState(task: 'm98', status: ClaudeTaskStatus.running, at: 1764850000000, runner: 'Mac', session: 'sess-1', cost: 0.42, doing: 'Starting', heard: 1764800000098);
-      dm.heard({'s': s.toJson()});
+      await dm.heard({'s': s.toJson()});
       var told = 0;
       dm.addListener(() => told++);
       port.writes = port.bytes = 0;
       for (var i = 0; i < 50; i++) {
         s = s.copyWith(at: s.at + 2500, doing: 'Running step $i');
-        dm.heard({'s': s.toJson()});
+        await dm.heard({'s': s.toJson()});
       }
       perf('assistants2', 'whole-chat writes for 50 "doing" lines heard from another device', port.writes, 'writes');
       perf('assistants2', 'characters of JSON made and handed to the store for those 50 lines (a chat of ${port.kept.length ~/ 1000} KB)', port.bytes, 'characters');
@@ -772,55 +784,56 @@ void main() {
       expect(dm.stateOf('m98').doing, 'Running step 49');
       expect(dm.stateOf('m98').at, s.at);
       // The next thing that is kept takes the newest line in with it, and a device opened again still has the task at work.
-      dm.heard({'m': ClaudeMessage(id: 'new', by: ClaudeBy.claude, text: 'Halfway.', at: s.at, root: 'm98', progress: true).toJson()});
+      await dm.heard({'m': ClaudeMessage(id: 'new', by: ClaudeBy.claude, text: 'Halfway.', at: s.at, root: 'm98', progress: true).toJson()});
       expect(port.writes, 1);
       final again = ClaudeDm(_Kept()..kept = port.kept);
+      await again.running.settled;
       expect(again.stateOf('m98').toJson(), s.toJson());
       expect(again.stateOf('m98').status, ClaudeTaskStatus.running);
     });
 
-    test('everything else a device says is kept as it comes, once', () {
-      final (:dm, :port) = _chat(messages: 4);
+    test('everything else a device says is kept as it comes, once', () async {
+      final (:dm, :port) = await _chat(messages: 4);
       var s = const ClaudeTaskState(task: 'm2', status: ClaudeTaskStatus.running, at: 1764850000000, runner: 'Mac', session: 'sess-1', cost: 0.42, doing: 'Starting', heard: 1764800000002);
       var told = 0;
       dm.addListener(() => told++);
-      void keeps(int writes, String what, Map<String, Object?> body) {
+      Future<void> keeps(int writes, String what, Map<String, Object?> body) async {
         port.writes = told = 0;
-        dm.heard((jsonDecode(jsonEncode(body)) as Map).cast<String, Object?>());
+        await dm.heard((jsonDecode(jsonEncode(body)) as Map).cast<String, Object?>());
         expect(port.writes, writes, reason: '$what: written');
         expect(told, 1, reason: '$what: drawn');
       }
 
-      void state(int writes, String what, ClaudeTaskState next) {
-        keeps(writes, what, {'s': (s = next).toJson()});
+      Future<void> state(int writes, String what, ClaudeTaskState next) async {
+        await keeps(writes, what, {'s': (s = next).toJson()});
         expect(dm.stateOf(s.task).toJson(), s.toJson());
-        if (writes > 0) expect(ClaudeDm(_Kept()..kept = port.kept).stateOf(s.task).toJson(), s.toJson(), reason: '$what: on the disk');
+        if (writes > 0) expect((await _reload(port)).stateOf(s.task).toJson(), s.toJson(), reason: '$what: on the disk');
       }
 
       ClaudeTaskState later() => s.copyWith(at: s.at + 1);
-      state(1, 'a state not known before', s);
-      state(0, 'a line of what it is doing', later().copyWith(doing: 'Running make'));
-      state(0, 'the same line again, the task\'s beat', later());
-      state(1, 'what it has cost', later().copyWith(cost: 0.9));
-      state(1, 'its session', later().copyWith(session: 'sess-2'));
-      state(1, 'the words it has been handed', later().copyWith(heard: 1764800000003));
-      state(1, 'the computer it is on', later().copyWith(runner: 'iMac'));
-      state(1, 'waiting for an answer', later().copyWith(status: ClaudeTaskStatus.asking, doing: ''));
-      state(1, 'the same, said again later', later());
-      state(1, 'at work again', later().copyWith(status: ClaudeTaskStatus.running, doing: 'Starting'));
-      state(1, 'done', later().copyWith(status: ClaudeTaskStatus.done, doing: ''));
-      keeps(1, 'a message', {'m': const ClaudeMessage(id: 'n1', by: ClaudeBy.me, text: 'One more', at: 1764850000100).toJson()});
-      keeps(1, 'a task put away', {'a': {'k': 'm2', 'on': 1, 'at': 1764850000200}});
+      await state(1, 'a state not known before', s);
+      await state(0, 'a line of what it is doing', later().copyWith(doing: 'Running make'));
+      await state(0, 'the same line again, the task\'s beat', later());
+      await state(1, 'what it has cost', later().copyWith(cost: 0.9));
+      await state(1, 'its session', later().copyWith(session: 'sess-2'));
+      await state(1, 'the words it has been handed', later().copyWith(heard: 1764800000003));
+      await state(1, 'the computer it is on', later().copyWith(runner: 'iMac'));
+      await state(1, 'waiting for an answer', later().copyWith(status: ClaudeTaskStatus.asking, doing: ''));
+      await state(1, 'the same, said again later', later());
+      await state(1, 'at work again', later().copyWith(status: ClaudeTaskStatus.running, doing: 'Starting'));
+      await state(1, 'done', later().copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      await keeps(1, 'a message', {'m': const ClaudeMessage(id: 'n1', by: ClaudeBy.me, text: 'One more', at: 1764850000100).toJson()});
+      await keeps(1, 'a task put away', {'a': {'k': 'm2', 'on': 1, 'at': 1764850000200}});
       // And what is no newer than what is here is neither written nor drawn.
       port.writes = told = 0;
-      dm.heard({'s': s.copyWith(at: s.at - 1, status: ClaudeTaskStatus.running, doing: 'Late').toJson()});
+      await dm.heard({'s': s.copyWith(at: s.at - 1, status: ClaudeTaskStatus.running, doing: 'Late').toJson()});
       expect([port.writes, told, dm.stateOf('m2').status], [0, 0, ClaudeTaskStatus.done]);
     });
 
     test('what a device is handed because it asked is kept, though it comes as lines do', () async {
-      final (dm: desk, port: deskPort) = _chat(messages: 4);
-      desk.say(desk.stateOf('m2').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
-      desk.say(desk.stateOf('m2').copyWith(doing: 'Running make'), live: true);
+      final (dm: desk, port: deskPort) = await _chat(messages: 4);
+      await desk.say(desk.stateOf('m2').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
+      await desk.say(desk.stateOf('m2').copyWith(doing: 'Running make'), live: true);
       // A device that is new: it has nothing, asks, and is closed.
       final port = _Kept();
       final phone = ClaudeDm(port);
@@ -828,28 +841,32 @@ void main() {
       port.other = desk;
       await phone.ask();
       await Future<void>.delayed(Duration.zero);
-      expect(ClaudeDm(_Kept()..kept = port.kept).stateOf('m2').doing, 'Running make');
-      expect(ClaudeDm(_Kept()..kept = port.kept).stateOf('m2').status, ClaudeTaskStatus.running);
+      expect((await _reload(port)).stateOf('m2').doing, 'Running make');
+      expect((await _reload(port)).stateOf('m2').status, ClaudeTaskStatus.running);
     });
   });
 
   group('assistants3: a task on the computer, followed on the phone', () {
     test('20 lines said by the computer that runs it', () async {
-      final (dm: phone, port: phonePort) = _chat();
-      final (dm: desk, port: deskPort) = _chat();
+      final (dm: phone, port: phonePort) = await _chat();
+      final (dm: desk, port: deskPort) = await _chat();
       deskPort.other = phone;
-      desk.say(desk.stateOf('m98').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
+      await desk.say(desk.stateOf('m98').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
+      await phone.running.settled;
       expect(phone.stateOf('m98').status, ClaudeTaskStatus.running);
       phonePort.writes = phonePort.bytes = deskPort.writes = 0;
       for (var i = 0; i < 20; i++) {
-        desk.say(desk.stateOf('m98').copyWith(doing: 'Running step $i'), live: true);
+        await desk.say(desk.stateOf('m98').copyWith(doing: 'Running step $i'), live: true);
       }
+      await phone.running.settled;
       perf('assistants3', 'whole-chat writes on the phone for 20 lines of the task it follows', phonePort.writes, 'writes');
+      await phone.running.settled;
       perf('assistants3', 'whole-chat writes on the computer that runs it, for the same 20', deskPort.writes, 'writes');
       expect([deskPort.writes, phonePort.writes, phonePort.bytes], [0, 0, 0], reason: 'kept nowhere, on either');
       expect(phone.stateOf('m98').doing, 'Running step 19');
       phonePort.writes = 0;
-      desk.say(desk.stateOf('m98').copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      await desk.say(desk.stateOf('m98').copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      await phone.running.settled;
       perf('assistants3', 'whole-chat writes on the phone for the task\'s end', phonePort.writes, 'writes');
       expect(phonePort.writes, 1);
     });

@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/account/own_things.dart';
@@ -16,7 +16,6 @@ import 'package:ghost_messaging/files/files_store.dart' show FilesStore;
 import 'package:ghost_messaging/inbox/inbox.dart' show InboxNetwork;
 import 'package:ghost_messaging/me/me.dart' show Me, MemoryMeStore;
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show ForwardSecrecy;
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner;
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -25,8 +24,10 @@ import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/texts.dart';
+import 'package:ghost_relay/hub.dart' show Hub;
 
 import 'package:ghost_messaging/wallet/wallet.dart';
+import '../support/hub_pair.dart' show MemoryHub;
 import '../support/wallet_harness.dart' show MemoryVault, testConfig;
 import '../support/direct_world.dart' show PlainCarrier;
 
@@ -250,18 +251,20 @@ class _DriveDevice extends Device implements AccountLeavesDrive {
   Future<void> leaveDrive() => AppAccountProfiles(files: files, networks: const []).leaveDrive();
 }
 
-class _KeptHub extends HubCarrier {
-  _KeptHub(this.d) : super(url: 'ws://127.0.0.1:9/hub', signer: KeysSigner(d.keys));
-  final Device d;
-  final _out = StreamController<Map<String, dynamic>>.broadcast();
-  @override
-  Stream<Map<String, dynamic>> get handles => _out.stream;
-  @override
-  bool sayHandles(Map<String, Object?> what) {
-    d.handles.came(d.connection, (m) => scheduleMicrotask(() => _out.add(Map<String, dynamic>.from(m))), key: d.keys.public);
-    unawaited(d.handles.said(d.connection, what));
-    return true;
+/// Username claims, releases and kept lists use the profile's core link. A Dart sayHandles override cannot see them.
+/// Exercise the real handshake and the same in-memory directory as the test account.
+Future<void> startProfileHub(Device phone) async {
+  final memory = MemoryHub(Hub(handles: phone.handles));
+  final carrier = HubCarrier(url: memory.url, signer: KeysSigner(phone.keys), dial: memory.dial);
+  addTearDown(memory.hub.stop);
+  addTearDown(carrier.stop);
+  await carrier.start();
+  await Me.instance.start(phone.store, ValueNotifier(0), () => carrier);
+  Me.instance.wake();
+  for (var i = 0; i < 1500 && !Me.instance.ready; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
   }
+  expect(Me.instance.ready, isTrue, reason: 'the test identity reached its directory');
 }
 
 void main() {
@@ -358,8 +361,8 @@ void main() {
   test('signed in on a new device by username and password: the same identity, profile and friends, and a clean start', () async {
     final (phone, draft) = await made();
     final fresh = Device(accounts, handles);
-    expect((await fresh.account.findByName('@Maya')).phone, isFalse);
-    await expectLater(fresh.account.signInWithPassword('maya', 'wrong password'), throwsA(isA<AccountError>().having((e) => e.message, 'message', 'That password isn\'t right.')));
+    // Found by the name as anyone may write it, and with no number on the account nothing but the password is asked for.
+    await expectLater(fresh.account.signInWithPassword('@Maya', 'wrong password'), throwsA(isA<AccountError>().having((e) => e.message, 'message', 'That password isn\'t right.')));
     final restore = await fresh.account.signInWithPassword('maya', 'correct horse battery');
     expect(restore.address, draft.address);
     expect(await fresh.account.finish(restore), isTrue);
@@ -371,7 +374,7 @@ void main() {
     final list = await fresh.account.devices();
     expect(list.length, 2);
     expect(list.where((d) => d.here).length, 1);
-    await expectLater(Device(accounts, handles).account.findByName('nobody'), throwsA(isA<AccountError>()));
+    await expectLater(Device(accounts, handles).account.signInWithPassword('nobody', 'correct horse battery'), throwsA(isA<AccountNotFound>()));
   });
 
   test('a verified number: a code texted to it is needed, to that number only', () async {
@@ -379,7 +382,6 @@ void main() {
     await handles.said(phone.connection, {'dir': 'text', 'p': 'phone', 'handle': '+14155550100'});
     await handles.said(phone.connection, {'dir': 'code', 'p': 'phone', 'handle': '+14155550100', 'code': texts.sent['+14155550100']});
     final fresh = Device(accounts, handles);
-    expect((await fresh.account.findByName('maya')).phone, isTrue);
     await expectLater(fresh.account.signInWithPassword('maya', 'correct horse battery'), throwsA(isA<AccountNeedsCode>()));
     await expectLater(fresh.account.textCode('maya', '+1 415 555 0199'), throwsA(isA<AccountError>()));
     await fresh.account.textCode('maya', '(415) 555-0100');
@@ -632,7 +634,7 @@ void main() {
       await running(laptop);
       addTearDown(() async => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
       // The account's lists, as another device kept them.
-      await Me.instance.start(phone.store, ValueNotifier(0), () => _KeptHub(phone));
+      await startProfileHub(phone);
       await Me.instance.keep({'v': 1, 'inbox': {'inbox_gone': 'a chat deleted'}});
       expect((await Me.instance.kept())?['inbox'], isNotNull);
       // The laptop is taken off the account, and a list changes on it.
@@ -640,11 +642,11 @@ void main() {
       await phone.account.removeDevice(theirs.id);
       await laptop.account.check();
       expect([laptop.account.removedHere, laptop.keys.id == phone.keys.id], [true, true], reason: 'it still has the identity');
-      await Me.instance.start(laptop.store, ValueNotifier(0), () => _KeptHub(laptop));
+      await startProfileHub(laptop);
       await expectLater(Me.instance.keep({'v': 1, 'inbox': {}}), throwsA(anything));
       expect(laptop.store.choice('kept_key', ''), isEmpty);
       // The phone, or a device signed in next, reads them.
-      await Me.instance.start(phone.store, ValueNotifier(0), () => _KeptHub(phone));
+      await startProfileHub(phone);
       expect((await Me.instance.kept())?['inbox'], isNotNull, reason: 'the account can no longer open its own lists');
     });
 
@@ -867,11 +869,10 @@ void main() {
     test('standalone account deletion gives up the username and removes both backups and local keys', () async {
       final (phone, draft) = await made();
       phone.store.set('me_username', phone.username);
-      final hub = _KeptHub(phone);
+      await startProfileHub(phone);
       addTearDown(() async => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
-      await Me.instance.start(phone.store, ValueNotifier(0), () => hub);
       expect(Me.instance.username, 'maya');
-      phone.secrets[ForwardSecrecy.secretsName] = 'prekeys';
+      phone.secrets[Switchboard.secretsName] = 'prekeys';
       phone.secrets[CircleKeys.secretsName] = 'circle keys';
       expect(accounts.bytesKept, greaterThan(0));
 
@@ -906,7 +907,7 @@ void main() {
       final (phone, _) = await made();
       final laptop = Device(accounts, handles);
       await laptop.account.finish(await laptop.account.signInWithPassword('maya', 'correct horse battery'));
-      laptop.secrets[ForwardSecrecy.secretsName] = 'prekeys';
+      laptop.secrets[Switchboard.secretsName] = 'prekeys';
       laptop.secrets[CircleKeys.secretsName] = 'circle keys';
       final theirs = (await phone.account.devices()).firstWhere((d) => !d.here);
       await phone.account.removeDevice(theirs.id);
@@ -931,7 +932,7 @@ void main() {
       expect(await phone.account.devices(), hasLength(1));
       final mac = Device(accounts, handles);
       await mac.account.finish(await mac.account.signInWithPassword('maya', 'correct horse battery'));
-      mac.secrets[ForwardSecrecy.secretsName] = 'prekeys';
+      mac.secrets[Switchboard.secretsName] = 'prekeys';
       expect(await mac.account.signOut(everything: true), isTrue);
       expect(mac.wipes, ['signed-out']);
       expect(mac.secrets, isEmpty);

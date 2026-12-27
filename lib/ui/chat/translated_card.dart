@@ -1,6 +1,7 @@
 /// Inline message translations across conversations and the Translate preview.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -31,13 +32,13 @@ class ShownView {
   final bool flipped;
 
   /// There are two wordings to swap, and the plugin has finished its own.
-  bool get canFlip => shown.original != null && !shown.busy;
-  bool get swapped => flipped && canFlip;
-
-  String get bubble => swapped ? shown.original! : shown.text;
-
-  String? get heading => swapped ? (shown.flipNote ?? shown.note) : shown.note;
-  String get word => swapped ? shown.showShown : shown.showOriginal;
+  core.WorkTranslation get _view => core.workTranslation(text: shown.text, original: shown.original,
+      busy: shown.busy, flipped: flipped, note: shown.note, flipNote: shown.flipNote, showShown: shown.showShown, showOriginal: shown.showOriginal);
+  bool get canFlip => _view.canFlip;
+  bool get swapped => _view.swapped;
+  String get bubble => _view.bubble;
+  String? get heading => _view.heading;
+  String get word => _view.word;
 
   void flip() => ShownStore.instance.flip(id);
 

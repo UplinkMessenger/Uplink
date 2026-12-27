@@ -9,6 +9,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/space_store.dart';
 
 class _Hub {
   final Map<String, Map<String, _Route>> rooms = {};

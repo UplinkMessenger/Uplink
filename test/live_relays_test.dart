@@ -12,6 +12,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'support/circle_records.dart';
 
 /// One circle across every one of Uplink's relays, live. An app's connection on each relay, the box's the owner's,
 /// each a new identity; a circle made and joined by
@@ -53,14 +54,14 @@ void main() {
       final owner = people.first;
       final c = (await owner.circles.make(name: 'Relay check ${DateTime.now().millisecondsSinceEpoch}'))!;
       for (final p in people.skip(1)) {
-        p.circles.join(Circle.fromJson(jsonDecode(jsonEncode(owner.circles.bySeed(c.seed)!.toJson())))!);
+        await p.circles.join(circleOf(jsonDecode(jsonEncode(owner.circles.bySeed(c.seed)!.toJson())))!);
       }
       final t1 = DateTime.now();
-      await _until(() => (owner.circles.roomOf(c)?.inboxes.length ?? 0) >= people.length - 1, const Duration(seconds: 60), () {
-        final heard = owner.circles.roomOf(c)?.inboxes.keys.map((k) => k.split(':').first).toSet() ?? {};
-        return 'inboxes unheard from: ${[for (final p in people.skip(1)) if (!heard.contains(p.keys.id)) p.relay.code].join(', ')}';
+      await _until(() => owner.circles.presentIn(c).length >= people.length - 1, const Duration(seconds: 60), () {
+        final here = owner.circles.presentIn(c);
+        return 'not seen: ${[for (final p in people.skip(1)) if (!here.contains(p.keys.id)) p.relay.code].join(', ')}';
       });
-      print('every inbox heard by the owner in ${DateTime.now().difference(t1).inMilliseconds} ms');
+      print('everyone seen by the owner in ${DateTime.now().difference(t1).inMilliseconds} ms');
 
       // Each opens the circle's chat.
       final text = owner.circles.bySeed(c.seed)!.spaces.firstWhere((s) => s.kind == SpaceKind.text);
@@ -84,7 +85,7 @@ void main() {
       for (final room in rooms) {
         final words = 'from ${room.name}';
         sent[words] = DateTime.now();
-        expect(room.send(words), isTrue, reason: room.name);
+        expect(await room.send(words), isTrue, reason: room.name);
       }
       bool allHeard() => rooms.every((r) => sent.keys.every((w) => w == 'from ${r.name}' || heard[r.name]!.containsKey(w)));
       String missing() => [
