@@ -29,9 +29,8 @@ ZonePlace? zonePlaceIn(String table, String zone) => core.hostingPlace(table, zo
 /// This device's zone's place; null where it can't be had.
 ZonePlace? thisDeviceZonePlace() {
   try {
-    var zone = PlatformInfo.environment['TZ']?.replaceFirst(':', '');
-    if (zone == null || !zone.contains('/')) {
-      zone = null;
+    var zone = core.hostingZoneEnv(PlatformInfo.environment['TZ']);
+    if (zone == null) {
       final link = Link('/etc/localtime');
       if (link.existsSync()) zone = zoneOfLink(link.targetSync());
       final named = File('/etc/timezone');

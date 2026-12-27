@@ -53,8 +53,8 @@ class ClaudeAgent {
     required this.shell,
     this.browser,
     this.share,
-    this.maxRounds = 250,
-  });
+    int? maxRounds,
+  }) : maxRounds = maxRounds ?? limits.rounds;
 
   final ClaudeApiSend send;
   final String key;

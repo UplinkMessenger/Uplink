@@ -907,7 +907,7 @@ class Voice extends ChangeNotifier {
     final room = _hangouts[c.seed];
     if (room == null) return 0;
     // Asked of those that mention anyone each time: the usernames it hangs on are learned as they are said.
-    if (but == null) return _unreadOf(c, room).naming.where(room.mentionsMe).length;
+    if (but == null) return room.mentionsIn(_unreadOf(c, room).naming);
     return _filtered(c, room, but).naming.length;
   }
 

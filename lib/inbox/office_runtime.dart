@@ -5,11 +5,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:uplink_core/uplink_core.dart' as core;
+
 export 'inbox_models.dart';
 
 /// One provider can read and update only its own session.
 class AdapterSession {
-  AdapterSession(String provider, [this._session = '', this._save]) : _key = '${provider}_session';
+  AdapterSession(String provider, [this._session = '', this._save]) : _key = core.officePlan(id: provider, client: '', temp: '').key;
   final String _key;
   String _session;
   final void Function(String)? _save;

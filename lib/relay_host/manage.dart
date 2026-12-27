@@ -28,13 +28,15 @@ import '../platform_info.dart';
 ///   and takes back `{"t":"manage-said","h":n,"m":<answer>}`, `h` its own handle for the device that asked.
 abstract final class ManageOp {
   static final rules = core.hostingManageRules();
-  static const pair = 'pair', getLimits = 'get-limits', setLimits = 'set-limits', stats = 'stats', pause = 'pause', resume = 'resume', setGrants = 'set-grants';
-  static const all = {pair, getLimits, setLimits, stats, pause, resume, setGrants};
+  static final _ops = _relayRules.ops;
+  static final pair = _ops.pair, getLimits = _ops.getLimits, setLimits = _ops.setLimits, stats = _ops.stats, pause = _ops.pause, resume = _ops.resume, setGrants = _ops.setGrants;
+  static final all = Set<String>.unmodifiable({pair, getLimits, setLimits, stats, pause, resume, setGrants});
 }
 
 /// How old (or how far ahead) a request may be, and how many nonces are remembered against a replay.
-const manageWindow = Duration(minutes: 5);
-const manageNonces = 4096;
+final _relayRules = core.hostingRelayRules();
+final manageWindow = Duration(milliseconds: _relayRules.window);
+final manageNonces = _relayRules.nonces;
 
 /// The contracts' canonical JSON as bytes: keys sorted at every depth, no spaces (as packages/uplink_plugin_kit/lib/canonical.dart
 /// makes it, which brings in the app; this half must not).
@@ -114,7 +116,8 @@ class PairingSlot {
   final Directory dir;
   final DateTime Function() _now;
 
-  static const fileName = 'pairing.json', lasts = Duration(minutes: 30), tries = 5;
+  static const fileName = 'pairing.json';
+  static final lasts = Duration(milliseconds: _relayRules.lasts), tries = _relayRules.tries;
 
   File get _file => File('${dir.path}${PlatformInfo.pathSeparator}$fileName');
 
@@ -191,7 +194,8 @@ class ManagersBook {
 
   final Directory dir;
 
-  static const fileName = 'managers.json', most = 8;
+  static const fileName = 'managers.json';
+  static final most = _relayRules.devices;
 
   File get _file => File('${dir.path}${PlatformInfo.pathSeparator}$fileName');
 

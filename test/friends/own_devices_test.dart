@@ -55,6 +55,32 @@ void main() {
   });
 
   group('another device is vouched for', () {
+    test('reads only the device callbacks needed for the answer', () async {
+      final reads = <String>[];
+      String read(String what) {
+        reads.add(what);
+        return what;
+      }
+
+      final own = OwnDevices(
+        address: () => read('address'),
+        device: () => 'device',
+        name: () => 'name',
+        holdsKey: () => read('holds').isNotEmpty,
+        linked: () => {read('linked')},
+        phoneAddress: () => read('paired'),
+        listed: (_, _, _) async => read('roster'),
+      );
+      expect(own.here, (device: 'device', name: 'name'));
+      expect(reads, ['address']);
+      reads.clear();
+      expect(await own.vouch('', 'hub'), isNull);
+      expect(await own.vouch('device', ''), isNull);
+      expect(reads, isEmpty);
+      expect(await own.vouch('device', 'hub'), 'roster');
+      expect(reads, ['address', 'roster']);
+    });
+
     test('where the relay has it on the account\'s list under the name the hub says sent the asking', () async {
       onList[('acct-matt', 'device-mac', 'hub-mac')] = 'Matt\'s Mac';
       final phone = devices(address: 'acct-matt', holdsKey: true);

@@ -67,7 +67,7 @@ class RelayStats {
   /// oldest thing kept came.
   final int given, historyBytes, filesBytes, heldBytes;
   final DateTime? oldestKept;
-  int get used => historyBytes + filesBytes + heldBytes;
+  int get used => core.hostingTotal([historyBytes, filesBytes, heldBytes]);
 
   /// What each room keeps on disk, and what it moved this month both ways, by room hash.
   final Map<String, int> diskByRoom, trafficByRoom;
@@ -169,8 +169,8 @@ class RelayStats {
   }
 
   /// [hashes]' share of disk and of the month's traffic: a circle's rooms together.
-  int diskOf(Iterable<String> hashes) => hashes.fold(0, (n, h) => n + (diskByRoom[h] ?? 0));
-  int trafficOf(Iterable<String> hashes) => hashes.fold(0, (n, h) => n + (trafficByRoom[h] ?? 0));
+  int diskOf(Iterable<String> hashes) => core.hostingTotal([for (final hash in hashes) diskByRoom[hash]]);
+  int trafficOf(Iterable<String> hashes) => core.hostingTotal([for (final hash in hashes) trafficByRoom[hash]]);
 }
 
 /// What the dashboard's activity log says happened: no member's name or address, a circle's name at most.
@@ -199,7 +199,7 @@ class RelayActivity {
   final String? circle;
 
   /// The most lines kept.
-  static const most = 50;
+  static final most = core.hostingRelayRules().events;
 
   Map<String, Object?> toJson() => {'at': at.millisecondsSinceEpoch, 'e': event.name, 'c': ?circle};
 

@@ -648,6 +648,28 @@ void main() {
     await waitForCleanup(tester, VaultHost.waitForClose(account));
   }
 
+  test('vault peer refresh failures leave the next request available', () async {
+    final v = await Vault.unlock(owner, _RemoteStore());
+    try {
+      var checked = 0;
+      var sent = 0;
+      final client = VaultExchange(v, (id) {
+        if (++checked == 2) throw StateError('unavailable');
+        return id == bob;
+      }, (_, _) async {
+        sent++;
+      });
+      await expectLater(client.request(bob, 'invalid'), throwsStateError);
+      final before = checked;
+      await expectLater(client.request(bob, 'invalid'), deniedAccess);
+      expect(checked, greaterThan(before));
+      await client.receive(bob, {'op': Object()});
+      expect(sent, 0);
+    } finally {
+      await v.close();
+    }
+  });
+
   test('a successful first save survives a temporarily unavailable confirmation read', () async {
     var unavailable = false;
     final initial = DeviceStore(

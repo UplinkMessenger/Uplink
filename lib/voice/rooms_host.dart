@@ -70,7 +70,8 @@ mixin RoomsHost implements Host {
 
   /// Keeps every space as an earlier version of the app does, where that was not done for a while ([after]) or something was
   /// deleted since.
-  Future<void> keepOldSpaces({Duration after = const Duration(hours: 1)}) async {
+  Future<void> keepOldSpaces({Duration? after}) async {
+    after ??= Duration(milliseconds: spaceComposerLimits().backupMs);
     for (final room in [..._rooms.values]) {
       await room.keepOld(after);
     }

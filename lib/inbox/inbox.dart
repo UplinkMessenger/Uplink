@@ -110,6 +110,9 @@ class Inbox {
     return [for (final i in indices) networks[i]];
   }
 
+  /// The networks currently offered by this build.
+  List<InboxNetwork> get available => _subset(LinkedSubset.available);
+
   /// The networks signed in, whose chats the list shows.
   List<InboxNetwork> get ready => _subset(LinkedSubset.ready);
 

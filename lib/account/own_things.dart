@@ -29,10 +29,10 @@ abstract final class OwnThings {
   /// out of. Nothing happens where that is the same one, or there was none: what a person set up before they made their
   /// account goes into it. [identity] is who [address] is. Whether another account was here.
   static bool turnTo(MeStore store, String address, {String? was, String identity = ''}) {
-    final pieces = [
-      for (final piece in CosmeticCatalog.all)
-        if (piece.choices.isNotEmpty) piece.id,
-    ];
+    final pieces = core.accountChoicePieces(
+      [for (final piece in CosmeticCatalog.all) piece.id],
+      [for (final piece in CosmeticCatalog.all) piece.choices.length],
+    );
     final (:other, :to, :changedOwner) = core.ownThingsTurn(kept: _kept(store), pieces: pieces, address: address, was: was, me: identity);
     turned |= changedOwner;
     _keep(store, to);

@@ -322,15 +322,16 @@ class Account extends ChangeNotifier {
     if (!_in(here)) throw AccountError('This device is not signed in.');
     final request = rust.entryApproval(ask: ask._wire, address: here, yes: ok, at: _now, identity: identity);
     if (request == null) throw AccountError("This device's identity could not be read.");
-    var answered = true;
+    var unanswered = false;
     try {
       await relay.ask(_message(request));
     } on AccountUnanswered {
-      answered = false;
+      unanswered = true;
       rethrow;
     } finally {
-      if (answered) {
-        _waiting = rust.entryWaiting(was: _waiting, said: null, address: address, over: ask.req, now: _now);
+      final next = rust.entryAnswerResult(was: _waiting, request: ask.req, unanswered: unanswered, now: _now);
+      if (next != null) {
+        _waiting = next;
         notifyListeners();
       }
     }

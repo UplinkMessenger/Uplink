@@ -91,12 +91,12 @@ class WalletApp {
   String pairLink(String uri) => core.walletPairLink(universal, uri);
 
   /// The wallets offered by name on a phone. Any other is paired with the QR code or the copied link.
-  static const known = [WalletApp('MetaMask', 'https://metamask.app.link'), WalletApp('Trust Wallet', 'https://link.trustwallet.com'), WalletApp('Rainbow', 'https://rnbwapp.com')];
+  static final known = List<WalletApp>.unmodifiable([for (final app in walletCatalog.apps) WalletApp(app.name, app.universal)]);
 
   /// Wallets named on the Wallet page as ones that connect (GMFB-129, tintin: "add option to connect to coinbase wallet,
   /// binance, kraken, ...?"; Matt: name them in the connect sheet): each pairs over WalletConnect, by the QR code or the
   /// copied link, as any other does. Exchange accounts are not wallets and cannot.
-  static const worksWith = ['Coinbase Wallet', 'MetaMask', 'Phantom', 'Trust Wallet', 'Binance Wallet', 'Kraken Wallet', 'OKX Wallet', 'Rainbow', 'Ledger Live'];
+  static final worksWith = List<String>.unmodifiable(walletCatalog.worksWith);
 }
 
 class Wallet extends ChangeNotifier {
@@ -166,7 +166,7 @@ class Wallet extends ChangeNotifier {
 
   late final payments = Payments(this);
   late final book = WalletBook(this);
-  late final line = WalletLine._(_dial, tell);
+  late final line = WalletLine(_dial, tell);
 
   /// Whether the core has it: enough for what cards say.
   bool get isBegun => _part != null;
@@ -314,7 +314,10 @@ class Wallet extends ChangeNotifier {
   List<WalletAsset> assetsOn(WalletChain chain) => [for (final id in core.walletAssets(usingOwn, chain.id)) WalletAsset.ofId(id)!];
 
   /// The address to tell a friend; null with no wallet.
-  WalletAddress? get shareable => switch (chains.firstOrNull) { final chain? => WalletAddress(address: addressOn(chain)!, chains: [chain.id]), _ => null };
+  WalletAddress? get shareable => switch (core.walletSharing(_is?.chain, _is?.address)) {
+    final card? => WalletAddress(address: card.address, chains: card.chains),
+    _ => null,
+  };
 
   // The line to WalletConnect.
 
@@ -492,10 +495,8 @@ class Wallet extends ChangeNotifier {
   /// signs at once. Nothing is sent or spent. Throws a [WalletError].
   Future<WalletSignature> signMessage(String text) async {
     await load();
-    final chain = chains.firstOrNull;
     try {
-      final signature = await seat.money<String>((it, number) => it.walletSignText(number, text));
-      return WalletSignature(chain: chain!, address: addressOn(chain)!, signature: signature);
+      return await seat.money<WalletSignature>((it, number) => it.walletSignText(number, text));
     } on MoneyFault catch (it) {
       throw _peerError(it, null);
     }
@@ -519,38 +520,51 @@ class Wallet extends ChangeNotifier {
 
 /// The line to WalletConnect's relay, of which the core has one at a time.
 class WalletLine {
-  WalletLine._(this._dial, this._tell);
+  WalletLine(this._dial, this._tell);
   final HubDial _dial;
   final Future<void> Function(Future<void> Function(core.Core it) turn) _tell;
 
   HubLink? _link;
+  StreamSubscription<Object>? _heard;
 
-  /// The number that the core knows it by; 0 where there is none.
+  // A restarted core may reuse a line number while a dial from the previous run is still pending.
+  Object? _attempt;
   int _line = 0;
 
   Future<void> dial(int line, String url) async {
+    lost();
+    final attempt = _attempt = Object();
     _line = line;
     final HubLink link;
     try {
       link = await _dial(url);
     } catch (e) {
-      // One that was reached and wouldn't have this app: a project it doesn't know, or an allowlist this app isn't on.
+      if (attempt != _attempt) return;
+      lost();
       return _tell((it) => it.walletClosed(line: line, turnedAway: core.walletDialRefused(dialProblem(e))));
     }
-    if (line != _line) return link.close();
+    if (attempt != _attempt) return link.close().catchError((_) {});
     _link = link;
-    link.said.listen((words) => words is String ? unawaited(_tell((it) => it.walletHeard(line, words))) : null, onError: (_) {}, onDone: () {
-      if (line == _line) unawaited(_tell((it) => it.walletClosed(line: line, code: link is HubLinkEnd ? (link as HubLinkEnd).closeCode : null, turnedAway: false)));
-    });
+    _heard = link.said.listen((words) {
+      if (identical(link, _link) && words is String) unawaited(_tell((it) => it.walletHeard(line, words)));
+    }, onError: (_) => _dropped(link), onDone: () => _dropped(link), cancelOnError: true);
     await _tell((it) => it.walletOpened(line));
   }
 
+  void _dropped(HubLink link) {
+    if (!identical(_link, link)) return;
+    final line = _line, code = link is HubLinkEnd ? (link as HubLinkEnd).closeCode : null;
+    lost();
+    unawaited(_tell((it) => it.walletClosed(line: line, code: code, turnedAway: false)));
+  }
+
   void say(int line, String words) {
-    if (line != _line) return;
+    final link = _link;
+    if (line != _line || link == null) return;
     try {
-      _link?.say(words);
+      link.say(words);
     } catch (_) {
-      // It closed: that is told by itself.
+      _dropped(link);
     }
   }
 
@@ -560,7 +574,11 @@ class WalletLine {
 
   void lost() {
     _line = 0;
-    unawaited(_link?.close());
+    _attempt = null;
+    final link = _link;
     _link = null;
+    unawaited(_heard?.cancel().catchError((_) {}));
+    _heard = null;
+    unawaited(link?.close().catchError((_) {}));
   }
 }

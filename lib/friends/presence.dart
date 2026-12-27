@@ -39,11 +39,11 @@ class Presence {
   /// username); or someone this phone shares keys with, by their number: the id the encryption record for that number
   /// names (Friends.idOf), never whoever the routes happen to hold under it (a member of a group, under a number its
   /// admin wrote). Both found in review, 2026-11-23. Null for anyone else.
-  static String? ghostIdOf(String address) {
-    if (address.startsWith('@')) return Buddies.instance.standingFor(address)?.id;
-    if (address.contains(':')) return null;
-    return Friends.instance.idOf(address);
-  }
+  static String? ghostIdOf(String address) => switch (core.friendPresenceLookup(address)) {
+    .username => Buddies.instance.standingFor(address)?.id,
+    .phone => Friends.instance.idOf(address),
+    .other => null,
+  };
 
   /// Whether the install named [id] is on our own system now, or when it was last seen, as the relay's hub says: by
   /// its name, for whoever is known by it already (one of the routes' people, a friend by username).
@@ -60,8 +60,10 @@ class Presence {
   static InboxPresence? of(String address) {
     final id = ghostIdOf(address);
     final ghost = id == null ? null : ofId(id);
-    final other = Inbox.instance.presenceOfAddress(address);
     core.PersonPresence? asSeen(InboxPresence? p) => p == null ? null : (online: p.online, busy: p.busy, away: p.away, seen: p.lastSeen?.microsecondsSinceEpoch);
-    return core.friendPresence(own: asSeen(ghost), other: asSeen(other), apart: false) ? ghost : other;
+    final own = asSeen(ghost);
+    if (own != null && core.friendLivePresence(own)) return ghost;
+    final other = Inbox.instance.presenceOfAddress(address);
+    return core.friendPresence(own: own, other: asSeen(other), apart: false) ? ghost : other;
   }
 }

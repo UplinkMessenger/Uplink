@@ -327,12 +327,13 @@ class ClaudeDm extends ChangeNotifier {
     effort: effort,
   ));
 
-  static const mostTextWithFiles = 8000;
-  static const readyFor = Duration(seconds: 75);
-  static const readyEvery = Duration(seconds: 30);
+  static final limits = core.assistantLimits();
+  static final mostTextWithFiles = limits.caption;
+  static final readyFor = Duration(milliseconds: limits.readyFor);
+  static final readyEvery = Duration(milliseconds: limits.ready);
 
   /// How long a running task's computer may say nothing before it is taken for gone ([quietFor]): several of its beats.
-  static const quietAfter = Duration(seconds: 90);
+  static final quietAfter = Duration(milliseconds: limits.quiet);
 
   /// How long nothing has been heard of a running task, where that is longer than [quietAfter]; null where it is not
   /// running, or its computer is heard from.

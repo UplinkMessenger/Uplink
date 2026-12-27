@@ -35,7 +35,10 @@ abstract final class ChainRpc {
 
   static Future<WebSaid> _http(Uri url, String body, {required bool straight}) async {
     final limit = chainReadLimit(straight);
-    final client = HttpClient()..connectionTimeout = Duration(milliseconds: limit.ms);
+    final within = Duration(milliseconds: limit.ms);
+    final client = HttpClient()..connectionTimeout = within;
+    // Release the socket too when the core stops waiting, even halfway through a body.
+    final close = Timer(within, () => client.close(force: true));
     try {
       final asked = await client.postUrl(url), bytes = utf8.encode(body);
       asked
@@ -49,6 +52,7 @@ abstract final class ChainRpc {
       }
       return (status: said.statusCode, body: read.takeBytes(), passed: said.headers.value(relayPassHeader));
     } finally {
+      close.cancel();
       client.close(force: true);
     }
   }

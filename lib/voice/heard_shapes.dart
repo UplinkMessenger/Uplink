@@ -5,7 +5,6 @@
 library;
 
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -18,7 +17,7 @@ import 'voice_shape.dart';
 abstract final class HeardShapes {
   /// The shapes read out of sounds on this device since it was opened, by the sound's own name: the newest [_most].
   static final _heard = <String, VoiceShape>{};
-  static const _most = 200;
+  static final _most = VoiceShape.limits.cached;
   static VoiceShape? of(String key) => _heard[key];
 
   /// [shape] as if it had been read out of the sound [key], for a picture or a test.
@@ -28,7 +27,7 @@ abstract final class HeardShapes {
   static const _channel = MethodChannel('ghost/scribe');
 
   /// The biggest file looked into: some minutes of a voice. A song would be hundreds of megabytes once it is samples.
-  static const biggest = 4 * 1024 * 1024;
+  static final biggest = VoiceShape.limits.largest;
 
   /// Reads the shape of the sound in the file at [path], which the person has played, and keeps it as [key]. Null where
   /// this device can't, or there is no reading it.
@@ -42,10 +41,11 @@ abstract final class HeardShapes {
       final raw = '${dir.path}/sound.raw';
       final got = await _channel.invokeMethod<Map>('decode', {'path': path, 'track': 0, 'out': raw});
       final rate = (got?['rate'] as num?)?.toInt() ?? RecordingPlayback.rate, channels = (got?['channels'] as num?)?.toInt() ?? 1;
-      final each = math.max<int>(1, rate) * math.max<int>(1, channels);
-      final sound = await core.waveform(path: raw, header: 0, step: math.max(1, each ~/ 10));
-      if (sound.peaks.isEmpty) return null;
-      final shape = VoiceShape.of(sound.peaks, Duration(milliseconds: sound.samples * 1000 ~/ each));
+      final plan = core.spaceWavePlan(rate, channels);
+      final sound = await core.waveform(path: raw, header: 0, step: plan.step);
+      final wave = core.spaceWaveHeard(peaks: sound.peaks, samples: sound.samples, each: plan.each);
+      if (wave == null) return null;
+      final shape = VoiceShape.from(wave);
       _heard[key] = shape;
       while (_heard.length > _most) {
         _heard.remove(_heard.keys.first);

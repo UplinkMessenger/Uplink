@@ -32,7 +32,7 @@ class HangoutStore {
     return [for (final it in await seat.spaces.roomMessages(space, _lastMost)) HangoutMessage.of(it)];
   }
 
-  static const _lastMost = 500;
+  static final _lastMost = spaceComposerLimits().preview;
 }
 
 /// The device's core. An earlier version kept a space's messages in a file (`<space>.json`, and what came since in

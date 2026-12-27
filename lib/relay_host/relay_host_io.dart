@@ -200,7 +200,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   /// Whether this device can host a relay: a computer, or an Android phone. Not an iPhone (an app there is stopped as
   /// soon as it is put away, and may not listen for others), not a browser.
-  static bool get canHost => !PlatformInfo.isWeb && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux || PlatformInfo.isAndroid);
+  static bool get canHost => hostingPlatform(
+    web: PlatformInfo.isWeb, mac: PlatformInfo.isMacOS, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux, android: PlatformInfo.isAndroid,
+  );
 
   static bool get _inTest => PlatformInfo.environment.containsKey('FLUTTER_TEST');
 
@@ -1000,7 +1002,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     if (hub != null && node != null) hub.names.add(node);
     // The link helpers its device's Direct knows now, named to those who sign in from here on: a relay started before
     // any were known (Direct off, or never on) named none, and joiners over Direct had nothing to find it by.
-    if (hub != null && p2p.helpers.isNotEmpty && !listEquals(hub.helpers, Hub.linkHelpers(p2p.helpers))) hub.helpers = _helpers();
+    if (hub != null && hostingNewHelpers(p2p.helpers.isNotEmpty, listEquals(hub.helpers, Hub.linkHelpers(p2p.helpers)))) hub.helpers = _helpers();
     _notifyIfChanged();
   }
 
@@ -1020,14 +1022,14 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   }
 
   void _takeHop(P2pStream s, P2p p2p) {
-    if (!hostingBridge(active: _bridges.length, connected: _bridges.any((b) => b.incoming.nodeId == s.nodeId), enabled: limits?.directWhenDown == true)) {
+    if (!hostingAllowHop(active: [for (final b in _bridges) b.incoming.nodeId], from: s.nodeId, enabled: limits?.directWhenDown == true)) {
       unawaited(s.close().catchError((Object _) {}));
       return;
     }
     final bridge = CircleBridge(s);
     _bridges.add(bridge);
     unawaited(bridge.run(_circleTarget, (node) {
-      final helper = p2p.helpers.firstOrNull;
+      final helper = hostingHint(p2p.helpers);
       return p2p.node.open(node, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: Duration(milliseconds: _timings.dial));
     }).whenComplete(() => _bridges.remove(bridge)));
   }

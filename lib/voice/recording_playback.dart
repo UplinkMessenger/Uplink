@@ -104,7 +104,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   static const _channel = MethodChannel('ghost/scribe');
 
   /// Samples a second in every decoded track: positions and lengths here are counted in them.
-  static const rate = 48000;
+  static final rate = _storage.rate;
 
   @override
   final RecordingMeter meter = RecordingMeter();
@@ -184,9 +184,9 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
       if (keys.isEmpty) throw StateError('This recording has no voices of its own to mix.');
       final dir = folderFor(recording)..createSync(recursive: true);
       // What a saving left that the app's end cut off.
-      for (final left in dir.listSync().whereType<Directory>()) {
-        final name = left.path.split(RegExp(r'[/\\]')).last;
-        if (name.startsWith('save-') && !_savings.contains(name)) _delete(left);
+      final folders = dir.listSync(followLinks: false).whereType<Directory>().toList();
+      for (final index in core.recordingAbandoned([for (final dir in folders) dir.path], _savings.toList())) {
+        _delete(folders[index]);
       }
       final made = File(recording.path).lastModifiedSync();
       final prepared = <List<double>>[];
@@ -195,7 +195,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         if (_disposed && _openings[recording.id] != this) break;
         final voice = '${dir.path}/${keys[i]}', f = File('$voice.wav');
         // Opened before, or begun: what is there of it is looked at first.
-        if (_endings.any((e) => File('$voice$e').existsSync())) await _tidy(voice, made);
+        if (_storage.endings.any((e) => File('$voice$e').existsSync())) await _tidy(voice, made);
         making = voice;
         final List<double> peaks;
         // Decoded before, from this same file: used as it is.
@@ -219,7 +219,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         return;
       }
       meter.load({for (var i = 0; i < keys.length; i++) keys[i]: prepared[i]});
-      length = _voices.fold<int>(0, (n, p) => math.max(n, (File(p).lengthSync() - _wavHeader) ~/ 2));
+      length = core.recordingSamples([for (final p in _voices) File(p).lengthSync()]);
       for (final wav in _voices) {
         final player = playerForTest?.call() ?? VoicePlayer.make();
         await player.open(wav);
@@ -515,16 +515,14 @@ class _AvVoice implements VoicePlayer {
 }
 
 /// The bytes before the samples in a voice's WAV.
-const _wavHeader = 44;
+final _storage = core.recordingStorage();
+final _wavHeader = _storage.header;
 
 void _delete(FileSystemEntity left) {
   try {
     if (left.existsSync()) left.deleteSync(recursive: true);
   } catch (_) {}
 }
-
-/// How each file ends that a voice has, or had, while it is made and after: all that [_tidy] looks at.
-const _endings = ['.wav', '.pcm', '.raw', '.part.wav', '.part.wav.pcm'];
 
 /// Leaves nothing of the voice kept at [voice] (its path, without an ending) but its WAV, and that only if it can be
 /// used as it is: whole, and no older than the recording, which was [made] then.
@@ -533,7 +531,7 @@ const _endings = ['.wav', '.pcm', '.raw', '.part.wav', '.part.wav.pcm'];
 /// the WAV made of them. Where the app ended before the WAV was whole, it is made of them here. With the `.raw` still
 /// there they had not all been copied, and a WAV may have been made since of those that had: nothing of it is used.
 Future<void> _tidy(String voice, DateTime made) async {
-  final wav = File('$voice.wav'), pcm = File('$voice.pcm'), raw = File('$voice.raw'), part = File('$voice.part.wav');
+  final wav = File('$voice.wav'), pcm = File('$voice.pcm'), raw = File('$voice.raw');
   final cut = raw.existsSync();
   bool since(File file) => file.existsSync() && !file.lastModifiedSync().isBefore(made);
   core.RecordingCache inspect() {
@@ -544,13 +542,19 @@ Future<void> _tidy(String voice, DateTime made) async {
       pcm: !cut && since(pcm) ? pcm.lengthSync() : 0,
     );
   }
-  if (inspect().build) {
-    await core.voiceWav(raw: pcm.path, rate: RecordingPlayback.rate, channels: 1, wav: wav.path);
+  var plan = inspect();
+  if (plan.build) {
+    try {
+      await core.voiceWav(raw: pcm.path, rate: RecordingPlayback.rate, channels: 1, wav: wav.path);
+    } finally {
+      // Leave the source PCM for a retry if writing or renaming the WAV failed.
+      _delete(File('$voice${plan.temporary}'));
+    }
+    plan = inspect();
   }
-  // It has to go, or it would be taken for the voice; and the `.raw` last, as it is what tells of the others.
-  if (wav.existsSync() && !inspect().keep) wav.deleteSync();
-  for (final left in [pcm, part, File('${part.path}.pcm'), raw]) {
-    _delete(left);
+  if (!plan.keep && wav.existsSync()) wav.deleteSync();
+  for (final suffix in plan.discard) {
+    _delete(File('$voice$suffix'));
   }
 }
 
@@ -558,7 +562,7 @@ Future<void> _tidy(String voice, DateTime made) async {
 int _dataSize(File wav) {
   final file = wav.openSync();
   try {
-    return ByteData.sublistView(file.readSync(_wavHeader)).getUint32(40, Endian.little);
+    return core.recordingDataSize(file.readSync(_wavHeader)) ?? (throw const FormatException('Incomplete WAV header'));
   } finally {
     file.closeSync();
   }

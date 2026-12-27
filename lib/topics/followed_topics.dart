@@ -358,10 +358,8 @@ class FollowedTopics {
       final c = await Sms.instance.conversation(thread, localOnly: true);
       if (c == null || !TopicSource.readable(c)) return {};
       final messages = await Sms.instance.messages(thread, limit: textLimit, localOnly: true);
-      return {
-        for (final m in messages)
-          if (keys.contains(m.key)) m.key: TopicSource.text(c, m),
-      };
+      final positions = core.topicTextRows(keys.toList(), [for (final m in messages) m.key]);
+      return {for (final i in positions) messages[i].key: TopicSource.text(c, messages[i])};
     } catch (_) {
       return {};
     }
@@ -380,6 +378,7 @@ class FollowedTopics {
       texts[entry.chat] = await _readThread(entry.id, entry.messages.toSet());
     }
     for (final entry in lookups.chats) {
+      if (!active) return {};
       final n = Inbox.instance.named(entry.network), chat = entry.chat;
       if (n == null || n.holds(chat)) continue;
       n.messagesOf(chat);
@@ -388,35 +387,42 @@ class FollowedTopics {
     if (!active) return {};
     final rows = <String, TopicSource?>{};
     final transcripts = <String, Transcript?>{};
-    for (final ref in refs) {
-      final s = ref.provider == 'text' ? (texts[ref.chat]?[ref.message]) : _held(ref, transcripts);
-      rows[ref.id] = s?.ref.id == ref.id ? s : null;
+    for (final (i, ref) in refs.indexed) {
+      final candidates = switch (lookups.kinds[i]) {
+        core.TopicLookupKind.text => [texts[ref.chat]?[ref.message]],
+        core.TopicLookupKind.space => [_space(ref)],
+        core.TopicLookupKind.call => _moments(ref, transcripts),
+        core.TopicLookupKind.linked => [_linked(ref)],
+      };
+      final match = core.topicMatchSource(ref.id, [for (final source in candidates) source?.ref.id]);
+      rows[ref.id] = match == null ? null : candidates[match];
     }
     return rows;
   }
 
-  TopicSource? _held(TopicRef ref, Map<String, Transcript?> transcripts) {
-    if (ref.provider == 'space') {
-      final c = Voice.instance.channels.where((c) => c.hangout && c.chatRoom == ref.chat).firstOrNull;
-      if (c == null) return null;
-      final m = Voice.instance.messagesIn(c).where((m) => m.id == ref.message).firstOrNull;
-      return m == null ? null : TopicSource.inSpace(c, m);
-    } else if (ref.provider == 'call') {
-      final r = CallRecorder.instance.kept.where((r) => r.id == ref.chat).firstOrNull;
-      if (r == null) return null;
-      final transcript = transcripts.putIfAbsent(r.id, () => CallScribe.instance.of(r));
-      for (final line in transcript?.lines ?? const <SaidLine>[]) {
-        if (r.at.add(line.start).millisecondsSinceEpoch != ref.at) continue;
-        final source = TopicSource.moment(r, line);
-        if (source?.ref.id == ref.id) return source;
-      }
-      return null;
-    } else {
-      final n = Inbox.instance.named(ref.provider);
-      if (n == null || n.state != InboxState.ready) return null;
-      final m = n.shownMessages(ref.chat).where((m) => m.id == ref.message).firstOrNull;
-      return m == null ? null : TopicSource.linked(n, ref.chat, m);
-    }
+  TopicSource? _space(TopicRef ref) {
+    final c = Voice.instance.channels.where((c) => c.hangout && c.chatRoom == ref.chat).firstOrNull;
+    if (c == null) return null;
+    final m = Voice.instance.messagesIn(c).where((m) => m.id == ref.message).firstOrNull;
+    return m == null ? null : TopicSource.inSpace(c, m);
+  }
+
+  List<TopicSource?> _moments(TopicRef ref, Map<String, Transcript?> transcripts) {
+    final r = CallRecorder.instance.kept.where((r) => r.id == ref.chat).firstOrNull;
+    if (r == null) return const [];
+    final transcript = transcripts.putIfAbsent(r.id, () => CallScribe.instance.of(r));
+    final lines = transcript?.lines ?? const <SaidLine>[];
+    final positions = core.topicMoments(
+      recordedUs: r.at.microsecondsSinceEpoch, offsetsUs: [for (final line in lines) line.start.inMicroseconds], at: ref.at,
+    );
+    return [for (final i in positions) TopicSource.moment(r, lines[i])];
+  }
+
+  TopicSource? _linked(TopicRef ref) {
+    final n = Inbox.instance.named(ref.provider);
+    if (n == null || n.state != InboxState.ready) return null;
+    final m = n.shownMessages(ref.chat).where((m) => m.id == ref.message).firstOrNull;
+    return m == null ? null : TopicSource.linked(n, ref.chat, m);
   }
 
   Future<bool> attach(String name, TopicRef ref, {bool suggestion = false}) async =>

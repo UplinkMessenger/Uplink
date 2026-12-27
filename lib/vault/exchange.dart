@@ -36,15 +36,15 @@ class VaultExchange {
   final void Function(DeliveryView?)? onUpdate;
   final void Function()? onSpent;
   final void Function(String)? onShut;
-  final _peers = <String>{};
+  List<String> _peers = const [];
   late final StreamSubscription<String> _handed;
   Completer<DeliveryView>? _first;
   bool _closed = false;
 
   Future<void> friends(Iterable<String> peers) {
-    _peers.addAll(peers);
-    _peers.removeWhere((id) => !verified(id));
-    return vault.running.vaultFriends(_peers.toList());
+    final candidates = [..._peers, ...peers];
+    _peers = core.vaultPeers(candidates, candidates.map(verified).toList());
+    return vault.running.vaultFriends(_peers);
   }
 
   void _show(String text) {
@@ -67,12 +67,13 @@ class VaultExchange {
     if (_closed || _first != null || !verified(peer)) denied();
     final first = _first = Completer<DeliveryView>();
     first.future.ignore();
-    await friends([peer]);
-    if (_closed || !await vault.running.vaultLook(peer, grant)) {
-      _first = null;
-      denied();
+    try {
+      await friends([peer]);
+      if (_closed || !verified(peer) || !await vault.running.vaultLook(peer, grant)) denied();
+      return await first.future;
+    } finally {
+      if (identical(_first, first)) _first = null;
     }
-    return first.future;
   }
 
   Future<bool> deliver(String peer, Json packet) async {
@@ -87,9 +88,13 @@ class VaultExchange {
 
   Future<void> receive(String peer, Json packet) async {
     if (_closed || !verified(peer)) return;
-    await friends([peer]);
-    if (!_closed && verified(peer)) {
-      await vault.running.vaultHeard(peer, jsonEncode(packet));
+    try {
+      await friends([peer]);
+      if (!_closed && verified(peer)) {
+        await vault.running.vaultHeard(peer, jsonEncode(packet));
+      }
+    } on JsonUnsupportedObjectError {
+      // Invalid packets, like unrecognised wire records, are ignored.
     }
   }
 

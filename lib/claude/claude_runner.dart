@@ -74,7 +74,7 @@ class ClaudeDeskSetup {
 
   /// The most tasks that run at once here.
   final int most;
-  static const mosts = [1, 2, 3, 5, 8];
+  static final mosts = ClaudeAgent.limits.concurrency;
 
   /// What it may do besides reading, editing and running commands.
   final bool push, prs, merge, release;
@@ -467,9 +467,10 @@ class ClaudeRunner extends ChangeNotifier {
     Duration? claimWait,
     Duration? beat,
     Duration? doingEvery,
-    this.readyEvery = ClaudeDm.readyEvery,
+    bool repeatReady = true,
     this.reachWait,
-  }) : claimWait = claimWait ?? Duration(milliseconds: ClaudeAgent.limits.claim),
+  }) : readyEvery = repeatReady ? ClaudeDm.readyEvery : null,
+       claimWait = claimWait ?? Duration(milliseconds: ClaudeAgent.limits.claim),
        beat = beat ?? Duration(milliseconds: ClaudeAgent.limits.beat),
        doingEvery = doingEvery ?? Duration(milliseconds: ClaudeAgent.limits.doing),
        _send = send,
@@ -816,8 +817,8 @@ class ClaudeRunner extends ChangeNotifier {
   /// The person's standing notes for their work: the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
   /// for each project in [dir] (`~/.claude/projects/<its path, / as ->/memory/MEMORY.md`), its folder named so the notes
   /// it points to can be read. '' where there are none.
-  static Future<String> notesFor(String dir, String home, {int most = 60000}) =>
-      core.assistantNotes(who: core.Assistant.claude, folder: dir, home: home, most: most);
+  static Future<String> notesFor(String dir, String home, {int? most}) =>
+      core.assistantNotes(who: core.Assistant.claude, folder: dir, home: home, most: most ?? ClaudeAgent.limits.notes);
 
   /// What Claude is told besides the person's words.
   @visibleForTesting

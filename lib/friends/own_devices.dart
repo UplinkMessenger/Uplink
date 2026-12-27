@@ -51,19 +51,24 @@ class OwnDevices {
   final Future<String?> Function(String address, String device, String hub) listed;
 
   /// This device among its account's: its number and its name. Null where it is in no account and holds no key of one.
-  ({String device, String name})? get here => core.ownDevicePresent(address() != null, holdsKey()) ? (device: device(), name: name()) : null;
+  ({String device, String name})? get here {
+    final signedIn = address() != null;
+    return core.ownDevicePresent(signedIn, !signedIn && holdsKey()) ? (device: device(), name: name()) : null;
+  }
 
   /// The name of the device numbered [device], where it is one of this account's and is [hub] on the hub (the name the
   /// hub says sent what is being answered): its name on the account's list, or '' for a computer paired with this
   /// phone, which is on no list. Null where it is neither.
   Future<String?> vouch(String device, String hub) async {
-    final account = core.ownDeviceAccount(device: device, hub: hub, signedIn: address(), paired: phoneAddress());
+    if (!core.ownDeviceQuery(device, hub)) return null;
+    final signedIn = address();
+    final account = core.ownDeviceAccount(device: device, hub: hub, signedIn: signedIn, paired: signedIn == null ? phoneAddress() : null);
     String? name;
     if (account != null) {
       try {
         name = await listed(account, device, hub);
       } catch (_) {}
     }
-    return core.ownDeviceVouched(device: device, hub: hub, listed: name, linked: linked().toList());
+    return core.ownDeviceVouched(device: device, hub: hub, listed: name, linked: name == null ? linked().toList() : const []);
   }
 }

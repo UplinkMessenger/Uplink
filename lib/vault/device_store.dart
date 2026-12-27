@@ -32,25 +32,30 @@ class DeviceStore implements VaultStore {
   static final _open = <String>{};
   String? _held;
   RandomAccessFile? _lock;
-  late String _name;
-  File _file(int n) => File('${root.path}/$_name.$n');
+  late core.VaultFiles _files;
+  File _file(int n) => File('${root.path}/${_files.slots[n]}');
 
   @override
   Future<VaultKept> load(String account) async {
-    final name = core.vaultName(account) ?? denied();
-    if (PlatformInfo.isWeb || _held != null || !_open.add(account)) denied();
+    _files = core.vaultFiles(
+      account: account,
+      web: PlatformInfo.isWeb,
+      busy: _held != null || _open.contains(account),
+    ) ?? denied();
+    _open.add(account);
     _held = account;
-    _name = name;
     await root.create(recursive: true);
     final lock = await File(
-      '${root.path}/$_name.lock',
+      '${root.path}/${_files.lock}',
     ).open(mode: FileMode.append);
     _lock = lock;
     await lock.lock(FileLock.exclusive);
-    final record = await readKey(_name);
+    final record = await readKey(_files.name);
     if (record == null) {
-      final exists = await _file(0).exists() || await _file(1).exists();
-      return (record: null, file: exists ? Uint8List(0) : null);
+      if (!core.vaultFresh([
+        for (final slot in _files.slots) await File('${root.path}/$slot').exists(),
+      ])) denied();
+      return (record: null, file: null);
     }
     final file = _file(core.vaultSlot(record) ?? denied());
     if (await file.length() > core.vaultMost()) denied();
@@ -65,14 +70,14 @@ class DeviceStore implements VaultStore {
     try {
       await temp.writeAsBytes(sealed, flush: true);
       await temp.rename(file.path);
-      await writeKey(_name, record);
+      await writeKey(_files.name, record);
     } finally {
       if (await temp.exists()) await temp.delete();
     }
   }
 
   @override
-  Future<String?> read() => readKey(_name);
+  Future<String?> read() => readKey(_files.name);
 
   @override
   Future<void> delete(int slot) async {

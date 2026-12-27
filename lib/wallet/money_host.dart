@@ -12,6 +12,7 @@ import '../circles/circles.dart' show CirclesHost;
 import '../net/switchboard.dart' show BoardHost;
 import '../stardust/stardust_bridge_api.dart';
 import '../stardust/stardust_v2.dart';
+import 'chains.dart';
 import 'own_wallet.dart';
 import 'rpc.dart';
 import 'wallet.dart';
@@ -70,6 +71,10 @@ mixin MoneyHost on BoardHost, CirclesHost {
   @override
   void moneyDid({required int number, MoneyNo? no, required String said}) =>
       no == null ? _said(number, said) : _asked.remove(number)?.done.completeError(MoneyFault(no, said));
+
+  @override
+  void walletMessageResult({required int number, required int chain, required String address, required String signature}) =>
+      _said(number, WalletSignature(chain: WalletChain.of(chain)!, address: address, signature: signature));
 
   @override
   Future<void> walletAgree(int number, PaymentAsked asked) async {

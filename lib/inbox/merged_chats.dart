@@ -187,9 +187,9 @@ class MergedChats extends InboxNetwork {
 
   static DateTime _dateOf(MergedChatMember m) => m.text?.date ?? m.chat!.date;
 
-  static InboxChat lineOf(core.PersonLine line) => InboxChat(
+  static InboxChat lineOf(core.PersonLine line, {DateTime? date}) => InboxChat(
     network: networkId, id: line.id, title: line.title,
-    date: DateTime.fromMillisecondsSinceEpoch(line.at), snippet: line.said,
+    date: date ?? DateTime.fromMillisecondsSinceEpoch(line.at), snippet: line.said,
     unread: line.unread, avatar: line.picture, lastFromMe: line.mine,
     pinned: line.pinned, muted: line.muted,
   );
@@ -199,7 +199,7 @@ class MergedChats extends InboxNetwork {
       id: person, page: archived,
       members: [
         for (final m in members) (
-          id: m.address, title: m.text?.title ?? m.chat!.title, at: _dateOf(m).millisecondsSinceEpoch,
+          id: m.address, title: m.text?.title ?? m.chat!.title, at: _dateOf(m).microsecondsSinceEpoch,
           said: m.text?.snippet ?? m.chat!.snippet,
           mine: m.chat?.lastFromMe ?? false,
           unread: m.text == null ? m.chat!.unread : m.text!.unread ? 1 : 0,
@@ -209,7 +209,7 @@ class MergedChats extends InboxNetwork {
       ],
       archived: [for (final m in members) archived != null && _archived(m)],
     );
-    return line == null ? null : lineOf(line);
+    return line == null ? null : lineOf(line, date: DateTime.fromMicrosecondsSinceEpoch(line.at));
   }
 
   /// How many times every linked person's chats have been walked ([_people]): a test counts by it.
@@ -260,13 +260,13 @@ class MergedChats extends InboxNetwork {
 
   /// The member [person]'s next message goes to: the one chosen from the dropdown, unless something newer has happened
   /// in another since; else the one with the newest message.
-  String? target(String person) {
-    final members = membersOf(person);
+  String? target(String person) => _choice(person).target;
+
+  core.MergedChoice _choice(String person, [String? selecting]) {
     final chosen = ChatLinks.instance.chosen(person);
-    return core.listTarget(
-      addresses: [for (final m in members) m.address],
-      times: [for (final m in members) _dateOf(m).millisecondsSinceEpoch],
-      chosen: chosen?.address, at: chosen?.at.microsecondsSinceEpoch ?? 0,
+    return core.mergedChoice(
+      members: [for (final m in membersOf(person)) (address: m.address, micros: _dateOf(m).microsecondsSinceEpoch)],
+      chosen: chosen?.address, at: chosen?.at.microsecondsSinceEpoch ?? 0, selecting: selecting,
     );
   }
 
@@ -274,7 +274,7 @@ class MergedChats extends InboxNetwork {
   /// kept, since a newer message elsewhere may have outdone it ([target]); nothing is written where it is where the next
   /// goes already.
   void choose(String person, String address) {
-    if (target(person) == address) return;
+    if (!_choice(person, address).change) return;
     ChatLinks.instance.choose(person, address);
     notifyListeners();
   }

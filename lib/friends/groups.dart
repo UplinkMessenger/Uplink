@@ -66,8 +66,12 @@ class Group {
 
   /// The member with [id]; this phone's own; everyone else; and whether this phone may change the group.
   GroupMember? member(String id) => members.where((m) => m.id == id).firstOrNull;
-  GroupMember? get mine => members.where((m) => m.me).firstOrNull;
-  List<GroupMember> get others => members.where((m) => !m.me).toList();
+  core.PhoneGroupRoll get _roll => core.phoneGroupRoll([for (final m in members) m.me]);
+  GroupMember? get mine => switch (_roll.mine) {
+    final index? => members[index],
+    null => null,
+  };
+  List<GroupMember> get others => [for (final index in _roll.others) members[index]];
   bool get amAdmin => core.phoneGroupAdmin(gone, mine?.admin);
 
   /// What it goes by: its name, or its people where it has none.

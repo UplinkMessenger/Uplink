@@ -605,7 +605,7 @@ void main() {
   });
 
   group('calls23: the voices of an opened recording on the disk', () {
-    const seconds = 180, whole = seconds * RecordingPlayback.rate * 2;
+    const seconds = 180, whole = seconds * 48000 * 2;
     late Directory dir;
     late List<Uint8List> said;
 

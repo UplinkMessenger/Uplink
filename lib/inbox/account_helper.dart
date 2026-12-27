@@ -770,6 +770,9 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     bool broadcast = false,
   }) async {
     checkDestination(chat, target);
+    if (!linkedComposition(known: conversationV2, mentions: entities.isNotEmpty, notify: notify, broadcast: broadcast)) {
+      throw UnsupportedError('Update the helper to send this message');
+    }
     if (broadcast && !linkedCanBroadcast(threads: service.threads, target: target, channel: channelOf(chat) != null)) {
       throw StateError('This thread cannot be shared to a channel');
     }
@@ -789,7 +792,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     bool notify = false,
     void Function()? acceptedFile,
   }) async {
-    if (state != InboxState.ready) return sendFailed();
+    if (!linkedCanPost(state, null)) return sendFailed();
     final epoch = accessEpoch;
     HelperTransfer check([bool? accepted]) => linkedHelperTransfer(
       workspaces: workspaceMessaging, reply: target != null, current: _current(epoch: epoch), accepted: accepted,
@@ -801,6 +804,9 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
       verify?.call();
       final permission = check();
       if (permission == .changed) throw StateError('Account changed');
+      if (!linkedComposition(known: conversationV2, mentions: entities.isNotEmpty, notify: notify, broadcast: false)) {
+        throw UnsupportedError('Update the helper to send this attachment');
+      }
       if (permission == .check) checkDestination(chatId, target);
       final end = await sendFile(chatId, step, sticker: sticker);
       try {

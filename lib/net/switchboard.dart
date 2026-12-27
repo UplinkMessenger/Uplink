@@ -37,7 +37,8 @@ class Delivery {
 
 /// Something that came, opened and told apart from its copies.
 class Received {
-  const Received(this.peer, this.envelope, this.via, {this.sealed = true, this.arrived});
+  const Received(this.peer, this.envelope, this.via, {this.sealed = true, this.arrived, this.notice});
+  final NetworkNotice? notice;
   final Peer peer;
   final Envelope envelope;
 
@@ -114,7 +115,10 @@ class Switchboard {
         _replaced = replaced,
         _store = secrets {
     // A core has one: the one before it is over.
-    if (_host._board case final was?) _core.remove(was._part);
+    if (_host._board case final was?) {
+      _core.remove(was._part);
+      _host._noneSent(was);
+    }
     _host._board = this;
     _core.add(_part = CorePart(kept: kept, under: names, keep: keep ?? (_, _) {}, begin: _begin));
     _usedSub = _core.routesUsed().listen(_nowUsed);
@@ -401,24 +405,26 @@ class Switchboard {
   /// it: nothing is dialled or started for it.
   Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool urgent = false, bool sealed = true, Set<String>? only, Arrived? answering, bool linksOnly = false}) async {
     _given.add(peer);
-    final sent = await _goes(
-        envelope,
-        (number) => _core.netSend((
-              number: number,
-              to: peer.id,
-              key: peer.key,
-              envelope: envelope.encode(),
-              sealed: sealed,
-              metered: metered,
-              urgent: urgent,
-              only: only?.toList(),
-              linksOnly: linksOnly,
-              quiet: envelope.nobodyWrote,
-              answers: answering?.carrier,
-              line: _numberOf(answering?.line),
-            )));
-    _given.remove(peer);
-    return sent;
+    try {
+      return await _goes(
+          envelope,
+          (number) => _core.netSend((
+                number: number,
+                to: peer.id,
+                key: peer.key,
+                envelope: envelope.encode(),
+                sealed: sealed,
+                metered: metered,
+                urgent: urgent,
+                only: only?.toList(),
+                linksOnly: linksOnly,
+                quiet: envelope.nobodyWrote,
+                answers: answering?.carrier,
+                line: _numberOf(answering?.line),
+              )));
+    } finally {
+      _given.remove(peer);
+    }
   }
 
   /// Sends [envelope] to the account's other devices, which share [key]: by the relay, which hands it to those on it or
@@ -431,7 +437,16 @@ class Switchboard {
   Future<Delivery> _goes(Envelope envelope, Future<void> Function(int number) send) async {
     if (!identical(_host._board, this)) return Delivery(envelope.id, tried: [notSentWords(NotSent.noRoute)]);
     final gone = Completer<NetWent>();
-    unawaited(send(_host._sends(this, gone)));
+    final number = _host._sends(this, gone);
+    try {
+      await send(number);
+    } on CoreFault {
+      // A turn rejected during restart may never produce a send callback.
+      _host.netSent(number, boardLost());
+    } catch (_) {
+      _host._sending.remove(number);
+      rethrow;
+    }
     final sent = await gone.future;
     return Delivery(envelope.id, via: sent.via, handed: sent.via == null ? null : _handed(sent.held), acked: sent.acked, tried: [for (final it in sent.tried) _words(it)]);
   }
@@ -499,7 +514,7 @@ class Switchboard {
   void _came(NetCame it) {
     final peer = peers.byId(it.from), envelope = Envelope.decode(it.envelope);
     if (peer == null || envelope == null) return;
-    _received.add(Received(peer, envelope, it.route, arrived: Arrived(it.route, Uint8List(0), from: it.from, device: it.device, address: it.address, line: _lineOf(it.line))));
+    _received.add(Received(peer, envelope, it.route, notice: it.notice, arrived: Arrived(it.route, Uint8List(0), from: it.from, device: it.device, address: it.address, line: _lineOf(it.line))));
   }
 
   // Which route each person is on.
@@ -598,13 +613,16 @@ mixin BoardHost implements Host {
   int _sent = 0;
 
   int _sends(Switchboard by, Completer<NetWent> done) {
-    _sending[_sent = (_sent + 1) & 0xffffffff] = (by, done);
+    do {
+      _sent = boardNextSend(_sent);
+    } while (_sending.containsKey(_sent));
+    _sending[_sent] = (by, done);
     return _sent;
   }
 
   /// Nothing comes any more of what [by] was sending.
   void _noneSent(Switchboard by) => _sending.removeWhere((_, it) {
-        if (it.$1 == by) it.$2.complete((via: null, held: false, acked: false, tried: const [(route: '', why: NotSent.lost, said: '')]));
+        if (it.$1 == by) it.$2.complete(boardLost());
         return it.$1 == by;
       });
 

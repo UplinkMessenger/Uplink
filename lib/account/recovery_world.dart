@@ -93,19 +93,20 @@ class DriveMove {
     if (had == null || have == null) return false;
     final before = jsonEncode(kept), old = (files: had.files, folders: had.folders.toList());
     final plan = rust.recoveryFiles(kept: before, old: old, next: (files: have.files, folders: have.folders.toList()));
+    kept['of'] = plan.total;
     for (final folder in plan.folders) {
       await files.newFolder(to, folder);
     }
     final queued = <String>[], gone = <String>[];
-    final folders = {for (final f in had.files) f.id: f.folder};
-    for (final id in plan.copy) {
-      final path = await files.fetch(from, id);
-      if (path == null) continue;
-      files.upload(to, path, folders[id]);
-      queued.add(id);
-    }
-    for (final id in plan.delete) {
-      if (await files.delete(from, id)) gone.add(id);
+    for (final step in plan.steps) {
+      if (step.copy) {
+        final path = await files.fetch(from, step.id);
+        if (path == null) continue;
+        files.upload(to, path, step.folder);
+        queued.add(step.id);
+      } else if (await files.delete(from, step.id)) {
+        gone.add(step.id);
+      }
     }
     final result = rust.recoveryCopied(kept: before, old: old, queued: queued, gone: gone);
     kept

@@ -65,7 +65,7 @@ class HubManageLink implements RelayManageLink {
     final route = hostingPairRoute(code, relayDefaultVia);
     final p = route.pair;
     if (p == null) throw const RelayManageError(badCode);
-    final a = await _ask(p.relay, ManageOp.pair, {'code': p.code, 'name': 'Uplink'}, route.via!);
+    final a = await _ask(p.relay, ManageOp.pair, jsonDecode(hostingPairPayload(p.code)) as Map<String, Object?>, route.via!);
     if (a.ok) return (relay: p.relay, label: 'Relay ${p.relay.substring(0, 6)}');
     throw RelayManageError(a.err);
   }

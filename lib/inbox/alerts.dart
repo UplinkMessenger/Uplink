@@ -64,15 +64,14 @@ class InboxAlerts {
   final _unread = <String, Map<String, int>>{};
 
   /// When each network was first seen ready: nothing dated before that is notified.
-  final _since = <String, DateTime>{};
+  final _since = <String, int>{};
 
   /// The names last given to [keepAlive], to tell it only of changes.
   List<String> _alive = const [];
 
   /// Begins watching every offered network of [inbox], looking at its list on each change.
   void watch(Inbox inbox) {
-    for (final n in inbox.networks) {
-      if (n.soon) continue;
+    for (final n in inbox.available) {
       n.addListener(() => check(n, inbox));
       check(n, inbox);
     }
@@ -91,22 +90,28 @@ class InboxAlerts {
     // shownChats below, whichever of the two heard of the change first.
     HumanCheck.instance?.review(n);
     final alive = [for (final r in inbox.ready) r.name];
-    if (!listEquals(alive, _alive)) {
+    final watch = core.inboxWatch(
+      ready: n.state == .ready, since: _since[n.id], now: _now().microsecondsSinceEpoch, previous: _alive, alive: alive,
+    );
+    if (watch.keepAlive) {
       _alive = alive;
       keepAlive(alive);
     }
-    if (n.state != InboxState.ready) {
+    final since = watch.since;
+    if (since == null) {
       _unread.remove(n.id);
       _since.remove(n.id);
       return;
     }
-    final since = _since[n.id] ??= _now();
+    _since[n.id] = since;
     final before = _unread[n.id];
     final chats = n.shownChats;
     _unread[n.id] = {for (final c in chats) c.id: c.unread};
     // The first look only takes the counts down: what was unread already is not news.
-    if (before == null) return;
-    final changes = core.inboxDeltas(n.id, [for (final c in chats) (id: c.id, unread: c.unread, previous: before[c.id])]);
+    if (!watch.compare) return;
+    final changes = core.inboxDeltas(n.id, [
+      for (final c in chats) (id: c.id, unread: c.unread, previous: before?[c.id], muted: c.muted),
+    ]);
     assert(() {
       debugKeys += changes.length;
       return true;
@@ -115,11 +120,11 @@ class InboxAlerts {
       final c = chats[change.index], was = change.was, key = change.key;
       final event = n is AccountHelper && change.event ? n.latestEvent(c.id) : null;
       final update = core.inboxChange((
-        network: n.id, chat: noticeChat(c), was: was, since: since.millisecondsSinceEpoch, prior: _targets[key],
-        quiet: quiet?.call(n, c.id) ?? false,
+        network: n.id, chat: noticeChat(c, at: c.date.microsecondsSinceEpoch), was: was, since: since, prior: _targets[key],
+        quiet: change.event && (quiet?.call(n, c.id) ?? false),
         screen: (front: inFront(), chat: showing, thread: showingThread, links: ChatLinks.instance.kept),
         event: event == null ? null : (
-          id: event.id, thread: event.thread, broadcast: event.broadcast, mine: event.mine, at: event.date.millisecondsSinceEpoch,
+          id: event.id, thread: event.thread, broadcast: event.broadcast, mine: event.mine, at: event.date.microsecondsSinceEpoch,
           text: event.text, blocked: n.isBlocked(event.senderId), visible: !n.localList('deleted_msg_${c.id}').contains(event.id),
         ),
       ));
@@ -127,8 +132,8 @@ class InboxAlerts {
         _targets.remove(key);
         cancel(previous);
       }
+      if (update.remember case final target?) _targets[key] = target;
       if (update.tell case final alert?) {
-        if (event != null) _targets[key] = alert.key;
         final body = alert.said.isEmpty && event != null ? 'A picture or file' : alert.said;
         notify(InboxAlert(key: alert.key, network: n.name, title: alert.title, body: body, group: alert.group, count: alert.count));
       }

@@ -174,14 +174,15 @@ class Net extends ChangeNotifier implements PeerBook {
   /// are set up, as the key is read, as another relay is moved to.
   void _ownAgain() {
     final board = _board, hub = _hub, key = _mineKey;
-    if (board != null && hub != null && key != null) {
-      if (_own?.isFor(hub, key) ?? false) return;
-      _own?.dispose();
-      _own = OwnRoom(hub: hub, key: key, onJoin: notifyListeners);
-    } else {
-      _own?.dispose();
-      _own = null;
-    }
+    final action = rust.networkRoomAction(
+      board: board != null,
+      hub: hub != null,
+      key: key != null,
+      same: hub != null && key != null && (_own?.isFor(hub, key) ?? false),
+    );
+    if (action == rust.NetworkRoomAction.keep) return;
+    _own?.dispose();
+    _own = action == rust.NetworkRoomAction.open ? OwnRoom(hub: hub!, key: key!, onJoin: notifyListeners) : null;
   }
 
   /// This account's home record and what the relay is told of where friends live (homes.dart; docs/network/open-network.md,
@@ -576,23 +577,27 @@ class Net extends ChangeNotifier implements PeerBook {
   /// account is signed in to here (or the routes aren't set up).
   Future<Peer?> mine() async {
     final me = id;
-    if (me == null) return null;
-    if (_mineGone) return null;
-    final had = _mineKey;
-    if (had == null) {
+    rust.NetworkKeyAction decision([bool? current]) => rust.networkKeyAction(
+      here: me != null && id == me,
+      gone: _mineGone,
+      cached: _mineKey != null,
+      current: current,
+    );
+
+    var action = decision();
+    if (action == rust.NetworkKeyAction.read) {
       final reads = _mineReads;
       final read = await Me.instance.mineKey();
-      // Forgotten, or read again, while this read was under way: what it read is of before, and is not kept.
-      if (reads != _mineReads) return _mineKey == null ? null : Peer(id: me, key: _mineKey);
-      _mineKey ??= read;
+      action = decision(reads == _mineReads);
+      if (action == rust.NetworkKeyAction.publish) {
+        _mineKey ??= read;
+        _board?.know();
+        _ownAgain();
+      }
     }
     final key = _mineKey;
-    // Read just now, the first time or again ([rereadMine]): the account's own room is this key's, or with none, gone.
-    if (had == null) {
-      _board?.know();
-      _ownAgain();
-    }
-    return key == null ? null : Peer(id: me, key: key);
+    if (action == rust.NetworkKeyAction.absent || key == null) return null;
+    return Peer(id: me!, key: key);
   }
 
   /// Sends [envelope] to this account's own other devices: by the relay, which hands it to those connected to this
@@ -603,7 +608,7 @@ class Net extends ChangeNotifier implements PeerBook {
   Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
     final me = await mine();
     final board = _board;
-    if (board == null || me == null) return Delivery(envelope.id, tried: const ['no account here to send to']);
+    if (board == null || me == null || id != me.id || _mineGone) return Delivery(envelope.id, tried: const ['no account here to send to']);
     return board.sendToOwn(envelope, key: me.key, hubOnly: hubOnly, room: rust.networkOwnRoom(room), relay: relay);
   }
 
@@ -1491,15 +1496,17 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// What [p] is called in what the routes did ([recent]): their name, else their address, else the start of their
   /// install's name. An empty address is none: a member of a group known here only by the group has one.
-  static String _who(Peer p) {
-    final name = p.name ?? '', address = p.address ?? '';
-    return name.isNotEmpty ? name : (address.isNotEmpty ? address : p.id.substring(0, p.id.length < 6 ? p.id.length : 6));
-  }
+  static String _who(Peer p) => rust.networkEventPeer(id: p.id, name: p.name, address: p.address);
 
   void _received(Received r) {
-    final who = _who(r.peer);
-    if (r.envelope.kind == 'ping') _note('A test came from $who', via: r.via);
-    if (r.envelope.kind == LoraCarrier.hello) _note('$who is on LoRa', via: r.via);
+    switch (r.notice) {
+      case rust.NetworkNotice.test:
+        _note('A test came from ${_who(r.peer)}', via: r.via);
+      case rust.NetworkNotice.radio:
+        _note('${_who(r.peer)} is on LoRa', via: r.via);
+      case null:
+        break;
+    }
     for (final l in _listeners.toList()) {
       l(r);
     }
@@ -1523,22 +1530,18 @@ class Net extends ChangeNotifier implements PeerBook {
   /// theirs): the other phone shows that it came, in its own Settings › Network.
   Future<({Delivery delivery, Duration took})> test(Peer peer, {String? only}) async {
     final began = DateTime.now();
-    final d = await send(
-      peer,
-      Envelope(kind: 'ping'),
-      metered: only == 'sms',
-      only: only == null ? null : {only},
-    );
+    final plan = rust.networkProbe(only);
+    final d = await send(peer, Envelope(kind: plan.kind), metered: plan.metered, only: plan.only?.toSet());
     final took = DateTime.now().difference(began);
     final who = _who(peer);
+    final result = rust.networkProbeOutcome(sent: d.sent, acked: d.acked, held: d.handed == Handed.held);
     _note(
-      d.sent
-          ? (d.acked
-                ? 'A test reached $who in ${took.inMilliseconds} ms'
-                : d.handed == Handed.held
-                ? 'A test is kept for $who, who is away'
-                : 'A test was sent to $who')
-          : 'A test to $who could not be sent: ${d.tried.join('; ')}',
+      switch (result) {
+        rust.NetworkProbeOutcome.reached => 'A test reached $who in ${took.inMilliseconds} ms',
+        rust.NetworkProbeOutcome.held => 'A test is kept for $who, who is away',
+        rust.NetworkProbeOutcome.sent => 'A test was sent to $who',
+        rust.NetworkProbeOutcome.failed => 'A test to $who could not be sent: ${d.tried.join('; ')}',
+      },
       via: d.via,
     );
     return (delivery: d, took: took);

@@ -95,7 +95,7 @@ class AgentVoice implements AgentSpeaker {
         return created;
       },
     );
-    if (room.channel != channel || room.channel.web != channel.web) {
+    if (core.agentRoomRefresh(room.channel == channel, room.channel.web == channel.web)) {
       room.updateChannel(channel);
     }
     if (!room.reached) {
@@ -131,7 +131,7 @@ class AgentVoice implements AgentSpeaker {
 
   @override
   Future<void> stopAll() async {
-    for (final id in {..._hubs.keys, ..._rooms.keys}) {
+    for (final id in core.agentStopOrder(_hubs.keys.toList(), _rooms.keys.toList())) {
       await stopAgent(id);
     }
   }

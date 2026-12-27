@@ -19,7 +19,8 @@ class HostLimits {
   static const version = 1;
 
   /// The least disk a relay may be given: 1 GB, as the app shows sizes.
-  static const leastDisk = 1000000000;
+  static final leastDisk = _rules.leastDisk;
+  static final _rules = core.hostingRelayRules();
 
   /// One budget shared by every selected circle. These are also choices in the limits editor.
   static final quick = _quickLimits();
@@ -98,7 +99,7 @@ class HostLimits {
   int get filesBytes => _budget.files;
 
   /// The most kept for history and for held DMs, however big the disk.
-  static const historyMost = 100000000000, heldMost = 50000000000;
+  static final historyMost = _rules.historyMost, heldMost = _rules.heldMost;
 
   core.HostingLimits get record => (
     disk: disk, up: up, down: down, month: month, resetDay: resetDay, wifiOnly: wifiOnly, drive: drive,

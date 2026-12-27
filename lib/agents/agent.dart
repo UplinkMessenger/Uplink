@@ -25,18 +25,20 @@ import '../net/hub_carrier.dart' show NetSigner;
 enum SpaceAgentMode {
   /// Only humans may write. Delegated agents and circle assistants are blocked
   /// from posting and excluded from reading via the agent API gateway.
-  human('h', 'Human only', 'Only humans can write here. Agents cannot post or access this space.'),
+  human(core.SpaceWriters.people, 'Human only', 'Only humans can write here. Agents cannot post or access this space.'),
 
   /// Both humans and authorized agents may write (default for existing spaces).
-  mixed('m', 'Mixed', 'Both humans and delegated agents can write here.'),
+  mixed(core.SpaceWriters.both, 'Mixed', 'Both humans and delegated agents can write here.'),
 
   /// Only agents may write. Humans can read and moderate, not post.
-  agents('a', 'Agents only', 'Only agents can write here. Humans observe in read-only mode.');
+  agents(core.SpaceWriters.agents, 'Agents only', 'Only agents can write here. Humans observe in read-only mode.');
 
-  const SpaceAgentMode(this.wire, this.label, this.hint);
+  const SpaceAgentMode(this._writers, this.label, this.hint);
 
   /// Compact wire value kept in `CircleSpace.extra['agm']`.
-  final String wire;
+  String get wire => _modes[_writers]!;
+  final core.SpaceWriters _writers;
+  static final _modes = {for (final writers in core.SpaceWriters.values) writers: core.agentModeWire(writers)};
   final String label;
   final String hint;
 
@@ -52,11 +54,13 @@ enum SpaceAgentMode {
   };
 }
 
-/// Allowed hues for delegated agent badges (matching circle hues).
-const agentHues = ['purple', 'amber', 'blue', 'cyan', 'green', 'coral', 'indigo', 'orange', 'rose', 'mint', 'magenta', 'slate'];
+final _styles = core.agentStyles();
 
-/// Known agent kinds for icon/styling hints; arbitrary lowercase slugs are also accepted.
-const agentKinds = ['claude', 'codex', 'custom'];
+/// Allowed agent badge hues, in the agent editor's order.
+final agentHues = List<String>.unmodifiable(_styles.hues);
+
+/// Known agent kinds for icon/styling hints. Other lowercase slugs are accepted.
+final agentKinds = List<String>.unmodifiable(_styles.kinds);
 
 /// A human principal's signed authorization granting an agent key pair the
 /// right to act on their behalf in Circle spaces.

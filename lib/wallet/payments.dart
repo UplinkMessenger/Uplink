@@ -9,33 +9,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'pay_card.dart';
 import 'wallet.dart';
 
-enum PaymentState {
-  confirmed,
-
-  /// It is on its way, or in too new a block.
-  pending,
-
-  /// It didn't go through, or another went in its place: no coins moved.
-  failed,
-
-  /// The chain has it, and it isn't what the card says: what a false card looks like.
-  unmatched,
-
-  /// The chain has had no such transfer for ten minutes.
-  missing,
-
-  /// Not asked yet, or the chain can't be reached.
-  unknown;
-
-  static PaymentState _of(core.PaymentStands stands) => switch (stands) {
-    core.PaymentStands.confirmed => confirmed,
-    core.PaymentStands.awaited || core.PaymentStands.there => pending,
-    core.PaymentStands.failed || core.PaymentStands.replaced => failed,
-    core.PaymentStands.unmatched => unmatched,
-    core.PaymentStands.missing => missing,
-    core.PaymentStands.unknown => unknown,
-  };
-}
+typedef PaymentState = core.WalletCardState;
 
 class Payments extends ChangeNotifier {
   Payments(this._wallet);
@@ -64,7 +38,7 @@ class Payments extends ChangeNotifier {
   void take(List<core.CardStands> cards) {
     if (cards.isEmpty) return;
     for (final (:claim, :stands) in cards) {
-      _stands[claim] = PaymentState._of(stands);
+      _stands[claim] = stands;
     }
     notifyListeners();
   }

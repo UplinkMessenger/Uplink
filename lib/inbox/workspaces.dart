@@ -49,7 +49,7 @@ class InboxWorkspace {
   bool get mutedNow => core.workspaceIsMuted(muted: muted, until: mutedUntil?.microsecondsSinceEpoch, now: DateTime.now().microsecondsSinceEpoch);
 
   /// The key it is known by across networks: "slack:T0123ABCD".
-  String get key => '$network:$id';
+  String get key => core.linkedChatAddress(network, id);
 
   @override
   bool operator ==(Object other) => other is InboxWorkspace && other.key == key && other.name == name && other.icon == icon && other.connected == connected && other.muted == muted && other.mutedUntil == mutedUntil;

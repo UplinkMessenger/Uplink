@@ -11,7 +11,7 @@ import 'chains.dart';
 final walletNoteMost = core.walletNoteLimit();
 
 /// [text] as a list's preview shows it: a card without the line that is for the app. Any other words come back as they are.
-String walletPreview(String text) => walletCardLike(text) ? core.cardLine(text) : text;
+String walletPreview(String text) => core.cardLine(text);
 
 /// Whether [body] may be one of these cards, by how it starts: asked before any of them is read.
 bool walletCardLike(String body) => core.likeCard(body);
@@ -54,21 +54,21 @@ class WalletAddress extends WalletCard {
   final String address;
   final List<int> chains;
 
-  bool goodOn(WalletChain chain) => chains.contains(chain.id);
+  bool goodOn(WalletChain chain) => addressOn(chain) != null;
 
   /// The address to send to on [chain]; null where it isn't theirs there.
-  String? addressOn(WalletChain chain) => goodOn(chain) ? address : null;
+  String? addressOn(WalletChain chain) => core.walletCardAddress(address: address, chains: chains, chain: chain.id);
 
   @override
   String get words => WalletCard._write(core.CardKind.address, address: address, chains: chains);
 
-  Iterable<WalletChain> get _on => WalletChain.known.where(goodOn);
+  List<core.WalletReceiving> get _on => core.walletReceiving(chains);
 
   /// "Monad", "Monad and Monad testnet".
   String get chainWords => _on.map((it) => it.name).join(' and ');
 
   /// What it receives on each: "MON and USDC on Monad".
-  String get receiveWords => [for (final chain in _on) '${[for (final it in WalletAsset.known) if (it.chain == chain) it.symbol].join(' and ')} on ${chain.name}'].join(' · ');
+  String get receiveWords => [for (final chain in _on) '${chain.symbols.join(' and ')} on ${chain.name}'].join(' · ');
 
   @override
   bool operator ==(Object other) => other is WalletAddress && other.address == address && listEquals(other.chains, chains);

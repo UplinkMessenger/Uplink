@@ -113,6 +113,24 @@ void main() {
       return (n, helper);
     }
 
+    test('an older helper refuses the whole upload before sending an uncaptioned first file', () async {
+      final (n, helper) = await started(linked: true, service: discordService);
+      addTearDown(n.dispose);
+      expect(n.conversationV2, isFalse);
+      var accepted = 0;
+      await expectLater(
+        n.sendFiles(
+          't1', ['first.png', 'second.png'],
+          caption: '  Jo!  ',
+          entities: const [{'user': 'jo', 'start': 2, 'length': 2}],
+          acceptedFile: () => accepted++,
+        ),
+        throwsUnsupportedError,
+      );
+      expect(helper.ops, isNot(contains('send_media')));
+      expect(accepted, 0);
+    });
+
     test('Slack resolves missing names on hover and identifies the signed-in user', () async {
       final (n, helper) = await started(linked: true, service: slackService);
       helper.event({...msg('t1', 'm1', 'hi'), 'reactions': [

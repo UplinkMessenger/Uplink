@@ -41,7 +41,7 @@ class WorkspaceLayout {
 
   /// Makes a group of the person's called [name], placed at the end; gives its id.
   String addGroup(List<ChannelGroup> drawn, String name) {
-    final id = 'own:${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    final id = channelGroupId(DateTime.now().microsecondsSinceEpoch);
     kept = channelGroupMade(kept: kept, drawn: drawn, id: id, name: name);
     return id;
   }
@@ -67,7 +67,7 @@ class WorkspaceLayouts extends ChangeNotifier {
   static WorkspaceLayouts of(AppState app) => _of[app] ??= WorkspaceLayouts(app);
 
   /// The choice a workspace's layout is kept under; [workspace] is its key ("discord:100").
-  static String pref(String workspace) => 'workspace_layout:$workspace';
+  static String pref(String workspace) => channelLayoutKey(workspace);
 
   /// [workspace]'s layout, to read or to change and then [save].
   WorkspaceLayout layoutOf(String workspace) => _read[workspace] ??= WorkspaceLayout(_app.choice(pref(workspace), ''));
@@ -78,7 +78,9 @@ class WorkspaceLayouts extends ChangeNotifier {
 
   /// The choice [key] ([pref]) was changed by another device of the account: read anew.
   void reread(String key) {
-    _read.remove(key.substring(pref('').length));
+    final workspace = channelLayoutWorkspace(key);
+    if (workspace == null) return;
+    _read.remove(workspace);
     _version++;
     notifyListeners();
   }

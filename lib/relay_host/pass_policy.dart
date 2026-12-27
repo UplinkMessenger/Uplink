@@ -56,11 +56,27 @@ class RelayPassPolicy {
   /// Only explicit removal may clear the requirement.
   Future<void> save(String pass, Future<void> Function(String) write, Future<String?> Function() read, {bool transfer = false}) async {
     try {
-      if (transfer && pass.isEmpty && await _required() == true) throw StateError(unavailable);
-      if (pass.isNotEmpty) await _mark(true);
-      await write(pass);
-      if ((await read() ?? '') != pass) throw StateError(unavailable);
-      if (pass.isEmpty) await _mark(false);
+      core.HostSave? step;
+      var ok = true;
+      while (true) {
+        step = core.hostingSavePass(after: step, present: pass.isNotEmpty, transfer: transfer, ok: ok);
+        switch (step) {
+          case core.HostSave.inspect:
+            ok = await _required() != true;
+          case core.HostSave.require:
+            await _mark(true);
+          case core.HostSave.write:
+            await write(pass);
+          case core.HostSave.read:
+            ok = (await read() ?? '') == pass;
+          case core.HostSave.clear:
+            await _mark(false);
+          case core.HostSave.stop:
+            throw StateError(unavailable);
+          case core.HostSave.done:
+            return;
+        }
+      }
     } catch (_) {
       throw StateError(unavailable);
     }

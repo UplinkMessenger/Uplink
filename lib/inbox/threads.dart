@@ -32,8 +32,8 @@ class InboxThreads {
     }
     final positions = threadPositions([
       for (final m in messages) (
-        id: m.id, at: m.date.millisecondsSinceEpoch, sender: m.senderId, root: m.thread,
-        broadcast: m.broadcast, replies: m.replyCount, latest: m.lastReply?.millisecondsSinceEpoch, who: m.replyUsers.lastOrNull,
+        id: m.id, at: m.date.microsecondsSinceEpoch, sender: m.senderId, root: m.thread,
+        broadcast: m.broadcast, replies: m.replyCount, latest: m.lastReply?.microsecondsSinceEpoch, who: m.replyUsers.lastOrNull,
       ),
     ]);
     return InboxThreads._(
@@ -43,7 +43,7 @@ class InboxThreads {
       {for (final line in positions.threads) messages[line.root].id: (
         count: line.count,
         last: line.last == null
-          ? InboxMessage(id: '', text: '', date: DateTime.fromMillisecondsSinceEpoch(line.at), senderId: line.who, mine: false)
+          ? InboxMessage(id: '', text: '', date: DateTime.fromMicrosecondsSinceEpoch(line.at), senderId: line.who, mine: false)
           : messages[line.last!],
       )},
     );

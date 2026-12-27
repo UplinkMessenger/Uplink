@@ -38,16 +38,17 @@ String _says(core.ScamSign sign) => switch (sign) {
 /// Remembered for a chat as it stands (its name, its newest words, who it is from): the list asks for every chat at
 /// every build, and the signs are a dozen patterns run over the words (docs/reports/performance-audit.md, finding 2).
 String? scamOf(InboxChat chat) {
-  final key = '${chat.network}\u001f${chat.id}\u001f${chat.title}\u001f${chat.snippet}\u001f${chat.flag}\u001f${chat.group}${chat.lastFromMe}${chat.service}${chat.stranger}';
+  final key = (chat.network, chat.id, chat.title, chat.snippet, chat.flag, chat.group, chat.lastFromMe, chat.service, chat.stranger, chat.cold);
   if (_scams.containsKey(key)) return _scams[key];
-  if (_scams.length >= 4000) _scams.clear();
+  if (_scams.length >= _cacheLimit) _scams.clear();
   return _scams[key] = _scamOf(chat);
 }
 
-final Map<String, String?> _scams = {};
+final _cacheLimit = core.inboxScamCacheLimit();
+final Map<(String, String, String, String, String?, bool, bool, bool, bool, bool), String?> _scams = {};
 
-core.LinkedChat noticeChat(InboxChat c) => (
-  id: c.id, title: c.title, at: c.date.millisecondsSinceEpoch, said: c.snippet, kind: null,
+core.LinkedChat noticeChat(InboxChat c, {int? at}) => (
+  id: c.id, title: c.title, at: at ?? c.date.millisecondsSinceEpoch, said: c.snippet, kind: null,
   unread: c.unread, group: c.group, picture: c.avatar, fromMe: c.lastFromMe, muted: c.muted,
   pinned: c.pinned, archived: false, listed: c.listed, invite: false, service: c.service, stranger: c.stranger, cold: c.cold, flag: c.flag,
 );

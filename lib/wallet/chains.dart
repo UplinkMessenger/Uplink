@@ -5,6 +5,9 @@ library;
 
 import 'package:uplink_core/uplink_core.dart' as core;
 
+/// The shared wallet catalog, loaded once with the chain and asset wrappers.
+final walletCatalog = core.walletCatalog();
+
 /// A chain that coins are sent on.
 class WalletChain {
   WalletChain._(this._it);
@@ -15,19 +18,20 @@ class WalletChain {
   String get name => _it.name;
 
   /// The coin that every fee on it is paid in.
-  String get symbol => 'MON';
+  String get symbol => _it.symbol;
 
   /// The site where a person can look a transfer up.
   String get explorer => _it.explorer;
-  String get explorerName => 'Monadscan';
-  String txPage(String hash) => '$explorer/tx/$hash';
-  String addressPage(String address) => '$explorer/address/$address';
+  String get explorerName => _it.explorerName;
+  String txPage(String hash) => core.walletTxPage(id, hash)!;
+  String addressPage(String address) => core.walletAddressPage(id, address)!;
 
   /// Every chain that a card may name, and those that a connected wallet has.
   static final List<WalletChain> known = [for (final it in core.moneyChains()) WalletChain._(it)];
-  static final monad = of(143)!, monadTestnet = of(10143)!;
-  static final all = WalletAsset.all.map((it) => it.chain).toSet().toList();
-  static WalletChain? of(int id) => known.where((it) => it.id == id).firstOrNull;
+  static final monad = of(walletCatalog.monad)!, monadTestnet = of(walletCatalog.testnet)!;
+  static final all = [for (final id in walletCatalog.chains) of(id)!];
+  static final _byId = {for (final chain in known) chain.id: chain};
+  static WalletChain? of(int id) => _byId[id];
 
   @override
   String toString() => name;
@@ -62,13 +66,14 @@ class WalletAsset {
   static final List<WalletAsset> known = [for (final it in core.moneyCoins()) WalletAsset._(it)];
 
   /// What a connected wallet sends, and what the built-in one does.
-  static final all = [for (final it in known) if (!it._it.own) it], builtIn = [for (final it in known) if (it._it.own) it];
-  static final mon = nativeOf(WalletChain.monad), usdcMonad = ofId('143:usdc')!, monTestnet = nativeOf(WalletChain.monadTestnet);
-  static final stardust = builtIn.lastWhere((it) => !it.native);
+  static final all = [for (final id in walletCatalog.connected) ofId(id)!], builtIn = [for (final id in walletCatalog.builtIn) ofId(id)!];
+  static final mon = nativeOf(WalletChain.monad), usdcMonad = ofId(walletCatalog.usdc)!, monTestnet = nativeOf(WalletChain.monadTestnet);
+  static final stardust = ofId(walletCatalog.stardust)!;
 
   static List<WalletAsset> on(WalletChain chain) => [for (final id in core.walletAssets(false, chain.id)) ofId(id)!];
-  static WalletAsset nativeOf(WalletChain chain) => known.firstWhere((it) => it.chain == chain && it.native);
-  static WalletAsset? ofId(String id) => known.where((it) => it.id == id).firstOrNull;
+  static WalletAsset nativeOf(WalletChain chain) => ofId(chain._it.nativeCoin)!;
+  static final _byId = {for (final asset in known) asset.id: asset};
+  static WalletAsset? ofId(String id) => _byId[id];
 
   @override
   String toString() => label;

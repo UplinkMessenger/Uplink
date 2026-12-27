@@ -31,8 +31,8 @@ class ChatLinks extends ChangeNotifier {
   static const key = 'inbox_links';
 
   /// The address of a chat on another network, and of a conversation with one person kept with the phone's messages.
-  static String chat(String network, String id) => '$network:$id';
-  static String text(String address) => 'text:$address';
+  static String chat(String network, String id) => linkedChatAddress(network, id);
+  static String text(String address) => linkedChatAddress(null, address);
 
   // What is kept, and what it says: read again only once it is another.
   String? _kept;

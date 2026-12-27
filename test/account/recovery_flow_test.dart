@@ -593,6 +593,29 @@ void main() {
     final from = VoiceChannel(seed: 'a' * 64, name: 'My files');
     final to = VoiceChannel(seed: 'b' * 64, name: 'My files');
 
+    test('an interrupted drive turn keeps the released order and the count before the first operation', () async {
+      final files = _Drives({
+        from.seed: _Drive(files: [
+          (id: 'a', name: 'done', folder: null, size: 1),
+          (id: 'b', name: 'waiting', folder: 'Work', size: 2),
+          (id: 'c', name: 'last', folder: null, size: 3),
+        ]),
+        to.seed: _Drive(files: [
+          (id: 'new1', name: 'done', folder: null, size: 1),
+          (id: 'new3', name: 'last', folder: null, size: 3),
+        ]),
+      })..interrupt = 'b';
+      final kept = <String, Object?>{'old': 3};
+      await expectLater(DriveMove(files).turn(from, to, kept), throwsStateError);
+      expect(files.drives[from.seed]!.files.map((f) => f.id), ['b', 'c']);
+      expect(kept, {'of': 3, 'old': 3});
+      files.interrupt = null;
+      expect(await DriveMove(files).turn(from, to, kept), isFalse);
+      expect(files.uploaded, [('waiting', 'Work')]);
+      expect(files.drives[from.seed]!.files.map((f) => f.id), ['b']);
+      expect(kept['old'], 3);
+    });
+
     test('every folder and file copied to the new drive, resumably, and the old one emptied once each is there', () async {
       final files = _Drives({
         from.seed: _Drive(files: [(id: 'f1', name: 'a.jpg', folder: null, size: 10), (id: 'f2', name: 'b.pdf', folder: 'Work/2026', size: 20)], folders: {'Work', 'Work/2026'}),
@@ -725,6 +748,7 @@ class _Drive {
 class _Drives implements DriveFiles {
   _Drives(this.drives);
   final Map<String, _Drive> drives;
+  String? interrupt;
   final uploaded = <(String, String?)>[];
   final _sizes = <String, int>{};
 
@@ -744,6 +768,7 @@ class _Drives implements DriveFiles {
   Future<bool> newFolder(VoiceChannel c, String path) async => drives[c.seed]!.folders.add(path);
   @override
   Future<String?> fetch(VoiceChannel c, String id) async {
+    if (id == interrupt) throw StateError('interrupted');
     final f = drives[c.seed]!.files.firstWhere((f) => f.id == id);
     _sizes[f.name] = f.size;
     return '/tmp/${f.name}';

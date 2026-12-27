@@ -137,6 +137,7 @@ class AgentsManager extends ChangeNotifier {
   StreamSubscription<core.AgentBook>? _watch;
   core.CorePart? _part;
   final List<LocalAgentRecord> _records = [];
+  final _recordsById = <String, LocalAgentRecord>{};
 
   /// Verified signed revocations keyed by `(principalId, agentId)` pair.
   final Map<String, AgentRevocation> _revocations = {};
@@ -183,6 +184,7 @@ class AgentsManager extends ChangeNotifier {
       await _watch?.cancel();
       if (old.agentsManager == this) old.agentsManager = null;
       _records.clear();
+      _recordsById.clear();
       _revocations.clear();
       _last = null;
     }
@@ -211,7 +213,12 @@ class AgentsManager extends ChangeNotifier {
     _last = book;
     _records.clear();
     _revocations.clear();
-    _records.addAll(book.agents.map((row) => LocalAgentRecord._(row, _tokens)));
+    _recordsById.clear();
+    for (final row in book.agents) {
+      final record = LocalAgentRecord._(row, _tokens);
+      _records.add(record);
+      _recordsById.putIfAbsent(row.id, () => record);
+    }
     for (final text in book.revoked) {
       final notice = AgentRevocation.fromJson(jsonDecode(text))!;
       _revocations[notice.pairKey] = notice;
@@ -227,7 +234,7 @@ class AgentsManager extends ChangeNotifier {
     return id == null ? null : byId(id);
   }
 
-  LocalAgentRecord? byId(String agentId) => _records.where((r) => r.id == agentId).firstOrNull;
+  LocalAgentRecord? byId(String agentId) => _recordsById[agentId];
 
   /// Whether `(principalId, agentId)` has been revoked (at or before [at] when given).
   ///
@@ -257,12 +264,16 @@ class AgentsManager extends ChangeNotifier {
   }
 
   Future<void> _cleanupSecrets(String agentId) async {
-    await speaker.stopAgent(agentId);
+    // Every device action is independent. A failed disconnect or write must not skip the remaining cleanup.
     try {
+      await speaker.stopAgent(agentId);
+    } finally {
       for (final slot in core.agentStorage(agentId)) {
-        await _secrets.write(slot.name, '');
+        try {
+          await _secrets.write(slot.name, '');
+        } catch (_) {}
       }
-    } catch (_) {}
+    }
   }
 
   /// Creates a new delegated agent with a fresh key pair, signed delegation

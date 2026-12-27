@@ -16,13 +16,12 @@ enum RelaySide {
   /// The program's name, as the person is told which one runs it.
   String get words => this == app ? 'Uplink' : 'Uplink Relay';
 
-  RelaySide get other => this == app ? window : app;
+  RelaySide get other => RelaySide.values.byName(core.hostingSide(name, true)!);
 
-  static RelaySide? parse(Object? s) => switch (s) {
-        'app' => app,
-        'window' => window,
-        _ => null,
-      };
+  static RelaySide? parse(Object? s) => switch (s is String ? core.hostingSide(s, false) : null) {
+    final name? => RelaySide.values.byName(name),
+    _ => null,
+  };
 }
 
 /// What one side hands the other as the relay moves: the relay's choices (the local network's door, its port, the

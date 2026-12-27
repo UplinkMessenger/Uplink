@@ -89,7 +89,7 @@ class AppClaudeDmPort implements ClaudeDmPort {
     final me = await Net.instance.mine(), board = Net.instance.board;
     if (me == null || board == null) return;
     final open = {
-      for (final c in board.routes(me, only: const {'p2p', 'lan'}))
+      for (final c in board.routes(me, only: ClaudeDm.limits.direct.toSet()))
         if (c is LiveLinks && (c as LiveLinks).linked(me)) c.id,
     };
     if (open.isNotEmpty) await board.send(me, line, only: open, linksOnly: true);
@@ -428,7 +428,7 @@ class ClaudeNetwork extends InboxNetwork {
         log: t?.log,
         shellFor: t?.shell,
         notes: t == null ? null : (_) async => '',
-        readyEvery: t == null ? ClaudeDm.readyEvery : null,
+        repeatReady: t == null,
         fetchFile: (card, i) => ClaudeFiles.fetch(card, i),
         putFiles: (paths) => ClaudeFiles.put(paths),
         browserFor: t == null ? null : browserForTest,

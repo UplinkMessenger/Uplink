@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_core/uplink_core.dart' show NetworkNotice;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -286,6 +287,21 @@ void main() {
       expect(two.left.order, ['hub', 'p2p', 'lan', 'sms']);
       expect(two.left.carriers.map((c) => c.id), ['hub', 'p2p', 'lan', 'sms', 'later'], reason: 'one not named comes after those that are');
       expect(two.left.routes(two.toB).map((c) => c.id), ['hub', 'p2p', 'lan', 'sms', 'later']);
+    });
+
+    test('network test notices follow the delivered envelope on fake routes', () async {
+      final two = Two([FakeCarrier.pair('lan')]);
+      try {
+        for (final (kind, expected) in [('ping', NetworkNotice.test), ('loraHi', NetworkNotice.radio), ('words', null)]) {
+          final received = two.right.received.first;
+          final delivery = await two.left.send(two.toB, Envelope(kind: kind, ack: false));
+          expect(delivery.sent, isTrue);
+          expect((await received).notice, expected);
+        }
+      } finally {
+        await two.left.dispose();
+        await two.right.dispose();
+      }
     });
 
     test('sends by the first route in the person\'s order, sealed, and is told it arrived', () async {

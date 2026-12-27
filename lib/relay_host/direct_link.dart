@@ -85,7 +85,7 @@ Future<HubLink> dialOverDirect(P2p? p2p, GhostRelayAddress address, {Duration? t
   p2p!.busy(true);
   try {
     await p2p.up();
-    final helper = p2p.helpers.firstOrNull;
+    final helper = core.hostingHint(p2p.helpers);
     final stream = await p2p.node.open(node!, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: timeout ?? _dialTimeout);
     return DirectHubLink(stream, onClose: () => p2p.busy(false));
   } catch (e) {
@@ -165,7 +165,7 @@ Future<HubLink> dialCircleHop(P2p p2p, {required String via, required String roo
   P2pStream? stream;
   try {
     await p2p.up();
-    final helper = p2p.helpers.firstOrNull;
+    final helper = core.hostingHint(p2p.helpers);
     stream = await p2p.node.open(via, P2pChannel.relays, hint: helper == null ? null : Whereabouts(helper: helper), timeout: _dialTimeout);
     await stream.add(core.hostingHop(room, relay)).timeout(_hopTimeout);
     return _Hopped(stream, target, onClose: () => p2p.busy(false));

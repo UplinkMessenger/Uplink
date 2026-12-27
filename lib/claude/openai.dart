@@ -16,7 +16,7 @@ abstract final class OpenAI {
     required String system,
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
-    int maxTokens = 16000,
+    int? maxTokens,
   }) =>
       jsonDecode(
             core.codexQuestion(
@@ -25,7 +25,7 @@ abstract final class OpenAI {
               system: system,
               messages: jsonEncode(messages),
               tools: jsonEncode(tools),
-              most: maxTokens,
+              most: maxTokens ?? core.assistantLimits().tokens,
             ),
           )
           as Map<String, Object?>;

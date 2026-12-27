@@ -830,9 +830,13 @@ class HangoutRoom extends ChangeNotifier {
   Future<void> keepForCircle(String id) => _turn((core) => core.roomKeepInside(_number, id));
 
   /// Whether [message] mentions the person on this device: this install, or another of theirs.
-  bool mentionsMe(HangoutMessage message) {
-    bool isMine(String id) => id == me || (_people[id]?.me ?? false);
-    return !isMine(message.from) && message.mentions.any((it) => isMine(it.id));
+  bool mentionsMe(HangoutMessage message) => mentionsIn([message]) != 0;
+
+  int mentionsIn(List<HangoutMessage> rows) {
+    core.SpaceMentionTarget person(String id) => (id: id, mine: _people[id]?.me ?? false);
+    return core.spaceMentionsMe(me, [
+      for (final m in rows) (author: person(m.from), names: [for (final it in m.mentions) person(it.id)]),
+    ]);
   }
 
   /// [message]'s reactions as drawn, this person's (on any of their devices) marked.
@@ -962,7 +966,7 @@ class HangoutRoom extends ChangeNotifier {
   /// [agent]: signed delegation attribution when writing as a delegated agent (lib/agents/agent.dart).
   Future<bool> sendWith({String text = '', List<SpaceFile> files = const [], String? sticker, bool voice = false, VoiceShape? shape, String? id, int? at, List<Mention> mentions = const [], PluginChatNote? note, SpaceReply? reply, String? thread, String? byName, AgentAttribution? agent, List<Object?> cards = const [], PollSpec? poll}) async {
     final parts = core.spaceDraftParts((
-      text: text, files: files.length, sticker: sticker != null, voice: voice, cards: cards.isNotEmpty,
+      text: text, files: files.length, sticker: sticker, voice: voice, cards: cards.isNotEmpty,
       poll: poll != null, shown: poll?.shown ?? false, writable: mayWriteIn(thread), agent: agent != null,
     ));
     if (parts == null) return false;
@@ -997,18 +1001,18 @@ class HangoutRoom extends ChangeNotifier {
   /// Asks [question] with [poll]'s answers; false where this device may not write here or it is not a poll.
   Future<bool> sendPoll(String question, PollSpec poll, {bool countMeIn = false}) async {
     final asked = core.spacePollQuestion(
-      question: question, answers: poll.options.length, attending: countMeIn, comment: mayComment, gathering: poll.gathering != null,
+      question: question, poll: poll.asked, attending: countMeIn, comment: mayComment, now: DateTime.now().millisecondsSinceEpoch,
     );
     if (asked == null) return false;
     final id = core.spaceMessageId();
-    if (!await sendWith(id: id, text: asked, poll: poll)) return false;
-    if (countMeIn) await _vote(id, const [0]);
+    if (!await sendWith(id: id, text: asked.text, poll: poll)) return false;
+    if (asked.firstVote case final choices?) await _vote(id, choices);
     return true;
   }
 
   /// Votes for [choices] (answers' indexes) in [poll]; none takes this person's vote back. False where it can't be.
   Future<bool> vote(HangoutMessage poll, List<int> choices) => _vote(poll.id, choices);
-  Future<bool> _vote(String poll, List<int> choices) => _does((core) => core.roomVote(room: _number, poll: poll, choices: Uint8List.fromList(choices)));
+  Future<bool> _vote(String poll, List<int> choices) => _does((core) => core.roomVote(room: _number, poll: poll, choices: choices));
 
   /// Puts [emoji] on [message], or takes it off where this person has it there; false where this device may not react.
   Future<bool> react(HangoutMessage message, String emoji) async {

@@ -38,7 +38,7 @@ class Ollama {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  static const defaultMetadataTtl = Duration(seconds: 60);
+  static final defaultMetadataTtl = Duration(milliseconds: _limits.metadata);
   final int port;
   final Duration metadataTtl;
   final DateTime Function() _clock;

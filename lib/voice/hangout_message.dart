@@ -233,7 +233,7 @@ class HangoutMessage {
   final String? _summary;
 
   /// The most files one message carries.
-  static const mostFiles = 10;
+  static final mostFiles = core.spaceComposerLimits().files;
 
   /// Something besides words.
   bool get extras => files.isNotEmpty || sticker != null || poll != null || cards.isNotEmpty;
@@ -295,18 +295,13 @@ class HeldMessage {
 
 /// What the automod reads of [m]: its words, a poll's answers, its files' names, then each card's title (its kind where it
 /// has none, which is what is shown), words, footer, facts and buttons; the empty ones left out, each on a line of its own.
-String automodTextOf(HangoutMessage m) => [
-  m.text,
-  ...?m.poll?.options,
-  for (final f in m.files) f.name,
-  for (final c in m.cards) ...[
-    c.head,
-    c.description,
-    c.footer,
-    for (final f in c.fields) f.name.isEmpty ? f.value : '${f.name} ${f.value}',
-    for (final a in c.actions) a.label,
+String automodTextOf(HangoutMessage m) => core.spaceReviewText(
+  text: m.text, options: m.poll?.options ?? const [], files: [for (final f in m.files) f.name],
+  cards: [
+    for (final c in m.cards)
+      (kind: c.kind, title: c.title, words: c.description, footer: c.footer, facts: c.fields, labels: [for (final a in c.actions) a.label]),
   ],
-].where((s) => s.isNotEmpty).join('\n');
+);
 
 /// The message a space's message answers, as it was when answered: its id, who wrote it and the start of its words, so the
 /// quote shows even where the message itself has gone or was never loaded here.
@@ -315,10 +310,7 @@ class SpaceReply {
   const SpaceReply({required this.id, required this.from, required this.name, required this.text});
 
   /// The quote of [m].
-  factory SpaceReply.of(HangoutMessage m) {
-    final words = m.summary.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return SpaceReply(id: m.id, from: m.from, name: m.name, text: words.length > most ? '${words.substring(0, most - 1)}…' : words);
-  }
+  factory SpaceReply.of(HangoutMessage m) => SpaceReply(id: m.id, from: m.from, name: m.name, text: core.spaceQuoteSummary(m.summary));
 
   final String id;
   final String from;
@@ -328,7 +320,7 @@ class SpaceReply {
   final String text;
 
   /// The longest the quoted words are kept; longer ones end in an ellipsis.
-  static const most = 140;
+  static final most = core.spaceComposerLimits().quote;
 
   Map<String, Object> toJson() => {'id': id, 'f': from, 'n': name, 'x': text};
 }

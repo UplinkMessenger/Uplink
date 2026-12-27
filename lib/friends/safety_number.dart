@@ -23,7 +23,7 @@ class SafetyNumber {
   static Uint8List? keyBytes(String key) => core.accountKey(key);
 
   /// [digits] in twelve groups of five, as they are read aloud.
-  static List<String> groups(String digits) => [for (var i = 0; i + 5 <= digits.length; i += 5) digits.substring(i, i + 5)];
+  static List<String> groups(String digits) => core.safetyGroups(digits);
 
   /// What the QR code carries. Scanning the other phone's code compares it.
   static String code(String digits) => core.safetyCode(digits);
@@ -32,7 +32,7 @@ class SafetyNumber {
 
   /// Where friends marked as compared are kept on this device: their id and the key that was compared. A friend whose
   /// key is no longer that key is no longer marked.
-  static const keptName = 'safety_verified';
+  static final keptName = core.safetyKeptName();
 
   static String _kept(AppState app) => app.choice(keptName, '{}');
 

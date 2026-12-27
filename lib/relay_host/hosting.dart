@@ -1,6 +1,7 @@
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../net/hub_link.dart';
 import 'limits.dart';
@@ -9,7 +10,7 @@ import 'relay_stats.dart';
 /// Whether the app is put away, for a phone's relay ([RelayHosting.appAway]): paused, hidden or gone, never only
 /// `inactive`, which split screen, the notification shade and a call's screen are (found in the second review,
 /// 2026-11-23: those stopped the relay a minute on).
-bool hostAwayIn(AppLifecycleState state) => state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached;
+bool hostAwayIn(AppLifecycleState state) => core.hostingAway(state.name);
 
 /// A relay hosted from this device, as the screens and the routes see it (docs/network/open-network.md, section 5). What runs
 /// it is lib/relay_host/relay_host_io.dart, the same hub satellite.im runs (services/relay/lib/hub.dart), on the Mac, Windows,
@@ -57,7 +58,7 @@ abstract class ManagedRelay implements Listenable {
   Future<HostLimits?> loadLimits();
 
   /// Whether Settings › Host Relay opens on the dashboard: its limits chosen, or it switched on before there were any.
-  bool get setUp => limits != null || on;
+  bool get setUp => core.hostingConfigured(limits != null, on);
 
   /// Keeps [limits] and puts them to work: rates and the month at once, the disk at the next start (running, it starts
   /// again). A problem in words, or null.

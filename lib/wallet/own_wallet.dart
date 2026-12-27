@@ -17,7 +17,7 @@ class OwnWallet {
   OwnWallet._(this._key) : address = AccountCrypto.addressOf(AccountCrypto.publicOf(_key));
 
   /// m/44'/60'/0'/0/1.
-  static const path = [0x8000002C, 0x8000003C, 0x80000000, 0, 1];
+  static final path = List<int>.unmodifiable(core.walletKeyPath());
 
   final Uint8List _key;
   final String address;

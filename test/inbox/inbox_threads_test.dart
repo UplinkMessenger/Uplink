@@ -12,6 +12,19 @@ InboxMessage _m(String id, int min, {String? thread, bool mine = false, String s
     InboxMessage(id: id, text: 'words of $id', date: _day.add(Duration(minutes: min)), mine: mine, sender: mine ? '' : sender, thread: thread);
 
 void main() {
+  test('thread roots and replies keep their order within a millisecond', () {
+    InboxMessage row(String id, int at, {String? thread, int count = 0}) => InboxMessage(
+      id: id, text: '', mine: false, date: DateTime.fromMicrosecondsSinceEpoch(at), thread: thread, replyCount: count,
+    );
+    final threads = InboxThreads.of([
+      row('summary', 1000, count: 4), row('a', 1001), row('b', 1002),
+      row('second', 1005, thread: 'b'), row('first', 1004, thread: 'b'), row('last', 1006, thread: 'a'),
+    ]);
+    expect(threads.roots, ['b', 'a', 'summary']);
+    expect(threads.repliesOf('b').map((m) => m.id), ['first', 'second']);
+    expect(threads.lineOf('summary')!.last.date.microsecondsSinceEpoch, 1000);
+  });
+
   test('a chat with no threads is all its own', () {
     final all = [_m('1', 0), _m('2', 1), _m('3', 2)];
     final t = InboxThreads.of(all);
