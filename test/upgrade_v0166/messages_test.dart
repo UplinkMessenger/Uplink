@@ -15,6 +15,8 @@ import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store_files.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import 'disk.dart';
+
 // Simulate a short write at the final atomic replacement, after both
 // the new database and the fallback history have been written.
 class _NoSpace extends StandaloneFiles {
@@ -82,19 +84,35 @@ void main() {
   late Directory root, profile;
   late Map expected;
   final attempts = <String>[];
+  final mounted = Platform.environment['UPLINK_0166_DISK'];
+  final point = Platform.environment['UPLINK_0166_POINT'];
   File file(String name) => File('${profile.path}/$name');
+
+  void selectProfile() {
+    profile = Directory('${root.path}/maya');
+    expected = jsonDecode(File('${root.path}/observed.json').readAsStringSync()) as Map;
+    expect(expected['threads'], hasLength(3));
+    expect(expected['contacts'], hasLength(3));
+    expect(expected['scheduled'], hasLength(3));
+    expect(expected['owed'], hasLength(1));
+  }
 
   setUp(() {
     for (final channel in ['ghost_desktop/system', 'ghost_messaging/sms']) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(channel), (_) async => null);
     }
     final calls = Sms.calls, standalone = Sms.standalone, sender = Scheduled.sender;
-    root = Directory('test/upgrade_v0166').createTempSync('uplink-maya-').absolute;
+    if (mounted != null) {
+      expect(Platform.isMacOS, isTrue);
+      expect(File('$mounted/.upgrade-test').readAsStringSync(), 'v0.16.6');
+    } else {
+      root = Directory('test/upgrade_v0166').createTempSync('uplink-maya-').absolute;
+    }
     addTearDown(() {
       Sms.calls = calls;
       Sms.standalone = standalone;
       Scheduled.sender = sender;
-      root.deleteSync(recursive: true);
+      if (mounted == null) root.deleteSync(recursive: true);
     });
     attempts.clear();
     Scheduled.sender = (m) async {
@@ -102,13 +120,12 @@ void main() {
       return false;
     };
     Sms.standalone = true;
-    copyFolder(recording, root);
-    profile = Directory('${root.path}/maya');
-    expected = jsonDecode(File('${root.path}/observed.json').readAsStringSync()) as Map;
-    expect(expected['threads'], hasLength(3));
-    expect(expected['contacts'], hasLength(3));
-    expect(expected['scheduled'], hasLength(3));
-    expect(expected['owed'], hasLength(1));
+    if (mounted == null) {
+      copyFolder(recording, root);
+    } else {
+      return;
+    }
+    selectProfile();
   });
 
   Future<void> close(StandaloneCalls calls) async {
@@ -216,6 +233,42 @@ void main() {
       expect(file('standalone.json.history').lengthSync(), greaterThan(0));
       expect(file('secret-chats.key').lengthSync(), greaterThan(0));
     }
+  }
+
+  if (mounted != null) {
+    test('the disk image profile opens after interruption', () async {
+      if (point == 'retry') {
+        final cases = Directory('$mounted/cases');
+        for (final copy in cases.listSync(followLinks: false).whereType<Directory>()) {
+          root = Directory('${copy.path}/messages');
+          selectProfile();
+          await twice();
+          File('${copy.path}/verified').writeAsStringSync(File('${root.path}/requested').readAsStringSync());
+        }
+        return;
+      }
+      root = Directory('$mounted/cases/$point/messages');
+      selectProfile();
+      expect(File('${root.path}/requested').readAsStringSync(), point);
+      final cut = DiskCut(root, point!);
+      final before = file('standalone.json').readAsBytesSync();
+      await IOOverrides.runWithIOOverrides(() async {
+        final calls = StandaloneCalls(profile, keychain: false);
+        Sms.calls = calls;
+        if (point == 'full-header') {
+          await calls.load();
+          await expectLater(calls.flushed(), throwsA(isA<FileSystemException>().having((e) => e.osError?.errorCode, 'errno', 28)));
+          expect(file('standalone.json').readAsBytesSync(), before);
+          await close(calls);
+          return;
+        }
+        await calls.load();
+        await calls.flushed();
+        cut.reached('finished');
+        fail('Worker did not reach $point');
+      }, cut);
+    }, timeout: const Timeout(Duration(minutes: 4)));
+    return;
   }
 
   test('Maya opens her 0.16.6 conversations and plans twice', twice);

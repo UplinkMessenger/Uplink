@@ -3,6 +3,7 @@
 package com.infamousvague.ghostmessaging
 
 import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
 import com.infamousvague.ghostmessaging.Core.optional
 import com.infamousvague.ghostmessaging.Core.text
 import org.json.JSONArray
@@ -82,3 +83,30 @@ internal fun widgetRefresh(data: JSONObject, now: Long, permitted: Boolean, live
             flag(row["blocked"] == true)
         }
     }.optional { JSONObject(text()) }
+
+internal fun widgetLocalLimit(data: JSONObject, installed: List<String>, permitted: Boolean, now: Long): Int? =
+    Core.ask("home_local_limit") {
+        text(data.toString())
+        texts(installed)
+        flag(permitted)
+        i64(now)
+    }.optional { int }
+
+internal data class WidgetMenu(val show: Boolean, val multiple: Boolean, val checked: List<String>)
+
+internal fun widgetMenu(kind: String, pin: Boolean, previews: Boolean, selection: String): WidgetMenu? =
+    Core.ask("home_choice") {
+        text(kind)
+        flag(pin)
+        flag(previews)
+        text(selection)
+    }.optional { WidgetMenu(flag(), flag(), list { text() }) }
+
+internal data class WidgetPick(val save: Boolean, val selection: String?)
+
+internal fun widgetPick(kind: String, selection: String, token: String?): WidgetPick? =
+    Core.ask("home_pick") {
+        text(kind)
+        text(selection)
+        optionalText(token)
+    }.optional { WidgetPick(flag(), optional { text() }) }

@@ -67,6 +67,28 @@ private fun defaultSub(): Int = SubscriptionManager.getDefaultSmsSubscriptionId(
 object Sender {
     private enum class Way { Empty, Group, Username, Beside, Text, Picture }
 
+    internal data class Limits(val maximum: Int, val voice: Int, val sticker: Int)
+
+    internal fun limits(carrier: Int?) = Core.ask("mms_limits") {
+        optional(carrier) { u32(it) }
+    }.run { Limits(int, int, int) }
+
+    private fun limits(config: Bundle) = limits(
+        if (config.containsKey(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)) config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE) else null
+    )
+
+    private fun destination(addresses: List<String>, group: Boolean, defaultApp: Boolean, attachments: Boolean): Pair<List<String>, Way> {
+        val plan = Core.ask("sms_destination") {
+            texts(addresses)
+            flag(group)
+            flag(defaultApp)
+            flag(attachments)
+        }.run { list { text() } to Way.entries[get().toInt()] }
+        require(plan.second != Way.Empty) { "No one to send to" }
+        check(plan.second != Way.Group) { GmGroup.unavailable }
+        return plan
+    }
+
     /**
      * Sends one of the app's stickers (Matt, 2026-11-13: "generate 4 sticker packs using our ghost mascot") to
      * [addresses] as a picture message. [picture] is the sticker as the app keeps it (a WebP with a clear
@@ -76,13 +98,11 @@ object Sender {
      */
     fun sendSticker(context: Context, addresses: List<String>, picture: ByteArray, name: String): Long {
         val store = Store(context)
-        val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        require(clean.isNotEmpty()) { "No one to send to" }
-        GmGroup.requireOrdinary(clean)
+        val clean = destination(addresses, group = false, defaultApp = true, attachments = true).first
         val thread = store.threadFor(clean)
         val sub = defaultSub()
         val config = try { smsManager(context, sub).carrierConfigValues } catch (_: Exception) { Bundle() }
-        val budget = config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceAtLeast(100 * 1024) - 8 * 1024
+        val budget = limits(config).sticker
         // A sticker that moves (an animated PNG, generators/sticker_packs.py in UplinkMessenger/design) goes as it is: made over, it would be its
         // first drawing alone. It is a still picture to any phone that does not know the kind.
         val png: ByteArray = if (Stickers.moves(picture) && picture.size <= budget) picture else {
@@ -104,10 +124,11 @@ object Sender {
     }
 
     /** The most a message may weigh on this phone's carrier, less room for its own headers: what a voice message may fill. */
-    fun voiceBudget(context: Context): Long {
+    fun voiceBudget(context: Context): Long = voiceLimits(context).voice.toLong()
+
+    private fun voiceLimits(context: Context): Limits {
         val config = try { smsManager(context, defaultSub()).carrierConfigValues } catch (_: Exception) { Bundle() }
-        // The same limit a picture message is held to (sendMms): the carrier's, and never more than LARGEST.
-        return (config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceIn(100 * 1024, LARGEST) - 8 * 1024).toLong()
+        return limits(config)
     }
 
     /**
@@ -116,14 +137,13 @@ object Sender {
      */
     fun sendVoice(context: Context, addresses: List<String>, file: File): Long {
         val store = Store(context)
-        val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        require(clean.isNotEmpty()) { "No one to send to" }
-        GmGroup.requireOrdinary(clean)
+        val clean = destination(addresses, group = false, defaultApp = true, attachments = true).first
         val bytes = file.readBytes()
-        require(bytes.size <= voiceBudget(context) + 8 * 1024) { "That recording is too long for a message on this carrier" }
+        val maximum = voiceLimits(context).maximum
+        require(bytes.size <= maximum) { "That recording is too long for a message on this carrier" }
         val thread = store.threadFor(clean)
         // For Settings › Developer: what it was, never what was said.
-        DevLog.add(context, "mms", "voice message: ${bytes.size / 1024} KB audio/mp4, the carrier's limit ${(voiceBudget(context) + 8 * 1024) / 1024} KB")
+        DevLog.add(context, "mms", "voice message: ${bytes.size / 1024} KB audio/mp4, the carrier's limit ${maximum / 1024} KB")
         sendMms(context, store, thread, clean, "", emptyList(), listOf(Pdu.Part("audio/mp4", bytes, name = file.name, contentLocation = file.name, contentId = "voice")))
         Bus.changed(thread)
         return thread
@@ -138,14 +158,7 @@ object Sender {
     fun send(context: Context, addresses: List<String>, body: String, attachments: List<String> = emptyList(), plain: Boolean = false, sourceThread: Long? = null): Long {
         val store = Store(context)
         val binding = sourceThread?.let { GmBridge.Db.get(context).groupBinding(it) }
-        val (clean, way) = Core.ask("sms_destination") {
-            texts(addresses)
-            flag(binding != null)
-            flag(GmBridge.isDefault(context))
-            flag(attachments.isNotEmpty())
-        }.run { list { text() } to Way.values()[get().toInt()] }
-        require(way != Way.Empty) { "No one to send to" }
-        check(way != Way.Group) { GmGroup.unavailable }
+        val (clean, way) = destination(addresses, binding != null, GmBridge.isDefault(context), attachments.isNotEmpty())
         require(way != Way.Username) { "A friend by username has no number to text" }
         if (way == Way.Beside) {
             val thread = GmBridge.sendBeside(context, clean, body, attachments)
@@ -256,9 +269,6 @@ object Sender {
         return thread
     }
 
-    /** The most a picture message is made, whatever a carrier's settings say: larger ones often do not cross to another carrier. */
-    private const val LARGEST = 1024 * 1024
-
     /**
      * Builds one MMS for everyone in [to]: each picture in [attachments] made a JPEG that fits its share of the
      * carrier's limit, then the words; written to the outbox and handed to Android. [again] and [tries] are for the
@@ -268,7 +278,7 @@ object Sender {
         val sub = defaultSub()
         val sms = smsManager(context, sub)
         val config = try { sms.carrierConfigValues } catch (_: Exception) { Bundle() }
-        val maxBytes = config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceIn(100 * 1024, LARGEST)
+        val maxBytes = limits(config).maximum
         // [ready]: parts that go as they are (a sticker, already a PNG that fits; a message's own, sent again).
         val parts = ArrayList<Pdu.Part>(ready)
         val notes = ArrayList<String>()

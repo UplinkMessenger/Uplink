@@ -132,6 +132,12 @@ dependencies {
     implementation("com.yubico.yubikit:android:3.1.0")
     implementation("com.yubico.yubikit:fido:3.1.0")
     testImplementation("junit:junit:4.13.2")
+    // The 0.16.6 upgrade fixtures use Android's own SharedPreferences and SQLite on the JVM.
+    testImplementation("org.robolectric:robolectric:4.14.1")
     // Android's own org.json is a stub on the JVM: the desktop link's tests (DeskSessionTest) need a real one.
     testImplementation("org.json:json:20240303")
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
 }

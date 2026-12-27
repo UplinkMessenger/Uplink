@@ -1,0 +1,94 @@
+package com.infamousvague.ghostmessaging
+
+import android.app.Application
+import android.content.Context
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+// Run only in the v0.16.6 clone. Android lives in a throwaway JVM sandbox.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE, application = Application::class)
+class RecordAndroid0166Test {
+    @Test fun recordReleasedStores() = withUpgradeKeys {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val out = File(upgradeRoot, "android")
+        check(!out.exists() || out.listFiles()?.isEmpty() == true)
+        check(out.mkdirs() || out.isDirectory)
+        val sms = Store(context)
+        sms.setThreadName(41L, "Maya and Sam")
+        sms.setThreadFlag("pinned", 41L, true)
+        sms.setThreadFlag("muted", -65L, true)
+        sms.setDraft(41L, "Unsent 🌿\nMeet at 7?")
+        sms.setDraft(-65L, "Bridge draft")
+        sms.setReceipt("picture-01", "delivered")
+        sms.setReceipt("picture-01", "read")
+        sms.setReceipt("picture-01", "delivered")
+        sms.setReceipt("picture-02", "delivered")
+        val messages = LocalTexts.onPhone(context) { _, _ -> 41L }
+        messages.edit(41L, "sms:77", "Before editing") { true }
+        messages.edit(41L, "sms:77", "Second draft") { true }
+        messages.edit(41L, "mms:16", "Picture caption") { true }
+        assertEquals("Before editing", messages.originals(setOf(41L))["sms:77"])
+
+        val secrets = savedSecrets()
+        assertTrue(secrets.keys.containsAll(listOf("account_words", "account_pwkey", "recovery", "wallet")))
+        for ((key, value) in secrets) {
+            AccountVault.keep(context, key, value)
+            assertEquals(value, AccountVault.read(context, key))
+        }
+        // A data-only dashboard as supplied by Flutter. GhostWidgets publishes
+        // through AccountVault, then draws a RemoteViews on a physical phone.
+        val snapshot = """{"generatedAt":$WHEN,"chats":[{"name":"Sam","text":"Tomorrow 🌿","tap":"thread/41","thread":41,"count":2}],
+            "networks":[{"name":"Texts","tap":"sms"},{"name":"Groups","tap":"groups"}],
+            "next":[{"name":"Dinner","tap":"thread/41","at":${WHEN + 90000}}]}"""
+        assertEquals(snapshot, widgetSnapshot(snapshot, WHEN))
+        AccountVault.keep(context, "launcher_snapshot_v1", snapshot)
+        check(GhostWidgets.preferences(context).edit().putString("pick7", "groups,sms").commit())
+
+        val ui = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+        check(ui.edit().putString(AppLock.PREVIEWS, "on").putString(AppLock.PREF, "open")
+            .putString("plugin_quiet", "on").putString("plugin_quiet_hours", "on")
+            .putString("notify_hush", """{"kinds":{"groups":false,"networks":true,"spamFirst":true,"weakNeeded":2,
+                "list":[{"id":"political","hide":true,"words":[]}]},"spam":null,"filed":{"41":false}}""")
+            .commit())
+        for (action in listOf("reply","read","mute")) {
+            ChatActions.deliver(context, mapOf("type" to "chatAction", "do" to action, "thread" to 41L,
+                "text" to if (action == "reply") "Yes, at seven." else null))
+        }
+
+        val db = GmBridge.Db.get(context)
+        val incoming = GmBridge.Heard("Tap to reply", WHEN, "Sam", "+12025550123", false)
+        val reply = GmBridge.Heard("On my way", WHEN + 1500, null, null, true)
+        val chat = GmBridge.Read("posted-41", "Weekend plans", true, listOf("+12025550123","+12025550124"), listOf(incoming, reply))
+        db.keepConversation(chat, 41L)
+        for (line in chat.messages) assertTrue(db.keepMessage(chat.conv, line))
+        assertFalse(db.keepMessage(chat.conv, reply))
+        db.keepWebConversation("web-65", -65L, "Sam", false, listOf("+12025550123"))
+        db.keepWebMessage("web-65", -65L, "id-65", "Arrival", WHEN + 3000, "Sam", "+12025550123",
+            false, "incoming_complete", null, null, true)
+        db.keepPart(19L, "photo", "media-key", "image/png", "arrival.png", "preview", "thumb-key")
+        assertEquals(2, db.conversations().size)
+        db.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use {
+            check(it.moveToFirst() && it.getInt(0) == 0)
+        }
+        db.close()
+        val database = context.getDatabasePath("gm_bridge.db")
+        check(!File(database.path + "-wal").let { it.exists() && it.length() > 0L })
+        database.copyTo(File(out, database.name))
+
+        // A synchronous commit waits for previous apply() writes in this file.
+        val shared = File(context.filesDir.parentFile, "shared_prefs")
+        for (name in listOf("ghost", "drafts", "edits", "receipts", "account_vault", "widget_layout", "ui", "chat_actions")) {
+            val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            check(prefs.edit().commit() && prefs.all.isNotEmpty()) { name }
+            File(shared, "$name.xml").copyTo(File(out, "$name.xml"))
+        }
+        check(JSONObject(AccountVault.read(context, "launcher_snapshot_v1")!!).getLong("generatedAt") == WHEN)
+    }
+}

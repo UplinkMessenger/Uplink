@@ -169,6 +169,7 @@ class _Phone {
   Completer<bool>? microphone;
   Completer<void>? sending;
   Completer<void>? reading;
+  Completer<void>? draftRead;
   bool retryRead = false;
   Iterable<Map> args(String method) =>
       calls.where((c) => c.method == method).map((c) => (c.arguments as Map?) ?? const {});
@@ -201,6 +202,7 @@ class _Phone {
             _ => null,
           };
         case 'draft':
+          if (draftRead case final pending?) await pending.future;
           return kept;
         case 'send':
         case 'sendGmGroup':
@@ -276,6 +278,7 @@ void main() {
     String? draft,
     String? kept,
     Completer<void>? firstRead,
+    Completer<void>? draftRead,
     Person person = _maya,
     AppState? app,
     Future<bool> Function()? validate,
@@ -285,6 +288,7 @@ void main() {
   }) async {
     phone = _Phone()
       ..reading = firstRead
+      ..draftRead = draftRead
       ..kept = kept
       ..messages.addAll(lines)
       ..privacy.addAll(privacy)
@@ -534,6 +538,45 @@ void main() {
     expect(phone.args('send'), isEmpty);
     expect(words(t), 'Still writing');
     await close(t);
+  });
+
+  testWidgets('leaving before the phone returns the saved draft keeps its words', (t) async {
+    final read = Completer<void>();
+    await open(t, kept: 'Earlier words', draftRead: read);
+    expect(phone.args('draft'), isNotEmpty);
+    expect(words(t), isEmpty);
+    await close(t);
+    read.complete();
+    await t.pump();
+    expect(phone.args('setDraft'), isEmpty);
+  });
+
+  testWidgets('focusing an empty composer does not erase an unavailable draft', (t) async {
+    await open(t);
+    await t.tap(find.byType(EditableText));
+    await t.pump(const Duration(seconds: 1));
+    await close(t);
+    expect(phone.args('setDraft'), isEmpty);
+  });
+
+  testWidgets('deliberately clearing a saved draft persists even on immediate departure', (t) async {
+    await open(t, kept: 'Earlier words');
+    expect(words(t), 'Earlier words');
+    await t.enterText(find.byType(EditableText), '');
+    await close(t);
+    expect(phone.args('setDraft').last, {'thread': 9, 'text': ''});
+  });
+
+  testWidgets('a late draft cannot replace text deliberately typed then cleared', (t) async {
+    final read = Completer<void>();
+    await open(t, kept: 'Earlier words', draftRead: read);
+    await t.enterText(find.byType(EditableText), 'Changed');
+    await t.enterText(find.byType(EditableText), '');
+    read.complete();
+    await t.pump();
+    expect(words(t), isEmpty);
+    await close(t);
+    expect(phone.args('setDraft').last, {'thread': 9, 'text': ''});
   });
 
   testWidgets('restoring a local or synced draft stays private until the first actual edit', (t) async {

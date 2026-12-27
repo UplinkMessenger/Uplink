@@ -42,6 +42,12 @@ object Core {
             u32(values.size)
             for (value in values) write(value)
         }
+        /** A wire vector of numbers starts on an eight-byte boundary, even when empty. */
+        fun longs(values: Collection<Long>) {
+            u32(values.size)
+            while (written.size() % 8 != 0) u8(0)
+            values.forEach(::i64)
+        }
         fun texts(v: List<String>) {
             u32(v.size)
             v.forEach(::text)
@@ -59,6 +65,12 @@ object Core {
 
     internal fun <T> ByteBuffer.optional(read: ByteBuffer.() -> T): T? = if (flag()) read() else null
     internal fun <T> ByteBuffer.list(read: ByteBuffer.() -> T): List<T> = List(int) { read() }
+    /** Only packed numeric vectors use this alignment. Lists of records follow their count directly. */
+    internal fun <T> ByteBuffer.numbers(read: ByteBuffer.() -> T): List<T> {
+        val count = int
+        position((position() + 7) and -8)
+        return List(count) { read() }
+    }
     internal fun ByteBuffer.flag() = get() != 0.toByte()
     internal fun ByteBuffer.bytes() = ByteArray(int).also { get(it) }
 

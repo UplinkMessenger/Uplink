@@ -9,8 +9,6 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import org.json.JSONObject
-import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -36,30 +34,9 @@ object HubPeek {
     private const val JOB = 0x6870 // "hp"
     const val JOB_NOW = 0x6871
     private const val NOTIFICATION = 0x68706b
-    const val DEFAULT_HUB = "wss://deepspaceshipping.co/hub"
-    private const val GREETING = "ghost-hub v1 "
+    private enum class Step { IGNORE, CLOSE, SIGN, HELD }
 
-    /**
-     * What is signed to a hub that takes it (services/relay/lib/hub.dart greetingV2, as lib/net/hub_carrier.dart signs it): the
-     * words, the host dialled (its length, then it), then the hub's number. A relay that has seen this account sign in
-     * so takes no v1 signature from it again, so a hub that says `v2` is always answered with v2.
-     */
-    private const val GREETING_V2 = "ghost-hub v2 "
-
-    /** The host a v2 sign-in names for [url]: lower case, with its port where it is not the scheme's own. */
-    fun hostOf(url: String): String {
-        val u = java.net.URI(url)
-        val host = (u.host ?: "").lowercase().removePrefix("[").removeSuffix("]")
-        val shown = if (host.contains(':')) "[$host]" else host
-        val usual = if (u.scheme == "wss") 443 else 80
-        return if (u.port != -1 && u.port != usual) "$shown:${u.port}" else shown
-    }
-
-    /** What is signed with v2 to the hub reached at [host], for its number [nonce]. */
-    fun signedV2(host: String, nonce: ByteArray): ByteArray {
-        val h = host.toByteArray(Charsets.UTF_8).take(255).toByteArray()
-        return GREETING_V2.toByteArray() + byteArrayOf(h.size.toByte()) + h + nonce
-    }
+    fun hostOf(url: String): String = with(Core) { String(ask("peek_host") { text(url) }.bytes()) }
 
     /** Asks Android for the check, once; already asked, it is left as it is so its clock is not reset. */
     fun schedule(context: Context) {
@@ -78,8 +55,10 @@ object HubPeek {
     fun anyFriends(context: Context): Boolean = Core.peekFriends(Buddies.kept(context))
 
     /** The hub the app uses: its own setting (lib/net/net.dart `net_hub`) or ours. */
-    fun hubUrl(context: Context): String =
-        context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("net_hub", "")?.trim()?.ifEmpty { null } ?: DEFAULT_HUB
+    fun hubUrl(context: Context): String = with(Core) {
+        val saved = context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("net_hub", "").orEmpty()
+        String(ask("peek_hub") { text(saved) }.bytes())
+    }
 
     /**
      * Signs in to [url] as this phone, only to look; how many packets are held, or null where the hub could not be
@@ -98,24 +77,30 @@ object HubPeek {
             override fun onBinary(bytes: ByteArray) {}
             override fun onClosed(code: Int?) { done.countDown() }
             override fun onText(text: String) {
-                val m = runCatching { JSONObject(text) }.getOrNull() ?: return
-                if (m.has("hello")) {
-                    // A hub that does not say it knows a look would hand over what it holds: not signed in to.
-                    if (!m.optBoolean("peek")) return ws.close()
-                    val nonce = m.getString("hello").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-                    // To a hub that takes it, bound to the host dialled; to one from before, as ever.
-                    val v2 = m.optBoolean("v2")
-                    val host = runCatching { hostOf(url) }.getOrNull() ?: return ws.close()
-                    val sig = runCatching { sign(if (v2) signedV2(host, nonce) else GREETING.toByteArray() + nonce) }.getOrNull() ?: return ws.close()
-                    val hello = JSONObject().put("id", id).put("key", Base64.getEncoder().encodeToString(key))
-                        .put("sig", Base64.getEncoder().encodeToString(sig)).put("peek", true)
-                    if (v2) hello.put("v", 2).put("host", host)
-                    ws.sendText(hello.toString())
-                } else if (m.has("ok")) {
-                    // Only an answer that says it was a look is believed.
-                    if (m.optBoolean("ok") && m.optBoolean("peek")) held = Pair(m.optInt("held", 0), m.optBoolean("here"))
-                    ws.close()
-                    done.countDown()
+                with(Core) {
+                    val frame = ask("peek_frame") { text(url); text(text) }
+                    val step = Step.entries[frame.get().toInt()]
+                    val toSign = frame.bytes()
+                    val host = frame.optional { String(bytes()) }
+                    when (step) {
+                        Step.IGNORE -> return
+                        Step.CLOSE -> ws.close()
+                        Step.SIGN -> {
+                            val signature = runCatching { sign(toSign) }.getOrNull() ?: return ws.close()
+                            val reply = ask("peek_reply") {
+                                text(id)
+                                bytes(key)
+                                bytes(signature)
+                                optionalText(host)
+                            }
+                            ws.sendText(String(reply.bytes()))
+                        }
+                        Step.HELD -> {
+                            held = Pair(frame.int, frame.flag())
+                            ws.close()
+                            done.countDown()
+                        }
+                    }
                 }
             }
         })
@@ -194,9 +179,16 @@ object HubPeek {
     fun taken(look: () -> Pair<Int, Boolean>?, said: () -> Boolean = { false }, tries: Int = 15, every: Long = 3000, pause: (Long) -> Unit = { Thread.sleep(it) }): Boolean {
         repeat(tries) {
             pause(every)
-            if (said()) return true
-            val found = look() ?: return@repeat
-            if (found.first == 0 || found.second) return true
+            val posted = said()
+            val found = if (posted) null else look()
+            val taken = with(Core) {
+                ask("peek_taken") {
+                    flag(posted)
+                    optional(found?.first) { u32(it) }
+                    flag(found?.second == true)
+                }.flag()
+            }
+            if (taken) return true
         }
         return false
     }

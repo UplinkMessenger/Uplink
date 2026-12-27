@@ -8,6 +8,15 @@ import org.junit.Test
 
 /** Why a picture message did not go or come, in words ([MmsWhy]): from Android's code and the carrier's answer. */
 class MmsWhyTest {
+    @Test fun carrierAndHeaderAllowances() {
+        assertEquals(300 * 1024, Sender.limits(null).maximum)
+        assertEquals(92 * 1024, Sender.limits(-5).voice)
+        val large = Sender.limits(2048 * 1024)
+        assertEquals(1024 * 1024, large.maximum)
+        assertEquals(1016 * 1024, large.voice)
+        assertEquals(2040 * 1024, large.sticker)
+    }
+
     @Test
     fun mobileDataOffIsSaidAsThat() {
         assertTrue(MmsWhy.send(11).startsWith("mobile data is off"))

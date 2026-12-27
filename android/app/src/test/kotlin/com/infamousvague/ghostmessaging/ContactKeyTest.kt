@@ -6,6 +6,14 @@ import org.junit.Test
 
 /** A number's key ([ContactKey.of]): one number however it is written, and none for what is nobody's number. */
 class ContactKeyTest {
+    @Test fun displayAndMatchingKeepBusinessNamesAndEmailAddresses() {
+        val person = mapOf("address" to "415", "name" to " ", "business" to "Maya's shop")
+        assertEquals("Maya's shop", Store.shown(person))
+        assertEquals(true, Store.sameNumber("A@local", "a@LOCAL"))
+        assertEquals(false, Store.sameNumber("A@local", "B@local"))
+        assertEquals(true, Store.sameNumber("+1 555 123 0001", "(555) 123-0001"))
+    }
+
     @Test
     fun oneNumberWrittenThreeWaysSharesAKey() {
         assertEquals("1230001", ContactKey.of("+1 (555) 123-0001"))

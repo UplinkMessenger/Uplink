@@ -21,7 +21,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
-import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -57,7 +56,6 @@ class DeskService : Service() {
         const val CHANNEL = "desk-min"
         private val OLD_CHANNELS = listOf("desk", "desk-quiet")
         private const val NOTIFICATION = 7301
-        private const val MAX_CONNECTIONS = 8
 
         /** Starts the service if there is a computer to be reachable by, and stops it if there is none. */
         fun sync(context: Context) {
@@ -74,6 +72,7 @@ class DeskService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val limits by lazy { DeskPolicy.sockets(0) }
     private var server: LocalServer? = null
     private var nsdListener: NsdManager.RegistrationListener? = null
     private val relays = HashMap<String, RelayLink>()
@@ -119,18 +118,7 @@ class DeskService : Service() {
 
     // --- the notification a foreground service must show ----------------------------------------------------------------
 
-    /** The notification's one line: the pairing being made, else the computer or how many computers are paired. */
-    private fun text(): String {
-        val all = Desk.all()
-        val pending = Desk.pending
-        return when {
-            pending != null && (pending.phase == "waiting" || pending.phase == "code") -> "Pairing with ${pending.offer.name}"
-            all.size == 1 -> "Paired with ${all[0].name}"
-            else -> "Paired with ${all.size} computers"
-        }
-    }
-
-    private fun notification(): Notification {
+    private fun notification(title: String = Desk.service().text): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         for (old in OLD_CHANNELS) if (nm.getNotificationChannel(old) != null) try { nm.deleteNotificationChannel(old) } catch (_: Exception) {}
         if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -143,7 +131,7 @@ class DeskService : Service() {
             })
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra("desk", true), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        lastText = text()
+        lastText = title
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle(lastText)
@@ -176,36 +164,23 @@ class DeskService : Service() {
         // Before anything else, and before stopping when the last computer was unpaired: the relay is told to forget
         // the channels of pairings removed here.
         forgetRemoved()
-        if (!Desk.wanted()) { stopSelf(); return }
-        if (text() != lastText) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
-        val all = Desk.all()
-        val pending = Desk.pending?.takeIf { (it.phase == "waiting" || it.phase == "code") && !it.expired }
-
-        // The computer is reached while pairing the way IT offered: that is where it is looking.
-        val local = all.any { it.mode != "relay" } || (pending != null && pending.offer.mode != "relay")
-        if (local) startLocal() else stopLocal()
-
-        val want = HashMap<String, Triple<String, String, Boolean>>()
-        for (p in all) if (p.mode != "local" && p.relay.isNotBlank()) want["p:${p.id}"] = Triple(join(p.relay, DeskCrypto.relayChannel(p.key)), DeskCrypto.relayToken(p.key), false)
-        if (pending != null && pending.offer.mode != "local" && pending.offer.relay.isNotBlank()) {
-            want["pairing:${pending.pairingId}"] = Triple(join(pending.offer.relay, DeskCrypto.pairingChannel(pending.offer.secret)), DeskCrypto.pairingToken(pending.offer.secret), true)
+        val plan = Desk.service()
+        if (!plan.wanted) { stopSelf(); return }
+        if (plan.text != lastText) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(plan.text))
+        if (plan.local) startLocal() else stopLocal()
+        for (name in relays.keys.toList()) {
+            if (relays[name]?.url != plan.relays[name]?.url) relays.remove(name)?.stop()
         }
-        for (name in relays.keys.toList()) if (name !in want || relays[name]!!.url != want[name]!!.first) relays.remove(name)!!.stop()
-        for ((name, w) in want) if (name !in relays) relays[name] = RelayLink(w.first, w.second, w.third).also { it.start() }
+        for ((name, channel) in plan.relays) {
+            if (name !in relays) relays[name] = RelayLink(channel.url, channel.greeting).also { it.start() }
+        }
     }
 
-    /** A relay channel's address: the relay's, then the channel's name. */
-    private fun join(relay: String, channel: String) = relay.trimEnd('/') + "/" + channel
-
-    /**
-     * A pairing that was unpaired here: the relay is told to forget its channel, by the connection already open to
-     * it or by one made for the telling, which goes on for the few seconds it needs even as the service stops.
-     */
     private fun forgetRemoved() {
         for (gone in Desk.takeRemoved()) {
-            val url = join(gone.relay, gone.channel)
+            val url = gone.url
             val had = relays.entries.firstOrNull { it.value.url == url }
-            if (had != null) { had.value.forget(); relays.remove(had.key) } else RelayLink(url, gone.token, temp = false, forgetOnly = true).start()
+            if (had != null) { had.value.forget(); relays.remove(had.key) } else RelayLink(url, gone.greeting, forgetOnly = true).start()
         }
     }
 
@@ -268,8 +243,8 @@ class DeskService : Service() {
 
         init {
             socket.reuseAddress = true
-            val remembered = Desk.port
-            try { socket.bind(InetSocketAddress(if (remembered in 1024..65535) remembered else 0)) } catch (_: IOException) { socket.bind(InetSocketAddress(0)) }
+            val remembered = DeskPolicy.sockets(Desk.port).port
+            try { socket.bind(InetSocketAddress(remembered)) } catch (_: IOException) { socket.bind(InetSocketAddress(0)) }
             port = socket.localPort
             Desk.port = port
             // The port alone, never who connects: for `adb forward` when trying it on an emulator (docs/app/desktop.md).
@@ -280,7 +255,7 @@ class DeskService : Service() {
             Thread({
                 while (!closed) {
                     val s = try { socket.accept() } catch (_: IOException) { break }
-                    if (connections.size >= MAX_CONNECTIONS) { try { s.close() } catch (_: Exception) {}; continue }
+                    if (connections.size >= limits.maximum) { try { s.close() } catch (_: Exception) {}; continue }
                     Connection(s).start()
                 }
             }, "ghost-desk-accept").start()
@@ -299,7 +274,7 @@ class DeskService : Service() {
             try {
                 socket.tcpNoDelay = true
                 // A hello must come soon; once the computer has proved itself, silence may last as long as its pings.
-                socket.soTimeout = 10_000
+                socket.soTimeout = limits.hello
                 val input = DataInputStream(socket.getInputStream().buffered())
                 val out = socket.getOutputStream()
                 val s = DeskSession(Desk, "local", { frame ->
@@ -318,7 +293,7 @@ class DeskService : Service() {
                     if (length == 0) break
                     val frame = ByteArray(length).also { input.readFully(it) }
                     s.receive(frame)
-                    if (s.live) socket.soTimeout = 90_000
+                    if (s.live) socket.soTimeout = limits.live
                 }
             } catch (_: Exception) {
                 // The computer went, or said something that is no frame.
@@ -336,7 +311,7 @@ class DeskService : Service() {
      * One pairing's connection out to the relay, kept up while the service runs. The computer starts each
      * conversation with a hello; a hello is a new [DeskSession], and the relay saying the computer left ends it.
      */
-    private inner class RelayLink(val url: String, private val token: String, private val temp: Boolean, private val forgetOnly: Boolean = false) {
+    private inner class RelayLink(val url: String, private val greeting: String, private val forgetOnly: Boolean = false) {
         @Volatile private var stopped = false
         @Volatile private var client: WsClient? = null
         @Volatile private var session: DeskSession? = null
@@ -345,22 +320,23 @@ class DeskService : Service() {
 
         fun start() {
             thread = Thread({
-                var wait = 2_000L
+                var wait = limits.initial
                 var tries = 0
                 while (!stopped) {
                     var joined = false
                     val ws = WsClient(url, object : WsClient.Listener {
                         override fun onOpen() {
-                            client?.sendText(JSONObject().put("auth", token).put("role", "phone").also { if (temp) it.put("temp", true) }.toString())
+                            client?.sendText(greeting)
                         }
                         override fun onText(text: String) {
-                            val o = try { JSONObject(text) } catch (_: Exception) { return }
-                            if (o.optBoolean("ok")) {
-                                joined = true
-                                if (forget) { client?.sendText("{\"delete\":true}"); stopped = true; client?.close() }
+                            val signal = DeskPolicy.signal(text, forget) ?: return
+                            if (signal.accepted) joined = true
+                            if (signal.forget) {
+                                client?.sendText(limits.delete)
+                                stopped = true
+                                client?.close()
                             }
-                            // The computer left the relay: its connection here is over, and its next hello starts another.
-                            if (o.has("peer") && !o.optBoolean("peer")) session?.close()
+                            if (signal.gone) session?.close()
                         }
                         override fun onBinary(bytes: ByteArray) {
                             if (forget) return
@@ -380,8 +356,7 @@ class DeskService : Service() {
                     session = null
                     if (stopped) break
                     // Only a few tries to tell the relay to forget a channel: it forgets an unused one by itself.
-                    if (forgetOnly && ++tries >= 3) break
-                    wait = if (joined) 2_000L else (wait * 2).coerceAtMost(60_000L)
+                    wait = DeskPolicy.again(wait, joined, forgetOnly, ++tries) ?: break
                     try { Thread.sleep(wait) } catch (_: InterruptedException) {}
                 }
             }, "ghost-desk-relay").also { it.start() }
@@ -400,10 +375,10 @@ class DeskService : Service() {
         fun forget() {
             forget = true
             val c = client
-            if (c != null && c.sendText("{\"delete\":true}")) { stop(); return }
+            if (c != null && c.sendText(limits.delete)) { stop(); return }
             // Not connected at this moment: the loop tells it as soon as it is, a few times at most.
             kick()
-            main.postDelayed({ stop() }, 30_000)
+            main.postDelayed({ stop() }, limits.forget)
         }
     }
 }

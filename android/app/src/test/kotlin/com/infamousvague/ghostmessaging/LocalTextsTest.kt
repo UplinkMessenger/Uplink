@@ -32,6 +32,19 @@ class LocalTextsTest {
         messages["$kind:$number"]
     }
 
+    @Test fun legacyDraftWaitsForAnAtomicWrite() {
+        drafts.rows["-5"] = "pending"
+        drafts.writable = false
+        assertThrows(IllegalStateException::class.java) { store().migrate() }
+        assertEquals(mapOf("-5" to "pending"), drafts.rows)
+        assertTrue(store().hasDraft(-5))
+        drafts.writable = true
+        store().migrate()
+        assertEquals(mapOf("-5" to "pending"), store().drafts())
+        store().setDraft(-5, "\u001c\u00a0")
+        assertFalse(store().hasDraft(-5))
+    }
+
     @Test fun firstOriginalAndDraftSurviveRestartOnlyForTheRightThread() {
         val texts = store()
         texts.edit(1, "sms:1", "first words") { true }
@@ -94,6 +107,27 @@ class LocalTextsTest {
         unlocked = false
         assertThrows(IllegalStateException::class.java) { texts.setDraft(1, "secret") }
         assertTrue(drafts.rows.isEmpty())
+    }
+
+    @Test fun aFailedQuickReplyAppendsOnlyWhenTheOriginalCanBeRead() {
+        val texts = store()
+        texts.setDraft(1, "earlier")
+        val before = drafts.rows.toMap()
+        unlocked = false
+        assertFalse(texts.keepFailedReply(1, "reply"))
+        assertEquals(before, drafts.rows)
+        unlocked = true
+        drafts.rows["v1:1"] = "unreadable"
+        assertFalse(texts.keepFailedReply(1, "reply"))
+        assertEquals("unreadable", drafts.rows["v1:1"])
+        drafts.rows.putAll(before)
+        assertTrue(texts.keepFailedReply(1, "reply"))
+        assertEquals("earlier\nreply", store().draft(1))
+        drafts.rows["11"] = "older"
+        assertTrue(texts.keepFailedReply(11, "reply"))
+        assertEquals("older\nreply", store().draft(11))
+        assertTrue(texts.keepFailedReply(3, "new"))
+        assertEquals("new", store().draft(3))
     }
 
     @Test fun aDraftIsKnownToBeThereAndPutAwayWithoutTheKey() {

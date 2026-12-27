@@ -8,6 +8,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WidgetContentTest {
+    @Test fun choosingNetworksKeepsTheirOrderUntilSave() {
+        assertFalse(widgetMenu("networks", true, true, "a,b")!!.show)
+        val menu = widgetMenu("networks", false, true, "a,b")!!
+        assertTrue(menu.show && menu.multiple)
+        assertEquals(listOf("a", "b"), menu.checked)
+        assertEquals(WidgetPick(false, "b"), widgetPick("networks", "a,b", "a"))
+        assertEquals(WidgetPick(true, "b,c"), widgetPick("networks", "b,c", null))
+        assertEquals(WidgetPick(true, null), widgetPick("space", "a", null))
+        assertNull(widgetMenu("people", false, true, ""))
+    }
+
+    @Test fun consultLocalStoreOnlyForFreshAdmittedRows() {
+        val data = JSONObject("""{"generatedAt":10,"chats":[{"thread":1}]}""")
+        assertEquals(80, widgetLocalLimit(data, listOf("chats"), true, 10))
+        assertNull(widgetLocalLimit(data, listOf("map"), true, 10))
+        assertNull(widgetLocalLimit(data, listOf("chats"), false, 10))
+        assertNull(widgetLocalLimit(data, listOf("chats"), true, 9))
+    }
+
     private fun feed(kind: String): JSONObject = JSONObject().put("generatedAt",0).put(kind, JSONArray(
         listOf("a","b","c").mapIndexed { i, tap -> JSONObject().put("tap",tap).put("at",100+i).put("count",i+1) }
     ))

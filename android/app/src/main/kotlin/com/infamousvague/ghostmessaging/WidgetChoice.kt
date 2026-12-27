@@ -18,34 +18,37 @@ class WidgetChoice : Activity() {
         val id=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID)
         val component=AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider
         val kind=WidgetCatalog.all.firstOrNull { component != null && it.provider.name==component.className && component.packageName==packageName }
-        if(kind==null || kind.key !in setOf("space","map","networks","lounge")) { finish(); return }
+        if (kind == null) { finish(); return }
+        val prefs = GhostWidgets.preferences(this)
+        var selection = prefs.getString("pick$id", "").orEmpty()
+        fun menuState() = widgetMenu(kind.key, AppLock.isSet(this), GhostWidgets.showWords(this), selection)
         fun complete() {
             setResult(RESULT_OK,Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id))
             GhostWidgets.refresh(this)
             finish()
         }
-        if(AppLock.isSet(this)||!GhostWidgets.showWords(this)){complete();return}
+        val initial = menuState() ?: return finish()
+        if (!initial.show) return complete()
         GhostWidgets.choices(applicationContext,kind.key){ rows->
             if(isFinishing||isDestroyed)return@choices
-            if(rows.isEmpty()||AppLock.isSet(this)){complete();return@choices}
-            val menu=ListView(this)
-            val multiple=kind.key=="networks"
-            val prefs=GhostWidgets.preferences(this)
-            val checked=prefs.getString("pick$id","").orEmpty().split(",").filter{it.isNotEmpty()}.toMutableList()
+            val options = menuState()
+            if (rows.isEmpty() || options == null || !options.show) return@choices complete()
+            val menu = ListView(this)
+            val multiple = options.multiple
+            val checked = options.checked
             val labels=listOf(if(multiple)"Save selected networks" else "Automatic") + rows.map{
                 if(kind.key=="space") "${it.name} · ${it.text}" else it.name
             }
             menu.choiceMode=if(multiple)ListView.CHOICE_MODE_MULTIPLE else ListView.CHOICE_MODE_SINGLE
             menu.adapter=ArrayAdapter(this,if(multiple)android.R.layout.simple_list_item_multiple_choice else android.R.layout.simple_list_item_single_choice,labels)
             for((i,r)in rows.withIndex())menu.setItemChecked(i+1,r.tap in checked)
-            menu.setOnItemClickListener { _,_,index,_->
-                if(index>0&&multiple){
-                    val token=rows[index-1].tap
-                    if(!checked.remove(token))checked.add(token)
-                }else{
-                    val pick=if(multiple)checked.joinToString(",") else rows.getOrNull(index-1)?.tap
-                    prefs.edit().putString("pick$id",pick).apply()
+            menu.setOnItemClickListener { _, _, index, _ ->
+                val pick = widgetPick(kind.key, selection, rows.getOrNull(index - 1)?.tap) ?: return@setOnItemClickListener
+                if (pick.save) {
+                    prefs.edit().putString("pick$id", pick.selection).apply()
                     complete()
+                } else {
+                    selection = pick.selection.orEmpty()
                 }
             }
             setContentView(menu)

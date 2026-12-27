@@ -2,6 +2,8 @@ package com.infamousvague.ghostmessaging
 
 import com.infamousvague.ghostmessaging.Core.bytes
 import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -131,14 +133,15 @@ class DeskSession(private val host: DeskHost, val via: String, private val out: 
                     return
                 }
                 started = true
-                if (frame.isEmpty() || frame[0] != DeskCrypto.HELLO || frame.size > DeskCrypto.MAX_FRAME) return close()
-                val hello = JSONObject(String(frame, 1, frame.size - 1, Charsets.UTF_8))
-                id = hello.optString("id")
-                pairing = hello.optBoolean("pair")
-                val valid = hello.optInt("v") == 1 && id.isNotEmpty()
-                val pending = if (valid && pairing) host.pending(id) else null
-                val key = if (valid && !pairing) host.pairKey(id) else pending?.key
-                val under = if (valid && !pairing) host.linkKey(id, if (hello.has("g")) hello.optString("g") else null) else null
+                val lookup = Core.ask("pair_phone_lookup") { bytes(frame) }
+                if (!lookup.flag()) return close()
+                id = lookup.text()
+                pairing = lookup.flag()
+                val pending = if (lookup.flag()) host.pending(id) else null
+                val saved = lookup.flag()
+                val label = lookup.optional { text() }
+                val key = if (saved) host.pairKey(id) else pending?.key
+                val under = if (saved) host.linkKey(id, label) else null
                 val mode = host.mode(this)
                 step("pair_admit") {
                     flag(via == "local")
@@ -214,14 +217,14 @@ class DeskLinks(val key: ByteArray, var link: ByteArray? = null, var next: ByteA
      * can't pass for an old computer. Null for anything else.
      */
     fun forHello(gen: String?): ByteArray? {
-        val now = link
-        if (gen == null) return if (now == null) key else null
-        if (DeskCrypto.gen(now ?: key) == gen) return now ?: key
-        val n = next ?: return null
-        if (DeskCrypto.gen(n) != gen) return null
-        link = n
-        next = null
-        return n
+        val promote = Core.ask("pair_phone_key") {
+            bytes(key)
+            optional(link) { bytes(it) }
+            optional(next) { bytes(it) }
+            optionalText(gen)
+        }.optional { flag() } ?: return null
+        if (promote) rekeyed()
+        return link ?: key
     }
 
     /** The computer said it kept the next key: the one now. True where that changed anything. */
@@ -250,7 +253,7 @@ interface DeskHost {
      * (DeskCrypto.gen), the one now or the next one held, taking that one on; with no [gen] (a computer from before),
      * the pairing's own key, only while the two have never changed it. Null for anything else.
      */
-    fun linkKey(id: String, gen: String?): ByteArray? = pairKey(id)?.takeIf { gen == null || DeskCrypto.gen(it) == gen }
+    fun linkKey(id: String, gen: String?): ByteArray? = pairKey(id)?.let { DeskLinks(it).forHello(gen) }
 
     /** Keeps [next], the key the next connection to [id] is made under, beside the one now. */
     fun holdNext(id: String, next: ByteArray) {}

@@ -4,6 +4,7 @@ import com.infamousvague.ghostmessaging.Core.flag
 import com.infamousvague.ghostmessaging.Core.optional
 import com.infamousvague.ghostmessaging.Core.text
 import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.numbers
 import com.infamousvague.ghostmessaging.RcsBusiness.chat
 import org.json.JSONObject
 
@@ -72,7 +73,7 @@ internal object GoogleCore {
             flag(false)
         }.get().toInt()]
 
-    data class Plan(val conversations: Int, val messages: Int, val newest: Int, val watch: Int, val restart: Int)
+    data class Plan(val conversations: Int, val refresh: Int?, val messages: Int, val newest: Int, val watch: Int, val restart: Int)
 
     fun plan(restarts: Int = 0, polls: Int = 0, paired: Boolean = false, connected: Boolean = false) =
         Core.ask("gm_read_plan") {
@@ -82,7 +83,7 @@ internal object GoogleCore {
             u32(polls)
             flag(paired)
             flag(connected)
-        }.run { Plan(int, int, int, int, int) }
+        }.run { Plan(int, optional { int }, int, int, int, int) }
 
     data class Reading(val previous: Long, val covered: Long, var answered: Boolean)
     private fun Core.Request.reading(r: Reading) {
@@ -143,27 +144,15 @@ internal object GoogleCore {
     fun request(id: Long, op: String, args: Map<String,Any?>) =
         checkNotNull(Core.ask("gm_request") { i64(id); text(op); text(JSONObject(args).toString()) }.optional { text() })
 
-    private fun Core.Request.times(values: List<Long>) {
-        u32(values.size)
-        while (written.size() % 8 != 0) u8(0)
-        values.forEach(::i64)
-    }
-
-    private fun java.nio.ByteBuffer.countAligned(): Int {
-        val count = int
-        position((position() + 7) and -8)
-        return count
-    }
-
-    fun changed(news: List<Long>) = Core.ask("gm_changed") { times(news) }.run {
-        List(countAligned()) { long }
+    fun changed(news: List<Long>) = Core.ask("gm_changed") { longs(news) }.run {
+        numbers { long }
     }
 
     fun claim(sent: List<Long>, now: Long) = Core.ask("gm_claim_sent") {
-        times(sent)
+        longs(sent)
         i64(now)
         flag(false)
-    }.run { List(countAligned()) { int } to optional { int } }
+    }.run { numbers { int } to optional { int } }
 
     private fun Core.Request.copy(row: Store.AndroidCopy) {
         flag(row.out)

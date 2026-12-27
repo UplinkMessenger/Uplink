@@ -82,6 +82,13 @@ class GmReadingTest {
     // --- one reading --------------------------------------------------------------------------------------------------
 
     @Test
+    fun pageSizesAndTimersFollowTheCoreWithAndWithoutARefresh() {
+        assertEquals(GoogleCore.Plan(100, null, 30, 25, 0, 1000), GoogleCore.plan())
+        assertEquals(GoogleCore.Plan(100, 100, 30, 25, 15000, 4000), GoogleCore.plan(restarts = 2, paired = true))
+        assertEquals(GoogleCore.Plan(100, 100, 30, 25, 0, 60000), GoogleCore.plan(restarts = 7, polls = 8, paired = true))
+    }
+
+    @Test
     fun aReadingThatFindsNothingNew() {
         assertTrue(read())
         assertEquals("a first reading keeps the newest thirty of the newest twenty-five", 750, table.size)

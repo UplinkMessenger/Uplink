@@ -98,7 +98,7 @@ internal class LocalTexts(
             val value = rows[name] as? String
             if (dest != null && value != null) {
                 val words = if (sealed) read(name, value) ?: continue else value
-                if (file !== drafts || words.isNotBlank()) changes[dest] = seal(dest, words)
+                if (file !== drafts || Core.ask("sms_keep_draft") { text(words) }.flag()) changes[dest] = seal(dest, words)
             }
             changes[name] = null
         }
@@ -110,37 +110,56 @@ internal class LocalTexts(
         migrateEdits(reconcile = true)
     }
 
+    private fun entries(rows: Map<String, *>, threads: Set<Long>?): Map<String, String> =
+        Core.ask("sms_entries") {
+            texts(rows.keys.toList())
+            optional(threads) { longs(it) }
+        }.list { text() to text() }.mapNotNull { (name, row) ->
+            read(name, rows[name])?.let { row to it }
+        }.toMap()
+
     fun originals(threads: Set<Long>): Map<String, String> = synchronized(lock) {
         migrateEdits()
-        edits.all().mapNotNull { (id, stored) ->
-            if (!id.startsWith("v1:")) return@mapNotNull null
-            val rest = id.removePrefix("v1:")
-            if (rest.substringBefore(':').toLongOrNull() !in threads) return@mapNotNull null
-            read(id, stored)?.let { rest.substringAfter(':') to it }
-        }.toMap()
+        entries(edits.all(), threads)
     }
 
     fun drafts(): Map<String, String> = synchronized(lock) {
         migrateDrafts()
-        drafts.all().mapNotNull { (id, stored) ->
-            read(id, stored)?.let { id.removePrefix("v1:") to it }
-        }.toMap()
+        entries(drafts.all(), null)
     }
+
+    private fun draftPlan(thread: Long, words: String = "") =
+        Core.ask("sms_draft") { i64(thread); text(words) }.run { Triple(text(), text(), flag()) }
 
     fun draft(thread: Long): String? = synchronized(lock) {
         migrateDrafts()
-        val id = "v1:$thread"
+        val id = draftPlan(thread).second
         drafts.all()[id]?.let { read(id, it) }
     }
 
     /** Whether a draft is kept for [thread], one that cannot be read just now too. */
     fun hasDraft(thread: Long): Boolean = synchronized(lock) {
-        drafts.all().let { thread.toString() in it || "v1:$thread" in it }
+        val (old, id) = draftPlan(thread)
+        drafts.all().let { old in it || id in it }
     }
 
     fun setDraft(thread: Long, text: String) = synchronized(lock) {
-        val id = "v1:$thread"
-        drafts.commit(mapOf(thread.toString() to null, id to if (text.isBlank()) null else seal(id, text)))
+        val (old, id, keep) = draftPlan(thread, text)
+        drafts.commit(mapOf(old to null, id to if (keep) seal(id, text) else null))
+    }
+
+    /** Keep a failed notification reply under the same lock as other draft writers.
+     * An absent draft can be created. An unreadable one must stay untouched. */
+    fun keepFailedReply(thread: Long, words: String): Boolean = synchronized(lock) {
+        val (old, id) = draftPlan(thread)
+        val rows = drafts.all()
+        val previous = when {
+            id in rows -> read(id, rows[id]) ?: return@synchronized false
+            old in rows -> rows[old] as? String ?: return@synchronized false
+            else -> ""
+        }
+        setDraft(thread, PhoneActions.replyDraft(previous, words))
+        true
     }
 
     /** Commit the original before replacing the provider row. Undo a newly saved copy if the edit fails. */

@@ -311,6 +311,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   String? _freshKey;
   final Set<String> _revealed = {};
   Timer? _draftSave;
+  // A selection change or closing before the phone replies must not clear a saved draft.
+  late String _draftWords = widget.draft ?? '';
+  late bool _draftChanged = widget.draft != null;
 
   /// Where Uplink's own encryption stands with the one person here (android/.../E2e.kt); none in a group.
   E2eState _e2e = const E2eState();
@@ -562,17 +565,22 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (!_restoringDraft) _typingOut.changed(controls.typing ? _text.text : '');
       // What is typed and not sent is kept for this conversation, a moment after the typing stops.
       if (controls.draftDelay case final delay?) {
+        final words = _text.text;
+        if (_draftWords == words) return;
+        _draftWords = words;
+        _draftChanged = true;
         _draftSave?.cancel();
-        _draftSave = Timer(Duration(milliseconds: delay), () => Sms.instance.setDraft(widget.thread, _text.text));
+        _draftSave = Timer(Duration(milliseconds: delay), () => Sms.instance.setDraft(widget.thread, words));
       }
     });
     if (widget.draft == null) {
       final thread = widget.thread;
       Sms.instance.draft(thread).then((d) {
         if (mounted && d != null && core.draftCanLoad(
-          enabled: widget.draft == null, same: thread == widget.thread,
+          enabled: widget.draft == null && !_draftChanged, same: thread == widget.thread,
           empty: _text.text.isEmpty, editing: _editing != null, stillThere: d.isNotEmpty,
         )) {
+          _draftWords = d;
           _restoreDraft(d);
         }
       });
@@ -609,7 +617,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     Sms.instance.stopVoice().catchError((_) {});
     _letPhotosGo(_attachments);
     _chat.end();
-    if (_composeState.draftDelay != null) Sms.instance.setDraft(widget.thread, _text.text);
+    if (_draftChanged && _composeState.draftDelay != null) Sms.instance.setDraft(widget.thread, _text.text);
     _typingOut.dispose();
     _hereOut.leave();
     // The spot itself was kept by the arrow (JumpToLatest) as it went; how many messages it took to get there goes with it.
