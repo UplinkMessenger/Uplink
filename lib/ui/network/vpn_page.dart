@@ -218,7 +218,7 @@ Future<void> _askBuy(BuildContext context, Vpn v, int gb, int price) async {
     choices: [Choice('Buy', Lucide.check, () => yes = true, hint: 'Used after your free data, and kept from month to month.')],
   );
   if (!yes) return;
-  final done = await v.buy(gb);
+  final done = await v.buy(gb, confirmedPrice: price);
   if (done && context.mounted) toast(context, '{n} GB added'.tf({'n': gb}));
 }
 

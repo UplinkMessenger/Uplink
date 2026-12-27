@@ -2,11 +2,13 @@ part of 'circles.dart';
 
 /// Whether this device may write in [room]'s chat, or in [thread] where given (a feed's members comment there and
 /// nowhere else: HangoutRoom.mayWriteIn): the space's roster, and in a circle its roles (CirclePerm.write).
-bool spaceMayWrite(HangoutRoom room, {Circles? circles, String? thread}) => room.mayWriteIn(thread) && (circles ?? Circles.instance).allows(room.channel, CirclePerm.write);
+bool spaceMayWrite(HangoutRoom room, {Circles? circles, String? thread}) =>
+    (circles ?? Circles.instance)._rules(room.channel, roomWrites: room.mayWriteIn(thread)).write;
 
 /// Whether this device may send files in [room]'s chat (or [thread]): whoever may write there, and in a circle whose
 /// roles let them share files (CirclePerm.files, on for everyone unless the owner took it off).
-bool spaceMayAttach(HangoutRoom room, {Circles? circles, String? thread}) => spaceMayWrite(room, circles: circles, thread: thread) && (circles ?? Circles.instance).allows(room.channel, CirclePerm.files);
+bool spaceMayAttach(HangoutRoom room, {Circles? circles, String? thread}) =>
+    (circles ?? Circles.instance)._rules(room.channel, roomWrites: room.mayWriteIn(thread)).attach;
 
 extension PermissionNode on CirclePerm {
   String get node => _names[index];

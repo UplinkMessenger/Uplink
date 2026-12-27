@@ -141,9 +141,9 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
       oldWidget.room.removeListener(_roomChanged);
       widget.room.addListener(_roomChanged);
     }
-    if (oldWidget.root.id != widget.root.id ||
-        oldWidget.room.channel.chatRoom != widget.room.channel.chatRoom ||
-        oldWidget.room.me != widget.room.me) {
+    if (identical(oldWidget.room, widget.room) && identical(oldWidget.root, widget.root)) return;
+    core.PageDraftPlace place(SpaceThreadView view) => (room: view.room.channel.chatRoom, actor: view.room.me, thread: view.root.id);
+    if (core.pageDraftChange(place(oldWidget), place(widget))) {
       _composer = GlobalKey<SpaceComposerState>();
       _had = widget.room.threadOf(widget.root.id).length + _going.length;
     }

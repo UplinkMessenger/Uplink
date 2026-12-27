@@ -8,20 +8,20 @@ import 'live_chat.dart';
 /// Each opted-in device makes its own single invitation. Nobody sends a
 /// second message, rings the group or needs to keep the host online.
 class GatheringAlerts {
-  String? _seen;
-
   void changed(HangoutRoom room, AppState app, MentionAlerts alerts) {
-    if (!room.reached || room.receivingHistory || room.messages.isEmpty) return;
+    if (!rust.spaceGatheringScan(reached: room.reached, history: room.receivingHistory, empty: room.messages.isEmpty)) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!room.gatheringPolls(now).any((m) => m.poll!.gathering!.until > now)) {
-      return;
-    }
+    final key = rust.spaceGatheringKey(
+      room: room.channel.room,
+      now: now,
+      deadlines: [for (final m in room.gatheringPolls(now)) m.poll!.gathering!.until],
+    );
+    if (key == null) return;
     final chat = LiveChat.read(room, now: now);
     if (chat == null) return;
-    final key = 'gatherings_${room.channel.room}';
     final next = rust.spaceGatheringAlerts((
       now: now,
-      kept: _seen ?? app.choice(key, '{}'),
+      kept: app.choice(key, '{}'),
       room: room.channel.room,
       space: chat.channel.name,
       circle: chat.circle.name,
@@ -33,7 +33,6 @@ class GatheringAlerts {
       goals: chat.goals,
     ));
     if (next.seen case final seen?) {
-      _seen = seen;
       app.keep(key, seen);
     }
     for (final it in next.alerts) {

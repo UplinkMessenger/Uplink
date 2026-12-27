@@ -73,8 +73,6 @@ String payWords(CirclePay pay) {
 }
 
 /// How access is sold, as the section chooses it.
-enum _Access { none, once, period }
-
 /// Circle settings › Paid.
 class CirclePaidSection extends StatefulWidget {
   const CirclePaidSection({super.key, required this.circle, this.device = const CircleDevice()});
@@ -87,7 +85,7 @@ class CirclePaidSection extends StatefulWidget {
 
 class _CirclePaidSectionState extends State<CirclePaidSection> {
   CirclePay? _was;
-  late _Access _access;
+  late core.AccessPrice _access;
   final _price = TextEditingController();
   final _days = TextEditingController();
   final _post = TextEditingController();
@@ -112,14 +110,11 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 
   void _reset(CirclePay? pay) {
     _was = pay;
-    _access = pay == null || !pay.sellsAccess
-        ? _Access.none
-        : pay.forever
-        ? _Access.once
-        : _Access.period;
-    _price.text = pay != null && pay.sellsAccess ? stardustWords(pay.price) : '';
-    _days.text = pay != null && !pay.forever ? '${pay.periodDays}' : '30';
-    _post.text = pay != null && pay.billsPosts ? stardustWords(pay.postPrice) : '';
+    final fields = core.passEditor(pay?.text);
+    _access = fields.access;
+    _price.text = fields.price;
+    _days.text = fields.days;
+    _post.text = fields.post;
     _said = null;
   }
 
@@ -134,11 +129,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
   }
 
   core.PassDraft get _draft => core.passDraft(
-    access: switch (_access) {
-      _Access.none => core.AccessPrice.free,
-      _Access.once => core.AccessPrice.once,
-      _Access.period => core.AccessPrice.period,
-    },
+    access: _access,
     price: _price.text,
     days: _days.text,
     post: _post.text,
@@ -174,10 +165,10 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       final reading = !valid
           ? 'Check the price and duration.'.t
           : switch (_access) {
-              _Access.none => 'Free to read'.t,
-              _Access.once => '{n} Stardust, for life'.tf({'n': stardustWords(price)}),
-              _Access.period when days == 1 => '{n} Stardust a day'.tf({'n': stardustWords(price)}),
-              _Access.period => '{days} days for {n} Stardust'.tf({'days': '$days', 'n': stardustWords(price)}),
+              core.AccessPrice.free => 'Free to read'.t,
+              core.AccessPrice.once => '{n} Stardust, for life'.tf({'n': stardustWords(price)}),
+              core.AccessPrice.period when days == 1 => '{n} Stardust a day'.tf({'n': stardustWords(price)}),
+              core.AccessPrice.period => '{days} days for {n} Stardust'.tf({'days': '$days', 'n': stardustWords(price)}),
             };
       final sending = !valid
           ? null
@@ -391,19 +382,19 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
           ),
           children: [
             for (final (a, label, hint) in [
-              (_Access.none, 'Free to read'.t, null),
-              (_Access.once, 'Pay once, for life'.t, null),
-              (_Access.period, 'Pay for a number of days'.t, 'Paying again adds on from when it would run out'.t),
+              (core.AccessPrice.free, 'Free to read'.t, null),
+              (core.AccessPrice.once, 'Pay once, for life'.t, null),
+              (core.AccessPrice.period, 'Pay for a number of days'.t, 'Paying again adds on from when it would run out'.t),
             ])
               SettingRow(
-                key: ValueKey('circle-paid-${a.name}'),
+                key: ValueKey(a == core.AccessPrice.free ? 'circle-paid-none' : 'circle-paid-${a.name}'),
                 icon: AppIcon(_access == a ? Lucide.check : Lucide.circle, size: 18),
                 label: label,
                 hint: hint == null ? null : Text(hint),
                 onPress: _busy || !edit ? null : () => setState(() => _access = a),
               ),
-            if (_access != _Access.none) field(_price, 'circle-paid-price', 'Price in Stardust'.t),
-            if (_access == _Access.period) field(_days, 'circle-paid-days', 'Days a payment buys'.t, whole: true),
+            if (_access != core.AccessPrice.free) field(_price, 'circle-paid-price', 'Price in Stardust'.t),
+            if (_access == core.AccessPrice.period) field(_days, 'circle-paid-days', 'Days a payment buys'.t, whole: true),
           ],
         ),
         gap,
@@ -549,11 +540,11 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
   String? _said;
 
   /// Buys [n] times what the circle sells, or puts in for so many posts.
-  Future<void> _pay(CirclePay pay, int n) async {
+  Future<void> _pay(CirclePay pay, int n, {required bool buy}) async {
     final wallet = Wallet.instance, own = wallet.own;
     final cs = Circles.instance, member = cs.signer?.id;
     if (own == null || _busy || member == null || !paidCirclesHere) return;
-    if (widget.reading && cs.paid.account(pay, member, own.address) == null) {
+    if (!buy && cs.paid.account(pay, member, own.address) == null) {
       setState(() => _said = 'Checking balance…'.t);
       return;
     }
@@ -574,9 +565,9 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     Future<bool> approve(OwnSendQuote quote) => _approveCircleCall(mounted ? context : null, quote, name, current);
     void sent() => say('Payment submitted. Waiting for confirmation…'.t);
     try {
-      final there = widget.reading
-          ? await cs.paid.deposit(seed, n, approve, sent, shown: pay, wallet: own.address)
-          : await cs.paid.buy(seed, n, approve, sent, shown: pay, wallet: own.address);
+      final there = buy
+          ? await cs.paid.buy(seed, n, approve, sent, shown: pay, wallet: own.address)
+          : await cs.paid.deposit(seed, n, approve, sent, shown: pay, wallet: own.address);
       say(there ? 'Access updated.'.t : 'Still waiting for confirmation. Check your wallet before paying again.'.t);
     } on WalletError catch (e) {
       say(e.message);
@@ -613,7 +604,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
             key: ValueKey('paid-buy-$n'),
             quiet: option.quiet,
             icon: Lucide.ticket,
-            onPressed: _busy ? null : () => unawaited(_pay(pay, n)),
+            onPressed: _busy ? null : () => unawaited(_pay(pay, n, buy: plan.buy)),
             label: pay.forever
                 ? 'Pay {n} Stardust'.tf({'n': stardustWords(cost)})
                 : option.days == 1
@@ -631,7 +622,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
             key: ValueKey('paid-deposit-$n'),
             quiet: option.quiet,
             icon: Lucide.ticket,
-            onPressed: _busy ? null : () => unawaited(_pay(pay, n)),
+            onPressed: _busy ? null : () => unawaited(_pay(pay, n, buy: plan.buy)),
             label: '{posts} posts for {n} Stardust'.tf({'posts': '$n', 'n': stardustWords(cost)}),
           ),
         );

@@ -342,6 +342,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       expect(relay.inFlight, 4);
+      final first = [for (final r in relay.asked) if (r.url.path.contains('/packages/')) r.url.pathSegments.last];
+      expect(first, unorderedEquals(relay.catalog.plugins.reversed.take(4).map((p) => p.sha256)), reason: 'the newest changes occupy the first four slots');
     } finally {
       release.complete();
       await refresh;
@@ -462,6 +464,33 @@ void main() {
     await later.dropDraft('bills');
     expect(later.draftOf('bills'), isNull);
     expect(Directory('${dir.path}/market/drafts/bills').existsSync(), isFalse);
+  });
+
+  test('a malformed submission is rejected before identity and leaves the next request untouched', () async {
+    final api = MarketApi(hubUrl: 'https://relay.test', transport: relay.call);
+    await expectLater(api.submission('bad'), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'bad_request')));
+    await expectLater(api.submission('a' * 24), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'no_identity')));
+    expect(relay.asked, isEmpty);
+  });
+
+  test('a Marketplace refusal keeps its HTTP status, text and issues even when its code is used locally', () async {
+    final api = MarketApi(hubUrl: 'https://relay.test', transport: relay.call);
+    for (final code in ['unreachable', 'too_large', 'review_denied']) {
+      relay.answers['GET /market'] = (status: 429, body: {
+        'ok': false,
+        'error': code,
+        'message': 'Relay refusal',
+        'issues': [{'code': 'bad_text', 'path': 'tagline', 'message': 'Check the tagline.'}],
+      });
+      await expectLater(
+        api.info(),
+        throwsA(isA<MarketError>()
+            .having((e) => e.code, 'code', code)
+            .having((e) => e.status, 'status', 429)
+            .having((e) => e.message, 'message', 'Relay refusal')
+            .having((e) => e.issues.single.path, 'path', 'tagline')),
+      );
+    }
   });
 
   test('signed calls sign the method, the path, the time and the body\'s hash, and say the body\'s headers', () async {

@@ -202,6 +202,20 @@ void main() {
     await close(t);
   });
 
+  testWidgets('an edited topic draft ignores even a stale validation failure', (t) async {
+    final ready = Completer<bool>();
+    await show(t, validate: () => ready.future);
+    await t.enterText(field, 'First');
+    await tap(t, key('send'));
+    await t.enterText(field, 'Replacement');
+    ready.complete(false);
+    await settle(t);
+    expect(network.sent, isEmpty);
+    expect(find.textContaining('out of date'), findsNothing);
+    expect(t.widget<EditableText>(field).controller.text, 'Replacement');
+    await close(t);
+  });
+
   testWidgets('A topic draft approved after an account switch stays unsent', (t) async {
     final ready = Completer<bool>();
     await show(t, validate: () => ready.future);

@@ -478,6 +478,20 @@ void main() {
     expect(phone.notices.last['body'], 'line 15');
   });
 
+  for (final taken in [false, true]) {
+    test('late route answer does not restore a deleted conversation (taken: $taken)', () async {
+      await comes('old', 9000);
+      final original = bee().id;
+      calls.chats.sendBy = (address, body) async {
+        await calls.chats.delete([original]);
+        return taken;
+      };
+      expect(await calls.chats.send('@bee', 'answer'), original);
+      expect(calls.chats.withAddress('@bee'), isNull);
+      expect(await calls.chats.messages(original, 0), isEmpty);
+    });
+  }
+
   // Seen on the emulator, 2026-12-07: a reply written on the notification of an app Android had cut off was kept as
   // "Not sent", a second before the relay was reached again.
   test('a reply written on a notification is offered until a route takes it', () async {

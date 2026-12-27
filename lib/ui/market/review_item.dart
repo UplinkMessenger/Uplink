@@ -151,6 +151,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   String _sha = '';
   core.ReviewAudit? _audit;
   bool _canonical = false;
+  List<String> _shotShas = const [];
   PackParse? _parse;
   PluginPack? _previous;
   String? _pretty;
@@ -246,14 +247,19 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       bytes: bytes, app: appVersion, previous: previousBytes, advertised: previous?.sha256,
       row: (plugin: view.plugin, version: view.version, sha256: view.sha256, developer: view.developer, shots: view.shots, status: view.status),
     );
-    final sha = audit.sha256;
+    final revision = core.reviewRevision(
+      seen: _item == null ? null : (hash: _sha, shots: _shotShas, revoke: _revokePrevious),
+      hash: audit.sha256,
+      previous: audit.previousSha,
+      parsed: parse.pack?.shots,
+      listed: view.shots,
+    );
     setState(() {
-      if (_item != null && (sha != _sha || !listEquals(_shotShas, parse.pack?.shots ?? item.submission.view.shots))) {
+      if (revision.reset) {
         // Images, review decisions and notes belong to one revision only.
         _clearPictures();
         _held = null;
         _heldUnreachable = false;
-        _revokePrevious = false;
         _note.clear();
       }
       _diff = _diffAsked = null;
@@ -261,7 +267,8 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       _error = null;
       _item = item;
       _bytes = bytes;
-      _sha = sha;
+      _sha = audit.sha256;
+      _shotShas = revision.shots;
       _parse = parse;
       _audit = audit;
       _canonical = audit.canonical;
@@ -270,16 +277,13 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       // the package is this plugin's. A relay broken into could otherwise have the reviewer withdraw another plugin
       // altogether with one switch (review, 2026-11-20).
       _previousSha = audit.previousSha;
-      if (_previousSha == null) _revokePrevious = false;
+      _revokePrevious = revision.revoke;
       _pretty = _prettyOf(bytes);
     });
     unawaited(_diffs(item));
-    unawaited(_pictures(item, parse.pack?.shots ?? item.submission.view.shots));
+    unawaited(_pictures(item, _shotShas));
     unawaited(_iconOf(parse.pack?.icon));
   }
-
-  /// The hashes of the screenshots shown: the package's own where it parses (what an approval covers), else the row's.
-  List<String> get _shotShas => _pack?.shots ?? _row?.view.shots ?? const [];
 
   /// The icon [png], decoded in Dart: it is a stranger's bytes on the one device that holds the review key and the
   /// admin session, as every submission's screenshot is, so it never reaches the platform's codecs here (D.10, G.5).
@@ -468,10 +472,12 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       _deciding = d.decision;
       _heldUnreachable = false;
     });
+    core.ReviewDelivery result(String? error) => core.reviewDelivery(decision: d.decision, delegated: _api.reviewer != null, error: error);
     try {
       final done = await _api.decide(widget.sid, d);
+      final plan = result(null);
       _held = null;
-      if (_api.reviewer != null && d.decision == 'approve') unawaited(MarketState.instance.refresh(force: true));
+      if (plan.refresh) unawaited(MarketState.instance.refresh(force: true));
       if (!mounted) return;
       toast(context, switch (d.decision) {
         'start' => 'Review started',
@@ -481,20 +487,21 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
         'changes' => 'Changes asked for',
         _ => 'Rejected',
       }, tone: GlacierToastTone.success);
-      if (d.decision != 'start') _note.clear();
+      if (plan.clearNote) _note.clear();
       unawaited(_read());
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (core.reviewRetry(e.code)) {
-        _held = d;
-        unawaited(_signInThen(d));
-      } else if (e.code == 'unreachable') {
-        setState(() {
+      switch (result(e.code).retry) {
+        case core.ReviewRecovery.signIn:
           _held = d;
-          _heldUnreachable = true;
-        });
-      } else {
-        toast(context, e.message, tone: GlacierToastTone.danger);
+          unawaited(_signInThen(d));
+        case core.ReviewRecovery.manual:
+          setState(() {
+            _held = d;
+            _heldUnreachable = true;
+          });
+        case null:
+          toast(context, e.message, tone: GlacierToastTone.danger);
       }
     } finally {
       if (mounted) setState(() => _deciding = null);

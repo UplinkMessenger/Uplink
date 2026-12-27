@@ -739,9 +739,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   int get _archiveBadge => archivedUnread.value + _archivedElsewhere;
 
   /// The networks' share of [_archiveBadge].
-  int get _archivedElsewhere => core.listArchiveRead([
-    for (final n in Inbox.instance.ready) for (final c in n.archivedChats) (key: 'n:${c.network}:${c.id}', unread: c.unread > 0),
-  ]).length;
+  int get _archivedElsewhere => core.listArchiveBatch(
+    const [],
+    [for (final n in Inbox.instance.ready) for (final c in n.archivedChats) c.unread],
+  ).parallel.length;
 
   /// Goes up when what the rail and the pill draw from the linked networks is another ([_networkFacts]), and only then.
   /// The networks tell of every message, receipt, typing and presence in every chat of every server, and the whole
@@ -2156,15 +2157,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       return;
     }
     if (!mounted) return;
-    final chats = {
-      for (final n in Inbox.instance.ready)
-        for (final c in n.archivedChats) 'n:${c.network}:${c.id}': (n, c),
-    };
-    final unread = core.listArchiveRead([
-      for (final c in texts) (key: 't:${c.id}', unread: c.unread),
-      for (final e in chats.entries) (key: e.key, unread: e.value.$2.unread > 0),
-    ]);
-    if (unread.isEmpty) return toast(context, 'Nothing is unread in the archive');
+    final chats = [for (final n in Inbox.instance.ready) for (final c in n.archivedChats) (n, c)];
+    final batch = core.listArchiveBatch([for (final c in texts) c.unread], [for (final row in chats) row.$2.unread]);
+    if (batch.parallel.isEmpty && batch.sequential.isEmpty) return toast(context, 'Nothing is unread in the archive');
     Future<bool> read(Future<void> Function() send) async {
       try {
         await send();
@@ -2174,12 +2169,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       }
     }
     final networkReads = Future.wait([
-      for (final key in unread)
-        if (chats[key] case (final network, final chat)) read(() => network.markRead(chat.id)),
+      for (final i in batch.parallel) read(() => chats[i].$1.markRead(chats[i].$2.id)),
     ]);
     final results = [
-      for (final key in unread)
-        if (key.startsWith('t:')) await read(() => Sms.instance.markRead(int.parse(key.substring(2)))),
+      for (final i in batch.sequential) await read(() => Sms.instance.markRead(texts[i].id)),
       ...await networkReads,
     ];
     if (!mounted) return;

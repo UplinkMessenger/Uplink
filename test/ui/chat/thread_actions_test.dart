@@ -18,6 +18,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/chat/reactions.dart' show reactionSnippet;
 import 'package:ghost_messaging/chat/scheduled.dart';
+import 'package:ghost_messaging/chat/sending.dart' show sendTo;
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/chat/effects.dart';
@@ -45,7 +46,7 @@ import 'package:ghost_messaging/ui/chat/sticker_picker.dart';
 import 'package:ghost_messaging/ui/chat/synced_draft.dart';
 import 'package:ghost_messaging/ui/chat/text_attachment.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
-import 'package:uplink_core/uplink_core.dart' show messageLine;
+import 'package:uplink_core/uplink_core.dart' show Asks, messageLine;
 import 'package:ghost_messaging/ui/calls/voice.dart';
 import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -665,6 +666,12 @@ void main() {
     expect(phone.args('send'), isEmpty);
     expect(words(t), 'Another thought');
     await close(t);
+  });
+
+  test('Retrying an MMS by id does not need the thread contacts to have loaded', () async {
+    final calls = <String>[];
+    await sendTo(Asks.again, const [], '', resend: () async => calls.add('resend'), deleteOld: () async => calls.add('delete'));
+    expect(calls, ['resend']);
   });
 
   for (final kind in ['sms', 'mms']) {
@@ -2191,6 +2198,18 @@ void main() {
     expect(_press('Remove picture'), findsWidgets);
     if (desktop) expect(find.textContaining('Up to 5 files'), findsOneWidget);
     expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a refused deletion restores the message while the phone cannot be read', (t) async {
+    await open(t, lines: [_line('Keep this copy')]);
+    phone.errors.addAll(['deleteMessage', 'messages']);
+    await choose(t, 'Keep this copy', 'Delete message');
+    await settle(t);
+    expect(phone.args('deleteMessage').length, 1);
+    expect(find.text('Keep this copy').hitTestable(), findsOneWidget);
+    expect(find.textContaining('deleteMessage refused'), findsOneWidget);
+    phone.errors.clear();
     await close(t);
   });
 

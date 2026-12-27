@@ -1003,13 +1003,31 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       unawaited(_outSend(a, v, to));
       return;
     }
-    final from = wallet.addressOn(a.chain);
+    core.PayReview review(WalletAsset coin, String recipient, String amount) => (
+      coin: coin.id,
+      from: wallet.addressOn(coin.chain) ?? '',
+      to: recipient,
+      amount: amount,
+      friend: '',
+      chat: '',
+      note: '',
+      request: null,
+    );
+    final shown = review(a, to, '$v');
     final session = wallet.session;
     showChoices(context, title: 'Send {amount} to {address} on {network}? It can\'t be taken back.'.tf({'amount': a.amount(v), 'address': to, 'network': a.chain.name}), choices: [
       Choice('Send {amount}'.tf({'amount': a.amount(v)}), Lucide.send, () {
         if (!mounted || sending) return;
-        if (wallet.usingOwn || !wallet.ready || wallet.session != session || wallet.addressOn(a.chain) != from ||
-            _outAsset != a || _outWhy(a) != null || _outTarget(a).it != to || _outValue(a).it != '$v') {
+        final current = _outAsset;
+        if (current == null ||
+            !core.payCheck(
+              shown: shown,
+              current: review(current, _outTarget(current).it ?? '', _outValue(current).it ?? ''),
+              sameSession: wallet.session == session,
+              ready: wallet.ready,
+              own: wallet.usingOwn,
+              valid: _outWhy(current) == null,
+            )) {
           toast(context, 'The wallet or transfer changed. Review it again.'.t);
           return;
         }

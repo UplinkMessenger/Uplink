@@ -238,6 +238,29 @@ class OpenChat {
     _core.openChatSends(_number, said(m, flat: flat)).ignore();
   }
 
+  /// A visible message stays in the source until its device confirms deletion.
+  /// Returns false for a duplicate animation callback while the first is pending.
+  Future<bool> delete(Message m) async {
+    final request = await _core.openChatDelete(chat: _number, key: m.key, at: m.date.millisecondsSinceEpoch, words: m.body);
+    final ticket = request.ticket;
+    if (ticket == null || _ended) return !request.busy;
+    var accepted = false;
+    try {
+      await Sms.instance.deleteMessage(m);
+      accepted = true;
+    } finally {
+      if (!_ended) {
+        try {
+          final dropped = await _core.openChatDeleted(chat: _number, ticket: ticket, accepted: accepted);
+          if (dropped && identical(_held[m.key], m)) _held.remove(m.key);
+        } on CoreFault {
+          // A restarted page reads the store again. Never repeat the delete.
+        }
+      }
+    }
+    return true;
+  }
+
   /// Takes [m] away. Where it turns out to be there still the next look has it again.
   Future<void> drop(Message m) async {
     try {

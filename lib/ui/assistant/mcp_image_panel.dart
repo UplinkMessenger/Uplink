@@ -3,7 +3,7 @@
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization;
@@ -113,10 +113,7 @@ class McpImageMedia {
 
   Future<File> save() async {
     final dir = await getTemporaryDirectory();
-    final random = Random.secure();
-    final id = List.generate(12, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-    final prefix = kind == McpImageKind.image ? 'mcp' : 'ghost-sticker-mcp';
-    final file = File('${dir.path}/$prefix-${kind.name}-$id.png');
+    final file = File('${dir.path}/${core.pictureAttachment(kind.kind)}');
     await file.create(exclusive: true);
     try {
       await file.writeAsBytes(bytes);

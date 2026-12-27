@@ -222,6 +222,7 @@ void main() {
       expect(await room.vote(poll, const [0]), isTrue);
       expect(LiveChat.read(room)!.featured!.ready, isTrue);
       tracker.changed(room, app, alerts);
+      expect(jsonDecode(app.choice('gatherings_${room.channel.room}', '{}')), {'plan': now + 60000});
       on = true;
       tracker.changed(room, app, alerts);
       await room.vote(poll, const []);

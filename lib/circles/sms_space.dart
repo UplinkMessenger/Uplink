@@ -252,29 +252,36 @@ class SmsSpaces extends ChangeNotifier {
   void heard(HangoutRoom room, List<HangoutMessage> fresh) {
     final owner = _core;
     if (owner == null) return;
-    unawaited(owner.spaceTextForward(_space(room.channel, room.me), fresh.map(_line).toList()).then((texts) => _send(owner, texts)));
+    unawaited(
+      owner.spaceTextForward(_space(room.channel, room.me), fresh.map(_line).toList()).then((jobs) {
+        for (final job in jobs) {
+          unawaited(_send(owner, job));
+        }
+      }),
+    );
   }
 
   Future<void> _do(rust.Core owner, VoiceChannel space, rust.TextActions actions, [HangoutRoom? room]) async {
-    if (!identical(owner, _core)) return;
-    room ??= Voice.instance.hangoutFor(space);
-    for (final signal in actions.signals) {
-      room?.signal((jsonDecode(signal) as Map).cast<String, dynamic>());
-    }
-    await _send(owner, actions.texts);
-    if (!identical(owner, _core)) return;
-    for (final post in actions.posts) {
-      room?.send(post);
+    for (final step in actions.steps) {
+      if (!identical(owner, _core)) return;
+      switch (step.route) {
+        case rust.TextRoute.sms:
+          await _send(owner, step);
+        case rust.TextRoute.post:
+          (room ?? Voice.instance.hangoutFor(space))?.send(step.body);
+        case rust.TextRoute.signal:
+          (room ?? Voice.instance.hangoutFor(space))?.signal((jsonDecode(step.body) as Map).cast<String, dynamic>());
+      }
     }
   }
 
-  Future<void> _send(rust.Core owner, List<rust.TextRecipients> texts) async {
-    for (final it in texts) {
-      for (final n in it.numbers) {
-        if (!identical(owner, _core)) return;
-        try {
-          await Sms.instance.send([n], it.body);
-        } catch (_) {}
+  Future<void> _send(rust.Core owner, rust.TextStep step) async {
+    for (final to in step.to) {
+      if (!identical(owner, _core)) return;
+      try {
+        await Sms.instance.send(to, step.body);
+      } catch (_) {
+        // A carrier failure for one person does not stop the remaining texts.
       }
     }
   }

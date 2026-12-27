@@ -97,8 +97,9 @@ class Scheduled extends ChangeNotifier {
 
   Future<void> cancel(String id) => _core.scheduleCancel(id);
 
-  /// False where it was cancelled, was sent or is being sent since the person began to choose a new time.
-  Future<bool> reschedule(ScheduledMessage message, DateTime at) => _core.scheduleMove(message.id, at.millisecondsSinceEpoch);
+  /// A send attempt, cancellation or edit since the picker opened invalidates its choice.
+  Future<bool> reschedule(ScheduledMessage message, DateTime at) =>
+      _core.scheduleMove(id: message.id, revision: message.revision, at: at.millisecondsSinceEpoch);
 
   /// Sends one now, whatever its time; true where it went. One that is on its way already is not sent twice.
   Future<bool> sendNow(String id) async {
@@ -157,7 +158,10 @@ Future<bool> _went(Future<void> sending) async {
     await sending;
     return true;
   } on NotSent catch (e) {
-    if (e.why == NoWay.refused) rethrow;
+    if (e.why == NoWay.refused) {
+      if (e.cause case final cause?) throw cause;
+      rethrow;
+    }
     return false;
   }
 }

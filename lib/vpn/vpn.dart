@@ -298,8 +298,9 @@ class Vpn extends ChangeNotifier {
   Future<void> turnOn() => _ask((n) => _core.vpnOn(n));
   Future<void> turnOff({VpnError? problem}) => _ask((n) => _core.vpnOff(n, problem == null ? null : (code: problem.code, message: problem.message, reconnect: problem.reconnect)));
 
-  Future<bool> buy(int gb) {
-    final price = rust.vpnPrice(_view?.packs ?? const [], gb);
+  /// Supply the amount on the confirmation sheet so the core can check the offer.
+  Future<bool> buy(int gb, {int? confirmedPrice}) {
+    final price = confirmedPrice ?? rust.vpnPrice(_view?.packs ?? const [], gb);
     return _ask((n) => _core.vpnBuy(number: n, gb: gb, price: price, chain: stardust.on));
   }
 

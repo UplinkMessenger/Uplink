@@ -29,7 +29,7 @@ const wordsBackedUpKey = 'words_backed_up';
 const secureRemindAtKey = 'secure_remind_at';
 
 /// How long the reminder waits: after sign-up, and after each Later.
-const remindEvery = Duration(days: 15);
+final remindEvery = Duration(milliseconds: core.entryRemindAt(0));
 
 /// Whether this device's account has neither a password of its person's nor its words backed up. Account.noPasswordYet
 /// is true only for a signed-in account made with no password typed; a test gives its own.

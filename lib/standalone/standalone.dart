@@ -172,7 +172,7 @@ class StandaloneCalls implements SmsCalls {
   /// [load], tried [tries] times a moment apart where what is kept couldn't be read just now; the last error where it
   /// never could, for the caller to say (StoreUnreadableNotice) rather than start with nothing. A store lost is not
   /// tried again.
-  Future<void> loadAgain({int tries = 3, Duration apart = const Duration(milliseconds: 400)}) async {
+  Future<void> loadAgain({int? tries, Duration? apart}) async {
     for (var i = 1;; i++) {
       try {
         return await load();
@@ -184,8 +184,9 @@ class StandaloneCalls implements SmsCalls {
           KeychainUnavailable() => core.StoreProblem.keychain,
           _ => core.StoreProblem.unavailable,
         };
-        if (core.storeFailed(problem: problem, page: false, attempt: i, tries: tries) != core.StoreAction.retry) rethrow;
-        await Future<void>.delayed(apart);
+        final delay = core.storeRetry(problem: problem, attempt: i, tries: tries, apart: apart?.inMicroseconds);
+        if (delay == null) rethrow;
+        await Future<void>.delayed(Duration(microseconds: delay));
       }
     }
   }

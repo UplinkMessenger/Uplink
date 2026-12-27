@@ -89,15 +89,26 @@ Future<Uint8List?> _fetch(String url) async {
 /// A picture, from a file on this device or an address, as a profile keeps it; null where there is none to be had.
 Future<ProfilePicture?> profilePictureFrom({String? path, String? url}) async {
   Uint8List? bytes;
-  try {
-    if (path != null && path.isNotEmpty && File(path).existsSync()) bytes = await File(path).readAsBytes();
-  } catch (_) {}
-  if (bytes == null && url != null && url.isNotEmpty) bytes = await fetchPicture(url);
-  if (bytes == null || bytes.isEmpty) return null;
-  try {
-    return await profilePictureOf(bytes);
-  } catch (_) {
-    return null;
+  core.SignupImage? tried;
+  while (true) {
+    final action = core.entryPicture(path: path, url: url, tried: tried, bytes: bytes?.length);
+    tried = action;
+    switch (action) {
+      case core.SignupImage.local:
+        try {
+          bytes = await File(path!).readAsBytes();
+        } catch (_) {}
+      case core.SignupImage.remote:
+        bytes = await fetchPicture(url!);
+      case core.SignupImage.decode:
+        try {
+          return await profilePictureOf(bytes!);
+        } catch (_) {
+          return null;
+        }
+      case core.SignupImage.omit:
+        return null;
+    }
   }
 }
 
@@ -145,17 +156,19 @@ Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
       }
       if (n.state != InboxState.ready) return null;
       // Signal's profile comes a moment after the link: asked a few times.
-      InboxProfile? p;
-      for (var reads = 0; ; reads++) {
-        final delay = core.entryProfileRetry(reads: reads, named: p?.name.isNotEmpty ?? false, ready: n.state == InboxState.ready);
-        if (delay == null) break;
+      final replies = <InboxProfile?>[];
+      while (true) {
+        final next = core.entryProfileRead([for (final p in replies) p?.name.isNotEmpty]);
+        final delay = next.wait;
+        if (delay == null) {
+          final index = next.keep;
+          if (index == null) return SignUpProfile(from: n.name);
+          return signUpFromInbox(n.name, replies[index]!);
+        }
         if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
         if (!context.mounted || n.state != InboxState.ready) return null;
-        // A later failed read must not discard a username or bio already received.
-        p = await n.ownProfile().catchError((_) => null) ?? p;
+        replies.add(await n.ownProfile().catchError((_) => null));
       }
-      if (p == null) return SignUpProfile(from: n.name);
-      return signUpFromInbox(n.name, p);
   }
   return null;
 }

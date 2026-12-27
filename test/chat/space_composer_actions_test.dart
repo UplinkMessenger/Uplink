@@ -33,6 +33,26 @@ import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
 import '../support/space_store.dart';
 
+class _FailingRoom extends HangoutRoom {
+  _FailingRoom(NetKeys keys, {this.immediate = false})
+      : super(
+          channel: VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public)),
+          route: OfflineVoiceRoute(keys.id),
+          name: 'Me',
+          signer: KeysSigner(keys),
+          store: MemoryHangoutStore(),
+        );
+
+  final bool immediate;
+  final result = Completer<bool>();
+
+  @override
+  Future<bool> send(String text, {List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
+    if (immediate) throw StateError('offline');
+    return result.future;
+  }
+}
+
 class _Uploads implements ChatUploads {
   final sent = <String>[];
 
@@ -319,6 +339,28 @@ void main() {
     await tester.pump();
     expect(cancels, 1);
   });
+
+  for (final (immediate, edited) in [(true, false), (false, false), (false, true)]) {
+    testWidgets('a send error preserves the right space draft (immediate $immediate, edited $edited)', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final room = _FailingRoom(NetKeys.generate(), immediate: immediate);
+      addTearDown(room.close);
+      await pumpScreen(tester, h.sheet, Center(child: SpaceComposer(room: room)), AppState());
+      final editor = find.byType(EditableText).first;
+      await tester.enterText(editor, 'Original');
+      await settle(tester);
+      await tester.tap(_button('send'));
+      await tester.pump();
+      if (!immediate) {
+        expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+        if (edited) await tester.enterText(editor, 'Next');
+        room.result.completeError(StateError('offline'));
+      }
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<EditableText>(editor).controller.text, edited ? 'Next' : 'Original');
+    });
+  }
 
   testWidgets('picker errors and cancellation preserve the draft', (tester) async {
     var count = 0;

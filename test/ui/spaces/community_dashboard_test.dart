@@ -146,7 +146,7 @@ void main() {
       expect(phone.lots, isEmpty);
       expect(helper.ops, isNot(contains('read')));
       expect(helper.ops, isNot(contains('history')));
-      bool scheduled(String target) => day.includes((id: 's', kind: 'inbox', target: target, text: '', at: 0, who: '', stuck: false, problem: null));
+      bool scheduled(String target) => day.includes((id: 's', revision: 0, kind: 'inbox', target: target, text: '', at: 0, who: '', stuck: false, problem: null));
       expect(scheduled('${n.id}:general'), isTrue);
       expect(scheduled('${n.id}:other0'), isFalse);
       expect(scheduled('${n.id}:dm'), service == slackService);

@@ -51,6 +51,31 @@ void main() {
     }
   });
 
+  test('an explicit flush reports a store failure and a later save still runs', () async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('ghost_messaging/sms');
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var blocked = false;
+    var writes = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'secretKeep' && call.arguments['name'] == CircleKeys.secretsName) {
+        if (blocked) throw PlatformException(code: 'blocked');
+        writes++;
+      }
+      return null;
+    });
+    final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+    addTearDown(circles.clear);
+    await circles.start(AppState());
+    await pumpEventQueue();
+    blocked = true;
+    await expectLater(circles.keys.wipe(), throwsA(isA<PlatformException>()));
+    blocked = false;
+    final before = writes;
+    await circles.keys.wipe();
+    expect(writes, greaterThan(before));
+  });
+
   test('where the key store cannot be read nothing is sealed, and nothing written over what it has', () async {
     final written = <Object?>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {

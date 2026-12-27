@@ -3603,7 +3603,7 @@ class SpaceComposerState extends State<SpaceComposer> {
   void initState() {
     super.initState();
     // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
-    final handed = widget.thread == null ? ComposerHandoff.take('space:${widget.room.channel.seed}') : null;
+    final handed = ComposerHandoff.take('space:${widget.room.channel.seed}', focused: widget.thread != null);
     if (handed != null) {
       _text.value = TextEditingValue(text: handed, selection: TextSelection.collapsed(offset: handed.length));
       _typing = true;
@@ -3686,13 +3686,11 @@ class SpaceComposerState extends State<SpaceComposer> {
   // Native pickers can leave private copies in the outbox. The uploader
   // takes ownership only when a message is queued. Never delete an original.
   void _releaseCopies(Iterable<PickedFile> discarded, {Iterable<PickedFile> kept = const []}) {
-    final paths = {for (final file in discarded) if (file.owned) file.path};
-    for (final file in kept) {
-      paths.remove(file.path);
-    }
-    for (final path in paths) {
+    final copies = discarded.toList(growable: false);
+    if (copies.isEmpty) return;
+    for (final i in core.draftRelease(copies, [for (final file in kept) file.path])) {
       try {
-        File(path).deleteSync();
+        File(copies[i].path).deleteSync();
       } on FileSystemException {
         // The picker may already have removed its temporary copy.
       }
@@ -3804,7 +3802,9 @@ class SpaceComposerState extends State<SpaceComposer> {
       }
     }
     if (plan.clear == core.ClearDraft.now) clear();
-    final went = await sent;
+    // A file batch transfers ownership synchronously. Take those files out of
+    // the composer before disposal or the next edit can act on them again.
+    final went = sent is bool ? sent : await sent;
     if (!mounted) return;
     final same = identical(room, widget.room) && thread == widget.thread;
     final result = core.draftReturn(written: written, left: _text.text, outcome: (
@@ -3827,18 +3827,24 @@ class SpaceComposerState extends State<SpaceComposer> {
     }
   }
 
-  Future<bool> _queueMessage(FutureOr<bool> Function() send, {int files = 0, String? kind}) async {
+  FutureOr<bool> _queueMessage(FutureOr<bool> Function() send, {int files = 0, String? kind}) {
     final props = {
       'chat': widget.thread != null ? 'space_thread' : 'space', 'reply': _replying != null,
       'files': files, 'kind': ?kind, 'acceptance': 'local_queue',
     };
     Analytics.instance.capture(UsageEvent.messageAttempted, props);
-    var queued = false;
-    try {
-      return queued = await send();
-    } finally {
+    bool finish(bool queued) {
       Analytics.instance.capture(queued ? UsageEvent.messageSent : UsageEvent.messageFailed, props);
+      return queued;
     }
+    final FutureOr<bool> result;
+    try {
+      result = send();
+    } catch (_) {
+      return finish(false);
+    }
+    // Both kinds of transport failure use the core's draft restoration plan.
+    return result is bool ? finish(result) : result.then(finish, onError: (Object _) => finish(false));
   }
 
   // --- mentions

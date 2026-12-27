@@ -41,7 +41,13 @@ void main() {
     // As a site may show it: other line ends, lines indented.
     expect(Proof.check(block.replaceAll('\n', '\r\n    ')).good, isTrue);
 
-    expect(Proof.check(block.replaceFirst('@matt', '@mallory')).good, isFalse, reason: 'a changed word');
+    final changed = Proof.check(block.replaceFirst('@matt', '@mallory'));
+    expect(changed.good, isFalse, reason: 'a changed word');
+    expect(changed.problem, contains("doesn't match"));
+    expect([changed.did, changed.key, changed.statement, changed.signed], [good.did, good.key, 'I am @mallory on Uplink', good.signed]);
+    final broken = Proof.check('${Proof.begin}\nBad header\n${Proof.end}');
+    expect(broken.good, isFalse);
+    expect(broken.problem, contains('"Bad header"'));
     expect(Proof.check(block.replaceFirst('10:15:07', '10:15:08')).good, isFalse, reason: 'a changed time');
     final other = Did.ofKey(NetKeys.generate().public);
     final moved = Proof.check(block.replaceFirst(Did.ofKey(mine.public), other));

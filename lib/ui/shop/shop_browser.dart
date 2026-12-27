@@ -53,7 +53,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
   bool _busy = false;
   _Collection? _set;
   core.ShopOutfit? _previous;
-  late final _savedKey = 'shop_saved_${Me.instance.username ?? ''}';
+  late final _savedKey = core.partStore('shop_saved', Me.instance.username ?? '').keys.single;
 
   @override
   void dispose() {
@@ -309,7 +309,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
                 busy: _busy,
                 onTry: () => _try(c),
                 onSave: () => setState(() {
-                  app.keep(_savedKey, core.shopSavedPieces(app.choice(_savedKey, ''), c.shopId).join(','));
+                  app.keep(_savedKey, core.shopToggleSaved(app.choice(_savedKey, ''), c.shopId));
                 }),
                 onOpen: () => _run(() => _open(this.context, c)),
                 onQuick: () => _quick(c),

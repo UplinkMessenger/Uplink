@@ -455,23 +455,30 @@ class Circles extends ChangeNotifier {
   String _device = NetCrypto.hex(NetCrypto.randomBytes(16));
   bool _writesKeys = false;
   Future<void>? _writing;
+  core.CircleSave _save = core.CircleSave.idle;
+  (Object, StackTrace)? _writeFailure;
 
   @visibleForTesting
   String get keptKeys => _keysText ?? '';
 
   void _keepKeys(String text) {
     _keysText = text;
-    if (_writesKeys) _writing ??= _writeKeys();
+    if (!_writesKeys) return;
+    _save = core.circleKeySave(_save, core.CircleSaveEvent.change);
+    _writing ??= _writeKeys();
   }
 
-  /// Those that change together are written together, and those that change meanwhile after them.
   Future<void> _writeKeys() async {
     await null;
-    for (String? written; written != _keysText;) {
-      written = _keysText;
+    while (_save == core.CircleSave.queued) {
+      _save = core.circleKeySave(_save, core.CircleSaveEvent.start);
+      _writeFailure = null;
       try {
-        await Sms.instance.secretKeep(CircleKeys.secretsName, written!);
-      } catch (_) {}
+        await Sms.instance.secretKeep(CircleKeys.secretsName, _keysText!);
+      } catch (error, trace) {
+        _writeFailure = (error, trace);
+      }
+      _save = core.circleKeySave(_save, _writeFailure == null ? core.CircleSaveEvent.stored : core.CircleSaveEvent.error);
     }
     _writing = null;
   }
@@ -479,6 +486,10 @@ class Circles extends ChangeNotifier {
   Future<void> forgetKeys() async {
     await _core.circlesForgetKeys();
     await _writing;
+    if (_save == core.CircleSave.failed) {
+      final (error, trace) = _writeFailure!;
+      Error.throwWithStackTrace(error, trace);
+    }
   }
 
   void quantum(bool on) {
@@ -590,13 +601,13 @@ class Circles extends ChangeNotifier {
     _ => null,
   };
 
-  core.CircleChannelRules _rules(VoiceChannel channel) {
+  core.CircleChannelRules _rules(VoiceChannel channel, {bool roomWrites = false}) {
     final circle = circleOf(channel), id = signer?.id;
     final space = circle?.space(channel.seed)?.said;
     return core.circleChannelRules((
       blend: channel.blend, rights: id == null ? null : circle?.manifest.spaceRights(id, channel.seed),
       slow: space?.slow ?? 0, readOnly: space?.readOnly ?? false, adminsOnly: space?.adminsOnly ?? false,
-      writers: space?.writers ?? core.SpaceWriters.both, guarded: channel.adminsOnlyBy != null,
+      writers: space?.writers ?? core.SpaceWriters.both, guarded: channel.adminsOnlyBy != null, roomWrites: roomWrites,
     ));
   }
 
@@ -980,10 +991,11 @@ class Circles extends ChangeNotifier {
   NetSigner? _signerOf(String id) => [signer, _old].nonNulls.where((it) => it.id == id).firstOrNull;
 
   Future<core.CircleMoveProgress> _goOn(NetSigner old, String? statement, Set<String> done, [List<String>? before]) async {
+    final circles = before ?? [for (final c in all) c.seed];
     _old = old;
     final gone = await _do((it, work) => it.circlesGoOn(work: work, old: old.publicKey, statement: statement, done: [...done]));
     if (identical(_old, old)) _old = null;
-    return core.circleMoveProgress(circles: before ?? [for (final c in all) c.seed], done: [...done], answer: gone.said);
+    return core.circleMoveProgress(circles: circles, done: [...done], answer: gone.said);
   }
 
   /// Has each circle know that [old] is this account now. Whether every one does.

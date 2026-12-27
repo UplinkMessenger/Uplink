@@ -527,7 +527,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _showOnLoad = widget.showMessage ?? Snoozed.instance.takeShow(Snoozed.text(widget.thread));
     Snoozed.instance.showRequests.addListener(_revealRequested);
     // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
-    final handed = widget.showMessage == null ? ComposerHandoff.take('text:${widget.thread}') : null;
+    final handed = ComposerHandoff.take('text:${widget.thread}', focused: widget.showMessage != null);
     if (handed != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _writeIn(handed) : null);
     // The local store often answers before the next frame. Lay out just
     // the newest placeholder first and fill the viewport for slower reads.
@@ -1475,14 +1475,18 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// A message's puff has gone off: gone from the screen, and deleted; put back, with why, if Android would not.
   Future<void> _gone(Message m) async {
-    await _chat.drop(m);
-    _poofing.remove(m.key);
     try {
-      await Sms.instance.deleteMessage(m);
+      if (!await _chat.delete(m)) return;
     } catch (e) {
-      if (mounted) toast(context, 'Couldn\'t delete: ${saidOf(e)}', tone: GlacierToastTone.danger);
+      if (mounted) {
+        setState(() => _poofing.remove(m.key));
+        toast(context, 'Couldn\'t delete: ${saidOf(e)}', tone: GlacierToastTone.danger);
+      }
+      return;
     }
-    if (mounted) _load();
+    if (!mounted) return;
+    setState(() => _poofing.remove(m.key));
+    _load();
   }
 
   /// The facts the plugins are asked [m]'s words by (a translation): its words as its bubble shows them, and none while

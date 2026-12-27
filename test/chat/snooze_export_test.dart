@@ -68,6 +68,23 @@ void main() {
       expect(Snoozed.instance.woken(Snoozed.text(7)), isTrue);
     });
 
+    test('Undo can follow a snooze before the feed reports the new entry', () async {
+      final z = Snoozed.instance..start(app);
+      final chat = Snoozed.text(3), when = now.add(const Duration(minutes: 1));
+      await Future.wait([
+        z.snooze(chat, when),
+        z.snoozeMessage(chat, 'a', when),
+        z.unsnooze(chat),
+        z.unsnoozeMessage(chat, 'a'),
+      ]);
+      expect(z.hides(chat), isFalse);
+      expect(z.messageUntil(chat, 'a'), isNull);
+      now = when;
+      await due();
+      expect(told, isEmpty);
+      expect(z.remindersIn(chat), isEmpty);
+    });
+
     test('unsnoozed: back at once, and nothing said', () async {
       Snoozed.instance.start(app);
       await Snoozed.instance.snooze(Snoozed.text(1), now.add(const Duration(days: 1)));

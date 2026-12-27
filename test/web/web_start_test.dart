@@ -55,6 +55,12 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(c), (_) async => null);
     }
   });
+  test('browser invitations decode escaped UTF-8, keeping literal plus signs', () {
+    expect(inviteFromFragment('invite=é'), isNull);
+    expect(inviteFromFragment('invite=%EF%BB%BF%C3%A9+%2B'), 'é++');
+    expect(inviteFromFragment('invite=%FF'), isNull);
+  });
+
   testWidgets('the web client opens its home once when started from a bookmark', (tester) async {
     final accents = (await tester.runAsync(() => AccentSheets.load()))!;
     installSettingsStyles(accents.base);

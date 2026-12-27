@@ -214,6 +214,38 @@ void main() {
   });
 
   group('texts and copies', () {
+    test('no number, signer or relay is consulted without a reached off-app recipient', () async {
+      final sent = <String>[];
+      final texts = TextInvites(
+        sendText: (to, _) async {
+          sent.add(to.single);
+          if (sent.length == 2) throw Exception('no signal');
+          return 1;
+        },
+        ask: (_) => fail('unexpected relay request'),
+        ownNumber: () => fail('unexpected number lookup'),
+        signer: () => fail('unexpected signer lookup'),
+      );
+      final invite = WaitingInvite(kind: 'space', link: _channel.link, name: 'Friday hang', by: 'Matt');
+      const onApp = TextInvitee('Theo', '+15550100155', onGhost: true);
+      const failed = TextInvitee('Dana', '+15550100166');
+      expect(await texts.leave([], invite), 0);
+      expect(await texts.leave([onApp], invite), 0);
+      expect(await texts.send([onApp, failed], invite, 'words'), [failed]);
+      expect(sent, [onApp.number, failed.number]);
+      expect(await texts.left, 0);
+    });
+
+    test('a malformed relay count stops delivery', () async {
+      final texts = TextInvites(
+        ask: (_) async => {'left': 'one'},
+        ownNumber: () async => null,
+        signer: () => null,
+      );
+      final invite = WaitingInvite(kind: 'space', link: _channel.link, name: 'Friday hang', by: 'Matt');
+      await expectLater(texts.leave(const [TextInvitee('Dana', '+15550100166')], invite), throwsFormatException);
+    });
+
     test('one text each, and a copy left for each reached who has a whole number and is not on the app', () async {
       final sent = <(List<String>, String)>[];
       final relay = _Relay();
@@ -265,6 +297,7 @@ void main() {
       final offers = _Offers();
       final p = PendingInvites(ask: relay.ask, offers: offers);
       expect(await p.take(hers), 2);
+      expect(relay.asked.last['ids'], ['i0', 'i1', 'junk'], reason: 'drop in the order supplied by the relay');
       expect(offers.offered.map((o) => (o.kind, o.name, o.by)), [('space', 'Friday hang', 'Matt'), ('circle', 'Book club', 'Maya')]);
       expect(relay.waiting[numberHash(hers)], isEmpty);
 

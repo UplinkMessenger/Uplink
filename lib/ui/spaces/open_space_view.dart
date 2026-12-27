@@ -14,6 +14,7 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
 import '../../voice/channels.dart';
+import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/open_space.dart';
 import '../../voice/voice.dart';
 import '../../wallet/wallet.dart';
@@ -132,6 +133,21 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
 
   /// What is being written to the space's chat from the floor.
   final TextEditingController _saying = TextEditingController();
+  int _submission = 0;
+
+  Future<void> _submit(HangoutRoom room, String words) async {
+    final request = ++_submission;
+    _saying.clear();
+    var sent = false;
+    try {
+      sent = await room.sendWith(text: words);
+    } finally {
+      if (mounted && core.pageFloorRestore(sent: sent, empty: _saying.text.isEmpty, submitted: request, current: _submission)) {
+        _saying.text = words;
+      }
+    }
+  }
+
   final FocusNode _sayFocus = FocusNode(debugLabel: 'open space chat box');
 
   /// This device has walked since the floor opened: the words saying how are no longer needed and fade away.
@@ -160,14 +176,16 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
   @override
   void didUpdateWidget(OpenSpaceView old) {
     super.didUpdateWidget(old);
+    if (!identical(old.session, widget.session) || !identical(old.floor, widget.floor)) {
+      core.PageDraftPlace place(VoiceSession s) => (room: s.channel.chatRoom, actor: s.route.me, thread: null);
+      if (core.pageDraftChange(place(old.session), place(widget.session))) {
+        _submission++;
+        _saying.clear();
+      }
+    }
     if (identical(old.floor, widget.floor)) return;
     old.floor.removeListener(_wake);
     _stopKeys(old.floor);
-    // A replacement floor may belong to a different call or account. A
-    // private draft must never follow the view into another conversation.
-    if (old.session.channel.chatRoom != widget.session.channel.chatRoom || old.session.route.me != widget.session.route.me) {
-      _saying.clear();
-    }
     _walked = false;
     widget.floor.addListener(_wake);
     _bubbles.dispose();
@@ -497,10 +515,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                         void say() {
                           final words = core.spaceNonempty(_saying.text);
                           if (words == null) return;
-                          _saying.clear();
-                          unawaited(room.sendWith(text: words).then((went) {
-                            if (mounted && core.pageFloorRestore(went, _saying.text.isEmpty)) _saying.text = words;
-                          }));
+                          unawaited(_submit(room, words));
                         }
 
                         final has = core.spaceNonempty(_saying.text) != null;

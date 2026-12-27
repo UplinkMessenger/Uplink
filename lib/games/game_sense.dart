@@ -46,9 +46,11 @@ class GameSense {
   /// Whether this device can look at all.
   static bool get supported => !kIsWeb && (PlatformInfo.isMacOS || PlatformInfo.isWindows);
 
+  static final _commandWait = Duration(milliseconds: core.gameTiming().commandMs);
+
   /// The app's own runner: what the program wrote, '' where it failed; 12 seconds at most.
   static Future<String> _run(String program, List<String> args) async {
-    final r = await Process.run(program, args, stdoutEncoding: utf8, stderrEncoding: utf8).timeout(const Duration(seconds: 12));
+    final r = await Process.run(program, args, stdoutEncoding: utf8, stderrEncoding: utf8).timeout(_commandWait);
     return r.exitCode == 0 ? '${r.stdout}' : '';
   }
 
@@ -77,7 +79,7 @@ class GameSense {
     final scan = core.gameScan(paths: paths, extra: also.toList(), mac: !_windows);
     final facts = [for (final bundle in scan.bundles) _apps[bundle] ??= await _factsOf(bundle)];
     final found = core.gameDetected(scan.games, facts);
-    final games = core.gameList(seen: _seen, found: found, hidden: never.toList(), now: DateTime.now().millisecondsSinceEpoch);
+    final games = core.gameList(seen: _seen, found: found, hidden: never.toList(), now: DateTime.now().microsecondsSinceEpoch);
     _seen = games.seen;
     return games.current;
   }
@@ -88,19 +90,18 @@ class GameSense {
 
   /// What the app at [bundle] says of itself in its Info.plist.
   Future<AppFacts> _factsOf(String bundle) async {
-    final fallback = core.gameAppName(bundle);
-    try {
-      final plist = '$bundle/Contents/Info.plist';
-      // The whole of it as JSON where it can be; else the two things wanted, one at a time.
-      final json = await runner('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist]);
-      if (json.trim().startsWith('{')) return core.gameFacts(json, fallback);
-      final category = (await runner('/usr/bin/plutil', ['-extract', 'LSApplicationCategoryType', 'raw', '-o', '-', plist])).trim();
-      final facts = factsOf({'LSApplicationCategoryType': category}, fallback);
-      if (!facts.game) return facts;
-      final name = (await runner('/usr/bin/plutil', ['-extract', 'CFBundleName', 'raw', '-o', '-', plist])).trim();
-      return factsOf({'LSApplicationCategoryType': category, 'CFBundleName': name}, fallback);
-    } catch (_) {
-      return (game: false, name: fallback);
+    final plist = '$bundle/Contents/Info.plist';
+    String? field;
+    while (true) {
+      String? output;
+      try {
+        output = await runner('/usr/bin/plutil', field == null ? ['-convert', 'json', '-o', '-', plist] : ['-extract', field, 'raw', '-o', '-', plist]);
+      } catch (_) {
+        // An exception is distinct from a successful read with empty output.
+      }
+      final probe = core.gameProbe(bundle: bundle, field: field, output: output);
+      field = probe.extract;
+      if (field == null) return probe.facts;
     }
   }
 

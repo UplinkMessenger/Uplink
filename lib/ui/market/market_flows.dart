@@ -114,11 +114,12 @@ Future<void> removeStorePack(BuildContext context, GhostPlugin plugin) async {
 /// pack in development's consent keeps them (DevPack.consentLines), so the two never disagree on what is new; both
 /// read as on [here] (this device where null; the review screen asks for a phone's, where a pack does the most).
 ({List<PluginReach> reaches, List<String> adds, bool ask}) packGrew(PluginPack now, PluginPack? before, {String? here}) {
-  String line(PluginReach r) => r.hint == null ? r.label : '${r.label}: ${r.hint}';
   final reaches = packReaches(now, here: here);
   final adds = packAdds(now, here: here);
-  final diff = core.pluginConsent(
-    reaches: reaches.map(line).toList(), adds: adds, previous: before == null ? const [] : DevPack.consentLines(before, here: here),
+  final diff = core.authorConsent(
+    reaches: [for (final r in reaches) (label: r.label, hint: r.hint)],
+    adds: adds,
+    previous: before == null ? const [] : DevPack.consentLines(before, here: here),
   );
   return (ask: diff.ask, reaches: [for (final i in diff.reaches) reaches[i]], adds: [for (final i in diff.adds) adds[i]]);
 }
@@ -289,20 +290,23 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
   Future<void> _updateAll(MarketState m, List<({InstalledPack installed, ListingPlugin listing})> quiet) async {
     if (_all) return;
     setState(() => _all = true);
-    final failed = <(ListingPlugin, PackOutcome)>[];
-    var ok = 0;
+    final results = <PackOutcome>[];
     try {
       for (final u in quiet) {
-        final out = await m.update(u.listing);
-        out.ok ? ok++ : failed.add((u.listing, out));
+        results.add(await m.update(u.listing));
       }
     } finally {
       if (mounted) setState(() => _all = false);
     }
     if (!mounted) return;
-    if (failed.isEmpty) return toast(context, '$ok updated', tone: GlacierToastTone.success);
-    final (first, why) = failed.first;
-    toast(context, [if (ok > 0) '$ok updated.', '${first.name}: ${why.message}', if (failed.length > 1) '${failed.length - 1} more couldn\'t be updated.'].join(' '), tone: GlacierToastTone.danger);
+    final tally = core.authorTally([for (final r in results) r.ok]);
+    final first = tally.firstFailure;
+    if (first == null) return toast(context, '${tally.updated} updated', tone: GlacierToastTone.success);
+    toast(context, [
+      if (tally.updated > 0) '${tally.updated} updated.',
+      '${quiet[first].listing.name}: ${results[first].message}',
+      if (tally.more > 0) "${tally.more} more couldn't be updated.",
+    ].join(' '), tone: GlacierToastTone.danger);
   }
 
   @override

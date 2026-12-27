@@ -70,6 +70,16 @@ void main() {
     }
   }
 
+  test('a saved hexadecimal count reaches the same fifth-message threshold', () {
+    final app = AppState()..keep('feedback_nudge_sent', '0x4');
+    final nudge = FeedbackNudge.instance..attach(app);
+    expect(nudge.due, isFalse);
+    nudge.sent();
+    expect(nudge.count, 5);
+    expect(nudge.due, isTrue);
+    expect(app.choice('feedback_nudge_sent', ''), '5');
+  });
+
   testWidgets('shown after the fifth message sent, over the box, and put away for good by its cross', (tester) async {
     final h = await load(tester);
     addTearDown(tester.view.reset);

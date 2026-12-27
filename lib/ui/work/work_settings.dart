@@ -5,6 +5,7 @@ library;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -43,12 +44,10 @@ Future<void> openWorkAccounts(BuildContext context, WorkService service) async {
 }
 
 /// "Harbor, Uplink", or what is missing without one; null where nothing is.
-String? _accountsLine(AppState app, WorkService s) {
-  if (s == WorkService.github && !WorkHere.gitHub(app)) return 'GitHub link previews are off.'.t;
-  final work = WorkHere.of(app);
-  final names = s == WorkService.github ? [for (final a in GitHub.forUser(app.choice('acct_address', '')).accounts) '@${a.login}'] : [for (final a in work.of(s)) a.name];
-  if (s == WorkService.github && names.isEmpty) return 'Public repositories only'.t;
-  return names.isEmpty ? null : names.join(', ');
+String? _accountsLine(core.WorkSettingsRow row) {
+  if (row.off) return 'GitHub link previews are off.'.t;
+  if (row.publicOnly) return 'Public repositories only'.t;
+  return row.names.isEmpty ? null : row.names.join(', ');
 }
 
 String workAppsSummary(AppState app) {
@@ -178,30 +177,39 @@ class _Accounts extends StatelessWidget {
     if (!work.loaded) work.load().ignore();
     return ListenableBuilder(
       listenable: Listenable.merge([work, gitHub]),
-      builder: (context, _) => PaneSection(
-        title: 'Accounts'.t,
-        footer: Text('Each app is asked from this device, with your own sign-in. The people you write to see only what theirs can open.'.t),
-        children: [
-          for (final s in WorkService.values)
-            SettingRow(
-              key: ValueKey('work-app-${s.name}'),
-              icon: WorkMark(s, size: 26),
-              label: s.label,
-              hint: switch (_accountsLine(app, s)) { null => null, final line => Text(line, maxLines: 1, overflow: TextOverflow.ellipsis) },
-              value: work.of(s).any(work.expired) ? WorkPill(const WorkState('Sign in again', WorkTone.attention)) : null,
-              control: s == WorkService.github && !WorkHere.gitHub(app)
-                  ? RowAction(
-                      onPress: () {
-                        final r = PluginRegistry.instance, plugin = r.plugins.whereType<GitHubPlugin>().firstOrNull;
-                        if (plugin != null) r.setOn(plugin, AppStore(app), true);
-                      },
-                      child: Tr('Turn on'),
-                    )
-                  : null,
-              onPress: s == WorkService.github && !WorkHere.gitHub(app) ? null : () => openWorkAccounts(context, s),
-            ),
-        ],
-      ),
+      builder: (context, _) {
+        final rows = core.workSettingsRows(
+          accounts: [for (final a in work.accounts) (service: a.service.name, name: a.name, expired: work.expired(a))],
+          github: WorkHere.gitHub(app),
+          logins: [for (final a in gitHub.accounts) a.login],
+        );
+        return PaneSection(
+          title: 'Accounts'.t,
+          footer: Text('Each app is asked from this device, with your own sign-in. The people you write to see only what theirs can open.'.t),
+          children: [for (final row in rows) _service(context, app, row)],
+        );
+      },
+    );
+  }
+
+  Widget _service(BuildContext context, AppState app, core.WorkSettingsRow row) {
+    final s = WorkService.values.byName(row.service);
+    return SettingRow(
+      key: ValueKey('work-app-${s.name}'),
+      icon: WorkMark(s, size: 26),
+      label: s.label,
+      hint: switch (_accountsLine(row)) { null => null, final line => Text(line, maxLines: 1, overflow: TextOverflow.ellipsis) },
+      value: row.expired ? WorkPill(const WorkState('Sign in again', WorkTone.attention)) : null,
+      control: row.off
+          ? RowAction(
+              onPress: () {
+                final r = PluginRegistry.instance, plugin = r.plugins.whereType<GitHubPlugin>().firstOrNull;
+                if (plugin != null) r.setOn(plugin, AppStore(app), true);
+              },
+              child: Tr('Turn on'),
+            )
+          : null,
+      onPress: row.off ? null : () => openWorkAccounts(context, s),
     );
   }
 }

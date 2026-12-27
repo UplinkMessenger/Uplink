@@ -97,6 +97,7 @@ class Proof {
   static ProofCheck check(String pasted) {
     final got = core.profileCheck(pasted);
     final problem = switch (got.problem) {
+      'Changed' when got.badLine != null => "The proof's lines were changed: \"${got.badLine}\" isn't one of them.",
       null => '',
       'NoProof' => 'No proof found. Paste the whole block, from its BEGIN line to its END line.',
       'Long' => 'That is too long to be a proof.',
@@ -104,7 +105,16 @@ class Proof {
       'Signature' => "The signature doesn't match: the words, the time or the account were changed, or it was never signed by that account.",
       _ => 'Part of the proof is missing or was changed.',
     };
-    if (problem.isNotEmpty) return ProofCheck._(good: false, problem: problem);
-    return ProofCheck._(good: true, did: Did.ofKey(got.key), key: got.key, statement: got.words, signed: DateTime.fromMillisecondsSinceEpoch(got.at, isUtc: true));
+    return ProofCheck._(
+      good: got.problem == null,
+      problem: problem,
+      did: got.did,
+      key: got.key,
+      statement: got.words,
+      signed: switch (got.at) {
+        final at? => DateTime.fromMillisecondsSinceEpoch(at, isUtc: true),
+        null => null,
+      },
+    );
   }
 }

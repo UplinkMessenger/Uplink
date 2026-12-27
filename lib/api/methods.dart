@@ -119,6 +119,13 @@ void _require(core.ApiRoute? refusal) {
   if (refusal != null) _refused(refusal);
 }
 
+/// Marshal only the range the core asked the device to read.
+Iterable<T> _rows<T>(String method, List<T> items, int limit) {
+  final page = core.apiWindow(method: method, count: items.length, limit: limit);
+  _require(page.refusal);
+  return items.getRange(page.start, page.end);
+}
+
 /// Every method, for the app [app].
 List<ApiMethod> appMethods(AppState app) {
   final store = AppStore(app);
@@ -165,7 +172,7 @@ List<ApiMethod> appMethods(AppState app) {
       'app.log',
       run: (p) async {
         final (lines, _) = await Sms.instance.devLogRead(appVersion);
-        return lines;
+        return _rows('app.log', lines, _int(p, 'limit'));
       },
     ),
     apiMethod(
@@ -348,7 +355,7 @@ List<ApiMethod> appMethods(AppState app) {
       'networks.chats',
       run: (p) async {
         final n = _network(p);
-        return [for (final c in n.shownChats) chatJson(c)];
+        return [for (final c in _rows('networks.chats', n.shownChats, _int(p, 'limit'))) chatJson(c)];
       },
     ),
     apiMethod(

@@ -234,8 +234,8 @@ class MarketState extends ChangeNotifier {
   /// (review, 2026-11-20).
   Future<void> _check(MarketApi api, Catalog catalog, {required bool team}) async {
     final here = installed;
-    if (here.withdrawalsDue case final due?) await due;
     if (team) await here.team.refresh();
+    if (here.withdrawalsDue case final due?) await due;
     if (!here.loaded || !identical(here, installed)) return;
     final known = core.marketMarks(await _readFile(_verifiedFile));
     final plan = await here.running.marketLook(catalog: jsonEncode(catalog.toJson()), verified: known, team: here.team.admins);
@@ -273,7 +273,7 @@ class MarketState extends ChangeNotifier {
       }
     }
 
-    await Future.wait([for (var i = 0; i < core.marketWorkers(plan.hashes.length); i++) worker()]);
+    await Future.wait([for (var i = 0; i < plan.workers; i++) worker()]);
     if (!identical(here, installed)) return;
     final shelf = await here.running.marketListings(_version);
     final parsed = await _read(fetched, _version);

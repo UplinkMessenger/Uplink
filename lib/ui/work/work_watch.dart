@@ -115,7 +115,8 @@ class _WorkWatchState extends State<WorkWatch> {
   void _ask({bool first = false, bool fresh = false}) {
     _again?.cancel();
     final link = widget.entry.link, from = _from, mine = ++_asked;
-    bool current() => mounted && mine == _asked;
+    core.WorkWatchReply finish({bool? prepared, WorkTrouble? trouble, bool moving = false}) =>
+        core.workWatchFinish(request: mine, current: _asked, prepared: prepared, trouble: trouble?.name, moving: moving);
     _version = from?.version;
     void now(VoidCallback set) => first ? set() : setState(set);
     final ready = from?.ready ?? false;
@@ -140,12 +141,17 @@ class _WorkWatchState extends State<WorkWatch> {
     if (plan.next == 'prepare') {
       // Where there are accounts, reading the vault says so itself. Where there are none, or it can't be read, this does.
       from.prepare().then((_) {}, onError: (_) {}).whenComplete(() {
-        if (current()) from.ready ? _ask() : setState(() => _waiting = false);
+        if (!mounted) return;
+        final reply = finish(prepared: from.ready);
+        if (reply.action == core.WorkWatchAction.read) _ask();
+        if (reply.action == core.WorkWatchAction.idle) setState(() => _waiting = false);
       });
       return;
     }
     from.read(link, fresh: fresh).then((item) {
-      if (!current()) return;
+      if (!mounted) return;
+      final reply = finish(moving: item.moving);
+      if (reply.action != core.WorkWatchAction.item) return;
       if (!identical(item, _item) || _waiting || _error != null) {
         setState(() {
           _item = item;
@@ -154,10 +160,10 @@ class _WorkWatchState extends State<WorkWatch> {
         });
       }
       _tell();
-      if (core.workPanelRefresh(item.moving) case final delay?) _again = Timer(Duration(milliseconds: delay), () => mounted ? _ask() : null);
+      if (reply.refresh case final delay?) _again = Timer(Duration(milliseconds: delay), () => mounted ? _ask() : null);
     }, onError: (Object e) {
       final error = e is WorkError ? e : const WorkError(WorkTrouble.odd);
-      if (!current() || error.trouble == WorkTrouble.cancelled) return;
+      if (!mounted || finish(trouble: error.trouble).action != core.WorkWatchAction.error) return;
       setState(() {
         _item = null;
         _waiting = false;

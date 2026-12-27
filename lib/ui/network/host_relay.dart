@@ -331,31 +331,40 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
     if (!_wizard.canFinish) return;
     setState(() => _busy = true);
     final host = widget.host;
-    final problem = await host.setLimits(_limits);
-    if (!mounted) return;
-    if (problem != null) {
-      setState(() => _busy = false);
-      return toast(context, problem, tone: GlacierToastTone.danger);
-    }
-    final phrase = core.routePhrase(_pass.text);
-    try {
-      if (phrase != null) await host.setPass(phrase);
-    } catch (_) {
+    core.HostingSave? after;
+    String? phrase, problem;
+    while (true) {
       if (!mounted) return;
-      setState(() => _busy = false);
-      return toast(context, host.problem ?? 'Could not save the relay pass phrase. Check storage permissions and retry.', tone: GlacierToastTone.danger);
+      final action = core.hostingSave(after: after, failed: problem != null, phrase: phrase != null, on: host.on);
+      after = action;
+      switch (action) {
+        case core.HostingSave.limits:
+          problem = await host.setLimits(_limits);
+          if (mounted && problem == null) phrase = core.routePhrase(_pass.text);
+        case core.HostingSave.phrase:
+          try {
+            await host.setPass(phrase!);
+          } catch (_) {
+            problem = host.problem ?? 'Could not save the relay pass phrase. Check storage permissions and retry.';
+          }
+        case core.HostingSave.circles:
+          final selection = _selection(widget.circles, _chosen, before: host.circlesChosen);
+          for (final change in selection.changes) {
+            final c = widget.circles[change.index];
+            host.chooseCircle(c.room, change.on, name: c.name);
+          }
+        case core.HostingSave.start:
+          await host.setOn(true);
+        case core.HostingSave.failed:
+          setState(() => _busy = false);
+          return toast(context, problem!, tone: GlacierToastTone.danger);
+        case core.HostingSave.done:
+          setState(() => _busy = false);
+          toast(context, host.state == HostState.up ? 'Your circle relay is running'.t : host.problem ?? 'It couldn\'t start'.t, tone: host.state == HostState.up ? GlacierToastTone.neutral : GlacierToastTone.danger);
+          widget.onDone?.call();
+          return;
+      }
     }
-    if (!mounted) return;
-    final selection = _selection(widget.circles, _chosen, before: host.circlesChosen);
-    for (final change in selection.changes) {
-      final c = widget.circles[change.index];
-      host.chooseCircle(c.room, change.on, name: c.name);
-    }
-    if (!host.on) await host.setOn(true);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    toast(context, host.state == HostState.up ? 'Your circle relay is running'.t : host.problem ?? 'It couldn\'t start'.t, tone: host.state == HostState.up ? GlacierToastTone.neutral : GlacierToastTone.danger);
-    widget.onDone?.call();
   }
 
   @override

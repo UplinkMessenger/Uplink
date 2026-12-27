@@ -43,6 +43,9 @@ class StandaloneFiles implements FolderStore {
   File get _namesFile => File('${dir.path}/secret-names.json');
   File _secretFile(String name) => File('${dir.path}/${core.standaloneSecret(name)}');
 
+  // The core's index travels with the open folder, including during a failed write.
+  List<String> _known = const [];
+
   core.SecretIndex _secrets([String? add]) {
     String text;
     try {
@@ -50,7 +53,9 @@ class StandaloneFiles implements FolderStore {
     } catch (_) {
       text = '[]';
     }
-    return core.standaloneSecrets(text, add);
+    final next = core.standaloneSecrets(text: text, known: _known, add: add);
+    _known = next.names;
+    return next;
   }
 
   static Directory get _misplaced => Directory('${Directory.systemTemp.path}/Library/Application Support/Ghost Messaging');
@@ -198,6 +203,7 @@ class StandaloneFiles implements FolderStore {
         await MacPlatform.keyDelete('standalone-secret-$name');
       }
     }
+    _known = const [];
     if (dir.existsSync()) {
       final files = {for (final f in dir.listSync(followLinks: false).whereType<File>()) f.uri.pathSegments.last: f};
       for (final name in core.standaloneFiles(files.keys.toList())) {

@@ -136,17 +136,23 @@ class UsernameChats {
 
   /// Keeps all of them as an older version does, where that was not done for a while or something was deleted since.
   /// The accounts at other apps are kept beside them, and go the same way.
-  Future<void> keepOldForm({Duration after = const Duration(hours: 1)}) async {
+  Future<void> keepOldForm({Duration? after}) => _checkpoint(core.usernameCheckpoint(false, after?.inMilliseconds));
+
+  Future<void> _checkpoint(core.HistoryCheckpoint plan) async {
+    Future<void> write(core.HistoryCopy copy) => switch (copy) {
+      core.HistoryCopy.linked => _chats.linkedKeepOldForm(plan.afterMs),
+      core.HistoryCopy.username => _chats.chatsKeepOldForm(plan.afterMs),
+    };
     try {
-      await _chats.linkedKeepOldForm(after.inMilliseconds);
+      await write(plan.first);
     } finally {
-      await _chats.chatsKeepOldForm(after.inMilliseconds);
+      await write(plan.always);
     }
   }
 
   /// All that was asked of them is done, and what was deleted is gone.
   Future<void> settled() async {
-    if (_part != null) await keepOldForm(after: const Duration(days: 36500)).catchError((_) {});
+    if (_part != null) await _checkpoint(core.usernameCheckpoint(true, null)).catchError((_) {});
   }
 
   /// All of them in that same form, for another device.
@@ -278,25 +284,24 @@ class UsernameChats {
   /// work (android HubPeek.soon), and an app started with no screen for the reply has not dialled yet. So it is offered
   /// again [every] so often until a route takes it, and kept as not sent only where none did. Counted in tries, not time:
   /// Android may stop the app's clock between them.
-  Future<int> send(String address, String body, {int tries = 1, Duration every = const Duration(seconds: 1)}) async {
-    bool? sent;
-    var attempt = 0;
-    while (true) {
-      switch (core.usernameDelivery(empty: body.isEmpty, sent: sent, attempt: attempt, tries: tries)) {
-        case core.DeliveryStep.empty:
-          throw StateError('Only words can be sent to a friend by username yet');
+  Future<int> send(String address, String body, {int? tries, Duration? every}) async {
+    final part = _part;
+    final offer = await _chats.chatOffer(address: address, empty: body.isEmpty, tries: tries, everyUs: every?.inMicroseconds);
+    if (offer == null) throw StateError('Only words can be sent to a friend by username yet');
+    for (var attempt = 1; identical(part, _part); attempt++) {
+      final sent = await sendBy(address, body);
+      if (!identical(part, _part)) break;
+      switch (core.usernameDelivery(sent: sent, attempt: attempt, tries: offer.tries)) {
         case core.DeliveryStep.sent:
-          return threadWith(address);
+          return offer.thread;
         case core.DeliveryStep.failed:
-          return _chats.chatNotSent(address, body);
+          await _chats.chatNotSent(offer, body);
+          return offer.thread;
         case core.DeliveryStep.retry:
-          await Future<void>.delayed(every);
-        case core.DeliveryStep.send:
-          break;
+          await Future<void>.delayed(Duration(microseconds: offer.everyUs));
       }
-      sent = await sendBy(address, body);
-      attempt++;
     }
+    return offer.thread;
   }
 
   // --- what has been read --------------------------------------------------------------------------------------------

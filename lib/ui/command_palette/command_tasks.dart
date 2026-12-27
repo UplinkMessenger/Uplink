@@ -62,6 +62,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
 
   /// What was handed over of each place, as far as it tells whether there is anything new.
   final _handed = <String, Object>{};
+  Object? _filling;
   Future<VoiceChannel?>? _driving;
 
   /// The person's own files, once they are there.
@@ -142,7 +143,9 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     if (!owner.mounted) return false;
     if (anew) _handed.clear();
     final index = this.index, running = searches.core, profile = _profile;
-    bool isOver() => !owner.mounted || _sources == null || profile != _profile;
+    final sources = _sources, batch = _filling = Object();
+    bool isOver() => !identical(batch, _filling) || !owner.mounted || sources == null || !identical(sources, _sources) ||
+        profile != _profile || !identical(running, searches.core);
     final aside = this.scope;
     final places = [
       for (final it in index.visiblePlaces()) (it, _place(it)),
@@ -157,9 +160,20 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     );
     var watch = owner.scanStopwatch()..start();
     final some = <core.SearchContent>[], linked = <core.SearchLinked>[];
+    // Remember opaque device stamps only after the batch reached the index.
+    // A failed read or a superseding search must be able to request them again.
+    final pending = <String, Object>{};
     Future<void> give() async {
+      if (isOver()) return;
       if (some.isNotEmpty) await running.searchHand(some);
-      if (linked.isNotEmpty && !isOver()) await running.searchLinked(linked, 'This message is encrypted and this device has no key for it yet.');
+      if (linked.isNotEmpty && !isOver()) {
+        await running.searchLinked(
+          chats: linked, locked: 'This message is encrypted and this device has no key for it yet.', file: 'File'.t,
+        );
+      }
+      if (isOver()) return;
+      _handed.addAll(pending);
+      pending.clear();
       some.clear();
       linked.clear();
     }
@@ -173,7 +187,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
         final deleted = n.localList('deleted_msg_${chat.id}');
         final stamp = (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, scan.deep, deleted);
         if (!_handoff(it.id, stamp).read) continue;
-        _handed[it.id] = stamp;
+        pending[it.id] = stamp;
         linked.add((
           place: it.id, network: network, chat: chat.id, deep: scan.deep, unread: chat.unread,
           deleted: deleted.toList(), latest: _network(const [], chat, scan).firstOrNull,
@@ -182,7 +196,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
         final history = await n.shownOnceHeld(chat.id, newest: scan.newest);
         if (isOver()) return false;
         some.add((place: it.id, messages: _network(history, chat, scan)));
-      } else if (_said(it, scan) case final said?) {
+      } else if (_said(it, scan, pending) case final said?) {
         some.add((place: it.id, messages: said));
       }
       final pause = core.palettePause(linked.length, watch.elapsedMicroseconds);
@@ -248,14 +262,14 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
   static bool _isKept(Conversation c) => UsernameChats.app?.ownsThread(c.id) ?? false;
 
   /// What the core has not of a place. Null where that is nothing, or nothing new.
-  List<core.SearchMessage>? _said(_Hit it, core.SearchScan scan) {
+  List<core.SearchMessage>? _said(_Hit it, core.SearchScan scan, Map<String, Object> pending) {
     final c = it.row.conversation, space = it.row.channel, chat = it.chat, n = it.network;
     if (space?.kind == SpaceKind.files) return _files(space!);
     // The core takes in what an earlier version kept of a space once it is asked for.
     if (space != null) Voice.instance.messagesIn(space);
     if (c != null) {
       final said = _isKept(c) ? null : c.snippet;
-      return _new(it.id, (said, c.date, c.unread, c.draft), () {
+      return _new(pending, it.id, (said, c.date, c.unread, c.draft), () {
         final first = c.people.firstOrNull;
         return core.paletteSnippets(
           at: c.date.millisecondsSinceEpoch, text: said, draft: c.draft, unread: c.unread, group: c.group,
@@ -264,7 +278,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
       });
     }
     if (chat == null || n == null) return null;
-    return _new(it.id, (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, scan.deep),
+    return _new(pending, it.id, (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, scan.deep),
         () => _network(n.shownMessages(chat.id), chat, scan));
   }
 
@@ -274,12 +288,12 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     return core.paletteHand(had != null, had == stamp);
   }
 
-  List<core.SearchMessage>? _new(String place, Object stamp, List<core.SearchMessage> Function() read) {
+  List<core.SearchMessage>? _new(Map<String, Object> pending, String place, Object stamp, List<core.SearchMessage> Function() read) {
     final plan = _handoff(place, stamp);
     if (!plan.read) return null;
     final all = read();
     if (all.isEmpty && !plan.clear) return null;
-    _handed[place] = stamp;
+    pending[place] = stamp;
     return all;
   }
 
@@ -298,21 +312,10 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
         file: 'File'.t,
       );
 
-  static List<core.SearchMessage> _files(VoiceChannel space) => [
+  static List<core.SearchMessage> _files(VoiceChannel space) => core.paletteFiles(space.seed, [
     for (final f in FilesStore.instance.of(space).files.values)
-      (
-        key: 'file:${space.seed}:${f.id}',
-        at: f.when.millisecondsSinceEpoch,
-        who: f.by,
-        name: f.byName,
-        text: f.name,
-        files: ['${f.folder ?? ''} ${f.mime}'],
-        hasImage: f.kind == FileKind.image,
-        unread: false,
-        isApart: false,
-        isFile: true,
-      ),
-  ];
+      (id: f.id, at: f.when.millisecondsSinceEpoch, by: f.by, byName: f.byName, name: f.name, folder: f.folder, mime: f.mime),
+  ]);
 }
 
 /// The digest is a list of current source references. Opening it uses the

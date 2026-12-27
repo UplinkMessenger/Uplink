@@ -3103,7 +3103,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     WidgetsBinding.instance.addObserver(this);
     if (widget.thread != null) _bind(widget.thread!);
     // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
-    final handed = widget.draft ?? (widget.thread == null ? ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}') : null);
+    final handed = ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}', draft: widget.draft, focused: widget.thread != null);
     if (handed != null) {
       _text.value = TextEditingValue(text: handed, selection: TextSelection.collapsed(offset: handed.length));
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3190,9 +3190,13 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   final _generated = <String, ({McpImageKind kind, Object destination})>{};
   final _uploading = <String>{};
 
-  void _discardGenerated(Iterable<String> files) {
-    for (final path in files) {
-      if (!_uploading.contains(path) && _generated.remove(path) != null) File(path).delete().ignore();
+  void _discardGenerated(Iterable<String> files, {Iterable<String> kept = const []}) {
+    if (_generated.isEmpty) return;
+    final copies = [for (final path in files) (path: path, owned: _generated.containsKey(path))];
+    for (final i in core.draftRelease(copies, [..._uploading, ...kept])) {
+      final path = copies[i].path;
+      _generated.remove(path);
+      File(path).delete().ignore();
     }
   }
 
@@ -3501,6 +3505,41 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     ],
   );
 
+  /// The network, controller and selection handles stay here. Check the
+  /// answer synchronously on return from the dialog, before dispatching.
+  bool Function(bool) _review(core.DraftPrompt prompt) {
+    final destination = _mediaDestination, scope = _currentScope;
+    final tags = _text.mentions, text = _text.text;
+    final replying = _replying, editing = _editing;
+    final options = (_notify, _broadcast);
+    final files = List.of(_files);
+    return (approved) {
+      final result = core.draftResume(prompt: prompt, approved: approved, changes: [
+        if (text != _text.text) core.DraftChange.words,
+        if (!listEquals(files, _files)) core.DraftChange.files,
+        if (editing != _editing) core.DraftChange.edit,
+        if (replying != _replying) core.DraftChange.reply,
+        if (destination != _mediaDestination) core.DraftChange.destination,
+        if (scope != _currentScope) core.DraftChange.account,
+        if (tags != _text.mentions) core.DraftChange.mentions,
+        if (options != (_notify, _broadcast)) core.DraftChange.options,
+        if (_sendingFiles) core.DraftChange.upload,
+      ]);
+      switch (result) {
+        case core.DraftResume.proceed:
+          return true;
+        case core.DraftResume.abandon:
+          return false;
+        case core.DraftResume.retargeted:
+          toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
+          return false;
+        case core.DraftResume.expired:
+          toast(context, 'This update is out of date. Review the topic again.');
+          return false;
+      }
+    };
+  }
+
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
@@ -3508,9 +3547,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _shortcodes.finishFaces();
     final text = _text.text;
     if (widget.validateDraft case final check?) {
-      final destination = _mediaDestination;
-      final files = List.of(_files);
-      final editing = _editing;
+      final resume = _review(core.DraftPrompt.topic);
       _checkingDraft = true;
       final bool valid;
       try {
@@ -3521,12 +3558,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       } finally {
         _checkingDraft = false;
       }
-      if (!mounted || text != _text.text || !listEquals(files, _files) || editing != _editing) return;
-      if (!_sameMediaDestination(destination)) return;
-      if (!valid) {
-        toast(context, 'This update is out of date. Review the topic again.');
-        return;
-      }
+      if (!mounted) return;
+      if (!resume(valid)) return;
     }
     final entities = _selections(text);
     if (entities.isNotEmpty && _scope != _currentScope) {
@@ -3543,30 +3576,20 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final groups = initial.groups;
     if (groups.isNotEmpty) {
       if (_checkingDraft) return;
+      final resume = _review(core.DraftPrompt.group);
       _checkingDraft = true;
-      final scope = _currentScope;
-      final tags = _text.mentions;
-      final options = (_notify, _broadcast);
-      final files = List.of(_files);
       var approved = false;
-      await showChoices(
-        context,
-        title: 'Notify ${groups.join(', ')} in ${widget.title}?',
-        choices: [Choice('Send with group mentions', Lucide.bell, () => approved = true)],
-      );
-      _checkingDraft = false;
-      if (!approved ||
-          !mounted ||
-          _sendingFiles ||
-          options != (_notify, _broadcast) ||
-          text != _text.text ||
-          tags != _text.mentions ||
-          scope != _currentScope ||
-          replying != _replying ||
-          editing != _editing ||
-          files.join('\u0000') != _files.join('\u0000')) {
-        return;
+      try {
+        await showChoices(
+          context,
+          title: 'Notify ${groups.join(', ')} in ${widget.title}?',
+          choices: [Choice('Send with group mentions', Lucide.bell, () => approved = true)],
+        );
+      } finally {
+        _checkingDraft = false;
       }
+      if (!mounted) return;
+      if (!resume(approved)) return;
     }
     if (editing != null) {
       if (_editScope != _currentScope) {
@@ -3678,30 +3701,33 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     try {
       await _submit(
         () async {
-          if (plan.going.step == core.SendStep.network) {
-            if (network is AccountHelper && network.workspaceMessaging) {
-              return network.compose(chat, text, target: original, entities: entities,
+          switch (plan.dispatch!) {
+            case core.LinkedDispatch.direct:
+              return network.send(chat, plan.body);
+            case core.LinkedDispatch.reply:
+              return network.reply(chat, original!, plan.body);
+            case core.LinkedDispatch.threadReply:
+              return network.replyInThread(chat, original!, plan.body);
+            case core.LinkedDispatch.compose:
+              return (network as AccountHelper).compose(chat, plan.body, target: original, entities: entities,
                   notify: uploads.notify, broadcast: broadcast);
-            }
-            if (original == null) return network.send(chat, text);
-            return inThread ? network.replyInThread(chat, original, text) : network.reply(chat, original, text);
+            case core.LinkedDispatch.files:
+              return network.sendFiles(chat, files, caption: plan.body, sticker: sticker);
+            case core.LinkedDispatch.threadFiles:
+              return network.sendFilesInThread(chat, original!, files, caption: plan.body);
+            case core.LinkedDispatch.accountFiles:
+              return (network as AccountHelper).sendFiles(
+                chat,
+                files,
+                caption: plan.body,
+                sticker: sticker,
+                entities: entities,
+                notify: uploads.notify,
+                target: original,
+                verify: target == null ? null : verify,
+                acceptedFile: () => done++,
+              );
           }
-          if (network is AccountHelper) {
-            return network.sendFiles(
-              chat,
-              files,
-              caption: plan.body,
-              sticker: sticker,
-              entities: entities,
-              notify: uploads.notify,
-              target: original,
-              verify: target == null ? null : verify,
-              acceptedFile: () => done++,
-            );
-          }
-          if (original == null) return network.sendFiles(chat, files, caption: text, sticker: sticker);
-          if (inThread) return network.sendFilesInThread(chat, original, files, caption: text);
-          throw UnsupportedError('Files cannot be sent with this reply');
         },
         files: files.length,
         thread: inThread,
@@ -3761,7 +3787,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         });
       }
       _uploading.removeAll(files);
-      _discardGenerated(files.where((path) => !mounted || !_files.contains(path)));
+      _discardGenerated(files, kept: mounted ? _files : const []);
     }
   }
 
@@ -3920,7 +3946,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
           Unfold(child: _editing != null || _files.isEmpty ? null : _FilesStrip(files: [..._files], onRemove: (f) => setState(() {
             _files.remove(f);
-            _discardGenerated([f]);
+            _discardGenerated([f], kept: _files);
           }))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(

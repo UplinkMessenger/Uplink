@@ -134,6 +134,31 @@ void main() {
       expect(result(await call('app.log')), ['four', 'three', 'two', 'one']);
     });
 
+    test('log and chat list limits distinguish a negative range from a zero-length result', () async {
+      answers['devLogRead'] = (_) => {'lines': ['one', 'two'], 'report': ''};
+      for (final method in ['app.log', 'networks.chats']) {
+        final params = {if (method == 'networks.chats') 'network': 'telegram'};
+        expect(result(await call(method, {...params, 'limit': 0})), isEmpty);
+        expect((await call(method, {...params, 'limit': -1}))['error'], {
+          'code': 'failed',
+          'message': 'RangeError (end): Invalid value: Not greater than or equal to 0: -1',
+        });
+      }
+      expect(errorCode(await call('networks.chats', {'network': 'unknown', 'limit': -1})), 'not_found');
+    });
+
+    test('relay requests require a JSON object and accept an initial UTF-8 BOM', () async {
+      Future<Map> relay(String body) async {
+        final reply = await Api.instance.route('POST', '/api', body, via: 'relay');
+        return jsonDecode(reply.answer!) as Map;
+      }
+
+      for (final body in ['', '[]', '{']) {
+        expect((await relay(body))['error'], {'code': 'bad_params', 'message': 'The request is not JSON.'});
+      }
+      expect((await relay('\ufeff{"method":"api.ping"}'))['result'], {'pong': true, 'version': 1});
+    });
+
     test('app.update: where the app\'s own update stands, in the fields clients read', () async {
       answers['update'] = (_) => {'phase': 'downloading', 'current': '0.13.60', 'available': '0.13.61', 'progress': 0.5, 'auto': true, 'source': 'hub'};
       final u = result(await call('app.update')) as Map;

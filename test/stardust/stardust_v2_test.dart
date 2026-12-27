@@ -121,7 +121,8 @@ void main() {
       });
       final c = Me.instance.chain!;
       expect([c.chain, c.token, c.wallet, c.balance, c.coming, c.spending, c.locked, c.heldN], [10143, _token, _address.toLowerCase(), 900, 50, 50, 0, 25]);
-      expect(c.heldUntil!.toUtc(), DateTime.utc(2026, 1, 1));
+      expect(c.heldUntil!.isUtc, isTrue);
+      expect(c.heldUntil, DateTime.utc(2026, 1, 1));
       expect(Me.instance.souls, 850);
       expect(stardustKept(stardustOnChain(stardustKept(c))!), stardustKept(c), reason: 'read back as it is kept');
     });
@@ -130,6 +131,8 @@ void main() {
       Me.instance.hear({'dir': 'souls', 'n': 0, 'chain': _chain(wallet: null, balance: 0, locked: 1200)});
       expect(Me.instance.chain!.wallet, isNull);
       expect(Me.instance.chain!.locked, 1200);
+      expect(Me.instance.chain!.heldN, 0);
+      expect(Me.instance.chain!.heldUntil, isNull);
       Me.instance.hear({'dir': 'souls', 'n': 40});
       expect(Me.instance.chain, isNull);
     });

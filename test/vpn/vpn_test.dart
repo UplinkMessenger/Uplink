@@ -265,6 +265,16 @@ void main() {
     expect(v.problem!.code, 'out_of_data');
   });
 
+  test('checkout uses the amount on the VPN confirmation sheet', () async {
+    final v = make(await connected());
+    await v.loadNodes();
+    expect(v.stardustPerGb, 200);
+    expect(await v.buy(1, confirmedPrice: 180), isFalse);
+    expect(v.buyProblem?.code, 'pack');
+    expect(authority.asked, ['GET /vpn/nodes']);
+    expect(authority.buys, isEmpty);
+  });
+
   test('buying more with Stardust: the month grows by the pack, the account is told what it has left; asked again under the same name where the answer was lost', () async {
     final told = <int>[];
     var asked = 0;
@@ -280,7 +290,7 @@ void main() {
 
     await v.turnOn();
     authority.loseBuyAnswers = 1;
-    expect(await v.buy(1), isTrue);
+    expect(await v.buy(1, confirmedPrice: 200), isTrue);
     expect(authority.buys.values, [1], reason: 'bought once though asked twice');
     expect(authority.asked.where((a) => a == 'POST /vpn/buy'), hasLength(3));
     // The answer to the second asking says it was bought before, not what is left: that is asked for.

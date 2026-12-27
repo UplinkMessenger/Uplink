@@ -71,6 +71,25 @@ void main() {
       expect(GameSense.factsOf(const {}, 'Thing').game, isFalse);
     });
 
+    test('a plist that cannot convert is read field by field, once per app', () async {
+      final fields = <String>[];
+      final sense = GameSense(
+        windows: false,
+        runner: (program, args) async {
+          if (program == '/bin/ps') return '/Applications/Tiny.app/Contents/MacOS/Tiny';
+          fields.add(args[1]);
+          return switch (args[1]) {
+            'LSApplicationCategoryType' => 'public.app-category.action-games',
+            'CFBundleName' => '  Tiny Town  ',
+            _ => '',
+          };
+        },
+      );
+      expect(await sense.now(), 'Tiny Town');
+      expect(await sense.now(), 'Tiny Town');
+      expect(fields, ['json', 'LSApplicationCategoryType', 'CFBundleName']);
+    });
+
     test('the programs running are read, an app is asked what it is once, and a game never shown is not', () async {
       final asked = <String>[];
       var listing = '/Applications/Safari.app/Contents/MacOS/Safari\n/Applications/Mini Motorways.app/Contents/MacOS/Mini Motorways\n/Applications/Mini Motorways.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper\n/usr/sbin/cfprefsd\n';

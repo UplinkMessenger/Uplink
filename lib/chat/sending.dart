@@ -15,7 +15,11 @@ import '../standalone/friend_directory.dart';
 
 /// Why a message was not sent, and that in words for the person.
 class NotSent implements Exception {
-  const NotSent(this.why, this.said);
+  const NotSent(this.why, this.said, {this.cause});
+
+  /// The scheduler records the transport error as it was thrown. An interactive
+  /// composer shows the shorter wording in [said].
+  final Object? cause;
   final NoWay why;
   final String said;
   @override
@@ -114,5 +118,5 @@ Future<void> _go(Going going, Map<SendStep, Future<bool> Function()> steps, {boo
     }
     going = core.sendOn(going: going, went: went, same: same?.call() ?? true);
   }
-  if (going.why case final why?) throw NotSent(why, error == null ? says(why) : saidOf(error));
+  if (going.why case final why?) throw NotSent(why, error == null ? says(why) : saidOf(error), cause: error);
 }

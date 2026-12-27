@@ -27,6 +27,12 @@ class _Refusing extends Friends {
   }
 }
 
+class _Failing extends _Refusing {
+  final problem = PlatformException(code: 'sim', message: 'radio unavailable');
+  @override
+  Future<bool> sendText(String address, String text) async => throw problem;
+}
+
 class _Network extends FakeNetwork {
   _Network() : super('telegram', 'Telegram', [], {});
   @override
@@ -180,6 +186,24 @@ void main() {
     await close(t);
   });
 
+  test('An old picker cannot erase a failed send even when the same error repeats', () async {
+    accepted = false;
+    final at = now.add(const Duration(hours: 1));
+    final later = at.add(const Duration(minutes: 1));
+    final id = await service.add(to, 'Plans', at);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final opened = service.all.single;
+      expect(await service.sendNow(id), isFalse);
+      expect(await service.reschedule(opened, later), isFalse);
+      expect(service.all.single.when, at);
+      expect(service.all.single.problem, isNotNull);
+      expect(app.choice(Scheduled.storeKey, ''), isNot(contains('revision')));
+    }
+    expect(await service.reschedule(service.all.single, later), isTrue);
+    expect(service.all.single.problem, isNull);
+    expect(service.all.single.when, later);
+  });
+
   test('A scheduled pass and simultaneous Send now share a single delivery attempt', () async {
     final gate = Completer<bool>();
     Scheduled.sender = (m) async {
@@ -276,6 +300,16 @@ void main() {
     expect(await service.sendNow(entry), isFalse);
     expect(net.sent, [('work', 'Plans')]);
     expect(service.all.single.problem, isNotNull);
+  });
+
+  test('A scheduled refusal keeps the full transport error as in 0.16.6', () async {
+    final friends = _Failing();
+    Friends.instance = friends;
+    addTearDown(() => Friends.instance = null);
+    Scheduled.sender = sendScheduled;
+    final id = await service.add((kind: 'text', target: '@maya', who: 'Maya'), 'Plans', now.add(const Duration(hours: 1)));
+    expect(await service.sendNow(id), isFalse);
+    expect(service.all.single.problem, friends.problem.toString());
   });
 
   test('A failed scheduled username message stays pending without a phone fallback', () async {

@@ -8,6 +8,8 @@ typedef ChainStardust = OnChain;
 
 extension ChainStardustHeld on ChainStardust {
   /// What was earned and is held for a time, and when the first of it comes.
-  int get heldN => held.fold(0, (all, it) => all + it.count);
-  DateTime? get heldUntil => held.isEmpty ? null : DateTime.fromMillisecondsSinceEpoch(held.map((it) => it.until).reduce((a, b) => a < b ? a : b));
+  DateTime? get heldUntil => switch (firstMint) {
+    final at? => DateTime.fromMillisecondsSinceEpoch(at, isUtc: true),
+    null => null,
+  };
 }

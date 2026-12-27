@@ -28,6 +28,12 @@ void main() {
 
   final made = DateTime(2026, 12, 12, 10);
 
+  test('a stored hexadecimal reminder date is honored', () {
+    final app = AppState()..set(secureRemindAtKey, '0x64');
+    expect(secureReminderDue(app, now: DateTime.fromMillisecondsSinceEpoch(99)), isFalse);
+    expect(secureReminderDue(app, now: DateTime.fromMillisecondsSinceEpoch(100)), isTrue);
+  });
+
   test('15 days after sign-up, not before; Later waits 15 days more; never once backed up or a password set', () {
     final app = AppState();
     startSecureReminder(app, now: made);

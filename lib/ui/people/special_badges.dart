@@ -5,6 +5,7 @@
 library;
 
 import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -67,7 +68,7 @@ class SpecialBadges extends ChangeNotifier {
 
   static SpecialBadges instance = SpecialBadges();
 
-  final Map<String, List<String>> _known = {};
+  final Map<String, core.ScreenBadgeCache> _known = {};
 
   /// What the relay said of [ids] and [names] it was asked of: those with badges, and none for the rest.
   void heard({
@@ -78,39 +79,22 @@ class SpecialBadges extends ChangeNotifier {
     Map<String, String> showById = const {},
     Map<String, String> showByName = const {},
   }) {
+    final rows = core.screenBadgeBatch((
+      ids: ids,
+      names: names,
+      byId: [for (final e in byId.entries) (key: e.key, badges: e.value)],
+      byName: [for (final e in byName.entries) (key: e.key, badges: e.value)],
+      showById: [for (final e in showById.entries) (key: e.key, badge: e.value)],
+      showByName: [for (final e in showByName.entries) (key: e.key, badge: e.value)],
+    ));
     var changed = false;
-    void show(String key, String? now) {
-      if (_shown[key] != now) changed = true;
-      if (now == null) {
-        _shown.remove(key);
-      } else {
-        _shown[key] = now;
-      }
-    }
-
-    for (final i in ids) {
-      show('i:$i', showById[i]);
-    }
-    for (final n in names) {
-      show('u:${n.toLowerCase()}', showByName[n.toLowerCase()]);
-    }
-    void put(String key, List<String> now) {
-      final had = _known[key];
-      if (had == null || had.join(',') != now.join(',')) changed = true;
-      _known[key] = now;
-    }
-
-    for (final i in ids) {
-      put('i:$i', byId[i] ?? const []);
-    }
-    for (final n in names) {
-      put('u:${n.toLowerCase()}', byName[n.toLowerCase()] ?? byName[n] ?? const []);
+    for (final row in rows) {
+      final before = _known[row.key];
+      if (before?.shown != row.shown || !listEquals(before?.badges, row.badges)) changed = true;
+      _known[row.key] = row;
     }
     if (changed) notifyListeners();
   }
-
-  /// The one badge each shows beside their name, as the relay said: by `i:<id>` and `u:<username>`.
-  final Map<String, String> _shown = {};
 
   /// The badge [id] (or the person with [username]) shows beside their name: the one they chose, else their highest;
   /// this person's own for [me]. Null for none.
@@ -126,7 +110,7 @@ class SpecialBadges extends ChangeNotifier {
 
   core.ScreenBadgeSelection _badges(String id, String? username, bool me) {
     final face = me ? null : VerifiedNumbers.instance.face(id, username);
-    core.ScreenBadgeCache cached(String key) => (key: key, badges: _known[key] ?? const [], shown: _shown[key]);
+    core.ScreenBadgeCache cached(String key) => _known[key] ?? (key: key, badges: const [], shown: null);
     return core.screenBadgeSource([for (final b in specialBadges) b.id], (
       mine: me ? (key: '', badges: Me.instance.special, shown: Me.instance.showcase) : null,
       verified: face?.verified,
@@ -139,7 +123,6 @@ class SpecialBadges extends ChangeNotifier {
   @visibleForTesting
   void reset() {
     _known.clear();
-    _shown.clear();
   }
 }
 

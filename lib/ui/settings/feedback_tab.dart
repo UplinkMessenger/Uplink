@@ -26,7 +26,7 @@ class FeedbackNudge extends ChangeNotifier {
   static final FeedbackNudge instance = FeedbackNudge._();
 
   /// How many messages are sent before it shows.
-  static const after = 5;
+  static int get after => instance._next().after;
 
   static const _countKey = 'feedback_nudge_sent', _doneKey = 'feedback_nudge_done';
 

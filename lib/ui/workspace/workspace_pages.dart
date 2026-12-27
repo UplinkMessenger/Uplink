@@ -729,19 +729,8 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
 /// The time now where [tz] is ("14:05, Europe/London"), from the zone's name alone: Dart knows only this device's zone,
 /// so a handful of the common ones are kept here by their offset in winter; null for one not known.
 String? localTimeIn(String tz) {
-  if (tz.isEmpty) return null;
-  const winter = {
-    'Europe/London': 0, 'Europe/Dublin': 0, 'Europe/Lisbon': 0, 'Europe/Paris': 1, 'Europe/Berlin': 1, 'Europe/Madrid': 1, 'Europe/Rome': 1,
-    'Europe/Amsterdam': 1, 'Europe/Stockholm': 1, 'Europe/Warsaw': 1, 'Europe/Athens': 2, 'Europe/Kiev': 2, 'Europe/Kyiv': 2, 'Europe/Istanbul': 3,
-    'Europe/Moscow': 3, 'Asia/Dubai': 4, 'Asia/Kolkata': 5, 'Asia/Calcutta': 5, 'Asia/Singapore': 8, 'Asia/Shanghai': 8, 'Asia/Hong_Kong': 8,
-    'Asia/Tokyo': 9, 'Asia/Seoul': 9, 'Australia/Sydney': 11, 'Pacific/Auckland': 13, 'America/New_York': -5, 'America/Toronto': -5,
-    'America/Chicago': -6, 'America/Denver': -7, 'America/Phoenix': -7, 'America/Los_Angeles': -8, 'America/Sao_Paulo': -3,
-    'America/Mexico_City': -6, 'UTC': 0,
-  };
-  final hours = winter[tz];
-  if (hours == null) return null;
-  final at = DateTime.now().toUtc().add(Duration(hours: hours));
-  return '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}, ${tz.split('/').last.replaceAll('_', ' ')}';
+  final now = DateTime.now().toUtc();
+  return core.workspaceProfileClock(tz, now.hour * 60 + now.minute);
 }
 
 // --- search, pins, emoji -------------------------------------------------------------------------------------------
@@ -813,7 +802,7 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
                       : () async {
                           if (!current()) return;
                           if (reopen) {
-                            final opened = await _askDiscordThread(context, n, parent, archived: e);
+                            final opened = await _askDiscordThread(context, n, parent, archived: _archiveRow(e));
                             if (mounted && opened != null && current()) {
                               final updated = n.threadDirectory(team.id);
                               setState(() {

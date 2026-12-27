@@ -63,24 +63,33 @@ class TextInvites {
   /// `invite-leave`): the computer has no connection of its own the relay would take them from.
   static Future<int> _phoneLeaves(List<String> numbers, WaitingInvite invite) async {
     final got = await Sms.instance.me({'dir': 'invite-leave', 'who': numbers, 'invite': invite.toJson()});
-    return core.inviteReceipts([jsonEncode(got)]);
+    return _receipt(0, got);
+  }
+
+  static int _receipt(int kept, Map<String, dynamic> reply) {
+    return core.inviteReceipt(kept, jsonEncode(reply)) ?? (throw const FormatException('Invalid invitation receipt'));
+  }
+
+  static core.InviteTextReport _delivery(List<TextInvitee> who, List<bool>? sent) {
+    return core.inviteTextReport([for (final w in who) (number: w.number, onApp: w.onGhost)], sent);
   }
 
   /// Texts [invite]'s words to each of [who], one text each (never a group text: they don't know each other), and
   /// gives back those it could not text. The copies for the relay are left after, for those reached, without
   /// waiting: the text has the link whether or not they are kept ([left] says how that went, for a test).
   Future<List<TextInvitee>> send(List<TextInvitee> who, WaitingInvite invite, String words) async {
-    final failed = <TextInvitee>[];
-    final reached = <TextInvitee>[];
-    for (final w in who) {
+    final people = List<TextInvitee>.of(who, growable: false);
+    final sent = <bool>[];
+    for (final to in core.inviteTexts([for (final w in people) w.number])) {
       try {
-        await _sendText([w.number], words);
-        reached.add(w);
+        await _sendText(to, words);
+        sent.add(true);
       } catch (_) {
-        failed.add(w);
+        sent.add(false);
       }
     }
-    left = leave(reached, invite);
+    final delivery = _delivery(people, sent);
+    left = _leave(delivery.copies, invite);
     unawaited(
       left!.catchError((Object e) {
         // Nothing to tell the person: their text went, with the link in it.
@@ -88,7 +97,7 @@ class TextInvites {
         return 0;
       }),
     );
-    return failed;
+    return [for (final i in delivery.failed) people[i]];
   }
 
   /// The last copies being left ([send]): how many the relay kept.
@@ -97,10 +106,15 @@ class TextInvites {
   /// Leaves a sealed copy of [invite] for each of [who] whose number's country is known ([copyNumber]), each signed
   /// by this install; gives back how many the relay kept.
   Future<int> leave(List<TextInvitee> who, WaitingInvite invite) async {
+    return _leave(_delivery(who, null).copies, invite);
+  }
+
+  Future<int> _leave(List<String> wanted, WaitingInvite invite) async {
+    if (wanted.isEmpty) return 0;
     final phone = _viaPhone;
     final paired = phone != null && Sms.paired;
     final text = invite.record;
-    final plan = core.invitePlan(reached: [for (final w in who) (number: w.number, onApp: w.onGhost)], text: text, own: paired ? null : await _ownNumber(), paired: paired);
+    final plan = core.invitePlan(wanted: wanted, text: text, own: paired ? null : await _ownNumber(), paired: paired);
     if (plan == null) return 0;
     if (plan.phone case final request?) {
       final numbers = ((jsonDecode(request) as Map)['who'] as List).cast<String>();
@@ -117,11 +131,11 @@ class TextInvites {
       }
       to.add((number: ask.number, key: signature == null ? null : signer?.publicKey, signature: signature));
     }
-    final replies = <String>[];
+    var kept = 0;
     for (final question in await core.invitesLeave(text, to)) {
       final got = await _ask((jsonDecode(question) as Map).cast<String, Object?>());
-      replies.add(jsonEncode(got));
+      kept = _receipt(kept, got);
     }
-    return core.inviteReceipts(replies);
+    return kept;
   }
 }

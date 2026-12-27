@@ -69,10 +69,12 @@ class _Telegram extends Telegram {
   Future<String> askLoginLink() async => 'local-telegram-fixture';
   int requests = 0;
   bool fail = false;
+  bool disconnect = false;
   InboxProfile? first;
   @override
   Future<InboxProfile?> ownProfile() async {
     requests++;
+    if (disconnect) state = InboxState.signingIn;
     if (requests == 1 && first != null) return first;
     if (fail) throw StateError('No profile available yet');
     return const InboxProfile(network: 'telegram', id: '42', name: ' Robin ', username: '@Robin_42', bio: 'In the park');
@@ -222,6 +224,18 @@ void main() {
     await settle(tester);
     expect(telegram.requests, 0);
     expect((filled.single.name, filled.single.status), ('Morgan', '💬 Working'));
+  });
+  testWidgets('a disconnected network cannot complete import with a partial reply', (tester) async {
+    telegram
+      ..first = const InboxProfile(network: 'telegram', id: '42', name: '', username: 'robin_42')
+      ..disconnect = true;
+    await show(tester);
+    await start(tester, 'telegram');
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(telegram.requests, 1);
+    expect(filled, isEmpty);
+    expect(find.textContaining('Reading your'), findsNothing);
   });
   testWidgets('a transient failure does not discard a partial profile that was already returned', (tester) async {
     telegram

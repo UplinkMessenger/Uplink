@@ -229,10 +229,27 @@ class MarketApi {
     NetSigner? signer,
     String? mark,
   }) async {
-    marketUrlFor(hubUrl);
-    if (!core.marketNumber(number)) throw const MarketError('bad_request', 'That is not a screenshot number.');
+    final start = core.marketStart(op: op, hub: hubUrl, id: id, number: number, reviewer: reviewer != null);
+    switch (start.bad) {
+      case core.MarketBadRoute.package:
+        throw const MarketError('bad_request', "That isn't a package's or a picture's name.");
+      case core.MarketBadRoute.submission:
+        throw const MarketError('bad_request', "That isn't a submission's name.");
+      case core.MarketBadRoute.report:
+        throw const MarketError('bad_request', "That isn't a report's name.");
+      case core.MarketBadRoute.developer:
+        throw const MarketError('bad_request', "That isn't a developer's name.");
+      case core.MarketBadRoute.plugin:
+        throw const MarketError('bad_request', "That isn't a plugin's id.");
+      case core.MarketBadRoute.host:
+        throw const MarketError('not_https', 'The Marketplace is reached over https only.');
+      case core.MarketBadRoute.number:
+        throw const MarketError('bad_request', 'That is not a screenshot number.');
+      case null:
+        break;
+    }
     final bytes = body == null ? null : utf8.encode(jsonEncode(body));
-    final who = switch (core.marketRole(op)) {
+    final who = switch (start.role) {
       core.MarketRole.open => null,
       core.MarketRole.submitting => _submitting,
       core.MarketRole.reporting => _reporting,
@@ -242,7 +259,7 @@ class MarketApi {
     String? proof;
     if (who != null) {
       if (by == null) throw MarketError('no_identity', who);
-      if (reviewer != null) {
+      if (start.proof) {
         try {
           proof = await reviewer!.proof(by, _now());
         } on WalletError catch (e) {
@@ -264,7 +281,7 @@ class MarketApi {
     final headers = {for (final one in ask.headers) one.key: one.value};
     if (ask.sign case final words?) {
       if (by == null) throw MarketError('no_identity', who ?? _submitting);
-      headers['x-ghost-sig'] = base64Encode(await by.sign(utf8.encode(words)));
+      headers[start.signature] = base64Encode(await by.sign(utf8.encode(words)));
     }
     final ({int status, Map<String, String> headers, Uint8List body}) r;
     try {
@@ -280,16 +297,18 @@ class MarketApi {
       final said = response.said;
       return (same: response.same, said: said == null ? null : jsonDecode(said) as Map, headers: r.headers, body: r.body);
     }
-    switch (no.code) {
-      case 'too_large':
-        throw _tooLarge;
-      case 'unreachable':
-        throw MarketError(no.code, _unreachable, status: r.status);
-      case 'review_denied':
-        throw const MarketError('review_denied', 'Reopen Admin with a Team Uplink wallet.', status: 403);
+    if (!no.relay) {
+      switch (no.code) {
+        case 'too_large':
+          throw _tooLarge;
+        case 'review_denied':
+          throw MarketError(no.code, 'Reopen Admin with a Team Uplink wallet.', status: no.status);
+        default:
+          throw MarketError(no.code, _unreachable, status: no.status);
+      }
     }
     final issues = [for (final issue in jsonDecode(no.issues) as List) PackIssue.fromJson(issue as Map)];
-    throw MarketError(no.code, no.words.isEmpty ? 'The Marketplace said no.' : no.words, status: r.status, issues: issues);
+    throw MarketError(no.code, no.words.isEmpty ? 'The Marketplace said no.' : no.words, status: no.status, issues: issues);
   }
 
   static Future<({int status, Map<String, String> headers, Uint8List body})> _http(

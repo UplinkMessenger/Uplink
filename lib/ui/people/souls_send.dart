@@ -121,12 +121,14 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
 
   void _ask() {
     final n = _n;
-    if (_why != null || n == null || _sending) return;
+    if (n == null || _sending) return;
     // Asked once more, with the number and the name: souls sent are the friend's from then on.
     // On the chain it goes to a wallet: one the friend's own app signed as theirs, or else the relay's word alone, which is
     // said (the contracts' audit, L7).
     final shown = _review(n);
-    final unsure = shown.chain && shown.wallet == null;
+    final consent = core.giftConsent(have: _have, current: shown);
+    if (consent == core.GiftConsent.blocked) return;
+    final unsure = consent == core.GiftConsent.warn;
     final ask = 'Send ${soulsWords(n)} to ${widget.name}? They can\'t be taken back.';
     final note = '{name}\'s app hasn\'t confirmed which wallet is theirs yet, so Uplink has only the relay\'s word for where this goes.'.tf({'name': widget.name});
     showChoices(
@@ -134,12 +136,13 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       title: unsure ? '$ask\n\n$note' : ask,
       choices: [
         Choice('Send ${soulsWords(n)}', Lucide.sparkles, () {
-          if (!mounted || _sending || _n != n || _why != null) return;
-          if (shown != _review(n)) {
+          if (!mounted || _sending) return;
+          final decision = core.giftConsent(have: _have, current: _review(_n ?? 0), shown: shown);
+          if (decision == core.GiftConsent.changed) {
             setState(() => _problem = 'The transfer details changed. Review them and confirm again.'.t);
             return;
           }
-          unawaited(_send(shown));
+          if (decision == core.GiftConsent.approved) unawaited(_send(shown));
         }, mark: const StardustIcon()),
       ],
     );

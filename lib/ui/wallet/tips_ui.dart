@@ -105,8 +105,7 @@ class _TipScreenState extends State<TipScreen> {
 
   /// This tip's name at the relay: kept while the amount is the same, so a Tip pressed again after a lost answer asks
   /// for the same tip, which the relay makes once.
-  String? _id;
-  int? _idFor;
+  core.TipAttempt? _retry;
 
   StardustV2 get _v2 => widget.stardust ?? StardustV2.instance;
 
@@ -122,10 +121,7 @@ class _TipScreenState extends State<TipScreen> {
 
   void _changed() {
     if (!mounted) return;
-    setState(() {
-      // Another amount written in stands for the one picked.
-      if (_other.text.trim().isNotEmpty) _picked = null;
-    });
+    setState(() => _picked = _draft.picked);
   }
 
   @override
@@ -136,11 +132,11 @@ class _TipScreenState extends State<TipScreen> {
   }
 
   int get _have => Me.instance.souls;
-  int? get _n => _picked ?? core.panelAmount(_other.text, false);
+  core.TipDraft get _draft => core.tipDraft(hold: _v2.hold, asked: _asked, have: _have, picked: _picked, typed: _other.text);
 
-  String? get _why {
+  String? _why(core.TipDraft draft) {
     final h = _v2.hold;
-    return switch (core.tipProblem(hold: h, asked: _asked, have: _have, count: _n ?? 0)) {
+    return switch (draft.problem) {
       core.SpendProblem.off => "Tips aren't taken on this relay yet.".t,
       core.SpendProblem.asking => 'Asking the relay…'.t,
       core.SpendProblem.empty => 'You have no stardust to tip yet.'.t,
@@ -152,13 +148,11 @@ class _TipScreenState extends State<TipScreen> {
   }
 
   Future<void> _tip() async {
-    final n = _n;
-    if (_why != null || n == null || _sending) return;
-    if (_id == null || _idFor != n) {
-      _id = newTipId();
-      _idFor = n;
-    }
-    final id = _id!;
+    final draft = _draft;
+    final n = draft.count;
+    if (draft.problem != null || n == null || _sending) return;
+    final attempt = core.tipAttempt(_retry, n);
+    final id = attempt.id;
     setState(() {
       _sending = true;
       _problem = null;
@@ -188,8 +182,8 @@ class _TipScreenState extends State<TipScreen> {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _problem = e.code == 'unreachable' ? 'Couldn\'t reach the relay. Tip again: nothing is tipped twice.'.t : e.message;
-        if (e.code != 'unreachable') _id = null;
+        _retry = core.tipRefused(attempt, e.code);
+        _problem = _retry != null ? 'Couldn\'t reach the relay. Tip again: nothing is tipped twice.'.t : e.message;
       });
     }
   }
@@ -198,7 +192,8 @@ class _TipScreenState extends State<TipScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final gap = SizedBox(height: t.space(5));
-    final n = _n, why = _why, h = _v2.hold;
+    final draft = _draft;
+    final n = draft.count, why = _why(draft), h = _v2.hold;
     Widget amount(int a) {
       final on = _picked == a;
       final size = t.lenOf('2.4rem');
@@ -276,7 +271,7 @@ class _TipScreenState extends State<TipScreen> {
                 icon: const Leaving(id: Places.sending, child: StardustIcon()),
                 label: _sending ? 'Tipping…'.t : (why == null && n != null ? 'Tip {n} to {name}'.tf({'n': soulsCount(n), 'name': widget.name}) : 'Tip'.t),
                 hint: Text(
-                  _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(core.stardustAfterFee(h!, n!)), 'fee': _percent(h.fee)}),
+                  _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(draft.received!), 'fee': _percent(h!.fee)}),
                   key: const ValueKey('tip-hint'),
                 ),
                 disabled: why != null || _sending,

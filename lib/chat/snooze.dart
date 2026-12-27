@@ -143,12 +143,13 @@ class Snoozed extends ChangeNotifier {
 
   /// Brings [key] back now, without a notification: a conversation, or a message by its key ([message]).
   Future<void> unsnooze(String key) async {
-    if (_until.containsKey(key) || _messages.containsKey(key)) await _core.unsnooze(key);
+    // An immediate Undo can precede the feed for the snooze it cancels.
+    if (loaded) await _core.unsnooze(key);
   }
 
   /// [key] was opened: it goes back to its place by date.
   Future<void> opened(String key) async {
-    if (_woken.contains(key)) await _core.snoozeOpened(key);
+    if (loaded) await _core.snoozeOpened(key);
   }
 
   /// When message [id] in [chat] comes back, where it is snoozed.

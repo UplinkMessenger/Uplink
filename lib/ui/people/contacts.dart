@@ -131,17 +131,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   /// A selected service is an explicit choice of where to write.
   /// Long-press still offers all the routes.
-  List<Reach> _routes(Someone s) {
-    final rows = core.screenRoutes(person: _contactFacts(s), filter: _search.filter, phone: _search.hasPhone);
+  List<Reach> _routes(Someone s, {String? filter}) {
+    final rows = core.screenRoutes(person: _contactFacts(s), filter: filter ?? _search.filter, phone: _search.hasPhone);
     return [for (final i in rows) s.reaches[i]];
   }
 
   /// A line for each way to write to [s], with the way's own mark.
   List<Choice> _ways(Someone s) => [
-        for (final r in s.reaches)
-          if (r.contact == null && (s.friend || _search.hasPhone))
+        for (final r in _routes(s, filter: 'all'))
+          if (r.contact == null)
             Choice(s.friend ? 'Uplink' : 'Text message', s.friend ? Lucide.userCheck : Lucide.messageSquare, () => _reach(s, r), hint: s.friend ? '${r.address} · over the internet' : r.address)
-          else if (r.contact != null)
+          else
             Choice(
               Inbox.instance.named(r.contact!.network)?.name ?? r.contact!.network,
               Lucide.messageSquare,
@@ -154,18 +154,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
   /// Someone's menu, from a finger held on their row or a mouse's other button: each way to write to them, their
   /// number to copy, and Block for a number the phone can block (lib/ui/people/blocking.dart), undone in Blocked.
   void _menu(Someone s) {
-    final number = s.number;
-    // An Uplink friend (an `@username` here): blocked in one step, as from their card (App Review 1.2).
-    final buddy = number != null && number.startsWith('@') ? Buddies.instance.standingFor(number) : null;
+    final menu = core.screenContactMenu(s.number, Sms.can('setBlocked'));
+    final number = menu.copy;
+    final buddy = menu.username == null ? null : Buddies.instance.standingFor(menu.username!);
     showChoices(context, title: s.name, choices: [
       ..._ways(s),
-      if (number != null && number.isNotEmpty)
-        Choice(number.startsWith('@') ? 'Copy username' : 'Copy number', Lucide.copy, () {
+      if (number != null)
+        Choice(menu.username != null ? 'Copy username' : 'Copy number', Lucide.copy, () {
           Clipboard.setData(ClipboardData(text: number));
           toast(context, 'Copied');
         }, hint: number),
-      if (number != null && number.isNotEmpty && !number.startsWith('@') && Sms.can('setBlocked'))
-        blockChoice(context, BlockTarget.number(number, s.name), blocked: false),
+      if (menu.blockNumber) blockChoice(context, BlockTarget.number(number!, s.name), blocked: false),
       if (buddy != null)
         Choice('Block', Lucide.ban, () => unawaited(askBlockGhost(context, id: buddy.id, username: buddy.username, name: buddy.name, key: buddy.key)), danger: true),
     ]);
