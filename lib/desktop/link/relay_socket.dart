@@ -49,20 +49,24 @@ class RelaySocket {
   bool _forgetting = false;
   bool _forgetSent = false;
 
+  core.PairRelayAction get _action => core.pairRelayAction(
+    closed: closed, dialing: _connecting, connected: _ws != null, forgetting: _forgetting, sent: _forgetSent,
+  );
+
   /// Dials the relay and names the token. Never throws: a relay that is not there leaves this [closed].
-  Future<void> connect({Duration timeout = const Duration(seconds: 8)}) async {
-    if (closed || _connecting || _ws != null) return;
+  Future<void> connect({Duration? timeout}) async {
+    if (!_action.dial) return;
     _connecting = true;
     try {
       final connector = dial ?? (u) => WebSocket.connect(u, compression: CompressionOptions.compressionOff);
-      final ws = await socketWithin(connector(url), timeout, givenUp: _done.future, late: 'RelaySocket dial timed out');
+      final ws = await socketWithin(connector(url), timeout ?? Duration(milliseconds: pairTimers.hello), givenUp: _done.future, late: 'RelaySocket dial timed out');
       if (ws == null || closed) {
         if (ws != null) closeSocket(ws);
         return;
       }
       _ws = ws;
       ws.add(core.pairRelayGreeting(token, temp));
-      if (_forgetting) _sendForget();
+      _sendForget();
       ws.listen(_onMessage, onDone: _ended, onError: (_) => _ended(), cancelOnError: true);
     } catch (_) {
       final ws = _ws;
@@ -79,7 +83,7 @@ class RelaySocket {
   void _onMessage(dynamic data) {
     if (closed) return;
     if (_forgetting) {
-      if (!_forgetSent) _sendForget();
+      _sendForget();
       return;
     }
     if (data is List<int>) {
@@ -112,29 +116,24 @@ class RelaySocket {
   }
 
   void _sendForget() {
-    if (_forgetSent || closed) return;
-    final ws = _ws;
-    if (ws == null) return;
+    final message = _action.delete;
+    if (message == null) return;
     _forgetSent = true;
     try {
-      ws.add('{"delete":true}');
+      _ws!.add(message);
     } catch (_) {}
   }
 
   /// Tells the relay to forget the channel: the pairing was removed. If the join is still in flight, the delete is
   /// sent as soon as the connection opens, right behind the auth hello. This socket closes once the relay drops it
   /// (4410) or [timeout] elapses.
-  Future<void> forgetAndClose({Duration timeout = const Duration(seconds: 2)}) async {
+  Future<void> forgetAndClose({Duration? timeout}) async {
     if (closed) return;
     _forgetting = true;
-    if (_ws != null) {
-      _sendForget();
-    } else if (!_connecting) {
-      await close();
-      return;
-    }
+    if (_action.close) return close();
+    _sendForget();
     try {
-      await _done.future.timeout(timeout, onTimeout: () {});
+      await _done.future.timeout(timeout ?? Duration(milliseconds: pairTimers.flush), onTimeout: () {});
     } finally {
       await close();
     }

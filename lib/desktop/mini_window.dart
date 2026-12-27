@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -40,7 +41,9 @@ class CallMini extends ChangeNotifier {
   static const size = Size(340, 236);
 
   /// Whether this device has a mini window: a Mac's or a PC's app ([Sms.computer] and not a browser), with calls.
-  static bool get here => offeredForTest ?? (!kIsWeb && Sms.computer && (PlatformInfo.isMacOS || PlatformInfo.isWindows) && Sms.callsHere);
+  static bool get here => offeredForTest ?? core.deskMiniSupported(
+    system: PlatformInfo.operatingSystem, web: kIsWeb, desktop: Sms.computer, calls: Sms.callsHere,
+  );
 
   /// For a test: whether a mini window is offered, in place of the device's answer.
   @visibleForTesting
@@ -57,17 +60,18 @@ class CallMini extends ChangeNotifier {
   /// Makes the window small and keeps it on top: true where it is now. False where there is no call, the device has
   /// none ([here]), or the window would not (a Mac's window at full screen, or a runner from before).
   Future<bool> enter() async {
-    if (_on) return true;
-    if (_busy || !here || !_calling) return false;
+    final available = here;
+    final start = core.deskMiniStep(
+      active: _on, busy: _busy, available: available, calling: available && _calling, accepted: null,
+    );
+    if (start != core.DeskMiniStep.ask) return start == core.DeskMiniStep.stay;
     _busy = true;
     try {
       final ok = await _channel.invokeMethod<bool>('mini', {'on': true, 'width': size.width.round(), 'height': size.height.round()}) ?? false;
       // The call ended while the window was being made small: back at once.
-      if (ok && !_calling) {
-        await _say(false);
-        return false;
-      }
-      if (!ok) return false;
+      final result = core.deskMiniStep(active: _on, busy: _busy, available: available, calling: ok && _calling, accepted: ok);
+      if (result == core.DeskMiniStep.restore) await _say(false);
+      if (result != core.DeskMiniStep.entered) return false;
       _on = true;
       if (!_listening) {
         _listening = true;

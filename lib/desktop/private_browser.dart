@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 import '../platform_info.dart';
 
@@ -6,41 +7,25 @@ import '../platform_info.dart';
 /// (its private window is File › New Private Window), so on a Mac without the others nothing opens and false is said.
 Future<bool> openPrivately(String url) async {
   try {
-    if (PlatformInfo.isMacOS) {
-      // Firefox first: Chrome-based browsers may bind the sign-in to themselves (Device Bound Session Credentials),
-      // and Google then refuses it from the helper; mautrix-gmessages' docs say Firefox works.
-      const browsers = [
-        ('Firefox', '--private-window'),
-        ('Google Chrome', '--incognito'),
-        ('Microsoft Edge', '--inprivate'),
-        ('Brave Browser', '--incognito'),
-        ('Vivaldi', '--incognito'),
-      ];
-      for (final (app, flag) in browsers) {
-        if (!Directory('/Applications/$app.app').existsSync() && !Directory('${PlatformInfo.environment['HOME']}/Applications/$app.app').existsSync()) continue;
-        final r = await Process.run('open', ['-na', app, '--args', flag, url]);
-        if (r.exitCode == 0) return true;
-      }
-      return false;
-    }
-    if (PlatformInfo.isWindows) {
-      final local = PlatformInfo.environment['LOCALAPPDATA'] ?? '';
-      final pf = PlatformInfo.environment['ProgramFiles'] ?? r'C:\Program Files';
-      final pf86 = PlatformInfo.environment['ProgramFiles(x86)'] ?? r'C:\Program Files (x86)';
-      final browsers = [
-        ('$pf\\Mozilla Firefox\\firefox.exe', '--private-window'),
-        ('$pf\\Google\\Chrome\\Application\\chrome.exe', '--incognito'),
-        ('$local\\Google\\Chrome\\Application\\chrome.exe', '--incognito'),
-        ('$pf\\BraveSoftware\\Brave-Browser\\Application\\brave.exe', '--incognito'),
-        ('$pf86\\Microsoft\\Edge\\Application\\msedge.exe', '--inprivate'),
-        ('$pf\\Microsoft\\Edge\\Application\\msedge.exe', '--inprivate'),
-      ];
-      for (final (exe, flag) in browsers) {
-        if (!File(exe).existsSync()) continue;
-        await Process.start(exe, [flag, url], mode: ProcessStartMode.detached);
+    final env = PlatformInfo.environment;
+    final candidates = core.deskPrivateWindows(
+      system: PlatformInfo.operatingSystem,
+      url: url,
+      home: env['HOME'],
+      local: env['LOCALAPPDATA'],
+      programs: env['ProgramFiles'],
+      other: env['ProgramFiles(x86)'],
+    );
+    for (final candidate in candidates) {
+      final command = candidate.command;
+      if (candidate.bundles.isNotEmpty) {
+        if (!candidate.bundles.any((path) => Directory(path).existsSync())) continue;
+        final result = await Process.run(command.program, command.args);
+        if (result.exitCode == 0) return true;
+      } else if (File(command.program).existsSync()) {
+        await Process.start(command.program, command.args, mode: ProcessStartMode.detached);
         return true;
       }
-      return false;
     }
   } catch (_) {}
   return false;

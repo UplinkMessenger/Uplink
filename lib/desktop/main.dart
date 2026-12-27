@@ -197,7 +197,7 @@ Future<void> _startDesktop({
   AppAccountProfiles.appFolder = profile.dataDir.path;
   // The device's own model is kept beside everything else (lib/ai/qwen.dart).
   Qwen.folder = profile.dataDir.path;
-  final envPeers = peers ?? [for (final p in (env['GHOST_DESK_PEERS'] ?? '').split(',')) ?Peer.parse(p)];
+  final envPeers = peers ?? [for (final p in core.deskGivenPeers(env['GHOST_DESK_PEERS'])) Peer(p.host, p.port)];
   final Map<String, String> prefs;
   try {
     prefs = await store.prefs();
@@ -298,7 +298,8 @@ Future<void> _startDesktop({
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
   // folder's new archive, or for the .deb says the command that installs it (GMFB-32).
-  final macUpdates = updates && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) ? MacUpdates.fromEnvironment(env, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux) : null;
+  final machine = core.deskMachine(PlatformInfo.operatingSystem, updates);
+  final macUpdates = machine.updates ? MacUpdates.fromEnvironment(env, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux) : null;
   // Made ready beside the rest of the start, for the list's first texts.
   unawaited(core.readyTextRules());
   InstalledPlugins.instance = InstalledPlugins(root: profile.subdirNative('plugins'));
@@ -313,18 +314,18 @@ Future<void> _startDesktop({
   // signing up or in (lib/desktop/window_size.dart).
   // As soon as it is loaded, however little of the logo's film has played. On a Mac the small window stands until the
   // app is laid out behind it, then its logo sends the signal the app comes up on (LaunchHandoff).
-  final welcome = alone && state.choice('me_username', '').isEmpty;
-  DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && welcome;
-  final expand = !welcome && inset > 0 && await DeskWindow.expandSplash();
-  if (!expand) await leaveSplashWindow(compact: welcome);
+  final reveal = core.deskReveal(alone: alone, username: state.choice('me_username', ''), inset: inset);
+  DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && reveal.welcome;
+  final expand = reveal.expand && await DeskWindow.expandSplash();
+  if (!expand) await leaveSplashWindow(compact: reveal.welcome);
   usernamePromptLive = true;
   // Setting up a new computer signs in to the other apps as Connect does, each in the one sign-in window.
   DeskSetup.signIn = connectNetwork;
   // The service's own page in that window, where there is a view to show it in (macos/Runner/SignInPage.swift).
-  SignInPage.here = PlatformInfo.isMacOS;
+  SignInPage.here = machine.signIn;
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
   // says so for itself after each frame).
-  DeskTitleBar.setup.value = alone ? welcome : link.phone == null;
+  DeskTitleBar.setup.value = reveal.setup ?? (link.phone == null);
   runApp(expand ? LaunchHandoff(splash: splash, app: desktop, still: state.motion == 'off', onRevealed: leaveSplashWindow) : desktop);
   Analytics.instance.measureFirstFrame();
   WidgetsBinding.instance.addPostFrameCallback((_) => afterLaunch());
@@ -358,8 +359,8 @@ Future<VoidCallback> startDesktopServices(
   // The interface sounds (lib/app/sounds.dart) read the person's choices from here.
   Sounds.instance.start(state);
   // Read this computer's model choice and the chat map switches before the first chat opens.
-  if (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows) {
-    SummaryPacer.instance.cpuDelay = SummaryCpu(startup: const Duration(seconds: 5)).delay;
+  if (core.deskMachine(PlatformInfo.operatingSystem, macUpdates != null).cpu case final seconds?) {
+    SummaryPacer.instance.cpuDelay = SummaryCpu(startup: Duration(seconds: seconds)).delay;
   }
   unawaited(Summaries.instance.start(state));
   ChatMapWarmup.instance.start(state);
@@ -532,17 +533,21 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       final had = own.buddyJson, keyed = _holdsMine();
       // With this computer's name on the hub, so the phone doesn't take it for a device using the account that isn't on its
       // list (lib/account/strangers.dart): it sends the account copies as any device of it does.
-      Future<Map<String, dynamic>> ask(Map<String, Object?> lists) => Sms.instance.handover({'only': 'buddies', ...lists, if (Net.instance.deviceName.isNotEmpty) 'hd': Net.instance.deviceName});
-      var r = step == core.HandoverStep.check ? await ask({'have': mark}) : const <String, dynamic>{};
+      List<core.DeskRemoved> removed() => [for (final e in Buddies.instance.gone.entries) (id: e.key, at: e.value)];
+      Future<Map<String, dynamic>> ask({String? have, String? buddies}) {
+        final request = core.deskBuddyRequest(
+          mark: have, buddies: buddies, gone: buddies == null ? const [] : removed(), mine: Net.instance.id, device: Net.instance.deviceName,
+        );
+        return Sms.instance.handover((jsonDecode(request) as Map).cast<String, Object?>());
+      }
+      var r = step == core.HandoverStep.check ? await ask(have: mark) : const <String, dynamic>{};
       // Whole, both ways, unless the phone's list is the one it gave last and this computer's the one the phone took in:
       // the two are put together by each side, so one changed on either is put to the other's.
       if (!core.deskRoster(jsonEncode(r), const []).same) {
         mark = settled = null;
         final sent = own.buddyJson;
-        r = await ask({'buddies': sent, 'gone': Buddies.instance.gone, 'id': ?Net.instance.id});
-        final roster = core.deskRoster(jsonEncode(r), [
-          for (final e in Buddies.instance.gone.entries) (id: e.key, at: e.value),
-        ]);
+        r = await ask(buddies: sent);
+        final roster = core.deskRoster(jsonEncode(r), removed());
         if (roster.buddies case final theirs?) {
           await Buddies.instance.join(theirs, gone: {for (final e in roster.gone) e.id: e.at});
         }
@@ -586,7 +591,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
     } catch (e) {
       // Asked again as the link comes and goes, and every little while; why it failed is shown in Settings › Me
       // (DartAsk's words: most often "Open Uplink on your phone, then try again.").
-      if (own == null) say('failed', '$e'.replaceFirst(RegExp(r'^[A-Za-z]*(Exception|Error)(\([^)]*\))?: ?'), ''));
+      if (own == null) say('failed', core.deskHandoverProblem('$e'));
     } finally {
       busy = false;
     }
@@ -718,15 +723,19 @@ class _DesktopAppState extends State<DesktopApp> {
 
   bool _savedMemberships = false;
 
-  String get _accountStatus {
-    if (widget.review?.roomsOnly == true) return 'Rooms only';
-    if (_savedMemberships) return 'Using saved memberships';
-    if (Circles.instance.all.isNotEmpty || widget.state.choice('acct_taken', '').isNotEmpty) return '';
-    if (Circles.instance.loadingList) return 'Fetching circles…';
-    final error = Account.instance.lastListError;
-    if (error != null && error.message.startsWith('Too many')) return 'Account request limit reached';
-    return 'Account list unavailable';
-  }
+  core.DeskAccountView get _memberships => core.deskAccountView(
+    rooms: widget.review?.roomsOnly == true, saved: _savedMemberships, circles: Circles.instance.all.isNotEmpty,
+    taken: widget.state.choice('acct_taken', '').isNotEmpty, loading: Circles.instance.loadingList, error: Account.instance.lastListError?.message,
+  );
+
+  String get _accountStatus => switch (_memberships.status) {
+    core.DeskMemberships.rooms => 'Rooms only',
+    core.DeskMemberships.saved => 'Using saved memberships',
+    core.DeskMemberships.ready => '',
+    core.DeskMemberships.fetching => 'Fetching circles…',
+    core.DeskMemberships.limited => 'Account request limit reached',
+    core.DeskMemberships.unavailable => 'Account list unavailable',
+  };
 
   String _syncProgress() {
     final calls = Sms.calls;
@@ -747,7 +756,7 @@ class _DesktopAppState extends State<DesktopApp> {
     try {
       final saved = await review.savedMemberships(account, device);
       if (!mounted || app.choice('acct_address', '') != account || app.choice('acct_device', '') != device) return;
-      if (circles.all.isNotEmpty || app.choice('acct_taken', '').isNotEmpty) return;
+      if (!_memberships.restore) return;
       if (await circles.fromAccount(saved) > 0) {
         setState(() {
           review.watching = true;
@@ -766,15 +775,19 @@ class _DesktopAppState extends State<DesktopApp> {
     final context = _navigator.currentState?.overlay?.context;
     final review = widget.review;
     if (context == null || review == null) return;
-    if (widget.state.choice('acct_address', '').isEmpty) {
+    final plan = core.deskReviewChoices(
+      signedIn: widget.state.choice('acct_address', '').isNotEmpty, calling: Voice.instance.session != null,
+      circles: Circles.instance.all.isNotEmpty, hangout: Voice.instance.channels.any((c) => c.hangout),
+    );
+    if (plan.gate == core.DeskReviewGate.signIn) {
       toast(context, 'Sign in to an Uplink account to restore your circles and chats.');
       return;
     }
-    if (Voice.instance.session != null) {
+    if (plan.gate == core.DeskReviewGate.leaveCall) {
       toast(context, 'Leave the call on this device before restarting Review.');
       return;
     }
-    final recover = Circles.instance.all.isEmpty && !Circles.instance.loadingList && widget.state.choice('acct_taken', '').isEmpty;
+    final recover = _memberships.recover;
     Future<void> restart({bool roomsOnly = false}) async {
       try {
         await AppCore.of(widget.state).keepOldSpaces(after: Duration.zero);
@@ -790,7 +803,7 @@ class _DesktopAppState extends State<DesktopApp> {
           : 'Clear all caches to restart with empty chat, circle and server lists. Replaying only rooms keeps memberships, DMs and servers. Both options keep sign-ins, drafts and a recovery copy.',
       choices: [
         if (recover) Choice('Use saved circle memberships', Lucide.circleDot, () => _loadMemberships(review)),
-        if (Circles.instance.all.isNotEmpty || Voice.instance.channels.any((c) => c.hangout))
+        if (plan.replay)
           Choice('Replay circles and spaces only', Lucide.circleDot, () => restart(roomsOnly: true)),
         Choice('Clear cache and restart', Lucide.refreshCw, () => restart()),
         Choice('Cancel', Lucide.x, () {}),

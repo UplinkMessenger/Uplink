@@ -218,124 +218,51 @@ class FolderSyncEngine {
 
   /// Why the folder at [path] (as [resolve] gave it) can't be synced, in words; null where it can. [home] is the
   /// person's home folder and [own] the app's own folders.
-  static String? whyNot(String path, {String? home, List<String> own = const []}) {
-    final why = core.filesFolderProblem(
+  static String? _problem(String path, String? home, List<String> own, List<String> others) => core.filesFolderProblem(
       path: path,
       home: home == null ? null : resolve(home) ?? home,
       own: [for (final entry in own) resolve(entry) ?? entry],
-      others: const [],
+      others: others,
       folds: PlatformInfo.isWindows || PlatformInfo.isMacOS,
     );
-    return switch (why) {
+
+  static String? whyNot(String path, {String? home, List<String> own = const [], List<String> others = const []}) {
+    return switch (_problem(path, home, own, others)) {
       null => null,
       'WholeDisk' => "A whole disk can't be synced. Choose a folder in it.",
       'Home' => "Your home folder can't be synced. Choose a folder in it.",
       'Own' => 'That is where Uplink keeps its own files. Choose another folder.',
       'Hidden' => "A hidden folder can't be synced.",
+      'Taken' => 'That folder, or one in or around it, is already synced with My files or another space. Choose another folder.',
       _ => "This folder can't be synced.",
     };
   }
 
-  /// What a pass reads before it plans, on another isolate, since a folder of thousands of files or one on a slow disk
-  /// held the window still each time: the state at [state]; the files here ([_walk]) and what was left out; and of the
-  /// drive's paths ([listed]) those that can't be written here (core.folderProbe), and those where there is something the walk
-  /// left out.
-  static Future<({String? record, Uint8List? journal, Map<String, ({int size, int modified})> local, SyncReport walked, Set<String> taken})> _read(String state, String root, List<String> listed, {required int soon, required int walkMost, required String driveName}) =>
-      runAside(() {
-        final walked = SyncReport();
-        final local = _walk(walked, root, soon: soon, walkMost: walkMost, driveName: driveName);
-        String? record;
-        Uint8List? journal;
-        try {
-          if (File(state).existsSync()) record = File(state).readAsStringSync();
-          if (File('$state.log').existsSync()) journal = File('$state.log').readAsBytesSync();
-        } catch (_) {
-          record = null;
-        }
-        final taken = <String>{};
-        for (final path in core.folderProbe(listed)) {
-          if (local.containsKey(path)) continue;
-          if (!_parents(root, path) || FileSystemEntity.typeSync(_at(root, path), followLinks: false) != FileSystemEntityType.notFound) taken.add(path);
-        }
-        return (record: record, journal: journal, local: local, walked: walked, taken: taken);
-      });
-
-  /// The local files, by path with forward slashes: size and modified time. One changed after [soon] is taken to be still
-  /// being written.
-  static Map<String, ({int size, int modified})> _walk(SyncReport r, String root, {required int soon, required int walkMost, required String driveName}) {
-    final out = <String, ({int size, int modified})>{};
-    void into(Directory d, String? rel, int depth) {
-      List<FileSystemEntity> list;
-      try {
-        list = d.listSync(followLinks: false);
-      } catch (_) {
-        r.skip('can\'t be read');
-        return;
-      }
-      final names = [for (final e in list) e.path.substring(e.path.lastIndexOf(_sep) + 1)];
-      for (final entry in core.folderOrder(names)) {
-        if (out.length >= walkMost) {
-          r.capped = true;
-          return;
-        }
-        if (entry.hidden) continue;
-        final e = list[entry.index], name = names[entry.index];
-        final type = FileSystemEntity.typeSync(e.path, followLinks: false);
-        FileStat? stat;
-        if (type == FileSystemEntityType.file) {
-          try {
-            stat = File(e.path).statSync();
-          } catch (_) {
-            r.skip("can't be read");
-            continue;
-          }
-        } else if (type != FileSystemEntityType.directory && type != FileSystemEntityType.link) {
-          continue;
-        }
-        final why = core.filesWalk(
-          name: name, deep: depth, link: type == FileSystemEntityType.link,
-          modified: stat?.modified.millisecondsSinceEpoch, latest: soon,
-        );
-        if (why != null) {
-          r.skip(switch (why) {
-            'Link' => 'a link',
-            'TooDeep' => 'too deep in folders',
-            'StillWritten' => 'still being written',
-            _ => "with a name $driveName can't hold",
-          });
-          continue;
-        }
-        final path = rel == null ? name : '$rel/$name';
-        if (stat != null) {
-          out[path] = (size: stat.size, modified: stat.modified.millisecondsSinceEpoch);
-        } else {
-          into(Directory(e.path), path, depth + 1);
-        }
-      }
+  /// The device holds the record and its journal. Directory metadata is walked on the core's worker.
+  static Future<({String? record, Uint8List? journal})> _read(String state) => runAside(() {
+    String? record;
+    Uint8List? journal;
+    try {
+      if (File(state).existsSync()) record = File(state).readAsStringSync();
+      if (File('$state.log').existsSync()) journal = File('$state.log').readAsBytesSync();
+    } catch (_) {
+      record = null;
     }
-
-    into(Directory(root), null, 0);
-    return out;
-  }
+    return (record: record, journal: journal);
+  });
 
   static String _at(String root, String path) => '$root$_sep${path.replaceAll('/', _sep)}';
   String _local(String path) => _at(root, path);
 
   /// Makes the folders [path] lies in, refusing where one of them is a link or a file: never written through a link.
   bool _makeParents(String path) {
-    if (FileSystemEntity.typeSync(root, followLinks: false) != FileSystemEntityType.directory) return false;
-    final names = path.split('/')..removeLast();
-    var at = root;
-    for (final n in names) {
-      at = '$at$_sep$n';
-      final type = FileSystemEntity.typeSync(at, followLinks: false);
-      if (type == FileSystemEntityType.notFound) {
-        Directory(at).createSync();
-      } else if (type != FileSystemEntityType.directory) {
-        return false;
-      }
+    final missing = core.folderParents(root, path);
+    if (missing == null) return false;
+    for (final parent in missing) {
+      Directory(parent).createSync();
+      if (FileSystemEntity.typeSync(parent, followLinks: false) != FileSystemEntityType.directory) return false;
     }
-    return true;
+    return _parents(root, path);
   }
 
   ({int size, int modified})? _stat(String path) {
@@ -403,20 +330,33 @@ class FolderSyncEngine {
     if (FileSystemEntity.typeSync(root, followLinks: false) != FileSystemEntityType.directory) throw const SyncStop('the folder isn\'t there any more.');
     final listed = await drive.list();
     if (listed == null) throw SyncStop('$driveName can\'t be reached right now.');
-    final read = await _read(state.file.path, root, [for (final f in listed) f.path], soon: now().subtract(quiet).millisecondsSinceEpoch, walkMost: walkMost, driveName: driveName);
-    // Stop syncing, or out of the account, while it was read.
+    if (stopped?.call() ?? false) throw const SyncStop('stopped.');
+    final scanned = await core.folderScan(
+      root: root, listed: [for (final f in listed) f.path],
+      latest: now().subtract(quiet).millisecondsSinceEpoch, limit: walkMost,
+    );
+    if (stopped?.call() ?? false) throw const SyncStop('stopped.');
+    if (scanned == null) throw const SyncStop("the folder isn't there any more.");
+    final read = await _read(state.file.path);
     if (stopped?.call() ?? false) throw const SyncStop('stopped.');
     assert(() {
-      debugNamesCompared += read.local.length;
+      debugNamesCompared += scanned.here.length;
       return true;
     }());
     final byId = {for (final entry in listed) entry.id: entry};
-    r.skipped.addAll(read.walked.skipped);
+    for (final skip in scanned.skipped) {
+      r.skip(switch (skip) {
+        'Unreadable' => "can't be read",
+        'Link' => 'a link',
+        'TooDeep' => 'too deep in folders',
+        'StillWritten' => 'still being written',
+        _ => "with a name $driveName can't hold",
+      });
+    }
     final input = (
       name: driveName, root: root, record: read.record, journal: read.journal,
-      here: [for (final entry in read.local.entries) (path: entry.key, stamp: entry.value)],
-      there: listed.map(_there).toList(), blocked: read.taken.toList(),
-      unreadable: r.skipped.containsKey("can't be read"), capped: read.walked.capped,
+      here: scanned.here, there: listed.map(_there).toList(), blocked: scanned.blocked,
+      unreadable: scanned.unreadable, capped: scanned.capped,
       largest: drive.maxFile == 0 ? null : drive.maxFile, free: drive.free,
       allow: allow.toList(), keep: forget.toList(), most: most, hold: holdOver,
     );
@@ -529,24 +469,12 @@ class FolderSyncEngine {
     if (!_parents(root, path) || _stat(_local(path)) == null) throw const SyncSkip('changed while syncing');
   }
 
-  static bool _parents(String root, String path) {
-    var at = root;
-    if (FileSystemEntity.typeSync(at, followLinks: false) != FileSystemEntityType.directory) return false;
-    for (final name in path.split('/')..removeLast()) {
-      at = '$at$_sep$name';
-      final type = FileSystemEntity.typeSync(at, followLinks: false);
-      if (type == FileSystemEntityType.notFound) return true;
-      if (type != FileSystemEntityType.directory) return false;
-    }
-    return true;
-  }
+  static bool _parents(String root, String path) => core.folderParents(root, path) != null;
 
   String? _free(List<String> paths) {
-    for (final path in paths) {
-      if (!_parents(root, path)) throw const SyncSkip('under a link');
-      if (FileSystemEntity.typeSync(_local(path), followLinks: false) == FileSystemEntityType.notFound) return path;
-    }
-    return null;
+    final target = core.folderTarget(root, paths);
+    if (target.blocked) throw const SyncSkip('under a link');
+    return target.index == null ? null : paths[target.index!];
   }
 
   String _why(String reason) => switch (reason) {
@@ -659,23 +587,19 @@ class StoreDrive implements SyncDrive {
       if (result.stop) throw SyncStop(why);
       throw SyncSkip(why);
     }
-    SpaceFile? find() {
+    var refreshed = false;
+    while (true) {
       final files = store.of(channel).files.values.toList(growable: false);
-      final index = core.folderUploaded(
+      final result = core.folderUploaded(
         files: [for (final f in files) (folder: f.folder, name: f.name, sha: f.sha, at: f.at)],
-        name: name, folder: folder, sha: t.sha,
+        name: name, folder: folder, sha: t.sha, refreshed: refreshed,
       );
-      return index == null ? null : files[index];
-    }
-
-    var f = find();
-    if (f == null) {
+      if (!result.refresh) return result.index == null ? null : _of(files[result.index!]);
       try {
         await store.of(channel).refresh();
       } catch (_) {}
-      f = find();
+      refreshed = true;
     }
-    return f == null ? null : _of(f);
   }
 
   @override
@@ -869,14 +793,6 @@ class FolderSync extends ChangeNotifier {
     return out;
   }
 
-  /// Why the folder at [at] can't be this drive's because of another's; null where it can.
-  String? _taken(String at) {
-    if (core.folderTaken(path: at, others: _others(), folds: PlatformInfo.isWindows || PlatformInfo.isMacOS)) {
-      return 'That folder, or one in or around it, is already synced with My files or another space. Choose another folder.';
-    }
-    return null;
-  }
-
   /// The folder synced; null where none is.
   String? get root => _root;
   String? _root;
@@ -1024,10 +940,8 @@ class FolderSync extends ChangeNotifier {
     load();
     final at = FolderSyncEngine.resolve(path);
     if (at == null) return 'That folder isn\'t there.';
-    final why = FolderSyncEngine.whyNot(at, home: _home(), own: _ownFolders());
+    final why = FolderSyncEngine.whyNot(at, home: _home(), own: _ownFolders(), others: _others());
     if (why != null) return why;
-    final taken = _taken(at);
-    if (taken != null) return taken;
     _gen++;
     _root = at;
     _line = '';
@@ -1077,9 +991,9 @@ class FolderSync extends ChangeNotifier {
     try {
       // Looked at again each pass: what was fine to sync when chosen may have been moved or become the home folder.
       if (FolderSyncEngine.resolve(root) != root) return _say('Stopped: the folder isn\'t there any more.');
-      if (FolderSyncEngine.whyNot(root, home: _home(), own: _ownFolders()) != null) return _say('Stopped: this folder can\'t be synced.');
-      // Two drives never share a folder, however the choices came to be (a file put there by hand).
-      if (_taken(root) != null) return _say('Stopped: this folder is synced with My files or another space too.');
+      final problem = FolderSyncEngine._problem(root, _home(), _ownFolders(), _others());
+      if (problem == 'Taken') return _say('Stopped: this folder is synced with My files or another space too.');
+      if (problem != null) return _say("Stopped: this folder can't be synced.");
       final SyncDrive? drive;
       try {
         drive = await _drive();
@@ -1121,13 +1035,11 @@ class FolderSync extends ChangeNotifier {
       }
       last = r;
       if (_gen == gen && handle == _review) {
-        await running.filesSyncOver(handle: handle, here: r.heldHere, there: r.heldThere, stopped: r.stopped != null);
+        final report = await running.filesSyncOver(handle: handle, here: r.heldHere, there: r.heldThere, stopped: r.stopped != null);
         if (gen != _gen || handle != _review) return;
-        if (r.stopped == null && (r.heldHere.isNotEmpty || r.heldThere.isNotEmpty)) {
-          final report = await running.filesSyncReview(handle).first;
-          if (gen != _gen || handle != _review) return;
-          _heldHere = List.unmodifiable(report?.here ?? const <String>[]);
-          _heldThere = List.unmodifiable(report?.there ?? const <String>[]);
+        if (report != null) {
+          _heldHere = List.unmodifiable(report.here);
+          _heldThere = List.unmodifiable(report.there);
         } else {
           _clearHeld();
         }

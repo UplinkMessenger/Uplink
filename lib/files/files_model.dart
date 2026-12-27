@@ -156,28 +156,22 @@ class SpaceFile {
   static const maxDepth = 8;
 
   /// [path]'s names from the top down; none for the top.
-  static List<String> folderNames(String? path) => path == null || path.isEmpty ? const [] : path.split('/');
+  static List<String> folderNames(String? path) => core.fileFolderNames(path);
 
   /// The folder [path] is in; null for one at the top.
-  static String? folderParent(String path) {
-    final i = path.lastIndexOf('/');
-    return i < 0 ? null : path.substring(0, i);
-  }
+  static String? folderParent(String path) => core.fileFolderParent(path);
 
   /// [path]'s own name, its last.
-  static String folderName(String path) => path.substring(path.lastIndexOf('/') + 1);
+  static String folderName(String path) => core.fileFolderName(path);
 
   /// [path] with every folder it is in, from the top down: "a/b/c" is "a", "a/b" and "a/b/c".
-  static List<String> folderLine(String path) {
-    final names = folderNames(path);
-    return [for (var i = 1; i <= names.length; i++) names.take(i).join('/')];
-  }
+  static List<String> folderLine(String path) => core.fileFolderLine(path);
 
   /// Whether [folder] is [path] or anywhere inside it.
-  static bool inFolder(String? folder, String path) => folder != null && (folder == path || folder.startsWith('$path/'));
+  static bool inFolder(String? folder, String path) => core.fileInFolder(folder, path);
 
   /// The folder [name] (which may be a path itself) in [parent] (null for the top), cleaned.
-  static String? joinFolder(String? parent, String name) => cleanFolder(parent == null ? name : '$parent/$name');
+  static String? joinFolder(String? parent, String name) => core.fileJoinFolder(parent, name);
 }
 
 /// How far an entry of the log is believed ([FileOp.check]).
@@ -191,17 +185,15 @@ class SpaceFile {
 /// - [bad]: says it was signed and isn't, or names another space, another author, or a place before its author's own.
 /// - [unchecked]: kept on this device by 0.9.2, which kept entries without checking them: checked as it is loaded.
 enum OpTrust {
-  unsigned('u'),
-  signed('s'),
-  moved('m'),
-  bad('x'),
-  unchecked('?');
-
-  const OpTrust(this.wire);
+  unsigned,
+  signed,
+  moved,
+  bad,
+  unchecked;
 
   /// Its letter in the log kept on disk; a letter this build doesn't know reads as [unchecked].
-  final String wire;
-  static OpTrust of(Object? wire) => values.where((t) => t.wire == wire).firstOrNull ?? unchecked;
+  String get wire => core.fileTrustLetter(index);
+  static OpTrust of(Object? wire) => values[core.fileTrustIndex(wire is String ? wire : null)];
 }
 
 /// One entry of a space's log as the relay keeps it: its number, who wrote it, when, and what it says once opened with
@@ -246,24 +238,22 @@ class LoggedOp {
 
   LoggedOp _believed(({OpTrust trust, int? rv}) c) => LoggedOp(seq: seq, by: by, at: at, op: op, trust: c.trust, rv: c.rv, relayRv: relayRv, sh: sh, cas: cas);
 
-  /// As kept on this device between runs, with how far it was believed.
-  Map<String, Object?> toJson() => {'s': seq, 'by': by, 'at': at, 'op': op, 'tr': trust.wire, 'rv': ?rv, 'rr': ?relayRv, 'sh': ?sh, if (cas) 'c': 1};
+  core.FileLogEntry get inCore => (
+    seq: seq, by: by, at: at, op: op == null ? null : jsonEncode(op),
+    trust: trust.index, revision: rv, relayRevision: relayRv, hash: sh, exact: cas,
+  );
+
+  factory LoggedOp.fromCore(core.FileLogEntry e) => LoggedOp(
+    seq: e.seq, by: e.by, at: e.at, op: e.op == null ? null : jsonDecode(e.op!) as Map<String, Object?>,
+    trust: OpTrust.values[e.trust], rv: e.revision, relayRv: e.relayRevision, sh: e.hash, cas: e.exact,
+  );
+
+  /// As kept on this device between runs, including logs predating signature checks.
+  Map<String, Object?> toJson() => jsonDecode(core.filesLogLines([inCore])!.single) as Map<String, Object?>;
   static LoggedOp? fromJson(Object? j) {
-    if (j is! Map || j['s'] is! int || j['by'] is! String) return null;
-    final op = (j['op'] as Map?)?.cast<String, Object?>();
-    // Kept by 0.9.2 (no 'tr'): an entry with no signature is what it was then; one with a signature is checked.
-    final trust = j['tr'] == null ? (op != null && (op.containsKey('gs') || op.containsKey('g')) ? OpTrust.unchecked : OpTrust.unsigned) : OpTrust.of(j['tr']);
-    return LoggedOp(
-      seq: j['s'] as int,
-      by: j['by'] as String,
-      at: (j['at'] as num?)?.toInt() ?? 0,
-      op: op,
-      trust: trust,
-      rv: (j['rv'] as num?)?.toInt(),
-      relayRv: (j['rr'] as num?)?.toInt(),
-      sh: j['sh'] is String ? j['sh'] as String : null,
-      cas: j['c'] == 1,
-    );
+    if (j is! Map) return null;
+    final row = core.fileReadLog(jsonEncode(j));
+    return row == null ? null : LoggedOp.fromCore(row);
   }
 }
 
@@ -291,18 +281,17 @@ class _Read {
 /// the core, a lot at a time, since a log may be thousands long.
 Future<List<LoggedOp>> checkAll(List<LoggedOp> log, String space) async {
   final out = <LoggedOp>[];
+  final window = core.fileCheckWindow();
+  final lot = <core.FileOpCheck>[];
   while (out.length < log.length) {
-    final lot = <core.FileOpCheck>[];
-    var bytes = 0;
-    while (lot.length < 256 && bytes < 512 << 10 && out.length + lot.length < log.length) {
-      final e = log[out.length + lot.length];
-      final entry = jsonEncode(e.op);
-      lot.add((entry: entry, seq: e.seq, by: e.by));
-      bytes += entry.length;
+    for (final e in log.skip(out.length + lot.length).take(window - lot.length)) {
+      lot.add((entry: jsonEncode(e.op), seq: e.seq, by: e.by));
     }
-    for (final result in await core.fileBeliefs(space, lot)) {
+    final count = core.fileCheckCount([for (final e in lot) e.entry.length]);
+    for (final result in await core.fileBeliefs(space, lot.sublist(0, count))) {
       out.add(log[out.length]._believed((trust: OpTrust.values[result.trust], rv: result.revision)));
     }
+    lot.removeRange(0, count);
   }
   return out;
 }
@@ -451,10 +440,21 @@ class FilesList {
   List<String> subfolders(String? parent) => core.filesSubfolders(folders.toList(), parent);
 
   Iterable<SpaceFile> filesIn(String? folder) => files.values.where((f) => f.folder == folder);
-  Iterable<SpaceFile> filesUnder(String path) => files.values.where((f) => SpaceFile.inFolder(f.folder, path));
+  Iterable<SpaceFile> filesUnder(String path) sync* {
+    final rows = files.values.toList();
+    final order = core.filesUnder(folders: [for (final f in rows) f.folder], path: path, directories: false);
+    for (final i in order) {
+      yield rows[i];
+    }
+  }
 
   /// The folders inside [path], at any depth (not [path] itself).
-  Iterable<String> foldersUnder(String path) => folders.where((f) => f != path && SpaceFile.inFolder(f, path));
+  Iterable<String> foldersUnder(String path) sync* {
+    final rows = folders.toList();
+    for (final i in core.filesUnder(folders: rows, path: path, directories: true)) {
+      yield rows[i];
+    }
+  }
 
   /// The newest roster revision the log holds.
   final int rosterVersion;
@@ -463,7 +463,7 @@ class FilesList {
   static FilesList read(List<LoggedOp> log, FilesRules rules, {String? owner, int? strictAfter}) {
     if (log.isEmpty) return FilesList.empty();
     final change = core.filesReplay(
-      entries: [for (final entry in log) jsonEncode(entry.toJson())],
+      entries: [for (final entry in log) entry.inCore],
       owner: owner ?? rules.roster?.owner ?? '',
       id: rules.ownerId,
       roster: rules.encoded,
@@ -495,7 +495,7 @@ enum FilesSort {
   final String label;
 
   /// The sort called [name], as a choice is kept; newest for none or one unknown.
-  static FilesSort of(String? name) => values.where((s) => s.name == name).firstOrNull ?? newest;
+  static FilesSort of(String? name) => values[core.fileSortIndex(name)];
 
   /// [files] in this order: size is biggest first, type is by kind, and names settle a tie in either.
   List<SpaceFile> apply(Iterable<SpaceFile> files) {

@@ -308,25 +308,28 @@ class AppUsage extends ChangeNotifier {
   void _summary(DateTime now) {
     final since = _summaryAt!;
     final wall = now.difference(since);
-    final used = _used, before = _summaryUsed;
-    final parts = <String>[];
-    if (used != null && before != null && wall > Duration.zero) {
-      parts.add('processor ${_pct(100 * (used - before).inMicroseconds / wall.inMicroseconds)} of a core on average, ${_pct(_summaryMax)} at most');
-    }
-    final memory = _source.memory();
-    if (memory != null) parts.add('memory ${(memory / 1048576).round()} MB');
-    if (_summaryFrames > 0) parts.add('$_summaryFrames frames${_summarySlow > 0 ? ' ($_summarySlow slow)' : ''}');
-    final threads = _source.threads(), threadsBefore = _summaryThreads;
-    if (threads != null && threadsBefore != null && wall > Duration.zero) {
-      final busy = core.usageThreads([
-        for (final e in threads.entries) (name: e.key, micros: (e.value - (threadsBefore[e.key] ?? Duration.zero)).inMicroseconds),
-      ], wall.inMicroseconds);
-      if (busy.isNotEmpty) parts.add('threads: ${busy.map((t) => '${t.name} ${_pct(t.percent)}').join(', ')}');
-    }
-    final where = _summaryAway && !_summarySeen ? 'Put away, ' : (_summaryAway ? 'Partly put away, ' : '');
+    final bytes = _source.memory(), threads = _source.threads();
+    List<core.ThreadReading>? counters(Map<String, Duration>? values) =>
+        values == null ? null : [for (final e in values.entries) (name: e.key, micros: e.value.inMicroseconds)];
+    final totals = core.usageMinute((
+      wall: wall.inMicroseconds, cpu: _used?.inMicroseconds, before: _summaryUsed?.inMicroseconds,
+      memory: bytes, seen: _summarySeen, away: _summaryAway,
+      threads: counters(threads), earlier: counters(_summaryThreads),
+    ));
+    final parts = <String>[
+      if (totals.cpu case final cpu?) 'processor ${_pct(cpu)} of a core on average, ${_pct(_summaryMax)} at most',
+      if (totals.memory case final memory?) 'memory $memory MB',
+      if (_summaryFrames > 0) '$_summaryFrames frames${_summarySlow > 0 ? ' ($_summarySlow slow)' : ''}',
+      if (totals.busy.isNotEmpty) 'threads: ${totals.busy.map((t) => '${t.name} ${_pct(t.percent)}').join(', ')}',
+    ];
+    final where = switch (totals.visibility) {
+      'away' => 'Put away, ',
+      'mixed' => 'Partly put away, ',
+      _ => '',
+    };
     if (parts.isNotEmpty) _say(now, '$where${_span(wall)}: ${parts.join('; ')}.');
     _summaryAt = now;
-    _summaryUsed = used;
+    _summaryUsed = _used;
     _summaryThreads = threads;
     _summaryMax = 0;
     _summaryFrames = 0;

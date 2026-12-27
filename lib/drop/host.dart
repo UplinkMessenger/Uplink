@@ -24,20 +24,23 @@ import 'wire.dart';
 export '../plugins/pack/pack.dart' show CoreFeature;
 
 PackPlugin? transferPlugin(AppState app, {bool location = false}) {
-  if (PlatformInfo.isWeb || !Sms.ownNetwork) return null;
-  final feature = location ? CoreFeature.sharelocation : CoreFeature.drop;
+  if (!core.dropAvailable(PlatformInfo.isWeb, Sms.ownNetwork)) return null;
   final registry = PluginRegistry.instance;
-  return registry.plugins
-      .whereType<PackPlugin>()
-      .where(
-        (p) =>
-            p.source == PluginSource.reviewed &&
-            p.approval != null &&
-            !p.paused &&
-            p.pack.core == feature &&
-            registry.isOn(p, AppStore(app)),
-      )
-      .firstOrNull;
+  final plugins = registry.plugins.whereType<PackPlugin>().toList();
+  final candidates = core.dropCandidates(
+    location,
+    [
+      for (final p in plugins)
+        (
+          reviewed: p.source == PluginSource.reviewed,
+          approved: p.approval != null,
+          paused: p.paused,
+          pin: p.pack.core == CoreFeature.sharelocation,
+          drop: p.pack.core == CoreFeature.drop,
+        ),
+    ],
+  );
+  return candidates.map((i) => plugins[i]).where((p) => registry.isOn(p, AppStore(app))).firstOrNull;
 }
 
 class Parcel {
@@ -48,7 +51,7 @@ class Parcel {
   final bool location;
   final Permit allowed;
   late final int until = item?.until ?? clock() + core.dropLifetime(false);
-  bool get active => until > clock() && allowed();
+  bool get active => core.dropCurrent(until: until, now: clock(), arrived: true) && allowed();
   String get from => peer == Net.instance.id
       ? 'My devices'
       : '@${Buddies.instance.byId(peer)?.username}';
@@ -130,25 +133,24 @@ class Transfers extends ChangeNotifier {
   int _checking = 0;
   String? get me => Net.instance.id;
 
+  core.DropSession get _session => (
+    account: me,
+    buddy: Buddies.instance.me?.id,
+    epoch: _epoch,
+    locked: AppLock.instance.locked,
+  );
+
   Permit? grant(bool pin) {
     final plugin = transferPlugin(app, location: pin);
-    final who = me;
-    if (plugin == null ||
-        !validId(who) ||
-        Buddies.instance.me?.id != who ||
-        AppLock.instance.locked) {
-      return null;
-    }
-    final version = _epoch;
+    if (plugin == null) return null;
+    final original = _session;
+    if (!core.dropSession(original, null)) return null;
     final authorized = PluginRegistry.instance.authorize(plugin, AppStore(app));
     final device = Account.instance.device;
     final address = Account.instance.address;
     return () =>
         identical(_live, this) &&
-        version == _epoch &&
-        !AppLock.instance.locked &&
-        who == me &&
-        Buddies.instance.me?.id == who &&
+        core.dropSession(_session, original) &&
         device == Account.instance.device &&
         address == Account.instance.address &&
         authorized() &&
@@ -178,7 +180,7 @@ class Transfers extends ChangeNotifier {
       send: (peer, packet) async {
         if (!permit() || !allowed(peer, pin)) return false;
         final e = Envelope(
-          kind: pin ? 'pin.v1' : 'drop.v1',
+          kind: core.dropKind(pin),
           body: packet,
           ack: false,
         );
@@ -232,18 +234,14 @@ class Transfers extends ChangeNotifier {
     );
     if (pin == null || !allowed(peer, pin)) return;
     final wire = _wire(pin);
-    if (wire == null || wire.device == device) return;
+    if (wire == null) return;
+    final hub = r.device;
+    final vouch = core.dropVouch(own: peer == me, sender: device, local: wire.device, hub: hub);
+    if (vouch == null) return;
     bool current() => wire.active && allowed(peer, pin);
     _checking++;
     try {
-      if (peer == me) {
-        final hub = r.device;
-        if (hub == null ||
-            hub.isEmpty ||
-            await Friends.instance.vouchOwn(device, hub) == null) {
-          return;
-        }
-      }
+      if (vouch && await Friends.instance.vouchOwn(device, hub!) == null) return;
       if (current()) await wire.receive(peer, packet, current);
     } catch (_) {
       // Verification failed or a route disappeared.

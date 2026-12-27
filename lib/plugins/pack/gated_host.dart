@@ -24,14 +24,18 @@ class GatedHost implements PluginHost {
   final int thread;                                   // the conversation the action was offered on
   final Future<bool> Function(String url)? _openLink;
 
-  bool _allow({required bool copy}) {
-    final next = core.packSpoke(had: _lately[plugin], copy: copy, now: plugin.clock().millisecondsSinceEpoch);
-    if (next == null) return false;
-    _lately[plugin] = next;
-    return true;
+  core.PackGranted? _gate(core.PackVerb verb, {int? target, String? value, String? say, int now = 0}) {
+    final granted = core.packGate(
+      gate: (
+        verb: verb, permissions: [for (final PackPermission permission in plugin.pack.permissions) permission.wire],
+        offered: thread, thread: target ?? thread, tabs: plugin.ownTabs.toList(),
+        link: plugin.pack.links.firstOrNull, value: value, say: say,
+      ),
+      had: _lately[plugin], now: now,
+    );
+    if (granted?.recent case final recent?) _lately[plugin] = recent;
+    return granted;
   }
-
-  bool _may(PackPermission p) => plugin.pack.permissions.contains(p);
 
   // Nothing else happens: the pack's registry hears of it (the Developer log, a pack in development's own list), and
   // its owner is told (InstalledPlugins does nothing more with a refusal: the error is its record).
@@ -46,15 +50,17 @@ class GatedHost implements PluginHost {
   /// Cut to 80; at most once every 1.5 s per pack, else dropped.
   @override
   void say(String words) {
-    if (!_allow(copy: false)) return _refuse('say');
-    inner.say(_cut(words, 80));
+    final granted = _gate(core.PackVerb.say, value: words, now: plugin.clock().millisecondsSinceEpoch);
+    if (granted == null) return _refuse('say');
+    inner.say(granted.value!);
   }
 
   /// Needs copy; cut to 200; at most 10 a minute per pack.
   @override
   void copy(String text, {String? say}) {
-    if (!_may(PackPermission.copy) || !_allow(copy: true)) return _refuse('copy');
-    inner.copy(_cut(text, 200), say: say == null ? null : _cut(say, 80));
+    final granted = _gate(core.PackVerb.copy, value: text, say: say, now: plugin.clock().millisecondsSinceEpoch);
+    if (granted == null) return _refuse('copy');
+    inner.copy(granted.value!, say: granted.say);
   }
 
   /// Refused: a pack's button never opens another conversation.
@@ -64,22 +70,24 @@ class GatedHost implements PluginHost {
   /// Needs markread; only the conversation it was offered on.
   @override
   Future<void> markRead(int thread) async {
-    if (!_may(PackPermission.markRead) || thread != this.thread) return _refuse('markread');
+    if (_gate(core.PackVerb.read, target: thread) == null) return _refuse('markread');
     await inner.markRead(thread);
   }
 
   /// Needs move; only the conversation it was offered on, into Messages (null) or one of the pack's own tabs.
   @override
   void move(int thread, String? section) {
-    if (!_may(PackPermission.move) || thread != this.thread || (section != null && !plugin.ownTabs.contains(section))) return _refuse('move');
-    inner.move(thread, section);
+    final granted = _gate(core.PackVerb.move, target: thread, value: section);
+    if (granted == null) return _refuse('move');
+    inner.move(thread, granted.value);
   }
 
   /// Needs write; cut to 300. Nothing is sent: it goes into what the person is writing.
   @override
   void write(String text) {
-    if (!_may(PackPermission.write)) return _refuse('write');
-    inner.write(_cut(text, 300));
+    final granted = _gate(core.PackVerb.write, value: text);
+    if (granted == null) return _refuse('write');
+    inner.write(granted.value!);
   }
 
   /// Refused: a pack has no pages of its own.
@@ -95,15 +103,8 @@ class GatedHost implements PluginHost {
 
   /// Needs links; only the pack's one link; Sms.instance.openLink unless given.
   Future<void> openLink(String url) async {
-    final links = plugin.pack.links;
-    if (!_may(PackPermission.links) || links.isEmpty || url != links.first) return _refuse('link');
-    await (_openLink ?? Sms.instance.openLink)(url);
+    final granted = _gate(core.PackVerb.link, value: url);
+    if (granted == null) return _refuse('link');
+    await (_openLink ?? Sms.instance.openLink)(granted.value!);
   }
-}
-
-// [s] cut to [n] UTF-16 units at most, never between the two halves of a surrogate pair.
-String _cut(String s, int n) {
-  if (s.length <= n) return s;
-  final last = s.codeUnitAt(n - 1);
-  return s.substring(0, last >= 0xD800 && last <= 0xDBFF ? n - 1 : n);
 }

@@ -62,20 +62,16 @@ final class WorkspaceRef {
   WorkspaceResult check(InboxNetwork n, WorkspaceEffect effect, {DateTime? now}) {
     final state = _access(n, chat);
     if (state == null || n.id != provider) return WorkspaceResult.denied;
-    var rootPresent = false;
-    InboxMessage? selected;
-    int? latestMine;
-    for (final item in n.messagesOf(chat)) {
-      if (item.id == root) rootPresent = true;
-      if (item.id == message) selected = item;
-      if (item.mine && (latestMine == null || item.date.millisecondsSinceEpoch > latestMine)) {
-        latestMine = item.date.millisecondsSinceEpoch;
-      }
-    }
+    final found = core.pluginWorkspaceMessages(
+      root: root, message: message,
+      messages: [
+        for (final item in n.messagesOf(chat))
+          (id: item.id, parent: item.thread, sending: item.state == 'sending', mine: item.mine, at: item.date.millisecondsSinceEpoch),
+      ],
+    );
     final result = core.workspaceCheck(
       address: _address, effect: core.WorkspaceEffect.values.byName(effect.name), state: state,
-      found: (rootPresent: rootPresent, messageRoot: selected == null ? null : selected.thread ?? '',
-        sending: selected?.state == 'sending', latestMine: latestMine),
+      found: found,
       now: (now ?? DateTime.now()).millisecondsSinceEpoch,
     );
     return WorkspaceResult.values.byName(result.name);
@@ -89,7 +85,7 @@ class WorkspaceGrant {
   final WorkspaceRef target;
   final WorkspaceEffect effect;
   final DateTime _issued;
-  DateTime get expires => _issued.add(const Duration(minutes: 15));
+  DateTime get expires => _issued.add(Duration(milliseconds: core.workspaceGrantMs()));
   final bool Function() active;
   bool _spent = false;
   void revoke() => _spent = true;
@@ -124,7 +120,7 @@ class SavedSource {
   final String label;
   final DateTime expires;
   SelectedChange change;
-  bool get watching => change != SelectedChange.saved && change != SelectedChange.deleted;
+  bool get watching => core.workspaceWatching(core.WorkspaceChange.values.byName(change.name));
 }
 
 /// Lives inside this provider's existing local cache. No content or access
@@ -166,16 +162,16 @@ class WorkspaceVault {
       change: change == null ? null : core.WorkspaceChange.values.byName(change.name),
       revision: revision == null ? null : jsonEncode(revision),
     );
-    final dirty = _saved != next.kept;
+    final effect = core.pluginWorkspaceEffect(update, _saved != next.kept);
     _saved = next.kept;
-    if (update != core.WorkspaceUpdate.list) {
+    if (effect.replace) {
       final keys = <(String, String, int)>{};
       for (final source in next.items) {
         keys.add((source.plugin, source.handle, source.expires));
         _card(source);
       }
       _cards.removeWhere((key, _) => !keys.contains(key));
-      if (dirty && update != core.WorkspaceUpdate.restore && update != core.WorkspaceUpdate.gap) changed();
+      if (effect.notify) changed();
     }
     return next;
   }

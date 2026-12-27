@@ -143,7 +143,17 @@ class ListPlugins {
   final _codes = <int, core.PluginCode>{};
   int _codeVersion = 0;
 
-  MessageFacts _judged(Conversation c, MessageFacts facts) => c.unread && _codes[c.id]?.protected == true ? facts.withCodeWaiting() : facts;
+  core.PluginRowState _row(Conversation c, {bool? archived}) {
+    final code = _codes[c.id];
+    return (archived: archived ?? c.archived, unread: c.unread, waiting: code?.waiting ?? false, protected: code?.protected ?? false);
+  }
+
+  MessageFacts _judged(Conversation c, MessageFacts facts) {
+    if (!_codes.containsKey(c.id)) return facts;
+    // A row already on screen may have been archived since the last sort.
+    final row = core.pluginSortRows([_row(c, archived: false)]).single;
+    return row.protect ? facts.withCodeWaiting() : facts;
+  }
 
   void dispose() {
     _gone = true;
@@ -153,10 +163,7 @@ class ListPlugins {
   // --- which section each conversation is in ------------------------------------------------------------------------
 
   List<Conversation>? _sortedOf;
-  int _sortedTags = -1;
-  int _sortedStamp = -1;
-  int _sortedChats = 0;
-  int _sortedCodes = -1;
+  core.PluginSortStamp? _sortedStamp;
   Sorted _sorted = Sorted.none;
 
   /// Each chat on another network sorted with the texts (Signal's, Telegram's), by its key (`network:chat`): the
@@ -189,28 +196,29 @@ class ListPlugins {
       for (final s in sections) if (s.section.filter) shown(s),
       for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing, networkSpam[c.key])
     ]);
-    if (identical(all, _sortedOf) && _sortedTags == tags.version && _sortedStamp == store.stamp && _sortedChats == chatsSeen && _sortedCodes == _codeVersion) return _sorted;
+    final stamp = (tags: tags.version, choices: store.stamp, chats: chatsSeen, codes: _codeVersion);
+    final plan = core.pluginSortPlan(
+      previous: identical(all, _sortedOf) ? _sortedStamp : null,
+      current: stamp, builtin: [for (final s in sections) s.plugin.source == PluginSource.builtIn],
+      muted: store.read(mutedKey) != null,
+    );
+    if (plan.reuse) return _sorted;
     _sortedOf = all;
-    _sortedTags = tags.version;
-    _sortedStamp = store.stamp;
-    _sortedChats = chatsSeen;
-    _sortedCodes = _codeVersion;
+    _sortedStamp = stamp;
+    if (!plan.classify) return _sorted = Sorted.none;
     final views = <String, Map<int, PluginSection>>{};
-    final tabs = [for (final s in sections)
-      if (s.plugin.source != PluginSource.builtIn) s];
-    // With no section there is nothing to sort, unless a plugin that is now off left conversations muted.
-    if (sections.isEmpty && store.read(mutedKey) == null) return _sorted = Sorted.none;
+    final tabs = [for (final i in plan.tabs) sections[i]];
     final at = <int, PluginSection>{};
     final texts = <core.PluginTally>[];
     final listed = <core.PluginThread>[];
-    for (final c in all) {
-      if (c.archived) continue;
+    for (final row in core.pluginSortRows(all.map(_row).toList())) {
+      final c = all[row.index];
       final facts = tags.facts(c.id);
       final also = <String>[];
       PluginSection? s;
       if (facts != null) {
-        if (!c.unread && _codes[c.id]?.waiting == true) _code(facts, 'read');
-        final judged = _judged(c, facts);
+        if (row.clear) _code(facts, 'read');
+        final judged = row.protect ? facts.withCodeWaiting() : facts;
         s = registry.sectionOf(judged, tags.of(c.id), store, among: sections);
         listed.add((thread: c.id, section: s?.id));
         if (s != null) {
@@ -316,8 +324,8 @@ class ListPlugins {
   /// those no section has (Personal & other). For the header's buttons (the Cleaner).
   List<ListGroup> groups(List<Conversation> all) {
     final sections = {for (final s in _sorted.sections) s.id: s};
-    final groups = core.pluginGroups(sections.keys.toList(), [
-      for (final c in all) if (!c.archived) (thread: c.id, section: _sorted.at[c.id]?.id),
+    final groups = core.pluginActiveGroups(sections.keys.toList(), [
+      for (final c in all) (thread: c.id, section: _sorted.at[c.id]?.id, archived: c.archived),
     ]);
     return [
       for (final g in groups)
@@ -487,7 +495,7 @@ class ListPlugins {
     for (final b in asked) {
       final action = b.action;
       String step(bool? checked) => core.pluginIncomingStep(
-        action: action is MarkRead ? 'read' : action is MuteNotification ? 'mute' : 'move',
+        action: _action(action),
         builtin: b.plugin.source == PluginSource.builtIn, waiting: _codes[facts.thread]?.waiting ?? false,
         checked: checked, already: facts.muted, raw: store.read(mutedKey) ?? '', thread: facts.thread,
       );
@@ -522,6 +530,8 @@ class ListPlugins {
     if (reread && !_gone) await refresh();
   }
 
+  static String _action(IncomingAction action) => action is MarkRead ? 'read' : action is MuteNotification ? 'mute' : 'move';
+
   /// Whether [b]'s plugin would ask [b]'s action for each of [unread] as it came, each judged as [facts]' newest words
   /// were: then marking the conversation read, or taking its notification away, does to each text what it was agreed
   /// to do as that text came ("Can mark Receipts texts as read as they come"), and to nothing else.
@@ -529,7 +539,10 @@ class ListPlugins {
     for (final words in unread) {
       final each = facts.withText(words);
       final asked = registry.incoming(each, registry.classify(each, store), store);
-      if (!asked.any((x) => identical(x.plugin, b.plugin) && (b.action is MarkRead ? x.action is MarkRead : x.action is MuteNotification))) return false;
+      final requested = core.pluginRequested(_action(b.action), [
+        for (final x in asked) (same: identical(x.plugin, b.plugin), action: _action(x.action)),
+      ]);
+      if (!requested) return false;
     }
     return true;
   }

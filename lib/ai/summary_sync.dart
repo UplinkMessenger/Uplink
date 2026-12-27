@@ -46,7 +46,8 @@ class SummarySync extends ChangeNotifier {
     _keysIn = language;
     final input = (kind, lines), kept = _keys.remove(input) ?? _hash(kind, lines);
     _keys[input] = kept;
-    if (_keys.length > _mostKeys) _keys.remove(_keys.keys.first);
+    final drop = core.recapTrimCache(_keys.length, true);
+    if (drop != 0) _keys.remove(_keys.keys.first);
     return kept;
   }
 
@@ -54,7 +55,6 @@ class SummarySync extends ChangeNotifier {
   // every change, and most say what they said. Room for more than a dashboard's cards and a chat's sections together:
   // with less, going through them in turn would let go of each just before it is asked for.
   static final _keys = <(SummaryKind, String), String>{};
-  static final _mostKeys = core.recapLimits().keys;
   static String? _keysIn;
 
   static String _hash(SummaryKind kind, String lines) {
@@ -66,7 +66,7 @@ class SummarySync extends ChangeNotifier {
   @visibleForTesting
   static int debugKeys = 0;
 
-  static const _kind = 'summary-batch';
+  static final _kind = core.recapLocalSettings().batch;
   static final desktopGrace = Duration(milliseconds: core.recapLimits().grace);
   final bool desktop;
   final AppCore? host;
@@ -100,8 +100,9 @@ class SummarySync extends ChangeNotifier {
   bool get _sameModel => _config?.model == (Qwen.instance.summaryModel?.name ?? 'system');
   bool get sending => _current && _mailbox?.sending == true;
   bool get receiving => _current && _mailbox?.receiving == true;
-  bool get hasReceived => receiving && _rows.values.any((row) => row.received);
-  bool get hasMap => receiving && _rows.values.any((row) => row.received && row.kind == SummaryKind.chatMap.name);
+  bool _received = false, _maps = false;
+  bool get hasReceived => receiving && _received;
+  bool get hasMap => receiving && _maps;
 
   void start(AppState app) {
     if (identical(_app, app)) return;
@@ -152,6 +153,7 @@ class SummarySync extends ChangeNotifier {
     _config = null;
     _mailbox = null;
     _rows.clear();
+    _received = _maps = false;
     _cancel();
   }
 
@@ -186,10 +188,12 @@ class SummarySync extends ChangeNotifier {
       model: Qwen.instance.summaryModel?.name ?? 'system',
       front: _pace.mayRunAutomatic,
     );
-    final same = _seat != null && _owner == owner && config.model == _config?.model;
-    if (same && config == _config) return;
+    final connection = core.recapConnection((
+      old: _owner, owner: owner, attached: _seat != null, model: _config?.model, next: config.model, same: config == _config,
+    ));
+    if (connection == core.RecapConnection.same) return;
     final mailbox = core.recapMailbox(owner: owner ?? '', desktop: desktop, summaries: config.summaries, shared: config.shared);
-    if (same) {
+    if (connection == core.RecapConnection.choose) {
       _mailbox = mailbox;
       _config = config;
       unawaited(_seat!.running.recapChoose(_session, config));
@@ -217,30 +221,35 @@ class SummarySync extends ChangeNotifier {
     _feed = seat.running.recapRows().listen((update) {
       if (update.session != _session || !_current) return;
       if (update.reset) _rows.clear();
-      for (final row in update.rows) {
-        if (row.answer == null) {
-          _rows.remove(row.name);
-        } else {
-          _rows[row.name] = row;
-        }
+      for (final name in update.removed) {
+        _rows.remove(name);
       }
-      final task = update.queued == 0 && update.working == null ? null : _requests.values.firstOrNull?.task;
+      for (final row in update.rows) {
+        _rows[row.name] = row;
+      }
+      _received = update.received;
+      _maps = update.maps;
+      final task = update.busy ? _requests.values.firstOrNull?.task : null;
       _pace.show(task, update.queued, _active != null, waiting: update.waiting);
-      if (update.reset || update.rows.isNotEmpty) notifyListeners();
+      if (update.notify) notifyListeners();
     });
   }
 
-  String? byKey(SummaryKind kind, String id) {
+  String? _answer(SummaryKind kind, String id, {required bool remote}) {
     final row = _rows[id];
-    return _sameModel && receiving && row?.received == true && row!.kind == kind.name ? row.answer : null;
+    if (row == null) return null;
+    final visible = core.recapVisible((
+      current: _current, model: _sameModel, receiving: _mailbox?.receiving == true, remote: remote,
+      received: row.received, kind: row.kind, expected: kind.name,
+    ));
+    return visible ? row.answer : null;
   }
+
+  String? byKey(SummaryKind kind, String id) => _answer(kind, id, remote: true);
 
   String? lookup(SummaryKind kind, String lines) => byKey(kind, key(kind, lines));
 
-  String? cached(SummaryKind kind, String name) {
-    final row = _rows[name];
-    return _current && _sameModel && row?.kind == kind.name && !row!.received ? row.answer : null;
-  }
+  String? cached(SummaryKind kind, String name) => _answer(kind, name, remote: false);
 
   void save(SummaryKind kind, String name, String? text) {
     if (text == null || text.isEmpty) return;
@@ -267,10 +276,13 @@ class SummarySync extends ChangeNotifier {
   }
 
   void heard(Received packet) {
-    final kind = packet.envelope.kind;
-    if (!packet.sealed || (kind != _kind && kind != OwnRoom.helloKind) || packet.peer.id != _account()) return;
+    final action = core.recapIncoming(
+      kind: packet.envelope.kind, hello: OwnRoom.helloKind, sealed: packet.sealed, sender: packet.peer.id, account: _account(),
+    );
+    if (action == core.RecapIncoming.ignore) return;
     _refresh();
-    unawaited(_seat!.running.recapHeard(session: _session, from: packet.peer.id, body: kind == _kind ? jsonEncode(packet.envelope.body) : null));
+    final body = action == core.RecapIncoming.batch ? jsonEncode(packet.envelope.body) : null;
+    unawaited(_seat!.running.recapHeard(session: _session, from: packet.peer.id, body: body));
   }
 
   Future<String?> ask(String text, SummaryKind kind, ProfileTask task, Future<String?> Function(core.RecapJob, bool Function()) generate,
@@ -281,7 +293,7 @@ class SummarySync extends ChangeNotifier {
     final language = SummaryLanguage.code;
     // A change of producer invalidates the answer, but the original ticket
     // still has to be settled so callers can advance to the new producer.
-    bool current() => _sameModel && (kind == SummaryKind.actions || SummaryLanguage.code == language) && (wanted?.call() ?? true);
+    bool current() => _sameModel && core.recapCompatible(kind == SummaryKind.actions, SummaryLanguage.code == language) && (wanted?.call() ?? true);
     final request = _Waiting(key(kind, text), task, generate, current);
     _requests[id] = request;
     try {
@@ -315,13 +327,18 @@ class SummarySync extends ChangeNotifier {
     final running = _seat!.running;
     bool current() => job.session == _session && _current && _seat != null;
     final asking = _requests.entries.where((e) => e.value.name == job.name).toList();
-    for (final entry in asking.where((e) => !e.value.live)) {
+    core.RecapWaiters waiters() => core.recapWaiters([for (final item in asking) item.value.live]);
+    final plan = waiters();
+    for (final index in plan.cancelled) {
+      final entry = asking[index];
       finish(job.session, entry.key, null);
       await running.recapCancel(job.session, entry.key);
     }
     if (!current()) return;
-    final request = asking.map((e) => e.value).where((e) => e.live).firstOrNull;
-    if (request == null) return;
+    // A different widget may have closed while cancellation was in flight.
+    final selected = (plan.cancelled.isEmpty ? plan : waiters()).selected;
+    if (selected == null) return;
+    final request = asking[selected].value;
     for (final item in asking) {
       item.value.endWait(empty: true);
     }

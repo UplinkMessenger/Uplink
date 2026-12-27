@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../circles/circles.dart';
@@ -67,10 +68,12 @@ class CallMediaRuntime extends ChangeNotifier {
   }
 
   bool _eligible(PackPlugin plugin) {
-    if (_ended || !stillHere() || plugin.paused || plugin.pack.tool?.usesCall != true) {
+    if (!core.pluginCallEligible(
+      ended: _ended, current: stillHere(), paused: plugin.paused, calls: plugin.pack.tool?.usesCall ?? false,
+      development: plugin.source == PluginSource.dev, mode: store.read('dev_mode'),
+    )) {
       return false;
     }
-    if (plugin.source == PluginSource.dev && store.read('dev_mode') != 'on') return false;
     final inCircle = session.channel.circle != null;
     return registry.isOnIn(plugin, store, inCircle: inCircle, circleOn: inCircle && circleAllows(plugin));
   }
@@ -89,8 +92,7 @@ class CallMediaRuntime extends ChangeNotifier {
       _grants.putIfAbsent(p, Object.new);
     }
     final on = _musicOn();
-    if (changed || _wasOn != on) {
-      final request = on && !_wasOn;
+    if (core.pluginMediaRefresh(changed: changed, previous: _wasOn, on: on) case final request?) {
       _wasOn = on;
       music.refreshAccess(requestState: request);
       notifyListeners();
@@ -110,18 +112,14 @@ class CallMediaRuntime extends ChangeNotifier {
   }
 
   BoardSound? _resolve(String sender, String key) {
-    if (_ended || !stillHere() || key.length > 71) return null;
-    final parts = key.split(':');
-    if (parts.length != 3 || parts.first != 'pad' || parts[1].length != 64) return null;
-    final index = int.tryParse(parts.last);
-    if (index == null || index < 0 || '$index' != parts.last) return null;
-    if (sender != session.route.me && !session.members.containsKey(sender)) return null;
-    if (!music.maySpeak(sender)) return null;
+    if (_ended || !stillHere()) return null;
+    final input = core.pluginPadRead(key: key, own: sender == session.route.me, member: session.members.containsKey(sender));
+    if (input == null || !music.maySpeak(sender)) return null;
     for (final plugin in _grants.keys) {
-      if (plugin.digest != parts[1] || !_eligible(plugin) || !plugin.pack.permissions.contains(PackPermission.sounds)) continue;
+      if (plugin.digest != input.digest || !_eligible(plugin) || !plugin.pack.permissions.contains(PackPermission.sounds)) continue;
       final pads = plugin.pack.tool!.pads;
-      if (index >= pads.length) return null;
-      final pad = pads[index];
+      if (input.index >= pads.length) return null;
+      final pad = pads[input.index];
       return BoardSound(id: key, name: pad.label, emoji: '🔊', pad: pad);
     }
     return null;
@@ -154,8 +152,11 @@ class CallMediaGrant {
   bool _may(PackPermission permission) => active() && plugin.pack.permissions.contains(permission);
 
   String? pad(int index) {
-    if (!_may(PackPermission.sounds) || index < 0 || index >= plugin.pack.tool!.pads.length) return 'Sound unavailable.';
-    return _board.pressPad('pad:${plugin.digest}:$index');
+    final key = core.pluginPadKey(
+      digest: plugin.digest, index: index, count: plugin.pack.tool!.pads.length,
+      active: active(), sounds: plugin.pack.permissions.contains(PackPermission.sounds),
+    );
+    return key == null ? 'Sound unavailable.' : _board.pressPad(key);
   }
 
   int get soundVolume => _board.volume;
@@ -168,11 +169,24 @@ class CallMediaGrant {
     if (_may(PackPermission.sounds)) _board.setQuiet(!quiet);
   }
 
-  bool get musicAllowed => _may(PackPermission.music);
-  bool get canChoose => musicAllowed && _music.mayChoose;
-  bool get canStart => _may(PackPermission.dj) && canChoose && _music.canDj && !_music.starting && _music.dj == null;
-  bool get mine => musicAllowed && _music.mine;
-  bool get live => musicAllowed && _music.dj != null;
+  // Looking up the desktop player can open a platform adapter. Only ask
+  // for it when checking Start, while the grant still belongs to this call.
+  core.PluginMusicAccess _musicAccess({bool player = false}) {
+    final valid = active();
+    return core.pluginMusicAccess((
+      active: valid, music: plugin.pack.permissions.contains(PackPermission.music),
+      dj: plugin.pack.permissions.contains(PackPermission.dj), choose: valid && _music.mayChoose,
+      supported: valid && player && _music.canDj, starting: _music.starting, live: _music.dj != null, mine: _music.mine,
+    ));
+  }
+
+  core.PluginMusicAccess get _access => _musicAccess();
+
+  bool get musicAllowed => _access.allowed;
+  bool get canChoose => _access.choose;
+  bool get canStart => _musicAccess(player: true).start;
+  bool get mine => _access.mine;
+  bool get live => _access.live;
   int get volume => _music.volume;
   void changeVolume(int by) {
     if (musicAllowed) _music.setVolume(volume + by);
@@ -192,19 +206,18 @@ class CallMediaGrant {
   }
 
   List<QueuedSong> get queue => musicAllowed ? _music.state?.next ?? const [] : const [];
-  bool mayRemove(QueuedSong item) => canChoose && queue.contains(item) && _music.mayRemove(item);
+  bool mayRemove(QueuedSong item) => core.pluginMusicRemove(access: _access, present: queue.contains(item), allowed: _music.mayRemove(item));
   void remove(QueuedSong item) {
     if (mayRemove(item)) _music.remove(item.id);
   }
 
   void moveUp(QueuedSong item) {
-    if (!mine || !canChoose) return;
-    final place = queue.indexOf(item);
-    if (place > 0) _music.move(item.id, place - 1);
+    final place = core.pluginMusicMove(_access, queue.indexOf(item));
+    if (place != null) _music.move(item.id, place);
   }
 
   Future<String?> add(String value) async {
-    if (!canChoose || !live) return 'Join a live music queue with permission to speak.';
+    if (!_access.controls) return 'Join a live music queue with permission to speak.';
     final id = songIn(value).id;
     if (id == null) return pasteASong;
     final target = _music.dj;
@@ -212,11 +225,11 @@ class CallMediaGrant {
   }
 
   void toggle() {
-    if (canChoose && live) _music.toggle();
+    if (_access.controls) _music.toggle();
   }
 
   void skip() {
-    if (canChoose && live) _music.skip();
+    if (_access.controls) _music.skip();
   }
 
   Future<String?> start() async {

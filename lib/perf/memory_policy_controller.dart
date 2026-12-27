@@ -179,11 +179,11 @@ class MemoryPolicyController {
   }
 
   bool _setTier(MemoryTier next) {
-    final clamped = _forcedLowMemory && next == MemoryTier.normal ? MemoryTier.saving : next;
-    final changed = _tier.value != clamped;
+    // memoryReading already applies the forced ceiling on sample and timer recovery.
+    final changed = _tier.value != next;
     _budget = null;
-    _tier.value = clamped;
-    _constrained.value = _forcedLowMemory || clamped != MemoryTier.normal;
+    _tier.value = next;
+    _constrained.value = next != MemoryTier.normal;
     return changed;
   }
 }

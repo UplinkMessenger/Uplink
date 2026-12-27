@@ -48,21 +48,21 @@ final class PackProgram {
 
   final Uint8List bytes;
   late final String digest = sha256Hex(bytes);
-  final _lines = <bool, List<String>>{};
-  List<String> lines(String here) {
+  final _disclosures = <bool, core.PackDisclosures>{};
+  core.PackDisclosures disclosures(String here) {
     final phone = here == 'phone';
-    List<String>? read(Uint8List? package) => core.packLines(digest: digest, package: package, phone: phone);
-    return _lines[phone] ??= read(null) ?? read(bytes) ?? const [];
+    core.PackDisclosures? read(Uint8List? package) => core.packDisclosures(digest: digest, package: package, phone: phone);
+    return _disclosures[phone] ??= read(null) ?? read(bytes) ?? (codes: const <String>[], host: null, link: null, adds: const <core.PackField>[]);
   }
 }
 
 /// The core decides which lines apply to this copy. The app supplies their words and icons.
 List<PluginReach> packReaches(PluginPack pack, {String? here}) {
   final at = here ?? packHere();
-  final lines = PackProgram.of(pack).lines(at);
-  final has = lines.contains;
-  if (lines.isEmpty) return const [];
-  if (lines.first.startsWith('spaces ')) {
+  final plan = PackProgram.of(pack).disclosures(at);
+  final has = plan.codes.contains;
+  if (plan.codes.isEmpty) return const [];
+  if (has('spaces')) {
     return [
       const PluginReach(Lucide.bookmark, 'Private spaces on this device', 'Organise selected Slack and Discord channels locally. The plugin cannot read or send messages.'),
       if (has('spaces.quiet')) const PluginReach(Lucide.bell, 'Mute notifications for channels you choose'),
@@ -80,8 +80,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
       PluginReach(Lucide.lock, 'Encrypted with your friend', 'The recipient can save the coordinates. Loading street tiles reveals the viewed area to OpenStreetMap. The plugin cannot read your location.'),
     ];
   }
-  if (lines.first.startsWith('pictures ')) {
-    final host = lines.first.split(' ')[1];
+  if (plan.host case final host?) {
     return [
       PluginReach(Lucide.globe, 'Your prompt goes to ${pack.name}', 'Generating an image sends your prompt and format to $host and can use credits. Uplink keeps messages and contacts out of the request.'),
       const PluginReach(Lucide.keyRound, 'Connect on this device', 'Uplink keeps credentials on this device. The package cannot read them.'),
@@ -107,7 +106,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
     return [
       if (has('tool.call')) ...[
         const PluginReach(Lucide.puzzle, 'Works in the current call', 'Requires local approval. In a circle, an admin must enable the exact same file. No microphone, account credentials or chat history.'),
-        if (lines.any((s) => s.startsWith('tool.sounds ')))
+        if (has('tool.sounds'))
           const PluginReach(Lucide.megaphone, 'Plays short sounds for people in the call', 'Only when you press a pad. Each person needs the same plugin and can mute sounds.'),
         if (has('tool.music'))
           const PluginReach(
@@ -128,7 +127,6 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
       PluginReach(Lucide.shieldCheck, 'Uses only the fields you fill in', 'No history, accounts, network access or background rules.'),
     ];
   }
-  final link = lines.where((s) => s.startsWith('texts.link ')).firstOrNull;
   return [
     // Without Contacts no number has a name, and a stranger can't be told from a contact: it then reads nothing.
     PluginReach(
@@ -159,7 +157,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
       const PluginReach(Lucide.bell, 'Can silence notifications', 'Only texts in its own tabs and kinds, once you switch that on in its settings. Each one\'s notification is taken away as it comes.'),
     if (has('texts.copy')) const PluginReach(Lucide.copy, 'Copies to your clipboard when you ask', 'Only when you press its button.'),
     if (has('texts.write')) const PluginReach(Lucide.pencil, 'Writes a reply for you to send', 'Only when you press its button. Nothing is sent until you send it.'),
-    if (link != null) PluginReach(Lucide.link, 'Opens ${link.substring(11)} in your browser', 'Only when you press its button. The address never changes, and nothing from your texts goes with it.'),
+    if (plan.link case final link?) PluginReach(Lucide.link, 'Opens $link in your browser', 'Only when you press its button. The address never changes, and nothing from your texts goes with it.'),
     const PluginReach(Lucide.shieldCheck, 'Can\'t reach the internet', 'It has no way to send anything over the internet itself. A button you press can open its page in your browser or copy words to your clipboard.'),
   ];
 }
@@ -169,40 +167,31 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
 /// then its settings.
 List<String> packAdds(PluginPack pack, {String? here}) {
   final at = here ?? packHere();
-  final lines = PackProgram.of(pack).lines(at);
-  final has = lines.contains;
-  Iterable<String> values(String code) => lines.where((s) => s.startsWith('$code ')).map((s) => s.substring(code.length + 1));
-  if (lines.isEmpty) return const [];
-  if (lines.first.startsWith('spaces ')) return ['Workspace sidebar · ${values('spaces').first}'];
-  if (has('core drop')) return const ['Drop in Plugin settings', 'Drop in the friend attachment menu', 'Receive Drop keyboard shortcut'];
-  if (has('core sharelocation')) return const ['Share Location pin in the friend chatbar', 'Recent pins in Plugin settings'];
-  if (lines.first.startsWith('pictures ')) return ['Image service account in Plugin settings', 'Create images, stickers and reaction pictures in supported chats'];
-  if (has('core vault')) return const ['Uplink Vault in Plugin settings', 'Share secret in the chat bar'];
-  if (has('effects')) return const ['Typing effects in chats'];
-  String field(String value) {
-    final parts = value.split(' ');
-    return "${parts.skip(2).join(' ')} · ${parts[0]} · ${parts[1]}";
-  }
-
   return [
-    for (final slot in values('tool.in')) 'A button in ${ToolSlot.values.firstWhere((s) => s.wire == slot).label}',
-    for (final count in values('tool.sounds')) '$count sound pads',
-    if (has('tool.music')) 'Shared music controls in circle calls',
-    if (has('form')) 'A Slack or Discord composer form',
-    for (final name in values('form.field')) field(name),
-    if (has('texts.card')) 'A card under matching messages',
-    for (final label in values('texts.tab')) 'A $label tab in the list',
-    for (final label in values('texts.filter')) 'A kind in the list\'s filter: $label',
-    if (has('texts.in list.conversation.menu')) 'Choices in a conversation\'s menu in the list',
-    if (has('texts.in conversation.header')) 'A button in a conversation\'s header',
-    if (has('texts.in conversation.message.menu')) 'Choices in a message\'s menu',
-    for (final line in values('texts.come'))
-      if (line == 'elsewhere')
-        'On your phone it can also mark read or silence texts as they come; not on this $at.'
-      else if (line.startsWith('markread '))
-        'Can mark ${line.substring(9)} texts as read as they come, once you switch it on'
-      else if (line.startsWith('mute '))
-        'Can silence ${line.substring(5)} texts as they come, once you switch it on',
-    if (has('settings')) 'Settings of its own, on its page',
+    for (final (:name, :value) in PackProgram.of(pack).disclosures(at).adds)
+      ...switch (name) {
+        'spaces' => ['Workspace sidebar · $value'],
+        'core drop' => const ['Drop in Plugin settings', 'Drop in the friend attachment menu', 'Receive Drop keyboard shortcut'],
+        'core sharelocation' => const ['Share Location pin in the friend chatbar', 'Recent pins in Plugin settings'],
+        'pictures' => const ['Image service account in Plugin settings', 'Create images, stickers and reaction pictures in supported chats'],
+        'core vault' => const ['Uplink Vault in Plugin settings', 'Share secret in the chat bar'],
+        'effects' => const ['Typing effects in chats'],
+        'tool.in' => ['A button in ${ToolSlot.values.firstWhere((s) => s.wire == value).label}'],
+        'tool.sounds' => ['$value sound pads'],
+        'tool.music' => const ['Shared music controls in circle calls'],
+        'form' => const ['A Slack or Discord composer form'],
+        'form.field' => [value],
+        'texts.card' => const ['A card under matching messages'],
+        'texts.tab' => ['A $value tab in the list'],
+        'texts.filter' => ['A kind in the list\'s filter: $value'],
+        'texts.in list.conversation.menu' => const ['Choices in a conversation\'s menu in the list'],
+        'texts.in conversation.header' => const ['A button in a conversation\'s header'],
+        'texts.in conversation.message.menu' => const ['Choices in a message\'s menu'],
+        'elsewhere' => ['On your phone it can also mark read or silence texts as they come; not on this $at.'],
+        'markread' => ['Can mark $value texts as read as they come, once you switch it on'],
+        'mute' => ['Can silence $value texts as they come, once you switch it on'],
+        'settings' => const ['Settings of its own, on its page'],
+        _ => const <String>[],
+      },
   ];
 }

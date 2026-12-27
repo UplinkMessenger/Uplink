@@ -62,7 +62,6 @@ class LocalAi {
   bool? _here;
 
   final Map<String, Future<List<String>?>> _replies = {};
-  static final _kept = core.recapLocalSettings().cache;
 
   Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted, String? transcript}) async {
     final test = debugCalls;
@@ -205,11 +204,7 @@ class LocalAi {
     bool current() => profile.running && profile.model == Qwen.instance.summaryModel && profile.ollama == Qwen.instance.usingOllama;
     for (var i = 0; i < ProfileSession.trials; i++) {
       if (!current()) return ProfileEnd.changedModel;
-      final chat = 'Alex: Is the train to the coast still leaving from platform ${i + 1}?\n'
-          'You: The departure board just changed.\n'
-          'Alex: It now says platform ${i + 4} at 10:30.\n'
-          'You: I can bring the tickets.\n'
-          'Alex: Can you meet me by the ticket office ten minutes before departure?';
+      final chat = core.recapTrialMessage(i);
       await _generate(chat, SummaryKind.tldr, ProfileTask.trial, current);
       if (!current()) return ProfileEnd.changedModel;
     }
@@ -227,8 +222,9 @@ class LocalAi {
     unawaited(f.then((answer) {
       if (answer == null && identical(kept[key], f)) kept.remove(key);
     }));
-    while (kept.length > _kept) {
-      kept.remove(kept.keys.first);
+    final drop = core.recapTrimCache(kept.length, false);
+    for (final old in kept.keys.take(drop).toList()) {
+      kept.remove(old);
     }
     return f;
   }

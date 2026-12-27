@@ -270,7 +270,7 @@ class Analytics {
     void ready() {
       if (_generation != generation || !enabled) return;
       final elapsed = now().difference(began).inMilliseconds;
-      if (elapsed >= 0 && elapsed < 600000) capture(UsageEvent.firstFrame, {'first_frame_ms': elapsed});
+      if (core.usageElapsed(elapsed)) capture(UsageEvent.firstFrame, {'first_frame_ms': elapsed});
     }
     if (splashGone != null) {
       unawaited(splashGone.then((_) => ready()));
@@ -379,20 +379,28 @@ class Analytics {
     final generation = _generation;
     final tracking = enabled && !_unopened;
     final owner = _named;
+    core.UsageDelivery delivery(bool accepted) => core.usageDelivery(
+      tracking: tracking, current: generation == _generation, owner: owner == _named, accepted: accepted,
+    );
     bool accepted;
     try {
       accepted = await send();
     } catch (error) {
-      if (tracking && generation == _generation && owner == _named) {
+      if (delivery(false) == core.UsageDelivery.failed) {
         capture(UsageEvent.messageFailed, {...props, 'error': _errorKind(error)});
       }
       rethrow;
     }
-    if (!tracking || generation != _generation || owner != _named) {
-      if (accepted) heard?.call(UsageEvent.messageSent);
-      return;
+    switch (delivery(accepted)) {
+      case core.UsageDelivery.skip:
+        return;
+      case core.UsageDelivery.local:
+        heard?.call(UsageEvent.messageSent);
+      case core.UsageDelivery.sent:
+        capture(UsageEvent.messageSent, props);
+      case core.UsageDelivery.failed:
+        capture(UsageEvent.messageFailed, {...props, 'error': 'refused'});
     }
-    capture(accepted ? UsageEvent.messageSent : UsageEvent.messageFailed, {...props, if (!accepted) 'error': 'refused'});
   }
 
   /// Records [event], with [props] beside it: kept to send with the next batch.
@@ -736,7 +744,7 @@ class Analytics {
   /// [shown] where it is one of the app's own words, in English whatever language it is drawn in; null for anything
   /// else, which is what someone wrote or is called.
   String? ownWord(String? shown) {
-    if (shown == null || shown.isEmpty || shown.length > 60) return null;
+    if (shown == null || shown.isEmpty || shown.length > _options.label) return null;
     final english = Words.instance.englishOf(shown);
     return _ownWords.contains(english) ? english : null;
   }
@@ -754,7 +762,7 @@ class Analytics {
     var steps = 0;
     context.visitAncestorElements((a) {
       final Object x = a.widget;
-      if (x is Overlay || x is Navigator || ++steps > 40) return false;
+      if (x is Overlay || x is Navigator || ++steps > _options.parents) return false;
       if (x is UsageLabeled) {
         found = ownWord(x.usageLabel);
         return false;
@@ -767,14 +775,10 @@ class Analytics {
   // --- naming where a press was, and which page is open, never by what they show --------------------------------
 
   /// The kit's own widgets and Flutter's, which say nothing of where in the app a press was.
-  static final _plumbing = _options.controls.toSet();
-
-  static bool _isPlumbing(String name) =>
-      name.startsWith('Glacier') || name.startsWith('_Glacier') || _plumbing.contains(name);
-
+  static final _classes = <Type, String?>{};
   static String? _nameOf(Widget w) {
-    final n = w.runtimeType.toString().split('<').first;
-    return n.startsWith('minified:') ? null : n;
+    final type = w.runtimeType;
+    return _classes.putIfAbsent(type, () => core.usageWidget(type.toString()));
   }
 
   /// The nearest of the app's own widgets around the control that was pressed: `_ComposerBar`, `CircleSettings`.
@@ -790,7 +794,7 @@ class Analytics {
       }
       if (w is StatelessWidget || w is StatefulWidget) {
         final n = _nameOf(w);
-        if (n != null && !_isPlumbing(n)) {
+        if (n != null) {
           found = n;
           return false;
         }
@@ -815,7 +819,7 @@ class Analytics {
     var firstAt = 0;
     final queue = <Element>[];
     root.visitChildElements(queue.add);
-    for (var i = 0; i < queue.length && i < 240; i++) {
+    for (var i = 0; i < queue.length && i < _options.widgets; i++) {
       final w = queue[i].widget;
       final Object page = w;
       // One that has no name of its own to give (a titled page whose title is someone's name) is passed by.
@@ -825,13 +829,13 @@ class Analytics {
       if (w is Navigator) continue;
       if (first == null && (w is StatelessWidget || w is StatefulWidget)) {
         final n = _nameOf(w);
-        if (n != null && !_isPlumbing(n)) {
+        if (n != null) {
           first = n;
           firstAt = i;
         }
       }
       // A page names itself at its top: past the first of the app's own widgets, only a little further is looked.
-      if (first != null && i > firstAt + 60) break;
+      if (first != null && i > firstAt + _options.extra) break;
       queue[i].visitChildElements(queue.add);
     }
     return classToo ? (first ?? route.settings.name) : null;
@@ -1079,19 +1083,17 @@ class AnalyticsWatch extends NavigatorObserver {
   /// The route on top of this watch's Navigator.
   Route<dynamic>? get top => _stack.lastOrNull;
 
-  static bool _isSheet(Route<dynamic> r) => r is PopupRoute || (r is ModalRoute && !r.opaque);
-
   void _changed() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final a = Analytics.instance;
-      final sheet = _stack.lastWhere((r) => !r.isFirst && _isSheet(r) && r.isActive, orElse: () => _none);
-      a.sheetShows(layer, identical(sheet, _none) ? null : _named(sheet, 'sheet'));
-      // The page: the topmost route that covers what is under it.
-      final page = _stack.lastWhere((r) => r.isActive && (r.isFirst || !_isSheet(r)), orElse: () => _none);
-      // A Navigator's first route is its floor: the app's frame, the empty pane, the list of conversations. What is
-      // drawn there says so itself ([UsageScreen]), since it changes with no route coming or going.
-      if (identical(page, _none) || page.isFirst) return a.layerShows(layer, null);
-      a.layerShows(layer, _named(page, 'page'));
+      final layers = core.usageLayers([
+        for (final r in _stack) (
+          first: r.isFirst, active: r.isActive, popup: r is PopupRoute, transparent: r is ModalRoute && !r.opaque,
+        ),
+      ]);
+      final sheet = layers.sheet, page = layers.page;
+      a.sheetShows(layer, sheet == null ? null : _named(_stack[sheet], 'sheet'));
+      a.layerShows(layer, page == null ? null : _named(_stack[page], 'page'));
     });
   }
 
@@ -1099,8 +1101,6 @@ class AnalyticsWatch extends NavigatorObserver {
     final n = Analytics.screenOf(r);
     return n.isEmpty ? otherwise : n;
   }
-
-  static final Route<dynamic> _none = PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox());
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {

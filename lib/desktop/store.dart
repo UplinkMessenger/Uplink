@@ -43,12 +43,13 @@ class DeskStore implements LinkStore {
   /// A local `flutter build macos --release` is still signed ad hoc. Decide once
   /// before opening any store, including the helpers that use [defaultDir].
   static Future<DeskStore> forLaunch({required bool macOS, String? folder, bool keychain = const bool.fromEnvironment('GHOST_DESK_KEYCHAIN', defaultValue: kReleaseMode)}) async {
-    final localMac = macOS && (!keychain || !await MacPlatform.hasSigningTeam());
+    final signing = core.deskSigning(mac: macOS, keychain: keychain, signed: macOS && keychain && await MacPlatform.hasSigningTeam());
+    final localMac = signing.local;
     final profile = DeskProfile.resolve(folder: folder, localMac: localMac);
     if (profile.isolated) await profile.ensureAccessible();
     DeskProfile.localMac = localMac;
     DeskProfile.activate(profile);
-    return DeskStore(profile.dataDir, keychain: keychain && !localMac, profile: profile);
+    return DeskStore(profile.dataDir, keychain: signing.vault, profile: profile);
   }
 
   /// A preview without the Keychain needs its own profile. Otherwise it could
@@ -127,17 +128,18 @@ class DeskStore implements LinkStore {
   /// [fold]: marks go into the snapshot itself, as a version from before their overlay keeps them.
   Future<void> _persist(Map<String, String> value, {bool fold = false}) async {
     final previous = _committed;
-    if (!_torn && !(fold && _marked) && previous != null && previous.length == value.length &&
-        value.keys.every((key) => previous[key] == value[key])) {
-      return;
-    }
-    await closeFolder();
-
     final base = _snapshot;
     final revision = _revision;
-    // Deletions and settings changes checkpoint the complete, newest map.
-    if (!_torn && base != null && revision != null && previous != null) {
-      final beside = await Bookkeeping.beside(revision: revision, base: base, kept: previous, now: value);
+    // Compare existing maps locally. Only changed data crosses the bridge.
+    final plan = core.deskPersist((
+      torn: _torn, fold: fold, marked: _marked, previous: previous != null,
+      same: previous != null && previous.length == value.length && value.keys.every((key) => previous[key] == value[key]),
+      base: base != null, revision: revision != null,
+    ));
+    if (plan == core.DeskPersist.skip) return;
+    await closeFolder();
+    if (plan == core.DeskPersist.delta) {
+      final beside = await Bookkeeping.beside(revision: revision!, base: base!, kept: previous!, now: value);
       final overlays = beside?.map((name, text) => MapEntry(name, utf8.encode(text)));
       final marks = overlays?['marks'];
       if (overlays != null && !core.deskFold(marks: marks?.length ?? 0, record: _size, quitting: fold, marked: _marked, torn: _torn)) {
@@ -152,9 +154,9 @@ class DeskStore implements LinkStore {
       }
     }
 
-    final next = value.keys.any((key) => Bookkeeping.activity(key) || !fold && Bookkeeping.mark(key))
-        ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes'
-        : null;
+    final next = core.deskRevision(
+      keys: value.keys.toList(), fold: fold, micros: DateTime.now().microsecondsSinceEpoch, process: pid, writes: _writes,
+    );
     final bytes = await core.settingsEncode(prefs: Bookkeeping.entries(value), revision: next, halves: _halves);
     await _replace(_prefs, bytes);
     _revision = next;
@@ -195,7 +197,6 @@ class DeskStore implements LinkStore {
   // Room cursors often arrive in several waves at launch. Combine these
   // small updates without changing the snapshot format that older releases
   // read. The first update starts a fixed deadline, even under steady traffic.
-  static final _prefsEvery = Duration(milliseconds: core.settingsDelay(''));
 
   Map<String, String>? _prefsNext;
   Completer<void>? _batch;
@@ -372,11 +373,16 @@ class DeskStore implements LinkStore {
   Future<void> savePrefs(Map<String, String> prefs, {String? changedKey}) {
     _prefsNext = Map.of(prefs);
     final batch = _batch ??= Completer<void>();
-    final delay = Duration(milliseconds: core.settingsDelay(changedKey ?? ''));
-    if (PlatformInfo.isMacOS && delay > _prefsEvery) {
-      if (_ordinary == null) _bookkeepingDeadline ??= Timer(delay, _commitBatch);
-    } else {
-      _ordinary ??= Timer(_prefsEvery, _commitBatch);
+    final plan = core.deskSaveTimer(
+      mac: PlatformInfo.isMacOS, key: changedKey, ordinary: _ordinary != null, bookkeeping: _bookkeepingDeadline != null,
+    );
+    if (plan.delay != 0) {
+      final timer = Timer(Duration(milliseconds: plan.delay), _commitBatch);
+      if (plan.ordinary) {
+        _ordinary = timer;
+      } else {
+        _bookkeepingDeadline = timer;
+      }
     }
     return batch.future;
   }

@@ -27,18 +27,15 @@ class WeekBatch {
 
   static List<WeekBatch> split(List<TldrLine> source) {
     final media = {..._mediaLabels, for (final label in _mediaLabels) label.t};
-    final parts = core.recapWeek(
+    final parts = core.recapWeekInputs(
       [for (final l in source) (mine: l.mine, who: l.who, text: l.text)],
-      [for (final l in source) media.contains(l.text.trim())],
+      media.toList(),
     );
-    var offset = 0;
     return parts.map((part) {
       final lines = source.sublist(part.first, part.last + 1);
       if (part.letters > 0) {
         final l = lines.single;
-        final end = offset + part.letters;
-        lines[0] = (at: l.at, who: l.who, mine: l.mine, text: l.text.substring(offset, end));
-        offset = end == l.text.length ? 0 : end;
+        lines[0] = (at: l.at, who: l.who, mine: l.mine, text: l.text.substring(part.offset, part.offset + part.letters));
       }
       return WeekBatch(part.first, part.last, lines, part.text, part.worth);
     }).toList();
@@ -96,10 +93,12 @@ class TldrWeek extends ChangeNotifier {
   }
 
   void _access() {
-    if (!Summaries.chosen(app) ||
-        _blocked != _blockList() ||
-        _identities.entries.any((e) => e.key.state != InboxState.ready || _identity(e.key) != e.value)) {
-      if (running || chats.isNotEmpty) _invalidate();
+    if (core.recapRevokeWeek((
+      running: running, shown: chats.isNotEmpty, enabled: Summaries.chosen(app), blocked: _blocked != _blockList(),
+      offline: _identities.keys.any((n) => n.state != InboxState.ready),
+      changed: _identities.entries.any((e) => _identity(e.key) != e.value),
+    ))) {
+      _invalidate();
     }
   }
 
@@ -223,58 +222,61 @@ class TldrWeek extends ChangeNotifier {
           ? 'Qwen 3.5 · 27B · Ollama'
           : Qwen.instance.summaryModel?.label ?? (available ? LocalAi.providerName : 'Desktop summaries'.t);
       notifyListeners();
-      for (final chat in chats.toList()) {
-        for (final batch in chat.batches) {
-          if (!active()) return;
-          if (!batch.worthSummarizing) {
-            chat._summarized = null;
-            batch.attempted = true;
-            continue;
-          }
-          current = [
-            chat.source,
-            chat.location,
-            chat.card.title,
-            'Messages {first}–{last} of {count}'.tf({'first': batch.first + 1, 'last': batch.last + 1, 'count': chat.card.count}),
-          ].join(' · ');
-          final sync = SummarySync.instance;
-          final digest = SummarySync.key(SummaryKind.tldr, batch.input);
-          final remote = sync.byKey(SummaryKind.tldr, digest);
-          final cache = TldrCache(app, '${chat.card.key}:$digest', digest, week: true);
-          final saved = cache.read();
-          final source = core.recapWeekAnswer(refresh: refresh, available: available, failed: Qwen.instance.summaryFailure != null,
-              remote: remote != null, saved: saved != null, answered: batch.summary != null);
-          switch (source) {
-            case core.WeekAnswer.prior:
-              break;
-            case core.WeekAnswer.desktop:
-              batch.summary = remote;
-              batch.desktop = true;
-            case core.WeekAnswer.cached:
-              ProfileSession.cacheHit();
-              batch.summary = saved;
-              batch.desktop = false;
-              sync.publish(SummaryKind.tldr, batch.input, saved);
-            case core.WeekAnswer.generate:
-              batch.desktop = false;
-              notifyListeners();
-              final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr,
-                  refresh: refresh, task: ProfileTask.week, wanted: active);
-              if (!active()) return;
-              if (!batch.desktop) {
-                batch.summary = answer;
-                cache.save(answer);
-                sync.publish(SummaryKind.tldr, batch.input, answer);
-              }
-            case core.WeekAnswer.empty:
-              batch.summary = null;
-              batch.desktop = false;
-          }
+      final snapshot = chats.toList();
+      final jobs = core.recapWeekJobs([
+        for (final chat in snapshot) [for (final batch in chat.batches) batch.worthSummarizing],
+      ]);
+      for (final job in jobs) {
+        final chat = snapshot[job.chat], batch = chat.batches[job.batch];
+        if (!active()) return;
+        if (!job.ask) {
           chat._summarized = null;
           batch.attempted = true;
-          // Cache hits finish synchronously. The next inference or scan end
-          // publishes all of them in one update instead of rebuilding per hit.
+          continue;
         }
+        current = [
+          chat.source,
+          chat.location,
+          chat.card.title,
+          'Messages {first}–{last} of {count}'.tf({'first': batch.first + 1, 'last': batch.last + 1, 'count': chat.card.count}),
+        ].join(' · ');
+        final sync = SummarySync.instance;
+        final digest = SummarySync.key(SummaryKind.tldr, batch.input);
+        final remote = sync.byKey(SummaryKind.tldr, digest);
+        final cache = TldrCache(app, '${chat.card.key}:$digest', digest, week: true);
+        final saved = cache.read();
+        final source = core.recapWeekAnswer(refresh: refresh, available: available, failed: Qwen.instance.summaryFailure != null,
+            remote: remote != null, saved: saved != null, answered: batch.summary != null);
+        switch (source) {
+          case core.WeekAnswer.prior:
+            break;
+          case core.WeekAnswer.desktop:
+            batch.summary = remote;
+            batch.desktop = true;
+          case core.WeekAnswer.cached:
+            ProfileSession.cacheHit();
+            batch.summary = saved;
+            batch.desktop = false;
+            sync.publish(SummaryKind.tldr, batch.input, saved);
+          case core.WeekAnswer.generate:
+            batch.desktop = false;
+            notifyListeners();
+            final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr,
+                refresh: refresh, task: ProfileTask.week, wanted: active);
+            if (!active()) return;
+            if (!batch.desktop) {
+              batch.summary = answer;
+              cache.save(answer);
+              sync.publish(SummaryKind.tldr, batch.input, answer);
+            }
+          case core.WeekAnswer.empty:
+            batch.summary = null;
+            batch.desktop = false;
+        }
+        chat._summarized = null;
+        batch.attempted = true;
+        // Cache hits finish synchronously. The next inference or scan end
+        // publishes all of them in one update instead of rebuilding per hit.
       }
     } catch (_) {
       if (active()) gaps.add(current.isEmpty ? 'Weekly history'.t : current);
@@ -315,9 +317,7 @@ class _WeekSources {
 
   void _spaces() {
     final voice = Voice.instance;
-    final seen = <String>{};
     void space(VoiceChannel v, Circle? circle) {
-      if (!seen.add(v.seed) || !RecapAccess.space(v)) return;
       final me = voice.heldHangout(v)?.me;
       final messages = voice.messagesIn(v);
       final group = _history('space', [
@@ -365,13 +365,14 @@ class _WeekSources {
       );
     }
 
-    for (final c in Circles.instance.all) {
-      for (final v in c.channels) {
-        space(v, c);
-      }
-    }
-    for (final v in voice.channels) {
-      if (v.circle == null) space(v, null);
+    final rooms = <(VoiceChannel, Circle?)>[
+      for (final c in Circles.instance.all) for (final v in c.channels) (v, c),
+      for (final v in voice.channels) (v, null),
+    ];
+    for (final i in core.recapWeekRooms([
+      for (final (v, c) in rooms) (seed: v.seed, reachable: c != null || v.circle == null, state: RecapAccess.spaceState(v)),
+    ])) {
+      space(rooms[i].$1, rooms[i].$2);
     }
   }
 
@@ -470,15 +471,18 @@ class _WeekSources {
       }
     }
 
-    if (helper?.id == 'discord') await directory(null);
+    core.RecapTeamPlan teamPlan(bool connected, {bool found = false}) =>
+        core.recapTeam(network: helper?.id ?? '', connected: connected, found: found);
+    if (teamPlan(true).directory) await directory(null);
     if (ws != null) {
       for (final team in ws.workspaces.toList()) {
         if (!active()) return;
-        if (!team.connected) {
+        final plan = teamPlan(team.connected);
+        if (plan.gap) {
           gap(team.name);
           continue;
         }
-        if (helper?.id == 'slack') {
+        if (plan.roots) {
           final found = await directory(team.id);
           if (!active()) return;
           try {
@@ -488,12 +492,14 @@ class _WeekSources {
           } catch (_) {
             gap('${team.name} · ${'Older threads'.t}');
           }
-          if (found) continue;
+          if (!teamPlan(team.connected, found: found).channels) continue;
         }
         try {
           final channels = await ws.channels(team.id);
-          for (final channel in channels) {
-            if (!channel.member || channel.archived || channel.chatId.isEmpty) continue;
+          for (final i in core.recapChannels([
+            for (final c in channels) (member: c.member, archived: c.archived, named: c.chatId.isNotEmpty),
+          ])) {
+            final channel = channels[i];
             final id = channel.chatId;
             locations[id] = [team.name, if (channel.thread && channel.parentName.isNotEmpty) '#${channel.parentName}'].join(' / ');
             chats.putIfAbsent(

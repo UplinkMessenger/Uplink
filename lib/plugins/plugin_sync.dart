@@ -78,7 +78,8 @@ class PluginSync {
   /// Where the core keeps this device's copy. Not under `plugin_`, the plugins' own choices.
   static const stateKey = 'plugins_sync';
 
-  bool get enabled => _app != null && _app!.choice(onKey, '') != 'off';
+  String? get _choice => _app?.choice(onKey, '');
+  bool get enabled => core.pluginSyncEnabled(_choice);
 
   Map<String, core.PluginSaid> _said = const {};
 
@@ -114,13 +115,8 @@ class PluginSync {
 
   /// A plugin's switch moved in the registry: a line for it, with a Marketplace pack's version.
   void _registrySwitched(GhostPlugin plugin, bool on) {
-    String? version;
-    if (plugin is PackPlugin) {
-      // A plugin in development is this device's own files: never synced.
-      if (plugin.source != PluginSource.reviewed) return;
-      version = plugin.pack.version;
-    }
-    switched(plugin.id, on, version: version);
+    final pack = plugin is PackPlugin ? plugin : null;
+    _write(plugin.id, on, pack?.pack.version, pack == null ? null : pack.source == PluginSource.reviewed);
   }
 
   /// Whether the person last switched [id] on, here or on another of their devices, so far as this one knows. False where
@@ -134,8 +130,12 @@ class PluginSync {
 
   /// The person switched [id] on or off here (a pack added or removed, a network's switch in Settings › Connections):
   /// a line, kept for the other devices a few seconds later.
-  void switched(String id, bool on, {String? version}) {
-    if (enabled && !_applying.contains(id)) _core!.pluginSwitched(id: id, on: on, version: version).ignore();
+  void switched(String id, bool on, {String? version}) => _write(id, on, version, null);
+
+  void _write(String id, bool on, String? version, bool? reviewed) {
+    if (core.pluginSyncWrite(choice: _choice, applying: _applying.contains(id), reviewed: reviewed)) {
+      _core!.pluginSwitched(id: id, on: on, version: version).ignore();
+    }
   }
 
   /// Sync switched on or off in Settings. On again: what this device chose meanwhile is told, and it syncs.

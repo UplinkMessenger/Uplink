@@ -18,7 +18,6 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
-import 'spam.dart';
 
 /// One kind of text, as the screens say it.
 class TextKind {
@@ -160,16 +159,19 @@ class KindsPlugin extends UplinkPlugin {
   /// What the person has set, as the core asks for it.
   static core.KindChoices choicesOf(PluginPrefs prefs) => (
         on: [for (final k in textKinds) if (prefs.flag('kind_${k.id}')) (kind: k.kind, words: wordsOf(prefs, 'words_${k.id}'))],
-        lesser: switch (prefs.get('level')) { 'relaxed' => 0, 'strict' => 1, _ => 2 },
+        lesser: core.kindThreshold(prefs.get('level')),
         spamFirst: prefs.flag('spam_first'),
       );
 
   @override
   List<TunedClassifier> get tuned => [
         (facts, prefs) {
-          if (facts.contact || facts.outgoing == true) return const [];
-          if (facts.group && !prefs.flag('groups')) return const [];
-          if (isNetworkChat(facts) && !prefs.flag('networks')) return const [];
+          if (!core.textFilterApplies(
+            contact: facts.contact, outgoing: facts.outgoing, group: facts.group, thread: facts.thread,
+            groups: prefs.flag('groups'), networks: prefs.flag('networks'),
+          )) {
+            return const [];
+          }
           final kind = core.textKind(text: facts.text, senders: facts.senders, choices: choicesOf(prefs));
           return kind == null ? const [] : [Tag(tag, kind.name)];
         },

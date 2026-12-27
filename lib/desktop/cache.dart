@@ -40,10 +40,8 @@ class DeskCache {
 
   final _CacheWorker _worker = _CacheWorker();
 
-  /// FIFO queue of pending cache mutations; consecutive pending writes for the same key coalesce in place via
-  /// [_pendingWrites].
+  /// The worker payloads and waiters in the order returned by mirrorQueue.
   final List<_CacheOp> _ops = [];
-  final Map<String, _WriteOp> _pendingWrites = {};
   final List<Completer<void>> _settledWaiters = [];
 
   bool _draining = false;
@@ -65,33 +63,20 @@ class DeskCache {
     try {
       while (_ops.isNotEmpty) {
         final op = _ops.removeAt(0);
-        if (op is _WriteOp) {
-          if (identical(_pendingWrites[op.name], op)) {
-            _pendingWrites.remove(op.name);
+        try {
+          switch (op.request.kind) {
+            case core.MirrorMutation.write:
+              _dispatchedWrites++;
+              await _worker.write(dir.path, op.request.thread, op.key!, op.value!, _writes++);
+              if (op.gen == _gen) await op.onSaved?.call();
+            case core.MirrorMutation.forget:
+              await _worker.forget(dir.path, op.request.thread);
+            case core.MirrorMutation.clear:
+              await _worker.clear(dir.path);
           }
-          if (op.cancelled || op.gen != _gen) {
-            op.complete();
-            continue;
-          }
-          _dispatchedWrites++;
-          try {
-            await _worker.write(dir.path, op.name, op.key, op.value, _writes++);
-            if (op.gen == _gen) await op.onSaved?.call();
-          } catch (_) {}
-          op.complete();
-        } else if (op is _ForgetOp) {
-          if (op.cancelled || op.gen != _gen) {
-            op.complete();
-            continue;
-          }
-          try {
-            await _worker.forget(dir.path, op.name);
-          } catch (_) {}
-          op.complete();
-        } else if (op is _ClearOp) {
-          try {
-            await _worker.clear(dir.path);
-          } catch (_) {}
+        } catch (_) {
+          // Best-effort cache. A failed save must not strand a caller.
+        } finally {
           op.complete();
         }
       }
@@ -108,16 +93,16 @@ class DeskCache {
     }
   }
 
-  /// What is kept under [name], opened and read as JSON on the background isolate; null where there is none, or it
+  /// What is kept for [thread], opened and read as JSON on the background isolate; null where there is none, or it
   /// does not open under the key (another pairing's, or damaged).
-  Future<KeptMessages?> _read(String name) async {
+  Future<KeptMessages?> _read(int? thread) async {
     if (_key() == null) return null;
     await settled();
     final key = _key();
     if (key == null) return null;
     final gen = _gen;
     try {
-      final result = await _worker.read(dir.path, name, Uint8List.fromList(key));
+      final result = await _worker.read(dir.path, thread, Uint8List.fromList(key));
       if (gen != _gen) return null;
       return result as KeptMessages?;
     } catch (_) {
@@ -125,86 +110,54 @@ class DeskCache {
     }
   }
 
-  /// Queues a sealed atomic write for [name], coalescing consecutive pending writes for the same key before
-  /// serialization or encryption.
-  Future<void> _write(String name, Object value, {Future<void> Function()? onSaved}) {
+  Future<void> _queue(core.MirrorPending request, {Uint8List? key, Object? value, Future<void> Function()? onSaved}) {
+    final plan = core.mirrorQueue(pending: [for (final op in _ops) op.request], add: request, generation: _gen);
+    _gen = plan.generation;
+    final op = _CacheOp(request, _gen, key, value, onSaved);
+    if (plan.replace case final slot?) {
+      op.waiters = _ops[slot].waiters;
+      _ops[slot] = op;
+    } else {
+      op.waiters = [Completer<void>()];
+      for (final slot in plan.cancel.reversed) {
+        op.waiters.addAll(_ops.removeAt(slot).waiters);
+      }
+      _ops.add(op);
+    }
+    _kick();
+    return op.waiters.first.future;
+  }
+
+  Future<void> _write(int? thread, Object value, {Future<void> Function()? onSaved}) {
     final rawKey = _key();
     if (rawKey == null) return Future.value();
-    final key = Uint8List.fromList(rawKey);
-    final existing = _pendingWrites[name];
-    if (existing != null && !existing.cancelled && existing.gen == _gen) {
-      existing
-        ..value = value
-        ..onSaved = onSaved
-        ..key = key;
-      return existing.future;
-    }
-    final op = _WriteOp(name: name, value: value, key: key, gen: _gen, onSaved: onSaved);
-    _pendingWrites[name] = op;
-    _ops.add(op);
-    _kick();
-    return op.future;
+    return _queue((kind: core.MirrorMutation.write, thread: thread),
+        key: Uint8List.fromList(rawKey), value: value, onSaved: onSaved);
   }
 
   /// The conversations as they were last read, newest first; null where none are kept.
-  Future<List<dynamic>?> conversations() async => (await _read('list'))?.items;
+  Future<List<dynamic>?> conversations() async => (await _read(null))?.items;
 
-  Future<void> saveConversations(List<dynamic> items) => _write('list', (items: items, limit: null, ended: false));
+  Future<void> saveConversations(List<dynamic> items) => _write(null, (items: items, limit: null, ended: false));
 
-  Future<KeptMessages?> messages(int thread) => _read('t$thread');
+  Future<KeptMessages?> messages(int thread) => _read(thread);
 
   /// An envelope already produced by the text mirror can go straight to the sealing worker.
   Future<void> saveRecord(int? thread, String record, {Future<void> Function()? onSaved}) =>
-      _write(thread == null ? 'list' : 't$thread', record, onSaved: onSaved);
+      _write(thread, record, onSaved: onSaved);
 
   /// Keeps a conversation's messages, with how many were asked for ([limit]) and whether the phone has none older
   /// ([ended]).
   /// [onSaved] runs only for the payload actually committed, never a skipped,
   /// superseded or failed write. The returned future still settles in all cases.
   Future<void> saveMessages(int thread, List<dynamic> items, int limit, {bool ended = false, void Function()? onSaved}) =>
-      _write('t$thread', (items: items, limit: limit, ended: ended), onSaved: onSaved == null ? null : () async => onSaved());
+      _write(thread, (items: items, limit: limit, ended: ended), onSaved: onSaved == null ? null : () async => onSaved());
 
   /// A conversation that is gone from the phone is gone from here.
-  Future<void> forget(int thread) {
-    final name = 't$thread';
-    final carried = <Completer<void>>[];
-    final pending = _pendingWrites.remove(name);
-    if (pending != null) {
-      pending.cancelled = true;
-      _ops.remove(pending);
-      carried.addAll(pending.waiters);
-    }
-    final op = _ForgetOp(name: name, gen: _gen, carried: carried);
-    _ops.add(op);
-    _kick();
-    return op.future;
-  }
+  Future<void> forget(int thread) => _queue((kind: core.MirrorMutation.forget, thread: thread));
 
-  /// Everything kept is deleted: the pairing ended, or the person asked. Cancels any pending pre-clear writes and
-  /// removes the pairing files once in-flight writes finish. Files and media share the parent directory.
-  Future<void> clear() {
-    _gen++;
-    final carried = <Completer<void>>[];
-    if (_ops.isNotEmpty) {
-      final kept = <_CacheOp>[];
-      for (final op in _ops) {
-        if (op is _ClearOp) {
-          kept.add(op);
-        } else {
-          op.cancelled = true;
-          carried.addAll(op.waiters);
-        }
-      }
-      _ops
-        ..clear()
-        ..addAll(kept);
-    }
-    _pendingWrites.clear();
-    final op = _ClearOp(gen: _gen, carried: carried);
-    _ops.add(op);
-    _kick();
-    return op.future;
-  }
+  /// Pending pre-clear writes are cancelled before removing pairing files.
+  Future<void> clear() => _queue((kind: core.MirrorMutation.clear, thread: null));
 
   /// How much is kept, for Settings: how many conversations' messages, and how many bytes in all.
   Future<({int conversations, int bytes})> size() async {
@@ -213,9 +166,11 @@ class DeskCache {
     try {
       if (await dir.exists()) {
         await for (final f in dir.list()) {
-          if (f is! File || !f.path.endsWith('.bin')) continue;
+          if (f is! File) continue;
+          final type = core.mirrorFile(f.uri.pathSegments.last);
+          if (type == core.MirrorFile.ignore) continue;
           bytes += await f.length();
-          if (f.uri.pathSegments.last.startsWith('t')) count++;
+          if (type == core.MirrorFile.thread) count++;
         }
       }
     } catch (_) {}
@@ -237,39 +192,20 @@ class DeskCache {
   }
 }
 
-sealed class _CacheOp {
-  _CacheOp({required this.gen, List<Completer<void>>? carried}) : waiters = [Completer<void>(), ...?carried];
-
+class _CacheOp {
+  _CacheOp(this.request, this.gen, this.key, this.value, this.onSaved);
+  final core.MirrorPending request;
   final int gen;
-  final List<Completer<void>> waiters;
-  bool cancelled = false;
-
-  Future<void> get future => waiters.first.future;
+  final Uint8List? key;
+  final Object? value;
+  final Future<void> Function()? onSaved;
+  late final List<Completer<void>> waiters;
 
   void complete() {
     for (final c in waiters) {
       if (!c.isCompleted) c.complete();
     }
   }
-}
-
-final class _WriteOp extends _CacheOp {
-  _WriteOp({required this.name, required this.value, required this.key, required super.gen, this.onSaved});
-
-  final String name;
-  Object value;
-  Future<void> Function()? onSaved;
-  Uint8List key;
-}
-
-final class _ForgetOp extends _CacheOp {
-  _ForgetOp({required this.name, required super.gen, super.carried});
-
-  final String name;
-}
-
-final class _ClearOp extends _CacheOp {
-  _ClearOp({required super.gen, super.carried});
 }
 
 /// Persistent background isolate that performs JSON encoding/decoding, AES-256-GCM sealing/opening, and atomic cache
@@ -358,14 +294,14 @@ class _CacheWorker {
     }
   }
 
-  Future<void> write(String dirPath, String name, Uint8List key, Object value, int seq) async {
-    await _call((id) => [id, 'write', dirPath, name, key, value, seq]);
+  Future<void> write(String dirPath, int? thread, Uint8List key, Object value, int seq) async {
+    await _call((id) => [id, 'write', dirPath, thread, key, value, seq]);
   }
 
-  Future<Object?> read(String dirPath, String name, Uint8List key) => _call((id) => [id, 'read', dirPath, name, key]);
+  Future<Object?> read(String dirPath, int? thread, Uint8List key) => _call((id) => [id, 'read', dirPath, thread, key]);
 
-  Future<void> forget(String dirPath, String name) async {
-    await _call((id) => [id, 'forget', dirPath, name]);
+  Future<void> forget(String dirPath, int? thread) async {
+    await _call((id) => [id, 'forget', dirPath, thread]);
   }
 
   Future<void> clear(String dirPath) async {
@@ -411,7 +347,7 @@ void _cacheWorkerMain(SendPort mainPort) {
 
   void armIdle() {
     idle?.cancel();
-    idle = Timer(const Duration(milliseconds: 200), () {
+    idle = Timer(Duration(milliseconds: core.mirrorIdle()), () {
       mainPort.send(const ['idle']);
     });
   }
@@ -433,7 +369,7 @@ void _cacheWorkerMain(SendPort mainPort) {
       switch (op) {
         case 'write':
           final dirPath = msg[2] as String;
-          final name = msg[3] as String;
+          final thread = msg[3] as int?;
           final key = msg[4] as Uint8List;
           final value = msg[5];
           final seq = msg[6] as int;
@@ -447,8 +383,9 @@ void _cacheWorkerMain(SendPort mainPort) {
           final sealed = DeskCrypto.sealAtRest(key, utf8.encode(text));
           final dir = Directory(dirPath);
           dir.createSync(recursive: true);
-          final target = File('$dirPath/$name.bin');
-          final tmp = File('${target.path}.$seq.tmp');
+          final paths = core.mirrorPath(folder: dirPath, thread: thread, sequence: seq);
+          final target = File(paths.file);
+          final tmp = File(paths.temp);
           try {
             tmp.writeAsBytesSync(sealed, flush: true);
             tmp.renameSync(target.path);
@@ -461,9 +398,9 @@ void _cacheWorkerMain(SendPort mainPort) {
           mainPort.send([id, true, null]);
         case 'read':
           final dirPath = msg[2] as String;
-          final name = msg[3] as String;
+          final thread = msg[3] as int?;
           final key = msg[4] as Uint8List;
-          final file = File('$dirPath/$name.bin');
+          final file = File(core.mirrorPath(folder: dirPath, thread: thread, sequence: 0).file);
           if (!file.existsSync()) {
             mainPort.send([id, true, null]);
           } else {
@@ -474,8 +411,8 @@ void _cacheWorkerMain(SendPort mainPort) {
           }
         case 'forget':
           final dirPath = msg[2] as String;
-          final name = msg[3] as String;
-          final file = File('$dirPath/$name.bin');
+          final thread = msg[3] as int?;
+          final file = File(core.mirrorPath(folder: dirPath, thread: thread, sequence: 0).file);
           if (file.existsSync()) file.deleteSync();
           mainPort.send([id, true, null]);
         case 'clear':

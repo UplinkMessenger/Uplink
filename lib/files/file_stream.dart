@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../app_core.dart';
 import 'files_api.dart';
@@ -61,12 +60,15 @@ class FileStream implements StreamedMedia {
     required this.assembledPath,
     required SealedRead read,
     AppCore? seat,
-    this.readAhead = 8 << 20,
-    this.runChunks = 16,
+    int? readAhead,
+    int? runChunks,
     this.onWhole,
     this.onClosed,
     this.trimPartials,
-  }) : _read = read, _given = seat;
+  }) : _read = read, _given = seat,
+       readAhead = readAhead ?? _defaults.ahead, runChunks = runChunks ?? _defaults.lot;
+
+  static final _defaults = core.streamDefaults();
 
   final SpaceFile file;
   final Directory cacheDir;
@@ -95,7 +97,6 @@ class FileStream implements StreamedMedia {
   int get _chunk => file.chunk;
   late final _shape = core.streamShape(file.size, _chunk)!;
   int get _count => _shape.chunks;
-  int _length(int i) => core.streamBytes(size: file.size, chunk: _chunk, index: i)!;
   String get dataPath => '${cacheDir.path}/${file.id}.stream';
   String get indexPath => '${cacheDir.path}/${file.id}.chunks';
 
@@ -179,12 +180,9 @@ class FileStream implements StreamedMedia {
   HttpServer? _server;
   String? _token;
 
-  // How many hold the stream ([hold], [close]) and how many [whole]s are under way: it shuts once both are none.
-  int _users = 1;
-  int _wholes = 0;
-  bool _closed = false;
-  bool get closed => _closed;
-  bool get _stopped => _closed && _wholes == 0;
+  core.StreamLife _life = core.streamLife(null, core.StreamUse.hold);
+  bool get closed => _life.closed;
+  bool get _stopped => _life.stopped;
 
   /// How many requests the relay has been sent, for a test.
   @visibleForTesting
@@ -201,7 +199,7 @@ class FileStream implements StreamedMedia {
   int ramHits = 0;
 
   /// Held once more: let go with [close] as many times.
-  void hold() => _users++;
+  void hold() => _use(core.StreamUse.hold);
 
   // --- what is here --------------------------------------------------------------------------------------------------
 
@@ -255,7 +253,7 @@ class FileStream implements StreamedMedia {
     _whole = path;
     final n = _count;
     _slots = Int32List.fromList(List.generate(n, (i) => i));
-    _progress = null;
+    _progress = core.streamWhole(file.size);
     await _data?.close();
     await _index?.close();
     _index = null;
@@ -265,14 +263,12 @@ class FileStream implements StreamedMedia {
   bool _here(int i) => _slots![i] >= 0;
 
   @override
-  List<(double, double)> held() {
-    if (file.size <= 0) return const [];
-    if (_whole != null) return const [(0.0, 1.0)];
-    return [for (final span in _progress?.held ?? const <core.StreamSpan>[]) (span.first / file.size, (span.last + 1) / file.size)];
-  }
+  List<(double, double)> held() => [
+    for (final span in _progress?.held ?? const <core.StreamFraction>[]) (span.start, span.end),
+  ];
 
   /// How many plain bytes are here.
-  int get haveBytes => _whole == null ? _progress?.bytes ?? 0 : file.size;
+  int get haveBytes => _progress?.bytes ?? 0;
 
   // --- bringing chunks down ------------------------------------------------------------------------------------------
 
@@ -284,28 +280,29 @@ class FileStream implements StreamedMedia {
   }
 
   void _cacheRun(int first, int last, Uint8List plain, {bool direct = false}) {
-    final plan = core.streamCache(held: _ramCache.keys.toList(), cursor: direct ? null : _cursor, first: first, last: last);
+    final plan = core.streamCache(
+      held: _ramCache.keys.toList(), cursor: direct ? null : _cursor, first: first, last: last,
+      size: file.size, chunk: _chunk,
+    );
     for (final k in plan.discard) {
       _ramCache.remove(k);
     }
-    for (final k in plan.insert) {
-      final offset = (k - first) * _chunk;
-      final len = _length(k);
-      _ramCache.remove(k);
-      _ramCache[k] = first == last ? plain : plain.sublist(offset, offset + len);
+    for (final block in plan.insert) {
+      _ramCache.remove(block.index);
+      _ramCache[block.index] = block.direct ? plain : plain.sublist(block.from, block.until);
     }
   }
 
   /// Chunk [i], here: from the RAM cache or disk, or brought down first (with the chunks after it, up to [upTo], in
   /// one request).
-  Future<Uint8List> _chunkAt(int i, {int? upTo}) async {
+  Future<Uint8List> _chunkAt(int i, {required int upTo}) async {
     _cursor = i;
     final cached = _ramGet(i);
     if (cached != null && _here(i)) {
       ramHits++;
       return cached;
     }
-    await _ensure(i, upTo: upTo ?? _count - 1);
+    await _ensure(i, upTo: upTo);
     final afterFetch = _ramGet(i);
     if (afterFetch != null && _here(i)) {
       ramHits++;
@@ -314,13 +311,12 @@ class FileStream implements StreamedMedia {
     final bytes = await _locked(() async {
       final raf = _data;
       if (raf == null) throw FilesError(-1, 'Stopped.');
-      final slot = _slots![i];
-      if (slot < 0) throw FilesError(-2, 'A kept part of the file is short.');
+      final part = core.streamReadAt(size: file.size, chunk: _chunk, index: i, slot: _slots![i]);
+      if (part == null) throw FilesError(-2, 'A kept part of the file is short.');
       diskReads++;
-      await raf.setPosition(slot * _chunk);
-      final want = _length(i);
-      final read = await raf.read(want);
-      if (read.length != want) throw FilesError(-2, 'A kept part of the file is short.');
+      await raf.setPosition(part.offset);
+      final read = await raf.read(part.length);
+      if (read.length != part.length) throw FilesError(-2, 'A kept part of the file is short.');
       return read;
     });
     _cacheRun(i, i, bytes, direct: true);
@@ -358,7 +354,7 @@ class FileStream implements StreamedMedia {
   Future<void> _cancelStaleReadAhead(int target) async {
     if (_whole != null || _stopped) return;
     final generation = _generation;
-    final cancel = await _seat.running.streamSeek(handle: _handle, target: target, saving: _wholes > 0);
+    final cancel = await _seat.running.streamSeek(handle: _handle, target: target, saving: _life.saves > 0);
     if (generation == _generation) {
       for (final id in cancel) {
         _runs.remove(id)?.cancel();
@@ -489,12 +485,12 @@ class FileStream implements StreamedMedia {
         await index.setPosition(plan.indexOffset);
         await index.writeFrom(plan.words);
         diskWriteBatches++;
-        final view = await _seat.running.streamStored(_handle, plan.slot);
-        if (view == null) throw FilesError(-1, 'Stopped.');
-        for (var k = 0; k < plan.count; k++) {
-          _slots![plan.first + k] = plan.slot + k;
+        final stored = await _seat.running.streamStored(_handle, plan.slot);
+        if (stored == null) throw FilesError(-1, 'Stopped.');
+        for (final item in stored.slots) {
+          _slots![item.chunk] = item.slot;
         }
-        _progress = view;
+        _progress = stored.view;
       }
       _cacheRun(first, last, plain);
     });
@@ -575,7 +571,7 @@ class FileStream implements StreamedMedia {
 
   @override
   Future<String> whole(void Function(int done, int size) progress) async {
-    _wholes++;
+    _use(core.StreamUse.save);
     try {
       await _load();
       progress(haveBytes, file.size);
@@ -590,8 +586,7 @@ class FileStream implements StreamedMedia {
       progress(file.size, file.size);
       return _whole!;
     } finally {
-      _wholes--;
-      _maybeShut();
+      _use(core.StreamUse.saved);
     }
   }
 
@@ -599,13 +594,13 @@ class FileStream implements StreamedMedia {
 
   @override
   Future<String> open() async {
-    if (_closed) throw FilesError(-1, 'Stopped.');
+    if (closed) throw FilesError(-1, 'Stopped.');
     await _load();
     final server = _server ??= await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     if (_token == null) {
-      _token = NetCrypto.hex(NetCrypto.randomBytes(16));
+      _token = core.streamToken();
       server.autoCompress = false;
-      server.idleTimeout = const Duration(seconds: 30);
+      server.idleTimeout = Duration(seconds: _defaults.idle);
       server.listen((r) => unawaited(_serve(r)), onError: (_) {});
     }
     // The file's own name after the token, so a player that looks at the ending (libmpv, ExoPlayer) sees .mkv or .mp4.
@@ -654,25 +649,20 @@ class FileStream implements StreamedMedia {
         await res.close();
         return;
       }
-      var i = body.first;
-      await _cancelStaleReadAhead(i);
-      // The first chunk before anything is said: one that can't be had is an error status, not a body cut short.
-      // A seek waits for one authenticated chunk. Subsequent reads
-      // still fill the normal sequential window.
-      var plain = await _chunkAt(i, upTo: i);
-      // A short probe after a distant seek should not fetch the
-      // entire speculative window. Grow it once the player continues.
-      _readAhead(i + 1, probe: body.start);
-      head();
-      started = true;
+      await _cancelStaleReadAhead(body.first);
+      var slice = core.streamSlice(body: body, index: body.first, chunk: _chunk);
       while (true) {
-        res.add(Uint8List.sublistView(plain, i == body.first ? body.from : 0, i == body.last ? body.until : plain.length));
-        if (i == body.last) break;
-        // Sent before the next is fetched: a player that has gone (it seeked, and dropped this connection) stops it.
+        final plain = await _chunkAt(slice.index, upTo: slice.through);
+        _readAhead(slice.ahead, probe: slice.probe);
+        // Commit headers only once the first authenticated piece is available.
+        if (!started) {
+          head();
+          started = true;
+        }
+        res.add(Uint8List.sublistView(plain, slice.from, slice.until));
+        if (slice.last) break;
         await res.flush();
-        i++;
-        plain = await _chunkAt(i, upTo: body.last);
-        _readAhead(i + 1);
+        slice = core.streamSlice(body: body, index: slice.ahead, chunk: _chunk);
       }
       await res.close();
     } catch (e) {
@@ -701,20 +691,17 @@ class FileStream implements StreamedMedia {
   // --- letting go ----------------------------------------------------------------------------------------------------
 
   @override
-  void close() {
-    if (_users <= 0) return;
-    _users--;
-    if (_users > 0) return;
-    _closed = true;
-    final server = _server;
-    _server = null;
-    unawaited(server?.close(force: true));
-    _maybeShut();
-  }
+  void close() => _use(core.StreamUse.close);
 
-  /// Closes the files and says so ([onClosed]), once nobody holds the stream and no [whole] is under way.
-  void _maybeShut() {
-    if (!_closed || _wholes > 0 || _users > 0) return;
+  /// The last listener releases the server. An active save can outlive it.
+  void _use(core.StreamUse event) {
+    final next = _life = core.streamLife(_life, event);
+    if (next.retire) {
+      final server = _server;
+      _server = null;
+      unawaited(server?.close(force: true));
+    }
+    if (!next.shutdown) return;
     _cancelAll();
     if (_part case final part?) {
       _seat.running.remove(part);

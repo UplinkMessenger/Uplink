@@ -29,7 +29,6 @@ import '../../kit/settings_kit.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_state.dart';
 import '../../plugins/pack/pack.dart' show DevPack, InstalledPlugins, packAddressIssue, packIdOf, packLabels;
-import '../../inbox/inbox.dart' show InboxState;
 import '../../plugins/networks.dart';
 import '../../circles/circles.dart';
 import '../circles/circle_settings.dart' show circleSettingsShown, CircleSettingsSection, openCircleSettingsFull;
@@ -222,7 +221,7 @@ class _PluginsPageState extends State<PluginsPage> {
     return core.pluginActions(
       item: _shelfItem(p, AppStore(AppState.of(context)), _registry), available: p.availableHere,
       blocked: p is ListingPlugin && listingWhyNot(p) != null, network: p is NetworkPlugin,
-      signedIn: network?.state == InboxState.ready || network?.state == InboxState.signingIn,
+      signedIn: core.pluginDisconnect(network?.state.name, false),
       agreed: p.source != PluginSource.dev || (id != null && InstalledPlugins.instance.mayTurnOnDev(id)),
     );
   }
@@ -295,12 +294,10 @@ class _PluginsPageState extends State<PluginsPage> {
   /// for one from the Marketplace.
   void _cardMenu(GhostPlugin p) {
     final actions = _actions(p);
-    final on = actions.added;
-    final add = _addOf(p);
     showChoices(context, title: p.name, choices: [
       Choice('Open', Lucide.externalLink, () => _openPlugin(p)),
-      if (!on && add != null) Choice(p.addLabel, Lucide.plus, add),
-      if (on || p is StuckPackPlugin) Choice(p.removeLabel, Lucide.trash2, () => _switch(p, false), danger: true),
+      if (actions.showAdd) Choice(p.addLabel, Lucide.plus, () => _add(p)),
+      if (actions.showRemove) Choice(p.removeLabel, Lucide.trash2, () => _switch(p, false), danger: true),
       if (actions.report) Choice('Report', Lucide.flag, () => unawaited(reportPlugin(context, p, market: widget.market))),
     ]);
   }
@@ -877,9 +874,11 @@ List<GhostPlugin> marketPlugins(PluginRegistry registry, MarketState? market) {
     listings: [for (final l in listings) (id: l.pack.id, developer: l.pack.developer, version: l.pack.version, newerApp: l.needsNewerApp)],
     dev: [for (final d in here.dev) d.id], storeAllowed: here.storeAllowed,
   );
+  final plugins = registry.plugins;
+  final rows = core.pluginMarketRegistry([for (final p in plugins) p.home.area], [for (final p in here.store) p.running]);
   return [
-    for (final p in registry.plugins) if (!p.home.inSettings) p,
-    for (final p in here.store) if (!p.running) StuckPackPlugin(p),
+    for (final i in rows.visible) plugins[i],
+    for (final i in rows.stopped) StuckPackPlugin(here.store[i]),
     for (final i in shelf.offered) listings[i],
   ];
 }
@@ -888,7 +887,7 @@ List<GhostPlugin> marketPlugins(PluginRegistry registry, MarketState? market) {
 /// signed out by switching it off: asked first, as Settings › Connections asks.
 void switchPlugin(BuildContext context, PluginRegistry registry, GhostPlugin p, bool on) {
   final n = p is NetworkPlugin ? p.connection : null;
-  if (!on && n != null && (n.state == InboxState.ready || n.state == InboxState.signingIn)) return unawaited(turnOffNetwork(context, n));
+  if (n != null && core.pluginDisconnect(n.state.name, on)) return unawaited(turnOffNetwork(context, n));
   registry.setOn(p, AppStore(AppState.of(context)), on);
 }
 
@@ -993,7 +992,7 @@ Future<void> _reload(BuildContext context, String packId) async {
 
 /// A pack's help: an https address opened in the browser, an email address copied (the app opens no mail of its own).
 Future<void> _help(BuildContext context, String support) async {
-  if (support.contains('@') && !support.contains('://')) {
+  if (core.pluginSupportMail(support)) {
     return copyWithFeedback(context, support, 'Address copied');
   }
   if (packAddressIssue(support) != null) return;

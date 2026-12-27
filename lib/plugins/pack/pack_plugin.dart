@@ -3,7 +3,6 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 
@@ -184,24 +183,17 @@ class PackPlugin extends UplinkPlugin {
         if (prefs.get(key) case final value?) (name: key, detail: value),
   ];
 
-  List<core.PackResult> _ask(List<core.PackText> texts, List<core.PackTag> choices, {TagSet? given, String? menu, String? place}) {
-    final prefix = '$id.';
-    final tags = given == null
-        ? null
-        : <core.PackTag>[
-            for (final tag in given.names)
-              if (tag.startsWith(prefix)) (name: tag.substring(prefix.length), detail: given.detail(tag)),
-          ];
-    List<core.PackResult>? ask(Uint8List? bytes) =>
-        core.packRun(digest: digest, package: bytes, choices: choices, texts: texts, at: tags == null ? null : (tags: tags, menu: menu, place: place));
+  List<core.PackResult> _ask(List<core.PackText> texts, List<core.PackTag> choices, {core.PackPlace? at}) {
+    List<core.PackResult>? ask(Uint8List? bytes) => core.packRun(digest: digest, package: bytes, choices: choices, texts: texts, at: at);
     return ask(null) ?? ask(_program.bytes) ?? const [];
   }
 
   /// The list classifies its next slice together. Only the answer for the same text and choices is reused.
   List<List<Tag>> classifyMany(List<MessageFacts> facts, PluginPrefs prefs) {
     List<List<Tag>> empty() => List.filled(facts.length, const []);
-    if (_paused || facts.isEmpty) return empty();
-    if (!_compiled && facts.length > 1) {
+    final batch = core.packBatch(paused: _paused, compiled: _compiled, count: facts.length);
+    if (batch == core.PackBatch.skip) return empty();
+    if (batch == core.PackBatch.warm) {
       return [_classify(facts.first, prefs), ...classifyMany(facts.sublist(1), prefs)];
     }
     final texts = facts.map(packText).toList(), choices = _choices(prefs);
@@ -240,15 +232,14 @@ class PackPlugin extends UplinkPlugin {
     if (_paused) return null;
     final text = packText(facts), choices = _choices(prefs);
     final cached = _answers[facts];
-    if (menu == null && place == null && cached != null && text.contacts == cached.contacts && listEquals(choices, cached.choices)) {
-      final own = cached.result.tags;
-      if (own.length == tags.names.where((tag) => tag.startsWith('$id.')).length &&
-          own.every((tag) => tags.has(tag.name) && tags.detail(tag.name) == tag.detail)) {
-        return cached.result;
-      }
-    }
-    final result = _ask([text], choices, given: tags, menu: menu, place: place).firstOrNull;
-    if (result != null && menu == null && place == null) {
+    final plan = core.packReuse(
+      plugin: id, contacts: text.contacts, choices: choices,
+      given: (tags: [for (final tag in tags.names) (name: tag, detail: tags.detail(tag))], menu: menu, place: place),
+      cached: cached == null ? null : (contacts: cached.contacts, choices: cached.choices, tags: cached.result.tags),
+    );
+    if (plan.reuse) return cached!.result;
+    final result = _ask([text], choices, at: (tags: plan.tags, menu: menu, place: place)).firstOrNull;
+    if (result != null && plan.store) {
       _answers[facts] = (contacts: text.contacts, choices: choices, result: result);
     }
     return result;

@@ -29,16 +29,16 @@ Future<int?> sizeOf(String path) async {
 /// Keep the choice beside the downloads. A paired device may have a different
 /// model, and a model can be used before the rest of the app has started.
 Future<String?> selectedFile(String directory, {bool summaries = false}) async {
-  final choice = File('$directory/${summaries ? 'summaries' : 'selected'}');
+  final choice = File(core.recapChoiceFile(directory, summaries).path);
   return await choice.exists() ? (await choice.readAsString()).trim() : null;
 }
 
 Future<void> selectFile(String directory, String name, {bool summaries = false}) async {
-  final path = '$directory/${summaries ? 'summaries' : 'selected'}';
-  final temp = File('$path.tmp');
+  final choice = core.recapChoiceFile(directory, summaries);
+  final temp = File(choice.temp);
   await temp.parent.create(recursive: true);
   await temp.writeAsString(name, flush: true);
-  await temp.rename(path);
+  await temp.rename(choice.path);
 }
 
 /// Fetches [url] into [path], going on from the [path]`.part` an earlier try left; [got] is told the bytes in hand as
@@ -54,7 +54,7 @@ Future<void> fetchInto(
   required void Function(int got, int? whole) got,
   required bool Function() stop,
 }) async {
-  final part = File('$path.part');
+  final part = File(core.recapPart(path));
   await part.parent.create(recursive: true);
   var have = await part.exists() ? await part.length() : 0;
   // The app was quit after the last of it came and before it was checked: asked for the bytes after its end, a server
@@ -98,7 +98,7 @@ Future<void> fetchInto(
         sink.add(chunk);
         done += chunk.length;
         got(done, whole);
-        if (stop() || (most != null && done > most)) break;
+        if (core.recapEndTransfer(done: done, most: most, stopped: stop())) break;
       }
     } finally {
       await sink.close();
@@ -109,14 +109,14 @@ Future<void> fetchInto(
 }
 
 /// The SHA-256 of [path]`.part`, in lower-case hex.
-Future<String> partSha256(String path) => shaOfFile('$path.part');
+Future<String> partSha256(String path) => shaOfFile(core.recapPart(path));
 
 /// Puts [path]`.part` in place as [path].
-Future<void> keepPart(String path) async => File('$path.part').rename(path);
+Future<void> keepPart(String path) async => File(core.recapPart(path)).rename(path);
 
 /// Deletes [path] and its part, where they are.
 Future<void> deleteModel(String path) async {
-  for (final f in [File(path), File('$path.part')]) {
+  for (final f in [File(path), File(core.recapPart(path))]) {
     if (await f.exists()) await f.delete();
   }
 }

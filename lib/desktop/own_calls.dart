@@ -64,7 +64,8 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// this computer, and never passed to the phone. Passed on, as every call this does not answer is, a sign-in here
   /// would have put the account's identity into the phone and its words in the phone's vault (2026-11-18, found as
   /// Matt asked for "a way to login on desktop just to claim a username").
-  static const accountCalls = {'identityExport', 'identityImport', 'identityForget', 'secretKeep', 'secretRead', 'restartApp'};
+  static final _identity = core.deskOwnIdentity();
+  static final accountCalls = Set<String>.unmodifiable(_identity.calls);
 
   @override
   Set<String> get caps => link.caps;
@@ -73,7 +74,6 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// (cut down to lower-case letters, digits and _), and what the phone said of its account.
   File get _buddyFile => File('${dir.path}/buddies.json');
   File get _keyFile => File('${dir.path}/identity.key');
-  File _secretFile(String name) => File('${dir.path}/${core.deskSecretFile(name)}');
   File get _phoneAccountFile => File('${dir.path}/phone_account.json');
 
   /// The Uplink account the phone is signed in to, as it last said in a handover: its address and username, so Settings
@@ -102,14 +102,14 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     if (record == null) return;
     try {
       final f = File('${dir.path}/phone_account.json');
-      final said = core.deskAccountRecord(record);
-      if (said != null) {
-        String? was;
-        try {
-          was = f.readAsStringSync();
-        } catch (_) {}
-        if (was != said) f.writeAsStringSync(said);
-      } else if (f.existsSync()) {
+      String? was;
+      try {
+        was = f.readAsStringSync();
+      } catch (_) {}
+      final plan = core.deskAccountWrite(record, was);
+      if (plan.text case final text?) {
+        f.writeAsStringSync(text);
+      } else if (plan.clear && f.existsSync()) {
         // The phone answered, and is in no account now.
         f.deleteSync();
       }
@@ -121,7 +121,8 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// back to being the same you as its phone rather than someone new beside it.
   Future<void> _forgetIdentity() async {
     if (keychain) await MacPlatform.keyDelete(_account);
-    for (final f in [_keyFile, File('${_keyFile.path}.new'), File('${dir.path}/adopted.json')]) {
+    for (final name in _identity.clear) {
+      final f = File('${dir.path}/$name');
       if (f.existsSync()) f.deleteSync();
     }
     // A write of the key cut short leaves it in the writer's own temporary file (PrivateFileWriter:
@@ -148,7 +149,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     }
     keepBuddies(_buddyJson);
     final kept = (await VaultFiles.read(_keyFile, _account, vault: keychain))?.trim();
-    if (kept != null && kept.length == 64) {
+    if (kept != null && kept.length == _identity.digits) {
       try {
         _keys = NetKeys.fromScalar(NetCrypto.unhex(kept));
       } catch (_) {}
@@ -215,16 +216,18 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         return true;
       case 'secretKeep':
         final name = '${a['name']}', value = '${a['value'] ?? ''}';
-        final file = _secretFile(name);
-        if (value.isEmpty) {
-          await VaultFiles.forget(file, 'desk-own-secret-$name', vault: keychain);
+        final secret = core.deskOwnSecret(name, value.length);
+        final file = File('${dir.path}/${secret.file}');
+        if (secret.remove) {
+          await VaultFiles.forget(file, secret.slot, vault: keychain);
           return null;
         }
-        await VaultFiles.keep(file, 'desk-own-secret-$name', value, vault: keychain);
+        await VaultFiles.keep(file, secret.slot, value, vault: keychain);
         return null;
       case 'secretRead':
         final name = '${a['name']}';
-        return VaultFiles.read(_secretFile(name), 'desk-own-secret-$name', vault: keychain);
+        final secret = core.deskOwnSecret(name, null);
+        return VaultFiles.read(File('${dir.path}/${secret.file}'), secret.slot, vault: keychain);
       case 'restartApp':
         // What an account changes here (the identity, the friends' list) is written as it is changed, before this.
         return restart();

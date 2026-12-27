@@ -57,10 +57,10 @@ class PicturesAway with WidgetsBindingObserver {
   /// Said as the app starts. Said again (a paired iPhone's start goes on as a computer's), it does nothing.
   static void start() {
     if (_started != null) return;
-    final autoAdaptive = !PlatformInfo.environment.containsKey('FLUTTER_TEST');
+    final sampling = core.pictureSampling(PlatformInfo.environment.containsKey('FLUTTER_TEST'), PlatformInfo.isLinux);
     _startWith(
-      sampleReader: autoAdaptive && PlatformInfo.isLinux ? readLinuxProcMeminfo : null,
-      enableFallbackRecovery: autoAdaptive && !PlatformInfo.isLinux,
+      sampleReader: sampling.sampler ? readLinuxProcMeminfo : null,
+      enableFallbackRecovery: sampling.fallback,
       sampleInterval: MemoryPolicy.config.sampleInterval,
     );
   }

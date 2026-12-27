@@ -100,11 +100,14 @@ class TransferWire {
     _grants.clear();
   }
 
+  bool _current(int? until, {bool arrived = false}) =>
+      core.dropCurrent(until: until, now: until == null ? 0 : now(), arrived: arrived);
+
   void prune() {
     if (!active) return close();
     final gone = [
       for (final MapEntry(key: slot, :value) in _grants.entries)
-        if (value.until <= now() || !value.check()) slot,
+        if (!_current(value.until) || !value.check()) slot,
     ];
     if (gone.isEmpty) return;
     for (final slot in gone) {
@@ -137,7 +140,7 @@ class TransferWire {
       final grant = offer?.grant;
       if (grant == null || !active) return false;
       final id = slot = grant.slot;
-      if (!current() || grant.until <= now()) return false;
+      if (!current() || !_current(grant.until)) return false;
       _grants[id] = (check: current, until: grant.until);
       final done = _pending[id] = Completer<bool>();
       final packet = jsonDecode(offer!.packet!) as Json;
@@ -163,7 +166,8 @@ class TransferWire {
       final slot = core.dropSlot(peer, encoded);
       if (slot == null) return;
       final grant = _grants[slot];
-      bool allowed() => active && current() && (grant == null || (grant.until > now() && grant.check()));
+      bool allowed({bool arrived = false}) =>
+          active && current() && _current(grant?.until, arrived: arrived) && (grant?.check() ?? true);
       final reply = await _seat.running.dropReceive(wire: _wire, peer: peer, packet: encoded);
       if (reply == null || !allowed()) return;
       var text = reply.packet;
@@ -173,7 +177,7 @@ class TransferWire {
         text = await _seat.running.dropClipboard(wire: _wire, number: number, words: value);
       }
       if (reply.arrived case final arrived?) {
-        if (grant == null || !allowed()) return;
+        if (!allowed(arrived: true)) return;
         _grants.remove(slot);
         accept(peer, jsonDecode(arrived) as Json, reply.pulled);
       }

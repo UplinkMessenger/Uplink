@@ -80,9 +80,11 @@ class Summaries extends ChangeNotifier {
       });
     }
     // The phone's model, or a Mac's or an iPhone's own (lib/ai/local_ai.dart).
-    var next = await LocalAi.instance.status();
-    if (next == 'downloadable' && chosen(app) && !Sms.remote) next = await Sms.instance.summaryPrepare();
-    status = Qwen.instance.summaryReady ? 'available' : next;
+    core.RecapAvailability availability(String state) => core.recapAvailability(
+      status: state, enabled: chosen(app), remote: Sms.remote, ready: Qwen.instance.summaryReady,
+    );
+    final next = availability(await LocalAi.instance.status());
+    status = next.prepare ? availability(await Sms.instance.summaryPrepare()).status : next.status;
     notifyListeners();
   }
 

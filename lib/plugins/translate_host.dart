@@ -22,20 +22,20 @@ class DeviceTextHost implements TextHost {
   /// The language this device is set to: on the phone the phone's, on a computer the computer's, so each reads its
   /// texts in its own.
   @override
-  String get language {
-    final code = PlatformDispatcher.instance.locale.languageCode.toLowerCase();
-    return code.isEmpty || code == 'und' ? 'en' : core.translationTag(code, false) ?? code;
-  }
+  String get language => core.translationDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
 
   static const _apple = MethodChannel('ghost/local_ai');
   bool get _appleDevice => _appleOverride ?? (PlatformInfo.isMacOS || PlatformInfo.isIOS);
 
+  core.TranslationProvider get _provider => core.translationProvider(_appleDevice, Sms.texts);
+
   @override
-  bool get canTranslate => Sms.texts || _appleDevice;
+  bool get canTranslate => _provider != core.TranslationProvider.unavailable;
 
   @override
   Future<DeviceTranslation> translate(String text, {required String to, List<String> known = const [], bool fetch = true, bool wifiOnly = true}) async {
-    if (_appleDevice) {
+    final provider = _provider;
+    if (provider == core.TranslationProvider.apple) {
       try {
         return DeviceTranslation.from(await _apple.invokeMethod<Map>('translate', {'text': text, 'to': to, 'known': known}));
       } on MissingPluginException {
@@ -44,7 +44,7 @@ class DeviceTextHost implements TextHost {
         return const DeviceTranslation('failed');
       }
     }
-    if (!Sms.texts) return const DeviceTranslation('unavailable');
+    if (provider == core.TranslationProvider.unavailable) return const DeviceTranslation('unavailable');
     return DeviceTranslation.from(await Sms.instance.translate(text, to: to, known: known, fetch: fetch, wifiOnly: wifiOnly));
   }
 

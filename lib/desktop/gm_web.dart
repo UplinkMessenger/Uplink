@@ -42,6 +42,7 @@ class GmWeb extends ChangeNotifier {
   /// The start after a stop, and how many stops there have been since it last said it was ready.
   Timer? _restart;
   var _restarts = 0;
+  static final _timeouts = core.gmTimeouts();
 
   /// Counts the stops for good ([stop]), so a start overtaken by one runs nothing.
   var _run = 0;
@@ -96,16 +97,20 @@ class GmWeb extends ChangeNotifier {
     _dir = Directory('${dir.path}${PlatformInfo.pathSeparator}gmessages');
     // Not beside the app: fetched, but only for a computer that paired before (its session is here). Anyone else's is
     // fetched when they start pairing ([_ready]), so nothing is downloaded for someone who never does.
-    if (_binary == null && await _dir!.exists() && !await _dir!.list().isEmpty) _fetched = true;
-    if (_binary == null && !_fetched) return;
-    await _spawn();
+    final saved = _binary == null && await _dir!.exists() && !await _dir!.list().isEmpty;
+    await _prepare(saved: saved, requested: false);
   }
 
   /// The sidecar running, fetched first where this computer has none yet: asked for as pairing starts.
   Future<void> _ready() async {
     if (standIn != null || _process != null) return;
-    if (_binary == null) _fetched = true;
-    await _spawn();
+    await _prepare(saved: false, requested: true);
+  }
+
+  Future<void> _prepare({required bool saved, required bool requested}) async {
+    final plan = core.gmSidecar(binary: _binary != null, fetched: _fetched, saved: saved, requested: requested);
+    _fetched = plan.fetched;
+    if (plan.spawn) await _spawn();
   }
 
   /// Runs the sidecar and listens to what it writes, a line at a time. Where it cannot be run, [problem] says so.
@@ -125,7 +130,7 @@ class GmWeb extends ChangeNotifier {
       problem = HelperStore.instance.error('gm') ?? problem;
       notifyListeners();
       // It ran before: tried again, as after a stop.
-      if (_restarts > 0 && run == _run) _later();
+      _later(missing: run);
       return;
     }
     if (run != _run) return;
@@ -158,11 +163,12 @@ class GmWeb extends ChangeNotifier {
       phone: false, requested: count, restarts: _restarts, polls: polls, paired: paired, connected: connected);
 
   /// Started again, more slowly each time it stops: a minute apart at most.
-  void _later() {
+  void _later({int? missing}) {
+    final retry = core.gmRetry(restarts: _restarts, missing: missing != null, current: missing == _run);
+    if (retry == null) return;
     _restart?.cancel();
-    final wait = Duration(milliseconds: _plan().restartMs);
-    _restarts++;
-    _restart = Timer(wait, _spawn);
+    _restarts = retry.restarts;
+    _restart = Timer(Duration(milliseconds: retry.delay), _spawn);
   }
 
   /// Stops the sidecar for good: its input is closed, and it is killed where it has not gone in three seconds.
@@ -173,7 +179,7 @@ class GmWeb extends ChangeNotifier {
     _process = null;
     if (p != null) {
       await p.stdin.close();
-      await p.exitCode.timeout(const Duration(seconds: 3), onTimeout: () {
+      await p.exitCode.timeout(Duration(seconds: _timeouts.stop), onTimeout: () {
         p.kill();
         return -1;
       });
@@ -203,7 +209,7 @@ class GmWeb extends ChangeNotifier {
     if (line == null) throw StateError('Google Messages request unavailable');
     final done = _waiting[id] = Completer<Object?>();
     p.stdin.writeln(line);
-    final answer = await done.future.timeout(const Duration(seconds: 70), onTimeout: () {
+    final answer = await done.future.timeout(Duration(seconds: _timeouts.ask), onTimeout: () {
       _waiting.remove(id);
       throw TimeoutException('Google Messages did not answer');
     });
@@ -212,39 +218,39 @@ class GmWeb extends ChangeNotifier {
 
   /// One line from the sidecar: with an `id`, the answer to an ask; with an `ev`, something that happened.
   void _heard(String line) {
-    final result = core.gmLine(line, false);
+    final result = core.gmDesktopLine(line, (
+      restarts: _restarts, paired: paired, connected: connected, inactive: inactive, qr: qr, emoji: emoji, problem: problem,
+    ));
     if (result == null) return;
-    final said = jsonDecode(result) as Map<String,dynamic>;
-    if (said['id'] case final int id) {
+    if (result.id case final id?) {
       final w = _waiting.remove(id);
       if (w == null) return;
-      if (said['error'] case final String error) {
+      if (result.error case final error?) {
         w.completeError(GmWebError(error));
       } else {
-        w.complete(said['ok']);
+        w.complete(jsonDecode(result.answer!));
       }
       return;
     }
-    if (said['reset'] == true) _restarts = 0;
-    if (said.containsKey('qr')) qr = said['qr'] as String?;
-    if (said.containsKey('emoji')) emoji = said['emoji'] as String?;
-    if (said.containsKey('problem')) problem = said['problem'] as String?;
-    if (said['paired'] case final bool value) paired = value;
-    if (said['connected'] case final bool value) connected = value;
-    if (said['inactive'] case final bool value) inactive = value;
-    if (said['clear'] == true) conversations.clear();
-    if (said['data'] case final Map<String,dynamic> data) {
-      if (said['ev'] == 'conversation') {
-        conversations['${data['id']}'] = data;
-      } else {
-        changed.add(threadOf('${data['conv']}'));
-      }
+    final next = result.session;
+    _restarts = next.restarts;
+    qr = next.qr;
+    emoji = next.emoji;
+    problem = next.problem;
+    paired = next.paired;
+    connected = next.connected;
+    inactive = next.inactive;
+    if (result.clear) conversations.clear();
+    if (result.conversation case final id?) {
+      conversations[id] = jsonDecode(result.data!) as Map<String, dynamic>;
+    } else if (result.message case final conv?) {
+      changed.add(threadOf(conv));
     } else {
       notifyListeners();
     }
-    if (said['changed'] == true) changed.add(-1);
-    if (said['refresh'] == true) unawaited(refresh());
-    if (said['watch'] == true) unawaited(_watch());
+    if (result.changed) changed.add(-1);
+    if (result.refresh) unawaited(refresh());
+    if (result.watch) unawaited(_watch());
   }
 
   Future<void> _watch() async {
@@ -267,9 +273,10 @@ class GmWeb extends ChangeNotifier {
       notifyListeners();
       if (!paired) return;
       final list = await ask('conversations', {'count': _plan().conversations});
-      conversations
-        ..clear()
-        ..addEntries([for (final c in (list['items'] as List? ?? const [])) MapEntry('${(c as Map)['id']}', c.cast<String, dynamic>())]);
+      conversations.clear();
+      final rows = core.gmDesktopChats(jsonEncode(list));
+      if (rows == null) return;
+      conversations.addAll((jsonDecode(rows) as Map).cast<String, Map<String, dynamic>>());
       changed.add(-1);
       notifyListeners();
     } catch (_) {}
@@ -404,10 +411,10 @@ class GmWeb extends ChangeNotifier {
       addresses, jsonEncode(conversations.values.toList()));
 
   Future<int> sendGroup(int thread, String selected, String body) async {
-    final id = core.gmDesktopGroup(
+    final id = core.gmDesktopSendGroup(
       thread: thread, selected: selected, current: convOf(thread),
       chats: [for (final c in conversations.entries)
-        (conversation: c.key, group: c.value['group'] == true && c.value['id'] == c.key)],
+        (key: c.key, id: c.value['id'] is String ? c.value['id'] as String : null, group: c.value['group'] == true)],
       paired: paired, connected: connected, inactive: inactive,
     );
     if (id == null) throw StateError(gmGroupUnavailable);

@@ -58,12 +58,12 @@ class TagStore extends ChangeNotifier {
   /// The person's choices, given before anything is classified and again whenever they may have changed. Where a
   /// plugin has been switched on or off, everything held is classified again.
   void bind(PluginStore store) {
-    final first = _store == null;
     _store = store;
     final switches = registry.switches(store);
-    if (switches == _switches) return;
+    final refresh = core.pluginTagRefresh(_switches, switches);
+    if (refresh == null) return;
     _switches = switches;
-    if (!first) {
+    if (refresh) {
       for (final e in _held.entries) {
         _waiting.putIfAbsent(e.key, () => e.value);
       }
@@ -73,16 +73,18 @@ class TagStore extends ChangeNotifier {
 
   /// Conversations that have just been read, the newest first.
   void take(Iterable<Conversation> fresh) {
-    for (final c in fresh) {
-      final facts = SmsFacts.conversation(c);
-      final mark = (c.date.millisecondsSinceEpoch, facts.contact, facts.text);
-      final had = _held[c.id];
-      if (had != null && had.mark == mark && !_waiting.containsKey(c.id)) {
-        // The same words: whether it is read or muted may have changed, and that is all.
-        _held[c.id] = _Held(facts, mark, had.tags);
-        continue;
-      }
-      _waiting[c.id] = _Held(facts, mark, had?.tags ?? TagSet.none);
+    final rows = fresh.map(SmsFacts.conversation).toList(growable: false);
+    final reuse = core.pluginTagReuse(rows.map((facts) {
+      final had = _held[facts.thread]?.facts;
+      return (
+        thread: facts.thread, waiting: _waiting.containsKey(facts.thread),
+        previous: had?.date?.millisecondsSinceEpoch, at: facts.date!.millisecondsSinceEpoch,
+        sameContact: had?.contact == facts.contact, sameWords: had?.text == facts.text,
+      );
+    }).toList(growable: false));
+    for (final (i, facts) in rows.indexed) {
+      final cache = reuse[i] ? _held : _waiting;
+      cache[facts.thread] = _Held(facts, _held[facts.thread]?.tags ?? TagSet.none);
     }
     _work(now: true);
   }
@@ -107,22 +109,20 @@ class TagStore extends ChangeNotifier {
         _waiting.remove(thread);
         final tags = answers[i];
         if (!next.tags.same(tags)) changed = true;
-        _held[thread] = _Held(next.facts, next.mark, tags);
+        _held[thread] = _Held(next.facts, tags);
         onTagged?.call(next.facts, tags);
         done++;
       }
     }
-    if (_waiting.isNotEmpty) {
+    final result = core.pluginTagSlice(waiting: _waiting.isNotEmpty, changed: changed, now: now);
+    if (result.schedule) {
       _later ??= Timer(Duration.zero, () {
         _later = null;
         _work(now: false);
       });
     }
-    if (changed) {
-      version++;
-      // Whoever handed these over is about to draw them; only a slice between frames needs to say.
-      if (!now) notifyListeners();
-    }
+    if (result.changed) version++;
+    if (result.notify) notifyListeners();
   }
 
   @override
@@ -135,10 +135,7 @@ class TagStore extends ChangeNotifier {
 
 /// One conversation's facts and the tags worked out of them (or, while it waits, the tags it had before).
 class _Held {
-  const _Held(this.facts, this.mark, this.tags);
+  const _Held(this.facts, this.tags);
   final MessageFacts facts;
-
-  /// What the tags were worked out from: the date, whether a contact, the words.
-  final (int, bool, String) mark;
   final TagSet tags;
 }

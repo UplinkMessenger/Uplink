@@ -66,14 +66,17 @@ class DeskNotices {
   /// the app was opened by pressing included.
   static void start(AppState app) {
     final mac = PlatformInfo.isMacOS;
+    core.DeskNotification visibility() => core.deskNotification(
+      preview: app.flag('notif_preview'), locked: AppLock.instance.locked, island: app.flag('notif_island'), front: AppSeen.inFront,
+    );
     final notices = DeskNotices(
       show: mac ? MacPlatform.notice : (key, {required title, required body}) async => false,
       clear: mac ? MacPlatform.noticeClear : (key) async {},
-      words: () => app.flag('notif_preview') && !AppLock.instance.locked,
+      words: () => visibility().words,
       sound: () => Sounds.instance.play(UiSound.messageIn),
       callsign: (sign) => unawaited(Sounds.instance.playMessage(sign)),
       activity: () => Sounds.instance.play(UiSound.notification),
-      banners: () => app.flag('notif_island') && AppSeen.inFront && !AppLock.instance.locked,
+      banners: () => visibility().banners,
       open: openInShell,
       openOther: (key) => unawaited(_openOther(key)),
     );

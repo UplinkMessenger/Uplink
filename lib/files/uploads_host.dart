@@ -54,8 +54,8 @@ class UploadQueue {
   void _add() {
     if (_ended) return;
     final files = <core.UploadInput>[];
-    for (final t in store.transfers) {
-      if (!t.up || t._cancel || t.state == TransferState.done || t._handle != null) continue;
+    for (final index in store._queueWork.register) {
+      final t = store.transfers[index];
       final space = store.of(t.space);
       // Register even when the room cannot open yet. The first queue write
       // must include every pending upload, and each one can be cancelled.
@@ -103,26 +103,28 @@ class UploadQueue {
     for (final row in changed) {
       final item = _items[row.handle];
       if (item == null || item._cancel) continue;
-      final next = TransferState.values[row.state.index];
-      // The relay has finished. Show "Added" once up() has also placed
-      // the local copy, so the row can open it on the same frame.
-      if (next == TransferState.done) continue;
-      if (item.blob != row.blob) store._untold = true;
-      final error = next == TransferState.waiting && (store._spaces[item.space.seed]?.waitingForKey ?? false) ? 'Waiting for keys…' : row.error;
-      notify |= next != item.state || item.error != error || item.retryable != row.retryable;
-      moved |= item.done != row.done;
+      final update = core.filesUploadChange(
+        previous: (handle: row.handle, state: core.UploadState.values[item.state.index], retryable: item.retryable,
+          error: item.error, done: item.done, tries: item.tries, blob: item.blob),
+        row: row,
+        keys: (store._spaces[item.space.seed]?.waitingForKey ?? false) ? 'Waiting for keys…' : null,
+      );
+      if (update == null) continue;
+      store._untold |= update.renamed;
+      notify |= update.notify;
+      moved |= update.moved;
       item
-        ..state = next
+        ..state = TransferState.values[row.state.index]
         ..retryable = row.retryable
-        ..error = error
+        ..error = update.error
         ..done = row.done
         ..tries = row.tries
         ..blob = row.blob;
-      if (next != TransferState.running) item.status = null;
-      if (next == TransferState.failed) {
+      if (update.clearStatus) item.status = null;
+      if (update.failure case final status?) {
         final done = item._chatDone;
         if (done != null && !done.isCompleted) {
-          done.completeError(FilesError(row.retryable ? 0 : HttpStatus.requestEntityTooLarge, row.error ?? "It didn't go up."));
+          done.completeError(FilesError(status, row.error ?? "It didn't go up."));
         }
       }
     }
@@ -167,7 +169,7 @@ class UploadQueue {
         !core.uploadShowProgress(t.size, store.browser)
             ? null
             : (read) {
-                final pct = (read * 100 ~/ t.size).clamp(0, 99);
+                final pct = core.filesHashPercent(read, t.size);
                 if (pct == said || _ended || t._cancel) return;
                 said = pct;
                 t.status = '$status · $pct%';
@@ -187,12 +189,13 @@ class UploadQueue {
     core.SmallPicture? made;
     try {
       final kind = FileKind.of(t.name, t.mime);
-      if (store.thumbnails && (kind != FileKind.image || t.size <= LocalThumbs.largest)) {
-        if (t.path case final path?) {
-          made = await FilesStore.thumbnailOfFile(path, kind, most: t.thumbMost);
-        } else if (kind == FileKind.image && t.source != null) {
+      switch (core.filesThumbSource(kind: kind.index, size: t.size, path: t.path != null, enabled: store.thumbnails)) {
+        case core.FileThumbSource.disk:
+          made = await FilesStore.thumbnailOfFile(t.path!, kind, most: t.thumbMost);
+        case core.FileThumbSource.bytes:
           made = await FilesStore.thumbnailOf(await t.source!.read(0, t.size), most: t.thumbMost);
-        }
+        case core.FileThumbSource.skip:
+          break;
       }
     } catch (_) {}
     if (_ended || queue != _queue || t._cancel) return;

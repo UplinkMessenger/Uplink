@@ -600,11 +600,20 @@ class InstalledPlugins extends ChangeNotifier {
       for (final one in _dev.values)
         if (one.running) one.id: one.plugin!,
     };
-    bool register(String id, PackPlugin? plugin, bool running) {
-      if (!running || plugin == null) return false;
-      final previous = had.remove(id);
-      if (identical(previous, plugin)) return true;
-      return (previous == null ? _reg.install(plugin) : _reg.replace(plugin)) == null;
+    ({bool active, String? problem}) register(String id, PackPlugin? plugin, bool requested, String? problem, {bool? development}) {
+      final previous = had[id];
+      final plan = core.pluginMount(
+        requested: requested, development: development, present: plugin != null,
+        previous: previous == null ? null : identical(previous, plugin), problem: problem,
+      );
+      if (plan.step != core.PluginMountStep.skip) had.remove(id);
+      final active = switch (plan.step) {
+        core.PluginMountStep.skip => false,
+        core.PluginMountStep.keep => true,
+        core.PluginMountStep.install => _reg.install(plugin!) == null,
+        core.PluginMountStep.replace => _reg.replace(plugin!) == null,
+      };
+      return (active: active, problem: active ? problem : plan.failed);
     }
 
     final stored = <String, InstalledPack>{};
@@ -627,7 +636,7 @@ class InstalledPlugins extends ChangeNotifier {
       final plugin = pack != null
           ? _storePlugin(pack, approval, paused: item.paused, effects: item.effects)
           : step == core.PluginCopyStep.keep ? old?.plugin : null;
-      final active = register(item.id, plugin, item.running);
+      final mount = register(item.id, plugin, item.running, item.problem);
       stored[item.id] = InstalledPack(
         id: item.id,
         version: item.version,
@@ -636,9 +645,9 @@ class InstalledPlugins extends ChangeNotifier {
         approval: approval,
         pack: plugin?.pack,
         plugin: plugin,
-        running: active,
+        running: mount.active,
         revoked: _revocationOf(item.id, item.sha256),
-        problem: item.running && !active ? 'id_taken' : item.problem,
+        problem: mount.problem,
         listing: Map.unmodifiable(jsonDecode(item.listing) as Map),
         developer: item.developer,
       );
@@ -658,13 +667,13 @@ class InstalledPlugins extends ChangeNotifier {
         core.PluginCopyStep.keep => old?.plugin,
         _ => null,
       };
-      final active = register(item.id, plugin, item.running && _devOn);
+      final mount = register(item.id, plugin, item.running, item.problem, development: _devOn);
       plugin?.effectsGranted = pack != null && item.effects;
       drafts[item.id] = DevPack(
         id: item.id, source: source, loadedAt: _at(item.since), pack: pack, plugin: plugin,
         sha256: item.sha256, issues: parsed?.issues ?? const [], errors: old?.errors ?? const [],
         agreed: item.agreed == null ? null : List.unmodifiable(item.agreed!), needsConsent: item.consent,
-        running: active, problem: item.running && !active ? 'id_installed' : item.problem,
+        running: mount.active, problem: mount.problem,
       );
     }
     for (final plugin in had.values) {
@@ -705,15 +714,16 @@ class InstalledPlugins extends ChangeNotifier {
 
   void _onApp() {
     final on = _app!.flag('dev_mode', fallback: false);
-    if (_gone || !devAllowed || on == _devOn) return;
+    if (_gone || on == _devOn) return;
+    final drafts = dev;
+    final stop = core.pluginDeveloperChange(allowed: devAllowed, on: on, running: [for (final d in drafts) d.running]);
+    if (stop == null) return;
     _devOn = on;
-    if (!on) {
-      // Invalidate any pending UI action before the next turn can run.
-      for (final draft in _dev.values.where((d) => d.running)) {
-        _reg.uninstall(draft.plugin!.id);
-        _dev[draft.id] = draft._with(running: false);
-        _devView = null;
-      }
+    for (final i in stop) {
+      final draft = drafts[i];
+      _reg.uninstall(draft.plugin!.id);
+      _dev[draft.id] = draft._with(running: false);
+      _devView = null;
     }
     unawaited(running.packDevelop(on));
   }
@@ -796,8 +806,11 @@ class InstalledPlugins extends ChangeNotifier {
     InstalledPack? replacing,
   }) => _serial(() async {
     if (!_loaded || _gone) return _notLoaded;
-    if (approval.v == 2 && !isRevoked(approval.plugin, approval.sha256)) await team.refresh(force: true);
-    if (replacing != null && replacing.id != approval.plugin) return _refused('changed', const PackParse());
+    final review = core.pluginReview(
+      version: approval.v, revoked: isRevoked(approval.plugin, approval.sha256), plugin: approval.plugin, replacing: replacing?.id,
+    );
+    if (review.refresh) await team.refresh(force: true);
+    if (review.changed) return _refused('changed', const PackParse());
     await running.settled;
     if (_gone) return _notLoaded;
     await _restorePauses();
@@ -827,15 +840,13 @@ class InstalledPlugins extends ChangeNotifier {
     }
     final why = await running.packWritten(written);
     _copies.remove((approval.plugin, approval.version));
-    if (why != null) {
-      if (written && plan.undo != null) _deleteFolder(plan.undo!);
-      return failed(why);
-    }
     final item = _store[approval.plugin];
-    if (item == null || !item.running) return failed('id_taken');
-    if (approval.v == 2) _checkedTeam = List.unmodifiable(reviewers);
+    final receipt = core.pluginReceipt(draft: false, problem: why, running: item?.running ?? false, written: written);
+    if (receipt.rollback && plan.undo != null) _deleteFolder(plan.undo!);
+    if (receipt.problem case final code?) return failed(code);
+    if (review.cache) _checkedTeam = List.unmodifiable(reviewers);
     if (replacing != null) Analytics.instance.capture(UsageEvent.pluginRemoved, {'plugin': replacing.id});
-    return PackOutcome.ok(item.plugin!);
+    return PackOutcome.ok(item!.plugin!);
   });
 
   Future<PackOutcome> removeStore(String packId, {bool forget = false}) => _serial(() async {
@@ -860,8 +871,9 @@ class InstalledPlugins extends ChangeNotifier {
     final package = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
     final parsed = parsePack(package, appVersion: _appVersion);
     final pack = parsed.pack;
-    final id = pack?.id ?? core.packId(package);
-    if (id == null) return _refused(bytes.length > PackLimits.packageBytes ? 'too_large' : 'invalid', parsed, dev: true);
+    final candidate = pack == null ? core.pluginDraftCandidate(package, null) : null;
+    final id = pack?.id ?? candidate?.id;
+    if (id == null) return _refused(candidate!.problem!, parsed, dev: true);
     // A previous feed must see the copy it describes until this turn replaces it.
     await running.settled;
     if (_devRefused() case final refused?) return refused;
@@ -870,22 +882,19 @@ class InstalledPlugins extends ChangeNotifier {
     final before = _sources[id];
     _sources[id] = parsed;
     final why = await running.packLoad(package: package, source: source._text, on: on, shown: pack == null ? null : DevPack.consentLines(pack));
-    if (why != null) {
-      if (why != 'invalid') {
-        if (before == null) {
-          _sources.remove(id);
-        } else {
-          _sources[id] = before;
-        }
-      }
-      return _refused(why, parsed, dev: true);
-    }
     final draft = _dev[id];
-    if (draft == null || !draft.running) return _refused('id_installed', parsed, dev: true);
-    return PackOutcome.ok(draft.plugin!, issues: draft.issues, needsConsent: draft.needsConsent);
+    final receipt = core.pluginReceipt(draft: true, problem: why, running: draft?.running ?? false, written: false);
+    if (receipt.rollback) {
+      if (before == null) {
+        _sources.remove(id);
+      } else {
+        _sources[id] = before;
+      }
+    }
+    if (receipt.problem case final code?) return _refused(code, parsed, dev: true);
+    return PackOutcome.ok(draft!.plugin!, issues: draft.issues, needsConsent: draft.needsConsent);
   }
 
-  static String? _idIn(List<int> bytes) => core.packId(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
   Future<PackOutcome> loadDevFromLink(Uri url, {bool on = false}) async {
     final refused = _devRefused();
     if (refused != null) return refused;
@@ -948,7 +957,7 @@ class InstalledPlugins extends ChangeNotifier {
     final d = _dev[packId];
     if (d == null) return const PackOutcome.failed('not_found', 'It isn\'t loaded on this device.');
     final source = d.source;
-    final List<int> bytes;
+    final Uint8List bytes;
     final read = source._reload;
     if (read.action == 'link') {
       final url = Uri.tryParse(read.address!);
@@ -967,8 +976,10 @@ class InstalledPlugins extends ChangeNotifier {
     } else {
       return const PackOutcome.failed('not_reloadable', 'There\'s nothing to load it from again: load the new copy as you did this one.');
     }
-    final now = _idIn(bytes);
-    if (now != null && now != packId) return PackOutcome.failed('id_changed', 'The copy\'s id is now $now: load it as a new plugin.');
+    final candidate = core.pluginDraftCandidate(bytes, packId);
+    if (candidate.problem case final code?) {
+      return PackOutcome.failed(code, "The copy's id is now ${candidate.id}: load it as a new plugin.");
+    }
     return loadDev(bytes, source);
   }
 
@@ -983,9 +994,13 @@ class InstalledPlugins extends ChangeNotifier {
   Future<PackOutcome> agreeDev(String packId, {PluginPack? expected}) => _serial(() async {
     if (!_loaded || _gone) return _notLoaded;
     final d = _dev[packId];
-    if (d == null) return const PackOutcome.failed('not_found', "It isn't loaded on this device.");
-    if (d.plugin == null || d.sha256 == null) return const PackOutcome.failed('invalid', 'Its newest copy has problems: fix them and load it again.');
-    if (expected != null && !identical(expected, d.pack) || await running.packAgree(packId, d.sha256!) != null) {
+    final problem = core.pluginConsentProblem(
+      present: d != null, mounted: d?.plugin != null, digest: d?.sha256 != null,
+      expected: expected == null ? null : identical(expected, d?.pack),
+    );
+    if (problem == 'not_found') return const PackOutcome.failed('not_found', "It isn't loaded on this device.");
+    if (problem == 'invalid') return const PackOutcome.failed('invalid', 'Its newest copy has problems: fix them and load it again.');
+    if (problem != null || await running.packAgree(packId, d!.sha256!) != null) {
       return const PackOutcome.failed('changed', 'The plugin changed. Review it again.');
     }
     return PackOutcome.ok(d.plugin!);
@@ -993,7 +1008,7 @@ class InstalledPlugins extends ChangeNotifier {
 
   bool mayTurnOnDev(String packId) {
     final d = devOf(packId);
-    return d != null && d.pack != null && !d.needsConsent;
+    return core.pluginDeveloperGrant(d?.pack != null, d?.needsConsent ?? false);
   }
 
   static Future<String> _encodeWithdrawals(Object json) => runAside(() => jsonEncode(json));

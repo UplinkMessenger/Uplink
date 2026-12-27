@@ -12,9 +12,9 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../assistant/mcp_image_panel.dart';
 import '../chat/skeleton.dart' show SkeletonPicture;
@@ -27,7 +27,7 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/settings_kit.dart';
-import '../../plugins/pack/pack.dart' show PluginPack, packLabels, pngInfo, sha256Hex;
+import '../../plugins/pack/pack.dart' show PluginPack, packLabels, pngInfo;
 import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
 import '../common/common.dart';
@@ -114,7 +114,8 @@ class PackPage {
   /// Its help: an https address opened, an email address copied.
   final VoidCallback? onSupport;
 
-  bool get reviewed => kind == PackKind.listing || kind == PackKind.store;
+  core.ShelfSource get source => core.ShelfSource.values.byName(kind.name);
+  bool get reviewed => core.pluginReviewed(source);
 }
 
 /// The words a stuck store pack's box says, by its problem (D.4): withdrawn, with the reviewer's own signed reason;
@@ -167,6 +168,11 @@ class PluginDetail extends StatelessWidget {
     final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-3'));
     final p = pack;
     final pk = p?.pack;
+    final controls = core.pluginPageControls(
+      source: p?.source ?? core.ShelfSource.builtIn, added: added, available: plugin.availableHere,
+      blocked: p?.nohere ?? false, settings: settings.isNotEmpty,
+      fields: [if (pk != null) for (final s in pk.settings) s.type],
+    );
 
     Widget section(String title, List<Widget> children, {Key? key}) => Padding(
           key: key,
@@ -231,14 +237,14 @@ class PluginDetail extends StatelessWidget {
     final listing = p?.kind == PackKind.listing;
     final builtInSwitch = compact && p == null && added && !network;
     final buttons = <Widget>[
-      if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.drop && transferPlugin(AppState.of(context)) != null)
+      if (controls.tools && pk?.core == CoreFeature.drop && transferPlugin(AppState.of(context)) != null)
         MarketButton(label: 'Open Drop', icon: Lucide.send, onPress: () => openTransfer(context), large: true),
-      if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.sharelocation && transferPlugin(AppState.of(context), location: true) != null)
+      if (controls.tools && pk?.core == CoreFeature.sharelocation && transferPlugin(AppState.of(context), location: true) != null)
         MarketButton(label: 'Share Location', icon: Lucide.mapPin, onPress: () => openTransfer(context, pin: true), large: true),
-      if (added && p?.kind == PackKind.store && pk?.mcp != null)
+      if (controls.tools && pk?.mcp != null)
         if (mcpProviderOf(context, id: pk!.id) case final provider?)
           MarketButton(label: provider.accountLabel, icon: Lucide.keyRound, onPress: () => openMcpImages(context, settings: true, requested: provider), large: true),
-      if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.vault && vaultPlugin(AppState.of(context)) != null)
+      if (controls.tools && pk?.core == CoreFeature.vault && vaultPlugin(AppState.of(context)) != null)
         MarketButton(label: 'Open Vault', icon: Lucide.lockKeyhole, onPress: () => openVault(context), large: true),
       // Dial-Up's head has no tags: whether it is added stands by its button, not on the title bar.
       if (bevel && added && !listing && !stuck) MarketAdded(key: const ValueKey('plugins-detail-status'), name: plugin.name),
@@ -268,7 +274,7 @@ class PluginDetail extends StatelessWidget {
           color: c.start,
           onColor: c.on,
           large: true,
-          onPress: (p?.nohere == true || !plugin.availableHere) && !added ? null : () => onSwitch(!added),
+          onPress: controls.switchable ? () => onSwitch(!added) : null,
         ),
       if (p?.onUpdate != null && p?.updateTo != null) MarketButton(key: ValueKey('plugins-update-${plugin.id}'), label: 'Update to ${p!.updateTo}', icon: Lucide.download, look: MarketButtonLook.ring, large: true, onPress: p.onUpdate),
       if (p?.onReload != null) MarketButton(key: ValueKey('plugins-reload-${plugin.id}'), label: 'Reload', icon: Lucide.refreshCw, look: MarketButtonLook.ring, large: true, onPress: p!.onReload),
@@ -280,8 +286,8 @@ class PluginDetail extends StatelessWidget {
       PackKind.store || PackKind.stuck => 'From the Marketplace. Removing it deletes it from this $here; your choices for it are kept.',
       PackKind.dev => 'Loaded in Developer mode: not reviewed. It runs only while Developer mode is on.',
     };
-    final preview = p == null || p.kind == PackKind.dev ? pluginPreview(plugin) : null;
-    final shots = p != null && p.reviewed && pk != null && pk.shots.isNotEmpty && p.shotOf != null ? pk.shots : const <String>[];
+    final preview = controls.preview ? pluginPreview(plugin) : null;
+    final shots = controls.reviewed && p?.shotOf != null ? pk?.shots ?? const <String>[] : const <String>[];
     final whatsNew = pk?.whatsNew;
     final hasSection = (pk?.rules.sections.isNotEmpty ?? false);
     return Column(
@@ -300,7 +306,7 @@ class PluginDetail extends StatelessWidget {
         ],
         if (p?.whyNot != null) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Text(p!.whyNot!, key: const ValueKey('plugins-detail-whynot'), style: quiet)),
         if (hint != null) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Text(hint, key: const ValueKey('plugins-detail-hint'), style: quiet)),
-        if (added && settings.isNotEmpty && !stuck)
+        if (controls.settings)
           Padding(
             key: const ValueKey('plugins-detail-settings'),
             padding: EdgeInsets.only(top: gap * 1.5),
@@ -324,10 +330,10 @@ class PluginDetail extends StatelessWidget {
               ],
             ),
           )
-        else if (listing && pk != null && pk.settings.any((s) => s.type != 'heading'))
+        else if (controls.labels.isNotEmpty)
           // Not on this device yet: what it will let you set, by name.
-          section('Its settings', [for (final s in pk.settings) if (s.type != 'heading') point(Lucide.slidersHorizontal, s.label)], key: const ValueKey('plugins-detail-settings-names')),
-        if (!added || settings.isEmpty) section('What it does', [Text(plugin.description, style: body)]),
+          section('Its settings', [for (final i in controls.labels) point(Lucide.slidersHorizontal, pk!.settings[i].label)], key: const ValueKey('plugins-detail-settings-names')),
+        if (controls.describe) section('What it does', [Text(plugin.description, style: body)]),
         if (preview != null)
           section('How it looks', [
             SizedBox(height: t.space(1)),
@@ -349,7 +355,7 @@ class PluginDetail extends StatelessWidget {
               padding: EdgeInsets.only(top: t.space(1)),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: MarketButton(label: pk!.support!, icon: pk.support!.contains('@') && !pk.support!.contains('://') ? Lucide.copy : Lucide.link, look: MarketButtonLook.ring, onPress: p?.onSupport),
+                child: MarketButton(label: pk!.support!, icon: core.pluginSupportMail(pk.support!) ? Lucide.copy : Lucide.link, look: MarketButtonLook.ring, onPress: p?.onSupport),
               ),
             ),
           ], key: const ValueKey('plugins-detail-support')),
@@ -567,7 +573,7 @@ class _ShotsState extends State<_Shots> {
   @override
   void initState() {
     super.initState();
-    widget.shots.forEach(_fetch);
+    _sync();
   }
 
   /// A new version on the same page (Update, from the page): its pictures are fetched, and the old ones' let go. The
@@ -576,23 +582,31 @@ class _ShotsState extends State<_Shots> {
   @override
   void didUpdateWidget(_Shots old) {
     super.didUpdateWidget(old);
-    if (listEquals(old.shots, widget.shots)) return;
-    final now = widget.shots.toSet();
-    _got.removeWhere((sha, _) => !now.contains(sha));
-    _asked.removeWhere((sha, _) => !now.contains(sha));
-    widget.shots.forEach(_fetch);
+    _sync();
+  }
+
+  core.ShelfShots get _plan => core.pluginShots(widget.shots, [
+    for (final e in _asked.entries) (key: e.key, done: e.value, available: _got.containsKey(e.key)),
+  ]);
+
+  void _sync() {
+    final plan = _plan;
+    for (final sha in plan.forget) {
+      _asked.remove(sha);
+      _got.remove(sha);
+    }
+    plan.request.forEach(_fetch);
   }
 
   /// Asks for the picture named [sha] once, and keeps it only where its bytes hash to that name.
   void _fetch(String sha) {
-    if (_asked.containsKey(sha)) return;
     _asked[sha] = false;
     void done() {
       if (mounted && _asked.containsKey(sha)) setState(() => _asked[sha] = true);
     }
 
     widget.shotOf(sha).then<void>((bytes) {
-      if (mounted && bytes != null && sha256Hex(bytes) == sha && widget.shots.contains(sha)) _got[sha] = bytes;
+      if (mounted && bytes != null && core.pluginShotAccept(key: sha, bytes: bytes, wanted: widget.shots)) _got[sha] = bytes;
       done();
     }).catchError((Object _) => done());
   }
@@ -600,10 +614,11 @@ class _ShotsState extends State<_Shots> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final shown = [for (final sha in widget.shots) if (_got[sha] != null) (sha, _got[sha]!)];
+    final plan = _plan;
+    final shown = [for (final sha in plan.shown) (sha, _got[sha]!)];
     final height = t.lenOf('16rem');
     // Those asked for and not come yet stand in the strip as they will, so the page under it stays where it is.
-    final coming = widget.shots.where((sha) => _got[sha] == null && _asked[sha] != true).length;
+    final coming = plan.pending;
     if (shown.isEmpty && coming == 0) {
       // Every one asked for came back with nothing to show (offline, or the store no longer serves them): said, not a
       // blank under the heading.

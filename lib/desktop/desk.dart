@@ -2,7 +2,7 @@ import 'dart:io';
 import '../platform_info.dart';
 
 import 'package:flutter/widgets.dart';
-import 'package:uplink_core/uplink_core.dart' show smsRelayAnswer;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'link/link.dart';
 import 'remote.dart';
@@ -39,14 +39,16 @@ class DeskScope extends InheritedWidget {
 /// Whether a relay answers at [relay]: asked the way a browser would, where the relay says what it is.
 Future<bool> relayAnswers(String relay) async {
   final uri = Uri.tryParse(relay.trim());
-  if (uri == null || uri.host.isEmpty || (uri.scheme != 'ws' && uri.scheme != 'wss')) return false;
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+  if (uri == null) return false;
+  final probe = core.deskProbe(scheme: uri.scheme, host: uri.host, path: uri.path);
+  if (probe == null) return false;
+  final timeout = Duration(seconds: probe.timeout);
+  final client = HttpClient()..connectionTimeout = Duration(seconds: probe.connect);
   try {
-    final path = uri.path.endsWith('/') ? uri.path : '${uri.path}/';
-    final request = await client.getUrl(uri.replace(scheme: uri.scheme == 'wss' ? 'https' : 'http', path: path)).timeout(const Duration(seconds: 5));
-    final response = await request.close().timeout(const Duration(seconds: 5));
-    final body = await response.take(1).map(String.fromCharCodes).join().timeout(const Duration(seconds: 5));
-    return smsRelayAnswer(response.statusCode, body);
+    final request = await client.getUrl(uri.replace(scheme: probe.scheme, path: probe.path)).timeout(timeout);
+    final response = await request.close().timeout(timeout);
+    final body = await response.take(1).map(String.fromCharCodes).join().timeout(timeout);
+    return core.smsRelayAnswer(response.statusCode, body);
   } catch (_) {
     return false;
   } finally {
@@ -62,15 +64,10 @@ const startedAgain = 'GHOST_DESK_AGAIN';
 /// since what answers the screens is chosen as it starts (lib/desktop/main.dart). A test passes [relaunch].
 Future<void> restartApp({Future<void> Function()? relaunch}) async {
   if (relaunch != null) return relaunch();
-  final exe = PlatformInfo.resolvedExecutable;
-  if (PlatformInfo.isMacOS) {
-    // The .app the running binary is inside, opened as a new copy.
-    final at = exe.indexOf('.app/');
-    if (at > 0) await Process.start('open', ['-n', exe.substring(0, at + 4)], mode: ProcessStartMode.detached);
-  } else {
-    // Said to be the app opening itself again: a second start otherwise only shows the window already open and goes
-    // (GMFB-47, windows/runner/main.cpp and linux/runner/main.cc), and this copy is still open as the new one starts.
-    await Process.start(exe, const [], environment: const {startedAgain: '1'}, mode: ProcessStartMode.detached);
+  final command = core.deskRestart(PlatformInfo.resolvedExecutable, PlatformInfo.isMacOS);
+  if (command != null) {
+    await Process.start(command.program, command.args,
+        environment: PlatformInfo.isMacOS ? null : const {startedAgain: '1'}, mode: ProcessStartMode.detached);
   }
   exit(0);
 }

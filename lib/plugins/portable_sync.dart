@@ -124,22 +124,24 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   }
 
   void _goes(core.CarriedNow now) {
-    final carried = _now?.on.isNotEmpty ?? false;
+    final feed = core.pluginPortableFeed(owner: _account, previous: _now, current: now);
     _now = now;
-    if (!carried && now.on.isNotEmpty) _me.wake();
+    if (feed.wake) _me.wake();
     // Other devices' reminders are here only while they are carried.
-    if (now.account == _account && !now.on.contains(PortableTopic.reminders.index)) Snoozed.instance.mirror({}).ignore();
+    if (feed.clear) Snoozed.instance.mirror({}).ignore();
     notifyListeners();
   }
 
   void _changed() {
-    if (account == _account) return _core.carryTouched().ignore();
-    if (_account.isNotEmpty) Snoozed.instance.mirror({}).ignore();
-    _account = account;
+    final next = account;
+    final change = core.pluginPortableAccount(_account, next);
+    if (change.touch) return _core.carryTouched().ignore();
+    if (change.clear) Snoozed.instance.mirror({}).ignore();
+    _account = next;
     _begin();
   }
 
-  bool enabled(PortableTopic t) => _account.isNotEmpty && _now?.account == _account && _now!.on.contains(t.index);
+  bool enabled(PortableTopic t) => core.pluginPortableOn(owner: _account, current: _now, slot: t.index);
   void setEnabled(PortableTopic topic, bool on) => _core.carry(topic.index, on).ignore();
 
   bool get pending => _now?.pending ?? false;
@@ -254,8 +256,9 @@ class PortableSync extends ChangeNotifier implements RecordParts {
     _matches.clear();
     final providers = <(InboxNetwork, InboxWorkspaces?)>[];
     final networks = <core.PortableNetwork>[];
-    for (final n in _networks) {
-      if (n.soon || n.state != InboxState.ready) continue;
+    final available = _networks;
+    for (final i in core.pluginPortableProviders([for (final n in available) (soon: n.soon, state: n.state.name)])) {
+      final n = available[i];
       final spaces = workspacesOf(n);
       providers.add((n, spaces));
       final offers = spaces?.offers(WorkspaceFeature.chooseSynced) ?? false;

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -68,7 +71,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   Future<void> _loadSynced() async {
     try {
       final entry = await (widget.synced ?? () => CurlSync.instance.entryOf('gmessages'))();
-      if (mounted && entry != null && googleCookiesMissing(entry.cookies).isEmpty) {
+      if (mounted && entry != null && core.gmLogin(jsonEncode(entry.cookies)).ready) {
         setState(() => _synced = entry);
       }
     } catch (_) {
@@ -117,15 +120,14 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   /// Reads the cookies out of what was pasted and hands them to the helper; says which are missing where some are.
   Future<void> _pair() async {
     if (_asking) return;
-    final cookies = googleCookiesIn(_pasted.text);
-    final missing = googleCookiesMissing(cookies);
-    if (missing.isNotEmpty) {
-      setState(() => _error = cookies.isEmpty
+    final login = core.gmLogin(_pasted.text);
+    if (!login.ready) {
+      setState(() => _error = login.empty
           ? 'That doesn\'t look like the copied request. Copy it again with Copy as cURL, and paste all of it.'
-          : 'It\'s missing ${missing.join(', ')}. Make sure you copied the "config" request, signed in, and pasted all of it.');
+          : 'It\'s missing ${login.missing.join(', ')}. Make sure you copied the "config" request, signed in, and pasted all of it.');
       return;
     }
-    await _submit(cookies);
+    await _submit((jsonDecode(login.kept) as Map).cast<String, String>());
   }
 
   Future<void> _submit(Map<String, String> cookies, {bool synced = false}) async {
@@ -152,7 +154,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
 
   Future<void> _copyLink(String success) async {
     try {
-      await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
+      await Clipboard.setData(ClipboardData(text: googleSignInUrl));
     } catch (_) {
       if (mounted) toast(context, "Couldn't copy the link. Try again.", tone: GlacierToastTone.danger);
       return;

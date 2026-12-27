@@ -48,7 +48,7 @@ class ProfileSession {
        _screen = screen,
        _start = now() {
     _initialCpu = _previousCpu = _boundaryCpu = source.used();
-    startMiB = peakMiB = _memory();
+    startMiB = peakMiB = core.profileMemory(_source.memory());
     _atStart = _summarizing;
     _active = this;
   }
@@ -113,13 +113,11 @@ class ProfileSession {
   int get elapsedMs => running ? math.max(0, _now().difference(_start).inMilliseconds) : _lastSample;
   Duration? _initialCpu, _previousCpu;
   int? startMiB, peakMiB;
-  int? get averageCpu => _cpu(_previousCpu, _initialCpu, _lastSample);
-  int? get _withSummaries => _summaryMs < 100 ? null : _cpu(_duringCpu, Duration.zero, _summaryMs);
-  int? get _withoutSummaries {
-    final ms = _lastSample - _summaryMs;
-    if (ms < 100 || _initialCpu == null || _duringCpu == null) return null;
-    return _cpu(_previousCpu, _initialCpu! + _duringCpu!, ms);
-  }
+  core.ProfileCpus get _cpus => core.profileCpus(
+    after: _previousCpu?.inMicroseconds, before: _initialCpu?.inMicroseconds, ms: _lastSample,
+    busy: _summaryMs, during: _duringCpu?.inMicroseconds,
+  );
+  int? get averageCpu => _cpus.average;
 
   int? _peakCpu;
   int _hits = 0, _slow = 0, _stalls = 0, _maxLag = 0;
@@ -132,14 +130,6 @@ class ProfileSession {
   final _samples = <ProfileSample>[];
   List<ProfileSample> get samples => List.unmodifiable(_samples);
   final _slowFrames = <int>[];
-
-  int? _memory() {
-    final bytes = _source.memory();
-    return bytes == null ? null : (bytes / 1048576).round();
-  }
-
-  static int? _cpu(Duration? after, Duration? before, int ms) =>
-      core.profileCpu(after: after?.inMicroseconds, before: before?.inMicroseconds, ms: ms);
 
   static core.MeterTiming timing(FrameTiming frame) => (
     build: frame.buildDuration.inMicroseconds,
@@ -188,13 +178,15 @@ class ProfileSession {
     final ms = now - _lastSample;
     if (!tick.sample) return;
     final used = _source.used();
-    final cpu = _cpu(used, _previousCpu, ms);
-    if (cpu != null && ms >= 100) _peakCpu = math.max(_peakCpu ?? 0, cpu);
-    final memory = _memory();
-    if (memory != null) peakMiB = math.max(peakMiB ?? 0, memory);
+    final sample = core.profilePeak(
+      after: used?.inMicroseconds, before: _previousCpu?.inMicroseconds, ms: ms,
+      bytes: _source.memory(), peakCpu: _peakCpu, peakMemory: peakMiB,
+    );
+    _peakCpu = sample.peakCpu;
+    peakMiB = sample.peakMemory;
     final area = core.profileArea(_screen());
     _accountSummary(now, used);
-    _samples.add(ProfileSample._(now, area, cpu, memory, _intervalLag, _intervalSummary));
+    _samples.add(ProfileSample._(now, area, sample.cpu, sample.memory, _intervalLag, _intervalSummary));
     _intervalSummary = 0;
     _intervalLag = 0;
     _lastSample = now;
@@ -250,8 +242,8 @@ class ProfileSession {
       'Desktop matches while waiting  ${wait.count - wait.empty} of ${wait.count} · ${wait.total} ms total',
     if (_tasks[ProfileTask.systemSummary] case final native?)
       'Built-in summaries  ${native.total} ms across ${native.count} requests · ${native.empty} empty',
-    if (_withSummaries != null && _withoutSummaries != null)
-      'App CPU averaged $_withSummaries% during summaries and $_withoutSummaries% otherwise. 100% represents one core.',
+    if (_cpus case (average: _, during: final during?, outside: final outside?))
+      'App CPU averaged $during% during summaries and $outside% otherwise. 100% represents one core.',
     if (_tasks[ProfileTask.summaryWait] case final wait?) 'Time waiting for summaries  ${wait.total} ms across ${wait.count} requests',
     if (_span.isNotEmpty) '95th percentile  ${_distribution(_build)[1]} ms build · ${_distribution(_raster)[1]} ms raster',
     'Longest timer delay  $_maxLag ms',
@@ -264,12 +256,13 @@ class ProfileSession {
     if (running) throw StateError('Stop recording before reviewing a profile.');
     final platform = FeedbackReport.thisPlatform;
     final title = benchmark ? 'Summary benchmark' : 'Performance profile';
+    final cpus = _cpus;
     final text = core.meterReport(
       report: (
         version: FeedbackReport.thisVersion(version), platform: platform, release: kReleaseMode, profile: kProfileMode,
         cores: PlatformInfo.numberOfProcessors, benchmark: benchmark, duration: elapsedMs, end: _end!.name,
-        model: model?.label, paced: paced, ollama: ollama, average: averageCpu, peak: _peakCpu,
-        during: _withSummaries, outside: _withoutSummaries, startMemory: startMiB, peakMemory: peakMiB,
+        model: model?.label, paced: paced, ollama: ollama, average: cpus.average, peak: _peakCpu,
+        during: cpus.during, outside: cpus.outside, startMemory: startMiB, peakMemory: peakMiB,
         refresh: refreshHz, over: _slow, build: _build, raster: _raster, span: _span, stalls: _stalls, lag: _maxLag,
         hits: _hits, events: [for (final e in _summaryEvents.entries) (name: e.key.name, count: e.value)],
         busy: _summaryMs, switches: _switches, loads: [for (final e in _loads.entries) (name: e.key.label, row: e.value.row)],
@@ -285,15 +278,12 @@ class ProfileSession {
 }
 
 class _Work {
-  int count = 0, total = 0, longest = 0, empty = 0;
-  void add(int ms, bool failed) {
-    count++;
-    total += ms;
-    longest = math.max(longest, ms);
-    if (failed) empty++;
-  }
-
-  List<int> get row => [count, total, longest, empty];
+  core.ProfileCounts _counts = (count: 0, total: 0, longest: 0, empty: 0);
+  int get count => _counts.count;
+  int get total => _counts.total;
+  int get empty => _counts.empty;
+  void add(int ms, bool failed) => _counts = core.profileCounts(prior: _counts, ms: ms, failed: failed);
+  List<int> get row => [count, total, _counts.longest, empty];
 }
 
 class ProfileSample {
@@ -303,6 +293,6 @@ class ProfileSample {
   final int? cpu, memory;
   int _slow = 0;
   int get slow => _slow;
-  int get score => lag + slow * 100 + (cpu ?? 0);
+  int get score => core.profileSampleScore(lag: lag, slow: slow, cpu: cpu);
   List<Object?> get row => [at, area, cpu, memory, lag, slow, summaryMs];
 }

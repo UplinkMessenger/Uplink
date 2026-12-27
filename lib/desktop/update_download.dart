@@ -12,8 +12,9 @@ class UpdateProblem implements Exception {
   String toString() => words;
 }
 
-const _requestTimeout = Duration(seconds: 20);
-const _readTimeout = Duration(seconds: 60);
+final _timeouts = core.deskHttp();
+final _requestTimeout = Duration(seconds: _timeouts.request);
+final _readTimeout = Duration(seconds: _timeouts.read);
 
 /// All desktop platforms use ranges for large updates. The caller owns the
 /// client and removes incomplete files. Each host verifies the assembled file.
@@ -49,15 +50,18 @@ Future<void> downloadUpdate({
     final out = await file.open(mode: FileMode.writeOnly);
     try {
       await for (final chunk in response.timeout(_readTimeout)) {
+        final step = core.deskBlock(offset: received, length: chunk.length, limit: bytes, previous: got);
         received += chunk.length;
-        if (received > bytes) throw const UpdateProblem('The download is larger than the release says');
+        if (step == core.DeskBlock.over) throw const UpdateProblem('The download is larger than the release says');
         await out.writeFrom(chunk);
-        if (received > got) onProgress(received);
+        if (step == core.DeskBlock.report) onProgress(received);
       }
     } finally {
       await out.close();
     }
-    if (received != bytes) throw const UpdateProblem('The download stopped before it was whole');
+    if (core.deskBlock(offset: received, length: null, limit: bytes, previous: got) != core.DeskBlock.done) {
+      throw const UpdateProblem('The download stopped before it was whole');
+    }
   }
 
   core.UpdateResponse responseTo(HttpClientResponse response, core.UpdateRange interval, {bool first = false}) {
@@ -92,8 +96,7 @@ Future<void> downloadUpdate({
     return startOver();
   }
 
-  final etag = first.headers.value(HttpHeaders.etagHeader);
-  final validator = etag != null && etag.startsWith('"') ? etag : null;
+  final validator = core.deskValidator(first.headers.value(HttpHeaders.etagHeader));
 
   // Keep one file handle across platforms. Serialize each seek with its write
   // while all four HTTP streams can keep receiving data independently.
@@ -121,7 +124,7 @@ Future<void> downloadUpdate({
         }
         await for (final chunk in response.timeout(_readTimeout)) {
           if (rejected) return;
-          if (offset + chunk.length > end + 1) {
+          if (core.deskBlock(offset: offset, length: chunk.length, limit: end + 1, previous: got) == core.DeskBlock.over) {
             rejected = true;
             return;
           }
@@ -130,7 +133,9 @@ Future<void> downloadUpdate({
           got += chunk.length;
           onProgress(got);
         }
-        if (offset <= end) throw const HttpException('The download block stopped short');
+        if (core.deskBlock(offset: offset, length: null, limit: end + 1, previous: got) != core.DeskBlock.done) {
+          throw const HttpException('The download block stopped short');
+        }
       } catch (e) {
         // Retry an interrupted block once, requesting only its missing tail.
         final interrupted = e is HttpException || e is SocketException || e is TimeoutException;

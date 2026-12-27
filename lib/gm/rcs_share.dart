@@ -27,15 +27,14 @@ class RcsState {
   /// RCS reaches this computer through the phone: nothing to set up here.
   bool get throughPhone => webPaired;
 
-  Map<String, Object?> toJson() => {'webPaired': webPaired, 'webConnected': webConnected, 'setUp': setUp, 'rcsOn': rcsOn, 'phone': phone};
+  Map<String, Object?> toJson() => (jsonDecode(core.gmRcsRecord((
+    webPaired: webPaired, webConnected: webConnected, setUp: setUp, rcsOn: rcsOn, phone: phone,
+  ))) as Map).cast<String, Object?>();
 
-  factory RcsState.fromJson(Map<Object?, Object?> j) => RcsState(
-        webPaired: j['webPaired'] == true,
-        webConnected: j['webConnected'] == true,
-        setUp: j['setUp'] == true,
-        rcsOn: j['rcsOn'] == true,
-        phone: j['phone'] is String ? j['phone'] as String : '',
-      );
+  factory RcsState.fromJson(Map<Object?, Object?> j) {
+    final status = core.gmRcsReply(jsonEncode(j));
+    return RcsState(webPaired: status.webPaired, webConnected: status.webConnected, setUp: status.setUp, rcsOn: status.rcsOn, phone: status.phone);
+  }
 }
 
 /// The two ends of that asking: the phone's answer, and a computer's question.

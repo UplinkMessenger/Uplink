@@ -145,15 +145,16 @@ class TldrSlot {
 /// The same layout backs wide and stacked views. Drag previews are always
 /// computed from the start of the gesture, never from a previous preview.
 class TldrLayout {
-  static const preference = 'tldr_layout_v1';
-  static const columns = 12;
-  static const maxHeight = 12;
-  static const maxFeeds = 12;
+  static final _defaults = core.recapGridDefaults();
+  static final preference = _defaults.preference;
+  static final columns = _defaults.columns;
+  static final maxHeight = _defaults.tallest;
+  static final maxFeeds = _defaults.feeds;
   static const daily = TldrLayout._();
   static final community = TldrLayout._read(_usual('community'));
   static final _default = TldrLayout._read(_usual('daily'));
   static core.RecapGrid _usual(String action) =>
-      core.recapGrid(layout: '', action: action, key: '', x: 0, y: 0, minimum: 3, options: '')!;
+      core.recapGrid(layout: '', action: action, key: '', x: 0, y: 0, minimum: _defaults.narrowest, options: '')!;
 
   const TldrLayout._([this._grid, this._slots]);
   final core.RecapGrid? _grid;
@@ -170,13 +171,13 @@ class TldrLayout {
   ]));
 
   static TldrLayout decode(String raw, {TldrLayout fallback = daily}) {
-    final page = core.recapGrid(layout: raw, action: '', key: '', x: 0, y: 0, minimum: 3, options: '');
+    final page = core.recapGrid(layout: raw, action: '', key: '', x: 0, y: 0, minimum: _defaults.narrowest, options: '');
     return page == null ? fallback : _read(page);
   }
 
-  TldrLayout _edit(String action, String key, {int x = 0, int y = 0, int minimum = 3, String options = ''}) {
+  TldrLayout _edit(String action, String key, {int x = 0, int y = 0, int? minimum, String options = ''}) {
     final before = encode();
-    final after = core.recapGrid(layout: before, action: action, key: key, x: x, y: y, minimum: minimum, options: options);
+    final after = core.recapGrid(layout: before, action: action, key: key, x: x, y: y, minimum: minimum ?? _defaults.narrowest, options: options);
     return after == null || after.raw == before ? this : _read(after);
   }
 
@@ -186,6 +187,6 @@ class TldrLayout {
   TldrLayout removeSlot(String key) => _edit('remove', key);
   TldrLayout move(TldrSlot slot, int dx, int dy, {bool stacked = false}) =>
       _edit(stacked ? 'reorder' : 'move', slot.key, x: dx, y: dy);
-  TldrLayout resize(TldrSlot slot, int dw, int dh, {int minimumWidth = 3}) =>
+  TldrLayout resize(TldrSlot slot, int dw, int dh, {int? minimumWidth}) =>
       _edit('resize', slot.key, x: dw, y: dh, minimum: minimumWidth);
 }

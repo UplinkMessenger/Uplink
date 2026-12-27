@@ -261,68 +261,57 @@ class PrivateFileWriter {
     if (issue != null) throw PrivateFileException(issue, path);
   }
 
-  static bool _isAlreadyExistsError(FileSystemException e) => core.privateCollision(e is PathExistsException, e.osError?.errorCode);
+  static core.PrivateTempAction _onCreateError(bool fixed, FileSystemException e, [bool? present]) =>
+      core.privateRetry(fixed: fixed, collision: core.privateCollision(e is PathExistsException, e.osError?.errorCode), present: present);
 
   File _createExclusiveTempSync(File target, String? explicitTempPath) {
-    if (explicitTempPath != null) {
-      if (_typeSync(explicitTempPath) != FileSystemEntityType.notFound) {
-        throw PrivateFileException('Refusing to use pre-existing temporary path', explicitTempPath);
-      }
-      final candidate = File(explicitTempPath);
-      try {
-        candidate.createSync(exclusive: true);
-      } on FileSystemException catch (e) {
-        throw PrivateFileException('Failed to exclusively create temporary file: ${e.message}', explicitTempPath, e.osError);
-      }
-      return candidate;
-    }
+    final fixed = explicitTempPath != null;
     for (var attempt = 0;; attempt++) {
-      final candidatePath = core.privateTemp(path: target.path, process: pid, sequence: ++_seq, attempt: attempt);
-      if (candidatePath == null) break;
-      if (_typeSync(candidatePath) != FileSystemEntityType.notFound) continue;
-      final candidate = File(candidatePath);
+      final path = explicitTempPath ?? core.privateTemp(path: target.path, process: pid, sequence: ++_seq, attempt: attempt);
+      if (path == null) throw PrivateFileException('Could not allocate an exclusive temporary file', target.path);
+      final action = core.privateCandidate(fixed, _typeSync(path) != FileSystemEntityType.notFound);
+      if (action == core.PrivateTempAction.next) continue;
+      if (action != core.PrivateTempAction.create) {
+        throw PrivateFileException('Refusing to use pre-existing temporary path', path);
+      }
+      final candidate = File(path);
       try {
         candidate.createSync(exclusive: true);
         return candidate;
       } on FileSystemException catch (e) {
-        if (_isAlreadyExistsError(e) || _typeSync(candidatePath) != FileSystemEntityType.notFound) {
-          continue;
+        var retry = _onCreateError(fixed, e);
+        if (retry == core.PrivateTempAction.probe) {
+          retry = _onCreateError(fixed, e, _typeSync(path) != FileSystemEntityType.notFound);
         }
-        throw PrivateFileException('Failed to exclusively create temporary file: ${e.message}', candidatePath, e.osError);
+        if (retry == core.PrivateTempAction.next) continue;
+        throw PrivateFileException('Failed to exclusively create temporary file: ${e.message}', path, e.osError);
       }
     }
-    throw PrivateFileException('Could not allocate an exclusive temporary file', target.path);
   }
 
   Future<File> _createExclusiveTempAsync(File target, String? explicitTempPath) async {
-    if (explicitTempPath != null) {
-      if (await _typeAsync(explicitTempPath) != FileSystemEntityType.notFound) {
-        throw PrivateFileException('Refusing to use pre-existing temporary path', explicitTempPath);
-      }
-      final candidate = File(explicitTempPath);
-      try {
-        await candidate.create(exclusive: true);
-      } on FileSystemException catch (e) {
-        throw PrivateFileException('Failed to exclusively create temporary file: ${e.message}', explicitTempPath, e.osError);
-      }
-      return candidate;
-    }
+    final fixed = explicitTempPath != null;
     for (var attempt = 0;; attempt++) {
-      final candidatePath = core.privateTemp(path: target.path, process: pid, sequence: ++_seq, attempt: attempt);
-      if (candidatePath == null) break;
-      if (await _typeAsync(candidatePath) != FileSystemEntityType.notFound) continue;
-      final candidate = File(candidatePath);
+      final path = explicitTempPath ?? core.privateTemp(path: target.path, process: pid, sequence: ++_seq, attempt: attempt);
+      if (path == null) throw PrivateFileException('Could not allocate an exclusive temporary file', target.path);
+      final action = core.privateCandidate(fixed, await _typeAsync(path) != FileSystemEntityType.notFound);
+      if (action == core.PrivateTempAction.next) continue;
+      if (action != core.PrivateTempAction.create) {
+        throw PrivateFileException('Refusing to use pre-existing temporary path', path);
+      }
+      final candidate = File(path);
       try {
         await candidate.create(exclusive: true);
         return candidate;
       } on FileSystemException catch (e) {
-        if (_isAlreadyExistsError(e) || await _typeAsync(candidatePath) != FileSystemEntityType.notFound) {
-          continue;
+        var retry = _onCreateError(fixed, e);
+        if (retry == core.PrivateTempAction.probe) {
+          retry = _onCreateError(fixed, e, await _typeAsync(path) != FileSystemEntityType.notFound);
         }
-        throw PrivateFileException('Failed to exclusively create temporary file: ${e.message}', candidatePath, e.osError);
+        if (retry == core.PrivateTempAction.next) continue;
+        throw PrivateFileException('Failed to exclusively create temporary file: ${e.message}', path, e.osError);
       }
     }
-    throw PrivateFileException('Could not allocate an exclusive temporary file', target.path);
   }
 
   void _deleteOwnTempQuietSync(File temp) {
@@ -349,12 +338,9 @@ class PrivateFileWriter {
 
   static String _windowsSystemExe(String name, {required bool hasOverride}) {
     if (hasOverride) return name;
-    final root = PlatformInfo.environment['SystemRoot'] ?? PlatformInfo.environment['WINDIR'];
-    if (root != null && root.isNotEmpty) {
-      final sep = root.endsWith('\\') || root.endsWith('/') ? '' : '\\';
-      final candidate = '$root${sep}System32\\$name.exe';
-      if (File(candidate).existsSync()) return candidate;
-    }
+    final env = PlatformInfo.environment;
+    final path = core.privateSystemExe(name: name, root: env['SystemRoot'], windir: env['WINDIR']);
+    if (path != null && File(path).existsSync()) return path;
     return name;
   }
 
@@ -374,22 +360,21 @@ class PrivateFileWriter {
     }
   }
 
+  static void _checkCommand(ProcessResult result, String command, String path) {
+    final problem = core.privateCommandIssue(command: command, exit: result.exitCode, error: result.stderr.toString());
+    if (problem != null) throw PrivateFileException(problem, path);
+  }
+
   void _runChmodSync(String modeArg, String path) {
     final exe = _chmodExe(hasOverride: _runProcessSync != null);
     final res = _runSync(exe, [modeArg, core.privateChmodArg(path)], contextPath: path, command: 'chmod $modeArg');
-    if (res.exitCode != 0) {
-      final err = '${res.stderr}'.trim();
-      throw PrivateFileException('chmod $modeArg failed with exit code ${res.exitCode}${err.isEmpty ? '' : ': $err'}', path);
-    }
+    _checkCommand(res, 'chmod $modeArg', path);
   }
 
   Future<void> _runChmodAsync(String modeArg, String path) async {
     final exe = _chmodExe(hasOverride: _runProcess != null);
     final res = await _runAsync(exe, [modeArg, core.privateChmodArg(path)], contextPath: path, command: 'chmod $modeArg');
-    if (res.exitCode != 0) {
-      final err = '${res.stderr}'.trim();
-      throw PrivateFileException('chmod $modeArg failed with exit code ${res.exitCode}${err.isEmpty ? '' : ': $err'}', path);
-    }
+    _checkCommand(res, 'chmod $modeArg', path);
   }
 
   static void _verifyPosixMode(FileStat stat, FileSystemEntityType expectedType, String path) {
@@ -424,10 +409,7 @@ class PrivateFileWriter {
   }
 
   static core.PrivateOwner _decodeWindowsIdentity(ProcessResult res, String contextPath) {
-    if (res.exitCode != 0) {
-      final err = '${res.stderr}'.trim();
-      throw PrivateFileException('whoami /user failed with exit code ${res.exitCode}${err.isEmpty ? '' : ': $err'}', contextPath);
-    }
+    _checkCommand(res, 'whoami /user', contextPath);
     final identity = core.privateOwner('${res.stdout}');
     if (identity == null) {
       throw PrivateFileException('Could not parse current Windows user SID from whoami output', contextPath);

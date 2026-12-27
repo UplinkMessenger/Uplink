@@ -184,21 +184,25 @@ class DeskProfile {
     );
   }
 
+  static bool _directory(FileSystemEntityType type, {bool after = false}) => core.deskDirectory(
+    after: after, missing: type == FileSystemEntityType.notFound, directory: type == FileSystemEntityType.directory,
+  );
+
   /// Verifies that this profile's root directory can be created, listed, and written to.
   /// Throws [DeskProfileUnavailable] if the path is blank, not a directory, or inaccessible.
   Future<void> ensureAccessible() async {
     final path = dataDir.path;
-    if (path.trim().isEmpty) {
+    if (core.deskProfileBlank(path)) {
       throw DeskProfileUnavailable(path, 'Profile path must not be blank.');
     }
     try {
       final type = await FileSystemEntity.type(path);
-      if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.directory) {
+      if (!_directory(type)) {
         throw DeskProfileUnavailable(path, 'Path exists and is not a directory.');
       }
       await dataDir.create(recursive: true);
       final afterType = await FileSystemEntity.type(path);
-      if (afterType != FileSystemEntityType.directory) {
+      if (!_directory(afterType, after: true)) {
         throw DeskProfileUnavailable(path, 'Path is not a directory.');
       }
       await dataDir.list(followLinks: false).take(1).drain<void>();
@@ -207,12 +211,12 @@ class DeskProfile {
       await probe.create(exclusive: true);
       await probe.delete();
       final cacheType = await FileSystemEntity.type(cacheDir.path);
-      if (cacheType != FileSystemEntityType.notFound && cacheType != FileSystemEntityType.directory) {
+      if (!_directory(cacheType)) {
         throw DeskProfileUnavailable(cacheDir.path, 'Cache path exists and is not a directory.');
       }
       if (stateDir.path != dataDir.path) {
         final stateType = await FileSystemEntity.type(stateDir.path);
-        if (stateType != FileSystemEntityType.notFound && stateType != FileSystemEntityType.directory) {
+        if (!_directory(stateType)) {
           throw DeskProfileUnavailable(stateDir.path, 'State path exists and is not a directory.');
         }
       }

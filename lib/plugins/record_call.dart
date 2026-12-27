@@ -29,7 +29,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
-import 'package:uplink_crypto/file_seal.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../ui/calls/recording_ui.dart';
 import '../voice/recorder.dart';
 import '../voice/voice.dart';
@@ -39,7 +39,7 @@ import '../analytics/analytics.dart';
 typedef RecordSaveTo = ({CircleSpace space, VoiceChannel channel, String folder});
 
 /// Only the label is sent to participants. Recheck the actual circle and its manifest before upload.
-typedef RecordDestination = ({String circle, String space, String folder, String manifest, String label});
+typedef RecordDestination = core.PluginRecordingDestination;
 
 class RecordCallPlugin extends UplinkPlugin {
   const RecordCallPlugin()
@@ -57,19 +57,26 @@ class RecordCallPlugin extends UplinkPlugin {
   /// Where [c]'s recordings go: the Files space and folder it chose, else its first Files space and [defaultFolder];
   /// null where it has no Files space.
   static RecordSaveTo? saveToIn(Circle c) {
-    final files = [for (final s in c.spaces) if (s.kind == SpaceKind.files) s];
-    if (files.isEmpty) return null;
-    final choices = c.manifest.plugins['recordcall'] ?? const <String, Object?>{};
-    final chosen = files.where((s) => s.seed == choices['space']).firstOrNull ?? files.first;
-    return (space: chosen, channel: c.channelOf(chosen), folder: SpaceFile.cleanFolder(choices['folder']) ?? defaultFolder);
+    final choices = c.manifest.plugins['recordcall'];
+    final selected = choices?['space'], folder = choices?['folder'];
+    final target = core.pluginRecordTarget(
+      spaces: [for (final s in c.spaces) (seed: s.seed, files: s.kind == SpaceKind.files)],
+      chosen: selected is String ? selected : null, folder: folder is String ? folder : null,
+    );
+    if (target == null) return null;
+    final chosen = c.spaces[target.index];
+    return (space: chosen, channel: c.channelOf(chosen), folder: target.folder);
   }
 
   static RecordDestination? destinationIn(Circle? circle, {required bool Function(VoiceChannel) canUpload}) {
     if (circle == null) return null;
     final to = saveToIn(circle);
-    if (to == null || to.channel.blend || !canUpload(to.channel)) return null;
-    final label = '${circle.name} › ${to.space.name} › ${to.folder}';
-    if (label.length > 512) return null;
+    if (to == null) return null;
+    final label = core.pluginRecordLabel(
+      circle: circle.name, space: to.space.name, folder: to.folder, blend: to.channel.blend,
+      allowed: !to.channel.blend && canUpload(to.channel),
+    );
+    if (label == null) return null;
     return (circle: circle.seed, space: to.space.seed, folder: to.folder, manifest: circle.manifest.said, label: label);
   }
 
@@ -84,7 +91,7 @@ class RecordCallPlugin extends UplinkPlugin {
     if (approved == null) return 'Recording saved on this device only';
     final circle = Circles.instance.all.where((c) => c.seed == approved.circle && c.spaces.any((s) => s.seed == r.seed)).firstOrNull;
     final files = FilesStore.instance;
-    if (circle == null || destinationIn(circle, canUpload: files.canUpload) != approved) {
+    if (circle == null || !core.pluginRecordApproved(approved, destinationIn(circle, canUpload: files.canUpload))) {
       return 'Kept on this device because the circle or its recording destination changed.';
     }
     final to = saveToIn(circle)!;
@@ -99,10 +106,10 @@ class RecordCallPlugin extends UplinkPlugin {
   /// is big, about half a gigabyte for half an hour (GMFB-42): said as the recording stops, in the same words that say
   /// where it went, rather than left as an upload that failed in a list nobody is looking at.
   static String? tooBigFor(FilesInfo? info, int size, String space) {
-    if (info == null || size <= 0) return null;
-    final sealed = FileSeal.sealedSize(size);
-    if (info.maxFile > 0 && sealed > info.maxFile) return 'Kept on this device: at ${fileSize(size)} it is too big for $space, where a file can be up to ${fileSize(info.maxFile)}.';
-    if (info.quota > 0 && info.used + sealed > info.quota) return 'Kept on this device: $space has no room left for its ${fileSize(size)}.';
+    if (info == null) return null;
+    final why = core.pluginRecordLimit(size: size, maximum: info.maxFile, quota: info.quota, used: info.used);
+    if (why == 'large') return 'Kept on this device: at ${fileSize(size)} it is too big for $space, where a file can be up to ${fileSize(info.maxFile)}.';
+    if (why == 'full') return 'Kept on this device: $space has no room left for its ${fileSize(size)}.';
     return null;
   }
 
@@ -200,24 +207,29 @@ class RecordCallPlugin extends UplinkPlugin {
   List<SlotFill> get slots => [
         // In the space's header while in its call: Record, or Stop in red.
         Slots.spaceHeader.fill((place, prefs) {
-          if (!CallRecorder.supported || !place.voice || !place.inCall) return const [];
           final rec = CallRecorder.instance;
-          if (rec.finishing) return const [];
+          final menu = core.pluginRecordMenu(
+            supported: CallRecorder.supported, voice: place.voice, inCall: place.inCall, finishing: rec.finishing, recording: rec.recording != null,
+          );
+          if (menu == 'none') return const [];
           return [
             // One button: the first way of starting, with video where the device can. The call's menu has the other.
-            if (rec.recording == null)
+            if (menu == 'start')
               for (final c in startChoices(video: CallRecorder.videoSupported).take(1)) PluginAction(label: c.label, icon: c.icon, run: (host) async => host.say(await startRecording(c.video)))
             else
               PluginAction(label: 'Stop recording', icon: Lucide.circleStop, danger: true, run: (host) async => host.say(_stopped(await rec.stop()))),
           ];
         }),
         Slots.callControls.fill((place, prefs) {
-          if (!CallRecorder.supported) return const [];
           final rec = CallRecorder.instance;
+          final menu = core.pluginRecordMenu(
+            supported: CallRecorder.supported, voice: null, inCall: true, finishing: rec.finishing, recording: rec.recording != null,
+          );
+          if (menu == 'none') return const [];
           return [
-            if (rec.recording == null && !rec.finishing)
+            if (menu == 'start')
               for (final c in startChoices(video: CallRecorder.videoSupported)) PluginAction(label: c.label, icon: c.icon, run: (host) async => host.say(await startRecording(c.video)))
-            else if (rec.recording != null)
+            else if (menu == 'stop')
               PluginAction(
                 label: 'Stop recording',
                 icon: Lucide.circleStop,

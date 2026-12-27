@@ -189,11 +189,10 @@ class Qwen extends ChangeNotifier {
   String? _error;
 
   String? get _directory {
-    final f = folder ?? files.defaultFolder();
-    return f == null ? null : '$f/models';
+    return _probe(folder ?? files.defaultFolder()).directory;
   }
 
-  String _path(QwenModel model) => '$_directory/${model.file}';
+  String _path(QwenModel model) => core.recapWeightFile(_directory!, model.file);
 
   Future<void>? _scan;
   bool _stop = false;
@@ -222,13 +221,10 @@ class Qwen extends ChangeNotifier {
   void cancelGeneration() => _cancelActive?.call();
 
   bool _loadCoolingDown(QwenModel model) {
-    final until = _loadRetryAfter;
-    if (until == null || _failedLoadModel != model) return false;
-    if (!clock.now().isBefore(until)) {
-      _clearLoadFailure();
-      return false;
-    }
-    return true;
+    final plan = core.recapLoadWait(model: model.name, failed: _failedLoadModel?.name,
+        until: _loadRetryAfter?.millisecondsSinceEpoch, now: clock.now().millisecondsSinceEpoch);
+    if (plan.clear) _clearLoadFailure();
+    return plan.cooling;
   }
 
   void _clearLoadFailure() {
@@ -245,24 +241,26 @@ class Qwen extends ChangeNotifier {
   @visibleForTesting
   static bool supportsInference(String os) => QwenModel.table(os).inference;
 
-  static bool get canManageFiles => deviceRunsIt || QwenModel.here.manage && !QwenModel.here.inference;
+  static core.RecapProbe _probe([String? path]) => core.recapModelProbe(
+    inference: deviceRunsIt, manage: QwenModel.here.manage, native: QwenModel.here.inference, files: files.filesHere, folder: path,
+  );
+  static bool get canManageFiles => _probe().manage;
 
   /// Concurrent callers all wait for the same selection and file checks.
   Future<void> look() => _scan ??= _discover();
 
   Future<void> _discover() async {
     final directory = _directory;
-    if (directory == null || !files.filesHere || !canManageFiles) return;
+    if (directory == null) return;
     String? selected, summaries;
     try {
       if (deviceRunsIt) selected = await files.selectedFile(directory);
-      for (final model in QwenModel.values) {
-        if (!model.supportedHere) continue;
-        final path = _path(model);
-        if (await files.sizeOf(path) == model.bytes) {
+      for (final row in core.recapWeights(directory, PlatformInfo.operatingSystem)) {
+        final model = QwenModel.values.byName(row.model);
+        if (core.recapComplete(await files.sizeOf(row.file), row.bytes)) {
           _installed.add(model);
         } else {
-          _partial[model] = await files.sizeOf('$path.part') ?? 0;
+          _partial[model] = await files.sizeOf(core.recapPart(row.file)) ?? 0;
         }
       }
       if (deviceRunsIt) summaries = await files.selectedFile(directory, summaries: true);
@@ -310,16 +308,17 @@ class Qwen extends ChangeNotifier {
   Future<void> delete([QwenModel model = QwenModel.qwen25]) => _change(model, 'delete', 'Couldn\'t delete the model');
 
   Future<void> _change(QwenModel model, String action, String failure) => _manage(model, () async {
-    final plan = core.modelManage((
+    final step = core.recapInstall((
       name: model.name, action: action, installed: _installed.contains(model), inference: deviceRunsIt,
       supported: model.supportedHere, busy: false, selected: _current,
-      ollamaHere: action == 'ollama' && deviceRunsIt && model.supportedHere && await hasOllamaModel(),
+      ollamaHere: core.recapModelProbeOllama(action: action, inference: deviceRunsIt, supported: model.supportedHere) && await hasOllamaModel(),
     ));
-    if (plan == null) return;
+    if (step == null) return;
+    final plan = step.change;
     if (plan.action == 'download' && !await _fetch(model, plan.summaries)) return;
-    if (action == 'use' || plan.action == 'delete') notifyListeners();
+    if (step.announce) notifyListeners();
     if (plan.write case final file?) await files.selectFile(_directory!, file, summaries: plan.summaries);
-    if (plan.next != _current || plan.action != 'delete') await _switchTo(plan.next);
+    if (step.switchModel) await _switchTo(plan.next);
     if (plan.action == 'delete') {
       await files.deleteModel(_path(model));
       if (_summaryDownload == model) _summaryDownload = null;
@@ -340,7 +339,7 @@ class Qwen extends ChangeNotifier {
     await files.fetchInto(model.url, path, most: model.bytes, stop: () => _stop, got: (got, _) {
       _got = _partial[model] = got;
       final now = DateTime.now();
-      if (now.difference(told).inMicroseconds > _settings.show) {
+      if (core.recapProgressDue(now.difference(told).inMicroseconds)) {
         told = now;
         notifyListeners();
       }

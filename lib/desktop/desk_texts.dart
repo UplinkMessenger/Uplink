@@ -64,7 +64,7 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
       case 'conversationsPage':
         final page = Map<String, Object?>.from((await _phoneOr('conversationsPage', arguments, const {'items': [], 'next': null}) as Map?) ?? const {});
         // The computer's own on the first lot: they are few, and the list sorts them in by date.
-        if (((a['offset'] as num?)?.toInt() ?? 0) == 0) {
+        if (core.pairOwnPage((a['offset'] as num?)?.toInt())) {
           page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await own.chats.sorted(archived: a['archived'] == true)) own.chats.conversation(chat)];
         }
         return page;
@@ -77,9 +77,10 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
       // Several conversations at once: each to the side that keeps it.
       case 'deleteThreads':
         final ids = [for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()];
-        final mine = ids.where(own.chats.ownsThread).toList(), theirs = ids.where((id) => !own.chats.ownsThread(id)).toList();
-        if (mine.isNotEmpty) await own.invokeMethod('deleteThreads', {...a, 'threads': mine});
-        if (theirs.isNotEmpty) await _phone('deleteThreads', {...a, 'threads': theirs});
+        final local = ids.where(own.chats.ownsThread).toList();
+        for (final group in core.pairDeleteGroups(ids, local)) {
+          await (group.own ? own : link).invokeMethod('deleteThreads', {...a, 'threads': group.threads});
+        }
         return null;
       // The conversation open on the screen: both are told, each for its own.
       case 'setOpenThread':
@@ -121,16 +122,13 @@ class DeskPhoneAccount {
   static void watch(PhoneLink link, LinkCalls calls) {
     var busy = false;
     Future<void> ask() async {
-      if (busy || !link.online || !calls.caps.contains('handover')) return;
+      if (!core.pairAccountDue(busy: busy, online: link.online, caps: calls.caps.toList())) return;
       busy = true;
       try {
         final r = await calls.invokeMethod<Map>('handover', const {'only': 'buddies'});
-        final me = r?['me'], account = r?['account'];
-        final id = me is Map ? '${me['id'] ?? ''}' : '';
-        final address = account is Map ? '${account['a'] ?? ''}' : '';
-        final username = account is Map && '${account['u'] ?? ''}'.isNotEmpty ? '${account['u']}' : (me is Map ? '${me['u'] ?? ''}' : '');
-        final same = (id.isNotEmpty && id == Net.instance.id) || (address.isNotEmpty && address == Account.instance.address);
-        state.value = (username: username, address: address, same: same);
+        state.value = core.pairAccountView(
+          reply: jsonEncode({'me': r?['me'], 'account': r?['account']}), ownId: Net.instance.id, ownAddress: Account.instance.address,
+        );
       } catch (_) {
         // Asked again as the link comes back.
       } finally {

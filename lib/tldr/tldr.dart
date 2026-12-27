@@ -15,7 +15,7 @@ import '../friends/buddies.dart' show Buddies;
 import '../inbox/account_helper.dart';
 import '../inbox/inbox.dart';
 import '../ai/recap_access.dart';
-import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceChatKind, WorkspaceFeature, workspacesOf;
+import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, workspacesOf;
 import '../l10n/words.dart';
 import '../ai/local_ai.dart';
 import '../chat/message_format.dart';
@@ -176,22 +176,26 @@ class TldrCard {
   final List<TldrEvent> events;
   Iterable<TldrEvent> get messages => events.isEmpty ? lines.map(TldrEvent.new) : events;
 
+  static final _targets = Expando<core.RecapCardIds>();
+  core.RecapCardIds get _ids {
+    final target = opens;
+    return _targets[this] ??= core.recapCardIds((
+      key: key, circle: circle?.room, room: target is VoiceChannel ? target.room : null,
+      seed: target is VoiceChannel ? target.seed : null, chat: target is InboxChat ? target.id : null,
+      provider: target is InboxChat ? target.network : null, network: network?.id, text: target is Conversation,
+      last: replyLines.lastOrNull?.at.millisecondsSinceEpoch, count: replyLines.length,
+    ));
+  }
+
   /// Public room IDs only. Never put the private circle or space seed in settings.
-  String get sourceId => circle != null ? 'circle:${circle!.room}' : switch (opens) {
-    final VoiceChannel space => Snoozed.space(space.room),
-    final InboxChat chat => 'inbox:${chat.network}:${chat.id}',
-    _ => key,
-  };
-  String get networkId => network?.id ?? (opens is Conversation ? 'text' : 'uplink');
+  String get sourceId => _ids.source;
+  String get networkId => _ids.network;
 
   /// The spotlight quotes and suggests replies only for the space it will open.
   /// A circle's summary covers all of its active spaces.
   final List<TldrLine> replyLines;
 
-  String get replyKey => switch (opens) {
-    final VoiceChannel space => 'space:${space.seed}',
-    _ => key,
-  };
+  String get replyKey => _ids.reply;
 
   /// How many messages came in the day (or are unread), pictures and files among them.
   final int count;
@@ -337,7 +341,8 @@ class TldrDay extends ChangeNotifier {
   List<TldrCard> _cards = const [];
 
   /// The conversations of texts are still being read for the first time.
-  bool get reading => scope == null && !_textsRead;
+  late final _access = core.recapDayAccess(scope != null, scope?.isCircle == true);
+  bool get reading => _access.home && !_textsRead;
   bool _textsRead = false;
 
   // Index by the same target used for scheduled messages. Persist only
@@ -467,22 +472,13 @@ class TldrDay extends ChangeNotifier {
     yield* cards;
     final seen = cards.map((c) => c.key).toSet();
     final from = _clock().subtract(span);
-    if (scope?.isCircle != true) {
+    if (_access.networks) {
       for (final c in _netCards(from, destinations: true)) {
         if (seen.add(c.key)) yield c;
       }
     }
-    if (scope?.network == null) {
-      for (final v in scope?.circle?.channels ?? Voice.instance.channels) {
-        if (!v.hangout ||
-            v.circle != scope?.id ||
-            Voice.instance.archived(v) ||
-            Snoozed.instance.hides(Snoozed.space(v.room)) ||
-            v.blend && Circles.instance.blends.outOf(v.seed) ||
-            !shown((id: v.room, name: v.name, dm: false)) ||
-            !seen.add('space:${v.seed}')) {
-          continue;
-        }
+    if (_access.spaces) {
+      for (final v in _roomSources(scope?.circle?.channels ?? Voice.instance.channels, scope?.id, seen: seen)) {
         yield TldrCard(
           key: 'space:${v.seed}',
           kind: TldrKind.chat,
@@ -581,19 +577,19 @@ class TldrDay extends ChangeNotifier {
   void start() {
     if (_started) return;
     _started = true;
-    if (scope == null) {
+    if (_access.home) {
       _changes = Sms.instance.changes.stream.listen(_textChanged);
       // Opening a thread can change its read state without changing any messages.
       _reads = Sms.instance.reads.stream.listen(_textChanged);
     }
-    if (scope?.network == null) {
+    if (_access.spaces) {
       Voice.instance.addListener(_soon);
       Circles.instance.addListener(_soon);
       Snoozed.instance.addListener(_soon);
       _buddies = Buddies.instance..addListener(_friendsChanged);
       _blocked = _blockedNow();
     }
-    if (scope?.isCircle != true) {
+    if (_access.networks) {
       _inbox = (scope?.network ?? Inbox.instance.changes)..addListener(_soon);
     }
     _tick = Timer.periodic(every, (_) {
@@ -607,7 +603,7 @@ class TldrDay extends ChangeNotifier {
     Qwen.instance.summaryChanges.addListener(_summaryChanged);
     SummarySync.instance.addListener(_syncChanged);
     _count();
-    if (scope == null) _queue(_readTexts);
+    if (_access.home) _queue(_readTexts);
   }
 
   @override
@@ -619,7 +615,7 @@ class TldrDay extends ChangeNotifier {
       Qwen.instance.selection.removeListener(_modelChanged);
       Qwen.instance.summaryChanges.removeListener(_summaryChanged);
       SummarySync.instance.removeListener(_syncChanged);
-      if (scope?.network == null) {
+      if (_access.spaces) {
         Voice.instance.removeListener(_soon);
         Circles.instance.removeListener(_soon);
         Snoozed.instance.removeListener(_soon);
@@ -639,8 +635,11 @@ class TldrDay extends ChangeNotifier {
   /// One unavailable network must not prevent the other conversations being read.
   Future<bool> markRead(Iterable<TldrCard> cards) async {
     var success = true;
-    for (final card in cards) {
-      if (!card.missed || !_cards.any((c) => c.key == card.key && c.missed && c.last == card.last)) continue;
+    core.RecapReadStamp stamp(TldrCard c) => (key: c.key, unread: c.missed, at: c.last.microsecondsSinceEpoch);
+    final chosen = cards.toList(growable: false);
+    final live = core.recapMark(_cards.map(stamp).toList(), chosen.map(stamp).toList());
+    for (final index in live) {
+      final card = chosen[index];
       try {
         switch (card.opens) {
           case final Conversation conversation:
@@ -713,7 +712,7 @@ class TldrDay extends ChangeNotifier {
     if (_gone || now == _blocked) return;
     _blocked = now;
     _soon();
-    if (scope == null) _queue(_readTexts);
+    if (_access.home) _queue(_readTexts);
   }
 
   /// A conversation of texts changed (a negative one: any): it is read again once the run of changes has settled.
@@ -874,28 +873,25 @@ class TldrDay extends ChangeNotifier {
   Iterable<TldrCard> _netCards(DateTime from, {bool destinations = false}) sync* {
     final community = scope;
     final network = community?.network;
-    if (community != null && community.workspace?.mutedNow != false) return;
+    final available = community?.workspace?.mutedNow == false;
     for (final n in network != null ? [network] : Inbox.instance.ready) {
-      final workspaces = workspacesOf(n);
-      for (final c in n.shownChats) {
-        if (!RecapAccess.linked(n, c)) continue;
-        final recent = c.unread > 0 || !c.date.isBefore(from);
-        if (community == null && !recent && !destinations) continue;
-        if (community != null && workspaces?.workspaceOf(c.id)?.key != community.key) continue;
-        final channel = workspaces?.channelOf(c.id);
-
-        var direct = !c.group;
-        if (community != null) {
-          if (channel != null && (!channel.member || channel.archived)) continue;
-          final kind = workspaces?.kindOf(c.id);
-          direct = kind == WorkspaceChatKind.dm || kind == WorkspaceChatKind.group;
-          if (!community.hasDms && direct) continue;
-          final source = (id: c.id, name: c.title, dm: direct);
-          if (!destinations) _sources['inbox:${n.id}:${c.id}'] = source;
-          if (!shown(source) || !recent && !destinations) continue;
-        }
+      final ws = workspacesOf(n);
+      final chats = n.shownChats.toList(growable: false);
+      final plan = core.recapCandidates((
+        community: community != null, available: available, dms: community?.hasDms ?? false,
+        destinations: destinations, since: from.microsecondsSinceEpoch,
+      ), [
+        for (final c in chats) (
+          state: RecapAccess.linkedState(n, c), at: c.date.microsecondsSinceEpoch, unread: c.unread > 0,
+          same: community == null || ws?.workspaceOf(c.id)?.key == community.key, group: c.group,
+          kind: community == null ? '' : ws?.kindOf(c.id)?.name ?? '', hidden: _hidden.contains(c.id),
+        ),
+      ]);
+      for (final row in plan) {
+        final c = chats[row.index], direct = row.direct;
+        if (row.list) _sources['inbox:${n.id}:${c.id}'] = (id: c.id, name: c.title, dm: direct);
+        if (!row.read) continue;
         if (destinations) {
-          if (channel != null && (!channel.member || channel.archived)) continue;
           yield TldrCard(
             key: 'net:${n.id}:${c.id}',
             kind: direct ? TldrKind.dm : TldrKind.chat,
@@ -910,7 +906,7 @@ class TldrDay extends ChangeNotifier {
           );
           continue;
         }
-        yield* _chatCards(n, c, from, direct: direct, mentions: channel?.mentions ?? 0);
+        yield* _chatCards(n, c, from, direct: direct, mentions: ws?.channelOf(c.id)?.mentions ?? 0);
       }
     }
   }
@@ -938,28 +934,27 @@ class TldrDay extends ChangeNotifier {
       ..read = _counted;
     final messages = n.shownMessages(c.id);
     if (stands && messages.length == kept.count && listEquals(messages, kept.messages)) return had.what;
-    DateTime? until;
-    final people = <String, String?>{};
-    for (final m in messages) {
-      if (!m.date.isBefore(from) && (until == null || m.date.isBefore(until))) until = m.date;
-      for (final mention in m.mentions) {
-        people.putIfAbsent(mention.user, () => null);
-      }
-      if (!m.mine && m.senderId.isNotEmpty) people[m.senderId] = m.sender;
-    }
-    // A name that came with a message here is its writer's in every chat of the network, which tells only of this one.
-    late final earlier = [for (final MapEntry(:key, :value) in _chats.entries) if (key.$1 == n && value.read != _counted) value];
-    for (final MapEntry(key: who, value: name) in people.entries) {
-      if (name == null || kept.people[who] == name) continue;
-      for (final other in earlier) {
-        if (other.people.containsKey(who) && other.people[who] != name) other.told = true;
+    final plan = core.recapDependencies(
+      rows: [for (final m in messages) (
+        at: m.date.microsecondsSinceEpoch, mine: m.mine, sender: m.senderId, name: m.sender,
+        mentions: [for (final mention in m.mentions) mention.user],
+      )],
+      from: from.microsecondsSinceEpoch, previous: kept.people,
+      stable: messages.isNotEmpty && identical(messages.first, kept.messages.firstOrNull),
+    );
+    if (plan.changes.isNotEmpty) {
+      final earlier = [for (final MapEntry(:key, :value) in _chats.entries) if (key.$1 == n && value.read != _counted) value];
+      final affected = core.recapDependents(plan.changes, [for (final chat in earlier) (names: chat.people)]);
+      for (final index in affected) {
+        earlier[index].told = true;
       }
     }
+    final until = plan.until == null ? null : DateTime.fromMicrosecondsSinceEpoch(plan.until!);
     kept
-      ..people = people
+      ..people = plan.names
       // The same objects again where the network keeps them. Where it makes them anew at each asking none would ever be
       // the same, and no more than the first is held on to.
-      ..messages = messages.isNotEmpty && identical(messages.first, kept.messages.firstOrNull) ? List.of(messages) : messages.take(1).toList()
+      ..messages = messages.take(plan.retain).toList()
       ..count = messages.length
       ..made = _Made(_conversations(n, c, messages, from, direct: direct, mentions: mentions).toList(), of: of, since: from, until: until);
     return kept.made!.what;
@@ -1029,23 +1024,30 @@ class TldrDay extends ChangeNotifier {
     );
   }
 
+  /// Only the original voice objects carry the local channel handle.
+  Iterable<VoiceChannel> _roomSources(Iterable<VoiceChannel> source, String? circle, {Set<String>? seen}) sync* {
+    final rooms = source.toList(growable: false);
+    final plan = core.recapSpaceSources(circle: circle != null, destinations: seen != null, rows: [
+      for (final v in rooms) (
+        hangout: v.hangout, same: v.circle == circle, archived: Voice.instance.archived(v),
+        snoozed: Snoozed.instance.hides(Snoozed.space(v.room)), outside: v.blend && Circles.instance.blends.outOf(v.seed),
+        hidden: _hidden.contains(v.room), known: seen?.contains('space:${v.seed}') ?? false,
+      ),
+    ]);
+    for (final row in plan) {
+      final v = rooms[row.index];
+      if (row.list) _sources['space:${v.seed}'] = (id: v.room, name: v.name, dm: false);
+      if (row.read && (seen?.add('space:${v.seed}') ?? true)) yield v;
+    }
+  }
+
   /// Home shows standalone spaces. Inside a circle each space has its own
   /// preview, reply target and read action, including a shared blend.
   List<TldrCard> _spaceCards(DateTime from) {
-    final voice = Voice.instance;
     final out = <TldrCard>[];
     final circle = scope?.circle;
     if (scope != null && circle == null) return out;
-    for (final v in circle?.channels ?? voice.channels) {
-      if (!v.hangout || v.circle != circle?.seed || voice.archived(v)) continue;
-      final room = v.room;
-      if (Snoozed.instance.hides(Snoozed.space(room))) continue;
-      if (circle != null) {
-        if (v.blend && Circles.instance.blends.outOf(v.seed)) continue;
-        final source = (id: room, name: v.name, dm: false);
-        _sources['space:${v.seed}'] = source;
-        if (!shown(source)) continue;
-      }
+    for (final v in _roomSources(circle?.channels ?? Voice.instance.channels, circle?.seed)) {
       final said = _space(v, from);
       if (said.last == null || said.lines.isEmpty) continue;
       out.add(TldrCard(
@@ -1223,20 +1225,17 @@ class TldrDay extends ChangeNotifier {
       return c.asked != _counted;
     });
     _counted++;
-    final seen = <String>{};
-    final blocked = {
-      if (scope?.network == null)
-        for (final b in Buddies.instance.all)
-          if (seen.add(b.id) && b.state == 'blocked') b.id,
-    };
+    final blocked = core.recapBlockedIds([
+      if (_access.spaces) for (final b in Buddies.instance.all) (id: b.id, state: b.state),
+    ]).toSet();
     if (!setEquals(blocked, _blockedIds)) _blockedIds = blocked;
     final cards = TldrCard.order([
-      if (scope == null)
+      if (_access.home)
         for (final c in _texts.values)
-          if (c.missed || !c.last.isBefore(from)) c,
-      if (scope?.isCircle != true) ..._linkedCards(from),
-      if (scope?.network == null) ..._spaceCards(from),
-      if (scope == null) ..._circleCards(from),
+          if (core.recapWanted(visible: true, unread: c.missed, at: c.last.microsecondsSinceEpoch, from: from.microsecondsSinceEpoch)) c,
+      if (_access.networks) ..._linkedCards(from),
+      if (_access.spaces) ..._spaceCards(from),
+      if (_access.home) ..._circleCards(from),
     ], sources: _cards.map((c) => c.sourceId), now: now);
     final sign = [
       ?scope?.name,
@@ -1244,13 +1243,16 @@ class TldrDay extends ChangeNotifier {
         '${_summaryKey(c)}|${_replyKey(c)}|${c.unread}|${c.count}|${c.mentioned}|${c.mention}|${c.title}|${_eventKey(c)}',
     ].join('\n');
     refresh?.end();
-    if (!force && sign == _sign && mapEquals(previous, _sources)) {
-      if (!reread) return;
-      if (_stands(cards)) {
-        // What waits for its sentence is looked at all the same.
-        unawaited(_sum());
-        return;
-      }
+    final sources = mapEquals(previous, _sources);
+    core.RecapRefresh refreshAction([bool? matches]) => core.recapRefresh(
+      force: force, same: sign == _sign, sources: sources, reread: reread, matches: matches,
+    );
+    var action = refreshAction();
+    if (action == core.RecapRefresh.compare) action = refreshAction(_stands(cards));
+    if (action == core.RecapRefresh.keep) return;
+    if (action == core.RecapRefresh.work) {
+      unawaited(_sum());
+      return;
     }
     _sign = sign;
     _cards = cards;
@@ -1265,7 +1267,14 @@ class TldrDay extends ChangeNotifier {
   }
 
   /// A card's sentence is for its messages as they stood: a new one, or one read, and it is made again.
-  static String _summaryKey(TldrCard c) => '${c.key}@${c.last.millisecondsSinceEpoch}@${_input(c)}';
+  static final _versions = Expando<({String digest, String key})>();
+  static String _summaryKey(TldrCard c) {
+    final input = _input(c), kept = _versions[c];
+    if (kept != null && kept.digest == input) return kept.key;
+    final key = core.recapSummaryVersion(key: c.key, last: c.last.millisecondsSinceEpoch, digest: input);
+    _versions[c] = (digest: input, key: key);
+    return key;
+  }
 
   // A provider may fill in a reply, mention or attachment without changing
   // the summary text, last message or unread count.
@@ -1282,7 +1291,7 @@ class TldrDay extends ChangeNotifier {
     )));
   }
 
-  static String _replyKey(TldrCard c) => '${c.replyKey}@${c.replyLines.lastOrNull?.at.millisecondsSinceEpoch}@${c.replyLines.length}';
+  static String _replyKey(TldrCard c) => c._ids.version;
 
   void _syncChanged() {
     if (_gone) return;
@@ -1316,22 +1325,25 @@ class TldrDay extends ChangeNotifier {
   /// Summarize cards in order, missed first. Only visible reply controls
   /// get suggestions after the summary queue drains.
   Future<void> _sum() async {
-    if (cacheOnly || _summing || _gone || !Summaries.chosen(app)) return;
-    // Focusing a new message schedules reply work after the frame. When
-    // neither model is available, there is no progress change to publish.
-    if (_model == false && !Qwen.instance.ready) return;
+    core.RecapRun run(bool busy) => core.recapRun((
+      cacheOnly: cacheOnly, busy: busy, gone: _gone, chosen: !_gone && Summaries.chosen(app),
+      model: _model, ready: _model == false && Qwen.instance.ready,
+    ));
+    var work = run(_summing);
+    if (work == core.RecapRun.stop) return;
     _summing = true;
     try {
-      while (!_gone && Summaries.chosen(app)) {
+      for (;; work = run(false)) {
+        if (work == core.RecapRun.stop) return;
         final generation = _generation;
-        if (_model == null) {
+        if (work == core.RecapRun.probe) {
           final status = await LocalAi.instance.status();
           if (_gone || generation != _generation) continue;
           _model = status == 'available';
           // The day may be [thought] through already.
           if (_model == true) _news = true;
         }
-        if (_model != true && !Qwen.instance.ready) return;
+        if (_model == false && run(false) == core.RecapRun.stop) return;
         final next = _progress;
         final sentence = next.sentence == null ? null : _cards[next.sentence!];
         if (sentence != null) {
@@ -1349,8 +1361,10 @@ class TldrDay extends ChangeNotifier {
           _making = key;
           if (!shown) notifyListeners();
           String? said;
-          bool wanted() => !_gone && generation == _generation && Summaries.chosen(app) &&
-              _cards.any((c) => _summaryKey(c) == key) && _desktopAnswer(sentence) == null;
+          bool wanted() => core.recapWantsSummary(
+            gone: _gone, current: generation == _generation, chosen: !_gone && Summaries.chosen(app),
+            present: !_gone && _cards.any((c) => _summaryKey(c) == key), desktop: !_gone && _desktopAnswer(sentence) != null,
+          );
           try {
             said = await LocalAi.instance.summarize(sentence.transcript(), kind: SummaryKind.tldr,
                 refresh: _refresh.contains(key), task: ProfileTask.dashboard, wanted: wanted);
@@ -1373,7 +1387,9 @@ class TldrDay extends ChangeNotifier {
         final reply = _cards[next.reply!];
         final key = _replyKey(reply);
         List<String>? replies;
-        bool wanted() => !_gone && generation == _generation && _focusedReplies.containsValue(key);
+        bool wanted() => core.recapWantsReply(
+          gone: _gone, current: generation == _generation, focused: _focusedReplies.containsValue(key),
+        );
         try {
           replies = await LocalAi.instance.replies(reply.aiLines(), wanted: wanted);
         } catch (_) {
@@ -1410,10 +1426,8 @@ class TldrDay extends ChangeNotifier {
 
   /// [address]'s name among [people]; the one person's where there is one, else the address itself.
   static String _nameIn(String address, List<Person> people) {
-    for (final p in people) {
-      if (p.address == address) return p.label;
-    }
-    return people.length == 1 ? people.first.label : address;
+    final index = core.recapPerson(address, [for (final p in people) p.address]);
+    return index == null ? address : people[index].label;
   }
 
   /// [m]'s words as a line, as its notification says them; a picture, a video, a sound or a file by its kind.
@@ -1469,7 +1483,9 @@ class _Made<T> {
   /// The count that asked for it last ([TldrDay._counted]).
   int asked = 0;
 
-  bool stands(Object of, DateTime from) => this.of == of && !from.isBefore(since) && (until == null || !until!.isBefore(from));
+  bool stands(Object of, DateTime from) => core.recapCachedWindow(
+    same: this.of == of, from: from.microsecondsSinceEpoch, since: since.microsecondsSinceEpoch, until: until?.microsecondsSinceEpoch,
+  );
 }
 
 /// The cards made of a chat of another network, and what is known of it since.
@@ -1495,7 +1511,7 @@ class _ChatCards {
 
   /// The messages it had, and whom they were from or mention, each by the name drawn (none where only mentioned).
   List<InboxMessage> messages = const [];
-  Map<String, String?> people = const {};
+  List<core.RecapHandle> people = const [];
 
   /// How many messages it had, of which [messages] may be only the first: a chat with nothing left but that one is
   /// not as it was.

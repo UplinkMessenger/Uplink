@@ -17,17 +17,21 @@ abstract final class RecapAccess {
     deleted: false, hidden: false, held: false, scam: false, service: false, away: false,
   ));
 
-  static bool space(VoiceChannel v) => core.recapOpenChat((
+  static bool space(VoiceChannel v) => core.recapOpenChat(spaceState(v));
+
+  static core.RecapChatState spaceState(VoiceChannel v) => (
     muted: false, blocked: false, archived: Voice.instance.archived(v), snoozed: Snoozed.instance.hides(Snoozed.space(v.room)),
     deleted: false, hidden: !v.hangout || v.blend && Circles.instance.blends.outOf(v.seed),
     held: false, scam: false, service: false, away: false,
-  ));
+  );
 
-  static bool linked(InboxNetwork n, InboxChat c, {bool hidden = false}) {
+  static bool linked(InboxNetwork n, InboxChat c, {bool hidden = false}) => core.recapOpenChat(linkedState(n, c, hidden: hidden));
+
+  static core.RecapChatState linkedState(InboxNetwork n, InboxChat c, {bool hidden = false}) {
     final provider = workspacesOf(n);
     final team = provider?.workspaceOf(c.id);
     final channel = provider?.channelOf(c.id);
-    return core.recapOpenChat((
+    return (
       muted: c.muted || team?.mutedNow == true || channel?.muted == true,
       blocked: n.isBlocked(c.id),
       archived: n.localList('archived').contains(c.id) || channel?.archived == true,
@@ -36,6 +40,6 @@ abstract final class RecapAccess {
       hidden: hidden || channel?.member == false || team != null && provider!.hidden(team.id),
       held: n.heldIds.contains(c.id), scam: scamOf(c) != null, service: c.service,
       away: n.state != InboxState.ready || team != null && (!team.connected || !provider!.synced(team.id)),
-    ));
+    );
   }
 }

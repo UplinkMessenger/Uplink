@@ -105,15 +105,15 @@ class _Prefs implements PluginSession {
 
   @override
   void set(String key, String value) {
-    if (store.read('$prefix$key') == value) return;
+    final next = core.pluginPrefWrite(previous: store.read('$prefix$key'), value: value, tuned: tunes);
+    if (next == core.PluginPrefWrite.skip) return;
     store.write('$prefix$key', value);
-    if (tunes) store.write(PluginRegistry.tunedKey, core.pluginTuned(store.read(PluginRegistry.tunedKey) ?? ''));
+    if (next == core.PluginPrefWrite.retune) store.write(PluginRegistry.tunedKey, core.pluginTuned(store.read(PluginRegistry.tunedKey) ?? ''));
   }
 
   @override
   bool flag(String key, {bool fallback = true}) {
-    final value = get(key);
-    return value == null ? fallback : value == 'on';
+    return core.settingsFlag(name: '$prefix$key', value: get(key), fallback: fallback, computer: false, store: false);
   }
 
   @override
@@ -209,15 +209,8 @@ class PluginRegistry with ChangeNotifier {
   /// Validates [plugins] and throws for a bad id or two of one name: the built-ins' and a test's, which are wrong in
   /// the code. A plugin that comes later goes through [install], which never throws.
   PluginRegistry(Iterable<GhostPlugin> plugins, {this.onError}) : _entries = [for (final p in plugins) _Entry(p)] {
-    final ids = <String>[];
-    final sections = <String>[];
-    for (final entry in _entries) {
-      final item = _registration(entry);
-      final why = core.pluginRefusal(what: core.PluginChange.builtIn, entry: item, ids: ids, taken: sections);
-      if (why != null) throw ArgumentError('Plugin ${item.id} ($why)');
-      ids.add(item.id);
-      sections.addAll(item.sections);
-    }
+    final error = core.pluginRegistryError(_entries.map(_registration).toList());
+    if (error != null) throw ArgumentError('Plugin ${error.id} (${error.problem})');
   }
 
   /// The app's own: the plugins it ships with. A test puts its own here; the app never puts another here once it has
@@ -241,11 +234,10 @@ class PluginRegistry with ChangeNotifier {
     );
   }
 
-  String? _refusal(core.PluginChange what, core.PluginEntry entry) => core.pluginRefusal(
+  core.PluginRegistration _plan(core.PluginChange what, core.PluginEntry entry) => core.pluginRegistration(
     what: what,
     entry: entry,
-    ids: [for (final e in _entries) e.plugin.id],
-    taken: [for (final e in _entries) if (e.plugin.id != entry.id) for (final s in e.sections) s.id],
+    current: [for (final e in _entries) (id: e.plugin.id, sections: [for (final s in e.sections) s.id])],
   );
 
   final List<_Entry> _entries;
@@ -294,12 +286,12 @@ class PluginRegistry with ChangeNotifier {
     } catch (_) {
       return 'threw';
     }
-    final refused = _refusal(what, item);
-    if (refused != null) return refused;
-    if (what == core.PluginChange.install) {
+    final plan = _plan(what, item);
+    if (plan.problem != null) return plan.problem;
+    final at = plan.index;
+    if (at == null) {
       _entries.add(entry);
     } else {
-      final at = _entries.indexWhere((e) => e.plugin.id == item.id);
       _invalidate(_entries[at].plugin);
       _entries[at] = entry;
     }
@@ -308,8 +300,9 @@ class PluginRegistry with ChangeNotifier {
   }
 
   bool uninstall(String id) {
-    if (_refusal(core.PluginChange.remove, (id: id, sdk: null, hasScope: false, server: false, sections: const <String>[])) != null) return false;
-    final at = _entries.indexWhere((e) => e.plugin.id == id);
+    final plan = _plan(core.PluginChange.remove, (id: id, sdk: null, hasScope: false, server: false, sections: const <String>[]));
+    if (plan.problem != null) return false;
+    final at = plan.index!;
     _invalidate(_entries[at].plugin);
     _entries.removeAt(at);
     _changed();
@@ -335,9 +328,9 @@ class PluginRegistry with ChangeNotifier {
   static String switchKey(GhostPlugin plugin) => _keys[plugin] ??= core.pluginSwitchKey(plugin.id, plugin.home.area);
 
   // The value behind a network's switch can change without the preference store changing.
-  final _last = Expando<({core.PluginSwitch choice, bool dev, bool store, core.PluginAccess access})>();
+  final _last = Expando<({(core.PluginSwitch, bool, bool, bool, bool?) key, core.PluginAccess access})>();
 
-  core.PluginAccess _access(GhostPlugin plugin, PluginStore store) {
+  core.PluginAccess _access(GhostPlugin plugin, PluginStore store, {bool inCircle = false, bool? circleOn}) {
     final dev = store.read('dev_mode') == 'on';
     final build = StoreBuild.on;
     final pack = plugin is PackPlugin ? plugin : null;
@@ -349,10 +342,11 @@ class PluginRegistry with ChangeNotifier {
       effects: pack?.pack.effects != null, approved: pack?.effectsGranted ?? false,
       callTool: pack?.pack.tool?.usesCall ?? false, music: pack?.pack.tool?.music != null,
     );
+    final key = (choice, dev, build, inCircle, circleOn);
     final last = _last[plugin];
-    if (last != null && last.choice == choice && last.dev == dev && last.store == build) return last.access;
-    final access = core.pluginAccess(switches: [choice], devMode: dev, appStore: build).single;
-    _last[plugin] = (choice: choice, dev: dev, store: build, access: access);
+    if (last != null && last.key == key) return last.access;
+    final access = core.pluginAccess(switches: [choice], devMode: dev, appStore: build, inCircle: inCircle, circleOn: circleOn).single;
+    _last[plugin] = (key: key, access: access);
     return access;
   }
 
@@ -418,8 +412,7 @@ class PluginRegistry with ChangeNotifier {
   /// may hold ([PluginScope.circle]) is on as the circle says (null: the circle has said nothing, so off), whatever this
   /// device's switch; anywhere else, and for any other plugin, as this device's switch says.
   bool isOnIn(GhostPlugin plugin, PluginStore store, {bool inCircle = false, bool? circleOn}) {
-    final access = _access(plugin, store);
-    return !inCircle ? access.personal : circleOn == true ? access.granted : access.denied;
+    return _access(plugin, store, inCircle: inCircle, circleOn: circleOn).scoped;
   }
 
   /// What the plugins that are on in a call (or a circle) have to press at [slot]: [circleOn] says what the circle has
@@ -491,55 +484,69 @@ class PluginRegistry with ChangeNotifier {
   /// What every classifier of the plugins that are on says of [facts]. Not kept: [TagStore] keeps it for the list.
   TagSet classify(MessageFacts facts, PluginStore store) => classifyMany([facts], store).single;
 
+  static core.PluginClassifier _classifier(GhostPlugin plugin, [_Entry? entry]) => (
+    codes: plugin is CodesPlugin, kinds: plugin is KindsPlugin, spam: plugin is SpamPlugin,
+    pack: plugin is PackPlugin, tuned: entry?.tuned.isNotEmpty ?? false, plain: entry?.classifiers.isNotEmpty ?? false,
+  );
+
   /// Only the choices that apply to built-in classifiers leave the store.
   core.ClassificationRules classificationRules(PluginStore store, [Iterable<GhostPlugin>? enabled]) {
     final on = enabled ?? _on(store).map((e) => e.plugin);
-    return (
-      codes: on.any((p) => p is CodesPlugin), kinds: on.any((p) => p is KindsPlugin), spam: on.any((p) => p is SpamPlugin),
-      choices: [
-        for (final prefix in ['plugin_kinds_', 'plugin_spam_', 'filter_'])
-          for (final choice in store.withPrefix(prefix).entries) (name: choice.key, value: choice.value),
-      ],
-    );
+    return _rules(store, core.pluginClassifiers([for (final plugin in on) _classifier(plugin)]));
   }
+
+  static core.ClassificationRules _rules(PluginStore store, core.PluginClassifiers plan) => (
+    codes: plan.codes, kinds: plan.kinds, spam: plan.spam,
+    choices: [
+      for (final prefix in plan.prefixes)
+        for (final choice in store.withPrefix(prefix).entries) (name: choice.key, value: choice.value),
+    ],
+  );
 
   /// Ask the built-ins for the whole batch before drawing the list, keeping the original dispatch order.
   List<TagSet> classifyMany(List<MessageFacts> facts, PluginStore store) {
     if (facts.isEmpty) return const [];
     final on = _on(store).toList();
-    final rules = classificationRules(store, on.map((e) => e.plugin));
-    final results = rules.codes || rules.kinds || rules.spam ? core.classifyTexts(rules, [
+    final plan = core.pluginClassifiers([for (final e in on) _classifier(e.plugin, e)]);
+    final results = plan.builtin ? core.classifyTexts(_rules(store, plan), [
       for (final text in facts) (
         thread: text.thread, text: text.text, senders: text.senders, group: text.group,
         contact: text.contact, outgoing: text.outgoing,
       ),
     ]) : const <core.ClassifiedText>[];
     final found = [for (final _ in facts) <Tag>[]];
-    for (final e in on) {
-      final plugin = e.plugin;
-      if (plugin is CodesPlugin || plugin is KindsPlugin || plugin is SpamPlugin) {
-        for (final (i, row) in results.indexed) {
-          if (plugin is CodesPlugin && row.code != null) found[i].add(Tag(CodesPlugin.tag, row.code!));
-          if (plugin is KindsPlugin && row.kind != null) found[i].add(Tag(KindsPlugin.tag, row.kind!.name));
-          if (plugin is SpamPlugin && row.spam != null) found[i].add(Tag(SpamPlugin.tag, spamWhy(row.spam!)));
-        }
-        continue;
-      }
-      final prefs = prefsOf(e.plugin, store);
-      if (e.plugin case final PackPlugin plugin when e.tuned.isNotEmpty) {
-        final all = _ask(plugin, const <List<Tag>>[], () => plugin.classifyMany(facts, prefs));
-        for (final (i, tags) in all.indexed) {
-          found[i].addAll(tags);
-        }
-        continue;
-      }
-      for (final (i, text) in facts.indexed) {
-        for (final classifier in e.classifiers) {
-          found[i].addAll(_ask(e.plugin, const <Tag>[], () => classifier(text)));
-        }
-        for (final classifier in e.tuned) {
-          found[i].addAll(_ask(e.plugin, const <Tag>[], () => classifier(text, prefs)));
-        }
+    for (final step in plan.ask) {
+      final e = on[step.index];
+      switch (step.mode) {
+        case core.PluginDispatchMode.codes:
+          for (final (i, row) in results.indexed) {
+            if (row.code case final code?) found[i].add(Tag(CodesPlugin.tag, code));
+          }
+        case core.PluginDispatchMode.kinds:
+          for (final (i, row) in results.indexed) {
+            if (row.kind case final kind?) found[i].add(Tag(KindsPlugin.tag, kind.name));
+          }
+        case core.PluginDispatchMode.spam:
+          for (final (i, row) in results.indexed) {
+            if (row.spam case final spam?) found[i].add(Tag(SpamPlugin.tag, spamWhy(spam)));
+          }
+        case core.PluginDispatchMode.batch:
+          final plugin = e.plugin as PackPlugin;
+          final prefs = prefsOf(plugin, store);
+          final all = _ask(plugin, const <List<Tag>>[], () => plugin.classifyMany(facts, prefs));
+          for (final (i, tags) in all.indexed) {
+            found[i].addAll(tags);
+          }
+        case core.PluginDispatchMode.other:
+          final prefs = prefsOf(e.plugin, store);
+          for (final (i, text) in facts.indexed) {
+            for (final classifier in e.classifiers) {
+              found[i].addAll(_ask(e.plugin, const <Tag>[], () => classifier(text)));
+            }
+            for (final classifier in e.tuned) {
+              found[i].addAll(_ask(e.plugin, const <Tag>[], () => classifier(text, prefs)));
+            }
+          }
       }
     }
     return [for (final tags in found) tags.isEmpty ? TagSet.none : TagSet(tags)];

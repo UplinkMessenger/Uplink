@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -100,6 +101,15 @@ class PairingAttempt {
   bool theirs = false;
   String? error;
 
+  bool _advance(core.PairGesture action) {
+    final next = core.pairPrompt(phase: phase, mine: mine, theirs: theirs, action: action);
+    if (next == null) return false;
+    phase = next.phase;
+    mine = next.mine;
+    theirs = next.theirs;
+    return true;
+  }
+
   /// The code has been on the screen longer than a pairing may take.
   bool get expired => core.pairExpired(DateTime.now().difference(started).inMicroseconds, PhoneLink.pairingLife.inMicroseconds);
 }
@@ -137,19 +147,19 @@ class PhoneLink extends ChangeNotifier {
   List<Peer> given;
 
   /// How long a pairing code stays good while it waits for the phone.
-  static Duration pairingLife = const Duration(minutes: 10);
+  static Duration pairingLife = Duration(milliseconds: pairTimers.offer);
 
   /// How often the phone is looked for while there is no connection, and how often the local network is tried
   /// again while the relay carries the connection. Shorter under test.
-  static Duration lookEvery = const Duration(seconds: 3);
-  static Duration upgradeEvery = const Duration(seconds: 15);
+  static Duration lookEvery = Duration(milliseconds: pairTimers.look);
+  static Duration upgradeEvery = Duration(milliseconds: pairTimers.upgrade);
 
   /// How often a live connection is asked whether the phone is still there.
-  static Duration pingEvery = const Duration(seconds: 20);
+  static Duration pingEvery = Duration(milliseconds: pairTimers.ping);
 
   /// How long one address on the local network is given to answer, and how long the phone has to say hello back.
-  static Duration connectTimeout = const Duration(milliseconds: 1500);
-  static Duration helloTimeout = const Duration(seconds: 8);
+  static Duration connectTimeout = Duration(milliseconds: pairTimers.connect);
+  static Duration helloTimeout = Duration(milliseconds: pairTimers.hello);
 
   /// The phone paired with, and the pairing being made; either may be null.
   PairedPhone? phone;
@@ -163,7 +173,7 @@ class PhoneLink extends ChangeNotifier {
   String? shownVia;
 
   /// Connected to the paired phone, and not in the middle of pairing.
-  bool get online => via != null && attempt == null;
+  bool get online => _client.online;
 
   /// The phone answered that it does not have this pairing: it was unpaired there while the Mac was away.
   bool refused = false;
@@ -208,52 +218,29 @@ class PhoneLink extends ChangeNotifier {
   /// The most recent persistence error from saving or clearing the pairing, if any.
   Object? lastStoreError;
 
-  Future<void> _savePairing(PairedPhone p, int gen, {bool rethrowError = false}) {
-    final next = _storeOp.catchError((_) {}).then((_) async {
-      if (gen != _pairingGen || !identical(phone, p)) return;
-      await store.save(p);
-      if (gen == _pairingGen) lastStoreError = null;
-    });
-    _storeOp = next.then<void>((_) {}, onError: (_) {});
-    if (rethrowError) {
-      return next.catchError((Object e, StackTrace st) {
-        if (gen == _pairingGen) {
-          lastStoreError = e;
-          _changed();
-        }
-        Error.throwWithStackTrace(e, st);
-      });
-    }
-    return next.catchError((Object e) {
-      if (gen == _pairingGen) {
-        lastStoreError = e;
-        _changed();
-      }
-    });
-  }
+  Future<void> _savePairing(PairedPhone p, int gen, {bool rethrowError = false}) =>
+      _writeStore(gen, p, rethrowError).then<void>((_) {});
 
-  Future<bool> _clearStore(int gen, {bool rethrowError = true}) {
-    final next = _storeOp.catchError((_) {}).then((_) async {
-      if (gen != _pairingGen) return false;
-      await store.clear();
+  Future<bool> _clearStore(int gen, {bool rethrowError = true}) => _writeStore(gen, null, rethrowError);
+
+  Future<bool> _writeStore(int gen, PairedPhone? target, bool rethrowError) {
+    final next = _storeOp.then((_) async {
+      if (gen != _pairingGen || (target != null && !identical(phone, target))) return false;
+      if (target == null) {
+        await store.clear();
+      } else {
+        await store.save(target);
+      }
       if (gen == _pairingGen) lastStoreError = null;
       return true;
     });
     _storeOp = next.then<void>((_) {}, onError: (_) {});
-    if (rethrowError) {
-      return next.catchError((Object e, StackTrace st) {
-        if (gen == _pairingGen) {
-          lastStoreError = e;
-          _changed();
-        }
-        Error.throwWithStackTrace(e, st);
-      });
-    }
-    return next.catchError((Object e) {
+    return next.catchError((Object e, StackTrace st) {
       if (gen == _pairingGen) {
         lastStoreError = e;
         _changed();
       }
+      if (rethrowError) Error.throwWithStackTrace(e, st);
       return false;
     });
   }
@@ -265,7 +252,7 @@ class PhoneLink extends ChangeNotifier {
     finder?.onChange = look;
     finder?.start();
     _looker = Timer.periodic(lookEvery, (_) => look());
-    if (pingEvery != const Duration(seconds: 20)) _pinger = Timer.periodic(pingEvery, (_) => _ping());
+    if (pingEvery != Duration(milliseconds: pairTimers.ping)) _pinger = Timer.periodic(pingEvery, (_) => _ping());
     notifyListeners();
     look();
   }
@@ -297,7 +284,21 @@ class PhoneLink extends ChangeNotifier {
 
   /// While a pairing is being made, what is connected to is the attempt's offer (its mode, relay and temporary
   /// channel); otherwise the paired phone's.
-  bool get _pairing => attempt != null && (attempt!.phase == 'showing' || attempt!.phase == 'code');
+  core.PairClient get _client => core.pairClient(
+    phase: attempt?.phase, live: _session?.live == true, phone: phone != null, unpairing: _isUnpairing, shown: shownVia != null,
+  );
+  bool get _pairing => _client.pairing;
+
+  core.PairAdmission _admission(int gen, bool pairing, PairedPhone? target, {String? refusal}) => core.pairAdmission(
+    pending: (
+      disposed: _disposed, unpairing: _isUnpairing, current: gen == _pairingGen,
+      startedPairing: pairing, pairing: _pairing, samePhone: identical(phone, target),
+    ),
+    refusal: refusal, refused: refused,
+  );
+
+  bool _current(int gen, PairedPhone target) => !_disposed && !_isUnpairing && gen == _pairingGen && identical(phone, target);
+
   core.PairLook _plan() {
     final remembered = phone?.host != null && phone?.port != null ? Peer(phone!.host!, phone!.port!) : null;
     final offer = _pairing ? attempt!.offer : null;
@@ -327,12 +328,11 @@ class PhoneLink extends ChangeNotifier {
     _looking = true;
     try {
       final a = attempt;
-      if (a != null && a.phase == 'showing' && a.expired) {
-        a.phase = 'failed';
+      if (a != null && a.expired && a._advance(core.PairGesture.expired)) {
         a.error = 'The code ran out. Show a new one.';
         _changed();
       }
-      if (!_pairing && _isUnpairing) return;
+      if (!_client.look) return;
       final plan = _plan();
       _backoff = plan.next;
       _holdRelay(plan);
@@ -385,12 +385,12 @@ class PhoneLink extends ChangeNotifier {
         link: p.link,
         // The next connection's key, kept before the phone is told it was.
         onNext: (next) async {
-          if (_disposed || _isUnpairing || gen != _pairingGen || !identical(phone, p)) throw const LinkDown();
+          if (!_current(gen, p)) throw const LinkDown();
           final before = p.link;
           p.link = next;
           try {
             await _savePairing(p, gen, rethrowError: true);
-            if (_disposed || _isUnpairing || gen != _pairingGen || !identical(phone, p)) throw const LinkDown();
+            if (!_current(gen, p)) throw const LinkDown();
           } catch (_) {
             if (identical(p.link, next)) p.link = before;
             rethrow;
@@ -413,18 +413,18 @@ class PhoneLink extends ChangeNotifier {
         elapsed: started.elapsedMicroseconds, connect: connectTimeout.inMicroseconds, hello: helloTimeout.inMicroseconds,
       );
       if (budget == null) return false;
-      if (_disposed || (!_pairing && phone == null)) return false;
+      if (_disposed || !_client.dial) return false;
       final gen = _pairingGen;
       final wasPairing = _pairing;
       final expectedPhone = phone;
       try {
         final transport = await TcpTransport.connect(peer.host, peer.port, timeout: Duration(microseconds: budget.connect));
-        if (_disposed || gen != _pairingGen || wasPairing != _pairing || !identical(phone, expectedPhone)) {
+        if (!_admission(gen, wasPairing, expectedPhone).connected) {
           await transport.close();
           return false;
         }
         final session = await _open(transport, localWait: Duration(microseconds: budget.hello));
-        if (_disposed || (!wasPairing && _isUnpairing) || gen != _pairingGen || wasPairing != _pairing || (!wasPairing && !identical(phone, expectedPhone))) {
+        if (!_admission(gen, wasPairing, expectedPhone).adopt) {
           await session.close();
           return false;
         }
@@ -446,7 +446,7 @@ class PhoneLink extends ChangeNotifier {
     final expectedPhone = phone;
     try {
       final session = await _open(relay.transport());
-      if (_disposed || (!wasPairing && _isUnpairing) || gen != _pairingGen || wasPairing != _pairing || (!wasPairing && !identical(phone, expectedPhone))) {
+      if (!_admission(gen, wasPairing, expectedPhone).adopt) {
         await session.close();
         return false;
       }
@@ -454,7 +454,7 @@ class PhoneLink extends ChangeNotifier {
       return true;
     } on LinkRefused catch (e) {
       // Only the phone holds the channel's token with this Mac: it is the phone saying the pairing is gone.
-      if (!_disposed && gen == _pairingGen && !wasPairing && !_pairing && !_isUnpairing && identical(phone, expectedPhone) && e.why == 'unknown' && !refused) {
+      if (_admission(gen, wasPairing, expectedPhone, refusal: e.why).refused) {
         refused = true;
         _changed();
       }
@@ -476,32 +476,26 @@ class PhoneLink extends ChangeNotifier {
     refused = false;
     session.events.listen((e) => _onEvent(session, e.name, e.args));
     session.done.then((_) => _ended(session));
-    final a = attempt;
-    if (_pairing) {
-      a!
-        ..phase = 'code'
-        ..code = session.code
-        ..phoneName = '${session.ready['name'] ?? 'Your phone'}'
-        ..mine = false
-        ..theirs = false;
-      final mode = session.ready['mode'];
-      if (mode is String && core.pairMode(how: mode).accepted) a.mode = mode;
+    final pairing = _pairing;
+    final ready = core.pairWelcome(ready: jsonEncode(session.ready), pairing: pairing, dirty: _modeDirty);
+    if (pairing) {
+      final a = attempt!;
+      a._advance(core.PairGesture.digits);
+      a.code = session.code;
+      a.phoneName = ready.name!;
+      if (ready.mode case final mode?) a.mode = mode;
     } else {
       final p = phone!;
-      final said = session.ready['name'];
-      if (said is String && said.isNotEmpty) p.name = said;
+      if (ready.name case final name?) p.name = name;
       if (peer != null) {
         p.host = peer.host;
         p.port = peer.port;
       }
-      final mode = session.ready['mode'];
-      if (_modeDirty) {
-        // Changed here while the phone was away: the phone is told now.
+      if (ready.announce) {
         session.event('mode', {'mode': p.mode});
         _modeDirty = false;
-      } else if (mode is String && core.pairMode(how: mode).accepted) {
-        p.mode = mode;
       }
+      if (ready.mode case final mode?) p.mode = mode;
       unawaited(_savePairing(p, _pairingGen));
       connected.add(null);
     }
@@ -513,23 +507,16 @@ class PhoneLink extends ChangeNotifier {
     if (!identical(_session, session)) return;
     _session = null;
     final a = attempt;
-    if (a != null && a.phase == 'code') {
-      // The phone went before both said the digits match: it may come back while the code lasts.
-      a
-        ..phase = 'showing'
-        ..code = null
-        ..mine = false
-        ..theirs = false;
-    }
+    if (a != null && a._advance(core.PairGesture.lost)) a.code = null;
     _changed();
-    if (!_disposed) Timer(const Duration(milliseconds: 200), look);
+    if (!_disposed) Timer(Duration(milliseconds: pairTimers.retry), look);
   }
 
   Future<void> _ping() async {
     final session = _session;
-    if (session == null || !session.live || _pairing) return;
+    if (!_client.ping || session == null) return;
     try {
-      await session.request('ping', null, const Duration(seconds: 8));
+      await session.request('ping', null, Duration(milliseconds: pairTimers.hello));
     } catch (_) {
       // Silence: the connection is taken to be gone, and the phone is looked for again.
       if (identical(_session, session)) session.close();
@@ -541,36 +528,36 @@ class PhoneLink extends ChangeNotifier {
   void _onEvent(LinkSession session, String name, Map<String, dynamic> args) {
     if (!identical(_session, session)) return;
     final a = attempt;
-    if (a != null && a.phase == 'code') {
-      switch (name) {
-        case 'mode':
-          final mode = args['mode'];
-          if (mode is String && core.pairMode(how: mode).accepted) a.mode = mode;
-        case 'confirmed':
-          a.theirs = true;
-        case 'cancel':
-          a
-            ..phase = 'failed'
-            ..error = 'Pairing was cancelled on the phone.';
-          session.close();
-      }
-      _changed();
-      return;
-    }
-    switch (name) {
-      case 'unpaired':
-        if (!_isUnpairing) unawaited(_forget());
-      case 'mode':
-        final mode = args['mode'];
-        final p = phone;
-        if (p != null && !_isUnpairing && mode is String && core.pairMode(how: mode).accepted) {
-          p.mode = mode;
-          unawaited(_savePairing(p, _pairingGen));
-          _changed();
-          look();
-        }
-      default:
+    final mode = args['mode'];
+    final action = core.pairNotice(
+      comparing: _client.comparing, event: name, how: mode is String ? mode : null, phone: phone != null, unpairing: _isUnpairing,
+    );
+    switch (action) {
+      case core.PairNotice.prompt:
+        _changed();
+      case core.PairNotice.offerMode:
+        a!.mode = mode as String;
+        _changed();
+      case core.PairNotice.confirmed:
+        a!._advance(core.PairGesture.confirmed);
+        _changed();
+      case core.PairNotice.cancel:
+        a!._advance(core.PairGesture.failed);
+        a.error = 'Pairing was cancelled on the phone.';
+        session.close();
+        _changed();
+      case core.PairNotice.forget:
+        unawaited(_forget());
+      case core.PairNotice.changeMode:
+        final p = phone!;
+        p.mode = mode as String;
+        unawaited(_savePairing(p, _pairingGen));
+        _changed();
+        look();
+      case core.PairNotice.pass:
         if (!events.isClosed) events.add((name: name, args: args));
+      case core.PairNotice.ignore:
+        return;
     }
   }
 
@@ -578,7 +565,7 @@ class PhoneLink extends ChangeNotifier {
   /// when it would not.
   Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) {
     final session = _session;
-    if (session == null || !session.live || _pairing || phone == null) return Future.error(const LinkDown());
+    if (!_client.request || session == null) return Future.error(const LinkDown());
     return session.request(method, args, timeout);
   }
 
@@ -602,8 +589,7 @@ class PhoneLink extends ChangeNotifier {
   /// "They match", here.
   void confirmPairing() {
     final a = attempt;
-    if (a == null || a.phase != 'code' || a.mine) return;
-    a.mine = true;
+    if (a == null || !a._advance(core.PairGesture.confirm)) return;
     _session?.event('confirmed');
     _changed();
   }
@@ -613,7 +599,7 @@ class PhoneLink extends ChangeNotifier {
     final a = attempt;
     if (a == null) return;
     final session = _session;
-    if (a.phase == 'code') await session?.event('cancel');
+    if (_client.comparing) await session?.event('cancel');
     await _running?.pairCancel();
     attempt = null;
     await session?.close();
@@ -623,7 +609,7 @@ class PhoneLink extends ChangeNotifier {
 
   /// The wizard has shown how the pairing ended.
   void pairingShown() {
-    if (attempt?.phase == 'done' || attempt?.phase == 'failed') {
+    if (_client.finished) {
       attempt = null;
       _changed();
     }
@@ -632,7 +618,7 @@ class PhoneLink extends ChangeNotifier {
   /// The core requests this write only once the two confirmations agree.
   Future<bool> _paired(LinkSession session, Uint8List key, core.PairState state) async {
     final a = attempt;
-    if (a == null || a.phase != 'code' || !identical(session, _session) || _disposed) return false;
+    if (a == null || !_client.comparing || !identical(session, _session) || _disposed) return false;
     final p = PairedPhone(id: state.id, name: a.phoneName, key: key, mode: state.mode, relay: a.offer.relay, since: AppCore.clock(), host: _sessionPeer?.host, port: _sessionPeer?.port);
     final savedAt = ++_pairingGen;
     phone = p;
@@ -640,7 +626,7 @@ class PhoneLink extends ChangeNotifier {
       await _savePairing(p, savedAt, rethrowError: true);
     } catch (error) {
       if (identical(phone, p)) phone = null;
-      a.phase = 'failed';
+      a._advance(core.PairGesture.failed);
       a.error = error.toString();
       _changed();
       return false;
@@ -649,11 +635,10 @@ class PhoneLink extends ChangeNotifier {
     refused = false;
     _modeDirty = false;
     _unpairing = null;
-    a.phase = 'done';
-    a.theirs = true;
+    a._advance(core.PairGesture.saved);
     _changed();
     Analytics.instance.capture(UsageEvent.devicePaired, {'mode': p.mode, 'via': session.transport.via});
-    if (session.transport.via == 'local' && p.mode != 'relay') {
+    if (core.pairResume(session.transport.via, p.mode)) {
       // Made over the local network: the connection goes on as the paired phone's, as the phone takes it to.
       connected.add(null);
       look();
@@ -664,7 +649,7 @@ class PhoneLink extends ChangeNotifier {
     // connected to again as the paired phone it now is, on the pairing's own channel.
     final gen = _pairingGen;
     _session = null;
-    Timer(const Duration(milliseconds: 250), () async {
+    Timer(Duration(milliseconds: pairTimers.switchOver), () async {
       await session.close();
       if (!_disposed && gen == _pairingGen) look();
     });
@@ -680,7 +665,7 @@ class PhoneLink extends ChangeNotifier {
     final gen = _pairingGen;
     p.mode = mode;
     await _savePairing(p, gen, rethrowError: true);
-    if (_disposed || _isUnpairing || gen != _pairingGen || !identical(phone, p)) return;
+    if (!_current(gen, p)) return;
     final session = _session;
     if (session != null && session.live) {
       session.event('mode', {'mode': mode});
@@ -739,7 +724,7 @@ class PhoneLink extends ChangeNotifier {
       if (session != null) {
         closing.add(() async {
           if (session.live) {
-            await session.done.timeout(const Duration(milliseconds: 150), onTimeout: () {});
+            await session.done.timeout(Duration(milliseconds: pairTimers.forget), onTimeout: () {});
           }
           await session.close();
         }());

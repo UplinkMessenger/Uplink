@@ -9,6 +9,7 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'files_store.dart';
 
@@ -17,9 +18,6 @@ import 'files_store.dart';
 class LocalThumbs {
   LocalThumbs._();
   static final instance = LocalThumbs._();
-
-  /// The largest picture a small one is made of here.
-  static const largest = 40 << 20;
 
   final Map<String, Uint8List?> _made = {};
   final _waiting = Queue<({SpaceFile file, File kept, String? source})>();
@@ -35,8 +33,7 @@ class LocalThumbs {
   FutureOr<Uint8List?> of(SpaceFile f) {
     if (f.thumb != null) return f.thumb;
     if (_made.containsKey(f.id)) return _made[f.id];
-    if (f.kind != FileKind.image && f.kind != FileKind.video) return null;
-    if (f.kind == FileKind.image && f.size > largest) return null;
+    if (!core.filesThumbLocal(f.kind.index, f.size)) return null;
     final pending = _pending[f.id];
     if (pending != null) return pending.future;
     if (FilesStore.instance.browser) return null;
@@ -68,7 +65,8 @@ class LocalThumbs {
 
   /// Two at a time, so a folder of videos does not start a player each at once.
   void _next() {
-    while (_running < 2 && _waiting.isNotEmpty) {
+    final slots = core.filesThumbSlots(_running, _waiting.length);
+    for (var i = 0; i < slots; i++) {
       final next = _waiting.removeFirst();
       _running++;
       unawaited(_make(next.file, next.kept, next.source, _pending[next.file.id]!));

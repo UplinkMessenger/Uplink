@@ -135,14 +135,12 @@ const List<SpamRule> spamRules = [
 
 /// How strict the filter is, and what else the person has set (Settings › Spam filter), as the core asks for it.
 core.SpamChoices spamChoicesOf(PluginPrefs prefs) {
-  final level = prefs.get('level');
-  // Strict makes no allowance for sign-in codes and short codes.
-  final allows = level != 'strict' && level != 'strictest';
+  final limits = core.spamThreshold(level: prefs.get('level'), codes: prefs.flag('codes_lenient'), short: prefs.flag('short_lenient'));
   return (
     off: [for (final r in spamRules) if (!prefs.flag('rule_${r.id}')) r.sign],
-    signs: switch (level) { 'relaxed' => 3, 'strictest' => 1, _ => 2 },
-    spareCodes: allows && prefs.flag('codes_lenient'),
-    spareShortCodes: allows && prefs.flag('short_lenient'),
+    signs: limits.signs,
+    spareCodes: limits.spareCodes,
+    spareShortCodes: limits.spareShortCodes,
     strongDouble: prefs.flag('strong_double'),
     alwaysWords: wordsOf(prefs, 'always_words'),
     neverWords: wordsOf(prefs, 'never_words'),
@@ -166,7 +164,7 @@ String spamWhy(core.SpamVerdict verdict) {
 }
 
 /// Whether [facts] are a chat on another network (Signal's, Telegram's), by its number (ListPlugins.chatThread).
-bool isNetworkChat(MessageFacts facts) => facts.thread <= -(0x10000000000);
+bool isNetworkChat(MessageFacts facts) => core.textFilterNetwork(facts.thread);
 
 class SpamPlugin extends UplinkPlugin {
   const SpamPlugin()
@@ -229,10 +227,12 @@ class SpamPlugin extends UplinkPlugin {
   @override
   List<TunedClassifier> get tuned => [
         (facts, prefs) {
-          // Never a contact's, and never the person's own words.
-          if (facts.contact || facts.outgoing == true) return const [];
-          if (facts.group && !prefs.flag('groups')) return const [];
-          if (isNetworkChat(facts) && !prefs.flag('networks')) return const [];
+          if (!core.textFilterApplies(
+            contact: facts.contact, outgoing: facts.outgoing, group: facts.group, thread: facts.thread,
+            groups: prefs.flag('groups'), networks: prefs.flag('networks'),
+          )) {
+            return const [];
+          }
           final verdict = core.judgeSpam(text: facts.text, senders: facts.senders, choices: spamChoicesOf(prefs));
           return verdict.spam ? [Tag(tag, spamWhy(verdict))] : const [];
         },

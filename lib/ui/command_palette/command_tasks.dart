@@ -115,7 +115,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
   }
 
   void follow() {
-    if (owner.widget.open || searches.library.runs && !_paused) {
+    if (core.paletteFollow(open: owner.widget.open, runs: searches.library.runs, paused: _paused)) {
       _sources ??= _Sources()..addListener(_news);
     } else {
       _sources?.dispose();
@@ -231,30 +231,18 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
   static core.SearchPlace _place(_Hit it, {bool isAside = false}) {
     final c = it.row.conversation, space = it.row.channel, chat = it.chat, n = it.network, list = ConversationsScreen.live;
     final section = c != null ? list?.searchSection(c.id) : chat != null ? list?.chatSection('${n!.id}:${chat.id}') : null;
-    final sms = c != null && c.groupId == null && !c.people.any((p) => p.address.startsWith('@'));
-    return (
-      name: it.id,
-      title: it.title,
-      chat: c != null && _isKept(c) ? c.id : null,
+    return core.paletteDestination((
+      name: it.id, title: it.title, conversation: c?.id, kept: c != null && _isKept(c),
       room: space != null && space.hangout && space.kind != SpaceKind.files ? space.chatRoom : null,
       me: space == null ? '' : Voice.instance.heldHangout(space)?.me ?? Net.instance.id ?? '',
-      seed: space?.seed ?? '',
-      network: n?.id ?? (sms ? 'sms' : _uplink),
-      networkName: n?.name ?? (sms ? 'SMS' : 'Uplink'),
-      account: it.account,
-      isConversation: c != null,
-      isGroup: c?.group ?? chat?.group ?? false,
-      group: c?.groupId,
-      people: [
-        for (final p in c?.people ?? const <Person>[]) (address: p.address, name: p.label),
-        if (chat != null && !chat.group) (address: chat.id, name: chat.title),
-      ],
-      tag: section == null ? null : (field: core.SearchField.tag, id: 'auto:${section.id}', label: section.section.label.t),
+      seed: space?.seed ?? '', network: n?.id, serviceName: n?.name, account: it.account,
+      groupChat: c?.group ?? chat?.group ?? false, group: c?.groupId,
+      people: [for (final p in c?.people ?? const <Person>[]) (address: p.address, name: p.label)],
+      chat: chat != null && !chat.group ? (address: chat.id, name: chat.title) : null,
+      section: section?.id, sectionLabel: section?.section.label.t ?? '',
       readTo: space == null ? 0 : Voice.instance.readMarks[space.seed] ?? 0,
-      unread: c?.unread ?? false,
-      isApart: (c?.blocked ?? false) || (chat?.service ?? false) || n != null && it.account.isEmpty,
-      isAside: isAside,
-    );
+      unread: c?.unread ?? false, blocked: c?.blocked ?? false, service: chat?.service ?? false, aside: isAside,
+    ));
   }
 
   /// Whether it is of the core's own conversations, whose messages that has.

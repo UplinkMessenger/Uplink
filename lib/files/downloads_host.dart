@@ -96,14 +96,13 @@ class DownloadHost {
     try {
       final bytes = BytesBuilder(copy: false);
       final stream = await api.read(file.id, start: job.start, end: job.start + job.length - 1).timeout(Duration(milliseconds: job.wait));
-      await for (final piece in stream.timeout(filesIdle)) {
+      // FilesApi already applies the core's range and idle timeout to this stream.
+      await for (final piece in stream) {
         if (_ended) return;
-        final left = job.length - bytes.length;
-        bytes.add(piece.length > left ? piece.sublist(0, left) : piece);
+        bytes.add(piece);
         // Even a few bytes can take seconds on a slow link. Bound pending
         // reports to one per range and leave the display cadence to the core.
         await running.downloadReading(handle: handle, number: job.number, got: bytes.length);
-        if (bytes.length == job.length) break;
       }
       if (!_ended && bytes.length == job.length) {
         final plain = await core.openChunks(file: file.sealed, first: job.first, sealed: bytes.takeBytes());

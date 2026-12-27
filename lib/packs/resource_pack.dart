@@ -112,8 +112,12 @@ class ResourcePack {
     if (sprites.isEmpty) throw const FormatException('This is not a resource pack: none of its pictures are in it.');
     final frame = await _frameOf(sprites);
     if (frame != null) sprites['button/frame'] = frame;
-    final colours = await _coloursOf(sprites);
-    final edge = await _edgeOf(sprites['chatbox/background'], colours.parchment);
+    final picked = await _coloursOf(sprites);
+    final edge = picked.edge;
+    final colours = PackColours(
+      window: ui.Color(picked.window), panel: ui.Color(picked.panel), parchment: ui.Color(picked.parchment),
+      band: ui.Color(picked.band), button: ui.Color(picked.button), line: ui.Color(picked.line),
+    );
     // The parchment inside the chatbox's frame, as a picture of its own: laid side by side over a well of any size,
     // where stretching the whole chatbox to it would draw the paper's grain out into streaks.
     final box = sprites['chatbox/background'];
@@ -125,20 +129,6 @@ class ResourcePack {
       sprites['chatbox/ground'] = await recorder.endRecording().toImage(w.round(), h.round());
     }
     return ResourcePack(entry: entry, sprites: sprites, colours: colours, parchmentEdge: edge);
-  }
-
-  /// How far in from [image]'s left edge, along its middle row, its ground ([ground], within a little) begins.
-  static Future<int> _edgeOf(ui.Image? image, ui.Color ground) async {
-    final data = await image?.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (image == null || data == null) return 6;
-    final y = image.height ~/ 2;
-    final r = (ground.r * 255).round(), g = (ground.g * 255).round(), b = (ground.b * 255).round();
-    for (var x = 0; x < image.width ~/ 4; x++) {
-      final i = (y * image.width + x) * 4;
-      final off = (data.getUint8(i) - r).abs() + (data.getUint8(i + 1) - g).abs() + (data.getUint8(i + 2) - b).abs();
-      if (data.getUint8(i + 3) > 200 && off < 48) return x.clamp(2, 12);
-    }
-    return 6;
   }
 
   /// The box the game draws from nine pieces (a corner each, an edge each, a middle), put together as one picture
@@ -166,57 +156,20 @@ class ResourcePack {
     return recorder.endRecording().toImage(side, side);
   }
 
-  static Future<PackColours> _coloursOf(Map<String, ui.Image> s) async {
-    // The mean of a picture's middle half, where its face is and its frame is not.
-    Future<ui.Color?> mean(String name) async {
-      final image = s[name];
-      if (image == null) return null;
+  static Future<core.ResourceColours> _coloursOf(Map<String, ui.Image> sprites) async {
+    final samples = <core.ResourceSample>[];
+    for (final name in _limits.samples) {
+      final image = sprites[name];
+      if (image == null) continue;
       final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (data == null) return null;
-      final w = image.width, h = image.height;
-      var r = 0, g = 0, b = 0, n = 0;
-      for (var y = h ~/ 4; y < h - h ~/ 4; y++) {
-        for (var x = w ~/ 4; x < w - w ~/ 4; x++) {
-          final i = (y * w + x) * 4;
-          if (data.getUint8(i + 3) < 200) continue;
-          r += data.getUint8(i);
-          g += data.getUint8(i + 1);
-          b += data.getUint8(i + 2);
-          n++;
-        }
-      }
-      return n == 0 ? null : ui.Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n);
+      if (data == null) continue;
+      final sample = core.resourceSample(
+        name: name, width: image.width, height: image.height,
+        rgba: data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      if (sample != null) samples.add(sample);
     }
-
-    // The darkest opaque pixel along a picture's middle row: the line round it.
-    Future<ui.Color?> darkest(String name) async {
-      final image = s[name];
-      final data = await image?.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (image == null || data == null) return null;
-      ui.Color? found;
-      var least = 1 << 30;
-      final y = image.height ~/ 2;
-      for (var x = 0; x < image.width; x++) {
-        final i = (y * image.width + x) * 4;
-        if (data.getUint8(i + 3) < 200) continue;
-        final sum = data.getUint8(i) + data.getUint8(i + 1) + data.getUint8(i + 2);
-        if (sum < least) {
-          least = sum;
-          found = ui.Color.fromARGB(255, data.getUint8(i), data.getUint8(i + 1), data.getUint8(i + 2));
-        }
-      }
-      return found;
-    }
-
-    final window = await mean('dialog/background') ?? await mean('button/middle') ?? const ui.Color(0xFF2E2E2E);
-    return PackColours(
-      window: window,
-      panel: await mean('resizeable_mode/side_panel_background') ?? window,
-      parchment: await mean('chatbox/background') ?? const ui.Color(0xFFBEBEBE),
-      band: await mean('chatbox/buttons_background_stones') ?? window,
-      button: await mean('chatbox/button') ?? window,
-      line: await darkest('chatbox/button') ?? const ui.Color(0xFF000000),
-    );
+    return core.resourceColours(samples);
   }
 
   /// The look's flat colours as this pack's pictures have them: rules laid over the stylesheets after Runestone's own

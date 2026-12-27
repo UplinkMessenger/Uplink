@@ -7,6 +7,9 @@ import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_core.dart';
 
+/// Shared, immutable defaults. Tests can override individual timers on PhoneLink.
+final pairTimers = core.pairTimers();
+
 /// What carries frames between the Mac and the phone: a socket on the local network ([TcpTransport]) or the relay
 /// (`RelaySocket`). A session ([LinkSession]) is the same over either.
 abstract class FrameTransport {
@@ -28,8 +31,8 @@ class TcpTransport implements FrameTransport {
   }
 
   /// Dials the phone at [host] and [port]. Throws where nothing answers within [timeout].
-  static Future<TcpTransport> connect(String host, int port, {Duration timeout = const Duration(milliseconds: 1500)}) async {
-    final socket = await Socket.connect(host, port, timeout: timeout);
+  static Future<TcpTransport> connect(String host, int port, {Duration? timeout}) async {
+    final socket = await Socket.connect(host, port, timeout: timeout ?? Duration(milliseconds: pairTimers.connect));
     socket.setOption(SocketOption.tcpNoDelay, true);
     return TcpTransport._(socket);
   }
@@ -54,12 +57,12 @@ class TcpTransport implements FrameTransport {
     var all = _buffer.takeBytes();
     var at = 0;
     while (all.length - at >= 4) {
-      final length = core.pairLength(Uint8List.sublistView(all, at, at + 4));
+      final length = core.pairFrameSize(Uint8List.sublistView(all, at, at + 4), all.length - at - 4);
       if (length == 0) {
         _end();
         return;
       }
-      if (all.length - at - 4 < length) break;
+      if (length == null) break;
       _frames.add(Uint8List.sublistView(all, at + 4, at + 4 + length));
       at += 4 + length;
     }
@@ -88,7 +91,7 @@ class TcpTransport implements FrameTransport {
     if (_closed) return;
     // What was said last is sent before the connection goes.
     try {
-      await _socket.flush().timeout(const Duration(seconds: 2));
+      await _socket.flush().timeout(Duration(milliseconds: pairTimers.flush));
     } catch (_) {}
     _end();
   }
@@ -169,7 +172,7 @@ class LinkSession {
     required String name,
     required String mode,
     String app = '',
-    Duration timeout = const Duration(seconds: 8),
+    Duration? timeout,
   }) async {
     _onNext = onNext;
     unawaited(_queue(() async {
@@ -193,7 +196,7 @@ class LinkSession {
       await _apply(step);
     }));
     try {
-      await _opened.future.timeout(timeout);
+      await _opened.future.timeout(timeout ?? Duration(milliseconds: pairTimers.hello));
     } catch (error) {
       await close();
       if (error is LinkRefused || error is LinkDown) rethrow;
@@ -223,51 +226,54 @@ class LinkSession {
     }
     if (request == null && step.message != null) {
       final m = jsonDecode(step.message!) as Map<String, dynamic>;
-      if (m['err'] != null && !_opened.isCompleted) throw LinkRefused(m['err'].toString());
-      switch (m['t']) {
-        case 'ready':
+      switch (core.pairDelivery(
+        kind: m['t'] is String ? m['t'] as String : null, error: m['err'] != null, opened: _opened.isCompleted, success: m['ok'] == true,
+      )) {
+        case core.PairDelivery.refused:
+          throw LinkRefused(m['err'].toString());
+        case core.PairDelivery.ready:
           ready = m;
-        case 'res':
-          final waiting = _waiting.remove(m['id']);
-          if (m['ok'] == true) {
-            waiting?.complete(m['r']);
-          } else {
-            waiting?.completeError(PhoneError('${m['e'] ?? 'The phone could not do that'}'));
-          }
-        case 'ev':
+        case core.PairDelivery.success:
+          _waiting.remove(m['id'])?.complete(m['r']);
+        case core.PairDelivery.failure:
+          _waiting.remove(m['id'])?.completeError(PhoneError('${m['e'] ?? 'The phone could not do that'}'));
+        case core.PairDelivery.event:
           _events.add((name: m['m'] as String, args: (m['a'] as Map?)?.cast<String, dynamic>() ?? const {}));
+        case core.PairDelivery.skip:
+          break;
       }
     }
-    if (state == null) {
-      await close();
-      return;
-    }
-    if (state.theirs && before?.theirs != true) _events.add((name: 'confirmed', args: const {}));
-    if (state.save == core.PairSave.forget) {
-      if (!state.mine) {
-        // The remote endpoint has already left. PhoneLink clears storage and closes this socket.
+    final effect = core.pairStepEffect(
+      save: state?.save, mine: state?.mine == true, theirs: state?.theirs == true, confirmed: before?.theirs == true,
+    );
+    if (effect.confirmed) _events.add((name: 'confirmed', args: const {}));
+    switch (effect.commit) {
+      case core.PairCommit.close:
+        await close();
+        return;
+      case core.PairCommit.forget:
         _events.add((name: 'unpaired', args: const {}));
         return;
-      }
-      // PhoneLink sends a local goodbye only after its clear completes.
-      return _apply(await _core.pairStored(_line, true));
-    }
-    if (state.save != core.PairSave.none) {
-      final value = await _core.pairMaterial(_line);
-      if (value == null || _closed) throw const LinkDown();
-      var saved = false;
-      try {
-        if (state.save == core.PairSave.link && _onNext != null) {
-          await _onNext!(value);
-          saved = true;
-        } else if (state.save == core.PairSave.paired) {
-          saved = await _save(this, value, state);
+      case core.PairCommit.acknowledge:
+        return _apply(await _core.pairStored(_line, true));
+      case core.PairCommit.material:
+        final value = await _core.pairMaterial(_line);
+        if (value == null || _closed) throw const LinkDown();
+        var saved = false;
+        try {
+          if (state!.save == core.PairSave.link && _onNext != null) {
+            await _onNext!(value);
+            saved = true;
+          } else if (state.save == core.PairSave.paired) {
+            saved = await _save(this, value, state);
+          }
+        } catch (_) {
+          await _core.pairStored(_line, false);
+          rethrow;
         }
-      } catch (_) {
-        await _core.pairStored(_line, false);
-        rethrow;
-      }
-      return _apply(await _core.pairStored(_line, saved));
+        return _apply(await _core.pairStored(_line, saved));
+      case core.PairCommit.proceed:
+        break;
     }
     if (live && !_opened.isCompleted) _opened.complete();
     if (step.wake case final at?) {
@@ -277,11 +283,11 @@ class LinkSession {
     }
   }
 
-  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) {
+  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration? timeout]) {
     if (!live) return Future.error(const LinkDown());
     final reply = Completer<dynamic>();
     unawaited(_queue(() async {
-      final step = await _core.pairRequest(line: _line, method: method, args: args == null ? null : jsonEncode(args), timeout: timeout.inMilliseconds);
+      final step = await _core.pairRequest(line: _line, method: method, args: args == null ? null : jsonEncode(args), timeout: timeout?.inMilliseconds ?? pairTimers.request);
       await _apply(step, request: reply);
     }).then((_) {
       if (_closed && !reply.isCompleted) reply.completeError(const LinkDown());

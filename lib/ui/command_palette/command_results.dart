@@ -347,9 +347,13 @@ class _PaletteIndex {
   /// Whether what is said in a place may be shown: who it is of is signed in, and it is neither blocked nor hidden.
   bool isThere(_Hit place) {
     final c = place.row.conversation, chat = place.chat, n = place.network;
-    if (n != null && ((n.account ?? '') != place.account || n.isBlocked(chat!.id))) return false;
-    if (_list == null) return true;
-    if (c != null) return !_list.hiddenSection(_list.searchSection(c.id));
-    return chat == null || !_list.hiddenSection(_list.chatSection('${chat.network}:${chat.id}'));
+    final same = (n?.account ?? '') == place.account;
+    final list = _list;
+    final hidden = list != null && (c != null
+        ? list.hiddenSection(list.searchSection(c.id))
+        : chat != null && list.hiddenSection(list.chatSection('${chat.network}:${chat.id}')));
+    return core.paletteVisible(
+      linked: n != null, same: same, blocked: n != null && same && n.isBlocked(chat!.id), list: list != null, hidden: hidden,
+    );
   }
 }

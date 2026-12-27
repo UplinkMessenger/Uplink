@@ -27,8 +27,6 @@ class DiskUsage {
   String toString() => 'DiskUsage(downloads: $downloads, streams: $streams, removed: $removed, errors: $errors)';
 }
 
-typedef _Part = ({String path, int bytes, DateTime modified});
-
 /// A completed download is one file in a directory. A stream is a pair of
 /// siblings, with the index deleted first so a partial failure is recoverable.
 class _Entry {
@@ -36,12 +34,10 @@ class _Entry {
 
   final String id;
   final DiskGroup group;
-  final List<_Part> parts;
+  final List<core.FileCachePart> parts;
 
-  int get bytes => parts.fold(0, (total, part) => total + part.bytes);
-  int get modified => parts.isEmpty ? 0 :
-      (parts.length == 2 && parts.last.modified.isAfter(parts.first.modified) ? parts.last.modified : parts.first.modified).microsecondsSinceEpoch;
-  core.FilesCacheEntry snapshot(bool busy) => (id: id, stream: group == DiskGroup.streams, parts: parts.length, modified: modified, busy: busy);
+  late final size = core.filesCacheSize(parts);
+  core.FilesCacheEntry snapshot(bool busy) => (id: id, stream: group == DiskGroup.streams, parts: parts.length, modified: size.modified, busy: busy);
 }
 
 FileSystemEntityType _type(String path) => FileSystemEntity.typeSync(path, followLinks: false);
@@ -71,12 +67,12 @@ _Entry? _inspect(Directory root, String id, DiskGroup group) {
     }
     if (paths.isEmpty) return null;
   }
-  final parts = <_Part>[];
+  final parts = <core.FileCachePart>[];
   for (final path in paths) {
     if (_type(path) != FileSystemEntityType.file) return null;
     final stat = File(path).statSync();
     if (stat.type != FileSystemEntityType.file || stat.size < 0) return null;
-    parts.add((path: path, bytes: stat.size, modified: stat.modified));
+    parts.add((path: path, bytes: stat.size, modified: stat.modified.microsecondsSinceEpoch));
   }
   return _Entry(id, group, parts);
 }
@@ -106,13 +102,12 @@ Future<_Inventory> _inventory(String path, bool streamsOnly, bool sweep) => runA
     final segments = entity.uri.pathSegments;
     return segments.last.isEmpty ? segments[segments.length - 2] : segments.last;
   }).toList();
-  for (final name in core.filesCacheNames(names, streamsOnly)) {
-    final id = name.split('.').first;
-    final group = id == name ? DiskGroup.downloads : DiskGroup.streams;
+  for (final slot in core.filesCacheSlots(names, streamsOnly)) {
+    final group = slot.stream ? DiskGroup.streams : DiskGroup.downloads;
     try {
-      final entry = _inspect(root, id, group);
+      final entry = _inspect(root, slot.id, group);
       if (entry == null) continue;
-      result.count(group, entry.bytes);
+      result.count(group, entry.size.bytes);
       if (sweep) result.entries.add(entry);
     } on IOException {
       result.errors++;
@@ -133,23 +128,22 @@ Future<DiskUsage> sweepDiskCache(
   DateTime? now,
   bool streamsOnly = false,
 }) async {
-  if (root.path.isEmpty) return const DiskUsage();
-  // A trailing separator can make lstat follow a directory link.
-  final separators = PlatformInfo.isWindows ? RegExp(r'[/\\]+$') : RegExp(r'/+$');
-  final path = root.path.replaceFirst(separators, '');
-  if (path.isEmpty) return const DiskUsage(errors: 1);
+  final streams = clear == null ? null : clear == DiskGroup.streams;
+  final plan = core.filesCacheRoot(
+    path: root.path, windows: PlatformInfo.isWindows, clear: streams, limit: limitBytes, age: maxAge?.inMicroseconds,
+  );
+  final path = plan.path;
+  if (path.isEmpty) return DiskUsage(errors: plan.errors);
   root = Directory(path);
-  final sweep = clear != null || limitBytes != null || maxAge != null;
   final _Inventory inventory;
   try {
-    inventory = await _inventory(path, streamsOnly, sweep);
+    inventory = await _inventory(path, streamsOnly, plan.sweep);
   } on IOException {
     return const DiskUsage(errors: 1);
   }
-  if (!sweep) return inventory.usage;
+  if (!plan.sweep) return inventory.usage;
 
   final cutoff = maxAge == null ? null : (now ?? DateTime.now()).subtract(maxAge);
-  final streams = clear == null ? null : clear == DiskGroup.streams;
   final entries = [for (final entry in inventory.entries) entry.snapshot(busy(entry.id))];
   final candidates = await core.filesCacheOrder(entries, streams);
   var batch = 0;
@@ -160,7 +154,7 @@ Future<DiskUsage> sweepDiskCache(
         clear: streams, cutoff: cutoff?.microsecondsSinceEpoch, limit: limitBytes, total: inventory.downloads + inventory.streams)) {
       break;
     }
-    if (++batch % 16 == 0) await Future<void>.delayed(Duration.zero);
+    if (++batch % plan.batch == 0) await Future<void>.delayed(Duration.zero);
     // No await from here until this entry is complete. A transfer on this
     // isolate cannot start between the final check and deleting its files.
     if (busy(entry.id)) continue;
@@ -172,11 +166,10 @@ Future<DiskUsage> sweepDiskCache(
     }
     try {
       final fresh = _inspect(root, entry.id, group);
-      inventory.count(group, (fresh?.bytes ?? 0) - entry.bytes);
       // A replacement or a resumed stream belongs to a later sweep.
-      if (fresh == null || fresh.parts.length != entry.parts.length || fresh.parts.indexed.any((part) => part.$2 != entry.parts[part.$1])) {
-        continue;
-      }
+      final check = core.filesCacheCheck(entry.parts, fresh?.parts);
+      inventory.count(group, check.delta);
+      if (fresh == null || !check.unchanged) continue;
       for (final part in fresh.parts) {
         File(part.path).deleteSync();
         inventory.count(group, -part.bytes);

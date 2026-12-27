@@ -93,9 +93,10 @@ class ShownStore extends ChangeNotifier {
     final key = keyOf(facts);
     final rules = registry.textRules(store);
     final had = _held[key];
-    if (rules.isEmpty && had == null) return null;
+    final keep = core.shownPreview(enabled: rules.isNotEmpty, previous: had?.text, text: facts.text);
+    if (keep == null) return null;
     unawaited(_ask(running, _generation, key, facts, rules, registry.textMark(store)));
-    return rules.isNotEmpty && had?.text == facts.text ? had?.shown : null;
+    return keep ? had?.shown : null;
   }
 
   ShownText? held(String id) => _held[id]?.shown;
