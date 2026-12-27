@@ -484,7 +484,7 @@ class BlendKeys {
     Object? incoming,
     Map<String, int>? learned,
   }) {
-    final changes = core.blendEditKeys(
+    final changes = core.blendEditKeys((
       kept: _text,
       edit: edit,
       seed: seed,
@@ -496,7 +496,7 @@ class BlendKeys {
       learned: learned == null
           ? [for (final row in _rows.values) (seed: row.seed, at: row.newestAt)]
           : [for (final e in learned.entries) (seed: e.key, at: e.value)],
-    );
+    ));
     _text = changes.text;
     _rows = {for (final row in changes.rows) row.seed: row};
     if (changes.changed) {

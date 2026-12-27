@@ -17,17 +17,17 @@ typedef ChatGuest = ({String id, String name, String reason});
 typedef ChatInvite = ({String text, List<Mention> mentions});
 
 class GatheringState {
-  const GatheringState(this.message, this.goal, this.tally, this.now, this._result);
+  const GatheringState(this.message, this.goal, this.tally, this.now, this.mine, this._state);
 
   final HangoutMessage message;
   final Gathering goal;
   final PollTally tally;
   final int now;
   int get count => tally.counts.first;
-  final rust.LiveGathering _result;
-  bool get mine => _result.mine;
-  bool get ended => _result.ended;
-  bool get ready => _result.ready;
+  final bool mine;
+  final rust.LiveGoal _state;
+  bool get ended => _state == rust.LiveGoal.ended;
+  bool get ready => _state == rust.LiveGoal.ready;
 }
 
 /// A local view of an existing Circle space. No network lookups or new room
@@ -124,7 +124,7 @@ class LiveChat {
         friendName: buddy?.username ?? '',
       ));
     }
-    final view = rust.liveChat(
+    final view = rust.liveChat((
       space: (
         joined: true,
         blend: channel.blend || circle.channelOf(space).blend,
@@ -154,7 +154,7 @@ class LiveChat {
       speaking: speaking,
       lines: lines.reversed.toList(),
       polls: polls,
-    );
+    ));
     if (view == null) return null;
     chat._view = view;
     return chat;
@@ -192,7 +192,11 @@ class LiveChat {
   GatheringState? gathering(HangoutMessage message) {
     final g = _view.gatherings.where((it) => it.id == message.id).firstOrNull;
     if (g == null) return null;
-    return GatheringState(message, message.poll!.gathering!, PollTally.of(g.tally), now, g);
+    final goal = message.poll?.gathering;
+    if (goal == null) return null;
+    final tally = PollTally.of(g.tally);
+    final state = rust.liveGoal(now: now, until: goal.until, needed: goal.needed, count: tally.counts.firstOrNull);
+    return GatheringState(message, goal, tally, now, g.mine, state);
   }
 
   List<rust.LiveGathering> get goals => [for (final i in _view.goals) _view.gatherings[i]];

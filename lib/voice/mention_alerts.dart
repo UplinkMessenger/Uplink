@@ -52,7 +52,7 @@ class MentionAlerts {
   /// [fresh] came into [room]'s chat; [readAt] is when its space was last read (ms).
   void heard(HangoutRoom room, List<HangoutMessage> fresh, {required int readAt, String Function(String id)? nameOf}) {
     final c = room.channel;
-    final it = rust.spaceMentionAlert(
+    final it = rust.spaceMentionAlert((
       on: on(),
       showing: showing == c.seed && inFront(),
       room: c.room,
@@ -64,7 +64,7 @@ class MentionAlerts {
         for (final m in fresh)
           (author: m.from, name: m.name.isNotEmpty ? m.name : nameOf?.call(m.from) ?? '', at: m.at, text: m.text, summary: m.summary, mentionsMe: room.mentionsMe(m)),
       ],
-    );
+    ));
     if (it != null) notify(MentionAlert(key: it.key, where: it.place, title: it.title, body: it.body));
   }
 

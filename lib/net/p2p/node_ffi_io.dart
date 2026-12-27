@@ -335,7 +335,7 @@ class IrohNode implements P2pNode, Finalizable {
 
   Future<void> _start(P2pConfig config) {
     final last = _asked.lastOrNull;
-    final plan = rust.nodeStart(
+    final plan = rust.nodeStart((
       secret: config.secret,
       helpers: config.helpers,
       only: config.helpersOnly,
@@ -348,7 +348,7 @@ class IrohNode implements P2pNode, Finalizable {
       configured: _told != null,
       same: _told == config,
       last: last?.config == config,
-    );
+    ));
     switch (plan.action) {
       case rust.NodeStartAction.gone:
         return _fails('This node was let go.');

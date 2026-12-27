@@ -56,7 +56,7 @@ extension MemberAccess on Circles {
         };
 
   Future<bool> changeNode(Circle c, String member, String space, CirclePerm perm, {required bool give}) async =>
-      _change((it, work) => it.circleReviewedRight(work: work, seed: c.seed, record: c.manifest.said, id: member, space: space, right: core.CircleRight.values[perm.index], on: give));
+      _change((it, work) => it.circleReviewedRight((work: work, seed: c.seed, record: c.manifest.said, id: member, space: space, right: core.CircleRight.values[perm.index], on: give)));
 
   /// [c]'s record as it would be after such a change.
   CircleManifest? afterStep(Circle c, Iterable<String> members, RoleAction action, String role) =>

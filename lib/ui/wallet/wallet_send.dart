@@ -110,17 +110,18 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
     return paying != null ? WalletAddress(address: paying.to, chains: [paying.asset.chain.id]) : _book.of(widget.friend)?.card;
   }
 
-  core.WalletPage get _page => core.walletPage(
+  core.WalletPage get _page => core.walletPage((
     chains: [for (final chain in wallet.chains) chain.id],
     theirs: _theirs?.chains ?? const [],
     coins: [for (final coin in _available) coin.id],
     chosen: _chosen?.id,
     requested: widget.paying?.asset.id,
+    deposit: null,
     own: wallet.usingOwn,
     loaded: true,
     onChain: false,
     spends: false,
-  );
+  ));
   Iterable<WalletAsset> get _available => wallet.chains.expand(wallet.assetsOn);
   List<WalletChain> get _chains {
     final page = _page;

@@ -139,7 +139,7 @@ void main() {
     final speakers = <List<Object?>>[];
     for (final voice in [false, true]) {
       for (final here in [false, true]) {
-        final preview = core.circleSpacePreview(
+        final preview = core.circleSpacePreview((
           voice: voice,
           joined: here ? ['a', 'b'] : null,
           nearby: ['b', 'c'],
@@ -148,9 +148,10 @@ void main() {
           historyLoading: false,
           kind: core.SpaceKind.voice,
           fileLoading: false,
+          files: null,
           blend: false,
           removed: false,
-        );
+        ));
         speakers.add([
           preview.people.map((p) => p.id).toList(),
           core.circleListeners([for (final p in preview.people) if (p.listener case final id?) ['x', 'b'].contains(id)]),

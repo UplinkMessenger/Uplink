@@ -73,10 +73,10 @@ class TeamReviewer {
   final String? Function() _current;
   final Future<String> Function(String) _sign;
   static Future<String> _walletSign(String words) async => (await Wallet.instance.signMessage(words)).signature;
-  core.MarketAccess _access(String key, DateTime now) => core.marketAccess(
+  core.MarketAccess _access(String key, DateTime now) => core.marketAccess((
     address: address, wallet: _current(), admins: roster.admins, device: _device, key: key,
     issued: _issued?.millisecondsSinceEpoch, now: now.millisecondsSinceEpoch, lifetime: TeamProtocol.lifetime.inMilliseconds,
-  );
+  ));
   bool get active => _access(_device ?? '', DateTime.now()).active;
 
   Future<String> _signed(String words) async {

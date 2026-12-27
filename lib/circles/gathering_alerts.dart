@@ -19,7 +19,7 @@ class GatheringAlerts {
     final chat = LiveChat.read(room, now: now);
     if (chat == null) return;
     final key = 'gatherings_${room.channel.room}';
-    final next = rust.spaceGatheringAlerts(
+    final next = rust.spaceGatheringAlerts((
       now: now,
       kept: _seen ?? app.choice(key, '{}'),
       room: room.channel.room,
@@ -31,7 +31,7 @@ class GatheringAlerts {
       snoozed: chat.snoozed,
       inCall: chat.inCall,
       goals: chat.goals,
-    );
+    ));
     if (next.seen case final seen?) {
       _seen = seen;
       app.keep(key, seen);

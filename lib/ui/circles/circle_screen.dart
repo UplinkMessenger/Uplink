@@ -109,12 +109,12 @@ void pressCircleSpace(BuildContext context, CircleSpaceView s, {required bool wi
   final c = s.channel;
   openCircleSpace(context, c);
   final voice = Voice.instance;
-  if (!core.circlePress(
+  if (!core.circlePress((
     wide: wide, shell: AppShell.maybeOf(context) != null, kind: core.SpaceKind.values.byName(c.kind.name),
     calls: Sms.callsHere, sms: smsTexterOf(s.space) != null,
     joined: voice.session?.channel.room == c.room, joining: voice.joining?.room == c.room,
     allowed: Circles.instance.allows(c, CirclePerm.voice), removed: voice.heldHangout(c)?.putOut != null, outside: s.blendOut,
-  )) {
+  ))) {
     return;
   }
   unawaited(() async {
@@ -293,7 +293,7 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
         final channel = c.channelOf(s);
         final session = voice.session;
         final room = voice.hangoutFor(channel);
-        final preview = core.circleSpacePreview(
+        final preview = core.circleSpacePreview((
           voice: channel.hasVoice,
           joined: session?.channel.room == channel.room ? session!.members.keys.toList() : null,
           nearby: voice.inChannel(channel),
@@ -305,7 +305,7 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
           files: FilesStore.instance.heldCount(channel),
           blend: channel.blend,
           removed: circles.blends.outOf(s.seed),
-        );
+        ));
         final last = preview.history ? voice.lastMessage(channel) : null;
         final people = [
           for (final person in preview.people)

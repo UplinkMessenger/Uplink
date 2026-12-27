@@ -246,12 +246,12 @@ class GamePresence {
         game: name, title: song?.title, artist: song?.artist ?? '',
         length: song?.length.inMilliseconds ?? 0, position: song?.position.inMilliseconds ?? 0, now: now.millisecondsSinceEpoch,
       );
-      final next = core.gameNotice(
+      final next = core.gameNotice((
         found: found, previous: activities.mine?._value,
         gameFriends: plan.gameFriends, gameSpaces: plan.gameSpaces, musicFriends: plan.musicFriends, musicSpaces: plan.musicSpaces,
         wasFriends: _last?.friends ?? false, wasSpaces: _last?.spaces ?? false, told: _last?.told,
         again: again.inMilliseconds, now: now.millisecondsSinceEpoch,
-      );
+      ));
       final game = GameActivity._from(next.mine);
       _last = next;
       activities.setMine(game);

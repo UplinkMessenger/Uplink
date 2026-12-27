@@ -430,7 +430,7 @@ class ClaudeHost extends ChangeNotifier {
     final c = Circles.instance.circleOf(room.channel);
     if (c == null) return;
     final reader = config.reader(c);
-    final inbox = core.circleInbox(
+    final inbox = core.circleInbox((
       now: now().millisecondsSinceEpoch,
       config: reader,
       me: Circles.instance.signer?.id,
@@ -442,7 +442,7 @@ class ClaudeHost extends ChangeNotifier {
           if (x.reply != null && core.circleSpoke(who: assistant.who, config: reader, from: x.from, plugin: x.note?.plugin)) x.reply!.id,
       ],
       items: [for (final m in fresh) (id: m.id, asks: config.asks(m, id: reader.speaker), at: m.at, fromCircle: room.fromCircle(m))],
-    );
+    ));
     _answered = inbox.seen;
     for (final i in inbox.answer) {
       unawaited(_answer(room, c, fresh[i]));

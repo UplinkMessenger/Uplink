@@ -142,7 +142,7 @@ class _RolesListState extends State<_RolesList> {
       final medium = pageText(t, t.fontSize('sm'), weight: 'medium', color: ink);
       final narrow = box.maxWidth < 530;
       final first = (box.maxWidth * .26).clamp(box.maxWidth < 340 ? 153.0 : 184.0, 270.0);
-      final matrix = core.circleMatrix(
+      final matrix = core.circleMatrix((
         roles: [for (final r in all) (id: r.id, rights: CirclePerm.bitsOf(r.perms), below: m.mayManageRole(me, r.id))],
         columns: [for (final col in _columns) (right: core.CircleRight.values[col.$1.index], text: '${col.$2} ${col.$1.node} ${col.$1.label}')],
         people: [
@@ -150,7 +150,7 @@ class _RolesListState extends State<_RolesList> {
             (owner: p.owner, admin: p.admin, guest: p.guest, ranked: p.roleId != null, assigned: assignments[p.id] ?? const []),
         ],
         selected: _selected, group: _group, query: _query, manage: manage, owner: owner,
-      );
+      ));
       final available = [for (final i in matrix.columns) _columns[i]];
       final capacity = ((box.maxWidth - first - 2) / 62).floor().clamp(1, 9);
       final pages = (available.length / capacity).ceil().clamp(1, 9);
@@ -230,10 +230,10 @@ class _RolesListState extends State<_RolesList> {
                 ? 'Owner'
                 : 'Admin · ${fixed.name}');
         final canMove = role != null && m.mayManageRole(me, role.id);
-        final controls = core.circleMatrixControls(
+        final controls = core.circleMatrixControls((
           rights: CirclePerm.bitsOf(role?.perms ?? m.everyone), mine: CirclePerm.bitsOf(circles.myPerms(c)),
           owner: owner, everyone: everyone, below: canMove, fixed: fixed != null, index: index, top: top, count: all.length,
-        );
+        ));
         final editable = controls.editable;
         final reviewable = CirclePerm.ofBits(controls.review);
         final grants = CirclePerm.ofBits(controls.grants);

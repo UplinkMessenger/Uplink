@@ -1254,7 +1254,7 @@ class Net extends ChangeNotifier implements PeerBook {
     if (_unlocking case final reading?) await reading;
     if (board == null || !identical(board, _board)) return;
     final routes = board.carriers.toList();
-    final plan = await board.core.running.networkPlan(
+    final plan = await board.core.running.networkPlan((
       on: on,
       hosting: _host?.state == HostState.up,
       direct: directOn,
@@ -1262,7 +1262,7 @@ class Net extends ChangeNotifier implements PeerBook {
       disabled: board.off.toList(),
       peers: _peers.keys.toList(),
       watch: _alsoWatch.toList(),
-    );
+    ));
     if (!identical(board, _board)) return;
     for (final c in routes) {
       if (plan.start.contains(c.id)) {

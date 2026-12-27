@@ -696,7 +696,7 @@ class Me extends ChangeNotifier {
   };
 
   String get choicesText => jsonEncode(_choicesKept);
-  core.ShopLevel? shopLevel(Cosmetic piece, {String? key, String? value}) => core.shopLevel(
+  core.ShopLevel? shopLevel(Cosmetic piece, {String? key, String? value}) => core.shopLevel((
     item: piece.shopId,
     held: held,
     worn: jsonEncode(cosmetics.toJson()),
@@ -705,7 +705,7 @@ class Me extends ChangeNotifier {
     spends: StardustHere.spends,
     key: key,
     value: value,
-  );
+  ));
 
   // --- this person's profile kept the same on each of the account's devices ------------------------------------------
 

@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/sms.dart' show Sms, SmsCalls;
+import 'package:ghost_messaging/sms.dart' show OwnNetworkCalls, Sms, SmsCalls;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/spaces/open_space_view.dart';
@@ -62,7 +62,7 @@ Future<void> _end(WidgetTester tester) async {
 }
 
 /// The paired phone sees the same packet whether the writer lives in Dart or Rust.
-class _Phone implements SmsCalls {
+class _Phone implements SmsCalls, OwnNetworkCalls {
   final added = <Map<String, Object?>>[];
 
   @override
@@ -226,6 +226,8 @@ void main() {
     Sms.calls = phone;
     Sms.standalone = false;
     try {
+      expect(Sms.paired, isTrue);
+      expect(Sms.followsPhone, isFalse, reason: 'a paired install with its own identity needs no separate hub');
       for (final kind in SpaceKind.values) {
         final made = await Voice.instance.make('Plaza', kind: kind);
         try {

@@ -711,13 +711,13 @@ class Circles extends ChangeNotifier {
   }) {
     final c = circleOf(space);
     if (c == null || space.blend) return true;
-    return core.circlePost(
+    return core.circlePost((
       record: c.manifest.said, circle: c.seed, space: space.seed, id: id, same: sameAs(id), assistant: isCircleAssistant,
       proof: agent == null ? null : jsonEncode(agent.toJson()), principal: agent == null ? '' : sameAs(agent.principalId),
       out: agent != null && (isOut(c, id) || isOut(c, agent.principalId)),
       revoked: agent != null && AgentsManager.instance.isRevoked(id, principalId: agent.principalId, at: isHistory ? messageAt : null),
       history: isHistory, at: messageAt, room: chatRoom ?? space.chatRoom, message: messageId, now: DateTime.now().millisecondsSinceEpoch,
-    );
+    ));
   }
 
   // Circles that cost something.

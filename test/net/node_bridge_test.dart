@@ -15,10 +15,11 @@ void main() {
   group('node bridge', () {
     test('release excludes local library overrides and a start answers in order', () {
       expect(IrohNode.libraryPlaces(release: true, os: 'macos', program: '/bin/MacOS/Uplink', current: '/tmp', named: 'local'), ['/bin/Frameworks/libghost_p2p.dylib']);
-      final start = core.nodeStart(
+      final start = core.nodeStart((
         secret: Uint8List(32),
         helpers: const [],
         only: false,
+        problem: null,
         gone: false,
         wanted: false,
         up: false,
@@ -27,7 +28,7 @@ void main() {
         configured: false,
         same: false,
         last: false,
-      );
+      ));
       expect(start.action, core.NodeStartAction.begin);
       expect(start.command, [1, 0, ...Uint8List(32), 0]);
       final stale = core.nodeAnswer(kind: core.NodeEventKind.up, pending: 2, firstStart: true, wanted: true, same: true);

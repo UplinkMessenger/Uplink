@@ -218,7 +218,7 @@ class SmsSpaces extends ChangeNotifier {
     final mine = Me.instance;
     unawaited(
       owner
-          .spaceTextSignal(
+          .spaceTextSignal((
             space: _space(room.channel, room.me),
             from: from,
             said: jsonEncode(said),
@@ -226,7 +226,7 @@ class SmsSpaces extends ChangeNotifier {
             name: mine.displayName,
             username: mine.username ?? '',
             fallback: Voice.instance.nameOf(from),
-          )
+          ))
           .then((actions) async {
             if (actions != null) await _do(owner, room.channel, actions, room);
           }),

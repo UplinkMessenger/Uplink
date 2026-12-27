@@ -258,7 +258,10 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     final stardust = WalletAsset.stardust;
     final v2 = Me.instance.chain;
     final chain = OwnChain.chain, mon = WalletAsset.nativeOf(chain);
-    final page = core.walletPage(chains: [chain.id], coins: [mon.id, stardust.id], own: true, loaded: wallet.loaded, onChain: v2 != null, spends: StardustHere.spends);
+    final page = core.walletPage((
+      chains: [chain.id], theirs: null, coins: [mon.id, stardust.id], chosen: null, requested: null, deposit: null,
+      own: true, loaded: wallet.loaded, onChain: v2 != null, spends: StardustHere.spends,
+    ));
     final test = page.test;
     final held = balanceFor(mon);
     // This wallet's Stardust on the explorer, where Stardust is on the chain: off an iPhone (StardustHere), as the

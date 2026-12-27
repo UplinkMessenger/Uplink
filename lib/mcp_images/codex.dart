@@ -90,7 +90,7 @@ class McpImageCodex implements McpImageTools {
 
   Future<String> _rpc(core.PictureCommand command, {String dir = '', String tool = '', String args = '{}'}) async {
     final id = ++_id;
-    final request = core.pictureCommand(
+    final request = core.pictureCommand((
       command: command,
       id: id,
       service: provider.service(),
@@ -99,7 +99,7 @@ class McpImageCodex implements McpImageTools {
       dir: dir,
       tool: tool,
       args: args,
-    );
+    ));
     if (request == null) throw McpImageProblem.missing;
     _send(request);
     if (command == core.PictureCommand.initialized) return '{}';
