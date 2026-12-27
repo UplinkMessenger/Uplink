@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../ui/common/boned.dart';
@@ -22,9 +23,11 @@ import '../../voice/voice.dart' show VoiceChannel;
 import '../../ui/common/common.dart';
 import '../../l10n/words.dart';
 
+final _linkDefaults = core.filesLinkDefaults();
+
 class _VaultOfThisInstall implements DealKeyVault {
   const _VaultOfThisInstall();
-  static const name = 'deal_links';
+  static final name = _linkDefaults.vault;
   @override
   Future<String?> read() => Sms.instance.secretRead(name);
   @override
@@ -82,8 +85,8 @@ class DealShareScreen extends StatefulWidget {
 
 class _DealShareScreenState extends State<DealShareScreen> {
   late final TextEditingController _title = TextEditingController(text: widget.title);
-  DealLife _life = DealLife.week;
-  bool _watermark = true, _downloads = false, _making = false;
+  DealLife _life = DealLife.values.byName(_linkDefaults.life);
+  bool _watermark = _linkDefaults.watermark, _downloads = _linkDefaults.downloads, _making = false;
   DealLink? _made;
 
   DealRooms get _rooms => widget.rooms ?? dealRooms;
@@ -106,7 +109,7 @@ class _DealShareScreenState extends State<DealShareScreen> {
         token: access.token,
         signer: access.signer,
         life: _life,
-        manifest: DealManifest(title: _title.text.trim().isEmpty ? widget.title : _title.text.trim(), from: Me.instance.displayName, files: widget.files, watermark: _watermark, downloads: _downloads),
+        manifest: DealManifest(title: core.filesLinkTitle(_title.text, widget.title), from: Me.instance.displayName, files: widget.files, watermark: _watermark, downloads: _downloads),
       );
       if (!mounted) return;
       // The share already exists even if the clipboard refuses the copy.
@@ -228,11 +231,12 @@ class _DealLinksScreenState extends State<DealLinksScreen> {
     if (mounted) setState(() => _reading = false);
   }
 
-  String _state(DealLink l) {
-    if (l.gone == 'revoked') return 'Off'.t;
-    if (l.gone == 'expired') return 'Ran out'.t;
-    return l.expires == null ? 'Open'.t : 'Open until {when}'.tf({'when': _when(l.expires!)});
-  }
+  String _state(DealLink l) => switch (core.filesLinkTools(l.gone, l.expires != null).state) {
+    core.FileDealState.revoked => 'Off'.t,
+    core.FileDealState.expired => 'Ran out'.t,
+    core.FileDealState.open => 'Open'.t,
+    core.FileDealState.until => 'Open until {when}'.tf({'when': _when(l.expires!)}),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +347,7 @@ class _DealLinkScreenState extends State<DealLinkScreen> {
       builder: (context, _) {
         final l = _link;
         final views = _views;
+        final tools = core.filesLinkTools(l.gone, l.expires != null);
         return GhostPage(
           key: ValueKey('deal-link-screen-${l.id}'),
           title: l.title.isEmpty ? 'Shared files'.t : l.title,
@@ -370,7 +375,7 @@ class _DealLinkScreenState extends State<DealLinkScreen> {
                     else if (views.isEmpty)
                       SettingRowBox(child: const Tr('Nobody has opened it yet.'))
                     else
-                      for (final v in views.take(200))
+                      for (final v in views.take(tools.views))
                         SettingRow(
                           icon: icon(v.file == null ? Lucide.eye : Lucide.fileText),
                           label: v.who,
@@ -383,12 +388,12 @@ class _DealLinkScreenState extends State<DealLinkScreen> {
                   ],
                 ),
                 PaneSection(children: [
-                  if (l.gone == null)
+                  if (tools.action == core.FileDealAction.revoke)
                     SettingRow(key: const ValueKey('deal-off'), icon: icon(Lucide.link2), label: 'Turn the link off', hint: const Tr('Nobody can open it until you turn it on again.'), disabled: _busy, onPress: () => _do((b, s) => _rooms.change(l, filesBase: b, signer: s, on: false)))
-                  else if (l.gone == 'revoked')
+                  else if (tools.action == core.FileDealAction.enable)
                     SettingRow(key: const ValueKey('deal-on'), icon: icon(Lucide.link), label: 'Turn the link on', disabled: _busy, onPress: () => _do((b, s) => _rooms.change(l, filesBase: b, signer: s, on: true)))
                   else
-                    SettingRow(key: const ValueKey('deal-renew'), icon: icon(Lucide.clock), label: 'Open it for another week', disabled: _busy, onPress: () => _do((b, s) => _rooms.change(l, filesBase: b, signer: s, life: DealLife.week))),
+                    SettingRow(key: const ValueKey('deal-renew'), icon: icon(Lucide.clock), label: 'Open it for another week', disabled: _busy, onPress: () => _do((b, s) => _rooms.change(l, filesBase: b, signer: s, life: DealLife.values.byName(_linkDefaults.life)))),
                   SettingRow(
                     key: const ValueKey('deal-remove'),
                     icon: icon(Lucide.trash2),

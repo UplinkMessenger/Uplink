@@ -79,9 +79,12 @@ class _InspectorPictureState extends State<InspectorPicture> {
     final store = widget.store, file = widget.file, generation = _generation;
     var path = store.cached(file);
     if (path == null) {
-      if (store.browser && !browserShowsHere(file)) return null;
+      final wait = core.filesPictureWait(
+        name: file.name, mime: file.mime, size: file.size, browser: store.browser, ask: true, missing: false, inspector: true,
+      );
+      if (wait == null) return null;
       // Let quick changes of selection pass without starting a transfer for every file crossed.
-      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await Future<void>.delayed(Duration(milliseconds: wait));
       if (!mounted || generation != _generation) return null;
       path = await store.fetch(widget.channel, file);
     }
@@ -289,9 +292,6 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
     openRecordingFile(context, r, p, widget.file);
   }
 
-  /// The file as it is now in the list: renamed or moved meanwhile, it keeps up.
-  SpaceFile get _file => widget.chat ? widget.file : _store.of(widget.channel).files[widget.file.id] ?? widget.file;
-
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -299,10 +299,14 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       key: ValueKey(_generation),
       listenable: _store,
       builder: (context, _) {
-        final f = _file;
-        final gone = !widget.chat && _store.of(widget.channel).ready && !_store.of(widget.channel).files.containsKey(f.id);
+        final space = widget.chat ? null : _store.of(widget.channel);
+        final listed = space?.files[widget.file.id];
+        final f = listed ?? widget.file;
         final line = '${fileSize(f.size)} · ${fileWho(f)} · ${listWhen(f.when)}';
-        final wide = MediaQuery.sizeOf(context).width >= 640;
+        final tools = core.filesPreviewTools((
+          name: f.name, mime: f.mime, heic: readsHeic(), chat: widget.chat, ready: space?.ready ?? false, listed: listed != null,
+          wide: MediaQuery.sizeOf(context).width >= 640, save: FilePlatform.canSave, share: FilePlatform.canShare,
+        ));
         return GhostPage(
           title: f.name,
           subtitle: line,
@@ -320,13 +324,13 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
           // Save and Share once each: in the body's buttons for a file this page can't show (a PDF), in the … menu
           // otherwise; beside the … only on a wide window, for a file shown here. On a phone the title keeps the room.
           actions: [
-            if ((wide || widget.chat) && shownHere(f) && FilePlatform.canSave) IconTap(icon: LucideMore.download, label: saveFileLabel, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
-            if ((wide || widget.chat) && shownHere(f) && FilePlatform.canShare) IconTap(icon: Lucide.share2, label: 'Share', onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.share(p, f.name, f.mime))),
-            if (!widget.chat) IconTap(icon: Lucide.ellipsisVertical, label: 'More', onPressed: () => showFileMenu(context, widget.channel, f, store: _store)),
+            if (tools.save) IconTap(icon: LucideMore.download, label: saveFileLabel, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
+            if (tools.share) IconTap(icon: Lucide.share2, label: 'Share', onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.share(p, f.name, f.mime))),
+            if (tools.menu) IconTap(icon: Lucide.ellipsisVertical, label: 'More', onPressed: () => showFileMenu(context, widget.channel, f, store: _store)),
           ],
-          body: gone ? _note(t, Lucide.trash2, 'This file was removed from the space.') : MenuTarget(
+          body: tools.gone ? _note(t, Lucide.trash2, 'This file was removed from the space.') : MenuTarget(
             open: () {
-              if (!widget.chat) return showFileMenu(context, widget.channel, f, store: _store);
+              if (tools.menu) return showFileMenu(context, widget.channel, f, store: _store);
               mediaMenu(context, name: f.name, mime: f.mime, picture: f.kind == FileKind.image,
                 local: _path, resolve: () => _store.fetch(widget.channel, f));
             },
@@ -425,17 +429,13 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
   /// whole of a huge picture.
   int _decodeWidth(BuildContext context) => (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context) * 2).round().clamp(256, 8192);
 
-  /// Whether this page shows [f] itself (a picture, sound, words); else it offers the ways to open it elsewhere.
-  bool shownHere(SpaceFile f) => switch (f.kind) {
-        FileKind.image => FileKind.drawsAsPicture(f.name, f.mime),
-        FileKind.audio || FileKind.text || FileKind.code => true,
-        _ => false,
-      };
-
   /// Anything not shown here: its mark, and the ways to open it elsewhere. Its name and size are the page's title.
   Widget _other(Tokens t, SpaceFile f, String path, {bool play = false, String? note}) {
     final ending = play ? null : programEndingOf(path, f.name);
-    final runs = !play && (ending != null || programInside(path));
+    final tools = core.filesExternalTools(
+      play: play, recording: _recording != null, open: FilePlatform.canOpen, ending: ending != null,
+      program: !play && ending == null && programInside(path),
+    );
     return Center(
         child: SingleChildScrollView(
           padding: EdgeInsets.all(t.space(6)),
@@ -448,7 +448,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               SettingsCallout(icon: AppIcon(Lucide.info, size: 18), child: Text(note)),
               SizedBox(height: t.space(4)),
             ],
-            if (runs) ...[
+            if (tools.warn) ...[
               SettingsCallout(
                 icon: AppIcon(Lucide.triangleAlert, size: 18),
                 child: Text(ending == null ? 'This file is a program, so it isn\'t opened from here. Open it yourself only if you trust whoever sent it.'.t : 'This is a .$ending file: it runs a program when opened, so it isn\'t opened from here. Open it yourself only if you trust ${fileWho(f) == 'You' ? 'where it came from' : fileWho(f)}.'),
@@ -456,12 +456,12 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               SizedBox(height: t.space(4)),
             ],
             Wrap(spacing: t.space(2), runSpacing: t.space(2), alignment: WrapAlignment.center, children: [
-              if (play && _recording != null) FilePill(label: 'Open in the mixer', icon: Lucide.slidersHorizontal, strong: true, onPressed: () => openRecordingFile(context, _recording!, path, f)),
-              if (play)
+              if (tools.mixer) FilePill(label: 'Open in the mixer', icon: Lucide.slidersHorizontal, strong: true, onPressed: () => openRecordingFile(context, _recording!, path, f)),
+              if (tools.play)
                 FilePill(label: 'Play', icon: Lucide.play, strong: _recording == null, onPressed: () => Navigator.of(context).push(videoRoute(VideoScreen(path: path, title: f.name, poster: f.thumb))))
               // Never in a browser: a file opened in a tab of the app's address could be a page whose script reads
               // what the app keeps there (docs/network/open-network.md, part 6). It is downloaded instead.
-              else if (!runs && FilePlatform.canOpen)
+              else if (tools.open)
                 FilePill(label: 'Open', icon: Lucide.externalLink, strong: true, onPressed: () => FilePlatform.open(path, f.name)),
               if (FilePlatform.canSave) FilePill(label: saveFileLabel, icon: LucideMore.download, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
               if (FilePlatform.canShare) FilePill(label: 'Share', icon: Lucide.share2, onPressed: () => FilePlatform.share(path, f.name, f.mime)),

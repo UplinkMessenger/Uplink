@@ -57,7 +57,7 @@ class DownloadHost {
       transfer.state = TransferState.running;
       final started = await running.downloadBegin(
         handle: handle,
-        file: jsonEncode(file.withoutThumb().toJson()),
+        file: file.encoded(includeThumb: false),
         length: length,
         ways: store.browser ? 1 : downloadWays(),
       );
@@ -95,7 +95,7 @@ class DownloadHost {
     int? pause;
     try {
       final bytes = BytesBuilder(copy: false);
-      final stream = await api.read(file.id, start: job.start, end: job.start + job.length - 1).timeout(Duration(milliseconds: job.wait));
+      final stream = await api.read(file.id, start: job.start, end: job.last).timeout(Duration(milliseconds: job.wait));
       // FilesApi already applies the core's range and idle timeout to this stream.
       await for (final piece in stream) {
         if (_ended) return;
@@ -104,15 +104,16 @@ class DownloadHost {
         // reports to one per range and leave the display cadence to the core.
         await running.downloadReading(handle: handle, number: job.number, got: bytes.length);
       }
-      if (!_ended && bytes.length == job.length) {
+      if (_ended) return;
+      final got = bytes.length;
+      final refused = core.downloadStatus(got: got, expected: job.length);
+      if (refused != null) {
+        status = refused;
+      } else {
         final plain = await core.openChunks(file: file.sealed, first: job.first, sealed: bytes.takeBytes());
         if (_ended) return;
-        if (plain == null) {
-          status = -2;
-        } else {
-          _lots[job.number] = plain;
-          status = 200;
-        }
+        status = core.downloadStatus(got: got, expected: job.length, opened: plain != null)!;
+        if (plain != null) _lots[job.number] = plain;
       }
     } on FilesError catch (e) {
       status = e.status;
@@ -185,13 +186,14 @@ class DownloadHost {
     try {
       await _close();
     } catch (_) {}
-    if (discard && !store.browser) FilesStore._deleteQuietly(_disk.path);
+    final close = core.downloadClose(browser: store.browser, discard: discard, failed: error != null);
+    if (close.delete) FilesStore._deleteQuietly(_disk.path);
     _held?.abort();
     transfer._download = null;
-    if (error == null) {
+    if (close.complete) {
       transfer.state = TransferState.done;
       transfer.done = file.size;
     }
-    store._endDownload(transfer, path: error == null ? _path : null, error: error);
+    store._endDownload(transfer, path: close.complete ? _path : null, error: error);
   }
 }

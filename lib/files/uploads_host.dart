@@ -162,14 +162,15 @@ class UploadQueue {
     store.notifyListeners();
     String? sha;
     try {
-      var said = -1;
+      int? said;
       sha = await store._shaOf(
         t,
         !core.uploadShowProgress(t.size, store.browser)
             ? null
             : (read) {
-                final pct = core.filesHashPercent(read, t.size);
-                if (pct == said || _ended || t._cancel) return;
+                if (_ended || t._cancel) return;
+                final pct = core.uploadHashProgress(read: read, size: t.size, previous: said);
+                if (pct == null) return;
                 said = pct;
                 t.status = '$status · $pct%';
                 store._moved();
@@ -272,8 +273,8 @@ class UploadQueue {
   Future<void> up(int handle, String file, String author, int at) async {
     final t = _items[handle], queue = _queue;
     if (t == null || t._cancel) return;
-    final f = SpaceFile.fromJson({...jsonDecode(file) as Map, 'u': author}, by: store._meOf(t.space) ?? '', at: at, verified: true);
-    if (f == null) {
+    final result = core.uploadCompleted(file: file, author: author, at: at, chat: t.chat, drive: Drive.isDrive(t.space));
+    if (result == null) {
       t
         ..state = TransferState.failed
         ..retryable = false
@@ -282,17 +283,18 @@ class UploadQueue {
       store.notifyListeners();
       return;
     }
+    final f = SpaceFile.fromDescriptor(result.file, by: store._meOf(t.space) ?? '', verified: true);
     await store._keepLocal(t, f);
     if (_ended || queue != _queue || t._cancel) return;
     t
       ..state = TransferState.done
       ..status = null
       ..done = t.size;
-    if (t.chat) {
+    if (result.destination == core.UploadDestination.chat) {
       t._chatFile = f;
       final done = t._chatDone;
       if (done != null && !done.isCompleted) done.complete(f);
-    } else if (!Drive.isDrive(t.space)) {
+    } else if (result.destination == core.UploadDestination.announce) {
       store._announce?.call(t.space, '${f.byName.isEmpty ? 'Someone' : f.byName} added ${f.name} (${fileSize(f.size)})');
     }
     store.notifyListeners();

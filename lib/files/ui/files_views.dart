@@ -167,9 +167,11 @@ extension _FileViews on _FilesSpaceScreenState {
     final sidebar = _hasSidebar && !searching;
     final children = here != null && !searching ? _subfolders : const <String>[];
     final requested = space.files[_selectedId];
-    final selected = requested != null && (searching || _kind != null ? _sorted.contains(requested) : _driveRoot || requested.folder == here)
-        ? requested
-        : _sorted.firstOrNull;
+    final index = requested == null ? -1 : _sorted.indexOf(requested);
+    final keep = requested != null && core.filesInspectorKeep(
+      folder: requested.folder, here: here, own: _mine, searching: searching, kind: _kind != null, listed: index >= 0,
+    );
+    final selected = keep ? requested : _sorted.firstOrNull;
     if ((sidebar ? children : _neighbors).isEmpty && selected == null) return _noItems(t, searching);
     return LayoutBuilder(
       builder: (context, box) {
@@ -238,7 +240,7 @@ extension _FileViews on _FilesSpaceScreenState {
           key: const ValueKey('files-inspector'),
           decoration: stacked ? BoxDecoration(border: Border(top: rule)) : null,
           // The next file's preview comes from the way you went down or up the list.
-          child: Passage(place: selected.id, at: _sorted.indexOf(selected), axis: Axis.vertical, reach: 12, child: _inspector(t, selected, stacked, bottom, box.maxHeight)),
+          child: Passage(place: selected.id, at: keep ? index : 0, axis: Axis.vertical, reach: 12, child: _inspector(t, selected, stacked, bottom, box.maxHeight)),
         );
         return stacked
             ? Column(

@@ -28,33 +28,26 @@ import '../net/hub_carrier.dart' show NetSigner;
 import 'files_api.dart' show FilesApi, FilesError;
 import 'files_http.dart';
 import 'files_model.dart';
-import '../site.dart';
 
-/// What every seal of a link is bound to: its description, and each view.
-final _manifestWords = utf8.encode('uplink-share v1');
-final _viewWords = utf8.encode('uplink-share view v1');
+/// The viewer and the relay use distinct bindings for a description and a view.
+String dealSeal(List<int> key, List<int> plain, {bool view = false}) =>
+    core.dealSeal(key: Uint8List.fromList(key), plain: Uint8List.fromList(plain), view: view);
 
-/// [plain] sealed with [key]: twelve random bytes, then AES-256-GCM's output and tag, in base64.
-String dealSeal(List<int> key, List<int> plain, {bool view = false}) => base64Encode(NetCrypto.sealBound(key, view ? _viewWords : _manifestWords, plain));
-
-/// What [dealSeal] sealed, or null where it doesn't open under [key].
-Uint8List? dealOpen(List<int> key, String sealed, {bool view = false}) {
-  try {
-    return NetCrypto.openBound(key, view ? _viewWords : _manifestWords, base64Decode(sealed));
-  } catch (_) {
-    return null;
-  }
-}
+Uint8List? dealOpen(List<int> key, String sealed, {bool view = false}) =>
+    core.dealOpen(key: Uint8List.fromList(key), sealed: sealed, view: view);
 
 /// How long a link stays open: [never] has no end.
 enum DealLife {
-  day(Duration(days: 1), 'A day'),
-  week(Duration(days: 7), 'A week'),
-  month(Duration(days: 30), 'A month'),
-  never(null, 'Until I turn it off');
+  day('A day'),
+  week('A week'),
+  month('A month'),
+  never('Until I turn it off');
 
-  const DealLife(this.length, this.words);
-  final Duration? length;
+  const DealLife(this.words);
+  Duration? get length {
+    final ms = core.dealEnd(name, 0);
+    return ms == null || ms == 0 ? null : Duration(milliseconds: ms);
+  }
   final String words;
 }
 
@@ -71,25 +64,23 @@ class DealManifest {
   /// Whether the viewer offers each file to download.
   final bool downloads;
 
-  Map<String, Object?> toJson() => {
-        'v': 1,
-        't': title,
-        'from': from,
-        'wm': watermark,
-        'dl': downloads,
-        'f': [
-          for (final f in files) {'n': f.name, 'm': f.mime, 'z': f.size, 'b': f.id, 'k': base64Encode(f.key), 'p': base64Encode(f.prefix), 'c': f.chunk, 'h': f.sha},
-        ],
-      };
+  core.LinkDetails get _details => (
+    title: title, from: from,
+    files: [for (final file in files) file.encoded(includeThumb: false)],
+    watermark: watermark, downloads: downloads,
+  );
+
+  Map<String, Object?> toJson() => jsonDecode(core.dealManifest(_details)!) as Map<String, Object?>;
 
   /// What a link said, read back for the list of links: the files by name and size alone (no file's key is needed here).
   static ({String title, List<({String name, int size})> files, bool watermark, bool downloads})? read(Map j) {
-    if (j['f'] is! List) return null;
+    final description = core.dealDescription(jsonEncode(j));
+    if (description == null) return null;
     return (
-      title: '${j['t'] ?? ''}',
-      files: [for (final f in j['f'] as List) if (f is Map) (name: '${f['n'] ?? ''}', size: (f['z'] as num?)?.toInt() ?? 0)],
-      watermark: j['wm'] == true,
-      downloads: j['dl'] == true,
+      title: description.title,
+      files: description.files,
+      watermark: description.watermark,
+      downloads: description.downloads,
     );
   }
 }
@@ -149,13 +140,12 @@ String dealUrl(String id, List<int> key, String host) => core.dealUrl(id: id, ke
 
 /// The relay's links routes for [filesBase] (`https://satellite.im/files` → `https://satellite.im/share`).
 Uri dealBase(Uri filesBase) {
-  final segments = [...filesBase.pathSegments.where((s) => s.isNotEmpty)];
-  if (segments.isNotEmpty && segments.last == 'files') segments.removeLast();
-  return filesBase.replace(pathSegments: [...segments, 'share']);
+  final service = core.filesService(scheme: filesBase.scheme, segments: filesBase.pathSegments, share: true);
+  return filesBase.replace(pathSegments: service.segments);
 }
 
 /// The relay's host as a link names it: '' for satellite.im's own (and its old name).
-String dealHost(Uri base) => isSiteHost(base.host) ? '' : '${base.host}${base.hasPort && base.port != 443 ? ':${base.port}' : ''}';
+String dealHost(Uri base) => core.dealHost(base.host, base.hasPort ? base.port : null);
 
 /// Where this device keeps its links' keys: the install's vault (the Keychain, Android's), as one line of JSON.
 abstract interface class DealKeyVault {
@@ -173,48 +163,45 @@ class DealRooms extends ChangeNotifier {
   FilesHttp? _http;
   FilesHttp get _client => _http ??= _httpOf();
 
-  /// Each link's key by its id, from the vault.
-  Map<String, String>? _keys;
+  // Keep the vault payload opaque and serialize writes to this device's single vault entry.
+  String? _keys;
+  Future<void> _writing = Future.value();
 
-  Future<Map<String, String>> _loadKeys() async {
-    if (_keys != null) return _keys!;
+  Future<String> _loadKeys() async {
+    if (_keys case final keys?) return keys;
+    String? text;
     try {
-      final j = jsonDecode(await vault.read() ?? '{}') as Map;
-      return _keys = {for (final e in j.entries) '${e.key}': '${e.value}'};
-    } catch (_) {
-      return _keys = {};
-    }
+      text = await vault.read();
+    } catch (_) {}
+    return _keys ??= core.dealKeys(text);
   }
 
-  Future<void> _keep() => vault.write(jsonEncode(_keys ?? const {}));
+  Future<void> _keep(String id, [Uint8List? key]) {
+    final write = _writing.then((_) async {
+      final next = core.dealKeyChanged(keys: await _loadKeys(), id: id, key: key);
+      _keys = next;
+      await vault.write(next);
+    });
+    _writing = write.catchError((_) {});
+    return write;
+  }
 
   Future<Map<String, String>> _signed(NetSigner signer, String method, String path, List<int> body, {String? token}) async {
     final time = _now().millisecondsSinceEpoch;
     final words = core.fileWords(method: method, path: path, time: time, sha: NetCrypto.hex(await core.sha256Large(Uint8List.fromList(body))));
     final sig = await signer.sign(words);
-    return {
-      'x-ghost-key': base64Encode(signer.publicKey),
-      'x-ghost-time': '$time',
-      'x-ghost-sig': base64Encode(sig),
-      'content-type': 'application/json',
-      if (token != null) 'authorization': 'Ghost $token',
-    };
+    final headers = core.dealHeaders(key: signer.publicKey, time: time, signature: sig, token: token);
+    return {for (final header in headers) header.name: header.value};
   }
 
-  Future<Map<String, dynamic>> _call(Uri base, NetSigner signer, core.FileRequest request, {String? token}) async {
+  Future<core.DealAnswer> _call(Uri base, NetSigner signer, core.FileRequest request, {String? token}) async {
     final url = base.replace(path: '${base.path}${request.path}');
     final headers = await _signed(signer, request.method, url.path, request.body ?? const [], token: token);
     final res = await _client.send(request.method, url, headers, request.body).timeout(Duration(milliseconds: request.wait));
     final bytes = await FilesApi.readBody(res, request.most, tooLarge: 'The relay sent too much data.');
-    final text = utf8.decode(bytes);
-    Map<String, dynamic> m;
-    try {
-      m = (jsonDecode(text) as Map).cast<String, dynamic>();
-    } catch (_) {
-      m = {};
-    }
-    if (res.status >= 300) throw FilesError(res.status, m['err'] is String ? m['err'] as String : (res.status == 404 ? 'This relay doesn\'t make links yet.' : 'The relay said ${res.status}.'));
-    return m;
+    final answer = core.dealAnswer(res.status, utf8.decode(bytes));
+    if (answer.error case final message?) throw FilesError(res.status, message);
+    return answer;
   }
 
   /// Makes a link to [files] of the space at [space] (the relay's name for its files) with its [token], signed by
@@ -228,22 +215,14 @@ class DealRooms extends ChangeNotifier {
     required DealLife life,
   }) async {
     final key = NetCrypto.randomBytes(32);
-    final expires = life.length == null ? 0 : _now().add(life.length!).millisecondsSinceEpoch;
+    final expires = core.dealEnd(life.name, _now().millisecondsSinceEpoch)!;
     final base = dealBase(filesBase);
-    final request = core.dealMake(
-      room: space, key: key, end: expires,
-      details: (
-        title: manifest.title, from: manifest.from,
-        files: [for (final file in manifest.files) jsonEncode(file.withoutThumb().toJson())],
-        watermark: manifest.watermark, downloads: manifest.downloads,
-      ),
-    );
+    final request = core.dealMake(room: space, key: key, end: expires, details: manifest._details);
     if (request == null) throw FilesError(-2, 'Invalid file.');
     final m = await _call(base, signer, request, token: token);
-    final id = m['id'] as String;
-    final keys = await _loadKeys();
-    keys[id] = base64Encode(key);
-    await _keep();
+    final id = m.id;
+    if (id == null) throw FilesError(0, 'Incomplete link response.');
+    await _keep(id, key);
     final link = DealLink(id: id, key: key, host: dealHost(base), created: _now(), expires: expires == 0 ? null : DateTime.fromMillisecondsSinceEpoch(expires), title: manifest.title, files: [for (final f in manifest.files) (name: f.name, size: f.size)], watermark: manifest.watermark, downloads: manifest.downloads);
     _links = [link, ...?_links];
     notifyListeners();
@@ -259,7 +238,7 @@ class DealRooms extends ChangeNotifier {
   Future<List<DealLink>> refresh({required Uri filesBase, required NetSigner signer}) async {
     final base = dealBase(filesBase);
     final m = await _call(base, signer, core.dealList());
-    final rows = await core.dealLinks(jsonEncode(m), jsonEncode(await _loadKeys()));
+    final rows = await core.dealLinks(m.text, await _loadKeys());
     DateTime? date(int? when) => when == null ? null : DateTime.fromMillisecondsSinceEpoch(when);
     final out = [
       for (final row in rows) DealLink(
@@ -276,12 +255,12 @@ class DealRooms extends ChangeNotifier {
   /// Who opened [link], newest first.
   Future<List<DealView>> views(DealLink link, {required Uri filesBase, required NetSigner signer}) async {
     final m = await _call(dealBase(filesBase), signer, core.dealLooks(link.id));
-    return (await core.dealViews(jsonEncode(m), link.key)).map(DealView._from).toList();
+    return (await core.dealViews(m.text, link.key)).map(DealView._from).toList();
   }
 
   /// Turns [link] off ([on] false) or back on; with [life], gives it a new end, counted from now.
   Future<void> change(DealLink link, {required Uri filesBase, required NetSigner signer, bool? on, DealLife? life}) async {
-    final end = life == null ? null : life.length == null ? 0 : _now().add(life.length!).millisecondsSinceEpoch;
+    final end = core.dealEnd(life?.name, _now().millisecondsSinceEpoch);
     await _call(dealBase(filesBase), signer, core.dealChange(id: link.id, on: on, end: end));
     await refresh(filesBase: filesBase, signer: signer);
   }
@@ -289,8 +268,7 @@ class DealRooms extends ChangeNotifier {
   /// Removes [link] from the relay and its key from this device.
   Future<void> remove(DealLink link, {required Uri filesBase, required NetSigner signer}) async {
     await _call(dealBase(filesBase), signer, core.dealRemove(link.id));
-    (await _loadKeys()).remove(link.id);
-    await _keep();
+    await _keep(link.id);
     _links = [...?_links?.where((l) => l.id != link.id)];
     notifyListeners();
   }

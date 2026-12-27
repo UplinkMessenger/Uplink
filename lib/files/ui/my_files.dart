@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../account/account.dart' show Account;
@@ -24,7 +25,11 @@ import 'files_screen.dart';
 /// the drive from, this device's own or, on a computer paired with a phone, the phone's, whose key the phone hands it
 /// (lib/friends/handover.dart). Only this device's was asked before, so a computer paired with a phone never showed
 /// My files though it opens there.
-bool myFilesHere() => Sms.filesHere && (Account.instance.signedIn || phoneAccountHere() != null);
+bool myFilesHere() {
+  final enabled = Sms.filesHere;
+  final account = enabled && Account.instance.signedIn;
+  return core.filesDriveHere(files: enabled, account: account, phone: enabled && !account && phoneAccountHere() != null);
+}
 
 /// Opens My files where a space opens: in the shell's pane (beside the list in a wide window), else as a page.
 void openMyFiles(BuildContext context) {
@@ -82,7 +87,7 @@ class _MyFilesScreenState extends State<MyFilesScreen> {
           return _says(context, 'My files is kept for your Uplink account, so every device signed in to it shows the same files. Sign in to your account on this device in Settings to use it here.');
         }
         // On a computer: a folder of its own kept in step with the drive (GMFB-38).
-        final sync = widget.sync ?? (widget.store == null && FolderSync.here ? FolderSync.instance : null);
+        final sync = widget.sync ?? (core.filesDriveSync(widget.store != null, FolderSync.here) ? FolderSync.instance : null);
         return FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c, store: widget.store, sidebar: FilesHost.maybeOf(context)?.sidebarOf(context), sync: sync, pickFolder: widget.pickFolder);
       },
     );

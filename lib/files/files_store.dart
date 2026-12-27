@@ -80,11 +80,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     required String Function() myName,
     void Function(VoiceChannel c, String words)? announce,
     this.thumbnails = true,
-    this.piece = 16,
+    int? piece,
     Duration? poll,
     bool? browser,
     FilesHttp Function()? http,
   })  : browser = browser ?? kIsWeb,
+        _piece = piece,
         _poll = poll,
         _http = http ?? defaultFilesHttp,
         _base = base,
@@ -139,7 +140,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     FilesRules Function(VoiceChannel c)? rules,
     Roster? Function(VoiceChannel c)? roster,
     String name = 'Tester',
-    int piece = 16,
+    int? piece,
     Duration? poll,
     void Function(VoiceChannel c, String words)? announce,
     bool browser = false,
@@ -190,7 +191,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   final bool thumbnails;
 
   /// How many chunks go up in one request (16 of 256 KB: 4 MB, under the relay's 8 MB a request).
-  final int piece;
+  final int? _piece;
+  late final int piece = _piece ?? filesPace.piece;
 
   /// How often an open space reads its log again, besides when it is told the log has grown.
   final Duration? _poll;
@@ -301,15 +303,14 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// How many files [c] holds, where its list is already held on this device (opened or read once); null where not.
   /// Reads nothing from disk, so a circle's list can show it on every rebuild.
-  int? heldCount(VoiceChannel c) {
-    final s = _spaces[c.seed];
-    return s == null || !s.ready ? null : s.files.length;
-  }
+  int? heldCount(VoiceChannel c) => _count(c).count;
 
   /// A missing count alone can also mean this space hasn't been opened.
-  bool loadingCount(VoiceChannel c) {
+  bool loadingCount(VoiceChannel c) => _count(c).loading;
+
+  core.FilesCount _count(VoiceChannel c) {
     final s = _spaces[c.seed];
-    return s != null && s.loading && !s.ready;
+    return core.filesCount(ready: s?.ready ?? false, loading: s?.loading ?? false, count: s?.files.length ?? 0);
   }
 
   /// For a picture or a test: [files] as [c]'s, with no relay.
@@ -518,9 +519,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   void _circlesStarted() {
     if (!_started || _seat?.circles == null) return;
     Circles.instance.removeListener(_circlesStarted);
-    for (final space in _spaces.values.where((s) => s._deferred && s.channel.circle != null).toList()) {
-      space._connect();
-      if (space._watch?.waiting == true) unawaited(space._catchUp(null));
+    final spaces = _spaces.values.toList();
+    final work = core.filesCirclesReady([
+      for (final s in spaces) (deferred: s._deferred, circle: s.channel.circle != null, waiting: s._watch?.waiting == true),
+    ]);
+    for (final item in work) {
+      final space = spaces[item.index].._connect();
+      if (item.refresh) unawaited(space._catchUp(null));
     }
     _uploads?.back();
   }
@@ -687,13 +692,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Whether this device may rename, move or remove [f].
   bool canChange(VoiceChannel c, SpaceFile f) {
     final me = _meOf(c);
-    return me != null && _rulesOf(c).mayChange(me, f);
+    return core.filesEdit(me, me == null ? null : _rulesOf(c).mayChange(me, f));
   }
 
   /// Whether this device may make, move and remove folders in [c].
   bool canFolder(VoiceChannel c) {
     final me = _meOf(c);
-    return me != null && _rulesOf(c).mayFolder(me);
+    return core.filesEdit(me, me == null ? null : _rulesOf(c).mayFolder(me));
   }
 
   // --- the log -----------------------------------------------------------------------------------------------------
@@ -703,7 +708,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     final api = _api(c);
     final s = of(c);
     if (api == null) {
-      s.error = FilesError(0, 'Not connected to the relay yet.');
+      s.error = FilesError.issue(core.FileIssue.missing);
       notifyListeners();
       return false;
     }
@@ -756,7 +761,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// The reason to show before offering to move a folder.
   String? whyNotMoveFolder(VoiceChannel c, String from, String? to) {
     final s = of(c), rules = _rulesOf(c), me = _meOf(c);
-    final why = me == null ? core.FileDenial.role : core.folderDenial(
+    final why = core.folderDenial(
       folders: s.folders.toList(),
       files: [for (final file in s.files.values) if (file.folder case final folder?) (folder: folder, by: file.by)],
       id: rules.ownerId, roster: rules.encoded, me: me, from: from, to: to,
@@ -789,9 +794,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// still has shows as its transfer instead, which goes on by itself or with Try again.
   List<FilesPart> unfinished(VoiceChannel c) {
     final parts = of(c).info?.parts ?? const <FilesPart>[];
-    final indexes = core.filesOtherParts(
-      [for (final p in parts) p.id],
-      [for (final t in transfers) if (t.space.seed == c.seed) ?t.blob],
+    final indexes = core.filesSpaceParts(
+      seed: c.seed, parts: [for (final p in parts) p.id],
+      rows: [for (final t in transfers) (seed: t.space.seed, blob: t.blob)],
     );
     return [for (final i in indexes) parts[i]];
   }
@@ -799,7 +804,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Whether this device may let [p] go, under the same rule as a completed file.
   bool canRemoveUnfinished(VoiceChannel c, FilesPart p) {
     final me = _meOf(c), rules = _rulesOf(c);
-    return me != null && core.filesPermits(id: rules.ownerId, roster: rules.encoded, by: me, adder: p.by);
+    return core.filesPermits(id: rules.ownerId, roster: rules.encoded, by: me, adder: p.by);
   }
 
   /// Who started [p], as the space's list names them ("you" for this install), or null where it doesn't.
@@ -1111,7 +1116,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       assembledPath: cachedPath(f),
       read: (start, end) async {
         final api = _api(c);
-        if (api == null) throw FilesError(0, 'Not connected to the relay yet.');
+        if (api == null) throw FilesError.issue(core.FileIssue.missing);
         return api.read(f.id, start: start, end: end);
       },
       trimPartials: diskCache.trimStreams,
@@ -1160,7 +1165,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     }
     final api = _api(c);
     if (api == null) {
-      _endDownload(t, error: FilesError(0, 'Not connected to the relay yet.'));
+      _endDownload(t, error: FilesError.issue(core.FileIssue.missing));
     } else {
       t._download = DownloadHost(this, _fileSeat, t, api);
     }
@@ -1180,7 +1185,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     } else {
       // Nobody may be waiting: the error is still taken, so it is not one nobody handled.
       done.future.ignore();
-      done.completeError(error ?? FilesError(0, 'Stopped.'));
+      done.completeError(error ?? FilesError.issue(core.FileIssue.stopped));
     }
   }
 
@@ -1197,9 +1202,10 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// A small PNG of the picture or video at [path] ([kind] says which), no more than 160 across and 18 KB: what the list
   /// and grid show of it. A video's is a frame from its first minute.
   static Future<core.SmallPicture?> thumbnailOfFile(String path, FileKind kind, {int most = SpaceFile.maxThumb}) async {
-    if (most <= 0) return null;
+    final route = core.filesThumbRoute(kind: kind.index, most: most);
+    if (route == core.FileThumbRoute.skip) return null;
     try {
-      if (kind == FileKind.video) {
+      if (route == core.FileThumbRoute.frame) {
         final frame = await videoFrame(path);
         return frame == null ? null : await thumbnailOf(frame, most: most);
       }
@@ -1212,7 +1218,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// A small PNG of the encoded picture [bytes], no more than 160 across and [most] bytes (18 KB).
   static Future<core.SmallPicture?> thumbnailOf(Uint8List bytes, {int most = SpaceFile.maxThumb}) async {
-    if (most <= 0 || !core.filesThumbLocal(FileKind.image.index, bytes.length)) return null;
+    if (core.filesThumbRoute(kind: FileKind.image.index, bytes: bytes.length, most: most) == core.FileThumbRoute.skip) return null;
     try {
       final small = await core.thumbnail(bytes, most);
       return small.codec ? await codecThumbnail(bytes, most) : small.made;
@@ -1341,13 +1347,13 @@ class FilesSpace {
   String _held({bool restored = false}) => core.filesSnapshot(
     entries: restored ? const [] : [for (final entry in _log) entry.inCore],
     strict: _strictAfter,
-    info: info == null ? null : jsonEncode(info!.toJson()),
+    info: info?.encoded,
   )!;
 
   /// The core gives either the whole or the lines to append. The host can write several at once.
   late final KeptWriter _writer = KeptWriter(
     file: () => _file,
-    snapshot: () => _keptLog.take(_held),
+    snapshot: () => _keptLog.take(_held, _file.path),
     put: KeptLog.put,
     done: (data, written) {
       if (_keptLog.done(data, written)) _save();
@@ -1453,7 +1459,7 @@ class FilesSpace {
     final circle = group == null ? null : _seat?.circles?.bySeed(group);
     final roomHash = circle == null ? null : NetCrypto.hex(NetCrypto.sha256(utf8.encode(circle.room)));
     _shownRoster = _roster();
-    _shownInfo = info == null ? null : jsonEncode(info!.toJson());
+    _shownInfo = info?.encoded;
     _staging = [];
     // Queue every part before the first read, upload or edit for this space.
     // The final turn checks that all entries arrived in order.
@@ -1480,7 +1486,7 @@ class FilesSpace {
 
   void _stopTasks() {
     for (final waiting in _pending.values) {
-      waiting.complete(FilesError(0, 'Stopped.'));
+      waiting.complete(FilesError.issue(core.FileIssue.stopped));
     }
     _pending.clear();
   }
@@ -1497,29 +1503,29 @@ class FilesSpace {
   }
 
   Future<core.Core> _ready() async {
-    if (_gone || _store._signerOf(channel) == null) throw FilesError(0, 'Not connected to the relay yet.');
+    if (_gone || _store._signerOf(channel) == null) throw FilesError.issue(core.FileIssue.missing);
     _connect();
     if (_deferred) {
       _observe(core.FileWatchEvent.keys);
-      throw FilesError(0, 'Waiting for keys…');
+      throw FilesError.issue(core.FileIssue.keys);
     }
     final running = _seat!.running;
-    if (!await _begun || _gone) throw FilesError(0, 'Stopped.');
+    if (!await _begun || _gone) throw FilesError.issue(core.FileIssue.stopped);
     final roster = _roster();
     if (roster != _shownRoster) {
       _shownRoster = roster;
       await running.filesRoster(space: _handle, owner: channel.owner, roster: roster);
     }
-    if (_gone) throw FilesError(0, 'Stopped.');
+    if (_gone) throw FilesError.issue(core.FileIssue.stopped);
     return running;
   }
 
   Future<void> _task(Future<Object?> Function(core.Core, int) turn) async {
     final running = await _ready();
-    if (_gone) throw FilesError(0, 'Stopped.');
+    if (_gone) throw FilesError.issue(core.FileIssue.stopped);
     final task = ++_next, waiting = _pending[task] = Completer<FilesError?>();
     try {
-      if (await turn(running, task) == false) throw FilesError(0, 'Incomplete files log.');
+      if (await turn(running, task) == false) throw FilesError.issue(core.FileIssue.incomplete);
       final failure = await waiting.future;
       if (failure != null) throw failure;
     } finally {
@@ -1586,9 +1592,8 @@ class FilesSpace {
   void done(int task, core.FileFailure? failure) {
     final waiting = _pending.remove(task);
     if (waiting == null) return;
-    final status = failure?.status ?? 0;
-    final message = failure?.message ?? '';
-    waiting.complete(failure == null ? null : FilesError(status, message.isNotEmpty ? message : status == 0 ? 'Not connected to the relay yet.' : 'The files server said $status.'));
+    final reason = failure == null ? null : core.filesFailure(failure.status, failure.message);
+    waiting.complete(reason == null ? null : FilesError.fromCore(reason));
   }
 
   void tell(int seq) => _store._ping(channel, seq);
@@ -1609,7 +1614,8 @@ class FilesSpace {
 
   Future<void> _refresh() async {
     if (_store._api(channel) == null) {
-      error = _kept ? null : FilesError(0, 'Not connected to the relay yet.');
+      final failure = core.filesOffline(_kept);
+      error = failure == null ? null : FilesError.fromCore(failure);
       _observe(core.FileWatchEvent.missing);
       _reread();
       _store._changed();
@@ -1811,7 +1817,7 @@ class Transfer {
     channel: core.uploadChannel(space.wire),
     path: path, name: name, size: size, mime: mime, folder: folder, owned: owned,
     sha: sha, key: fileKey, prefix: prefix, blob: blob, modified: modified,
-    thumb: thumb, width: width, height: height, error: state == TransferState.failed ? error : null,
+    thumb: thumb, width: width, height: height, error: core.filesSavedError(core.UploadState.values[state.index], error),
     retryable: retryable, other: _other,
   );
 

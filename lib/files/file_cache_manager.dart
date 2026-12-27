@@ -7,10 +7,11 @@ import 'disk_cache.dart';
 export 'disk_cache.dart' show DiskGroup, DiskUsage;
 
 /// Supported cache size limits in MiB; null means Off.
-const fileCacheSizeChoices = <int?>[null, 256, 1024, 2048, 5120];
+final fileCacheSizeChoices = List<int?>.unmodifiable(_choices.sizes);
 
 /// Supported cache expiry windows in days since last written; null means Off.
-const fileCacheExpiryChoices = <int?>[null, 7, 14, 30, 90];
+final fileCacheExpiryChoices = List<int?>.unmodifiable(_choices.expiry);
+final _choices = core.filesCacheChoices();
 
 /// Whether changing from [current] to [next] enables or tightens eviction,
 /// which may remove cached files immediately when applied.
@@ -140,7 +141,7 @@ class FileCacheManager {
     try {
       await _queue(() async {
         final limits = await _read();
-        if (_running && limits.enabled) await _scan(limits: limits, automatic: true);
+        if (limits._schedule(running: _running).every != null) await _scan(limits: limits, automatic: true);
       });
     } catch (_) {
       // An unreadable policy must never default to destructive eviction.

@@ -18,17 +18,16 @@ import 'wire.dart';
 Future<Pin?> locateOnce(Permit current) async {
   if (!current() || !await Geolocator.isLocationServiceEnabled()) return null;
   var p = await Geolocator.checkPermission();
-  if (p == LocationPermission.denied && current()) {
+  var action = core.dropFix(current: current(), permission: p.name, prompted: false);
+  if (action == core.DropFix.ask) {
     p = await Geolocator.requestPermission();
+    action = core.dropFix(current: current(), permission: p.name, prompted: true);
   }
-  if (!current() ||
-      !(p == LocationPermission.whileInUse || p == LocationPermission.always)) {
-    return null;
-  }
+  if (action != core.DropFix.read) return null;
   final fix = await Geolocator.getCurrentPosition(
-    locationSettings: const LocationSettings(
+    locationSettings: LocationSettings(
       accuracy: LocationAccuracy.high,
-      timeLimit: Duration(seconds: 18),
+      timeLimit: Duration(milliseconds: core.dropOptions().fixMs),
     ),
   );
   final pin = Pin(fix.latitude, fix.longitude);
@@ -42,7 +41,7 @@ class StreetClient extends http.BaseClient {
   final Permit allowed;
   final _client = http.Client();
   bool _closed = false;
-  static const retention = Duration(days: 7);
+  static final retention = Duration(milliseconds: core.dropOptions().tileAge);
   static DateTime? _lastSweep;
   static core.StreetTile _due(DateTime now, [DateTime? modified]) => core.dropTileDue(
     now: now.millisecondsSinceEpoch,
@@ -118,11 +117,10 @@ class StreetClient extends http.BaseClient {
     }
     if (_closed || !allowed()) throw http.ClientException('Map closed');
     request.followRedirects = false;
-    request.headers['User-Agent'] =
-        'UplinkMessenger/0.14.7 (+https://uplinkmessenger.com)';
-    final response = await _client
-        .send(request)
-        .timeout(const Duration(seconds: 12));
+    final options = core.dropOptions();
+    request.headers['User-Agent'] = options.agent;
+    final wait = Duration(milliseconds: options.tileMs);
+    final response = await _client.send(request).timeout(wait);
     final cache = core.dropTileResponse(
       status: response.statusCode,
       mime: response.headers['content-type'],
@@ -132,9 +130,7 @@ class StreetClient extends http.BaseClient {
       await response.stream.drain<void>();
       throw http.ClientException('Map unavailable');
     }
-    final data = await response.stream.toBytes().timeout(
-      const Duration(seconds: 12),
-    );
+    final data = await response.stream.toBytes().timeout(wait);
     if (cache && file != null && !_closed && allowed()) {
       try {
         await file.writeAsBytes(data, flush: true);

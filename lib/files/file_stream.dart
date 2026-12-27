@@ -227,8 +227,7 @@ class FileStream implements StreamedMedia {
     }));
     final opened = await _resume();
     if (!opened.valid) {
-      _deleteQuietly(indexPath);
-      _deleteQuietly(dataPath);
+      _cleanup(core.StreamCleanup.invalid);
     }
     _data = await data.open(mode: FileMode.append);
     _index = await index.open(mode: FileMode.append);
@@ -262,8 +261,7 @@ class FileStream implements StreamedMedia {
   /// Reads from the finished file at [path] from now on: every chunk is here, chunk i at slot i.
   Future<void> _useWhole(String path) async {
     _whole = path;
-    final n = _count;
-    _slots = Int32List.fromList(List.generate(n, (i) => i));
+    _slots = null;
     _progress = core.streamWhole(file.size);
     await _data?.close();
     await _index?.close();
@@ -271,7 +269,7 @@ class FileStream implements StreamedMedia {
     _data = await File(path).open();
   }
 
-  bool _here(int i) => _slots![i] >= 0;
+  bool _here(int i) => _whole != null || _slots![i] >= 0;
 
   @override
   List<(double, double)> held() => [
@@ -326,7 +324,7 @@ class FileStream implements StreamedMedia {
     final bytes = await _locked(() async {
       final raf = _data;
       if (raf == null) throw FilesError(-1, 'Stopped.');
-      final part = core.streamReadAt(size: file.size, chunk: _chunk, index: i, slot: _slots![i]);
+      final part = core.streamLocation(size: file.size, chunk: _chunk, index: i, slot: _slots?[i]);
       if (part == null) throw FilesError(-2, 'A kept part of the file is short.');
       diskReads++;
       await raf.setPosition(part.offset);
@@ -545,7 +543,7 @@ class FileStream implements StreamedMedia {
         _index = null;
         final slots = _slots!;
         final inOrder = _progress!.ordered;
-        final out = File('$assembledPath.assembling');
+        final out = File(core.streamStaging(assembledPath));
         await out.parent.create(recursive: true);
         try {
           final result = await core.streamAssemble(
@@ -558,17 +556,15 @@ class FileStream implements StreamedMedia {
             case core.StreamAssembly.different:
               throw FilesError(-2, 'The file came down different from what was added.');
             case core.StreamAssembly.ready:
-              _deleteQuietly(dataPath);
+              _cleanup(core.StreamCleanup.staged);
           }
           await out.rename(assembledPath);
-          _deleteQuietly(indexPath);
+          _cleanup(core.StreamCleanup.published);
           await markFromInternet(assembledPath);
           await _useWhole(assembledPath);
         } catch (e) {
           // Nothing kept that is wrong: it is brought down again from the start, if asked for again.
-          _deleteQuietly(out.path);
-          _deleteQuietly(dataPath);
-          _deleteQuietly(indexPath);
+          _cleanup(core.StreamCleanup.failed);
           _fail(e is FilesError ? e.message : '$e');
           _clearRam();
           slots.fillRange(0, slots.length, -1);
@@ -620,7 +616,7 @@ class FileStream implements StreamedMedia {
     }
     // The file's own name after the token, so a player that looks at the ending (libmpv, ExoPlayer) sees .mkv or .mp4.
     final name = Uri.encodeComponent(core.streamName(file.name));
-    return 'http://127.0.0.1:${server.port}/$_token/$name';
+    return core.streamAddress(port: server.port, token: _token!, encoded: name);
   }
 
   /// The port being served on, for a test.
@@ -740,6 +736,12 @@ class FileStream implements StreamedMedia {
       }
     }).catchError((_) {}));
     onClosed?.call();
+  }
+
+  void _cleanup(core.StreamCleanup phase) {
+    for (final path in core.streamCleanup(paths: _paths, phase: phase, assembled: assembledPath)) {
+      _deleteQuietly(path);
+    }
   }
 
   static void _deleteQuietly(String path) {

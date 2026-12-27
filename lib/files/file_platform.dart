@@ -68,12 +68,23 @@ class FilePlatform {
 
   /// Files chosen with the device's own picker, at most [most] where the picker can be told; none where it was put
   /// away. On an iPhone or iPad, pictures from Photos ([canPickPictures]).
-  static Future<List<PickedFile>> pick({int most = 50}) async {
-    if (most < 1) return const [];
-    if (_services.photos) return [for (final p in await MacPlatform.pickPictures(most: most)) (path: p, owned: true)];
-    if (_services.android) return keepPicked((await Sms.instance.pickFiles()).take(most));
-    return [for (final p in await pickPaths(most: most)) (path: p, owned: false)];
+  static Future<List<PickedFile>> pick({int? most}) async {
+    final plan = _pickPlan(most, paths: false);
+    return switch (plan.route) {
+      core.FilePickRoute.none => const [],
+      core.FilePickRoute.photos => [for (final p in await MacPlatform.pickPictures(most: plan.most)) (path: p, owned: true)],
+      core.FilePickRoute.android => await keepPicked((await Sms.instance.pickFiles()).take(plan.most)),
+      core.FilePickRoute.linux || core.FilePickRoute.panel => [for (final p in await _paths(plan)) (path: p, owned: false)],
+    };
   }
+
+  static core.FilePickPlan _pickPlan(int? most, {required bool paths}) => core.filesPickPlan(
+    most: most,
+    photos: !paths && _services.photos,
+    android: !paths && _services.android,
+    web: kIsWeb,
+    linux: PlatformInfo.isLinux,
+  );
 
   /// A selection belongs to the caller only after every Android copy succeeds.
   /// If a later item fails, remove only the temporary copies made here.
@@ -101,10 +112,12 @@ class FilePlatform {
 
   /// A computer's own panel for any file: the paths chosen. Also what a Telegram chat's + uses on a computer
   /// (lib/desktop/remote.dart).
-  static Future<List<String>> pickPaths({int most = 50}) async {
-    if (most < 1) return const [];
-    // Linux: the desktop's own chooser (lib/desktop/linux_dialogs.dart).
-    if (!kIsWeb && PlatformInfo.isLinux) return linuxPick(most: most, run: runPicker);
+  static Future<List<String>> pickPaths({int? most}) => _paths(_pickPlan(most, paths: true));
+
+  static Future<List<String>> _paths(core.FilePickPlan plan) async {
+    final most = plan.most;
+    if (plan.route == core.FilePickRoute.none) return const [];
+    if (plan.route == core.FilePickRoute.linux) return linuxPick(most: most, run: runPicker);
     try {
       final paths = await _system.invokeMethod<List>('pickFiles', {'most': most}) ?? const [];
       return [for (final p in paths.take(most)) '$p'];
@@ -146,8 +159,11 @@ class FilePlatform {
       return 'Saved to ${to.split('/').reversed.skip(1).firstOrNull ?? 'your Mac'}';
     }
     // Elsewhere: into Downloads, under a name not already taken.
-    final home = PlatformInfo.environment['USERPROFILE'] ?? PlatformInfo.environment['HOME'] ?? Directory.systemTemp.path;
-    final dir = Directory('$home${PlatformInfo.pathSeparator}Downloads')..createSync(recursive: true);
+    String? downloads([String? temp]) => core.filesDownloadFolder(
+      profile: PlatformInfo.environment['USERPROFILE'], home: PlatformInfo.environment['HOME'],
+      temp: temp, separator: PlatformInfo.pathSeparator,
+    );
+    final dir = Directory(downloads() ?? downloads(Directory.systemTemp.path)!)..createSync(recursive: true);
     var target = File('${dir.path}${PlatformInfo.pathSeparator}$name');
     for (var n = 2; target.existsSync(); n++) {
       final copy = core.filesExportName(name, n);
@@ -189,15 +205,27 @@ class FilePlatform {
   /// its first bytes ([programInside]), nor anything that is no file of
   /// this device's (a folder, an address).
   static Future<bool> open(String path, String name) async {
-    if (!canOpen || programEndingOf(path, name) != null || programInside(path)) return false;
-    if (_services.android) {
-      await Sms.instance.openFile(path, name: name);
-      return true;
+    bool? named, program, regular;
+    while (true) {
+      final step = core.filesOpenStep(enabled: canOpen, android: _services.android, named: named, program: program, regular: regular);
+      switch (step) {
+        case core.FileOpenStep.refuse:
+          return false;
+        case core.FileOpenStep.checkName:
+          named = programEndingOf(path, name) != null;
+        case core.FileOpenStep.checkHeader:
+          program = programInside(path);
+        case core.FileOpenStep.checkFile:
+          regular = FileSystemEntity.typeSync(path) == FileSystemEntityType.file;
+        case core.FileOpenStep.android:
+          await Sms.instance.openFile(path, name: name);
+          return true;
+        case core.FileOpenStep.desktop:
+          final (opener, args) = opening(path, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux);
+          await run(opener, args);
+          return true;
+      }
     }
-    if (FileSystemEntity.typeSync(path) != FileSystemEntityType.file) return false;
-    final (opener, args) = opening(path, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux);
-    await run(opener, args);
-    return true;
   }
 
   /// What a computer opens the file at [path] with.
@@ -245,7 +273,7 @@ class FilePlatform {
     for (final (program, args) in revealing(path, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux)) {
       final said = await run(program, args);
       // Windows' explorer answers 1 though it did as it was asked.
-      if (said == 0 || PlatformInfo.isWindows) return;
+      if (core.filesRevealed(said, PlatformInfo.isWindows)) return;
     }
   }
 
@@ -287,8 +315,9 @@ class FilePlatform {
         return null;
       });
     }
-    _targets = (_targets + (on ? 1 : -1)).clamp(0, 1 << 20);
-    unawaited(_drop.invokeMethod('target', {'on': _targets > 0}).catchError((_) => null));
+    final target = core.filesDropTarget(_targets, on);
+    _targets = target.count;
+    unawaited(_drop.invokeMethod('target', {'on': target.active}).catchError((_) => null));
   }
 
   // --- files shared in from other apps (Android) ---------------------------------------------------------------------

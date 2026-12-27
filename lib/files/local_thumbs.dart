@@ -33,17 +33,19 @@ class LocalThumbs {
   FutureOr<Uint8List?> of(SpaceFile f) {
     if (f.thumb != null) return f.thumb;
     if (_made.containsKey(f.id)) return _made[f.id];
-    if (!core.filesThumbLocal(f.kind.index, f.size)) return null;
-    final pending = _pending[f.id];
-    if (pending != null) return pending.future;
-    if (FilesStore.instance.browser) return null;
-    // Asked at each build of a row or tile, so not of the disk each time.
-    if (_absent.contains(f.id) && FilesStore.instance.cachedSeen(f) == null) return null;
+    final pending = _pending[f.id], store = FilesStore.instance;
+    core.FileThumbLoad lookup([bool? cached]) => core.filesThumbLookup(
+      kind: f.kind.index, size: f.size, pending: pending != null, browser: store.browser, absent: _absent.contains(f.id), cached: cached,
+    );
+    var action = lookup();
+    if (action == core.FileThumbLoad.wait) return pending!.future;
+    if (action == core.FileThumbLoad.checkCache) action = lookup(store.cachedSeen(f) != null);
+    if (action != core.FileThumbLoad.inspect) return null;
     final kept = _keptFile(f);
     if (kept == null) return null;
     final onDisk = kept.existsSync();
     final source = onDisk ? null : FilesStore.instance.cached(f);
-    if (!onDisk && source == null) {
+    if (core.filesThumbRead(onDisk, source != null) == core.FileThumbLoad.absent) {
       _absent.add(f.id);
       return null;
     }
@@ -57,7 +59,7 @@ class LocalThumbs {
   File? _keptFile(SpaceFile f) {
     try {
       final copy = File(FilesStore.instance.cachedPath(f));
-      return File('${copy.parent.parent.path}/${f.id}.thumb.png');
+      return File(core.filesThumbPath(copy.parent.parent.path, f.id));
     } catch (_) {
       return null;
     }
@@ -96,7 +98,7 @@ class LocalThumbs {
       // A preview is optional. A failed cache write still leaves usable bytes.
     } finally {
       if (!job.isCompleted) {
-        if (tried || bytes != null) _made[f.id] = bytes;
+        if (core.filesThumbKeep(tried, bytes != null)) _made[f.id] = bytes;
         _pending.remove(f.id);
         job.complete(bytes);
       }

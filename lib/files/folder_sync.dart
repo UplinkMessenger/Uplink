@@ -101,13 +101,14 @@ abstract class SyncDrive {
 class SyncState {
   SyncState(this.file);
   final File file;
-  File get journal => File('${file.path}.log');
+  late final _paths = core.folderRecordPaths(file.path);
+  File get journal => File(_paths.journal);
 
   void write(core.RecordWrite write) {
     switch (write.step) {
       case core.RecordStep.record:
         file.parent.createSync(recursive: true);
-        final tmp = File('${file.path}.tmp')..writeAsStringSync(write.text, flush: true);
+        final tmp = File(_paths.temporary)..writeAsStringSync(write.text, flush: true);
         tmp.renameSync(file.path);
         try {
           if (journal.existsSync()) journal.deleteSync();
@@ -134,7 +135,9 @@ class SyncReport {
   final List<String> heldHere = [], heldThere = [];
 
   /// Why files were left out, and how many of each.
-  final Map<String, int> skipped = {};
+  Map<String, int> get skipped => _counts ??= {for (final e in core.folderSkipCounts(_reasons)) e.why: e.count};
+  final List<String> _reasons = [];
+  Map<String, int>? _counts;
 
   /// More to move than one pass takes, or more files than one pass walks.
   bool capped = false;
@@ -142,8 +145,12 @@ class SyncReport {
   /// Why the pass did not finish; null where it did.
   String? stopped;
 
-  int get moved => up + down + deletedThere + removedHere;
-  void skip(String why) => skipped[why] = (skipped[why] ?? 0) + 1;
+  int get moved => core.folderMoved(up: up, down: down, here: removedHere, there: deletedThere);
+
+  void skip(String why) {
+    _reasons.add(why);
+    _counts = null;
+  }
 
   /// The state line once a pass is done.
   String get line => core.folderStatus(
@@ -153,6 +160,7 @@ class SyncReport {
 }
 
 final _defaults = core.folderDefaults();
+final _names = core.folderNames();
 
 /// One pass over one folder ([run]); and what may be synced at all ([whyNot]).
 class FolderSyncEngine {
@@ -173,7 +181,7 @@ class FolderSyncEngine {
   final int holdOver;
 
   /// The hidden folder, inside the synced one, where a file removed from the drive is moved: never deleted.
-  static const binName = '.ghost-deleted';
+  static final binName = _names.bin;
 
   /// What the drive is called in what a pass says, and in a second copy's name: My files, or a Files space's name.
   final String driveName;
@@ -199,7 +207,7 @@ class FolderSyncEngine {
   static final String _sep = PlatformInfo.pathSeparator;
 
   /// The start of a temporary file's name: hidden, so no pass takes one for a file.
-  static const partStart = '.ghost-sync-';
+  static final partStart = _names.part;
 
   /// How many times a file's name here was compared with the drive's, for test/files/perf_audit6_foldersync_test.dart.
   @visibleForTesting
@@ -239,12 +247,12 @@ class FolderSyncEngine {
   }
 
   /// The device holds the record and its journal. Directory metadata is walked on the core's worker.
-  static Future<({String? record, Uint8List? journal})> _read(String state) => runAside(() {
+  static Future<({String? record, Uint8List? journal})> _read(String state, String log) => runAside(() {
     String? record;
     Uint8List? journal;
     try {
       if (File(state).existsSync()) record = File(state).readAsStringSync();
-      if (File('$state.log').existsSync()) journal = File('$state.log').readAsBytesSync();
+      if (File(log).existsSync()) journal = File(log).readAsBytesSync();
     } catch (_) {
       record = null;
     }
@@ -284,7 +292,7 @@ class FolderSyncEngine {
     final from = await drive.fetch(f);
     final relative = to.substring(root.length + 1).replaceAll(_sep, '/');
     if (!_parents(root, relative)) throw const SyncSkip('under a link');
-    final part = File('${File(to).parent.path}$_sep$partStart${now().microsecondsSinceEpoch}-${_n++}.part');
+    final part = File('${File(to).parent.path}$_sep${core.folderPart(now().microsecondsSinceEpoch, _n++)}');
     part.createSync(exclusive: true);
     try {
       await File(from).copy(part.path);
@@ -333,26 +341,18 @@ class FolderSyncEngine {
     if (stopped?.call() ?? false) throw const SyncStop('stopped.');
     final scanned = await core.folderScan(
       root: root, listed: [for (final f in listed) f.path],
-      latest: now().subtract(quiet).millisecondsSinceEpoch, limit: walkMost,
+      latest: core.folderLatest(now().microsecondsSinceEpoch, quiet.inMicroseconds), limit: walkMost,
     );
     if (stopped?.call() ?? false) throw const SyncStop('stopped.');
     if (scanned == null) throw const SyncStop("the folder isn't there any more.");
-    final read = await _read(state.file.path);
+    final read = await _read(state.file.path, state._paths.journal);
     if (stopped?.call() ?? false) throw const SyncStop('stopped.');
     assert(() {
       debugNamesCompared += scanned.here.length;
       return true;
     }());
     final byId = {for (final entry in listed) entry.id: entry};
-    for (final skip in scanned.skipped) {
-      r.skip(switch (skip) {
-        'Unreadable' => "can't be read",
-        'Link' => 'a link',
-        'TooDeep' => 'too deep in folders',
-        'StillWritten' => 'still being written',
-        _ => "with a name $driveName can't hold",
-      });
-    }
+    core.folderWalkSkips(scanned.skipped, driveName).forEach(r.skip);
     final input = (
       name: driveName, root: root, record: read.record, journal: read.journal,
       here: scanned.here, there: listed.map(_there).toList(), blocked: scanned.blocked,
@@ -381,8 +381,8 @@ class FolderSyncEngine {
             r.heldHere.addAll(report.heldHere);
             r.heldThere.addAll(report.heldThere);
             if (report.stopped) r.stopped = stoppedWhy ?? 'stopped.';
-            for (final why in report.skipped) {
-              r.skip(_why(why));
+            if (report.skipped.isNotEmpty) {
+              core.folderPassSkips(reasons: report.skipped, drive: driveName, limit: fileSize(drive.maxFile)).forEach(r.skip);
             }
             progress?.call(0);
             return;
@@ -478,21 +478,6 @@ class FolderSyncEngine {
     if (target.blocked) throw const SyncSkip('under a link');
     return target.index == null ? null : paths[target.index!];
   }
-
-  String _why(String reason) => switch (reason) {
-    'Capitals' => 'with a name that differs only by capitals',
-    'NameHere' => "with a name $driveName can't hold",
-    'NameThere' => "with a name this computer can't hold",
-    'TooBig' => 'too big (over ${fileSize(drive.maxFile)})',
-    'NoRoom' => 'with no room left in $driveName',
-    'Changed' => 'changed while syncing',
-    'TooManyCopies' => 'with too many copies beside it',
-    'TooManyRemoved' => 'with too many removed copies kept',
-    'OlderNotYours' => "whose older copy in $driveName isn't yours to remove",
-    'OlderNotRemoved' => "whose older copy in $driveName couldn't be removed yet",
-    'NotYours' => "that aren't yours to remove from $driveName, so they come back",
-    _ => "can't be read or written",
-  };
 }
 
 /// The app's drive behind [SyncDrive]: My files in the files store, or a Files space in it ([name] says which).
@@ -665,7 +650,9 @@ class FolderSync extends ChangeNotifier {
   static const enabled = true;
 
   /// Whether folders are synced here at all: a computer's app, never a phone or a browser.
-  static bool get here => enabled && !kIsWeb && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux);
+  static bool get here => core.folderSupported(
+    enabled: enabled, web: kIsWeb, mac: PlatformInfo.isMacOS, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux,
+  );
 
   static DeskProfile? _activeProfile;
   static FolderSync _instance = FolderSync();

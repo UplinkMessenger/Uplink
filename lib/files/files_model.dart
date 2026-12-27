@@ -76,37 +76,23 @@ class SpaceFile {
   FileKind get kind => FileKind.of(name, mime);
   DateTime get when => DateTime.fromMillisecondsSinceEpoch(at);
 
-  /// The same file under another name or in another folder ([clearFolder]: at the top).
-  SpaceFile copyWith({String? name, String? folder, bool clearFolder = false}) => SpaceFile(
-        id: id,
-        name: name ?? this.name,
-        size: size,
-        mime: mime,
-        sha: sha,
-        key: key,
-        prefix: prefix,
-        by: by,
-        byName: byName,
-        at: at,
-        chunk: chunk,
-        folder: clearFolder ? null : (folder ?? this.folder),
-        thumb: thumb,
-        width: width,
-        height: height,
-        verified: verified,
-      );
+  core.FileDescriptor _descriptor({String? name, String? folder, bool clearFolder = false, bool includeThumb = true}) => (
+    id: id, name: name ?? this.name, size: size, mime: mime, sha: sha, key: key, prefix: prefix,
+    chunk: chunk, author: byName, at: at, folder: clearFolder ? null : folder ?? this.folder,
+    thumb: includeThumb ? thumb : null, width: width, height: height,
+  );
 
-  /// The same file with no small picture: a message in a space's chat that would not go in one packet with it
-  /// (HangoutRoom.fitted).
-  SpaceFile withoutThumb() => _withThumb(null);
-  SpaceFile _withThumb(Uint8List? thumb) =>
-      SpaceFile(id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix, by: by, byName: byName, at: at, chunk: chunk, folder: folder, thumb: thumb, width: width, height: height, verified: verified);
+  /// A rename or move keeps the original picture buffer and signing identity.
+  SpaceFile copyWith({String? name, String? folder, bool clearFolder = false}) => SpaceFile.fromDescriptor(
+    _descriptor(name: name, folder: folder, clearFolder: clearFolder), by: by, verified: verified,
+  );
 
-  /// What the log's `add` carries (the [by] is the relay's, so it is not in here).
-  Map<String, Object?> toJson() => jsonDecode(core.filesWriteDescriptor((
-    id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix,
-    chunk: chunk, author: byName, at: at, folder: folder, thumb: thumb, width: width, height: height,
-  ))) as Map<String, Object?>;
+  /// A message fitted into a single chat packet may omit its small picture.
+  SpaceFile withoutThumb() => SpaceFile.fromDescriptor(_descriptor(includeThumb: false), by: by, verified: verified);
+
+  /// What the log's add carries. The author comes from the relay.
+  String encoded({bool includeThumb = true}) => core.filesWriteDescriptor(_descriptor(includeThumb: includeThumb));
+  Map<String, Object?> toJson() => jsonDecode(encoded()) as Map<String, Object?>;
 
   @visibleForTesting
   static int reads = 0;
@@ -119,15 +105,17 @@ class SpaceFile {
     try {
       final f = core.filesReadDescriptor(jsonEncode(j), at ?? 0);
       if (f == null) return null;
-      return SpaceFile(
-        id: f.id, name: f.name, size: f.size, mime: f.mime, sha: f.sha,
-        key: f.key, prefix: f.prefix, chunk: f.chunk, by: by, byName: f.author, at: f.at,
-        folder: f.folder, thumb: f.thumb, width: f.width, height: f.height, verified: verified,
-      );
+      return SpaceFile.fromDescriptor(f, by: by, verified: verified);
     } catch (_) {
       return null;
     }
   }
+
+  factory SpaceFile.fromDescriptor(core.FileDescriptor f, {required String by, required bool verified}) => SpaceFile(
+        id: f.id, name: f.name, size: f.size, mime: f.mime, sha: f.sha,
+        key: f.key, prefix: f.prefix, chunk: f.chunk, by: by, byName: f.author, at: f.at,
+        folder: f.folder, thumb: f.thumb, width: f.width, height: f.height, verified: verified,
+      );
 
   /// The largest file a space's list believes, and the largest small picture. Above the relay's own limit (50 GB a
   /// file by default since 2026-11-17, 2 GB on Uplink's relays since 2026-12-06, services/relay/lib/files.dart `FilesConfig.maxFile`) with room to grow: at 4 GiB, left from when
@@ -323,14 +311,17 @@ class FileOp {
   FileOp._();
 
   // What each kind of entry says, before it is signed ([sign]) and sealed ([seal]).
-  static Map<String, Object?> add(SpaceFile f) => {'t': 'add', 'f': f.toJson()};
-  static Map<String, Object?> rename(String id, String name) => {'t': 'ren', 'id': id, 'n': name};
-  static Map<String, Object?> move(String id, String? folder) => {'t': 'mv', 'id': id, 'd': folder};
-  static Map<String, Object?> delete(String id) => {'t': 'del', 'id': id};
-  static Map<String, Object?> folder(String name) => {'t': 'dir', 'd': name};
-  static Map<String, Object?> unfolder(String name) => {'t': 'rmdir', 'd': name};
-  static Map<String, Object?> moveFolder(String from, String? to) => {'t': 'mvdir', 'd': from, 'to': to};
-  static Map<String, Object?> roster(Map<String, Object?> signedRoster) => {'t': 'roster', 'r': signedRoster};
+  static Map<String, Object?> _op(core.FileOpKind kind, String target, [String? value]) =>
+      jsonDecode(core.fileOperation(kind: kind, target: target, value: value)!) as Map<String, Object?>;
+
+  static Map<String, Object?> add(SpaceFile f) => _op(core.FileOpKind.add, f.encoded());
+  static Map<String, Object?> rename(String id, String name) => _op(core.FileOpKind.rename, id, name);
+  static Map<String, Object?> move(String id, String? folder) => _op(core.FileOpKind.move, id, folder);
+  static Map<String, Object?> delete(String id) => _op(core.FileOpKind.delete, id);
+  static Map<String, Object?> folder(String name) => _op(core.FileOpKind.folder, name);
+  static Map<String, Object?> unfolder(String name) => _op(core.FileOpKind.unfolder, name);
+  static Map<String, Object?> moveFolder(String from, String? to) => _op(core.FileOpKind.moveFolder, from, to);
+  static Map<String, Object?> roster(Map<String, Object?> signedRoster) => _op(core.FileOpKind.roster, jsonEncode(signedRoster));
 
   /// What an entry's signature covers starts with these words.
   static const signedWords = 'ghost-files op v2|';
@@ -342,9 +333,9 @@ class FileOp {
   /// `pr` alone is a number the relay hands out, so a relay could have shown different devices different entries
   /// before it, or put one in ahead of it and numbered the rest again; `ph` ties the entry to the very bytes before it.
   static Future<Map<String, Object?>> sign(Map<String, Object?> op, {required String space, required int prev, String prevHash = '', required int rv, required Uint8List publicKey, required Future<Uint8List> Function(List<int>) sign}) async {
-    final job = core.fileOpWords(entry: jsonEncode({...op}..remove('gs')), room: space, after: prev, hash: prevHash, revision: rv, key: publicKey);
+    final job = core.fileOpWords(entry: jsonEncode(op), room: space, after: prev, hash: prevHash, revision: rv, key: publicKey);
     final sig = await sign(job.words);
-    return {...jsonDecode(job.unsigned) as Map<String, Object?>, 'gs': base64Encode(sig)};
+    return jsonDecode(core.fileSigned(job.unsigned, sig)!) as Map<String, Object?>;
   }
 
   /// How far [op], at [seq] in the log of the space the relay calls [space] and written by [by] as the relay says, is
@@ -355,7 +346,7 @@ class FileOp {
   }
 
   /// What names a sealed entry for the one after it (`g.ph`): the first 16 bytes of its SHA-256, in hex.
-  static String sealedHash(List<int> sealed) => NetCrypto.hex(NetCrypto.sha256(sealed).sublist(0, 16));
+  static String sealedHash(List<int> sealed) => core.fileSealedName(sealed is Uint8List ? sealed : Uint8List.fromList(sealed));
 
   /// [op] sealed with the space's files key, as the relay keeps it; and one opened again, null where the key is not
   /// the one or what is inside isn't an entry.
@@ -365,12 +356,8 @@ class FileOp {
 
   /// The entry [clear] is, once opened; null for none, or where it isn't one.
   static Map<String, Object?>? read(Uint8List? clear) {
-    if (clear == null) return null;
-    try {
-      return (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
-    } catch (_) {
-      return null;
-    }
+    final text = core.fileClear(clear);
+    return text == null ? null : jsonDecode(text) as Map<String, Object?>;
   }
 }
 
@@ -407,11 +394,13 @@ class FilesList {
   /// Apply one batch. Moving a file retains its thumbnail and all its other bytes.
   FilesList changed(core.FileChanges change, List<LoggedOp> log) {
     // A metadata refresh alone must not redraw the list.
-    final sameLog = change.after > 0 || (log.isEmpty && files.isEmpty && folders.isEmpty);
-    if (sameLog && change.rows.isEmpty && change.removed.isEmpty && change.folders.isEmpty && change.lost.isEmpty && change.revision == rosterVersion) {
-      return this;
-    }
-    final next = change.after == 0 ? <String, SpaceFile>{} : {...files};
+    final update = core.filesListUpdate((
+      after: change.after, entries: log.length, files: files.length, folders: folders.length,
+      rows: change.rows.length, removed: change.removed.length, added: change.folders.length,
+      lost: change.lost.length, revision: change.revision, previous: rosterVersion,
+    ));
+    if (update.unchanged) return this;
+    final next = update.reset ? <String, SpaceFile>{} : {...files};
     for (final id in change.removed) {
       next.remove(id);
     }
@@ -421,12 +410,12 @@ class FilesList {
       final file = read.bare ? read.whole(added) : read.file ?? read.whole(added);
       if (file != null) next[row.id] = file.copyWith(name: row.name, folder: row.folder, clearFolder: row.folder == null);
     }
-    if (change.after == 0 || change.removed.isNotEmpty) {
+    if (update.trim) {
       for (final entry in log) {
         entry._read.letGo(next);
       }
     }
-    final paths = (change.after == 0 ? <String>{} : {...folders})..removeAll(change.lost)..addAll(change.folders);
+    final paths = (update.reset ? <String>{} : {...folders})..removeAll(change.lost)..addAll(change.folders);
     return FilesList._(next, paths, change.revision);
   }
 
@@ -439,7 +428,13 @@ class FilesList {
   /// The folders right inside [parent] (null for the top), by path, in order of their names.
   List<String> subfolders(String? parent) => core.filesSubfolders(folders.toList(), parent);
 
-  Iterable<SpaceFile> filesIn(String? folder) => files.values.where((f) => f.folder == folder);
+  Iterable<SpaceFile> filesIn(String? folder) sync* {
+    final rows = files.values.toList();
+    for (final i in core.filesDirect([for (final f in rows) f.folder], folder)) {
+      yield rows[i];
+    }
+  }
+
   Iterable<SpaceFile> filesUnder(String path) sync* {
     final rows = files.values.toList();
     final order = core.filesUnder(folders: [for (final f in rows) f.folder], path: path, directories: false);

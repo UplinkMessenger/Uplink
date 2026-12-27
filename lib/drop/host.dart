@@ -167,13 +167,19 @@ class Transfers extends ChangeNotifier {
     final authorized = PluginRegistry.instance.authorize(plugin, AppStore(app));
     final device = Account.instance.device;
     final address = Account.instance.address;
-    return () =>
-        identical(_live, this) &&
-        core.dropSession(_session, original) &&
-        device == Account.instance.device &&
-        address == Account.instance.address &&
-        authorized() &&
-        identical(plugin, transferPlugin(app, location: pin));
+    return () {
+      // Reading device can allocate and persist a new ID. Never read it for a
+      // grant from a previous account, a locked session or a disposed host.
+      final live = identical(_live, this);
+      final session = live && core.dropSession(_session, original);
+      final valid = core.dropSameHost(
+        live: live,
+        session: session,
+        device: session && device == Account.instance.device,
+        address: session && address == Account.instance.address,
+      );
+      return valid && authorized() && identical(plugin, transferPlugin(app, location: pin));
+    };
   }
 
   bool allowed(String peer, bool pin) => _transport(peer, pin) != null;
@@ -266,10 +272,9 @@ class Transfers extends ChangeNotifier {
   }
 
   void _clean() {
-    if (AppLock.instance.locked) {
-      _epoch++;
-      armed = null;
-    }
+    final reset = core.dropReset(_epoch, AppLock.instance.locked);
+    _epoch = reset.epoch;
+    if (reset.disarm) armed = null;
     for (final w in _wires.values) {
       w.prune();
     }
@@ -288,7 +293,7 @@ class Transfers extends ChangeNotifier {
     ));
     final before = _items.length;
     _items.removeWhere((p) => !p.active);
-    if (before != _items.length || AppLock.instance.locked) notifyListeners();
+    if (core.dropChanged(locked: AppLock.instance.locked, before: before, after: _items.length)) notifyListeners();
   }
 
   @override

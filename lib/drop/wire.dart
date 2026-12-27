@@ -100,14 +100,14 @@ class TransferWire {
     _grants.clear();
   }
 
-  bool _current(int? until, {bool arrived = false}) =>
-      core.dropCurrent(until: until, now: until == null ? 0 : now(), arrived: arrived);
+  bool _granted(int until, Permit check) =>
+      core.dropGranted(current: active, permitted: check(), now: now(), until: until);
 
   void prune() {
     if (!active) return close();
     final gone = [
       for (final MapEntry(key: slot, :value) in _grants.entries)
-        if (!_current(value.until) || !value.check()) slot,
+        if (!_granted(value.until, value.check)) slot,
     ];
     if (gone.isEmpty) return;
     for (final slot in gone) {
@@ -140,7 +140,7 @@ class TransferWire {
       final grant = offer?.grant;
       if (grant == null || !active) return false;
       final id = slot = grant.slot;
-      if (!current() || !_current(grant.until)) return false;
+      if (!_granted(grant.until, current)) return false;
       _grants[id] = (check: current, until: grant.until);
       final done = _pending[id] = Completer<bool>();
       final packet = jsonDecode(offer!.packet!) as Json;
@@ -150,10 +150,10 @@ class TransferWire {
     } catch (_) {
       return false;
     } finally {
-      if (slot != null && !taken && !_closed) {
-        _grants.remove(slot);
-        _pending.remove(slot);
-        _seat.running.dropCancel(_wire, [slot]).ignore();
+      if (core.dropRelease(slot: slot, taken: taken, closed: _closed) case final released?) {
+        _grants.remove(released);
+        _pending.remove(released);
+        _seat.running.dropCancel(_wire, [released]).ignore();
       }
     }
   }
@@ -166,8 +166,18 @@ class TransferWire {
       final slot = core.dropSlot(peer, encoded);
       if (slot == null) return;
       final grant = _grants[slot];
-      bool allowed({bool arrived = false}) =>
-          active && current() && _current(grant?.until, arrived: arrived) && (grant?.check() ?? true);
+      bool allowed({bool arrived = false}) {
+        final live = active;
+        final requested = live && current();
+        return core.dropDelivery(
+          active: live,
+          current: requested,
+          until: grant?.until,
+          now: now(),
+          arrived: arrived,
+          permitted: requested && (grant?.check() ?? true),
+        );
+      }
       final reply = await _seat.running.dropReceive(wire: _wire, peer: peer, packet: encoded);
       if (reply == null || !allowed()) return;
       var text = reply.packet;

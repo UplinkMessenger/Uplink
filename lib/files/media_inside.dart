@@ -8,7 +8,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:uplink_core/uplink_core.dart' show Turns;
+import 'package:uplink_core/uplink_core.dart' as rules;
 
 import '../app_core.dart';
 import 'file_sink.dart' show HeldFiles;
@@ -28,7 +28,7 @@ enum MediaInside {
   /// address. Not played, and not offered to another app, which might go and fetch them.
   elsewhere;
 
-  bool get playable => this == matroska || this == media;
+  bool get playable => rules.filesMediaPlayable(index);
 }
 
 /// A file no player was given, for what is inside it.
@@ -56,10 +56,11 @@ Future<MediaInside> playableAt(String path) async {
 /// What the file at [path] is inside: a file on this device, one held in a browser's tab (`blob:`), or an http address
 /// that answers for a part of a file, as the app's own does (lib/files/file_stream.dart). Throws where it can't be read.
 Future<MediaInside> mediaAt(String path) async {
-  if (path.startsWith('blob:')) {
+  final source = rules.filesMediaSource(path);
+  if (source == rules.FileMediaSource.blob) {
     return mediaInside((from, length) async => await HeldFiles.part(path, from, length) ?? const <int>[]);
   }
-  if (path.startsWith('http://') || path.startsWith('https://')) {
+  if (source == rules.FileMediaSource.web) {
     final client = HttpClient()..findProxy = (_) => 'DIRECT';
     try {
       return await mediaInside((from, length) => _partOf(client, Uri.parse(path), from, length));
@@ -85,11 +86,16 @@ Future<MediaInside> mediaInBytes(Uint8List bytes) =>
 Future<List<int>> _partOf(HttpClient client, Uri address, int from, int length) async {
   final ask = await client.getUrl(address);
   ask.followRedirects = false;
-  ask.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-${from + length - 1}');
+  ask.headers.set(HttpHeaders.rangeHeader, rules.filesMediaRange(from, length));
   final answer = await ask.close();
-  final whole = answer.statusCode == HttpStatus.ok;
-  if (answer.statusCode == HttpStatus.requestedRangeNotSatisfiable || (whole && from > 0)) return const [];
-  if (!whole && answer.statusCode != HttpStatus.partialContent) throw HttpException('answered ${answer.statusCode}');
+  switch (rules.filesMediaReply(answer.statusCode, from)) {
+    case rules.FileMediaReply.empty:
+      return const [];
+    case rules.FileMediaReply.error:
+      throw HttpException('answered ${answer.statusCode}');
+    case rules.FileMediaReply.body:
+      break;
+  }
   final got = BytesBuilder(copy: false);
   await for (final piece in answer) {
     got.add(piece);
@@ -99,10 +105,12 @@ Future<List<int>> _partOf(HttpClient client, Uri address, int from, int length) 
   return bytes.length > length ? Uint8List.sublistView(bytes, 0, length) : bytes;
 }
 
+final _probeLength = rules.filesMediaDefaults().probe;
+
 /// What the file [read] reads is inside.
 Future<MediaInside> mediaInside(BytesAt read) => AppCore.use((seat) async {
   final probe = seat.fileHandle(), core = seat.running;
-  var offset = 0, length = 64 * 1024;
+  var offset = 0, length = _probeLength;
   try {
     while (true) {
       final data = await read(offset, length);

@@ -349,7 +349,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     showChoices(context, title: '$name\n${_holds(space, path)}', choices: [
       if (actions.contains('open')) Choice('Open', Lucide.folderOpen, () => _go(path)),
       // Every file in it and in the folders under it, as one link (lib/files/ui/deal_room.dart).
-      Choice('Share as a link', Lucide.link, () => shareAsLink(context, _c, [for (final id in menu.share) ?space.files[id]], store: _store, title: name)),
+      if (actions.contains('link')) Choice('Share as a link', Lucide.link, () => shareAsLink(context, _c, [for (final id in menu.share) ?space.files[id]], store: _store, title: name)),
       if (actions.contains('create')) Choice('New folder in it', Lucide.folderPlus, () => _newFolder(path)),
       if (actions.contains('rename'))
         Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename folder', save: 'Rename', initial: name, then: (n) async {
@@ -411,14 +411,15 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       final ok = await _store.removeFolder(_c, path, deleteFiles: deleteFiles);
       if (!mounted) return;
       if (!ok) return _say('Couldn\'t delete $name.');
-      if (_folder != null && SpaceFile.inFolder(_folder, path)) _go(parent);
+      if (SpaceFile.inFolder(_folder, path)) _go(parent);
     }
 
-    if (inside == 0 && below == 0) {
+    final removal = core.filesFolderRemoval(files: inside, folders: below, contents: menu.contents);
+    if (removal == core.FileFolderRemoval.empty) {
       showChoices(context, title: 'Delete the folder $name? It holds nothing.', choices: [Choice('Delete folder', Lucide.trash2, () => remove(), danger: true)]);
       return;
     }
-    final mayAll = menu.contents;
+    final mayAll = removal == core.FileFolderRemoval.contents;
     final up = parent == null ? 'the top of the space' : SpaceFile.folderName(parent);
     showChoices(
       context,
@@ -462,6 +463,9 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         final view = _FilesView.values.byName(pane.view);
         final search = t.attrs['platform'] == 'desktop' && !isBevelChrome(t) ? FilesHost.maybeOf(context)?.search : null;
         final headerSearch = (search != null || box.maxWidth >= 700) && !isBevelChrome(t) && (count > 0 || space.hasFolders || _query.isNotEmpty);
+        final header = core.filesHeaderTools(
+          own: _mine, chat: _chat, sidebar: _hasSidebar, invite: room?.can(Perm.invite), folder: _folder != null, kind: _kind != null,
+        );
         final actions = [
           if (!_chat && headerSearch && search != null)
             IconTap(
@@ -484,18 +488,18 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
                     : IconTap(key: const ValueKey('folder-sync-choose'), icon: Lucide.folderInput, label: 'Sync a folder', onPressed: () => chooseSyncFolder(this.context, sync, pick: widget.page.pickFolder)),
               ),
           // A deal room's links to this space's files (lib/files/ui/deal_room.dart), in My files too.
-          if (!_chat && !_hasSidebar) IconTap(key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
-          if (!_mine) ...[
+          if (header.links) IconTap(key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
+          if (header.chat) ...[
             IconTap(key: const ValueKey('files-chat'), icon: _chat ? Lucide.folder : LucideMore.messageCircle, label: _chat ? 'Show the files' : 'Chat', onPressed: () => setState(() => _chat = !_chat)),
-            if (room == null || room.can(Perm.invite)) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, _c)),
-            if (room != null) IconTap(icon: Lucide.shieldCheck, label: 'Space settings', onPressed: () => push(context, (_) => RolesScreen(room: room, settings: true))),
+            if (header.invite) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, _c)),
+            if (header.settings && room != null) IconTap(icon: Lucide.shieldCheck, label: 'Space settings', onPressed: () => push(context, (_) => RolesScreen(room: room, settings: true))),
           ],
         ];
         if (room?.putOut != null) {
           return GhostPage(title: _c.name, body: Padding(padding: EdgeInsets.all(t.space(4)), child: SettingsCallout(child: Text(room!.putOut!))));
         }
         // Back goes up a folder first, as a file browser's does; from the top it leaves the space.
-        final up = !_chat && (_folder != null || _kind != null);
+        final up = header.up;
         return PopScope(
           canPop: !up,
           onPopInvokedWithResult: (didPop, _) {
@@ -592,18 +596,19 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
             ..clear()
             ..addAll([for (final x in going) x.id]);
         }
-        final canUpload = page.add && allowed;
+        final tools = core.filesPageTools(
+          view: pane.view, empty: page.empty, unread: pane.unread, add: page.add, allowed: allowed, picker: FilePlatform.canPick,
+        );
         _publishSidebar(space, canFolder);
-        final empty = page.empty && !pane.unread;
-        final toolbar = _toolbar(t, app, view, sort, width, headerSearch, empty, canUpload, page.create);
+        final toolbar = _toolbar(t, app, view, sort, width, headerSearch, tools, page.create, searching);
 
         final err = space.error;
         final bottom = MediaQuery.paddingOf(context).bottom + t.space(2);
         Widget content;
         if (pane.unread) {
           content = FilesBones(store: _store, grid: view == _FilesView.grid);
-        } else if (empty) {
-          content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
+        } else if (tools.empty) {
+          content = _Empty(canUpload: tools.add, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
         } else {
           final transfers = [
             for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: !_found.contains(x.id), from: Alignment.topCenter, child: _TransferRow(store: _store, transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
@@ -639,8 +644,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
             open: () => showChoices(context, title: here ?? _c.name, choices: [
               if (page.create)
                 Choice('New folder', Lucide.folderPlus, _newFolder),
-              if (canUpload && FilePlatform.canPick) Choice('Upload files', Lucide.hardDriveUpload, _pick),
-              if (!empty && view != _FilesView.activity && app != null)
+              if (tools.pick) Choice('Upload files', Lucide.hardDriveUpload, _pick),
+              if (tools.sort && app != null)
                 Choice('Sort by', Lucide.listFilter, () => _chooseSort(app, sort)),
               Choice('View', Lucide.layoutGrid, () => showChoices(context, title: 'View', choices: [
                 for (final v in _FilesView.values)
@@ -656,7 +661,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         final quota = space.info;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
-          if (_folderSync(canUpload) case final sync?) FolderSyncEntry(sync: sync),
+          if (_folderSync(tools.add) case final sync?) FolderSyncEntry(sync: sync),
           if (err != null)
             Padding(
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(2)),
@@ -712,7 +717,9 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     return isBevelChrome(t) ? DialupWell(child: field) : field;
   }
 
-  Widget _toolbar(Tokens t, AppState? app, _FilesView view, FilesSort sort, double width, bool headerSearch, bool empty, bool canUpload, bool canFolder) {
+  Widget _toolbar(Tokens t, AppState? app, _FilesView view, FilesSort sort, double width, bool headerSearch, core.FilePageTools tools, bool canFolder, bool searching) {
+    final empty = tools.empty;
+    final canUpload = tools.add;
     final narrow = width < 700;
     final searchOpen = _searching || _query.isNotEmpty;
     final switcher = _ViewSwitcher(
@@ -737,7 +744,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       ],
     ];
     final folder = _folder;
-    final tabs = _showTabs(view, narrow, _query.trim().isNotEmpty);
+    final tabs = _showTabs(view, narrow, searching);
     final trail = _folderTrail(t, view, tabs);
     // At the top there is no way back to show: the page's title names the place.
     final inside = folder != null || tabs || _kind != null;
@@ -773,7 +780,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
               Expanded(flex: 2, child: inside ? trail : const SizedBox.shrink()),
               if (folder != null) IconTap(icon: Lucide.ellipsis, label: 'Folder options', onPressed: () => _folderMenu(folder)),
             ],
-            if (!empty && view != _FilesView.activity) _sortButton(t, app, sort, compact: narrow),
+            if (tools.sort) _sortButton(t, app, sort, compact: narrow),
             if (narrow) ...[
               if (!searchOpen) const Spacer(),
               ...actions,
@@ -1122,6 +1129,7 @@ class _TransferRow extends StatelessWidget {
   Widget _draw(BuildContext context) {
     final t = context.tokens;
     final x = transfer;
+    final tools = core.filesUploadTools(state: core.UploadState.values[x.state.index], retryable: x.retryable, status: x.status != null);
     final failed = x.state == TransferState.failed;
     final done = x.state == TransferState.done;
     final words = switch (x.state) {
@@ -1135,9 +1143,9 @@ class _TransferRow extends StatelessWidget {
     // it in every look: none under Dial-Up, whose rows run flat across the well.
     final bevel = isBevelChrome(t);
     final glyph = done ? Lucide.check : (failed ? Lucide.circleAlert : Lucide.arrowUpToLine);
-    return MenuTarget(open: done ? null : () => showChoices(context, title: x.name, choices: [
-      if (failed && x.retryable) Choice('Retry', Lucide.rotateCw, onRetry),
-      if (!done) Choice('Cancel upload', Lucide.x, onCancel),
+    return MenuTarget(open: !tools.cancel ? null : () => showChoices(context, title: x.name, choices: [
+      if (tools.retry) Choice('Retry', Lucide.rotateCw, onRetry),
+      if (tools.cancel) Choice('Cancel upload', Lucide.x, onCancel),
     ]), child: Container(
       margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
       padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(1), t.space(2)),
@@ -1177,14 +1185,14 @@ class _TransferRow extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(x.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
-            if (x.state == TransferState.running && x.status == null)
+            if (tools.progress)
               Padding(padding: const EdgeInsetsDirectional.only(top: 6, bottom: 4, end: 8), child: GlacierProgressBar(value: x.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Going up')),
             Text(words, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3'))),
           ]),
         ),
         // No Try again where trying again can never mend it (a file over the limit, a space without the room).
-        if (failed && x.retryable) IconTap(icon: Lucide.rotateCw, label: 'Try again', size: 18, onPressed: onRetry),
-        if (!done) IconTap(key: ValueKey('cancel-${x.id}'), icon: Lucide.x, label: 'Stop adding ${x.name}', size: 18, onPressed: onCancel),
+        if (tools.retry) IconTap(icon: Lucide.rotateCw, label: 'Try again', size: 18, onPressed: onRetry),
+        if (tools.cancel) IconTap(key: ValueKey('cancel-${x.id}'), icon: Lucide.x, label: 'Stop adding ${x.name}', size: 18, onPressed: onCancel),
       ]),
     ));
   }

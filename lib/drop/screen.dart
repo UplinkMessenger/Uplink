@@ -250,12 +250,14 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     // A clipboard reply belongs to the permission that started the read.
     // A later grant must neither authorize this reply nor be consumed by it.
     final grant = armTimer;
-    bool safe() =>
-        grant != null &&
-        identical(grant, armTimer) &&
-        visible &&
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-        core.dropCurrent(until: armedUntil, now: clock(), arrived: true);
+    bool safe() => core.dropClipboardVisible(
+      granted: grant != null,
+      same: identical(grant, armTimer),
+      visible: visible,
+      resumed: WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      now: clock(),
+      until: armedUntil,
+    );
     try {
       if (!safe()) return null;
       final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -499,7 +501,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     );
     if (!current || !item.active) return;
     final digest = await shaOfFile(path);
-    if (digest != file.sha || !current || !item.active) {
+    if (!core.dropExport(current: current, active: item.active, digest: digest, expected: file.sha)) {
       status = 'File expired or could not be verified.';
       return;
     }
@@ -787,10 +789,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     final place = Pin.parse(item.data);
     final content = value ?? place?.label;
     final link = value == null ? null : Uri.tryParse(value);
-    final url =
-        link != null &&
-        (link.scheme == 'https' || link.scheme == 'http') &&
-        link.hasAuthority;
+    final url = core.dropLink(link?.scheme, link?.hasAuthority ?? false);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: PaneSection(

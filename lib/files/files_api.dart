@@ -24,6 +24,9 @@ class UploadBody {
 /// Why the files server said no: its words, and what it answered (a 409 says where an upload has got to in [have]).
 class FilesError implements Exception {
   FilesError(this.status, this.message, {this.have, this.seq, this.pause});
+  FilesError.fromCore(core.FileFailure failure) : this(failure.status, failure.message);
+  factory FilesError.issue(core.FileIssue kind, [String detail = '']) => FilesError.fromCore(core.filesIssue(kind, detail));
+
   final int? pause;
   final int status;
   final String message;
@@ -57,17 +60,16 @@ class FilesApi {
   /// Where the files of the relay at [hubUrl] are: the same server, `/files` in place of `/hub`.
   static Uri baseFor(String hubUrl) {
     final u = Uri.parse(hubUrl.trim());
-    final segments = [...u.pathSegments.where((s) => s.isNotEmpty)];
-    if (segments.isNotEmpty && segments.last == 'hub') segments.removeLast();
-    return u.replace(scheme: u.scheme == 'ws' ? 'http' : (u.scheme == 'wss' ? 'https' : u.scheme), pathSegments: [...segments, 'files'], query: null, fragment: null);
+    final service = core.filesService(scheme: u.scheme, segments: u.pathSegments, share: false);
+    return u.replace(scheme: service.scheme, pathSegments: service.segments, query: null, fragment: null);
   }
 
   /// The hex SHA-256 of a body to sign: a blob's piece is 4 MB.
   static Future<String> bodySha(List<int> body) async => NetCrypto.hex(await core.sha256Large(body is Uint8List ? body : Uint8List.fromList(body)));
 
-  String _path(String rest) => '${base.path.endsWith('/') ? base.path.substring(0, base.path.length - 1) : base.path}/$space$rest';
+  core.FileRequestPath _path(String method, String rest) =>
+      core.filesRequestPath(base: base.path, room: space, rest: rest, method: method);
 
-  /// The headers of a request carrying the space's token; with [signBody], signed by this install's hub key too.
   Future<Map<String, String>> _headers(String method, String path, {List<int>? signBody, String? preparedHash, bool sayHash = false}) async {
     final time = DateTime.now().millisecondsSinceEpoch;
     Uint8List? signature;
@@ -84,7 +86,7 @@ class FilesApi {
   }
 
   /// The address of [path] (which may carry a query) on the relay.
-  Uri _url(String path) => base.replace(path: path.split('?').first, query: path.contains('?') ? path.substring(path.indexOf('?') + 1) : null);
+  Uri _url(core.FileRequestPath path) => base.replace(path: path.path, query: path.query);
 
   /// Bound each wait and the whole reply. A timeout on the stream itself
   /// can hold up its done event waiting for cancellation in another zone.
@@ -106,9 +108,9 @@ class FilesApi {
 
   core.FileRelayReply _reply(core.FileAnswer res, core.FileReplyKind kind) {
     final reply = core.filesRelayReply(res, kind);
-    if (reply.status == 0) throw FilesError(0, 'Incomplete files log.');
+    if (reply.status == 0) throw FilesError(0, reply.error!);
     if (reply.status != 200) {
-      throw FilesError(reply.status, reply.error ?? 'The files server said ${reply.status}.', pause: res.pause, have: reply.have, seq: reply.seq);
+      throw FilesError(reply.status, reply.error!, pause: res.pause, have: reply.have, seq: reply.seq);
     }
     return reply;
   }
@@ -118,15 +120,15 @@ class FilesApi {
 
   /// A request from the running file log. Never accumulate more than it asked for.
   Future<core.FileAnswer> request(core.FileRequest request, {UploadBody? piece}) async {
-    final path = _path(request.path);
+    final path = _path(request.method, request.path);
     final body = piece?.bytes ?? request.body;
-    final headers = await _headers(request.method, path,
-        signBody: request.method == 'GET' ? null : body ?? const [], preparedHash: await piece?.checksum, sayHash: piece != null);
+    final headers = await _headers(request.method, path.full,
+        signBody: path.signed ? body ?? const [] : null, preparedHash: await piece?.checksum, sayHash: piece != null);
     try {
       final answer = await _http.send(request.method, _url(path), headers, body).timeout(Duration(milliseconds: request.wait));
       return (status: answer.status, body: await readBody(answer, request.most), pause: FilesWait.of(answer));
     } on TimeoutException {
-      throw FilesError(0, 'Not connected to the relay yet.');
+      throw FilesError.issue(core.FileIssue.missing);
     }
   }
 
@@ -184,14 +186,14 @@ class FilesApi {
   /// The blob from [start] on (to [end], inclusive, where given), as it streams in. Throws a [FilesError] for a refusal.
   Future<Stream<List<int>>> read(String blob, {int start = 0, int? end}) async {
     final range = core.filesRange(blob: blob, start: start, end: end);
-    final path = _path(range.path);
-    final headers = await _headers('GET', path);
+    final path = _path('GET', range.path);
+    final headers = await _headers('GET', path.full);
     if (range.header case final text?) headers['range'] = text;
     final FilesAnswer res;
     try {
       res = await _http.send('GET', _url(path), headers, null).timeout(Duration(milliseconds: range.wait));
     } on TimeoutException {
-      throw FilesError(0, 'Not connected to the relay yet.');
+      throw FilesError.issue(core.FileIssue.missing);
     }
     final skip = core.filesReadStart(res.status, range.skipIfWhole);
     if (skip == null) {
@@ -260,8 +262,9 @@ class FilesInfo {
     owner: it.owner, rv: it.rv, cas: it.cas, parts: it.parts.map(FilesPart.fromCore).toList(),
   );
 
-  Map<String, Object?> toJson() => jsonDecode(core.filesWriteInfo((
+  String get encoded => core.filesWriteInfo((
     seq: seq, used: used, quota: quota, maxFile: maxFile, files: files,
     owner: owner, rv: rv, cas: cas, parts: [for (final p in parts) p._record],
-  ))) as Map<String, Object?>;
+  ));
+  Map<String, Object?> toJson() => jsonDecode(encoded) as Map<String, Object?>;
 }

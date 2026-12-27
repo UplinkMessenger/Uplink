@@ -124,9 +124,7 @@ Future<String?> sendPathToFriend(
   final key = await (mineKey ?? Me.instance.mineKey)();
   if (key == null) return 'Files to a friend need an Uplink account on this device.';
   final seed = FileCard.seedOf(key);
-  final shown = name == null
-      ? core.filesUploadName(path: path, windows: PlatformInfo.isWindows, browser: false).name
-      : SpaceFile.cleanName(name);
+  final shown = core.filesChatUpload(path: path, windows: PlatformInfo.isWindows, name: name);
   final int size;
   try {
     size = await File(path).length();
@@ -159,7 +157,7 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
   final toasts = GlacierToast.of(context);
   final to = chatsForFiles(from: spaces);
   final people = friends?.toList() ?? friendsForFiles();
-  if (to.isEmpty && people.isEmpty) {
+  if (!core.filesChatChoices(to.length, people.length)) {
     toast(context, 'There is no space or friend to send it to yet. A file goes into a space\'s chat, or to a friend by username on your relay.');
     return;
   }
@@ -188,7 +186,7 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
       toasts.toast(message: Text(why ?? '${f.name} sent to ${b.shown}'), tone: why == null ? GlacierToastTone.success : GlacierToastTone.danger);
     } on FilesError catch (e) {
       // -1: stopped by the person as it came down.
-      if (e.status != -1) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
+      if (core.filesActionError(e.status)) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
     } catch (e) {
       toasts.toast(message: Text('Couldn\'t send it: $e'), tone: GlacierToastTone.danger);
     }
@@ -215,7 +213,7 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
       toasts.toast(message: Text(why ?? '${f.name} sent to ${c.name}'), tone: why == null ? GlacierToastTone.success : GlacierToastTone.danger);
     } on FilesError catch (e) {
       // -1: stopped by the person as it came down.
-      if (e.status != -1) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
+      if (core.filesActionError(e.status)) toasts.toast(message: Text(e.message), tone: GlacierToastTone.danger);
     } catch (e) {
       toasts.toast(message: Text('Couldn\'t send it: $e'), tone: GlacierToastTone.danger);
     } finally {

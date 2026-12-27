@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -25,43 +26,26 @@ typedef FolderPickerHost = ({String? system, Future<ProcessResult> Function(Stri
 /// (`choose folder` through osascript), Windows' folder dialog (through PowerShell), and GNOME's zenity or KDE's
 /// kdialog on Linux. The path chosen; null where it was put away or there is no chooser.
 Future<String?> pickSyncFolder([String drive = 'My files', String? prompt, FolderPickerHost? host]) async {
-  final system = host?.system ?? PlatformInfo.operatingSystem;
-  // Into a script's and a command's quoted words, and a space's name is whatever its owner wrote: letters, digits
-  // and a few marks only, so nothing in it can end the quoted words. [prompt]: what to ask in place of syncing (the
-  // Claude chat's code folder).
-  final words = (prompt ?? 'Choose a folder to sync with $drive').replaceAll(RegExp(r'[^\p{L}\p{N} ._-]', unicode: true), ' ').trim();
-  final tries = <(String, List<String>)>[
-    if (system == 'macos') ('osascript', ['-e', 'POSIX path of (choose folder with prompt "$words")']),
-    if (system == 'windows')
-      (
-        windowsPowerShell,
-        [
-          '-NoProfile',
-          '-STA',
-          '-Command',
-          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \$d = New-Object System.Windows.Forms.FolderBrowserDialog; \$d.Description = '$words'; \$d.ShowNewFolderButton = \$true; if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.SelectedPath) }",
-        ]
-      ),
-    if (system == 'linux') ...[
-      ('zenity', ['--file-selection', '--directory', '--title=$words']),
-      ('kdialog', ['--getexistingdirectory', PlatformInfo.environment['HOME'] ?? '.', '--title', words]),
-    ],
-  ];
-  for (final (tool, args) in tries) {
+  core.FileFolderReply? reply;
+  while (true) {
+    final pick = core.filesChooseFolder(
+      system: host?.system ?? PlatformInfo.operatingSystem,
+      prompt: prompt ?? 'Choose a folder to sync with $drive',
+      home: PlatformInfo.environment['HOME'],
+      powershell: windowsPowerShell,
+      reply: reply,
+    );
+    final run = pick.run;
+    if (run == null) return pick.path;
     try {
-      final r = host == null ? await Process.run(tool, args, stdoutEncoding: utf8) : await host.run(tool, args);
-      if (r.exitCode != 0) return null;
-      // Strip the dialog's line ending only. Spaces can be part of a folder name.
-      final path = '${r.stdout}'.replaceFirst(RegExp(r'\r?\n$'), '');
-      return path.isEmpty ? null : path;
+      final r = host == null ? await Process.run(run.program, run.args, stdoutEncoding: utf8) : await host.run(run.program, run.args);
+      reply = (tool: run.program, status: r.exitCode, stdout: '${r.stdout}');
     } on ProcessException {
-      // Not installed: the next.
-      continue;
+      reply = (tool: run.program, status: null, stdout: '');
     } catch (_) {
       return null;
     }
   }
-  return null;
 }
 
 bool _choosing = false;

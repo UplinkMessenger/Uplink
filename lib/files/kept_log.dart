@@ -8,7 +8,7 @@ import 'files_model.dart';
 class KeptLog {
   static int get tailFrom => core.fileTailFrom();
 
-  static File _tailOf(String path) => File('${path.substring(0, path.length - '.json'.length)}.tail');
+  static File _tailOf(String path) => File(core.filesTailPath(path));
 
   static core.FileRead? read(File file, String room, String owner, FilesRules rules) {
     // A new whole takes the place of both files, so read the tail first.
@@ -39,10 +39,11 @@ class KeptLog {
     _lines.write(write.tail);
   }
 
-  Map<String, Object?> take(String Function() held) {
+  Map<String, Object?> take(String Function() held, String path) {
     final step = _step(core.FileJournalEvent.flush);
     final whole = step.rebuild ? core.filesRepair(held(), step.mark)! : _whole;
-    final data = {'n': step.mark, 'whole': whole, 'tail': step.rebuild ? '' : _lines.toString()};
+    // The writer isolate has no native bindings.
+    final data = {'n': step.mark, 'whole': whole, 'tail': step.rebuild ? '' : _lines.toString(), 'beside': core.filesTailPath(path)};
     _whole = null;
     _lines.clear();
     return data;
@@ -58,7 +59,7 @@ class KeptLog {
   static int put(String path, Object? data) {
     final write = data as Map;
     final whole = write['whole'] as String?, lines = write['tail'] as String;
-    final file = File(path), tail = _tailOf(path);
+    final file = File(path), tail = File(write['beside'] as String);
     if (whole != null) {
       file.parent.createSync(recursive: true);
       final beside = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp')..createSync(exclusive: true);

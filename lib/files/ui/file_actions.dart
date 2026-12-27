@@ -29,10 +29,9 @@ import 'send_to_chat.dart';
 
 /// Who added a file, in words: "You", their name, or someone.
 String fileWho(SpaceFile f) {
-  final me = Voice.instance.me;
-  if (me != null && f.by == me) return 'You';
-  if (f.byName.isNotEmpty) return f.byName;
-  return Voice.instance.nameOf(f.by);
+  final author = core.filesUploader(by: f.by, me: Voice.instance.me, authors: [(id: f.by, name: f.byName)]);
+  if (author.mine) return 'You';
+  return author.name ?? Voice.instance.nameOf(f.by);
 }
 
 /// A folder's path in words, from the top down: "Trip › Day 2".
@@ -48,7 +47,7 @@ void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required F
   if (!context.mounted || menu == null) return;
   final actions = menu.actions;
   showChoices(context, title: '${f.name}\n${fileSize(f.size)} · ${fileWho(f)} · ${listWhen(f.when)}', choices: [
-    if (onOpen != null) Choice('Open', Lucide.eye, onOpen),
+    if (actions.contains('open') && onOpen != null) Choice('Open', Lucide.eye, onOpen),
     // From an account's own drive into a chat (GMFB-37): the file is sent there as any file picked on this device is.
     // Not in a browser, where a file that came down is held in the tab and is no path to send from.
     if (actions.contains('send')) Choice('Send to a chat', Lucide.send, () => sendFileToChat(context, c, f, store: store)),
@@ -59,7 +58,7 @@ void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required F
         watchNow(context);
       }),
     // A link anyone can open in a browser, which runs out or is turned off (lib/files/ui/deal_room.dart).
-    Choice('Share as a link', Lucide.link, () => shareAsLink(context, c, [f], store: store, title: f.name)),
+    if (actions.contains('link')) Choice('Share as a link', Lucide.link, () => shareAsLink(context, c, [f], store: store, title: f.name)),
     if (actions.contains('reveal')) if (store.cached(f) case final String path) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(path)),
     if (actions.contains('save')) Choice(saveFileLabel, LucideMore.download, () => fileAction(context, c, f, store, (path) => FilePlatform.save(path, f.name, f.mime), doneWords: true)),
     if (actions.contains('share')) Choice('Share', Lucide.share2, () => fileAction(context, c, f, store, (path) => FilePlatform.share(path, f.name, f.mime))),
@@ -82,10 +81,11 @@ String get saveFileLabel => FilePlatform.canShare ? 'Save' : 'Download';
 /// Where [f] may go: the top, or any folder at any depth (each by its name, with where it is under it), or a new one in
 /// the folder shown.
 void _moveTo(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store, core.FilesMenu menu, {String? here}) {
-  final into = here != null && SpaceFile.folderNames(here).length < SpaceFile.maxDepth ? here : null;
+  final into = core.filesCanNest(here) ? here : null;
   Future<void> move(String? destination) async {
     final current = store.of(c).files[f.id];
-    if (current == null || current.folder != f.folder || !await store.move(c, current, destination)) {
+    final same = core.filesMoveCurrent(previous: f.folder, current: current?.folder, present: current != null);
+    if (!same || current == null || !await store.move(c, current, destination)) {
       if (context.mounted) toast(context, "Couldn't move that file.", tone: GlacierToastTone.danger);
     }
   }
@@ -113,7 +113,7 @@ Future<void> fileAction(BuildContext context, VoiceChannel c, SpaceFile f, Files
     final said = await then(path);
     if (doneWords && said is String) toastOf.toast(message: Text(said), tone: GlacierToastTone.success);
   } on FilesError catch (e) {
-    if (e.status != -1) toastOf.toast(message: Text(e.message), tone: GlacierToastTone.danger);
+    if (core.filesActionError(e.status)) toastOf.toast(message: Text(e.message), tone: GlacierToastTone.danger);
   } catch (e) {
     toastOf.toast(message: Text('Couldn\'t: $e'), tone: GlacierToastTone.danger);
   }
@@ -143,8 +143,7 @@ class _WordsDialogState extends State<_WordsDialog> {
   void initState() {
     super.initState();
     // A file's name chosen up to its ending, so typing replaces the name and keeps the kind.
-    final dot = widget.initial.lastIndexOf('.');
-    _words.selection = TextSelection(baseOffset: 0, extentOffset: dot > 0 ? dot : widget.initial.length);
+    _words.selection = TextSelection(baseOffset: 0, extentOffset: core.filesNameSelection(widget.initial));
   }
 
   @override
@@ -154,9 +153,9 @@ class _WordsDialogState extends State<_WordsDialog> {
   }
 
   void _done() {
-    final words = _words.text.trim();
+    final words = core.filesNameSubmission(_words.text);
     // Pressed again while it closes, the same name is not given twice.
-    if (words.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
+    if (words == null || ModalRoute.of(context)?.isCurrent != true) return;
     Navigator.of(context).pop();
     widget.then(words);
   }

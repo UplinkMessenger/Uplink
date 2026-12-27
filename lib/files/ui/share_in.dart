@@ -46,12 +46,7 @@ class IncomingFile {
   /// One that came by a content address alone: named from the address, its size unknown.
   factory IncomingFile.ofUri(String uri) {
     final last = Uri.tryParse(uri)?.pathSegments.lastOrNull ?? '';
-    var decoded = last;
-    try {
-      decoded = Uri.decodeComponent(last);
-    } catch (_) {}
-    final name = SpaceFile.cleanName(decoded.split('/').last);
-    return IncomingFile(source: uri, name: name.isEmpty ? 'File' : name);
+    return IncomingFile(source: uri, name: core.filesSharedName(last));
   }
 
   /// The files at [paths] on this computer, read for their sizes; folders and anything gone are left out (a Files
@@ -274,7 +269,9 @@ abstract final class FilesShareIn {
   /// off, or this build has no plugins in development, every file is left.
   static Future<List<IncomingFile>> takePlugins(BuildContext context, List<IncomingFile> files, {Future<Uint8List?> Function(String source)? read}) async {
     final split = core.filesShareKinds([for (final f in files) f.name]);
-    if (split.plugins.isEmpty || !InstalledPlugins.instance.devAllowed || !AppState.of(context).flag('dev_mode', fallback: false)) return files;
+    if (split.plugins.isEmpty) return files;
+    final developer = InstalledPlugins.instance.devAllowed;
+    if (!core.filesSharePlugins(developer, developer && AppState.of(context).flag('dev_mode', fallback: false))) return files;
     for (final i in split.plugins) {
       if (!context.mounted) break;
       final f = files[i];
@@ -305,7 +302,7 @@ abstract final class FilesShareIn {
   @visibleForTesting
   static void takeDrop(List<String> paths, {List<VoiceChannel>? spaces, void Function(VoiceChannel c, List<String> paths, bool owned)? upload, void Function(BuildContext context, VoiceChannel c)? open}) {
     // A Files space anywhere in the app (in a pane, or a page under another) adds them itself.
-    if (paths.isEmpty || filesShowing()) return;
+    if (!core.filesShareDrop(paths.isNotEmpty, paths.isNotEmpty && filesShowing())) return;
     final context = _navigator?.currentContext;
     if (context == null || !context.mounted) return;
     final files = IncomingFile.ofPaths(paths);
@@ -321,7 +318,8 @@ abstract final class FilesShareIn {
 
   /// While files are dragged over the window with no Files space showing: a hint that dropping them asks where.
   static void _hint() {
-    final want = FilePlatform.over.value && !filesShowing();
+    final over = FilePlatform.over.value;
+    final want = core.filesShareDrop(over, over && filesShowing());
     if (want == (_hinting != null)) return;
     if (!want) {
       _hinting?.remove();
@@ -382,9 +380,13 @@ abstract final class FilesShareIn {
     final store = FilesStore.instance;
     final permissions = {for (final c in to) c.seed: store.uploadPermission(c)};
     await showAddToSheet(context, files: files, spaces: to, circleOf: circleOf, onChoose: (c) {
-      bool allowed() => identical(store, FilesStore.instance) &&
-          (spaces ?? Voice.instance.channels).any((channel) => channel.seed == c.seed) &&
-          permissions[c.seed]?.call() == true;
+      bool allowed() {
+        final same = identical(store, FilesStore.instance);
+        final target = core.filesShareTarget(
+          same: same, seed: c.seed, available: [if (same) for (final channel in spaces ?? Voice.instance.channels) channel.seed],
+        );
+        return target && permissions[c.seed]?.call() == true;
+      }
       unawaited(_add(context, c, files, allowed: allowed, keep: keep, owned: owned, upload: upload, open: open));
     });
   }

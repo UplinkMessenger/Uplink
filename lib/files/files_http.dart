@@ -45,5 +45,6 @@ abstract class FilesHttp {
 
 /// A silent response is retried through the ordinary offline path.
 /// Allow extra time before headers when sending a large request body.
-const filesIdle = Duration(seconds: 45);
+final filesPace = core.filesPace();
+final filesIdle = Duration(milliseconds: filesPace.idle);
 Duration filesHeaderWait(int bytes, Duration idle) => idle + Duration(milliseconds: core.filesHeaderExtra(bytes));
