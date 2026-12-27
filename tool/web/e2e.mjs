@@ -1063,8 +1063,11 @@ async function run(engine) {
       // The callsign dialog hides Home from screen readers until it closes.
       await elsewhere.sees('These four notes are your audio fingerprint.', { within: 60000 });
       await elsewhere.press('Done', { role: 'button' });
+      await elsewhere.gone('These four notes are your audio fingerprint.');
       await elsewhere.sees('Home', { within: 60000 });
       signIn = Date.now() - began;
+      // The restored circle inserts a row above More and moves its hit target.
+      await elsewhere.sees('^Lighthouse$', { like: true, within: 60000 });
       await elsewhere.press('More', { role: 'button' });
       await elsewhere.press('Contacts');
       await elsewhere.sees(`${sam.username}, Uplink`, { within: 30000 });
@@ -1167,6 +1170,7 @@ async function run(engine) {
       // The callsign dialog hides Home from screen readers until it closes.
       await closed.sees('These four notes are your audio fingerprint.', { within: 60000 });
       await closed.press('Done', { role: 'button' });
+      await closed.gone('These four notes are your audio fingerprint.');
       await closed.sees('Home', { within: 60000 });
       await closed.page.waitForTimeout(1500);
       // Its tab shut; what the browser keeps for it stays.
@@ -1253,6 +1257,7 @@ async function run(engine) {
       // The callsign dialog hides Home from screen readers until it closes.
       await again.sees('These four notes are your audio fingerprint.', { within: 60000 });
       await again.press('Done', { role: 'button' });
+      await again.gone('These four notes are your audio fingerprint.');
       await again.sees('Home', { within: 60000 });
       await again.press('Settings', { role: 'button' });
       await again.wheelTo('Change password', 'Signed in on these devices');
