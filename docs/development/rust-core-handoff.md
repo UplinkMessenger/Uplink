@@ -99,7 +99,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 7 | The account, the profile and the record its devices share | `lib/account`, `lib/me`, `lib/invites` | `account`, `sign_ins` | Core 2 | | **In the branch** |
 | 8 | Other apps' chats | `lib/inbox` | `linked`, `helpers` | Core 2 | | **In the branch** |
 | 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Core 2 | | **In the branch** |
-| 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Core 2 | 8, 9 | Rules written, no call yet |
+| 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Core 2 | 8, 9 | **In the branch** |
 | 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | [core](https://github.com/UplinkMessenger/core/tree/codex/recaps), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-recaps) |
 | 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/work), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-work) |
 | 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/clone), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-clone) |

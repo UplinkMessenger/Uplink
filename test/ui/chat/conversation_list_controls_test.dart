@@ -16,7 +16,8 @@ import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/chat/compose.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show inboxTab;
-import 'package:ghost_messaging/ui/chat/list_order.dart';
+import 'package:ghost_messaging/app_core.dart';
+import 'package:ghost_messaging/chat/chat_list.dart' show listKey;
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:ghost_messaging/ui/calls/voice_screen.dart';
@@ -223,8 +224,8 @@ void main() {
   for (final elapsed in const [Duration(seconds: 25), Duration(seconds: 61), Duration(hours: -1)]) {
     testWidgets('Resuming checks the list age after the clock moves by $elapsed', (t) async {
       var now = DateTime.now();
-      ListHold.clock = () => now;
-      addTearDown(() => ListHold.clock = DateTime.now);
+      AppCore.clock = () => now;
+      addTearDown(() => AppCore.clock = DateTime.now);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await open(t);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -302,7 +303,7 @@ void main() {
   }
 
   test('The conversation list rejects an unknown row instead of assigning it a text key', () {
-    expect(() => listEntry('bad'), throwsArgumentError);
+    expect(() => listKey('bad'), throwsArgumentError);
   });
   testWidgets('Mark all reports a failed SMS receipt while reading another thread and a local space', (t) async {
     final channel = space();
@@ -321,8 +322,8 @@ void main() {
   testWidgets('Hovering and wheeling over a just-read conversation keeps its position until the list is idle', (
     t,
   ) async {
-    ListHold.clock = t.binding.clock.now;
-    addTearDown(() => ListHold.clock = DateTime.now);
+    AppCore.clock = t.binding.clock.now;
+    addTearDown(() => AppCore.clock = DateTime.now);
     await open(t);
     double y(String name) => t.getCenter(find.text(name)).dy;
     expect(y('Jo'), lessThan(y('Riley')));
@@ -345,8 +346,8 @@ void main() {
     await close(t);
   });
   testWidgets('An active list drag defers sorting through the timeout until the pointer lifts', (t) async {
-    ListHold.clock = t.binding.clock.now;
-    addTearDown(() => ListHold.clock = DateTime.now);
+    AppCore.clock = t.binding.clock.now;
+    addTearDown(() => AppCore.clock = DateTime.now);
     await open(t);
     await t.tap(find.byKey(const ValueKey('quick-mark-read')));
     await settle(t);

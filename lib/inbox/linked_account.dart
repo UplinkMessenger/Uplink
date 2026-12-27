@@ -101,6 +101,13 @@ abstract class LinkedAccount extends InboxNetwork {
   bool get isUp => _seat != null;
   Core get core => _seat!.running;
   LinkedService? inCore(Core running) => identical(_seat?.running, running) ? there : null;
+
+  /// The list can read this row in place when the account runs in its core.
+  ({LinkedService service, LinkedChat row})? listSource(Core running, String id) {
+    final service = there, row = rows[id]?.chat;
+    if (service == null || row == null || !identical(_seat?.running, running)) return null;
+    return (service: service, row: row);
+  }
   late final _part = CorePart(begin: _begin);
   StreamSubscription<LinkedNews>? _shown;
   Future<void>? _begun;

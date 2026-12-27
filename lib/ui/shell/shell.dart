@@ -15,6 +15,8 @@ import '../../account/account.dart' show Account;
 import '../../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
 import '../../app_lock/app_lock.dart';
 import '../../app_state.dart';
+import '../../chat/chat_list.dart' show archivedTextCount;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../art/app_icon.dart';
 import '../../art/loading_logo.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
@@ -729,7 +731,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Future<void> countArchivedUnread() async {
     try {
       final page = await Sms.instance.conversationsPage(archived: true);
-      archivedUnread.value = page.items.where((c) => c.unread).length;
+      archivedUnread.value = archivedTextCount(page.items);
     } catch (_) {}
   }
 
@@ -737,7 +739,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   int get _archiveBadge => archivedUnread.value + _archivedElsewhere;
 
   /// The networks' share of [_archiveBadge].
-  int get _archivedElsewhere => Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
+  int get _archivedElsewhere => core.listArchiveRead([
+    for (final n in Inbox.instance.ready) for (final c in n.archivedChats) (key: 'n:${c.network}:${c.id}', unread: c.unread > 0),
+  ]).length;
 
   /// Goes up when what the rail and the pill draw from the linked networks is another ([_networkFacts]), and only then.
   /// The networks tell of every message, receipt, typing and presence in every chat of every server, and the whole
@@ -793,8 +797,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   ///
   /// And the friend requests that wait for an answer, which the Contacts ring wears ([Buddies.waiting]).
   @visibleForTesting
-  int get dockCount =>
-      messagesUnread.value + (_archiveRing ? _archiveBadge : 0) + Circles.instance.all.fold<int>(0, (n, c) => n + Circles.instance.unread(c)) + Buddies.instance.waiting;
+  int get dockCount => core.listDock(
+    messages: messagesUnread.value, archive: _archiveRing ? _archiveBadge : null,
+    circles: [for (final c in Circles.instance.all) Circles.instance.unread(c)], requests: Buddies.instance.waiting,
+  );
 
   /// The Mac's dock icon badge ([dockCount]). Sent only when the number changes: what it listens to (calls among
   /// them) tells of far more than unread counts.
@@ -2110,41 +2116,44 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Marks every archived conversation that is unread as read, from the Archive ring's menu: where they are, with
   /// the archive left closed.
   Future<void> _archiveRead() async {
-    final List<Conversation> unread;
+    final List<Conversation> texts;
     try {
-      unread = (await Sms.instance.conversationsPage(archived: true)).items.where((c) => c.unread).toList();
+      texts = (await Sms.instance.conversationsPage(archived: true)).items;
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t read the archive: $e', tone: GlacierToastTone.danger);
       return;
     }
     if (!mounted) return;
-    // Signal's, Telegram's and the rest archived, read on their networks too.
-    final chats = [for (final n in Inbox.instance.ready) for (final c in n.archivedChats) if (c.unread > 0) (n, c)];
-    if (unread.isEmpty && chats.isEmpty) return toast(context, 'Nothing is unread in the archive');
-    var failed = 0;
-    // Start the network reads alongside the phone's. A failed chat must
-    // count against the result just like a failed SMS thread.
-    final networkReads = Future.wait(chats.map((entry) async {
-      final (network, chat) = entry;
+    final chats = {
+      for (final n in Inbox.instance.ready)
+        for (final c in n.archivedChats) 'n:${c.network}:${c.id}': (n, c),
+    };
+    final unread = core.listArchiveRead([
+      for (final c in texts) (key: 't:${c.id}', unread: c.unread),
+      for (final e in chats.entries) (key: e.key, unread: e.value.$2.unread > 0),
+    ]);
+    if (unread.isEmpty) return toast(context, 'Nothing is unread in the archive');
+    Future<bool> read(Future<void> Function() send) async {
       try {
-        await network.markRead(chat.id);
+        await send();
+        return true;
       } catch (_) {
-        failed++;
-      }
-    }));
-    for (final c in unread) {
-      try {
-        await Sms.instance.markRead(c.id);
-      } catch (_) {
-        failed++;
+        return false;
       }
     }
-    await networkReads;
+    final networkReads = Future.wait([
+      for (final key in unread)
+        if (chats[key] case (final network, final chat)) read(() => network.markRead(chat.id)),
+    ]);
+    final results = [
+      for (final key in unread)
+        if (key.startsWith('t:')) await read(() => Sms.instance.markRead(int.parse(key.substring(2)))),
+      ...await networkReads,
+    ];
     if (!mounted) return;
-    // The lists read their conversations again, and the Archive ring counts what is still unread.
     closed.value++;
     unawaited(countArchivedUnread());
-    final n = unread.length + chats.length - failed;
+    final (read: n, :failed) = core.listReadResult(results);
     toast(
       context,
       failed == 0 ? '$n ${n == 1 ? 'conversation' : 'conversations'} marked as read' : '$n marked as read; $failed could not be',

@@ -41,6 +41,7 @@ class ChatLinks extends ChangeNotifier {
   var _people = <String, ChatPerson>{};
   var _personOf = <String, String>{};
 
+  String get kept => _raw;
   String get _raw => _app?.choice(key, '') ?? '';
 
   void _read() {

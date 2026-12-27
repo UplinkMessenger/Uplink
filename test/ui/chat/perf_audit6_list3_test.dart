@@ -29,7 +29,7 @@ import 'package:ghost_messaging/ui/inbox/inbox_selector.dart' show SplitInboxSel
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart' show Pose, RenderPosed;
 import 'package:ghost_messaging/ui/look/interaction_motion.dart';
-import 'package:ghost_messaging/ui/chat/list_order.dart' show ListHold;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/swipe_actions.dart';
@@ -344,7 +344,7 @@ _Line _device(FakeHub hub, List<Circle> circles, {List<VoiceChannel> own = const
     Circles.instance.signerOverride = null;
     await Circles.instance.clear();
     Buddies.instance.all = [];
-    ListHold.clock = DateTime.now;
+    AppCore.clock = DateTime.now;
     ConversationsScreen.wantTab.value = null;
   });
   return line;
@@ -658,7 +658,7 @@ void main() {
       expect(await word(), 0);
 
       // And the first word of a new day, by which every row says its time.
-      ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
+      AppCore.clock = () => DateTime.now().add(const Duration(days: 1));
       expect(await word(), 1);
       expect(tester.takeException(), isNull);
       await _shut(tester);
@@ -669,7 +669,7 @@ void main() {
       final hub = FakeHub();
       _device(hub, const []);
       var now = DateTime(2026, 12, 22, 23, 59, 50);
-      ListHold.clock = () => now;
+      AppCore.clock = () => now;
       await _window(tester);
       await settle(tester);
       Future<int> passes(int seconds) async => (await _built(() async {
@@ -759,7 +759,7 @@ void main() {
     tearDown(() {
       ClaudeNetwork.debugReset();
       ClaudeNetwork.forTest = null;
-      ListHold.clock = DateTime.now;
+      AppCore.clock = DateTime.now;
     });
 
     Finder words(String s) => find.textContaining(s, findRichText: true);
@@ -830,7 +830,7 @@ void main() {
       // The first word of a new day, by which every row says its time.
       await dm.say(dm.stateOf(first).copyWith(status: ClaudeTaskStatus.running));
       await settle(tester);
-      ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
+      AppCore.clock = () => DateTime.now().add(const Duration(days: 1));
       await once('a new day', () => dm.say(dm.stateOf(first).copyWith(doing: 'reading'), live: true), 'Working on 1 task');
       expect(tester.takeException(), isNull);
       await _shut(tester);

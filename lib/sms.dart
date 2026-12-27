@@ -238,18 +238,6 @@ class ConversationPage {
   final DateTime? floor;
 }
 
-/// What is shown of [fresh] laid over [old]: a conversation read again replaces the one held, and all of them stand
-/// newest first. [only], where given, are the conversations still there: any other has gone.
-List<Conversation> mergeConversations(List<Conversation>? old, List<Conversation> fresh, {Set<int>? only}) {
-  final byId = <int, Conversation>{for (final c in old ?? const <Conversation>[]) c.id: c, for (final c in fresh) c.id: c};
-  final all = [for (final c in byId.values) if (only == null || only.contains(c.id)) c];
-  all.sort((a, b) {
-    final byDate = b.date.compareTo(a.date);
-    return byDate != 0 ? byDate : b.id.compareTo(a.id);
-  });
-  return all;
-}
-
 /// Whether [a] and [b] are the same conversations in the same order, with nothing in any of them changed.
 bool sameConversations(List<Conversation> a, List<Conversation> b) {
   if (a.length != b.length) return false;

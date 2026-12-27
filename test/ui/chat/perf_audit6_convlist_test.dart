@@ -13,7 +13,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/souls/souls_send.dart' show SoulsCard;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
-import 'package:ghost_messaging/ui/chat/list_order.dart' show ListHold;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/skeleton.dart' show SkeletonCards;
 import 'package:ghost_messaging/wallet/pay_card.dart' show walletPreview;
@@ -206,14 +206,14 @@ void main() {
     MergedChats.reset();
     MergedChats.isFriend = (_) => false;
     // One moment for the whole run, so no midnight falls in it.
-    ListHold.clock = () => _now;
+    AppCore.clock = () => _now;
     ListPhone([
       ListPhone.conversation(1, '+15550000001', 'New plans', name: 'Riley', minutes: 2),
       ListPhone.conversation(2, '+15550000002', 'Tea?', name: 'Jo', minutes: 3),
       ListPhone.conversation(3, '+15550000003', 'On my way', name: 'Sam', minutes: 4),
     ]).install();
     addTearDown(() {
-      ListHold.clock = DateTime.now;
+      AppCore.clock = DateTime.now;
       Inbox.instance = null;
       ChatLinks.reset();
       MergedChats.reset();
@@ -548,7 +548,7 @@ void main() {
       Inbox.instance = Inbox.of([net]);
       await open(tester);
       expect(await _draws(tester, net.tell), 0);
-      ListHold.clock = () => _now.add(const Duration(days: 2));
+      AppCore.clock = () => _now.add(const Duration(days: 2));
       expect(await _draws(tester, net.tell), 1);
       expect(await _draws(tester, net.tell), 0);
       expect(tester.takeException(), isNull);
@@ -667,16 +667,14 @@ void main() {
       expect(find.text('kevo'), findsNothing, reason: 'the two are one row');
       final list = tester.element(find.byType(ConversationsScreen));
       const builds = 10;
-      final walks = MergedChats.walks, counts = ConversationsScreen.unreadChatWalks;
+      final walks = MergedChats.walks, unread = ConversationsScreen.live!.unreadShown;
       for (var i = 0; i < builds; i++) {
         list.markNeedsBuild();
         await _frame(tester);
       }
       _perf('convlist5', 'walks of every linked person\'s chats (MergedChats._people) for one build of Messages', (MergedChats.walks - walks) / builds, 'walks per build');
-      _perf('convlist5', 'counts of the other networks\' unread chats (201 chats) for one build of Messages', (ConversationsScreen.unreadChatWalks - counts) / builds, 'walks per build');
-      // It was three walks and two counts.
-      expect(MergedChats.walks - walks, builds);
-      expect(ConversationsScreen.unreadChatWalks - counts, builds);
+      expect(MergedChats.walks, walks);
+      expect(ConversationsScreen.live!.unreadShown, unread);
       expect(tester.takeException(), isNull);
       await close(tester);
     });
@@ -749,7 +747,7 @@ void main() {
         list.markNeedsBuild();
         await _frame(tester);
       }
-      expect(MergedChats.walks - walks, 10, reason: 'it was two a build: the rows, and the unread count');
+      expect(MergedChats.walks, walks);
       // One of the pair back in Messages: the person is no longer the archive's.
       await discord.archive('d-kev', false);
       await _frame(tester);

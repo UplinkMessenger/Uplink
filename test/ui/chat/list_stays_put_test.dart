@@ -4,14 +4,14 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart';
-import 'package:ghost_messaging/ui/chat/list_order.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:glacier/glacier.dart' show GlacierSearchField;
 
 import '../../support/list_harness.dart';
 
 /// The list on the screen: an old unread conversation stands near the top; read, it stays where it is for as long as the
-/// list is looked at, and goes to where its date puts it once the app is left (lib/ui/chat/list_order.dart).
+/// list is looked at, and goes to where its date puts it once the app is left (native/core/src/list/hold.rs).
 
 List<Map<String, Object?>> _phone() => [
       ListPhone.conversation(1, '+15551230001', 'See you at 7', name: 'Maya Chen', minutes: 2),
@@ -124,8 +124,8 @@ void main() {
 
   testWidgets('left alone, what was held goes to its place by itself; a finger on the list puts that off', (tester) async {
     var now = DateTime(2026, 12, 2, 9);
-    ListHold.clock = () => now;
-    addTearDown(() => ListHold.clock = DateTime.now);
+    AppCore.clock = () => now;
+    addTearDown(() => AppCore.clock = DateTime.now);
     final phone = ListPhone(_phone())..install();
     parcel(phone);
     final sheet = await loadSheet(tester);

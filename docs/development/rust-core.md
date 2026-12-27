@@ -73,6 +73,7 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | Chats of linked accounts | The core keeps messages, talks to the helpers and feeds changes to the app. Search reads the same history. |
 | Delivery between friends and the network | Messages, receipts, device handovers and the rail travel inside the core. The app provides the device links. |
 | Opening what an older version kept | The core checks disk space and keeps the older copy readable when moving chats. |
+| The list of all chats | The core orders and groups the rows, counts unread messages and handles marking chats read. |
 | The parts reaching each other inside the core, without a word through Dart | Begun: who goes on under new keys, and where accounts live |
 | Files, folder sync and Drop | The app asks the core for the list, transfers, folder changes and nearby exchanges. Dart carries requests, reads and writes files, and draws the result. Playing a file as it comes down and the screens are separate parts. |
 | Plugin packs and the marketplace | Ready for testing. The core runs pack rules, tracks installs and checks the catalog. Dart provides files, networking and drawing. |

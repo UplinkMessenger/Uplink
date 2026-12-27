@@ -175,34 +175,29 @@ class MergedChats extends InboxNetwork {
 
   static DateTime _dateOf(({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text}) m) => m.text?.date ?? m.chat!.date;
 
-  /// The chat [person] is drawn as, made from [members]: the name of the first linked, the newest member's last words.
-  InboxChat? _chatOf(String person, List<({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text})> members) {
-    if (members.length < 2) return null;
-    final newest = members.reduce((a, b) => _dateOf(b).isAfter(_dateOf(a)) ? b : a);
-    final first = members.first;
-    final title = first.text?.title ?? first.chat!.title;
-    var unread = 0;
-    var pinned = false, muted = true;
-    String? avatar;
-    for (final m in members) {
-      unread += m.text != null ? (m.text!.unread ? 1 : 0) : m.chat!.unread;
-      pinned = pinned || (m.text?.pinned ?? m.network!.isPinned(m.chat!));
-      muted = muted && (m.text?.muted ?? m.chat!.muted);
-      avatar ??= m.text?.people.first.photo ?? m.chat?.avatar;
-    }
-    final n = newest.text;
-    return InboxChat(
-      network: networkId,
-      id: person,
-      title: title,
-      date: _dateOf(newest),
-      snippet: n != null ? n.snippet.replaceFirst(RegExp(r'^You: '), '') : newest.chat!.snippet,
-      unread: unread,
-      avatar: avatar,
-      lastFromMe: n != null ? n.snippet.startsWith('You: ') : newest.chat!.lastFromMe,
-      pinned: pinned,
-      muted: muted,
+  static InboxChat lineOf(core.PersonLine line) => InboxChat(
+    network: networkId, id: line.id, title: line.title,
+    date: DateTime.fromMillisecondsSinceEpoch(line.at), snippet: line.said,
+    unread: line.unread, avatar: line.picture, lastFromMe: line.mine,
+    pinned: line.pinned, muted: line.muted,
+  );
+
+  InboxChat? _chatOf(String person, List<({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text})> members, {bool? archived}) {
+    final line = core.listPerson(
+      id: person, page: archived,
+      members: [
+        for (final m in members) (
+          id: m.address, title: m.text?.title ?? m.chat!.title, at: _dateOf(m).millisecondsSinceEpoch,
+          said: m.text?.snippet.replaceFirst(RegExp(r'^You: '), '') ?? m.chat!.snippet,
+          mine: m.text?.snippet.startsWith('You: ') ?? m.chat!.lastFromMe,
+          unread: m.text == null ? m.chat!.unread : m.text!.unread ? 1 : 0,
+          picture: m.text?.people.first.photo ?? m.chat?.avatar,
+          pinned: m.text?.pinned ?? m.network!.isPinned(m.chat!), muted: m.text?.muted ?? m.chat!.muted,
+        ),
+      ],
+      archived: [for (final m in members) archived != null && _archived(m)],
     );
+    return line == null ? null : lineOf(line);
   }
 
   /// How many times every linked person's chats have been walked ([_people]): a test counts by it.
@@ -228,11 +223,7 @@ class MergedChats extends InboxNetwork {
   }
 
   /// [person] as [_people] has them; null where they are not among them.
-  InboxChat? _personIn(String person, {required bool archived}) {
-    final members = membersOf(person);
-    if (members.length < 2 || members.every(_archived) != archived) return null;
-    return _chatOf(person, archived ? members : [for (final m in members) if (!_archived(m)) m].ifEmpty(members));
-  }
+  InboxChat? _personIn(String person, {required bool archived}) => _chatOf(person, membersOf(person), archived: archived);
 
   /// The open page asks at each build of it: only that person's chats are walked, not everyone's.
   @override
@@ -259,14 +250,12 @@ class MergedChats extends InboxNetwork {
   /// in another since; else the one with the newest message.
   String? target(String person) {
     final members = membersOf(person);
-    if (members.isEmpty) return null;
-    final newest = members.reduce((a, b) => _dateOf(b).isAfter(_dateOf(a)) ? b : a);
     final chosen = ChatLinks.instance.chosen(person);
-    if (chosen != null) {
-      final m = members.where((m) => m.address == chosen.address).firstOrNull;
-      if (m != null && (newest.address == m.address || !_dateOf(newest).isAfter(chosen.at))) return m.address;
-    }
-    return newest.address;
+    return core.listTarget(
+      addresses: [for (final m in members) m.address],
+      times: [for (final m in members) _dateOf(m).millisecondsSinceEpoch],
+      chosen: chosen?.address, at: chosen?.at.microsecondsSinceEpoch ?? 0,
+    );
   }
 
   /// Sends [person]'s next messages on [address], from the dropdown. Kept as a choice even where it is the one already
@@ -799,8 +788,4 @@ class MergedChats extends InboxNetwork {
 
   @override
   Future<void> signOut() async {}
-}
-
-extension<T> on List<T> {
-  List<T> ifEmpty(List<T> other) => isEmpty ? other : this;
 }
