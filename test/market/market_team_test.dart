@@ -13,13 +13,13 @@ import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/settings/settings_panes.dart' show appVersion;
-import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
+import '../support/wallet_harness.dart' show ownWallet, signedText;
 import '../support/market_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final wallet = OwnWallet.fromSeed(List.filled(64, 6));
+  final wallet = ownWallet(6);
   final address = wallet.address.toLowerCase();
   String roster(int chain) => '0x${[chain, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join()}${address.substring(2).padLeft(64, '0')}';
 
@@ -49,7 +49,7 @@ void main() {
       reads++;
       return roster(TeamProtocol.chain);
     });
-    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => wallet.signText(s));
+    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => signedText(wallet, s));
     final pack = billsPack(), bytes = packBytes(pack);
     Future<InstalledPlugins> load() async {
       final installed = InstalledPlugins(root: dir, registry: PluginRegistry([]), team: team);
@@ -82,7 +82,7 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     var rpc = roster(10143);
     final team = TeamRoster(read: () async => rpc);
-    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => wallet.signText(s));
+    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => signedText(wallet, s));
     final pack = billsPack(), bytes = packBytes(pack);
     final sha = sha256Hex(bytes);
     final approval = await signer.approve(pack.id, pack.version, sha);

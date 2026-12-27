@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/app_lock/security_key.dart';
-import 'package:ghost_messaging/app_lock/totp.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
@@ -18,8 +17,9 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 
 import 'app_lock_test.dart' show MemoryStore, FakeDevice;
+import 'totp.dart';
 
-/// The app lock's optional second step (lib/app_lock/totp.dart, lib/app_lock/security_key.dart,
+/// The app lock's optional second step (native/core/src/locks/code.rs, lib/app_lock/security_key.dart,
 /// lib/app_lock/app_lock.dart): an authenticator's code checked
 /// against RFC 6238's own vectors, a step either side taken and a step used never taken again; a security key played
 /// by a real P-256 key made here, whose good signature opens the lock and whose bad one, wrong relying party, untouched
@@ -141,25 +141,27 @@ void main() {
       expect(Totp.base32(utf8.encode('foobar')), 'MZXW6YTBOI');
       expect(utf8.decode(Totp.unbase32('mzxw 6ytb oi==')!), 'foobar');
       expect(Totp.unbase32('not base32!'), isNull);
-      final s = Totp.newSecret();
+      final s = Totp.unbase32(core.lockSecret())!;
       expect(s.length, 20);
       expect(Totp.unbase32(Totp.base32(s)), s);
-      final link = Uri.parse(Totp.link(s, 'matt'));
+      final link = Uri.parse(core.lockLink(Totp.base32(s), 'matt'));
       expect([link.scheme, link.host, Uri.decodeComponent(link.path)], ['otpauth', 'totp', '/Uplink:matt']);
       expect([link.queryParameters['secret'], link.queryParameters['issuer']], [Totp.base32(s), 'Uplink']);
     });
 
-    test('takes the step now and one either side, and none already used', () {
-      final secret = Totp.newSecret();
-      final at = Totp.stepAt(now);
-      for (final off in [-1, 0, 1]) {
-        expect(Totp.match(secret, Totp.code(secret, at + off), now), at + off, reason: '$off');
+    test('takes the step now and one either side, and none already used', () async {
+      final lock = lockOn(MemoryStore());
+      await lock.load();
+      await lock.setPin('2468');
+      const secret = 'JBSWY3DPEHPK3PXP';
+      for (final off in [-2, -1, 1, 2, 0]) {
+        expect(await lock.turnOnCode(secret, codeNow(secret, off: off)), off.abs() <= 1, reason: '$off');
       }
-      expect(Totp.match(secret, Totp.code(secret, at + 2), now), isNull);
-      expect(Totp.match(secret, Totp.code(secret, at - 2), now), isNull);
-      expect(Totp.match(secret, Totp.code(secret, at), now, after: at), isNull, reason: 'used');
-      expect(Totp.match(secret, Totp.code(secret, at + 1), now, after: at), at + 1);
-      expect(Totp.match(secret, '12345', now), isNull);
+      await lock.lockNow();
+      expect(await lock.unlockWith('2468'), isTrue);
+      expect(await lock.unlockWithCode('12345'), isFalse);
+      expect(await lock.unlockWithCode(codeNow(secret)), isFalse, reason: 'used');
+      expect(await lock.unlockWithCode(codeNow(secret, off: 1)), isTrue);
     });
 
     test('opens the lock after the PIN; a wrong one counts toward the PIN\'s wait, and a used one is refused', () async {
@@ -175,7 +177,7 @@ void main() {
       expect(lock.hasCode, isTrue);
       expect(store.value, contains(secret));
 
-      lock.lockNow();
+      await lock.lockNow();
       expect(await lock.unlockWithCode(codeNow(secret)), isFalse, reason: 'not before the PIN');
       expect(await lock.unlockWith('2468'), isTrue);
       expect([lock.locked, lock.second], [true, true]);
@@ -187,13 +189,13 @@ void main() {
       expect([lock.locked, lock.fails], [false, 0]);
 
       // The same code again, a moment later: refused.
-      lock.lockNow();
+      await lock.lockNow();
       await lock.unlockWith('2468');
       expect(await lock.unlockWithCode(codeNow(secret)), isFalse);
 
       // Wrong codes and the right PIN between them earn the wait all the same.
       for (var i = 0; i < 4; i++) {
-        lock.lockNow();
+        await lock.lockNow();
         expect(await lock.unlockWith('2468'), isTrue, reason: 'try ${i + 2}');
         expect(await lock.unlockWithCode(codeNow(secret) == '000001' ? '000002' : '000001'), isFalse);
       }
@@ -205,7 +207,7 @@ void main() {
 
       await lock.turnOffCode();
       expect(lock.hasCode, isFalse);
-      lock.lockNow();
+      await lock.lockNow();
       expect(await lock.unlockWith('2468'), isTrue);
       expect(lock.locked, isFalse, reason: 'no second step left');
     });
@@ -219,7 +221,7 @@ void main() {
       await lock.askCanBiometric();
       final secret = lock.newCodeSecret();
       await lock.turnOnCode(secret, codeNow(secret));
-      lock.lockNow();
+      await lock.lockNow();
       expect(await lock.unlockWithBiometric(), isTrue);
       expect(lock.second, isTrue);
       now = now.add(const Duration(seconds: 30));
@@ -229,32 +231,6 @@ void main() {
   });
 
   group('a security key', () {
-    test('its COSE key read directly and from authenticator data, and SecurityKey.verify', () {
-      final key = FakeKey();
-      expect(SecurityKey.coseToXY(key.cose), [...key.x, ...key.y]);
-      expect(SecurityKey.coseToXY(Uint8List.fromList([0xa1, 0x01, 0x01])), isNull, reason: 'not EC2');
-      final attested = [...List.filled(16, 0), 0, key.id.length, ...key.id, ...key.cose];
-      final auth = key.auth(flags: 0x41, n: 5, extra: attested);
-      expect(SecurityKey.coseFromAuthData(auth), key.cose);
-      expect(SecurityKey.coseFromAuthData(key.auth(flags: 0x01)), isNull, reason: 'no attested data');
-      expect(SecurityKey.counterOf(auth), 5);
-
-      final xy = Uint8List.fromList([...key.x, ...key.y]);
-      final challenge = Uint8List.fromList(List.generate(32, (i) => i));
-      final cdh = SecurityKey.clientDataHashFor(challenge);
-      final a = key.auth(flags: 0x01, n: 1);
-      final sig = key.sign(Uint8List.fromList([...a, ...cdh]));
-      expect(SecurityKey.verify(xy: xy, authData: a, sig: sig, challenge: challenge, clientDataHash: cdh), isTrue);
-      expect(SecurityKey.verify(xy: xy, authData: a, sig: sig, challenge: challenge, clientDataHash: SecurityKey.clientDataHashFor(Uint8List(32))), isFalse, reason: 'another challenge');
-      expect(SecurityKey.verify(xy: xy, authData: a, sig: sig, challenge: challenge), isFalse, reason: 'nothing signed over');
-      final other = FakeKey();
-      expect(SecurityKey.verify(xy: Uint8List.fromList([...other.x, ...other.y]), authData: a, sig: sig, challenge: challenge, clientDataHash: cdh), isFalse, reason: 'another key');
-      final client = Uint8List.fromList(utf8.encode(jsonEncode({'type': 'webauthn.get', 'challenge': SecurityKey.b64(challenge)})));
-      final sig2 = key.sign(Uint8List.fromList([...a, ...hash.sha256.convert(client).bytes]));
-      expect(SecurityKey.verify(xy: xy, authData: a, sig: sig2, challenge: challenge, clientData: client), isTrue);
-      expect(SecurityKey.verify(xy: xy, authData: a, sig: sig2, challenge: Uint8List(32), clientData: client), isFalse);
-    });
-
     Future<(AppLock, FakeKey, MemoryStore)> withKey({bool viaAuthData = false, int counter = 0}) async {
       final key = FakeKey(viaAuthData: viaAuthData)..counter = counter;
       final store = MemoryStore();
@@ -264,8 +240,8 @@ void main() {
       await lock.setPin('1357');
       final added = await lock.addKey('Blue');
       expect(added, isNotNull);
-      expect(added!.xy.length, 128);
-      lock.lockNow();
+      expect(jsonDecode(store.value!)['keys'].single['xy'].length, 128);
+      await lock.lockNow();
       expect(await lock.unlockWith('1357'), isTrue);
       expect(lock.second, isTrue);
       return (lock, key, store);
@@ -305,8 +281,8 @@ void main() {
     test('a counter that didn\'t go up is refused where the key keeps one', () async {
       final (lock, key, store) = await withKey(counter: 10);
       expect(await lock.unlockWithKey(), isTrue);
-      expect(LockRecord.tryParse(store.value)!.keys.single.counter, 11);
-      lock.lockNow();
+      expect(jsonDecode(store.value!)['keys'].single['n'], 11);
+      await lock.lockNow();
       await lock.unlockWith('1357');
       key.step = false;
       expect(await lock.unlockWithKey(), isFalse, reason: 'replayed: the same counter');
@@ -333,7 +309,7 @@ void main() {
       expect(await lock.unlockWithKey(), isFalse);
       expect(lock.keyError, 'noKey');
       key.error = 'pin';
-      lock.lockNow();
+      await lock.lockNow();
       expect(await lock.addKey('Other'), isNull);
       expect(lock.keyError, 'pin');
     });
@@ -360,7 +336,7 @@ void main() {
       expect(other.keys.single.name, 'Green');
       await other.removeKey(other.keys.single.id);
       expect([other.keys, other.hasSecond], [isEmpty, false]);
-      other.lockNow();
+      await other.lockNow();
       expect(await other.unlockWith('1357'), isTrue);
       expect(other.locked, isFalse);
     });
@@ -418,7 +394,7 @@ void main() {
       final secret = lock.newCodeSecret();
       await lock.turnOnCode(secret, codeNow(secret));
       now = now.add(const Duration(seconds: 30));
-      lock.lockNow();
+      await lock.lockNow();
       await pump(tester, (_) => const Center(child: Text('A secret conversation')), gate: lock, direction: direction);
       expect(line(tester), 'Enter your PIN');
       await type(tester, '1357');
@@ -439,7 +415,7 @@ void main() {
       key.cancel = false;
       expect(await lock.addKey('Blue'), isNotNull);
       key.cancel = true;
-      lock.lockNow();
+      await lock.lockNow();
       await tester.pump();
       await type(tester, '1357');
       await settle(tester);
@@ -463,7 +439,7 @@ void main() {
       expect(lock.locked, isFalse);
       expect(tester.takeException(), isNull);
       key.cancel = true;
-      lock.lockNow();
+      await lock.lockNow();
       await tester.pump();
       await type(tester, '1357');
       await settle(tester);
@@ -493,7 +469,7 @@ void main() {
       await tester.tap(toggle);
       await settle(tester);
       expect(lock.biometric, accepted);
-      expect(LockRecord.tryParse(store.value)!.bio, accepted);
+      expect(jsonDecode(store.value!)['bio'], accepted);
     }
     expect(device.asked, 2);
     await tester.tap(toggle);
@@ -562,7 +538,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('lock-key-go')));
     await settle(tester);
     expect(lock.keys.single.id, id);
-    expect(LockRecord.tryParse(store.value)!.keys.single.name, 'Spare key');
+    expect(jsonDecode(store.value!)['keys'].single['name'], 'Spare key');
     expect(find.text('Spare key'), findsOneWidget);
     // The success toast covers the bottom action of the next sheet until it leaves.
     expect(find.text('The security key is renamed'), findsOneWidget);
@@ -572,13 +548,13 @@ void main() {
     await chooseKeyAction('Remove');
     expect(find.text("That couldn't be kept on this device. Nothing changed."), findsOneWidget);
     expect(lock.keys.single.id, id);
-    expect(LockRecord.tryParse(store.value)!.keys.single.id, id);
+    expect(jsonDecode(store.value!)['keys'].single['id'], id);
     store.readOnly = false;
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     await chooseKeyAction('Remove');
     expect(find.text('Spare key'), findsNothing);
-    expect(LockRecord.tryParse(store.value)!.keys, isEmpty);
+    expect(jsonDecode(store.value!)['keys'] ?? [], isEmpty);
     expect(lock.hasCode, isTrue, reason: 'removing a key must leave the authenticator in place');
 
     // A failed settings write must also preserve the authenticator.
@@ -589,7 +565,7 @@ void main() {
     await settle(tester);
     expect(find.text("That couldn't be kept on this device. Nothing changed."), findsOneWidget);
     expect(lock.hasCode, isTrue);
-    expect(LockRecord.tryParse(store.value)!.code, isNotNull);
+    expect(jsonDecode(store.value!)['code'], isNotNull);
     store.readOnly = false;
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);
@@ -600,7 +576,7 @@ void main() {
     await type(tester, '1357');
     await settle(tester);
     expect(lock.hasCode, isFalse);
-    expect(LockRecord.tryParse(store.value)!.code, isNull);
+    expect(jsonDecode(store.value!)['code'], isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -613,12 +589,6 @@ void main() {
     expect(find.text('Authenticator app'), findsOneWidget);
     expect(find.text('Add a security key'), findsNothing);
     await tester.pumpWidget(const SizedBox());
-  });
-
-  test('SecurityKey.errorOf reads the three errors, and anything else as no key', () {
-    expect(SecurityKey.errorOf({'id': 'x'}), isNull);
-    expect(SecurityKey.errorOf(null), isNull);
-    expect([for (final e in ['pin', 'noKey', 'otherKey', 'odd']) SecurityKey.errorOf({'error': e})], ['pin', 'noKey', 'otherKey', 'noKey']);
   });
 
   // Not a channel call in any of these: the fakes answer for the system.

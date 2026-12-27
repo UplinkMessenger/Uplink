@@ -18,8 +18,8 @@ import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/settings/settings_panes.dart' show appVersion;
-import 'package:ghost_messaging/wallet/own_wallet.dart';
 
+import '../support/wallet_harness.dart' show ownWallet, signedText;
 import '../support/market_fakes.dart';
 
 // The sixth performance audit, batch "start2": what a start of the app does in one go on the isolate that draws, what
@@ -53,10 +53,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('start22: a withdrawal signed by a wallet, kept from an earlier start', () {
-    final wallet = OwnWallet.fromSeed(List.filled(64, 6));
+    final wallet = ownWallet(6);
     final address = wallet.address.toLowerCase();
     final team = '0x${[TeamProtocol.chain, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join()}${address.substring(2).padLeft(64, '0')}';
-    final reviewer = TeamReviewer(address, TeamRoster(read: () async => team), current: () => address, sign: (s) async => wallet.signText(s));
+    final reviewer = TeamReviewer(address, TeamRoster(read: () async => team), current: () => address, sign: (s) async => signedText(wallet, s));
     final pack = billsPack(), bytes = packBytes(pack), sha = sha256Hex(bytes);
     late Directory root;
 

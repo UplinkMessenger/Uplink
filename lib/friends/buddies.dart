@@ -24,7 +24,6 @@ import '../net/net.dart';
 import '../net/own_room.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../stardust/stardust_bridge_api.dart' show StardustBridgeApi;
 
 part 'introductions.dart';
 part 'people_host.dart';
@@ -814,11 +813,6 @@ class Buddies extends ChangeNotifier {
     _remote ? await _ask({'op': 'ga', 'ga': game?.toJson()}) : await (await _up()).friendsTellPlaying(game == null ? '' : jsonEncode(game.toJson()));
   }
 
-  /// This account's own wallet is [address], one this device holds the key of: signed, and each friend told once.
-  Future<void> sayWallet(int chain, String address) async {
-    if (!_remote && _port is BuddiesSigner) await (await _up()).friendsTellWallet(chain, address);
-  }
-
   // --- vouches -------------------------------------------------------------------------------------------------------
   //
   // A friend says, signed, that an account is really someone's. Whose it is carries that to its own friends, and each of
@@ -910,10 +904,6 @@ class Buddies extends ChangeNotifier {
       await (await b._up()).peopleForget();
     } on core.CoreFault catch (_) {}
   }
-
-  /// Told as a request paid to reach this account is answered, with whose it was and the payment: `keep` where it was
-  /// blocked (the Stardust is this account's), else it goes back to them. lib/main.dart sets it to PayToDm.
-  static void Function(String id, String pay, bool keep)? onPaidAnswer;
 
   // --- on a computer paired with a phone -----------------------------------------------------------------------------
   //
@@ -1101,12 +1091,6 @@ class _Row {
 
 /// The port in the app: the routes ([Net]) and their hub, followed as they start again.
 class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, BuddiesMine, BuddiesHeld {
-  @override
-  Future<bool> allowsIntroduction(String id) async {
-    final api = StardustBridgeApi.live();
-    return api.me == id && await api.allowsUnpaidDm(id);
-  }
-
   _AppBuddiesPort() {
     Net.instance.listen((r) => _in.add((from: r.peer.id, envelope: r.envelope)));
     Net.instance.addListener(_follow);

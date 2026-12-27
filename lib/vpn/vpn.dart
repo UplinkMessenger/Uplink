@@ -30,6 +30,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../l10n/words.dart';
 import '../me/me.dart' show Me;
@@ -42,7 +43,6 @@ import '../site.dart';
 import '../sms.dart';
 import '../stardust/stardust_v2.dart';
 import '../wallet/wallet.dart';
-import '../wallet/wc/curve25519.dart';
 import '../web/http.dart' show pageHttp;
 import 'tunnel.dart';
 
@@ -521,7 +521,7 @@ class Vpn extends ChangeNotifier {
     final hubId = said is String && said.isNotEmpty ? said : _signer()!.id;
     // A key of its own for each lease: nothing ties one connection's key to the next.
     final private = NetCrypto.randomBytes(32);
-    final device = base64Encode(X25519.publicKey(private));
+    final device = base64Encode(core.tunnelPublic(private)!);
     // The wallet signs once: once
     // the authority has it bound to this account, a lease is asked for with the account's key alone. Where it says
     // the wallet must sign after all (bound to another, or forgotten), it is asked then, with a new challenge.

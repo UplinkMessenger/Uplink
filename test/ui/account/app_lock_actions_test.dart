@@ -136,7 +136,7 @@ void main() {
       await device.leave();
     });
     await lock.setPin('4821');
-    lock.lockNow();
+    await lock.lockNow();
     await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
     await press(t, 'lock-call-leave');
     expect(voice.session, isNull);
@@ -156,7 +156,7 @@ void main() {
     MacChrome.stripEnabled = true;
     MacChrome.windowsButtons = true;
     await lock.setPin('4821');
-    lock.lockNow();
+    await lock.lockNow();
     await mount(t, AppLockGate(lock: lock, dragStrip: true, child: const Text('Home')));
     expect(find.byType(WindowsCaptionButtons), findsOneWidget);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
@@ -288,7 +288,7 @@ void main() {
         Account.instance = null;
       });
       await lock.setPin('4821');
-      lock.lockNow();
+      await lock.lockNow();
       await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
       await press(t, 'lock-forgot');
       await press(t, 'lock-forgot-delete');

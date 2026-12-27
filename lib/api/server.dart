@@ -141,7 +141,7 @@ class ApiServer {
           await send(403, {'ok': false, 'error': const ApiError('unauthorized', 'Agent tokens are only accepted over local loopback (127.0.0.1).').toJson()});
           return;
         }
-        agent = AgentsManager.instance.byToken(auth.substring(7).trim());
+        agent = await AgentsManager.instance.byToken(auth.substring(7).trim());
       }
       if (!isMaster && agent == null) {
         await send(401, {'ok': false, 'error': const ApiError('unauthorized', 'A valid API token (Settings › API) or delegated agent token (Settings › Agents) is needed.').toJson()});

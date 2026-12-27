@@ -252,13 +252,13 @@ void main() {
       final mgr = AgentsManager.forTest(secrets: MemoryFsStore());
       final strangerRev = await AgentRevocation.sign(signer: KeysSigner(stranger), agentId: agent.id, at: 4200);
       expect(strangerRev.verify(), isTrue);
-      expect(mgr.hearRevocation(strangerRev), isTrue);
+      expect(await mgr.hearRevocation(strangerRev), isTrue);
       // Stranger's revocation does NOT revoke principal's delegation!
       expect(mgr.isRevoked(agent.id, principalId: principal.id), isFalse);
       expect(mgr.isRevoked(agent.id, principalId: stranger.id), isTrue);
 
       final realRev = await AgentRevocation.sign(signer: KeysSigner(principal), agentId: agent.id, at: 5000);
-      expect(mgr.hearRevocation(realRev), isTrue);
+      expect(await mgr.hearRevocation(realRev), isTrue);
       expect(mgr.isRevoked(agent.id, principalId: principal.id), isTrue);
       expect(mgr.isRevoked(agent.id, principalId: principal.id, at: 4000), isFalse, reason: 'messages before revocation remain valid in history');
       expect(mgr.isRevoked(agent.id, principalId: principal.id, at: 5000), isTrue);
@@ -357,7 +357,7 @@ void main() {
 
       // 5. Revocation broadcasts `agrev` and blocks live posts immediately.
       expect(await mgr.revoke(agentA.id, signer: KeysSigner(ordinaryMember)), isTrue);
-      expect(mgr.byToken(agentA.token), isNull);
+      expect(await mgr.byToken(agentA.token), isNull);
       expect(mgr.accessibleSpaces(agentA), isEmpty);
     });
 
@@ -454,11 +454,11 @@ void main() {
       // Restart into a fresh AgentsManager sharing AppState + FsStore.
       final mgr2 = AgentsManager.forTest(secrets: secrets, now: () => now);
       await mgr2.start(app);
-      expect(mgr2.byToken(created.token)?.id, created.id);
+      expect((await mgr2.byToken(created.token))?.id, created.id);
 
       // Advance clock past expiry -> token invalid and removeRecord succeeds (deleting secrets).
       now = now.add(const Duration(hours: 2));
-      expect(mgr2.byToken(created.token), isNull);
+      expect(await mgr2.byToken(created.token), isNull);
       expect(await mgr2.removeRecord(created.id), isTrue);
       expect(mgr2.all, isEmpty);
       expect(await mgr2.keysFor(created.id), isNull);

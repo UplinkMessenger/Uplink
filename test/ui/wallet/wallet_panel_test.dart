@@ -16,6 +16,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/still_clock.dart';
 import '../../support/wallet_harness.dart';
 
 /// The wallet in a chat's message bar: its panel, and asking a friend for an amount.
@@ -31,33 +32,18 @@ void main() {
         'concert tickets',
         'Wallet request: {"c":143,"id":"a1b2c3d4e5f60718","t":"${WalletAsset.usdcMonad.contract}","to":"$myAddress","v":"25000000"}',
       ]);
-      final back = WalletRequest.of(request.words)!;
+      final back = WalletCard.of(request.words)! as WalletRequest;
       expect((back.asset, back.value, back.to, back.id, back.note), (WalletAsset.usdcMonad, BigInt.from(25000000), myAddress, 'a1b2c3d4e5f60718', 'concert tickets'));
       expect(walletPreview(request.words), 'I\'m asking for 25 USDC on Monad.\nconcert tickets');
       expect(walletCardLike(request.words), isTrue);
-      final mon = WalletRequest(asset: WalletAsset.mon, value: parseCoins('0.1')!, to: myAddress, id: WalletRequest.newId());
-      expect(WalletRequest.of(mon.words)!.label, '0.1 MON on Monad');
-      expect(WalletRequest.goodId(mon.id), isTrue);
-      // One an older build wrote, for coins on Ethereum: words now.
-      final eth = 'I\'m asking for 25 USDC on Ethereum.\nWallet request: {"c":1,"id":"a1b2c3d4e5f60718","t":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","to":"$myAddress","v":"25000000"}';
-      expect(WalletRequest.of(eth), isNull);
     });
 
     test('words that don\'t agree with themselves are words', () {
       final lines = request.words.split('\n');
-      expect(WalletRequest.of('I\'m asking for 25 USDC on Ethereum.\n${lines.last}'), isNull);
-      expect(WalletRequest.of('I\'m asking for 250 USDC on Monad.\n${lines.last}'), isNull);
-      expect(WalletRequest.of(lines.last), isNull);
-      expect(WalletRequest.of('${lines.first}\n${lines.last.replaceFirst('a1b2c3d4e5f60718', 'xyz')}'), isNull);
-      expect(WalletRequest.of('${lines.first}\n${lines.last.replaceFirst(myAddress, EthAddress.zero)}'), isNull);
-    });
-
-    test('a payment can name the request it pays', () {
-      final paid = WalletPayment(chain: WalletChain.monad, value: BigInt.from(25000000), to: myAddress, tx: txHash(3), asset: WalletAsset.usdcMonad, request: request.id);
-      final back = WalletPayment.of(paid.words)!;
-      expect(back.request, request.id);
-      expect(back.asset, WalletAsset.usdcMonad);
-      expect(WalletPayment.of(paid.words.replaceFirst('"r":"a1b2c3d4e5f60718"', '"r":"no"')), isNull);
+      expect(WalletCard.of('I\'m asking for 25 USDC on Ethereum.\n${lines.last}'), isNull);
+      expect(WalletCard.of('I\'m asking for 250 USDC on Monad.\n${lines.last}'), isNull);
+      expect(WalletCard.of(lines.last), isNull);
+      expect(WalletCard.of('${lines.first}\n${lines.last.replaceFirst('a1b2c3d4e5f60718', 'xyz')}'), isNull);
     });
   });
 
@@ -65,22 +51,19 @@ void main() {
     for (final asset in WalletAsset.builtIn) {
       final amount = BigInt.from(5) * BigInt.from(10).pow(asset.places);
       final request = WalletRequest(asset: asset, value: amount, to: mayaAddress, id: 'a1b2c3d4e5f60718');
-      final payment = WalletPayment(chain: asset.chain, asset: asset, value: amount, to: mayaAddress, request: request.id, tx: txHash(2));
-      expect(WalletRequest.of(request.words)?.asset, asset);
-      expect(WalletPayment.of(payment.words)?.asset, asset);
-      expect(WalletPayment.of(payment.words)?.request, request.id);
+      final payment = paymentCard(asset: asset, value: amount, request: request.id, tx: txHash(2));
+      expect((WalletCard.of(request.words)! as WalletRequest).asset, asset);
+      expect((payment.asset, payment.request), (asset, request.id));
       expect(totalsWords({asset: amount}), asset.amount(amount));
-      expect(WalletAddress.on(asset.chain, mayaAddress).receiveWords, contains(asset.symbol));
-      expect(WalletPayment.of(payment.words.replaceFirst(asset.chain.name, 'Wrong network')), isNull);
-      expect(WalletRequest.of(request.words.replaceFirst(asset.chain.name, 'Wrong network')), isNull);
+      expect(WalletAddress(address: mayaAddress, chains: [asset.chain.id]).receiveWords, contains(asset.symbol));
+      expect(WalletCard.of(payment.words.replaceFirst(asset.chain.name, 'Wrong network')), isNull);
+      expect(WalletCard.of(request.words.replaceFirst(asset.chain.name, 'Wrong network')), isNull);
     }
   });
 
   test('what has gone each way counts confirmed transfers once each, and says how many are on their way', () {
-    final a = WalletPayment(chain: WalletChain.monad, value: BigInt.from(25000000), to: mayaAddress, tx: txHash(1), asset: WalletAsset.usdcMonad);
-    final b = WalletPayment(chain: WalletChain.monad, value: parseCoins('0.05')!, to: mayaAddress, tx: txHash(2));
-    final c = WalletPayment(chain: WalletChain.monad, value: BigInt.from(5000000), to: myAddress, tx: txHash(3), asset: WalletAsset.usdcMonad);
-    final d = WalletPayment(chain: WalletChain.monad, value: BigInt.from(1000000), to: myAddress, tx: txHash(4), asset: WalletAsset.usdcMonad);
+    WalletPayment usdc(int millions, String to, int tx) => paymentCard(asset: WalletAsset.usdcMonad, value: BigInt.from(millions * 1000000), to: to, tx: txHash(tx));
+    final a = usdc(25, mayaAddress, 1), b = paymentCard(value: parseCoins('0.05')!, tx: txHash(2)), c = usdc(5, myAddress, 3), d = usdc(1, myAddress, 4);
     final states = {a.claim: PaymentState.confirmed, b.claim: PaymentState.confirmed, c.claim: PaymentState.confirmed, d.claim: PaymentState.pending};
     final totals = chatTotals([(card: a, mine: true), (card: a, mine: true), (card: b, mine: true), (card: c, mine: false), (card: d, mine: false)], (p) => states[p.claim] ?? PaymentState.unknown);
     expect(totalsWords(totals.sent), '0.05 MON on Monad · 25 USDC on Monad');
@@ -106,12 +89,17 @@ void main() {
           },
         );
 
-    Future<Wallet> connected(WidgetTester tester) async {
-      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, rpc: (_) => chain.rpc, write: (a, words) async {
+    Wallet wallet() {
+      final w = Wallet(seat: pumpedCore(), config: testConfig, vault: MemoryVault(), dial: relay.dial, post: chain.post, words: () async => null, write: (_, words) async {
         written.add(words);
         return true;
       });
       wallets.add(w);
+      return w;
+    }
+
+    Future<Wallet> connected(WidgetTester tester) async {
+      final w = wallet();
       await w.startConnecting();
       theirs.pair(w.connectUri!);
       await tester.pump();
@@ -120,6 +108,7 @@ void main() {
     }
 
     Future<void> done(WidgetTester tester) async {
+      chain.settle(written);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 6));
     }
@@ -127,12 +116,13 @@ void main() {
     setUp(() {
       relay = FakeWcRelay();
       theirs = FakeWallet(relay);
-      chain = FakeChain(WalletChain.monad);
+      chain = FakeChain();
       written = [];
     });
     tearDown(() async {
       for (final w in wallets) {
         await w.shut();
+        await w.seat.running.end();
       }
       wallets.clear();
     });
@@ -146,8 +136,7 @@ void main() {
 
     for (final variant in ['matching', 'amount', 'recipient', 'asset', 'direction', 'older', 'notice', 'attachment']) {
       testWidgets('a request only links to its own payment card ($variant)', (tester) async {
-        final reply = WalletPayment(
-          chain: WalletChain.monad,
+        final reply = paymentCard(
           value: variant == 'amount' ? BigInt.one : request.value,
           to: variant == 'recipient' ? mayaAddress : request.to,
           tx: txHash(1),
@@ -280,15 +269,14 @@ void main() {
       final w = await connected(tester);
       chain.balances[myAddress.toLowerCase()] = parseCoins('12.5')!;
       chain.tokens[WalletAsset.usdcMonad.contract!.toLowerCase()] = {myAddress.toLowerCase(): BigInt.from(80250000)};
-      final ledger = Payments(app: AppState(), rpc: (_) => chain.rpc);
-      final sent = WalletPayment(chain: WalletChain.monad, value: BigInt.from(25000000), to: mayaAddress, tx: txHash(1), asset: WalletAsset.usdcMonad);
-      final got = WalletPayment(chain: WalletChain.monad, value: parseCoins('3')!, to: myAddress, tx: txHash(2));
+      final sent = paymentCard(asset: WalletAsset.usdcMonad, value: BigInt.from(25000000), tx: txHash(1));
+      final got = paymentCard(value: parseCoins('3')!, to: myAddress, tx: txHash(2));
       chain.putToken(sent.tx, contract: WalletAsset.usdcMonad.contract!, to: mayaAddress, value: sent.value, block: 900);
       chain.put(got.tx, to: myAddress, value: got.value, from: mayaAddress, block: 900);
       final hers = WalletRequest(asset: WalletAsset.usdcMonad, value: BigInt.from(10000000), to: mayaAddress, id: '0011223344556677', note: 'pizza');
       await h.shoot(
         tester,
-        WalletPanelScreen(friend: maya(), wallet: w, ledger: ledger, payments: [(card: sent, mine: true), (card: got, mine: false)], requests: [(card: hers, mine: false, paid: false)]),
+        WalletPanelScreen(friend: maya(), wallet: w, ledger: w.payments, payments: [(card: sent, mine: true), (card: got, mine: false)], requests: [(card: hers, mine: false, paid: false)]),
         'wallet-panel',
       );
       await tester.pump(const Duration(seconds: 1));
@@ -327,7 +315,7 @@ void main() {
           name: 'Maya',
           wallet: w,
           write: (words) async {
-            tries.add(WalletRequest.of(words)!);
+            tries.add(WalletCard.of(words)! as WalletRequest);
             if (tries.length == 1) throw StateError('Offline');
             return true;
           },
@@ -356,8 +344,7 @@ void main() {
     });
 
     testWidgets('a disconnected wallet can be connected from a request before any card is written', (t) async {
-      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, rpc: (_) => chain.rpc);
-      wallets.add(w);
+      final w = wallet();
       await pumpScreen(
         t,
         await loadSheet(t),
@@ -386,7 +373,7 @@ void main() {
       expect(send.label, 'Ask Maya for 25 USDC on Monad');
       send.onPress!();
       await settle(tester);
-      final r = WalletRequest.of(written.single)!;
+      final r = WalletCard.of(written.single)! as WalletRequest;
       expect((r.asset, r.value, r.to, r.note), (WalletAsset.usdcMonad, BigInt.from(25000000), myAddress, 'concert tickets'));
       expect(theirs.requests, isEmpty, reason: 'a request is a message: nothing is asked of the wallet');
       await done(tester);
@@ -397,7 +384,7 @@ void main() {
       final w = await connected(tester);
       chain.tokens[WalletAsset.usdcMonad.contract!.toLowerCase()] = {myAddress.toLowerCase(): BigInt.from(100000000)};
       final hers = WalletRequest(asset: WalletAsset.usdcMonad, value: BigInt.from(10000000), to: mayaAddress, id: '0011223344556677');
-      await pumpScreen(tester, sheet, SendCoinsScreen(friend: 'maya-id', name: 'Maya', address: '@maya', write: maya().write, wallet: w, book: WalletBook(app: AppState()), paying: hers), AppState());
+      await pumpScreen(tester, sheet, SendCoinsScreen(friend: 'maya-id', name: 'Maya', address: '@maya', write: maya().write, wallet: w, paying: hers), AppState());
       await settle(tester);
       expect(find.byKey(const ValueKey('send-coins-asset-143:usdc')), findsOneWidget);
       expect(find.byKey(const ValueKey('send-coins-asset-143')), findsNothing, reason: 'only what was asked for');
@@ -409,10 +396,10 @@ void main() {
       await tester.tap(find.text('Send 10 USDC on Monad'));
       await settle(tester);
       final asked = theirs.requests.single;
-      expect(((asked.params as List).single as Map)['data'], erc20Transfer(mayaAddress, BigInt.from(10000000)));
+      expect(((asked.params as List).single as Map)['data'], '0xa9059cbb${addressWord(mayaAddress).substring(2)}${10000000.toRadixString(16).padLeft(64, '0')}');
       theirs.answer(asked.id, txHash(6));
       await settle(tester);
-      final card = WalletPayment.of(written.single)!;
+      final card = WalletCard.of(written.single)! as WalletPayment;
       expect((card.request, card.asset, card.to), ('0011223344556677', WalletAsset.usdcMonad, mayaAddress));
       await done(tester);
     });

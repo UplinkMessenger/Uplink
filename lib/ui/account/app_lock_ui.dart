@@ -5,11 +5,11 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../motion/motion.dart';
 import '../../account/account.dart';
 import '../../app_lock/app_lock.dart';
-import '../../app_lock/totp.dart';
 import '../../app/app_seen.dart';
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
@@ -72,6 +72,14 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   /// asks for the fingerprint or face as it comes up, and only with the app in front: one that came up in a frame run
   /// meanwhile (lib/perf/pictures_away.dart) never asked.
   bool _later = false;
+  Future<void>? _checking;
+
+  Future<void> _back(AppLock lock) async {
+    final back = lock.back();
+    if (lock.isSet && !lock.locked) setState(() => _checking = back);
+    await back;
+    if (mounted && _checking == back) setState(() => _checking = null);
+  }
 
   @override
   void initState() {
@@ -86,7 +94,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.didUpdateWidget(old);
     if (identical(_heard, _lock)) return;
     _heard.removeListener(_changed);
-    _heard.stopTimer();
+    _checking = null;
     _heard = _lock..addListener(_changed);
     _was = _heard.locked;
   }
@@ -95,7 +103,6 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _heard.removeListener(_changed);
-    _heard.stopTimer();
     super.dispose();
   }
 
@@ -114,9 +121,10 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_later && AppSeen.seenIn(state)) setState(() => _later = false);
     final lock = _lock;
+    if (!lock.loaded) return;
     switch (state) {
       case AppLifecycleState.resumed:
-        lock.back();
+        unawaited(_back(lock));
       case AppLifecycleState.paused || AppLifecycleState.hidden:
         lock.away();
       case AppLifecycleState.inactive:
@@ -130,7 +138,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final locked = _lock.locked;
+    final locked = _checking != null || _lock.locked;
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -142,7 +150,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         Positioned.fill(
           child: _Cover(
             locked: locked,
-            child: _later ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1)) : AppLockScreen(lock: _lock, dragStrip: widget.dragStrip),
+            child: _later || _checking != null ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1)) : AppLockScreen(lock: _lock, dragStrip: widget.dragStrip),
           ),
         ),
       ],
@@ -702,7 +710,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
           child: PairButton(key: const ValueKey('lock-key-again'), label: 'Try again'.t, icon: Lucide.rotateCcw, onPressed: !_busy && !waiting && lock.canKey ? () => unawaited(_key()) : null),
         )
       else
-        PinPad(key: const ValueKey('lock-code-pad'), digits: Totp.digits, enabled: !_busy && !waiting, wrong: _wrong, asks: true, onSubmit: _code),
+        PinPad(key: const ValueKey('lock-code-pad'), digits: 6, enabled: !_busy && !waiting, wrong: _wrong, asks: true, onSubmit: _code),
       if (both) ...[
         SizedBox(height: t.space(3)),
         SizedBox(
@@ -1291,7 +1299,7 @@ class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final link = Totp.link(Totp.unbase32(_secret)!, widget.who ?? _codeWho());
+    final link = core.lockLink(_secret, widget.who ?? _codeWho());
     // In fours, as authenticator apps print a key; read left to right in every language.
     final grouped = [for (var i = 0; i < _secret.length; i += 4) _secret.substring(i, min(i + 4, _secret.length))].join(' ');
     Widget words(String s) => Text(s, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45));
@@ -1327,7 +1335,7 @@ class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
                 style: pageText(t, t.fontSize('md'), color: _problem != null ? t.danger : t.color('app-ink'), height: 1.4),
               ),
               SizedBox(height: t.space(4)),
-              PinPad(digits: Totp.digits, enabled: !_busy, onSubmit: _typed, submitLabel: 'Turn on'.t, submitIcon: Lucide.check),
+              PinPad(digits: 6, enabled: !_busy, onSubmit: _typed, submitLabel: 'Turn on'.t, submitIcon: Lucide.check),
             ]),
           ),
         ),

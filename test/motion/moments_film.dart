@@ -22,6 +22,7 @@ import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../studio/fixtures.dart';
+import '../support/stardust_relay.dart' show noStardustRelay;
 import '../support/circle_records.dart';
 import '../support/spotify_stand_ins.dart' as spotify;
 import 'film.dart';
@@ -270,14 +271,14 @@ void main() {
 
 /// Everything asked for is had at once.
 class _Ledger extends StardustV2 {
-  _Ledger() : super(api: () => throw StateError('offline'));
+  _Ledger() : super(api: noStardustRelay);
   @override
   bool get on => true;
   @override
   Future<StardustSpent> buy(String item, int price) async {
     final me = Me.instance;
     me.hear({'dir': 'souls', 'n': me.souls - price, 'owned': [...me.owned, item]});
-    return const StardustSpent(state: 'done');
+    return const StardustSpent(done: true);
   }
 }
 

@@ -1,6 +1,7 @@
 // Connects the Vault plugin to the account, friends and network. It stops when the app is locked or signed out.
 // Also says which friends are verified by safety number, which Drop and the chats ask too.
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../app_lock/app_lock.dart';
@@ -59,16 +60,19 @@ class VaultHost {
     this.app,
     this.vault,
     this.granted,
-    void Function(String, String) changed,
-    void Function() spent,
-  ) {
+    void Function(DeliveryView?) changed,
+    void Function() spent, {
+    void Function(String)? onShut,
+  }) {
     exchange = VaultExchange(
       vault,
       verified,
       _send,
-      onChanged: changed,
+      onUpdate: changed,
+      onShut: onShut,
       onSpent: spent,
     );
+    unawaited(exchange.friends(Buddies.instance.friends.map((it) => it.id)));
     Net.instance.listen(_receive);
   }
   final AppState app;
@@ -85,7 +89,7 @@ class VaultHost {
   bool verified(String id) =>
       active && verifiedBuddy(app, id) && Net.instance.byId(id)?.key != null;
 
-  static const _kind = 'vault.v1';
+  static final _kind = core.vaultKind();
   Future<void> _send(String id, Json data) async {
     final peer = Net.instance.byId(id);
     if (peer == null || !verified(id)) denied();

@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../app_core.dart';
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
@@ -16,7 +16,7 @@ import '../kit/settings_kit.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../plugins/registry.dart';
 import '../ui/account/app_lock_ui.dart';
-import '../ui/common/common.dart' hide clock;
+import '../ui/common/common.dart';
 import '../ui/plugins_page/market_parts.dart';
 import '../ui/account/safety_number_ui.dart';
 import 'device_store.dart';
@@ -196,19 +196,14 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   final _lock = AppLock.instance;
   VaultHost? _host;
   Vault get _vault => _host!.vault;
-  bool _busy = false,
-      _shown = false,
-      _once = false,
-      _collection = false,
-      _refresh = false;
+  bool _busy = false, _shown = false, _once = false, _collection = false;
   String? _error, _selected, _folder, _peer;
   DeliveryView? _remote;
   _Page _page = _Page.home;
   SecretKind _kind = SecretKind.login;
   Lifetime _life = Lifetime.day;
   Timer? _timer;
-  int _epoch = 0, _last = nowMs();
-  final _sinceRefresh = clock.stopwatch();
+  int _epoch = 0;
   late AppState _app;
 
   @override
@@ -232,7 +227,6 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   @override
-
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
@@ -240,23 +234,12 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       final host = _host;
       if (host == null) return;
-      final remote = _remote;
-      final now = nowMs();
       if (!host.active ||
-          now - _last >= 60000 ||
-          now < _last ||
-          (widget.card != null && !host.verified(widget.friend!.id)) ||
-          (remote != null && remote.expires != 0 && remote.expires <= now)) {
+          (widget.card != null && !host.verified(widget.friend!.id))) {
         _seal();
         return;
       }
-      if (remote != null &&
-          !remote.once &&
-          _sinceRefresh.elapsed >= const Duration(seconds: 10) &&
-          !_refresh) {
-        unawaited(_read(host));
-      }
-      if (_page == _Page.access || remote != null) setState(() {});
+      if (_page == _Page.access || _remote != null) setState(() {});
     });
   }
 
@@ -305,7 +288,6 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     _host = null;
     _remote = null;
     _busy = false;
-    _refresh = false;
     _selected = _folder = _peer = null;
     _page = _Page.home;
     _clear();
@@ -393,38 +375,36 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
         }
         return;
       }
-      final vault = await Vault.unlock(account, DeviceStore());
+      final vault = await Vault.unlock(
+        account,
+        DeviceStore(),
+        app: AppCore.beforeStart(_app),
+      );
       if (!live() || !await _foreground() || !live()) {
         await vault.close();
         return;
       }
-      _last = nowMs();
       _peer = widget.friend?.id;
       final host = _host = VaultHost(
         _app,
         vault,
-        () =>
-            mounted &&
-            attempt == _epoch &&
-            widget.grant() &&
-            nowMs() >= _last &&
-            nowMs() - _last < 60000,
-        (peer, grant) {
-          if (peer == widget.friend?.id &&
-              grant == widget.card?.id &&
-              _host != null) {
-            if (_refresh) {
-              _seal(message: 'Access changed. Unlock to check again.');
-              return;
-            }
-            _remote = null;
-            _shown = false;
-            setState(() {});
-            unawaited(_read(_host!));
-          }
-        },
+        () => mounted && attempt == _epoch && widget.grant(),
+        _showDelivery,
         () {
           if (mounted) setState(() {});
+        },
+        onShut: (why) {
+          if (!mounted || attempt != _epoch) return;
+          _seal(
+            message: switch (why) {
+              'changed' => 'Access changed. Unlock to check again.',
+              'noAnswer' =>
+                'Unavailable. Both friends must verify safety numbers and keep Vault open. The share may have expired or been used.',
+              'notKept' =>
+                'Secure storage unavailable. No secret was released.',
+              _ => null,
+            },
+          );
         },
       );
       if (widget.card != null) {
@@ -449,34 +429,13 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _read(VaultHost host) async {
-    if (_refresh || !identical(host, _host)) return;
-    _refresh = true;
     try {
       final data = await host.exchange.request(
         widget.friend!.id,
         widget.card!.id,
       );
       if (!mounted || !identical(host, _host) || !host.active) return;
-      setState(() {
-        // A reveal applies only to the value the user chose. A refresh may
-        // replace it or leave a different item as the sole selection.
-        final previous = _remote?.items
-            .where((s) => s.id == _selected)
-            .firstOrNull;
-        final selected = data.items.length == 1
-            ? data.items.single
-            : data.items.where((s) => s.id == _selected).firstOrNull;
-        if (previous == null ||
-            previous.id != selected?.id ||
-            previous.value != selected?.value) {
-          _shown = false;
-        }
-        _selected = selected?.id;
-        _remote = data;
-        _sinceRefresh
-          ..reset()
-          ..start();
-      });
+      _showDelivery(data);
     } catch (_) {
       if (mounted && identical(host, _host)) {
         _seal(
@@ -484,9 +443,35 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               'Unavailable. Both friends must verify safety numbers and keep Vault open. The share may have expired or been used.',
         );
       }
-    } finally {
-      if (identical(host, _host)) _refresh = false;
     }
+  }
+
+  void _showDelivery(DeliveryView? data) {
+    if (!mounted || widget.card == null || _host?.active != true) return;
+    if (data == null) {
+      setState(() {
+        _shown = false;
+        _remote = null;
+      });
+      return;
+    }
+    setState(() {
+      // A reveal applies only to the value the user chose. A refresh may
+      // replace it or leave a different item as the sole selection.
+      final previous = _remote?.items
+          .where((s) => s.id == _selected)
+          .firstOrNull;
+      final selected = data.items.length == 1
+          ? data.items.single
+          : data.items.where((s) => s.id == _selected).firstOrNull;
+      if (previous == null ||
+          previous.id != selected?.id ||
+          previous.value != selected?.value) {
+        _shown = false;
+      }
+      _selected = selected?.id;
+      _remote = data;
+    });
   }
 
   Future<void> _run(Future<void> Function(VaultHost host) fn) async {
@@ -558,20 +543,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       id: _selected,
       folder: _folder,
     );
-    final v = host.vault;
-    final old = v.items.where((s) => s.id == item.id).firstOrNull;
-    final affected = v.grants
-        .where(
-          (g) =>
-              g.target == item.id ||
-              g.target == item.folder ||
-              g.target == old?.folder,
-        )
-        .toList();
-    await v.save(item);
-    for (final g in affected) {
-      unawaited(host.exchange.changed(g));
-    }
+    await host.vault.save(item);
     if (identical(host, _host)) {
       _to(widget.chat == null ? _Page.detail : _Page.confirmText, id: item.id);
     }
@@ -617,13 +589,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
         Choice('Delete item', Lucide.trash, () {
           if (!identical(_host, host)) return;
           _run((h) async {
-            final affected = h.vault.grants
-                .where((g) => g.target == item.id || g.target == item.folder)
-                .toList();
             await h.vault.delete(item.id);
-            for (final g in affected) {
-              unawaited(h.exchange.changed(g));
-            }
             if (identical(_host, h)) _to(_Page.home);
           });
         }, danger: true),
@@ -662,11 +628,11 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
           IconTap(icon: Lucide.lock, label: 'Lock now', onPressed: _seal),
       ],
       body: Listener(
-        onPointerDown: (_) => _last = nowMs(),
-        onPointerSignal: (_) => _last = nowMs(),
+        onPointerDown: (_) => _host?.vault.touch(),
+        onPointerSignal: (_) => _host?.vault.touch(),
         child: Focus(
           onKeyEvent: (_, _) {
-            _last = nowMs();
+            _host?.vault.touch();
             return KeyEventResult.ignored;
           },
           child: ListView(
@@ -755,39 +721,42 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     return SettingRowBox(
       child: Semantics(
         button: true,
-        child: HoverTarget(enabled: !_busy, child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _busy ? null : tap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Row(
-              children: [
-                AppIcon(icon, size: 20),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: pageText(t, 16, weight: 'bold'),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        hint,
-                        style: pageText(t, 13, color: t.color('app-ink-2')),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+        child: HoverTarget(
+          enabled: !_busy,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _busy ? null : tap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  AppIcon(icon, size: 20),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: pageText(t, 16, weight: 'bold'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          hint,
+                          style: pageText(t, 13, color: t.color('app-ink-2')),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const AppIcon(Lucide.chevronRight, size: 16),
-              ],
+                  const AppIcon(Lucide.chevronRight, size: 16),
+                ],
+              ),
             ),
           ),
-        )),
+        ),
       ),
     );
   }
@@ -1284,7 +1253,6 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               Lucide.userMinus,
               () => _run((host) async {
                 await host.vault.revoke(g.id);
-                unawaited(host.exchange.changed(g));
               }),
             ),
         ],

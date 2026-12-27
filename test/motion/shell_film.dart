@@ -173,7 +173,7 @@ void main() {
     await lock.load();
     await lock.setPin('2468');
     await f.open(size: const Size(412, 860), platform: 'mobile', over: (child) => AppLockGate(lock: lock, child: child));
-    lock.lockNow();
+    await lock.lockNow();
     await f.rest();
     Future<void> type(String pin) async {
       for (final d in pin.split('')) {

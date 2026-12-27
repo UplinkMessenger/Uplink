@@ -69,6 +69,7 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | The same for a space's chat: its messages, edits, votes, reactions and tips, who may do what there, its rules, and what someone who was away is handed | Done. `HangoutRoom` shows what the core says, and carries packets, keys and signatures between it and the relay |
 | The same for search: messages in all chats, people, settings and emoji, what a search is narrowed to, and the searches a person saved | Done. `Searches` only shows what the core says, and the app hands over the messages that the core does not have, of other apps and of the phone |
 | Signing in, approving a device, starting over and keeping invites | The core chooses the next step. The app asks the relay and uses the device's key store and files. |
+| Money, passes, the lock, the vault and agents | The core runs the wallet and vault, checks the lock and keeps the grants. The host signs and handles storage and connections. |
 | The parts reaching each other inside the core, without a word through Dart | Begun: who goes on under new keys, and where accounts live |
 | Files, folder sync and Drop | The app asks the core for the list, transfers, folder changes and nearby exchanges. Dart carries requests, reads and writes files, and draws the result. Playing a file as it comes down and the screens are separate parts. |
 | Plugin packs and the marketplace | Ready for testing. The core runs pack rules, tracks installs and checks the catalog. Dart provides files, networking and drawing. |

@@ -12,11 +12,10 @@ import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';
-import 'package:ghost_messaging/me/name_chain.dart';
+import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -31,6 +30,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/wallet_harness.dart' show chainSaid, ownWallet, signedText;
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart' show SpaceHarness;
 import '../support/market_fakes.dart';
@@ -54,7 +54,7 @@ Map<String, String> _wordsOf(String lang) {
 }
 
 class _ReviewerWallet extends Wallet {
-  final key = OwnWallet.fromSeed(List.filled(64, 4));
+  final key = ownWallet(4);
   bool connected = true;
   @override
   Future<void> load() async {
@@ -66,7 +66,7 @@ class _ReviewerWallet extends Wallet {
   @override
   String addressOn(WalletChain chain) => key.address;
   @override
-  Future<WalletSignature> signMessage(String text) async => WalletSignature(chain: OwnChain.chain, address: key.address, signature: key.signText(text));
+  Future<WalletSignature> signMessage(String text) async => WalletSignature(chain: OwnChain.chain, address: key.address, signature: signedText(key, text));
 
   void disconnectForTest() {
     connected = false;
@@ -105,18 +105,18 @@ void main() {
   });
 
   _ReviewerWallet connectTeamWallet() {
-    final oldWallet = Wallet.instance, oldRpc = NameChain.straight;
+    final oldWallet = Wallet.instance, oldRpc = ChainRpc.straight;
     addTearDown(() {
       Wallet.instance = oldWallet;
-      NameChain.straight = oldRpc;
+      ChainRpc.straight = oldRpc;
     });
     final wallet = _ReviewerWallet();
     Wallet.instance = wallet;
-    NameChain.straight = (url, body) async {
+    ChainRpc.straight = (url, body) async {
       final request = jsonDecode(body);
       expect(request['params'][0]['to'], TeamProtocol.contract);
       final data = [10143, 64, 1].map((i) => i.toRadixString(16).padLeft(64, '0')).join();
-      return (status: 200, body: jsonEncode({'result': '0x$data${wallet.key.address.substring(2).padLeft(64, '0')}'}));
+      return chainSaid({'result': '0x$data${wallet.key.address.substring(2).padLeft(64, '0')}'});
     };
     return wallet;
   }

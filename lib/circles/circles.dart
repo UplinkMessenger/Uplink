@@ -29,7 +29,6 @@ import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart' show HangoutRoom;
 import '../voice/voice.dart';
-import '../wallet/wallet.dart' show Wallet;
 import 'blend.dart';
 import 'circle.dart';
 import 'circle_keys.dart';
@@ -120,7 +119,6 @@ class Circles extends ChangeNotifier {
       .._seat = seat;
     if (app != null) {
       circles.blends._load(app);
-      circles._loadPosts(app);
     }
     circles
       .._ask((_) async {})
@@ -132,6 +130,10 @@ class Circles extends ChangeNotifier {
   late final _rooms = _Rooms(this);
   late final CircleBlends blends = CircleBlends._(this);
   late final CircleRelays relays = CircleRelays._(this);
+  late final paid = PaidAccess(() {
+    _core;
+    return _seat!;
+  })..addListener(notifyListeners);
   late final CircleKeys keys = CircleKeys(this);
 
   /// Whose they are.
@@ -144,6 +146,14 @@ class Circles extends ChangeNotifier {
 
   AppCore? _seat;
   AppCore get callSeat => _seat ??= AppCore();
+
+  /// The core that they run in from here on, where a test has it do something else too.
+  @visibleForTesting
+  set seat(AppCore seat) {
+    _leaveSeat();
+    _seat = seat;
+  }
+
   core.CorePart? _part;
   StreamSubscription<core.CirclesShown>? _shown;
 
@@ -194,6 +204,7 @@ class Circles extends ChangeNotifier {
       ),
     );
     _shown ??= seat.running.circles().listen(_take);
+    paid.begin(seat, _app);
     AppSeen.now.addListener(_seen);
   }
 
@@ -318,7 +329,6 @@ class Circles extends ChangeNotifier {
     if (_app != null) return;
     _app = app;
     _starting = true;
-    _loadPosts(app);
     blends._load(app);
     CircleKeys.app = keys;
     HangoutRoom.moved = () => moved;
@@ -332,7 +342,6 @@ class Circles extends ChangeNotifier {
     _device = HubCarrier.device.isEmpty ? _device : HubCarrier.device;
     _leaveSeat();
     _seat = AppCore.of(app);
-    PaidAccess.instance.addListener(notifyListeners);
     Net.instance.listen(_received);
     Voice.instance.addListener(_follow);
     _follow();
@@ -357,6 +366,7 @@ class Circles extends ChangeNotifier {
     _shown = null;
     if (_part case final part?) _seat?.running.remove(part);
     _part = null;
+    paid.leave();
     if (_seat case final seat? when _app == null || seat != AppCore.of(_app!)) unawaited(seat.running.end().catchError(_missed));
     _seat = null;
   }
@@ -437,6 +447,7 @@ class Circles extends ChangeNotifier {
     _given = true;
     if (_part case final part?) _seat?.running.remove(part);
     _part = null;
+    paid.leave();
   }
 
   bool _given = false;
@@ -665,19 +676,7 @@ class Circles extends ChangeNotifier {
     return mode.allowsHumans && who.any((id) => m.permsIn(id, s.seed).contains(CirclePerm.write)) && (!s.readOnly || who.any(m.canSign));
   }
 
-  // Circles that cost something. What was bought is read from the chain (paid_circle.dart).
-
-  void _loadPosts(AppState app) {
-    try {
-      Map<Object?, Object?> kept(String name) => jsonDecode(app.choice(name, '{}')) as Map;
-      PaidPosts.instance.load(kept('circles_paid_spent').map((k, v) => MapEntry('$k', '$v')));
-      PaidPosts.instance.onSpent = (spent) => app.keep('circles_paid_spent', jsonEncode(spent));
-      PaidPosts.instance.loadReceipts(kept('circles_paid_receipts').cast<String, Object?>());
-      PaidPosts.instance.onReceipts = (r) => app.keep('circles_paid_receipts', jsonEncode(r));
-      PaidPosts.instance.loadSeen(kept('circles_paid_seen').cast<String, Object?>());
-      PaidPosts.instance.onSeen = (s) => app.keep('circles_paid_seen', jsonEncode(s));
-    } catch (_) {}
-  }
+  // Circles that cost something.
 
   /// Whether [id] pays nothing: an admin, or someone the owner let in.
   bool paidExempt(CircleManifest m, String id) => {id, sameAs(id)}.any((id) => m.canSign(id) || m.comped.contains(id));
@@ -687,7 +686,7 @@ class Circles extends ChangeNotifier {
     final pay = m.pay;
     if (paidExempt(m, id)) return true;
     if (m.payBroken) return false;
-    return pay == null || !pay.sellsAccess || {id, sameAs(id)}.any((id) => PaidAccess.instance.reads(pay, id) == true);
+    return pay == null || !pay.sellsAccess || {id, sameAs(id)}.any((id) => paid.reads(pay, id));
   }
 
   /// What a post of theirs in a space is paid by; null where it is free.
@@ -697,22 +696,12 @@ class Circles extends ChangeNotifier {
   }
 
   void wirePaidPosts(HangoutRoom room) {
-    String? mine() => signer?.id;
     String post(String id) => '${room.channel.chatRoom}/$id';
-    room.stamp = (id) {
-      final pay = billsIn(room.channel, room.me);
-      if (pay == null) return const {};
-      final own = Wallet.instance.own;
-      return own == null ? null : PaidPosts.instance.next(pay, room.me, post(id), own.address, own.signDigest)?.toJson();
-    };
-    room.pays = (m) async {
-      final pay = billsIn(room.channel, m.from);
-      if (pay == null) return true;
-      return PaidPosts.instance.pays(pay, m.from, post(m.id), m.paid == null ? null : SpendReceipt.fromJson(m.paid), me: mine());
-    };
+    room.stamp = (id) => billsIn(room.channel, room.me) == null ? const {} : paid.stamp(circleOf(room.channel)!.seed, post(id));
+    room.pays = (m) async => billsIn(room.channel, m.from) == null || await paid.pays(circleOf(room.channel)!.seed, m.from, post(m.id), m.paid);
   }
 
-  Future<bool> setPay(Circle c, CirclePay? pay) => _change((it, work) => it.circlePay(work: work, seed: c.seed, terms: pay == null ? null : jsonEncode(pay.toJson())));
+  Future<bool> setPay(Circle c, CirclePay? pay) => _change((it, work) => it.circlePay(work: work, seed: c.seed, terms: pay?.text));
   Future<bool> setComped(Circle c, String id, {bool off = false}) => _change((it, work) => it.circleComped(work: work, seed: c.seed, id: id, on: !off));
 
   // What the person does with a circle. Each says whether it is so now.

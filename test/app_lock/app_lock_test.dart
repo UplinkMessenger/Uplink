@@ -111,8 +111,8 @@ void main() {
       await lock.load();
       await lock.setPin('2580');
       final kept = jsonDecode(store.value!) as Map;
-      expect(kept['m'], PinHash.memoryKiB);
-      expect(kept['t'], PinHash.passes);
+      expect(kept['m'], 19 * 1024);
+      expect(kept['t'], 2);
       expect(await lock.check('2580'), isTrue);
       expect(await lock.check('2581'), isFalse);
     }, timeout: const Timeout(Duration(minutes: 2)));
@@ -155,7 +155,7 @@ void main() {
       var lock = lockOn(store);
       await lock.load();
       await lock.setPin('1357');
-      lock.lockNow();
+      await lock.lockNow();
       for (var i = 0; i < 4; i++) {
         expect(await lock.unlockWith('0000'), isFalse);
         expect(lock.wait, Duration.zero, reason: 'try ${i + 1}');
@@ -208,33 +208,33 @@ void main() {
 
     test('locks once the app has been away that long, not before', () async {
       final lock = await open(MemoryStore());
-      lock.away();
+      await lock.away();
       now = now.add(const Duration(seconds: 59));
-      lock.back();
+      await lock.back();
       expect(lock.locked, isFalse);
-      lock.away();
+      await lock.away();
       now = now.add(const Duration(seconds: 60));
       // Its timer rings while the app is still away (a computer's window behind another).
-      lock.checkAway();
+      await lock.checkAway();
       expect(lock.locked, isTrue);
       await lock.unlockWith('2468');
       // Away and back twice within the minute: each time away is counted on its own.
-      lock.away();
+      await lock.away();
       now = now.add(const Duration(seconds: 40));
-      lock.back();
-      lock.away();
+      await lock.back();
+      await lock.away();
       now = now.add(const Duration(seconds: 40));
-      lock.back();
+      await lock.back();
       expect(lock.locked, isFalse);
       for (final (after, away) in [(300, const Duration(minutes: 5)), (3600, const Duration(hours: 1))]) {
         await lock.setAfter(after);
-        lock.away();
+        await lock.away();
         now = now.add(away - const Duration(seconds: 1));
-        lock.back();
+        await lock.back();
         expect(lock.locked, isFalse, reason: '$after');
-        lock.away();
+        await lock.away();
         now = now.add(away);
-        lock.back();
+        await lock.back();
         expect(lock.locked, isTrue, reason: '$after');
         await lock.unlockWith('2468');
       }
@@ -242,23 +242,23 @@ void main() {
 
     test('"At once" locks as the app leaves; a computer\'s window behind another takes ten seconds', () async {
       final lock = await open(MemoryStore(), after: 0);
-      lock.away();
+      await lock.away();
       expect(lock.locked, isTrue);
 
       final desk = await open(MemoryStore(), after: 0, desktop: true);
-      desk.away(behind: true);
+      await desk.away(behind: true);
       expect(desk.locked, isFalse);
       now = now.add(const Duration(seconds: 9));
-      desk.back();
+      await desk.back();
       expect(desk.locked, isFalse);
-      desk.away(behind: true);
+      await desk.away(behind: true);
       now = now.add(const Duration(seconds: 10));
-      desk.back();
+      await desk.back();
       expect(desk.locked, isTrue);
       await desk.unlockWith('2468');
       // Behind, then hidden: hidden locks at once.
-      desk.away(behind: true);
-      desk.away();
+      await desk.away(behind: true);
+      await desk.away();
       expect(desk.locked, isTrue);
     });
 
@@ -267,11 +267,11 @@ void main() {
       final lock = await open(MemoryStore(), said: said);
       expect(said, ['open']);
       final left = now;
-      lock.away();
+      await lock.away();
       expect(said.last, '${left.add(const Duration(seconds: 60)).millisecondsSinceEpoch}');
-      lock.back();
+      await lock.back();
       expect(said.last, 'open');
-      lock.lockNow();
+      await lock.lockNow();
       expect(said.last, 'on');
       await lock.unlockWith('2468');
       expect(said.last, 'open');
@@ -292,7 +292,7 @@ void main() {
       // Switching it on asks once; the window goes behind the prompt meanwhile, and "At once" must not lock for it.
       expect(await lock.askBiometric('test'), isTrue);
       now = now.add(const Duration(seconds: 30));
-      lock.back();
+      await lock.back();
       expect(lock.locked, isFalse);
     });
   });
@@ -304,7 +304,7 @@ void main() {
       final lock = lockOn(store, device: device);
       await lock.load();
       await lock.setPin('9753');
-      lock.lockNow();
+      await lock.lockNow();
       // Off: the device is not asked.
       expect(await lock.unlockWithBiometric(), isFalse);
       expect(device.asked, 0);
@@ -315,7 +315,7 @@ void main() {
       expect(device.asked, 1);
       expect(lock.locked, isTrue);
       expect(await lock.unlockWith('9753'), isTrue);
-      lock.lockNow();
+      await lock.lockNow();
       device.gives = true;
       expect(await lock.unlockWithBiometric(), isTrue);
       expect(lock.locked, isFalse);
@@ -332,41 +332,36 @@ void main() {
 
   group('the record', () {
     test('keeps the second step through a round trip, and a new PIN keeps it too', () async {
-      final key = LockKey(id: 'a2V5LW9uZQ', xy: List.filled(64, 'ab').join(), name: 'Blue YubiKey', counter: 7);
-      final r = LockRecord(salt: 'aa' * 16, hash: 'bb' * 32, memoryKiB: 16, passes: 1, after: 300, bio: true, fails: 2, code: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', codeStep: 59000000, keyUser: 'cd' * 16, keys: [key]);
-      final j = jsonDecode(jsonEncode(r.toJson())) as Map;
-      expect(j['v'], 2);
-      final back = LockRecord.tryParse(jsonEncode(j))!;
-      expect([back.after, back.bio, back.fails, back.code, back.codeStep, back.keyUser], [300, true, 2, r.code, 59000000, r.keyUser]);
-      expect([for (final k in back.keys) [k.id, k.xy, k.name, k.counter]], [[key.id, key.xy, 'Blue YubiKey', 7]]);
-      expect(back.hasSecond, isTrue);
-
+      final key = {'id': 'a2V5LW9uZQ', 'xy': 'ab' * 64, 'name': 'Blue YubiKey', 'n': 7};
+      final j = {'v': 2, 'kdf': 'argon2id', 'salt': 'aa' * 16, 'hash': 'bb' * 32, 'm': 16, 't': 1,
+        'after': 300, 'bio': true, 'fails': 2, 'code': 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 'codeStep': 59000000, 'keyUser': 'cd' * 16, 'keys': [key]};
       final store = MemoryStore()..value = jsonEncode(j);
       final lock = lockOn(store);
       await lock.load();
       expect([lock.hasCode, lock.keys.length], [true, 1]);
-      lock.lockNow();
+      await lock.lockNow();
       await lock.setPin('8642');
-      final again = LockRecord.tryParse(store.value)!;
-      expect([again.code, again.keyUser, again.keys.single.name], [r.code, r.keyUser, 'Blue YubiKey']);
+      final again = jsonDecode(store.value!) as Map;
+      for (final field in ['v', 'after', 'bio', 'code', 'codeStep', 'keyUser', 'keys']) {
+        expect(again[field], j[field]);
+      }
     });
 
     test('a version 1 record, from before the second step, still loads, as a lock with none', () async {
       final v1 = jsonEncode({'v': 1, 'kdf': 'argon2id', 'salt': 'aa' * 16, 'hash': 'bb' * 32, 'm': 16, 't': 1, 'after': 0, 'bio': false, 'fails': 1, 'until': 0});
-      final r = LockRecord.tryParse(v1)!;
-      expect([r.after, r.fails, r.code, r.keyUser, r.keys, r.hasSecond], [0, 1, null, null, isEmpty, false]);
       final lock = lockOn(MemoryStore()..value = v1);
       await lock.load();
-      expect([lock.isSet, lock.locked, lock.hasSecond], [true, true, false]);
+      expect([lock.isSet, lock.locked, lock.hasSecond, lock.after, lock.fails, lock.keys], [true, true, false, 0, 1, isEmpty]);
     });
 
-    test('a part of the second step that can\'t be read is left out, and the PIN still stands', () {
-      final r = LockRecord.tryParse(jsonEncode({
+    test('a part of the second step that can\'t be read is left out, and the PIN still stands', () async {
+      final lock = lockOn(MemoryStore()..value = jsonEncode({
         'v': 2, 'kdf': 'argon2id', 'salt': 'aa' * 16, 'hash': 'bb' * 32, 'm': 16, 't': 1,
         'code': 'not base 32!', 'keyUser': 'zz',
         'keys': [{'id': 'x', 'xy': 'short'}, 'junk', {'id': 'good', 'xy': 'ab' * 64, 'name': 'Key', 'n': 3}],
-      }))!;
-      expect([r.code, r.keyUser, [for (final k in r.keys) k.id]], [null, null, ['good']]);
+      }));
+      await lock.load();
+      expect([lock.hasCode, lock.locked, [for (final k in lock.keys) k.id]], [false, true, ['good']]);
     });
   });
 
@@ -379,11 +374,11 @@ void main() {
       await lock.load();
       expect(lock.isSet, isFalse);
       expect(lock.locked, isFalse);
-      lock.away();
+      await lock.away();
       now = now.add(const Duration(days: 1));
-      lock.back();
-      lock.lockNow();
-      lock.checkAway();
+      await lock.back();
+      await lock.lockNow();
+      await lock.checkAway();
       expect(lock.locked, isFalse);
       expect(await lock.unlockWithBiometric(), isFalse);
       expect(store.writes, 0);
@@ -491,7 +486,7 @@ void main() {
       final lock = lockOn(MemoryStore());
       await lock.load();
       await lock.setPin('4821');
-      lock.lockNow();
+      await lock.lockNow();
       final presses = ValueNotifier(0);
       final voice = Voice.instance;
       final prior = voice.ringing;
@@ -567,7 +562,7 @@ void main() {
     final lock = lockOn(store);
     await lock.load();
     await lock.setPin('4821');
-    lock.lockNow();
+    await lock.lockNow();
     await pumpGate(tester, lock, ValueNotifier(0));
     for (final (key, c) in [(LogicalKeyboardKey.digit4, '4'), (LogicalKeyboardKey.digit8, '8'), (LogicalKeyboardKey.digit2, '2'), (LogicalKeyboardKey.digit9, '9')]) {
       await tester.sendKeyDownEvent(key, character: c);
@@ -588,7 +583,7 @@ void main() {
     final lock = lockOn(store);
     await lock.load();
     await lock.setPin('4821');
-    lock.lockNow();
+    await lock.lockNow();
     await pumpGate(tester, lock, ValueNotifier(0));
     for (var i = 0; i < 5; i++) {
       await type(tester, '0000');
@@ -640,7 +635,7 @@ void main() {
     expect(device.asked, 0);
     await type(tester, '4821');
     await lock.setBiometric(true);
-    lock.lockNow();
+    await lock.lockNow();
     await tester.pump();
     // Asked for as the lock comes up, and given: open.
     await tester.pump();
@@ -650,7 +645,7 @@ void main() {
     // Locked again while the cover is still going: whole again in that frame.
     await tester.pump(const Duration(milliseconds: 60));
     device.gives = false;
-    lock.lockNow();
+    await lock.lockNow();
     await tester.pump();
     expect(tester.widget<Opacity>(find.ancestor(of: find.byType(AppLockScreen), matching: find.byType(Opacity)).first).opacity, 1);
     await tester.pump();
@@ -663,7 +658,7 @@ void main() {
     device.asked = 1;
     // Put away: the lock stays, its key on the pad asks again, and the PIN still works.
     device.gives = false;
-    lock.lockNow();
+    await lock.lockNow();
     await tester.pump();
     await tester.pump();
     await tester.pump();
@@ -731,7 +726,7 @@ void main() {
     final lock = lockOn(store);
     await lock.load();
     await lock.setPin('4821');
-    lock.lockNow();
+    await lock.lockNow();
     await pumpGate(tester, lock, ValueNotifier(0));
     await tester.tap(find.byKey(const ValueKey('lock-forgot')));
     await tester.pump();

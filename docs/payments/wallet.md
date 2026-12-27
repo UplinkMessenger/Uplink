@@ -15,11 +15,12 @@ there. Not released; **it has not yet been run against WalletConnect's real rela
 | Part | Where | What |
 | --- | --- | --- |
 | The plugin | `lib/plugins/wallet.dart` | Its place in the Marketplace: off until added, what it adds, what it reaches |
-| Chains, coins, addresses | `lib/wallet/chains.dart` | Monad (143): MON and USDC on Monad; amounts as whole numbers; EIP-55 checksums |
-| The wallet | `lib/wallet/wallet.dart` | One connection a device, kept in the device's vault; connecting, sending, what waits for an answer |
-| WalletConnect | `lib/wallet/wc/` | `wc_relay.dart` the line to the relay, `wc_client.dart` pairing, the session and requests, `wc_crypto.dart` the sealing and the relay's token, `curve25519.dart` X25519 and Ed25519 |
-| The cards as words | `lib/wallet/pay_card.dart` | An ask, an address, a payment: each a message anyone can read |
-| Whether a card is true | `lib/wallet/payments.dart`, `lib/wallet/rpc.dart` | A payment looked up on its chain; friends' addresses and one's own |
+| Chains, coins, addresses | `native/core/src/money/{chain,amount}.rs`, `lib/wallet/chains.dart` | Monad (143): MON and USDC on Monad; amounts as whole numbers; EIP-55 checksums |
+| The wallet | `native/core/src/money/wallet.rs`, `lib/wallet/wallet.dart` | One connection a device, kept in the device's vault; connecting, sending, what waits for an answer |
+| WalletConnect | `native/core/src/money/connect.rs` | Pairing, the session and requests, the sealing and the relay's token; the app holds the line to the relay |
+| The cards as words | `native/core/src/money/cards.rs`, `lib/wallet/pay_card.dart` | An ask, an address, a payment: each a message anyone can read |
+| Whether a card is true | `native/core/src/money/{shown,book}.rs`, `lib/wallet/payments.dart` | A payment looked up on its chain; friends' addresses and one's own |
+| How a chain is asked | `lib/wallet/rpc.dart` | Through the relay, or straight |
 | The pages and the cards | `lib/ui/wallet/` | `wallet_screen.dart` connecting, `wallet_send.dart` sending, `wallet_cards.dart` the cards and the +'s choices |
 | In a conversation | `lib/ui/chat/thread.dart` (`_walletFriend`, `_walletCard`) | The + of a chat with a friend, and the cards drawn in both lists |
 | The project id | `tool/build/telegram-defines.mjs` | `WALLETCONNECT_PROJECT_ID` given to a release as it is built |
@@ -109,10 +110,8 @@ returns the transfer's hash (a payment link does not), and it works the same on 
 code).
 
 Its official Flutter kit would bring a tree of packages and native plugins into every build. The app adds none for
-it: `lib/wallet/wc/` is about 1,200 lines on what was already here (pointycastle's ChaCha20-Poly1305, HKDF and Keccak;
-the app's own WebSocket, `lib/net/hub_link.dart`), with X25519 and Ed25519 written on Dart's big integers and held to
-the RFCs' test vectors. They are not constant-time, which matters less here than usual: they are used once a pairing
-and once a connection, with keys that guard no money.
+it: `native/core/src/money/connect.rs` is written on the core's own ciphers and the app's own WebSocket
+(`lib/net/hub_link.dart`).
 
 ### The protocol, as built
 
@@ -269,8 +268,8 @@ app was closed, still writes its card when the answer is heard (within the five 
 
 Tried, in tests, against stand-ins that keep to the protocol as specified (`test/support/wallet_harness.dart`):
 
-- `test/wallet/wallet_curve25519_test.dart`: X25519 (RFC 7748), Ed25519 (RFC 8032), ChaCha20-Poly1305 (RFC 8439), HKDF, the
-  `did:key`, the relay's token.
+- `native/core/src/money/tests/connect.rs`: the sealing and the relay's token, held to recordings; and the protocol, with a
+  relay and a wallet written for it.
 - `test/wallet/wallet_connect_test.dart`: pairing and what it asks for, a refusal, a wallet with no account on Monad, the session
   kept and read back, a transfer approved, refused and answered late or while the app was closed, a line that drops
   while the person is in their wallet, the wallet ending the session.

@@ -1,6 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_core.dart';
+
+/// A core for a test of screens: its time begins at [start], and goes by as the test pumps.
+AppCore pumpedCore([DateTime? start]) {
+  final from = start ?? DateTime.now(), binding = TestWidgetsFlutterBinding.instance;
+  DateTime? began;
+  DateTime now() {
+    if (!binding.inTest) return from;
+    final at = binding.clock.now();
+    return from.add(at.difference(began ??= at));
+  }
+
+  return AppCore(now: now, timer: Timer.new);
+}
 
 /// A clock that stands still until a test lets time [pass], for the cores that go by it ([core]).
 class StillClock {

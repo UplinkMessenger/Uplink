@@ -4,8 +4,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' show Turns;
 
-import '../me/name_chain.dart';
+import '../app_core.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../plugins/pack/review.dart';
 import '../wallet/wallet.dart';
@@ -15,12 +16,8 @@ import '../wallet/wallet.dart';
 class TeamRoster extends ChangeNotifier {
   TeamRoster({Future<String> Function()? read, Stopwatch? age}) : _read = read ?? _direct, _age = age ?? Stopwatch();
   final Future<String> Function() _read;
-  static Future<String> _direct() async =>
-      await NameChain.direct().call('eth_call', [
-            {'to': TeamProtocol.contract, 'data': TeamProtocol.call},
-            'latest',
-          ])
-          as String;
+  static Future<String> _direct() =>
+      AppCore.use((seat) => seat.money((it, number) => it.chainRead(number: number, contract: TeamProtocol.contract, data: TeamProtocol.call)));
 
   List<String> _admins = const [];
   final Stopwatch _age;
@@ -44,7 +41,7 @@ class TeamRoster extends ChangeNotifier {
 
   Future<void> _refresh() async {
     try {
-      _admins = core.packTeam(await _read().timeout(NameChain.wait)) ?? (throw const FormatException());
+      _admins = core.packTeam(await _read().timeout(const Duration(seconds: 6))) ?? (throw const FormatException());
       _age
         ..reset()
         ..start();

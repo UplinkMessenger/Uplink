@@ -288,7 +288,7 @@ class _VpnWalletState extends State<_VpnWallet> {
                   ? 'Connect a wallet to sign for the VPN once.'.t
                   : again
                       ? 'Connect it again so it can sign.'.t
-                      : '${s.peer.name}${address == null ? '' : ' · ${shortAddress(address)}'}'),
+                      : '${s.name}${address == null ? '' : ' · ${shortAddress(address)}'}'),
           value: Text(own ? 'Built in'.t : (s == null || again ? 'Connect'.t : 'Connected'.t)),
           onPress: () => push<void>(context, (_) => WalletScreen(wallet: w)),
         ),

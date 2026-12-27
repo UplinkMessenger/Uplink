@@ -11,6 +11,7 @@ import 'package:ghost_messaging/ui/look/cosmetics_picker.dart' show wear;
 import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
 
+import '../../support/stardust_relay.dart' show noStardustRelay;
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
 
@@ -18,7 +19,7 @@ Finder _key(String id) => find.byKey(ValueKey(id));
 
 /// All checkout requests stop here. No signing key, wallet or network.
 class _Ledger extends StardustV2 {
-  _Ledger() : super(api: () => throw StateError('offline'));
+  _Ledger() : super(api: noStardustRelay);
   @override
   bool get on => true;
   final attempts = <(String, int)>[];
@@ -30,10 +31,10 @@ class _Ledger extends StardustV2 {
   Future<StardustSpent> buy(String item, int price) async {
     attempts.add((item, price));
     if (error case final failure?) throw failure;
-    if (!settles) return const StardustSpent(state: 'pending');
+    if (!settles) return const StardustSpent(done: false);
     final me = Me.instance;
     me.hear({'dir': 'souls', 'n': me.souls - price, 'owned': [...me.owned, item]});
-    return const StardustSpent(state: 'done');
+    return const StardustSpent(done: true);
   }
 }
 

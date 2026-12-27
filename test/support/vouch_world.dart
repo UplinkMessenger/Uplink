@@ -3,10 +3,14 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart' show pumpEventQueue;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/signer.dart';
 
+import 'stardust_relay.dart';
 import 'still_clock.dart';
 
 // For the vouches' tests (test/friends/vouches_test.dart, test/friends/vouches_screens_test.dart).
@@ -44,11 +48,15 @@ class VouchPort implements BuddiesPort, IntroductionPort {
   String recall(String key) => choices[key] ?? '';
   @override
   void remember(String key, String value) => choices[key] = value;
-  @override
-  Future<bool> allowsIntroduction(String id) async => false;
+
+  /// The relay that keeps its Stardust.
+  final relay = StardustRelay();
+
+  /// The core of its latest start.
+  late AppCore seat;
 
   /// Its friends, not started yet.
-  Buddies open() => Buddies(this, seat: world.clock.core());
+  Buddies open() => Buddies(this, seat: seat = world.clock.core()..stardust = StardustV2(api: relay.api(KeysSigner(keys))));
 
   /// The installs nothing sent reaches.
   final cut = <String>{};

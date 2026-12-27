@@ -14,6 +14,7 @@ import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/referral_page.dart';
 
+import '../../support/stardust_relay.dart' show noStardustRelay;
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
 
@@ -57,7 +58,7 @@ class _Prices extends PayToDm {
 }
 
 class _Spends extends StardustV2 {
-  _Spends() : super(api: () => throw StateError('No bridge in a widget test'));
+  _Spends() : super(api: noStardustRelay);
   final paid = <({String to, int amount, String token})>[];
   Object? reject;
   Completer<StardustSpent>? pending;
@@ -68,7 +69,7 @@ class _Spends extends StardustV2 {
     paid.add((to: to, amount: n, token: id));
     if (reject case final problem?) throw problem;
     if (pending != null) return pending!.future;
-    return const StardustSpent(state: 'done');
+    return const StardustSpent(done: true);
   }
 }
 
@@ -278,7 +279,7 @@ void main() {
     await tap(t, 'pay-to-reach');
     expect(find.text('Paying…'), findsOneWidget);
     await close(t);
-    spend.pending!.complete(const StardustSpent(state: 'done'));
+    spend.pending!.complete(const StardustSpent(done: true));
     await settle(t);
     expect(friends.calls, ['ask alice']);
     expect(friends.receipts, [spend.paid.single.token]);

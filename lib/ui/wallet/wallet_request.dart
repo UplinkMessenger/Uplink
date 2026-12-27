@@ -18,7 +18,6 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/pay_card.dart';
-import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
 import '../common/common.dart';
 import 'coin_icon.dart';
@@ -109,7 +108,7 @@ class _RequestCoinsScreenState extends State<RequestCoinsScreen> with WidgetsBin
       });
       return;
     }
-    WalletBook.instance.shared(to);
+    unawaited(wallet.book.shared(to));
     toast(context, 'Asked ${widget.name} for ${request.label}');
     Navigator.of(context).pop();
   }

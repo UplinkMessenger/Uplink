@@ -113,7 +113,6 @@ import 'l10n/words.dart';
 import 'store_build.dart';
 import 'net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
 import 'stardust/stardust_v2.dart';
-import 'stardust/pay_to_dm.dart';
 import 'vpn/vpn.dart' show Vpn;
 import 'ui/motion/motion.dart' show ThemeWash;
 
@@ -288,11 +287,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   if (!StoreBuild.on) {
     // Stardust on chain (lib/stardust/stardust_v2.dart): the Uplink wallet links itself once the relay says the chain is
     // the only ledger, and spends by signature are followed to the end.
-    // Friends are told which wallet is this account's own, so what they send can't be sent elsewhere by the relay.
-    StardustV2.instance.onLinkedHere = (chain, address) => unawaited(Buddies.instance.sayWallet(chain, address));
     StardustV2.instance.watch();
-    // Pay to DM me (GMFB-161): a paid request answered gives its Stardust back, or keeps it where it was blocked.
-    Buddies.onPaidAnswer = (id, pay, keep) => unawaited(keep ? PayToDm.instance.kept(id, pay) : PayToDm.instance.answered(id, pay));
   }
   // The app's lock (GMFB-46, lib/app_lock), read before the first page is drawn: with a PIN set the app opens locked.
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).

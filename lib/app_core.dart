@@ -9,6 +9,9 @@ import 'package:uplink_crypto/packet.dart';
 
 import 'app/searches.dart' show SearchHost;
 import 'account/records_host.dart';
+import 'agents/agents.dart' show AgentsHost;
+import 'app_lock/app_lock.dart' show LockHost;
+import 'vault/vault.dart' show VaultDevice;
 import 'app_state.dart';
 import 'chat/scheduled.dart';
 import 'chat/snooze.dart';
@@ -37,9 +40,10 @@ import 'standalone/chats.dart';
 import 'voice/calls_host.dart';
 import 'voice/channels.dart' show Voice;
 import 'voice/rooms_host.dart';
+import 'wallet/money_host.dart';
 
 class AppCore
-    with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost {
+    with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost, MoneyHost, LockHost, VaultDevice, AgentsHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
@@ -48,11 +52,18 @@ class AppCore
   /// What time it is: a test puts its own clock here.
   static DateTime Function() clock = DateTime.now;
 
+  /// The lock starts before the tunnel and before the first connection.
+  static AppCore beforeStart(AppState app) {
+    if (_of[app] case final has? when !has._ended) return has;
+    final chats = UsernameChats.app?.seat;
+    return _of[app] = chats == null || chats._hasRail ? AppCore() : chats;
+  }
+
   /// The device's core, which keeps the rail, the relays and the moves with [app]'s choices. It is the one with the
   /// conversations, where there are any.
   static AppCore of(AppState app) {
-    if (_of[app] case final has? when !has._ended) return has;
-    final chats = UsernameChats.app?.seat, core = _of[app] = chats == null || chats._hasRail ? AppCore() : chats;
+    final core = beforeStart(app);
+    if (core._hasRail) return core;
     void Function(String) keep(String name) => (value) => app.set(name, value);
     // No test reaches a relay.
     if (isUnderTest) core.askRelay = (_) async => null;
@@ -86,7 +97,10 @@ class AppCore
 
   /// The core itself, which each part of the app adds what it keeps to.
   @override
-  late final running = Core(this, now: _now ?? () => clock(), timer: _timer ?? _timersOf(Zone.current));
+  late final running = Core(this, now: now, timer: _timer ?? _timersOf(Zone.current));
+
+  /// Its clock.
+  DateTime now() => (_now ?? clock)();
   final DateTime Function()? _now;
   final Timer Function(Duration, void Function())? _timer;
 

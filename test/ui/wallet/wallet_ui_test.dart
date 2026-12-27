@@ -25,13 +25,12 @@ import 'package:ghost_messaging/ui/wallet/wallet_send.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/pay_card.dart';
 import 'package:ghost_messaging/wallet/payments.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
-import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 
 import '../../support/card_says.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/still_clock.dart';
 import '../../support/wallet_harness.dart';
 
 /// The Wallet plugin as it is drawn (lib/ui/wallet/, lib/plugins/wallet.dart): its place in Settings › Plugins, the page
@@ -63,7 +62,6 @@ class _NoBuddies implements BuddiesPort {
 void main() {
   testWidgets('wallet payments use Jewel for SDUST', (tester) async {
     final asset = WalletAsset.stardust;
-    if (asset == null) return;
     await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: Center(child: CoinIcon(asset, size: 26))));
     expect(tester.widget<StardustIcon>(find.byType(StardustIcon)).size, 26);
     expect(tester.widget<Image>(find.byType(Image)).image, StardustIcon.image);
@@ -78,9 +76,11 @@ void main() {
   late List<String> opened;
   final wallets = <Wallet>[];
 
-  Wallet make({bool phone = false, bool opens = true}) {
+  Wallet make({bool phone = false, bool opens = true, WcRelayConfig config = testConfig, AppState? app}) {
     final w = Wallet(
-      config: testConfig,
+      seat: pumpedCore(),
+      app: app,
+      config: config,
       vault: MemoryVault(),
       dial: relay.dial,
       phone: phone,
@@ -88,7 +88,8 @@ void main() {
         opened.add(url);
         return opens;
       },
-      rpc: (_) => chain.rpc,
+      post: (url, body) => chain.post(url, body),
+      words: () async => null,
       write: (address, words) async {
         written.add(words);
         return true;
@@ -99,8 +100,8 @@ void main() {
   }
 
   /// A wallet connected to the stand-in, the pairing made and settled.
-  Future<Wallet> connected(WidgetTester tester, {bool phone = false}) async {
-    final w = make(phone: phone);
+  Future<Wallet> connected(WidgetTester tester, {bool phone = false, AppState? app}) async {
+    final w = make(phone: phone, app: app);
     await w.startConnecting();
     theirs.pair(w.connectUri!);
     await tester.pump();
@@ -114,6 +115,7 @@ void main() {
   /// the relay let go of once no page holds it, a card's next look at its chain). The wallets themselves are shut once
   /// the test is over, outside its made-up time.
   Future<void> done(WidgetTester tester) async {
+    chain.settle(written);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 6));
   }
@@ -131,7 +133,7 @@ void main() {
   setUp(() {
     relay = FakeWcRelay();
     theirs = FakeWallet(relay);
-    chain = FakeChain(WalletChain.monad);
+    chain = FakeChain();
     written = [];
     opened = [];
   });
@@ -139,6 +141,7 @@ void main() {
   tearDown(() async {
     for (final w in wallets) {
       await w.shut();
+      await w.seat.running.end();
     }
     wallets.clear();
   });
@@ -152,17 +155,14 @@ void main() {
           Buddy(username: 'jules', id: 'jules-id', key: 'b', name: 'Jules'),
           Buddy(username: 'other', id: 'other-id', key: 'c', name: 'Other', state: 'in'),
         ];
-      final book = WalletBook.instance;
       final app = AppState();
       Buddies.instance = contacts;
-      WalletBook.instance = WalletBook(app: app)
-        ..learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       addTearDown(() {
         Buddies.instance = previous;
-        WalletBook.instance = book;
         contacts.dispose();
       });
-      final w = await connected(tester);
+      final w = await connected(tester, app: app);
+      await w.book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       await pumpScreen(
         tester,
         await loadSheet(tester),
@@ -217,7 +217,7 @@ void main() {
 
   testWidgets('a reused wallet card learns updates and its menu acts on the currently shown address', (tester) async {
     final w = await connected(tester);
-    final book = WalletBook();
+    final book = w.book;
     final text = ValueNotifier(false);
     final updated = ValueNotifier(false);
     addTearDown(text.dispose);
@@ -248,7 +248,7 @@ void main() {
               ),
               WalletAskCard(mine: false, friend: maya(), line: line),
               WalletPaymentCard(
-                card: WalletPayment(chain: WalletChain.monad, value: BigInt.one, to: shown, tx: txHash(2)),
+                card: paymentCard(value: BigInt.one, to: shown, tx: txHash(2)),
                 mine: false,
                 name: 'Maya',
                 checks: false,
@@ -301,8 +301,8 @@ void main() {
   });
 
   test('what a payment card says, by where it stands', () {
-    final card = WalletPayment(chain: WalletChain.monad, value: parseCoins('0.05')!, to: mayaAddress, tx: txHash(1), note: 'for the pizza');
-    final bare = WalletPayment(chain: WalletChain.monad, value: parseCoins('2')!, to: mayaAddress, tx: txHash(2));
+    final card = paymentCard(value: parseCoins('0.05')!, tx: txHash(1), note: 'for the pizza');
+    final bare = paymentCard(value: parseCoins('2')!, tx: txHash(2));
     expect(paymentCardWords(card, PaymentState.confirmed, mine: false, name: 'Maya'), (title: 'Maya sent you 0.05 MON on Monad', line: 'for the pizza'));
     expect(paymentCardWords(bare, PaymentState.confirmed, mine: true, name: 'Maya'), (title: 'You sent Maya 2 MON on Monad', line: 'Confirmed on Monad.'));
     expect(paymentCardWords(card, PaymentState.pending, mine: false, name: 'Maya'), (title: '0.05 MON on Monad from Maya', line: 'On its way. Waiting for Monad to confirm it.'));
@@ -323,14 +323,10 @@ void main() {
 
   testWidgets('the cards in a chat: a payment follows the chain, an address is remembered, an ask is answered', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final app = AppState();
-    // The test's own clock, moved with the test's made-up time.
-    var now = DateTime(2026, 11, 28, 12);
-    final payments = Payments(app: app, now: () => now, rpc: (_) => chain.rpc);
-    final book = WalletBook(app: app);
-    final paid = WalletPayment(chain: WalletChain.monad, value: parseCoins('0.05')!, to: myAddress, tx: txHash(1), note: 'for the pizza');
-    final onItsWay = WalletPayment(chain: WalletChain.monad, value: parseCoins('1')!, to: myAddress, tx: txHash(2));
-    final wrong = WalletPayment(chain: WalletChain.monad, value: parseCoins('9')!, to: myAddress, tx: txHash(3));
+    final Wallet(:payments, :book) = make();
+    final paid = paymentCard(value: parseCoins('0.05')!, to: myAddress, tx: txHash(1), note: 'for the pizza');
+    final onItsWay = paymentCard(value: parseCoins('1')!, to: myAddress, tx: txHash(2));
+    final wrong = paymentCard(value: parseCoins('9')!, to: myAddress, tx: txHash(3));
     chain.put(paid.tx, to: myAddress, value: paid.value, from: mayaAddress, block: 990);
     chain.put(onItsWay.tx, to: myAddress, value: onItsWay.value, from: mayaAddress);
     chain.put(wrong.tx, to: myAddress, value: BigInt.one, from: mayaAddress, block: 990);
@@ -370,7 +366,6 @@ void main() {
     expect(find.text('Maya says 0.05 MON on Monad was sent to you'), findsOneWidget);
     // The transfer that was on its way lands, and its card says so by itself.
     chain.put(onItsWay.tx, to: myAddress, value: onItsWay.value, from: mayaAddress, block: 997);
-    now = now.add(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
     await settle(tester);
     expect(cardSays('Maya sent you 1 MON on Monad'), findsOneWidget);
@@ -515,8 +510,7 @@ void main() {
 
   testWidgets('a build with no project id says a wallet can\'t be connected, and offers nothing that would dial', (tester) async {
     final sheet = await loadSheet(tester);
-    final w = Wallet(config: const WcRelayConfig(projectId: ''), vault: MemoryVault(), dial: relay.dial);
-    wallets.add(w);
+    final w = make(config: const WcRelayConfig(projectId: ''));
     await pumpScreen(tester, sheet, WalletScreen(wallet: w), AppState());
     await settle(tester);
     expect(find.byKey(const ValueKey('wallet-connect')), findsNothing);
@@ -529,7 +523,7 @@ void main() {
   testWidgets('the relay stays out of reach for a while: it is dialled again until it answers, and what the wallet said meanwhile is heard', (tester) async {
     final w = await connected(tester);
     w.hold();
-    final sending = w.send(chain: WalletChain.monad, to: mayaAddress, value: BigInt.one, address: '@maya');
+    final sending = w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya');
     await tester.pump();
     final id = theirs.requests.single.id;
     final dialled = relay.dialled.length;
@@ -545,20 +539,17 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
     expect(relay.dialled.length, dialled + 1);
-    expect(await sending, txHash(3));
+    expect((await sending).hash, txHash(3));
     w.release();
     await done(tester);
   });
 
   group('the page coins are sent from', () {
-    late WalletBook book;
-
     Widget page(Wallet w) => SendCoinsScreen(
           friend: 'maya-id',
           name: 'Maya',
           address: '@maya',
           wallet: w,
-          book: book,
           write: (words) async {
             written.add(words);
             return true;
@@ -572,11 +563,9 @@ void main() {
       await tester.scrollUntilVisible(find.byKey(const ValueKey('send-coins-send')), 300, scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
     }
 
-    setUp(() => book = WalletBook(app: AppState()));
-
     testWidgets('a confirmation expires when the recipient replaces their address', (tester) async {
       final w = await connected(tester);
-      book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      await w.book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       chain.balances[myAddress.toLowerCase()] = parseCoins('2')!;
       await pumpScreen(tester, await loadSheet(tester), page(w), AppState(), size: const Size(450, 1600));
       await settle(tester);
@@ -588,7 +577,7 @@ void main() {
       send(tester).onPress!();
       await settle(tester);
       expect(find.textContaining(mayaAddress), findsWidgets);
-      book.learn('maya-id', const WalletAddress(address: myAddress, chains: [143]), 200);
+      await w.book.learn('maya-id', const WalletAddress(address: myAddress, chains: [143]), 200);
       await tester.tap(find.text('Send 0.05 MON on Monad'));
       await settle(tester);
       expect(theirs.requests, isEmpty);
@@ -600,9 +589,8 @@ void main() {
 
     testWidgets('replacing the book unsubscribes from the previous one and follows subsequent updates', (t) async {
       final w = await connected(t);
-      final previous = book;
-      final next = WalletBook(app: AppState());
-      next.learn('maya-id', WalletAddress.on(OwnChain.chain, mayaAddress), 1);
+      final previous = w.book, next = make().book;
+      await next.learn('maya-id', WalletAddress(address: mayaAddress, chains: [OwnChain.chain.id]), 1);
       final replacement = ValueNotifier(false);
       addTearDown(replacement.dispose);
       await pumpScreen(
@@ -656,7 +644,7 @@ void main() {
       expect(find.byKey(const ValueKey('send-coins-amount')), findsNothing);
       tester.widget<SettingRow>(find.byKey(const ValueKey('send-coins-ask'))).onPress!();
       await settle(tester);
-      expect(WalletAsk.of(written.single), isNotNull);
+      expect(WalletCard.of(written.single), isA<WalletAsk>());
       expect(theirs.requests, isEmpty);
       await done(tester);
     });
@@ -664,7 +652,7 @@ void main() {
     testWidgets('an amount within what the wallet holds, asked once more with the whole address, approved in the wallet, and the card written', (tester) async {
       final h = await SpaceHarness.load(tester);
       final w = await connected(tester);
-      book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      await w.book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       chain.balances[myAddress.toLowerCase()] = parseCoins('1.5')!;
       await h.shoot(tester, page(w), 'wallet-send');
       await settle(tester);
@@ -708,8 +696,8 @@ void main() {
 
       theirs.answer(asked.id, txHash(7));
       await settle(tester);
-      final card = WalletPayment.of(written.single)!;
-      expect((card.chain, card.value, card.to, card.tx, card.note), (WalletChain.monad, parseCoins('0.05'), mayaAddress, txHash(7), 'for the pizza'));
+      final card = WalletCard.of(written.single)! as WalletPayment;
+      expect((card.asset.chain, card.value, card.to, card.tx, card.note), (WalletChain.monad, parseCoins('0.05'), mayaAddress, txHash(7), 'for the pizza'));
       expect(find.byType(SendCoinsScreen), findsNothing, reason: 'back in the chat');
       await done(tester);
     });
@@ -717,8 +705,8 @@ void main() {
     testWidgets('on Monad, on a phone: the wallet is brought forward once, and a no there sends nothing', (tester) async {
       final sheet = await loadSheet(tester);
       final w = await connected(tester, phone: true);
-      chain = FakeChain(WalletChain.monad)..balances[myAddress.toLowerCase()] = parseCoins('100')!;
-      book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      chain = FakeChain()..balances[myAddress.toLowerCase()] = parseCoins('100')!;
+      await w.book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       await pumpScreen(tester, sheet, page(w), AppState());
       await settle(tester);
       tester.widget<Pick>(find.descendant(of: find.byKey(const ValueKey('send-coins-asset-143')), matching: find.byType(Pick))).onPress();
@@ -750,9 +738,9 @@ void main() {
     testWidgets('USDC on Monad: chosen under Monad, said with its network every time, the fee in MON', (tester) async {
       final h = await SpaceHarness.load(tester);
       final w = await connected(tester);
-      chain = FakeChain(WalletChain.monad);
+      chain = FakeChain();
       chain.tokens[WalletAsset.usdcMonad.contract!.toLowerCase()] = {myAddress.toLowerCase(): BigInt.from(100000000)};
-      book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      await w.book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       await h.shoot(tester, page(w), 'wallet-send-usdc');
       await settle(tester);
       expect(find.text('ON ETHEREUM'), findsNothing);
@@ -780,7 +768,7 @@ void main() {
       expect(((asked.params as List).single as Map)['to'], WalletAsset.usdcMonad.contract);
       theirs.answer(asked.id, txHash(5));
       await settle(tester);
-      final card = WalletPayment.of(written.single)!;
+      final card = WalletCard.of(written.single)! as WalletPayment;
       expect(card.asset, WalletAsset.usdcMonad);
       expect(written.single.split('\n').first, 'I sent you 25 USDC on Monad.');
       await done(tester);
@@ -789,7 +777,7 @@ void main() {
     testWidgets('the friend\'s address on Monad: MON and USDC on it are offered, and what isn\'t an amount can\'t be sent', (tester) async {
       final sheet = await loadSheet(tester);
       final w = await connected(tester);
-      book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      await w.book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       await pumpScreen(tester, sheet, page(w), AppState());
       await settle(tester);
       expect(find.byKey(const ValueKey('send-coins-asset-143')), findsOneWidget);
@@ -804,7 +792,7 @@ void main() {
     testWidgets('stopping the wait says coins may still go, and an approval afterwards still writes the card', (tester) async {
       final sheet = await loadSheet(tester);
       final w = await connected(tester);
-      book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      await w.book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
       chain.balances[myAddress.toLowerCase()] = parseCoins('3')!;
       await pumpScreen(tester, sheet, page(w), AppState());
       await settle(tester);
@@ -822,7 +810,7 @@ void main() {
       theirs.answer(theirs.requests.single.id, txHash(9));
       await settle(tester);
       // Written by the wallet itself, into the conversation the transfer was for.
-      expect(WalletPayment.of(written.single)!.tx, txHash(9));
+      expect((WalletCard.of(written.single)! as WalletPayment).tx, txHash(9));
       await done(tester);
     });
   });
@@ -852,20 +840,18 @@ void main() {
         }
       });
       Buddies.instance = Buddies(_NoBuddies())..all = [Buddy(username: 'maya', id: mayaKeys.id, key: base64Encode(mayaKeys.publicKey), name: 'Maya')];
-      ChainRpc.post = chain.post;
-      ChainRpc.forget();
-      Payments.instance = Payments();
-      WalletBook.instance = WalletBook();
-    });
-    tearDown(() {
-      Buddies.instance = null;
-      ChainRpc.forget();
+      final before = Wallet.instance;
+      Wallet.instance = make();
+      addTearDown(() {
+        Buddies.instance = null;
+        Wallet.instance = before;
+      });
     });
 
     Map<String, Object?> message(int id, String body, {bool outgoing = false}) =>
         {'id': id, 'kind': 'sms', 'address': '@maya', 'body': body, 'date': DateTime(2026, 11, 28, 12, id).millisecondsSinceEpoch, 'outgoing': outgoing, 'state': outgoing ? 'sent' : 'received', 'read': true};
 
-    final paid = WalletPayment(chain: WalletChain.monad, value: parseCoins('0.05')!, to: myAddress, tx: txHash(1));
+    final paid = paymentCard(value: parseCoins('0.05')!, to: myAddress, tx: txHash(1));
 
     testWidgets('with the plugin added: the + offers coins and an address, and the wallet\'s messages are cards checked against the chain', (tester) async {
       final sheet = await loadSheet(tester);
@@ -885,7 +871,7 @@ void main() {
       expect(find.textContaining('Wallet payment:'), findsNothing, reason: 'the cards, not their words');
       expect(find.textContaining('Wallet address:'), findsNothing);
       expect(find.textContaining('Wallet ask:'), findsNothing);
-      expect(WalletBook.instance.of(mayaKeys.id)!.card.address, mayaAddress, reason: 'kept under the friend\'s own id');
+      expect(Wallet.instance.book.of(mayaKeys.id)!.card.address, mayaAddress, reason: 'kept under the friend\'s own id');
       // The wallet in the message bar opens its panel.
       tester.widget<IconTap>(find.byKey(const ValueKey('composer-wallet'))).onPressed!();
       await settle(tester);

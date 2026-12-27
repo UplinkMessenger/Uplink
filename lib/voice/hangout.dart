@@ -969,7 +969,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// In a paid circle where posts cost: the receipt for the post with an id, or nothing in it where that one is free; null
   /// where this device's balance doesn't hold one more. Null itself where there is nothing to pay.
-  Map<String, Object?>? Function(String id)? stamp;
+  FutureOr<Map<String, Object?>?> Function(String id)? stamp;
 
   Future<bool> send(String text, {List<Mention> mentions = const [], SpaceReply? reply, String? thread}) => sendWith(text: text, mentions: mentions, reply: reply, thread: thread);
 
@@ -1010,7 +1010,7 @@ class HangoutRoom extends ChangeNotifier {
     if (stamp case final stamp? when facts().paid) {
       // A receipt counts as spent once it is made, so none is for what would not be said.
       if (!await _does((core) => core.roomMaySay(_number, jsonEncode(draft)))) return false;
-      final paid = stamp(id);
+      final paid = await stamp(id);
       if (paid == null) return false;
       if (paid.isNotEmpty) draft['pr'] = paid;
     }
@@ -1202,13 +1202,15 @@ class HangoutRoom extends ChangeNotifier {
       case 'sms?' || 'sms#':
         onSignal?.call(from, said);
       case 'sync?':
-        final revoked = AgentsManager.instance.revocations.take(100);
-        if (revoked.isNotEmpty) unawaited(signal({'t': 'agrevs', 'to': from, 'r': [for (final it in revoked) it.toJson()]}));
+        unawaited(AgentsManager.instance.told().then((revoked) {
+          if (!_isOver && revoked.isNotEmpty) unawaited(signal({'t': 'agrevs', 'to': from, 'r': [for (final it in revoked) it.toJson()]}));
+        }));
       case 'agrev' || 'agrevs':
         final all = said['r'] is List ? said['r'] as List : [said['r']];
         final revoked = [for (final it in all.take(100)) ?AgentRevocation.fromJson(it)];
-        final news = revoked.where((it) => said['t'] == 'agrevs' || it.principalId == from).where(AgentsManager.instance.hearRevocation).toList();
-        if (news.isNotEmpty) notifyListeners();
+        unawaited(Future.wait(revoked.where((it) => said['t'] == 'agrevs' || it.principalId == from).map(AgentsManager.instance.hearRevocation)).then((news) {
+          if (!_isOver && news.contains(true)) notifyListeners();
+        }));
       case final word when blendWords.contains(word):
         onBlend?.call(from, said);
     }

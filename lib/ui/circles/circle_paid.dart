@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
@@ -36,8 +37,8 @@ import 'new_circle.dart' show circlePeople;
 
 part 'circle_pass_ui.dart';
 
-/// Whether paid circles are offered on this device: not on iOS, and only once the CirclePass is on the chain.
-bool get paidCirclesHere => !StoreBuild.on && !const CircleDevice().restrictPayments && OwnChain.circlePass != null && WalletAsset.stardust != null;
+/// Whether paid circles are offered on this device: not on iOS.
+bool get paidCirclesHere => !StoreBuild.on && !const CircleDevice().restrictPayments;
 
 /// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
 /// the sheet and again before the wallet can submit the approved call.
@@ -99,9 +100,9 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
   void initState() {
     super.initState();
     _reset(widget.circle.manifest.pay);
-    _paidPosts = Look(Listenable.merge([Voice.instance.messageChanges, PaidPosts.instance.receiptChanges]), () {
+    _paidPosts = Look(Listenable.merge([Voice.instance.messageChanges, Circles.instance.paid.receipts]), () {
       final pay = (Circles.instance.bySeed(widget.circle.seed) ?? widget.circle).manifest.pay;
-      return pay == null ? const [] : PaidPosts.instance.toCollect(pay);
+      return pay == null ? const [] : Circles.instance.paid.toCollect(pay);
     }, () => setState(() {}));
   }
 
@@ -154,16 +155,8 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       return null;
     }
     final was = _was;
-    return CirclePay(
-      owner: wallet,
-      // The same tag where the same wallet set it before: time bought stays bought.
-      tag: was != null && was.owner.toLowerCase() == wallet.toLowerCase() ? was.tag : CirclePay.newTag(),
-      chain: OwnChain.chain.id,
-      contract: OwnChain.circlePass!,
-      price: price,
-      periodDays: days,
-      postPrice: post,
-    );
+    // The same tag where the same wallet set it before: time bought stays bought.
+    return CirclePay.make(owner: wallet, tag: was != null && sameAddress(was.owner, wallet) ? was.tag : null, price: price, days: days, postPrice: post);
   }
 
   /// Keep the same preview on a narrow phone and beside the form on desktop.
@@ -285,17 +278,8 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       _said = null;
     });
     try {
-      // On the chain first, from the owner's wallet: payments go by what it says there. Free again: its terms taken
-      // away there (no payee), so nothing more can be paid.
-      await wallet.callOwn(
-        asset: WalletAsset.stardust!,
-        contract: pay.contract,
-        data: PassCalls.setTermsCall(pay, free ? '0x0000000000000000000000000000000000000000' : own.address),
-        to: pay.contract,
-        value: BigInt.zero,
-        call: 'terms',
-        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name, unchanged),
-      );
+      // On the chain first, from the owner's wallet: payments go by what it says there.
+      await Circles.instance.paid.setTerms(pay, free: free, (q) => _approveCircleCall(mounted ? context : null, q, c.name, unchanged));
       final ok = await Circles.instance.setPay(c, free ? null : pay);
       if (mounted) {
         setState(() {
@@ -312,8 +296,8 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 
   String _nameOf(Circle c, String id) => circlePeople(c).where((p) => p.id == id).firstOrNull?.name ?? (id.length > 8 ? '${id.substring(0, 8)}…' : id);
 
-  /// Brings [r], [id]'s newest receipt, to the CirclePass: its payee (this wallet) is paid what it adds.
-  Future<void> _collect(CirclePay pay, String id, SpendReceipt r) async {
+  /// Brings the newest receipt of someone's posts to the CirclePass: its payee (this wallet) is paid what it adds.
+  Future<void> _collect(CirclePay pay, core.PassReceipt receipt) async {
     final wallet = Wallet.instance, c = widget.circle;
     final own = wallet.own;
     if (own == null || _busy) return;
@@ -326,16 +310,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       _said = null;
     });
     try {
-      await wallet.callOwn(
-        asset: WalletAsset.stardust!,
-        contract: pay.contract,
-        data: PassCalls.collectCall(pay, id, r),
-        to: pay.contract,
-        value: BigInt.zero,
-        call: 'collect',
-        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name, current),
-      );
-      PaidPosts.instance.collected(pay, id, r.wallet, receipt: r);
+      await Circles.instance.paid.collect(c.seed, receipt, (q) => _approveCircleCall(mounted ? context : null, q, c.name, current));
       if (mounted) setState(() => _said = 'Collected. It reaches your wallet in a few seconds.'.t);
     } on WalletError catch (e) {
       if (mounted) setState(() => _said = e.message);
@@ -352,7 +327,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     // The owner alone: they name where payments go, and sign the terms (review M-3).
     final edit = Circles.instance.signer?.id == c.manifest.ownerId;
     final pay = c.manifest.pay;
-    final collect = pay == null || !pay.billsPosts ? const <({String id, SpendReceipt r})>[] : PaidPosts.instance.toCollect(pay);
+    final collect = pay == null || !pay.billsPosts ? const <core.PassReceipt>[] : Circles.instance.paid.toCollect(pay);
     if (StoreBuild.on) return const SizedBox.shrink();
     if (!paidCirclesHere || widget.device.restrictPayments) {
       return SettingsCallout(
@@ -504,12 +479,12 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
               if (collect.isEmpty) const SettingRowBox(child: Tr('Nothing to collect yet.')),
               for (final x in collect)
                 SettingRow(
-                  key: ValueKey('circle-paid-collect-${x.id}-${x.r.wallet}'),
+                  key: ValueKey('circle-paid-collect-${x.id}-${x.wallet}'),
                   icon: AppIcon(Lucide.arrowDownToLine, size: 18),
                   label: _nameOf(c, x.id),
-                  hint: Text('Up to {n} Stardust in all'.tf({'n': stardustWords(x.r.total)})),
+                  hint: Text('Up to {n} Stardust in all'.tf({'n': stardustWords(BigInt.parse(x.total))})),
                   disabled: _busy,
-                  onPress: _busy ? null : () => unawaited(_collect(pay, x.id, x.r)),
+                  onPress: _busy ? null : () => unawaited(_collect(pay, x)),
                 ),
             ],
           ),
@@ -572,67 +547,33 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
   bool _busy = false;
   String? _said;
 
-  /// Lets the pass take [cost] where it may not already, then runs [call] (the payment) for [cost].
-  Future<void> _pay(CirclePay pay, BigInt cost, String data) async {
+  /// Buys [n] times what the circle sells, or puts in for so many posts.
+  Future<void> _pay(CirclePay pay, int n) async {
     final wallet = Wallet.instance, own = wallet.own;
-    final cs = Circles.instance, member = Circles.instance.signer?.id;
+    final cs = Circles.instance, member = cs.signer?.id;
     if (own == null || _busy || member == null || !paidCirclesHere) return;
-    final circle = widget.circle, reading = widget.reading;
-    final before = PaidAccess.instance.heldUntil(pay, member) ?? 0;
-    final deposit = reading ? PaidAccess.instance.heldAccount(pay, member, own.address)?.deposited : null;
-    if (reading && deposit == null) {
+    if (widget.reading && cs.paid.account(pay, member, own.address) == null) {
       setState(() => _said = 'Checking balance…'.t);
       return;
     }
-    bool current() => mounted && wallet.own?.address == own.address && cs.signer?.id == member && cs.bySeed(widget.circle.seed)?.manifest.pay == pay;
+    final seed = widget.circle.seed, name = widget.circle.name;
+    bool current() => mounted && wallet.own?.address == own.address && cs.signer?.id == member && cs.bySeed(seed)?.manifest.pay == pay;
     if (!current()) return;
     setState(() {
       _busy = true;
       _said = null;
     });
-    final name = widget.circle.name;
+    void say(String words) {
+      if (mounted) setState(() => _said = words);
+    }
+
+    Future<bool> approve(OwnSendQuote quote) => _approveCircleCall(mounted ? context : null, quote, name, current);
+    void sent() => say('Payment submitted. Waiting for confirmation…'.t);
     try {
-      final asset = WalletAsset.stardust!;
-      await wallet.callOwn(
-        asset: asset,
-        contract: OwnChain.stardustToken!,
-        data: PassCalls.approveCall(pay.contract, cost),
-        to: pay.contract,
-        value: cost,
-        call: 'allow',
-        approve: (q) => _approveCircleCall(mounted ? context : null, q, name, current),
-      );
-      if (!current()) {
-        if (mounted) setState(() => _said = 'Access changed. Review the current terms.'.t);
-        return;
-      }
-      await wallet.callOwn(
-        asset: asset,
-        contract: pay.contract,
-        data: data,
-        to: pay.contract,
-        value: cost,
-        call: 'pay',
-        approve: (q) => _approveCircleCall(mounted ? context : null, q, name, current),
-      );
-      if (mounted) setState(() => _said = 'Payment submitted. Waiting for confirmation…'.t);
-      final me = member;
-      // Read again until the chain has it, then the circle's key asked for at once.
-      var confirmed = false;
-      for (var i = 0; i < 10 && !confirmed; i++) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        if (reading) {
-          final account = await PaidAccess.instance.account(pay, me, own.address, fresh: true).catchError((_) => PassAccount.none);
-          confirmed = account.open && account.deposited >= deposit! + cost;
-        } else {
-          final until = await PaidAccess.instance.until(pay, me, fresh: true).catchError((_) => 0);
-          confirmed = until == -1 || (until > before && until * 1000 > PaidAccess.instance.clock());
-        }
-      }
-      if (confirmed) cs.askKeyAgain(circle);
-      if (mounted) setState(() => _said = confirmed ? 'Access updated.'.t : 'Still waiting for confirmation. Check your wallet before paying again.'.t);
+      final there = widget.reading ? await cs.paid.deposit(seed, n, approve, sent) : await cs.paid.buy(seed, n, approve, sent);
+      say(there ? 'Access updated.'.t : 'Still waiting for confirmation. Check your wallet before paying again.'.t);
     } on WalletError catch (e) {
-      if (mounted) setState(() => _said = e.message);
+      say(e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -665,7 +606,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
             key: ValueKey('paid-buy-$n'),
             quiet: n != 1,
             icon: Lucide.ticket,
-            onPressed: _busy ? null : () => unawaited(_pay(pay, cost, PassCalls.buyCall(pay, me, n, cost))),
+            onPressed: _busy ? null : () => unawaited(_pay(pay, n)),
             label: pay.forever
                 ? 'Pay {n} Stardust'.tf({'n': stardustWords(cost)})
                 : pay.periodDays * n == 1
@@ -682,7 +623,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
             key: ValueKey('paid-deposit-$n'),
             quiet: n != 10,
             icon: Lucide.ticket,
-            onPressed: _busy ? null : () => unawaited(_pay(pay, cost, PassCalls.depositCall(pay, me, cost))),
+            onPressed: _busy ? null : () => unawaited(_pay(pay, n)),
             label: '{posts} posts for {n} Stardust'.tf({'posts': '$n', 'n': stardustWords(cost)}),
           ),
         );
@@ -734,14 +675,14 @@ class _PostBalancesSectionState extends State<PostBalancesSection> {
   @override
   void initState() {
     super.initState();
-    PaidAccess.instance.addListener(_changed);
     Circles.instance.addListener(_changed);
+    Circles.instance.paid.balances.addListener(_changed);
   }
 
   @override
   void dispose() {
-    PaidAccess.instance.removeListener(_changed);
     Circles.instance.removeListener(_changed);
+    Circles.instance.paid.balances.removeListener(_changed);
     super.dispose();
   }
 
@@ -749,31 +690,19 @@ class _PostBalancesSectionState extends State<PostBalancesSection> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _run(Circle c, CirclePay pay, String data, String call, String done) async {
-    final wallet = Wallet.instance, own = wallet.own, me = Circles.instance.signer?.id;
+  /// Asks for what is left in [c]; or [take], once it may be had, takes it.
+  Future<void> _run(Circle c, CirclePay pay, String done, {required bool take}) async {
+    final wallet = Wallet.instance, own = wallet.own, cs = Circles.instance, me = cs.signer?.id;
     if (own == null || me == null || _busy) return;
     setState(() {
       _busy = true;
       _said = null;
     });
+    bool current() => wallet.own?.address == own.address && cs.signer?.id == me && cs.bySeed(c.seed)?.manifest.pay == pay;
     try {
-      await wallet.callOwn(
-        asset: WalletAsset.stardust!,
-        contract: pay.contract,
-        data: data,
-        to: pay.contract,
-        value: BigInt.zero,
-        call: call,
-        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name,
-            () => wallet.own?.address == own.address && Circles.instance.signer?.id == me && Circles.instance.bySeed(c.seed)?.manifest.pay == pay),
-      );
-      if (mounted) setState(() => _said = done);
-      for (var i = 0; i < 10; i++) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        final was = PaidAccess.instance.heldAccount(pay, me, own.address);
-        final now = await PaidAccess.instance.account(pay, me, own.address, fresh: true).catchError((_) => PassAccount.none);
-        if (was == null || was.leavingAt != now.leavingAt || was.epoch != now.epoch) break;
-      }
+      await cs.paid.takeOut(c.seed, take: take, (q) => _approveCircleCall(mounted ? context : null, q, c.name, current), () {
+        if (mounted) setState(() => _said = done);
+      });
     } on WalletError catch (e) {
       if (mounted) setState(() => _said = e.message);
     } finally {
@@ -785,31 +714,30 @@ class _PostBalancesSectionState extends State<PostBalancesSection> {
   Widget build(BuildContext context) {
     final own = Wallet.instance.own, me = Circles.instance.signer?.id;
     if (!paidCirclesHere || own == null || me == null) return const SizedBox.shrink();
-    final now = PaidAccess.instance.clock() ~/ 1000;
+    final paid = Circles.instance.paid;
     final rows = <Widget>[];
     for (final c in Circles.instance.all) {
       if (widget.seed != null && widget.seed != c.seed) continue;
       final pay = c.manifest.pay;
       if (pay == null || !pay.billsPosts) continue;
-      final a = PaidAccess.instance.heldAccount(pay, me, own.address);
-      final b = a == null ? null : takeBackOf(a, now);
+      final a = paid.account(pay, me, own.address);
+      final b = a == null ? null : paid.takeBack(a);
       if (b == null) continue;
-      final rest = b.rest;
+      final rest = BigInt.parse(b.rest);
       final key = 'wallet-post-balance-${c.seed.substring(0, 8)}';
       if (b.open) {
-        final left = PaidPosts.instance.left(pay, me, own.address) ?? rest;
         rows.add(
           SettingRow(
             key: ValueKey(key),
             icon: AppIcon(Lucide.ticket, size: 18),
             label: c.name,
-            hint: Text('{n} Stardust left for posts'.tf({'n': stardustWords(left)})),
+            hint: Text('{n} Stardust left for posts'.tf({'n': stardustWords(BigInt.parse(a!.left))})),
             value: const Tr('Take back'),
             disabled: _busy,
-            onPress: _busy ? null : () => unawaited(_run(c, pay, PassCalls.leaveCall(pay, me), 'leave', 'Asked. The rest is yours to take back in a week.'.t)),
+            onPress: _busy ? null : () => unawaited(_run(c, pay, take: false, 'Asked. The rest is yours to take back in a week.'.t)),
           ),
         );
-      } else if (b.waiting) {
+      } else if (!b.ready) {
         final days = b.days;
         rows.add(
           SettingRow(
@@ -832,9 +760,7 @@ class _PostBalancesSectionState extends State<PostBalancesSection> {
             hint: Text('{n} Stardust is ready to come back'.tf({'n': stardustWords(rest)})),
             value: const Tr('Take it'),
             disabled: _busy,
-            onPress: _busy
-                ? null
-                : () => unawaited(_run(c, pay, PassCalls.withdrawCall(pay, me), 'takeback', 'Taken back. It reaches your wallet in a few seconds.'.t)),
+            onPress: _busy ? null : () => unawaited(_run(c, pay, take: true, 'Taken back. It reaches your wallet in a few seconds.'.t)),
           ),
         );
       }

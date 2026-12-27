@@ -7,10 +7,9 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
-import 'package:ghost_messaging/wallet/wc/curve25519.dart';
-import 'package:ghost_messaging/wallet/wc/wc_client.dart';
 
 import '../support/vpn_harness.dart';
+import '../support/wallet_crypto.dart' show X25519;
 import '../support/wallet_harness.dart';
 
 /// Uplink's VPN as the app runs it (lib/vpn/vpn.dart), against a stand-in authority and node that
@@ -34,7 +33,7 @@ void main() {
   }
 
   Future<Wallet> connected() async {
-    final w = Wallet(config: testConfig, vault: walletVault, dial: relay.dial, open: (_) async => true, rpc: (c) => FakeChain(c).rpc, write: (_, _) async => true);
+    final w = Wallet(config: testConfig, vault: walletVault, dial: relay.dial, open: (_) async => true, post: FakeChain().post, write: (_, _) async => true);
     wallets.add(w);
     await w.startConnecting();
     theirs.pair(w.connectUri!);
@@ -230,7 +229,7 @@ void main() {
     await v.turnOn();
     expect(v.problem!.code, 'permission');
 
-    final none = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => FakeChain(c).rpc, write: (_, _) async => true);
+    final none = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, post: FakeChain().post, write: (_, _) async => true);
     wallets.add(none);
     tunnel.allow = true;
     final nobody = make(none);
@@ -306,15 +305,19 @@ void main() {
     expect(theirs.requests.single.params, ['0x68656c6c6f', myAddress]);
     theirs.onRequest = (chain, method, params) => const FakeWalletRefusal(5101, 'Unsupported method.');
     await expectLater(w.signMessage('hello'), throwsA(isA<WalletError>().having((e) => e.reconnect, 'reconnect', isTrue)));
-    expect(w.session!.allows(WcClient.signMethod), isTrue);
+    expect(w.session, isNotNull);
   });
 
-  test('the methods a session was approved with are kept; one kept from before has none', () async {
-    final w = await connected();
-    final kept = WcSession.fromJson(w.session!.toJson())!;
-    expect(kept.methods, ['eth_sendTransaction', 'personal_sign']);
-    final old = Map<String, Object?>.of(w.session!.toJson())..remove('m');
-    expect(WcSession.fromJson(old)!.allows('personal_sign'), isFalse);
+  test('the methods a session was approved with are kept; one kept from before has none, and is to be connected again', () async {
+    await connected();
+    final kept = jsonDecode(walletVault.kept!) as Map<String, dynamic>, session = kept['session'] as Map<String, dynamic>;
+    expect(session.remove('m'), ['eth_sendTransaction', 'personal_sign']);
+    final old = Wallet(config: testConfig, vault: MemoryVault()..kept = jsonEncode(kept), dial: relay.dial, open: (_) async => true, post: FakeChain().post, write: (_, _) async => true);
+    wallets.add(old);
+    await old.load();
+    expect(old.session, isNotNull);
+    await expectLater(old.signMessage('hello'), throwsA(isA<WalletError>().having((e) => e.reconnect, 'reconnect', isTrue)));
+    expect(theirs.requests, isEmpty);
   });
 
   test('the core\'s tunnel (Uplink alone): no prompt; up starts it and sends the app through its proxy as one user, '

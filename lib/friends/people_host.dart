@@ -76,12 +76,6 @@ mixin PeopleHost implements core.Host {
   Future<String> heldName() async => _port is _AppBuddiesPort ? await Me.instance.heldName() ?? '' : throw const _Nobody();
 
   @override
-  Future<bool> mayIntroduce() async => switch ((_port, _people._me)) {
-    (final IntroductionPort port, final me?) => port.allowsIntroduction(me.id),
-    _ => false,
-  };
-
-  @override
   Future<bool> handingOver() async => switch (_port) {
     final BuddiesMine port => port.handingOver,
     _ => false,
@@ -115,8 +109,6 @@ mixin PeopleHost implements core.Host {
         count(UsageEvent.friendEstablished, {'direction': 'incoming'});
       case .blocked:
         count(UsageEvent.blocked);
-      case .paidBack || .paidKept:
-        Buddies.onPaidAnswer?.call(id, what, news == .paidKept);
       case .plays:
         GameActivities.instance.heard(id, what.isEmpty ? null : jsonDecode(what));
     }

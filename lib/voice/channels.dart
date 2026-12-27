@@ -24,7 +24,6 @@ import '../wallet/wallet.dart' show Wallet;
 import '../app/keys.dart';
 import '../app/sounds.dart';
 import '../circles/circles.dart';
-import '../circles/paid_circle.dart' show PaidPosts;
 import '../circles/claude.dart' show ClaudeHost;
 import '../circles/sms_space.dart';
 import '../circles/gathering_alerts.dart';
@@ -1208,7 +1207,7 @@ class Voice extends ChangeNotifier {
   List<Listenable> _circleNews = const [];
   void _hearCircles() {
     if (_circleNews.isNotEmpty) return;
-    _circleNews = [Circles.instance, Wallet.instance, PaidPosts.instance.access, PaidPosts.instance.balanceChanges];
+    _circleNews = [Circles.instance, Wallet.instance, Circles.instance.paid.balances];
     for (final it in _circleNews) {
       it.addListener(_circlesChanged);
     }

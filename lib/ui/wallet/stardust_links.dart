@@ -27,8 +27,7 @@ String shortHex(String hex) => hex.length <= 14 ? hex : '${hex.substring(0, 6)}â
 /// The section: [held] (what [address] holds, if given), [tx] (the last transaction this page sent, if any), [address]
 /// (the person's wallet, if any), then the token and the bridge.
 class StardustChainLinks extends StatelessWidget {
-  const StardustChainLinks({super.key, this.chain = StardustChain.monadTestnet, this.address, this.tx, this.held, this.open});
-  final StardustChain chain;
+  const StardustChainLinks({super.key, this.address, this.tx, this.held, this.open});
   final String? address, tx;
 
   /// How much Stardust [address] holds, as said (`900 SDUST`): a row of its own, opening the wallet's Stardust.
@@ -44,7 +43,7 @@ class StardustChainLinks extends StatelessWidget {
     // Hashes and addresses read left to right in every language.
     Widget hex(String s) => Directionality(textDirection: TextDirection.ltr, child: Text(shortHex(s), style: mono));
     final link = AppIcon(Lucide.externalLink, size: 16, color: t.color('app-ink-3'));
-    final tokenPage = chain.tokenPage, holdings = address == null ? null : chain.holdingsPage(address!);
+    final chain = StardustChain.chain, holdings = address == null ? null : StardustChain.holdingsPage(address!);
     return PaneSection(
       key: const ValueKey('stardust-links'),
       title: 'Stardust on {network}'.tf({'network': chain.name}),
@@ -81,24 +80,22 @@ class StardustChainLinks extends StatelessWidget {
             value: link,
             onPress: () => _go(holdings),
           ),
-        if (tokenPage != null)
-          SettingRow(
-            key: const ValueKey('stardust-link-token'),
-            icon: const StardustIcon(),
-            label: 'Stardust token contract',
-            hint: hex(chain.token!),
-            value: link,
-            onPress: () => _go(tokenPage),
-          ),
-        if (chain.bridge != null)
-          SettingRow(
-            key: const ValueKey('stardust-link-bridge'),
-            icon: AppIcon(LucideMore.landmark, size: 18),
-            label: 'Stardust bridge contract',
-            hint: const Tr('Mints Stardust against the vouchers Uplink signs when you withdraw.'),
-            value: link,
-            onPress: () => _go(chain.addressPage(chain.bridge!)),
-          ),
+        SettingRow(
+          key: const ValueKey('stardust-link-token'),
+          icon: const StardustIcon(),
+          label: 'Stardust token contract',
+          hint: hex(StardustChain.token),
+          value: link,
+          onPress: () => _go(StardustChain.tokenPage),
+        ),
+        SettingRow(
+          key: const ValueKey('stardust-link-bridge'),
+          icon: AppIcon(LucideMore.landmark, size: 18),
+          label: 'Stardust bridge contract',
+          hint: const Tr('Mints Stardust against the vouchers Uplink signs when you withdraw.'),
+          value: link,
+          onPress: () => _go(chain.addressPage(StardustChain.bridge)),
+        ),
       ],
     );
   }

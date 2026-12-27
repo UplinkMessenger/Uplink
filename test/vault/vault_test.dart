@@ -47,13 +47,19 @@ class _Port extends Fake implements BuddiesPort {
 }
 
 class _RemoteStore implements VaultStore {
-  Json data = Vault.empty();
+  VaultKept data = (record: null, file: null);
   @override
-  Future<Json> load(String account) async => data;
+  Future<VaultKept> load(String account) async => data;
   @override
-  Future<void> commit(Json document) async {
-    data = document;
+  Future<void> commit(int slot, Uint8List sealed, String record) async {
+    data = (file: sealed, record: record);
   }
+
+  @override
+  Future<String?> read() async => data.record;
+
+  @override
+  Future<void> delete(int slot) async {}
 
   @override
   Future<void> close() async {}
@@ -64,7 +70,8 @@ class _ClosingStore extends _RemoteStore {
   int closes = 0;
 
   @override
-  Future<void> commit(Json document) async => throw const FileSystemException();
+  Future<void> commit(int slot, Uint8List sealed, String record) async =>
+      throw const FileSystemException();
 
   @override
   Future<void> close() {
@@ -123,6 +130,41 @@ void main() {
     },
   );
   Future<Vault> open(String id) => Vault.unlock(id, store(), now: () => now);
+
+  // Two running devices. Hand over only the packets they actually sent on the link.
+  final replies = <String, Json>{};
+  Future<DeliveryView> readShare(
+    Vault owner,
+    String grant,
+    String peer, {
+    bool verified = true,
+  }) async {
+    final viewer = await Vault.unlock(peer, _RemoteStore(), now: () => now);
+    final outgoing = Completer<Json>();
+    final client = VaultExchange(
+      viewer,
+      (_) => true,
+      (_, packet) async => outgoing.complete(packet),
+    );
+    final host =
+        owner.exchange ??
+        VaultExchange(owner, (_) => true, (_, packet) async {
+          if (packet['op'] == 'reply') replies[packet['request']] = packet;
+        });
+    try {
+      final result = client.request(owner.account, grant);
+      result.ignore();
+      final request = await outgoing.future;
+      if (verified) await host.receive(peer, request);
+      await owner.settled;
+      final reply = replies.remove(request['request']);
+      if (reply == null) client.close();
+      if (reply != null) await client.receive(owner.account, reply);
+      return await result;
+    } finally {
+      await viewer.close();
+    }
+  }
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('vault-test-');
@@ -209,15 +251,9 @@ void main() {
       var v = await open(owner);
       await v.save(secret);
       final g = await v.share(secret.id, bob, Lifetime.day, once: true);
-      Future<DeliveryView> read() => v.redeem(g.id, bob, verified: () => true);
-      await expectLater(
-        v.redeem(g.id, eve, verified: () => true),
-        deniedAccess,
-      );
-      await expectLater(
-        v.redeem(g.id, bob, verified: () => false),
-        deniedAccess,
-      );
+      Future<DeliveryView> read() => readShare(v, g.id, bob);
+      await expectLater(readShare(v, g.id, eve), deniedAccess);
+      await expectLater(readShare(v, g.id, bob, verified: false), deniedAccess);
       final both = await Future.wait(
         List.generate(2, (_) async {
           try {
@@ -240,7 +276,7 @@ void main() {
     await v.save(secret);
     final g = await v.share(secret.id, bob, Lifetime.short, once: true);
     fail = true;
-    await expectLater(v.redeem(g.id, bob, verified: () => true), deniedAccess);
+    await expectLater(readShare(v, g.id, bob), deniedAccess);
     expect(v.closed, isTrue);
     expect(v.items, isEmpty);
     await v.close();
@@ -252,21 +288,22 @@ void main() {
   test(
     'collection membership follows edits and independent shares expire or revoke',
     () async {
-      final v = await open(owner);
+      var v = await open(owner);
       final folder = await v.createFolder('House');
       await v.save(secret);
       final a = Secret('Guest', SecretKind.pin, '', '111111', folder: folder);
       await v.save(a);
       final g = await v.share(folder, bob, Lifetime.short, collection: true);
       final e = await v.share(folder, eve, Lifetime.forever, collection: true);
-      Future<DeliveryView> read(Grant g) =>
-          v.redeem(g.id, g.peer, verified: () => true);
+      Future<DeliveryView> read(Grant g) => readShare(v, g.id, g.peer);
       expect((await read(g)).items.single.value, '111111');
       await v.save(
         Secret('Guest', SecretKind.pin, '', '222222', id: a.id, folder: folder),
       );
       expect((await read(g)).items.single.value, '222222');
+      await v.close();
       now += 600000;
+      v = await open(owner);
       await expectLater(read(g), deniedAccess);
       expect((await read(e)).items.single.value, '222222');
       await v.revoke(e.id);
@@ -295,13 +332,16 @@ void main() {
       ) async {
         traffic.add(packet);
       });
+      final sent = Completer<void>();
       final bobWire = VaultExchange(other, (id) => id == owner, (
         peer,
         packet,
       ) async {
         traffic.add(packet);
+        sent.complete();
       });
       final result = bobWire.request(owner, grant.id);
+      await sent.future;
       final request = traffic.single;
       await aliceWire.receive(eve, request);
       verified = false;
@@ -323,21 +363,35 @@ void main() {
       await bobWire.receive(eve, reply);
       await bobWire.receive(owner, reply);
       expect((await result).items.single.value, password);
-      final replay = bobWire.request(owner, grant.id);
-      await bobWire.receive(owner, reply);
-      await bobWire.receive(owner, {
+      bobWire.close();
+      await other.close();
+      final fresh = await open(bob);
+      final sentAgain = Completer<void>();
+      final again = VaultExchange(
+        fresh,
+        (id) => id == owner,
+        (_, packet) async {
+          traffic.add(packet);
+          sentAgain.complete();
+        },
+      );
+      final replay = again.request(owner, grant.id);
+      await sentAgain.future;
+      await again.receive(owner, reply);
+      await again.receive(owner, {
         ...reply,
         'request': traffic.last['request'],
       });
+      final asked = traffic.last;
       await v.revoke(grant.id);
-      await aliceWire.receive(bob, traffic.last);
-      expect(traffic, hasLength(3));
+      await aliceWire.receive(bob, asked);
+      expect(traffic.where((it) => it['op'] != 'changed'), hasLength(3));
       final done = expectLater(replay, deniedAccess);
-      bobWire.close();
+      again.close();
       await done;
       aliceWire.close();
       await v.close();
-      await other.close();
+      await fresh.close();
     },
   );
 
@@ -639,7 +693,7 @@ void main() {
     final store = _ClosingStore();
     final account = newVaultId();
     final vault = await Vault.unlock(account, store);
-    final host = VaultHost(AppState(), vault, () => true, (_, _) {}, () {});
+    final host = VaultHost(AppState(), vault, () => true, (_) {}, () {});
     await expectLater(vault.createFolder('Example'), deniedAccess);
     expect(vault.closed, isTrue);
     host.close();
@@ -1028,10 +1082,12 @@ void main() {
       );
       await board.start();
       final owner = await Vault.unlock(friend.id, _RemoteStore());
+      var dropNotices = true;
       final exchange = VaultExchange(owner, (id) => id == viewer.id, (
         id,
         data,
       ) async {
+        if (data['op'] == 'changed' && dropNotices) return;
         await board.send(
           viewer,
           Envelope(kind: 'vault.v1', body: data, ack: false),
@@ -1107,6 +1163,7 @@ void main() {
       await tap('Reveal secret');
       expect(find.text('456789'), findsOneWidget);
       // An edit notification must clear an open preview immediately.
+      dropNotices = false;
       await owner.save(
         Secret(
           'Side door',
@@ -1117,22 +1174,22 @@ void main() {
           folder: folder,
         ),
       );
-      await exchange.changed(grant);
       await waitForEntry(tester, 'Reveal secret');
       expect(find.text('456789'), findsNothing);
       expect(find.text(second.value), findsNothing);
       expect(find.text('555555'), findsNothing);
       // Two notices before the next response invalidate the open preview.
       subscription.pause();
-      await exchange.changed(grant);
+      await exchange.deliver(viewer.id, {'op': 'changed', 'grant': grant.id});
       await tester.pump();
-      await exchange.changed(grant);
+      await exchange.deliver(viewer.id, {'op': 'changed', 'grant': grant.id});
       await waitForEntry(tester, 'Access changed. Unlock to check again.');
       expect(find.text('Reveal secret'), findsNothing);
       subscription.resume();
       await waitForCleanup(tester, VaultHost.waitForClose(viewer.id));
       await tap('Unlock Vault');
       await waitForEntry(tester, 'Reveal secret');
+      dropNotices = true;
       await owner.revoke(grant.id);
       // Simulate a lost revocation notification and subsequent request timeout.
       await tester.pump(const Duration(seconds: 11));

@@ -1213,7 +1213,7 @@ void main() {
 
       // Locked while away.
       _leave(tester);
-      lock.lockNow();
+      await lock.lockNow();
       await tester.pump(const Duration(seconds: 1));
       _return(tester);
       expect(engine.forTopic(_name), isEmpty);
@@ -1230,7 +1230,7 @@ void main() {
       expect(_hits(engine), hasLength(7));
       expect(_hits(engine), await _afresh(tester, app));
       // And locked with the window in front.
-      lock.lockNow();
+      await lock.lockNow();
       expect(engine.forTopic(_name), isEmpty);
       await _looked(tester, engine);
       expect(engine.forTopic(_name), isEmpty);

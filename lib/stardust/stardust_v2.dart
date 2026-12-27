@@ -1,36 +1,25 @@
-/// Stardust with the chain as the only ledger (Stardust v2). The relay's side is its `/stardust`
-/// routes; the contracts are UplinkMessenger/contracts src/StardustV2.sol.
-///
-/// - **Linking.** The built-in Uplink wallet (lib/wallet/own_wallet.dart) links itself to the account, one
-///   personal-sign and no prompt, on any device with the recovery words, once the relay says v2 is on and no wallet is
-///   linked ([autoLink]). The account's Stardust kept by the relay moves to it then. Where another wallet is linked,
-///   nothing can be spent from here until this one is linked instead ([link], one press).
-/// - **Spending and sending.** The shop, VPN data and Stardust sent to a friend: the relay is asked
-///   (`POST /stardust/spend`), its typed data checked (lib/stardust/stardust_typed.dart: this wallet's, the token and
-///   chain this build knows, the amount the person was shown, the thing asked for, and for a send the wallet the friend
-///   signed as theirs), the EIP-712 digest signed with the built-in wallet's key,
-///   handed back (`POST /stardust/sign`), and followed until the chain has made it final: the websocket's
-///   `stardust-spent`, or `POST /stardust/spent` asked now and then. No fee sheet: the relay pays the network's fee, and
-///   what the person approved is what is spent.
-/// - **Old relays.** Where the relay says nothing of v2 (no `chain` in the souls message), the old routes are used as
-///   before (the websocket's `shop-buy`, `/souls/send`, `/vpn/buy`); where one of those says `chain`, this is.
+/// Stardust, as the core has it (native/core/src/money/stardust): linking the built-in wallet to the account, spending
+/// from it with the relay paying the network's fee, and, where the relay itself still counts Stardust, moving it to the
+/// wallet and back. Said here are the words for what went wrong.
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' show MoneyNo, StardustOn;
 
+import '../app_core.dart';
 import '../l10n/words.dart';
 import '../me/chain_stardust.dart';
 import '../me/me.dart';
-import '../wallet/chains.dart' show OwnChain;
+import '../wallet/money_host.dart';
 import '../wallet/own_wallet.dart';
 import '../wallet/wallet.dart';
 import 'stardust_bridge_api.dart';
-import 'stardust_chain.dart';
-import 'stardust_typed.dart';
 
-/// Why a spend or a send didn't go, in words for the person; [code] is the relay's name for it, or the app's own.
+/// Why something with Stardust didn't go, in words for the person; [code] is the relay's name for it, or the app's own.
 class StardustSpendError implements Exception {
   const StardustSpendError(this.code, this.message);
   final String code;
@@ -42,8 +31,7 @@ class StardustSpendError implements Exception {
   String toString() => message;
 }
 
-/// The words for each refusal of a spend or a send: the relay's codes (`/stardust/spend`, `/stardust/sign`) and the
-/// app's own.
+/// The words for each refusal of a spend or a send: the relay's codes and the app's own.
 String stardustSpendWords(String code) => switch (code) {
   'no_wallet' => 'Link your Uplink wallet first. It links itself on a device that has your recovery words.'.t,
   'friend_wallet' => 'The relay named a different wallet from the one your friend\'s app says is theirs. Nothing was sent.'.t,
@@ -69,308 +57,219 @@ String stardustSpendWords(String code) => switch (code) {
   'no_price' => 'They don\'t take paid first messages.'.t,
   'dm_open' => 'Your first message to them is still waiting for an answer.'.t,
   'settled' => 'That was answered already.'.t,
-  _ => StardustMoveError.wordsFor(code),
+  _ => stardustMoveWords(code),
 };
 
-/// A spend or a send as it ended here: "done" (final on the chain), or "sent" (handed to the chain and not yet heard of
-/// as final: it shows once it is). [owned]: the piece was theirs already, and nothing was spent.
+/// The words where Stardust is to go to the wallet or come back from it.
+String stardustMoveWords(String code) => switch (code) {
+  'off' => 'Stardust can\'t be moved to a wallet on this relay yet.'.t,
+  'chain_only' => 'Your Stardust is in your wallet already.'.t,
+  'amount' => 'Withdraw a whole number of Stardust, within the limits.'.t,
+  'no_wallet' => 'Link your Uplink wallet first.'.t,
+  'wallet_new' => 'Your wallet was linked recently. Stardust can be withdrawn to it a week after it was linked.'.t,
+  'young' => 'Your account is too new to withdraw Stardust yet.'.t,
+  'no_phone' => 'Verify your phone number to withdraw Stardust.'.t,
+  'phone_new' => 'Your phone number was verified recently. Withdrawing opens a month after.'.t,
+  'moved' => 'Your account moved to new keys recently. Withdrawing opens again three days after.'.t,
+  'blocked' => 'Stardust can\'t be sent to that wallet.'.t,
+  'day_limit' => 'That\'s all you can withdraw today.'.t,
+  'month_limit' => 'That\'s all you can withdraw this month.'.t,
+  'all_today' => 'Withdrawals are full for today. Try again tomorrow.'.t,
+  'not_free' => 'Not enough of your Stardust can be withdrawn. Gifts stay in the app, and earnings wait 30 days.'.t,
+  'paused' => 'Withdrawals are paused while something is checked. Your Stardust is safe; try again later.'.t,
+  'no_name' => 'Claim a username first.'.t,
+  'too_many_codes' => 'You have several deposits waiting already. Try again in an hour.'.t,
+  'bad_wallet' => 'Your wallet\'s signature didn\'t check out.'.t,
+  'rate_limited' => 'Too many at once. Try again in a while.'.t,
+  'bad_signature' => 'The app\'s signature didn\'t check out. Make sure your clock is right, then try again.'.t,
+  'no_identity' => 'Sign in to move Stardust.'.t,
+  'unreachable' => 'The relay can\'t be reached right now.'.t,
+  'bad_voucher' => 'The relay\'s answer wasn\'t a voucher for your wallet. Nothing was withdrawn.'.t,
+  _ => 'The relay didn\'t do it.'.t,
+};
+
+/// A spend or a send as it ended here: final on the chain ([done]), or handed to it and not heard of as final yet, which
+/// shows once it is. [owned]: the piece was theirs already, and nothing was spent.
 class StardustSpent {
-  const StardustSpent({required this.state, this.tx, this.ask, this.owned = false});
-  final String state;
-  final String? tx, ask;
-  final bool owned;
-  bool get done => state == 'done';
+  const StardustSpent({required this.done, this.tx = '', this.owned = false});
+  final bool done, owned;
+  final String tx;
 }
 
 class StardustV2 extends ChangeNotifier {
-  StardustV2({Me? me, Wallet? wallet, StardustBridgeApi Function()? api, DateTime Function()? now, Future<void> Function(Duration)? wait, this.every = const Duration(seconds: 2), this.tries = 30})
-    : _me = me,
-      _walletGiven = wallet,
-      _apiMake = api ?? StardustBridgeApi.live,
-      _now = now ?? DateTime.now,
-      _wait = wait ?? Future<void>.delayed;
+  StardustV2({Me? me, Wallet? wallet, StardustBridgeApi? api}) : _me = me, _wallet = wallet, _api = api;
 
   static StardustV2 instance = StardustV2();
 
   final Me? _me;
-  final Wallet? _walletGiven;
-  final StardustBridgeApi Function() _apiMake;
-  final DateTime Function() _now;
-  final Future<void> Function(Duration) _wait;
-
-  /// How often a spend is asked after, and how many times, before it is left to show once final.
-  final Duration every;
-  final int tries;
-
+  final Wallet? _wallet;
+  final StardustBridgeApi? _api;
   Me get me => _me ?? Me.instance;
-  Wallet get wallet => _walletGiven ?? Wallet.instance;
+  Wallet get wallet => _wallet ?? Wallet.instance;
+  StardustBridgeApi get api => _api ?? StardustBridgeApi.live();
 
-  StardustBridgeApi? _apiHad;
-  String? _apiFor;
+  /// The core that it runs in.
+  late final AppCore seat = wallet.seat..stardust = this;
+  String _signedIn = '';
 
-  /// The relay asked, made again when the account's id changes.
-  StardustBridgeApi get api {
-    final a = _apiHad;
-    if (a != null && (_walletGiven != null || a.me == _apiFor)) return a;
-    final made = _apiMake();
-    _apiFor = made.me;
-    return _apiHad = made;
+  /// What the core says of it, from the first time that is asked for on.
+  core.StardustNow? get now {
+    _hears ??= seat.running.stardust().listen((it) {
+      _now = it;
+      notifyListeners();
+    });
+    return _now;
   }
 
-  /// What the relay says of Stardust on chain; null where v2 is off there.
-  ChainStardust? get chain => me.chain;
+  core.StardustNow? _now;
+  StreamSubscription<Object?>? _hears, _hearsSpent;
 
-  /// Whether the chain is the only ledger at this account's relay.
-  bool get on => chain != null;
-
-  OwnWallet? get own => wallet.own;
-
-  /// Whether this device's Uplink wallet is the one linked: spends can be signed here.
-  bool get linkedHere => chain?.linkedTo(own?.address) ?? false;
-
-  /// Whether another wallet is linked than this device's Uplink wallet, which could be linked instead.
-  bool get otherLinked => chain?.wallet != null && own != null && !linkedHere;
-
-  StardustV2Info? _info;
-
-  /// The chain with v2's contracts, for its explorer's pages: v1's where the relay hasn't named them yet.
-  StardustChain get onChain => on ? stardustChainWith(token: chain!.token, bridge: _info?.bridge) : StardustChain.monadTestnet;
-
-  bool _linking = false;
-  bool get linking => _linking;
-  String? _triedFor;
-  DateTime? _triedAt;
-  StreamSubscription<Map<String, dynamic>>? _heardSub;
-
-  /// Starts following the account: links the Uplink wallet itself when it's due, and hears spends end.
+  /// Follows the account from here on: the built-in wallet links itself to one that has none, and Stardust can be spent.
   void watch() {
-    if (_heardSub != null) return;
-    _heardSub = me.stardustSpent.stream.listen(_heard);
-    me.addListener(_changed);
-    wallet.addListener(_changed);
-    _changed();
+    if (_hearsSpent != null) return;
+    _hearsSpent = me.stardustSpent.stream.listen((it) => unawaited(seat.running.stardustSpent(jsonEncode(it))));
+    _hears ?? now;
+    seat.running.add(core.CorePart(begin: (_) => _say(again: true)));
+    me.addListener(_say);
+  }
+
+  String? _said;
+
+  /// Tells the core what the relay says of the account's Stardust.
+  void _say({bool again = false}) {
+    final it = chain, said = it == null ? '' : core.stardustKept(it);
+    if (said == _said && !again) return;
+    _said = said;
+    _signIn();
+    unawaited(seat.running.stardustSaid(said));
+    if (it != null && it.wallet == null) unawaited(wallet.load());
+    notifyListeners();
+  }
+
+  void _signIn() {
+    final id = api.me;
+    if (id.isNotEmpty && id != _signedIn) unawaited(seat.running.signedIn(_signedIn = id));
   }
 
   @override
   void dispose() {
-    unawaited(_heardSub?.cancel());
-    _heardSub = null;
-    me.removeListener(_changed);
-    wallet.removeListener(_changed);
+    unawaited(_hears?.cancel());
+    unawaited(_hearsSpent?.cancel());
+    me.removeListener(_say);
     super.dispose();
   }
 
-  /// Told this account's wallet each time it is seen linked here, this device holding its key: friends are told it is
-  /// theirs (lib/main.dart; Buddies.sayWallet).
-  void Function(int chain, String address)? onLinkedHere;
+  /// What the relay says of Stardust on chain; null where it counts Stardust itself.
+  ChainStardust? get chain => me.chain;
 
-  void _changed() {
-    notifyListeners();
-    if (linkedHere) onLinkedHere?.call(chain!.chain, own!.address);
-    unawaited(autoLink());
-  }
+  /// Whether the chain alone says who has what.
+  bool get on => chain != null;
 
-  /// Links the Uplink wallet with no prompt, where v2 is on, the account has no wallet linked, and this device has the
-  /// recovery words: true where it did. Tried once in ten minutes for each wallet.
-  Future<bool> autoLink() async {
-    final c = chain;
-    if (c == null || c.wallet != null || _linking) return false;
-    final now = _now();
+  OwnWallet? get own => wallet.own;
+
+  /// Whether this device's wallet is the account's, so that Stardust can be spent here; or the account has another.
+  bool get linkedHere => now?.linkedHere ?? false;
+  bool get otherLinked => now?.linkedElsewhere ?? false;
+  bool get linking => now?.linking ?? false;
+
+  /// Has the core ask the relay for something.
+  Future<T> ask<T>(Future<void> Function(core.Core it, int number) what) async {
+    _signIn();
     try {
-      await wallet.load();
-    } catch (_) {}
-    final address = own?.address;
-    if (address == null || chain?.wallet != null) return false;
-    if (_triedFor == address && _triedAt != null && now.difference(_triedAt!) < const Duration(minutes: 10)) return false;
-    _triedFor = address;
-    _triedAt = now;
-    try {
-      // GET /stardust's `v2`: what says the relay takes a wallet linked for the chain to hold Stardust.
-      if ((_info = await api.v2()) == null) return false;
-      await link();
-      return true;
-    } catch (_) {
-      return false;
+      return await seat.money(what);
+    } on MoneyFault catch (it) {
+      throw StardustSpendError.of(it.no == MoneyNo.stardust ? it.said : 'unreachable');
     }
   }
 
-  /// Links this device's Uplink wallet to the account (in place of another, where one is linked): what was moved to
-  /// it. Throws a [StardustSpendError] where it couldn't.
-  Future<int> link() async {
-    final o = own;
-    if (o == null) throw StardustSpendError.of('no_own_wallet');
-    if (_linking) return 0;
-    _linking = true;
-    notifyListeners();
-    try {
-      final r = await api.linkWith(o.address, o.signText);
-      // The relay says the account's Stardust afresh (the wallet, what moved): asked for at once.
-      me.askSouls();
-      return r.moved;
-    } on StardustMoveError catch (e) {
-      throw StardustSpendError(e.code, e.code == 'bad_wallet' || e.code == 'unreachable' ? e.message : stardustSpendWords(e.code));
-    } finally {
-      _linking = false;
-      notifyListeners();
-    }
+  /// Links this device's wallet to the account, in place of another where one is linked: when it may be withdrawn to,
+  /// and how much moved to it.
+  Future<({int ready, int moved})> link() async {
+    await wallet.load();
+    return ask((it, number) => it.stardustLink(number));
   }
 
   /// Buys [item] (`<kind>:<id>`, the shop's) for [price], the price shown.
-  Future<StardustSpent> buy(String item, int price) => spend({'kind': 'shop', 'item': item}, n: price);
+  Future<StardustSpent> buy(String item, int price) => _spend(StardustOn.piece, item, price);
 
   /// Buys [gb] more VPN data for [price], under [id] (32 hex), the name the relay buys it once by.
-  Future<StardustSpent> buyVpn(int gb, int price, String id) => spend({'kind': 'vpn', 'gb': gb, 'id': id}, n: price);
+  Future<StardustSpent> buyVpn(int gb, int price, String id) => _spend(StardustOn.data, id, price, gigabytes: gb);
 
-  /// Sends [n] to [to] (an Uplink id), under [id] (32 hex); [wallet] the one they signed as theirs, where they did: a
-  /// relay that names another is refused.
-  Future<StardustSpent> send(String to, int n, String id, {String? wallet}) => spend({'kind': 'send', 'to': to, 'n': n, 'id': id}, n: n, to: wallet);
+  /// Sends [n] to [to] (an Uplink id), under [id]; [wallet] the one they signed as theirs, where they did: a relay that
+  /// names another is refused.
+  Future<StardustSpent> send(String to, int n, String id, {String? wallet}) => _spend(StardustOn.gift, id, n, to: to, wallet: wallet);
 
-  /// What the relay's hold wallet takes, where it takes tips and paid first messages; null where it doesn't, or until
-  /// [holdInfo] has asked.
-  StardustHoldInfo? get hold => _info?.hold;
+  /// Tips [n] for the message whose hash is [m] (tips.dart), written by [to]: to the relay's hold wallet, which pays it
+  /// on less Uplink's share.
+  Future<StardustSpent> tip(String to, int n, String id, String m) => _spend(StardustOn.tip, id, n, to: to, of: m);
 
-  /// Asks the relay what its hold wallet takes: null where tips and paid first messages are off there.
-  Future<StardustHoldInfo?> holdInfo() async {
+  /// Pays [n] for a first message to reach [to], a stranger who asks it: held by the relay until they answer (back to
+  /// this wallet) or block it (theirs).
+  Future<StardustSpent> payToReach(String to, int n, String id) => _spend(StardustOn.firstMessage, id, n, to: to);
+
+  Future<StardustSpent> _spend(StardustOn on, String id, int count, {String to = '', String? wallet, String of = '', int gigabytes = 0}) async {
+    watch();
+    await this.wallet.load();
+    _signIn();
+    final what = (on: on, id: id, to: to, wallet: wallet, of: of, gigabytes: gigabytes);
     try {
-      return (_info ??= await api.v2())?.hold;
-    } catch (_) {
+      return StardustSpent(done: true, tx: await seat.money((it, number) => it.stardustSpend(number: number, what: what, count: count)));
+    } on MoneyFault catch (it) {
+      return switch (it.no) {
+        MoneyNo.owned => const StardustSpent(done: true, owned: true),
+        MoneyNo.underway => StardustSpent(done: false, tx: it.said),
+        MoneyNo.stardust => throw StardustSpendError.of(it.said),
+        _ => throw StardustSpendError.of('unreachable'),
+      };
+    }
+  }
+
+  /// On what terms the relay takes tips and paid first messages; null where it takes none, and until it is asked.
+  core.Hold? get hold => now?.hold;
+  Future<core.Hold?> holdInfo() async {
+    try {
+      await ask<String>((it, number) => it.stardustHold(number));
+    } on StardustSpendError {
       return null;
     }
+    return hold;
   }
 
-  /// Tips [n] for the message whose hash is [m] (lib/stardust/tips.dart), written by [to] (an Uplink id), under [id] (32
-  /// hex): signed to the relay's hold wallet, which pays it on less Uplink's share (GMFB-161).
-  Future<StardustSpent> tip(String to, int n, String id, String m) => spend({'kind': 'tip', 'to': to, 'n': n, 'id': id, 'm': m}, n: n);
+  /// All that the relay says of the account's Stardust, its badges and what it owns, as the souls message says it.
+  Future<Map<String, dynamic>> account() async => jsonDecode(await ask((it, number) => it.stardustAccount(number))) as Map<String, dynamic>;
 
-  /// Pays [n] for a first message to reach [to], a stranger who asks it, under [id]: held by the relay's hold wallet
-  /// until they answer (back to this wallet) or block it (theirs).
-  Future<StardustSpent> payToReach(String to, int n, String id) => spend({'kind': 'dm', 'to': to, 'n': n, 'id': id}, n: n);
+  // Where the relay counts Stardust: out of the app to the wallet, and back.
 
-  /// Asks the relay for [what], checks what it asks to be signed against [n], [what] (and [to] for a send), signs it and
-  /// follows it to the chain. Throws a [StardustSpendError] where it didn't go.
-  Future<StardustSpent> spend(Map<String, Object?> what, {required int n, String? to}) async {
-    if (!linkedHere) {
-      if (own == null) throw StardustSpendError.of('no_own_wallet');
-      if (otherLinked) throw StardustSpendError.of('other_wallet');
-      if (!await autoLink() && !linkedHere) throw StardustSpendError.of('no_wallet');
-    }
-    final o = own!;
-    StardustV2Info? info;
+  /// How the account stands there; null until [readStanding].
+  core.StandingSeen? get standing => now?.standing;
+  Future<void> readStanding() => ask<String>((it, number) => it.stardustStanding(number));
+
+  /// Each gives the hash of the wallet's transaction, once [approve] says yes to it.
+  Future<String> withdraw(int count, Approve approve) => _move((it, number) => it.stardustWithdraw(number, count), approve);
+  Future<String> claim(core.VoucherSeen voucher, Approve approve) => _move((it, number) => it.stardustClaim(number, voucher.id), approve);
+  Future<String> deposit(int count, Approve approve) => _move((it, number) => it.stardustDeposit(number, count), approve);
+
+  Future<String> _move(Future<void> Function(core.Core it, int number) what, Approve approve) async {
+    await wallet.load();
+    _signIn();
     try {
-      info = _info ??= await api.v2();
-    } on StardustMoveError catch (e) {
-      throw StardustSpendError.of(e.code);
-    }
-    if (info == null) throw StardustSpendError.of('off');
-    // The token and chain this build knows, which the relay's GET /stardust and its souls message must name too (the
-    // contracts' audit, 2026-12-11, L7).
-    final c = chain;
-    if (info.chain != StardustChain.monadTestnet.id || (c != null && (c.chain != info.chain || !_sameAddress(c.token, info.token))) || !_sameAddress(info.token, OwnChain.stardustToken!)) throw StardustSpendError.of('bad_ask');
-    for (var round = 0; ; round++) {
-      final StardustAsk ask;
-      try {
-        ask = await api.spend(what);
-      } on StardustMoveError catch (e) {
-        // Already theirs: nothing spent, and it shows as theirs.
-        if (e.code == 'owned') {
-          me.askSouls();
-          return const StardustSpent(state: 'done', owned: true);
-        }
-        throw StardustSpendError.of(e.code);
-      }
-      final kind = what['kind'];
-      final held = kind == 'tip' || kind == 'dm';
-      // A tip or a paid first message goes to the hold wallet GET /stardust named, and nowhere else.
-      if (held && info.hold == null) throw StardustSpendError.of('off');
-      final send = kind == 'send' || held;
-      final name = kind == 'shop' ? 'shop:${what['item']}' : '$kind:${what['id']}';
-      final wrong = ask.n != n ? 'amount' : ask.typed.problemFor(wallet: o.address, chain: info.chain, token: info.token, n: n, what: name, send: send, to: held ? info.hold!.wallet : to, now: _now());
-      if (wrong != null) throw StardustSpendError.of(wrong == 'to' && !held ? 'friend_wallet' : 'bad_ask');
-      final String sig;
-      try {
-        sig = o.signDigestHex(ask.typed.digest);
-      } on WalletError catch (e) {
-        throw StardustSpendError('no_own_wallet', e.message);
-      }
-      try {
-        final r = await api.sign(ask.ask, sig);
-        notifyListeners();
-        return await _follow(ask.ask, r.tx);
-      } on StardustMoveError catch (e) {
-        // Another spend took the nonce first: asked again once, with the next.
-        if (e.code == 'stale' && round == 0) continue;
-        throw StardustSpendError.of(e.code);
-      }
+      return await Wallet.paying(() => seat.money(what, approve: approve));
+    } on MoneyFault catch (it) {
+      throw StardustSpendError(it.said, stardustMoveWords(it.said));
     }
   }
-
-  static bool _sameAddress(String a, String b) => a.toLowerCase() == b.toLowerCase();
-
-  /// What the websocket said of each spend lately, by its ask.
-  final Map<String, Map<String, dynamic>> _said = {};
-  final Map<String, Completer<Map<String, dynamic>>> _waiting = {};
-
-  void _heard(Map<String, dynamic> m) {
-    final ask = m['ask'];
-    if (ask is! String) return;
-    _said[ask] = m;
-    if (_said.length > 32) _said.remove(_said.keys.first);
-    final w = _waiting.remove(ask);
-    if (w != null && !w.isCompleted) w.complete(m);
-  }
-
-  /// Follows [ask] until it is final or failed: the websocket's word, or the relay asked every [every].
-  Future<StardustSpent> _follow(String ask, String? tx) async {
-    for (var i = 0; i < tries; i++) {
-      var m = _said.remove(ask);
-      if (m == null) {
-        final heard = _waiting[ask] ??= Completer<Map<String, dynamic>>();
-        m = await Future.any<Map<String, dynamic>?>([heard.future, _wait(every).then((_) => null)]);
-      }
-      String state;
-      if (m != null) {
-        state = m['state'] is String ? m['state'] as String : 'sent';
-        if (m['tx'] is String) tx = m['tx'] as String;
-      } else {
-        try {
-          final r = await api.spent(ask);
-          state = r.state;
-          tx = r.tx ?? tx;
-        } catch (_) {
-          continue;
-        }
-      }
-      if (state == 'done') {
-        _waiting.remove(ask);
-        me.askSouls();
-        notifyListeners();
-        return StardustSpent(state: 'done', tx: tx, ask: ask);
-      }
-      if (state == 'failed') {
-        _waiting.remove(ask);
-        me.askSouls();
-        throw StardustSpendError.of('failed');
-      }
-    }
-    _waiting.remove(ask);
-    return StardustSpent(state: 'sent', tx: tx, ask: ask);
-  }
-
-  /// For a test: a spend heard of on the websocket.
-  @visibleForTesting
-  void hear(Map<String, dynamic> m) => _heard(m);
 }
 
-/// Buys [item] with Stardust for [price]: by signature where the chain is the only ledger ([StardustV2]), else the
-/// relay's own way (Me.buy). Throws a [MeError] or a [StardustSpendError] saying why where it didn't go.
+/// Buys [item] with Stardust for [price]: by signature where the chain is the only ledger, else the relay's own way
+/// (Me.buy). Throws a [MeError] or a [StardustSpendError] saying why where it didn't go.
 Future<StardustSpent> buyWithStardust(String item, int price, {StardustV2? v2}) async {
   final s = v2 ?? StardustV2.instance;
   if (s.on) return s.buy(item, price);
   try {
     await s.me.buy(item);
-    return const StardustSpent(state: 'done');
+    return const StardustSpent(done: true);
   } on MeError catch (e) {
-    // The relay went over to v2 before its souls message said so: asked for it, and tried again once it comes.
+    // The relay went over to the chain before its souls message said so: asked for it, and tried again once it comes.
     if (e.code == 'chain') {
       s.me.askSouls();
       throw StardustSpendError.of('moving');

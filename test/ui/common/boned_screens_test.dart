@@ -16,9 +16,8 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/chat/sticker_picker.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../support/list_harness.dart';
 import '../../support/wallet_harness.dart';
@@ -48,11 +47,11 @@ class _SlowVault implements WalletVault {
   Future<void> write(String value) async {}
 }
 
-ChainRpc _monad() => ChainRpc(OwnChain.chain, post: (url, body) async {
+Future<core.WebSaid> _monad(Uri url, String body) async {
       final j = jsonDecode(body) as Map;
       final result = switch (j['method']) { 'eth_getBalance' => hexQuantity(BigInt.parse('250000000000000000')), _ => '0x0' };
-      return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
-    });
+      return chainSaid({'jsonrpc': '2.0', 'id': 1, 'result': result});
+    }
 
 void main() {
   setUpAll(_fonts);
@@ -100,7 +99,7 @@ void main() {
         ListPhone(const []).install();
         final relay = FakeWcRelay();
         final vault = _SlowVault();
-        final w = Wallet(config: testConfig, vault: vault, dial: relay.dial, open: (_) async => true, rpc: (c) => _monad(), write: (_, _) async => true, words: () async => 'test test test test test test test test test test test junk'.split(' '));
+        final w = Wallet(config: testConfig, vault: vault, dial: relay.dial, open: (_) async => true, post: _monad, write: (_, _) async => true, words: () async => 'test test test test test test test test test test test junk'.split(' '));
         unawaited(w.load());
         await pumpScreen(tester, sheet, WalletHome(wallet: w, open: (_) async => true), AppState(), size: size, direction: way);
         expect(w.loaded, isFalse);
