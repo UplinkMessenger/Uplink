@@ -4,6 +4,7 @@
 /// browser to ask (browser_none.dart), and a test stands [MemoryBrowser] in.
 library;
 
+import 'package:uplink_core/uplink_core.dart' show pageInvite;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -358,13 +359,4 @@ class MemoryBrowserStore extends BrowserStore {
   void close() => closed = true;
 }
 
-String? inviteFromFragment(String fragment) {
-  if (!fragment.startsWith('invite=') || fragment.length > 1536) return null;
-  try {
-    return Uri.decodeComponent(fragment.substring('invite='.length));
-  } on ArgumentError {
-    return null;
-  } on FormatException {
-    return null;
-  }
-}
+String? inviteFromFragment(String fragment) => pageInvite(fragment);

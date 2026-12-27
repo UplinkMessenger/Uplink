@@ -75,7 +75,7 @@ String? circleLinkElsewhere(String link, {bool space = false}) {
 /// A circle's link that came from outside the app, as [text] (the link alone, or words with it, as an invite's text or
 /// a share has them): the circle opened where it is held already, else its invite raised, as a friend's is, and the
 /// Circles tab shown where its card is. False where [text] holds no circle's link.
-bool openCircleLink(AppShellState shell, String text, {InviteWords? words}) {
+bool openCircleLink(AppShellState shell, String text, {InviteWords? words, bool Function()? current}) {
   final target = core.circleTarget(text);
   if (target == null) return false;
   final link = target.value;
@@ -83,7 +83,7 @@ bool openCircleLink(AppShellState shell, String text, {InviteWords? words}) {
     case core.CircleDestination.blend:
       return openBlendInvite(shell.context, link);
     case core.CircleDestination.word:
-      unawaited(_openWord(shell, link, words ?? InviteWords()));
+      unawaited(_openWord(shell, link, words ?? InviteWords(), current));
       return true;
     case core.CircleDestination.circle:
       break;
@@ -94,13 +94,13 @@ bool openCircleLink(AppShellState shell, String text, {InviteWords? words}) {
     toast(shell.context, away, tone: GlacierToastTone.danger);
     return true;
   }
-  unawaited(_offer(shell, link));
+  unawaited(_offer(shell, link, current));
   return true;
 }
 
-Future<void> _offer(AppShellState shell, String link) async {
+Future<void> _offer(AppShellState shell, String link, bool Function()? current) async {
   final got = await Circles.instance.offerLink(link);
-  if (got == null || !shell.mounted) return;
+  if (got == null || !shell.mounted || current?.call() == false) return;
   if (got.held != null) {
     shell.openCircle(got.held!);
   } else {
@@ -110,17 +110,17 @@ Future<void> _offer(AppShellState shell, String link) async {
 
 /// Asks the relay which circle's link the invite word [word] stands for and opens it as a link; says so where the
 /// relay can't be asked or no circle has the word.
-Future<void> _openWord(AppShellState shell, String word, InviteWords words) async {
+Future<void> _openWord(AppShellState shell, String word, InviteWords words, bool Function()? current) async {
   String? link;
   try {
     link = await words.resolve(word);
   } catch (e) {
-    if (shell.mounted) toast(shell.context, 'Couldn\'t look up uplinkmessenger.com/c/$word: ${e is InviteRelayError ? e.message : e}', tone: GlacierToastTone.danger);
+    if (shell.mounted && current?.call() != false) toast(shell.context, 'Couldn\'t look up uplinkmessenger.com/c/$word: ${e is InviteRelayError ? e.message : e}', tone: GlacierToastTone.danger);
     return;
   }
-  if (!shell.mounted) return;
+  if (!shell.mounted || current?.call() == false) return;
   if (link == null) return toast(shell.context, 'No circle has the invite word "$word".', tone: GlacierToastTone.danger);
-  openCircleLink(shell, link);
+  openCircleLink(shell, link, current: current);
 }
 
 /// The conversations list on its Circles tab, where waiting invites are at the top.

@@ -240,12 +240,16 @@ mixin RelaysHost implements Host {
         keep: (_, value) => keep(value),
         begin: (core) {
           unawaited(core.relaysBegin(picks));
-          if (_shown != Shown.none) unawaited(core.relaysShown(_shown));
-          if (!AppSeen.now.value) unawaited(core.relaysSight(false));
-          _adding.keys.toList().forEach((number) => relayAdded(number: number, no: RelayNotAdded.noAnswer, why: RelayWhy.closed));
+          restoreRelayViews(core);
         },
       ),
     );
+  }
+
+  void restoreRelayViews(Core core) {
+    if (_shown != Shown.none) unawaited(core.relaysShown(_shown));
+    if (!AppSeen.now.value) unawaited(core.relaysSight(false));
+    _adding.keys.toList().forEach((number) => relayAdded(number: number, no: RelayNotAdded.noAnswer, why: RelayWhy.closed));
   }
 
   static void _nowhere(String _) {}

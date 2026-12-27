@@ -13,14 +13,13 @@ import 'package:flutter/services.dart';
 
 import '../analytics/analytics.dart';
 import '../circles/pending_link.dart';
-import '../friends/add_link.dart' show addLinkUsername;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../friends/pending_add_link.dart';
 import '../ui/people/add_me.dart' show askToAdd;
 import '../ui/circles/circle_invite_card.dart' show openCircleLink;
 import '../ui/common/common.dart' show toast;
 import '../ui/network/relay_host_section.dart' show askToUseRelay;
 import '../ui/shell/shell.dart';
-import '../site.dart';
 
 /// Hears the links the system hands the app, and opens the circle each names.
 class DeskLinks {
@@ -28,20 +27,16 @@ class DeskLinks {
 
   static const _channel = MethodChannel('ghost_desktop/links');
   static bool _started = false;
+  static int _version = 0;
 
   /// The app's own scheme, as the invite page writes it.
   static const scheme = 'ghostmsg://join/';
 
   /// The link in [url] as the app knows a circle's: `ghostmsg://join/#c.…` is `https://satellite.im/join/#c.…`.
-  static String normalise(String url) {
-    final u = url.trim();
-    if (u.toLowerCase().startsWith(scheme)) return '$siteUrl/join/${u.substring(scheme.length)}';
-    if (u.toLowerCase().startsWith('ghostmsg://join')) return '$siteUrl/join/${u.substring('ghostmsg://join'.length)}';
-    return u;
-  }
+  static String normalise(String url) => core.joinAddress(url);
 
   /// Whether [url] is someone's add-me link (lib/friends/add_link.dart), in the app's own scheme or the site's.
-  static bool isAddLink(String url) => !url.trim().toLowerCase().startsWith('ghostmsg://join') && addLinkUsername(url) != null;
+  static bool isAddLink(String url) => core.openText(url, core.OpenFrom.desktop).place == core.OpenPlace.add;
 
   /// The add-me link held from before the frame was up, and forgotten; null where none is. The frame asks once it is
   /// on the screen (lib/ui/shell/shell.dart), and asks to add them then.
@@ -67,9 +62,11 @@ class DeskLinks {
 
   /// [url] was opened into the app.
   static Future<void> opened(String url) async {
+    final version = ++_version;
     // A relay's link (`ghostmsg://relay?a=…`, a relay hosted from someone's app; lib/relay_host): asked whether to use
     // it, once the app is set up; before that, there is no relay to switch from, and it is let go.
-    if (url.trim().toLowerCase().startsWith('ghostmsg://relay')) {
+    final to = core.openText(url, core.OpenFrom.desktop);
+    if (to.place == core.OpenPlace.relay) {
       Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'relay_link'});
       final shell = AppShellState.live;
       if (shell != null && shell.mounted) await askToUseRelay(shell.context, url.trim());
@@ -79,7 +76,7 @@ class DeskLinks {
     // asked first, then the friend request, as on a phone. It was taken for a circle's link here, and answered "That
     // circle link isn't complete". One that comes before the frame is up (the app started by the link, as a computer
     // or an iPhone is when it wasn't running, or still at the welcome) is held until it is ([takeHeldAdd]).
-    if (isAddLink(url)) {
+    if (to.place == core.OpenPlace.add) {
       Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'add_link'});
       final shell = AppShellState.live;
       if (shell != null && shell.mounted) {
@@ -91,7 +88,7 @@ class DeskLinks {
     }
     // Any other of the app's own links (a computer's pairing link, ghostmsg://pair/…, read by an iPhone's camera) is
     // not a circle's, and is let go rather than answered "That circle link isn't complete".
-    if (url.trim().toLowerCase().startsWith('ghostmsg:') && !url.trim().toLowerCase().startsWith('ghostmsg://join')) return;
+    if (to.place == core.OpenPlace.ignore) return;
     Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'circle_link'});
     final link = normalise(url);
     final shell = AppShellState.live;
@@ -100,6 +97,6 @@ class DeskLinks {
       await PendingCircleLink.hold(link);
       return;
     }
-    if (!openCircleLink(shell, link) && shell.mounted) toast(shell.context, 'That circle link isn\'t complete. Ask for it again.');
+    if (!openCircleLink(shell, link, current: () => version == _version) && shell.mounted) toast(shell.context, 'That circle link isn\'t complete. Ask for it again.');
   }
 }

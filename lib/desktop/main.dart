@@ -232,7 +232,7 @@ Future<void> _startDesktop({
     review = ReviewSync(store.dir);
     await review.prepare(() => keptDir('spaces'));
   }
-  var alone = !paired;
+  var alone = false;
   if (!adopted) {
     final mine = StandaloneCalls(Directory('${store.dir.path}/standalone'), keychain: store.keychain, updates: calls);
     try {
@@ -246,7 +246,7 @@ Future<void> _startDesktop({
     // A worker makes a long record ([StandaloneCalls]), and a quit asked for meanwhile would leave it unwritten.
     MacQuit.also(mine.flushed);
     final named = '${(await mine.invokeMethod<Map>('prefs'))?['me_username'] ?? ''}'.isNotEmpty;
-    if (!paired || named) {
+    if (core.computerAlone(linked: paired, adopted: adopted, named: named)) {
       alone = true;
       Sms.calls = paired ? DeskTexts(mine, calls) : mine;
       Sms.standalone = true;
@@ -496,17 +496,17 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   // Where the handover stands, for Settings › Me: waiting, old, asking, failed (with why), done.
   void say(String phase, [String? problem]) => DeskHandover.state.value = (phase: phase, problem: problem);
   Future<void> go({bool asked = false}) async {
-    if (busy) return;
-    if (!link.online) {
-      if (own == null) say('waiting');
-      return;
+    final step = core.handoverStep(
+      busy: busy, online: link.online, supported: calls.caps.contains('handover'), adopted: own != null,
+      asked: asked, since: synced == null ? null : DateTime.now().difference(synced!).inMilliseconds,
+      marked: mark != null, same: settled != null && settled == own?.buddyJson,
+    );
+    switch (step) {
+      case core.HandoverStep.idle: return;
+      case core.HandoverStep.waiting: return say('waiting');
+      case core.HandoverStep.old: return say('old');
+      default: break;
     }
-    // A phone from before handovers: said, so Settings › Me can ask for it to be updated rather than wait silently.
-    if (!calls.caps.contains('handover')) {
-      if (own == null) say('old');
-      return;
-    }
-    if (own != null && !asked && synced != null && DateTime.now().difference(synced!) < const Duration(minutes: 5)) return;
     busy = true;
     try {
       if (own == null) {
@@ -531,7 +531,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       // With this computer's name on the hub, so the phone doesn't take it for a device using the account that isn't on its
       // list (lib/account/strangers.dart): it sends the account copies as any device of it does.
       Future<Map<String, dynamic>> ask(Map<String, Object?> lists) => Sms.instance.handover({'only': 'buddies', ...lists, if (Net.instance.deviceName.isNotEmpty) 'hd': Net.instance.deviceName});
-      var r = mark != null && settled == had ? await ask({'have': mark}) : const <String, dynamic>{};
+      var r = step == core.HandoverStep.check ? await ask({'have': mark}) : const <String, dynamic>{};
       // Whole, both ways, unless the phone's list is the one it gave last and this computer's the one the phone took in:
       // the two are put together by each side, so one changed on either is put to the other's.
       if (r['same'] != 1) {
@@ -554,20 +554,18 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       // The account's key for copies, where the phone handed it and this computer is still the phone's identity: what
       // is sent on either then shows on the other. Taken back where the phone is in no account now.
       final acct = r['account'], who = r['me'];
-      if (acct is Map && who is Map && who['id'] != null && who['id'] == Net.instance.id) {
-        // Not again while the one kept in this run is the one held, or gone already: each was a write to the key store
-        // and a read of it, every few minutes.
+      if (acct is Map) {
         final m = '${acct['m'] ?? ''}';
-        if (m.length == 64) {
-          if (m != keptKey || !_holdsMine()) {
-            await Sms.instance.secretKeep(Me.mineSecret, m);
-            await Net.instance.rereadMine();
-            keptKey = m;
-          }
-        } else if ('${acct['a'] ?? ''}'.isEmpty && (keptKey != '' || _holdsMine())) {
-          await Sms.instance.secretKeep(Me.mineSecret, '');
+        final action = core.handoverKey(
+          sameAccount: who is Map && who['id'] != null && who['id'] == Net.instance.id,
+          hasKey: m.length == 64, hasAddress: '${acct['a'] ?? ''}'.isNotEmpty,
+          held: _holdsMine(), unchanged: keptKey == m, cleared: keptKey == '',
+        );
+        if (action != core.CopyKey.keep) {
+          final value = action == core.CopyKey.replace ? m : '';
+          await Sms.instance.secretKeep(Me.mineSecret, value);
           await Net.instance.rereadMine();
-          keptKey = '';
+          keptKey = value;
         }
       }
       // And who this is, as the phone says it, where this computer has none: one lost here comes back, and a username
@@ -578,12 +576,10 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       // What was said while this computer could keep none of it is asked for now (lib/friends/friends.dart): with the
       // account's key newly here it is one of the account's devices from this moment, and asks for what they hold and
       // what it missed; with friends it had not heard of, what they said was passed over while they were nobody here.
-      if (_holdsMine()) {
-        if (!keyed) {
-          Friends.instance.nowOfAccount();
-        } else if (own.buddyJson != had && _friendIds(own.buddyJson).difference(_friendIds(had)).isNotEmpty) {
-          Friends.instance.catchUpAgain();
-        }
+      switch (core.handoverCatchUp(keyed: keyed, held: _holdsMine(), before: had, after: own.buddyJson)) {
+        case core.CatchUpWith.account: Friends.instance.nowOfAccount();
+        case core.CatchUpWith.friends: Friends.instance.catchUpAgain();
+        case core.CatchUpWith.nobody: break;
       }
       synced = DateTime.now();
     } catch (e) {
@@ -622,18 +618,6 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   };
 }
 
-/// The installs named in a list of friends by username, as it is kept ([DeskOwnCalls.buddyJson]).
-Set<String> _friendIds(String json) {
-  try {
-    return {
-      for (final b in jsonDecode(json) as List)
-        if (b is Map && b['i'] is String) b['i'] as String,
-    };
-  } catch (_) {
-    return {};
-  }
-}
-
 /// Whether the key the account's devices seal copies to each other with is held here (Net.mine).
 bool _holdsMine() {
   final id = Net.instance.id;
@@ -647,23 +631,15 @@ bool _holdsMine() {
 /// with the same the phone still says, only with something new from it.
 void _takeMe(AppState state, Object? me, {bool onlyMissing = false}) {
   if (me is! Map) return;
-  Map<String, dynamic> taken;
-  try {
-    taken = (jsonDecode(state.choice('me_from_phone', '{}')) as Map).cast<String, dynamic>();
-  } catch (_) {
-    taken = {};
+  final changes = core.handoverProfile(
+    kept: state.choice('me_from_phone', '{}'),
+    current: [for (final key in const ['me_username', 'me_display', 'me_bio']) (name: key, value: state.choice(key, ''))],
+    phone: jsonEncode(me),
+    onlyMissing: onlyMissing,
+  );
+  for (final change in changes) {
+    state.set(change.name, change.value);
   }
-  var changed = false;
-  for (final (key, said) in [('me_username', me['u']), ('me_display', me['n']), ('me_bio', me['b'])]) {
-    final value = '${said ?? ''}';
-    final have = state.choice(key, '');
-    if (value.isEmpty || have == value) continue;
-    if (onlyMissing && (have.isNotEmpty || taken[key] == value)) continue;
-    state.set(key, value);
-    taken[key] = value;
-    changed = true;
-  }
-  if (changed) state.set('me_from_phone', jsonEncode(taken));
 }
 
 /// The computer's app, once the splash is done: the phone's own screens over the link to the phone, with the

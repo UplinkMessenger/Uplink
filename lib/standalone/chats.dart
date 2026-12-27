@@ -89,8 +89,9 @@ class UsernameChats {
         blocks: blocks,
         keepBlock: keepBlock,
         begin: (core) {
-          begun = core.chatsBegin(file: file, oldForm: oldForm, base: base, record: record, recordFile: recordFile, again: begun != null)..ignore();
-          if (file == null && keepBlock != null) core.assistantsStore().ignore();
+          begun = core.startChats((
+            file: file, oldForm: oldForm, base: base, record: record, recordFile: recordFile, again: begun != null, blocks: keepBlock != null,
+          ))..ignore();
           _tellFriends(core);
           if (_notesTold) core.chatsNotes(true).ignore();
           if (_open != -1) core.chatOpen(_open).ignore();
@@ -98,7 +99,7 @@ class UsernameChats {
         },
       ),
     );
-    seat.spacesIn(file);
+    seat.spacesIn(file, opened: true);
     _watch = _chats.chats().listen(_show);
     final (:read, :needs) = await begun!;
     if (needs != null) throw NoRoom(needs);
@@ -128,6 +129,7 @@ class UsernameChats {
     if (_part case final part?) {
       _part = null;
       seat.running.remove(part);
+      seat.spacesClosed();
       // One that failed has let go of them.
       await seat.running.chatsEnd().catchError((_) {});
     }

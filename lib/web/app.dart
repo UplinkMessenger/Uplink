@@ -95,14 +95,23 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
 @visibleForTesting
 Future<void> letGo() async {
   _stopChecking();
-  try {
-    await Net.instance.shutdown();
-  } catch (_) {}
-  await Sms.instance.prefsWritten();
   final calls = Sms.calls;
-  if (calls is StandaloneCalls) {
-    await calls.flushed();
-    calls.close();
+  core.TabStep? step;
+  while (true) {
+    step = core.tabNext(step, calls is StandaloneCalls && calls.closed);
+    switch (step) {
+      case core.TabStep.stopRoutes:
+        try {
+          await Net.instance.shutdown();
+        } catch (_) {}
+      case core.TabStep.writePrefs:
+        await Sms.instance.prefsWritten();
+      case core.TabStep.flush:
+        if (calls is StandaloneCalls) await calls.flushed();
+      case core.TabStep.close:
+        if (calls is StandaloneCalls) calls.close();
+      case core.TabStep.finished: return;
+    }
   }
 }
 
@@ -131,13 +140,12 @@ const webCalls = bool.fromEnvironment('GHOST_WEB_CALLS', defaultValue: true);
 /// none, beside the app's own folder, `/hub` where the page is `/app/`, as a relay that serves the app itself has it
 /// (services/relay/lib/web_app.dart). Either way the page's policy lets it speak to that one address and its own
 /// (web/index.html).
-String hubFor(Uri address, {String built = builtHub}) {
-  if (built.isNotEmpty) return built;
-  final path = address.path;
-  final at = path.lastIndexOf('/app/');
-  final before = at >= 0 ? path.substring(0, at) : (path.endsWith('/app') ? path.substring(0, path.length - 4) : '');
-  return Uri(scheme: address.scheme == 'https' ? 'wss' : 'ws', host: address.host, port: address.hasPort ? address.port : null, path: '$before/hub').toString();
-}
+String hubFor(Uri address, {String built = builtHub}) => core.pageHub(
+  built: built,
+  secure: address.scheme == 'https',
+  authority: Uri(host: address.host, port: address.hasPort ? address.port : null).authority,
+  path: address.path,
+);
 
 bool _losing = false;
 
@@ -153,7 +161,9 @@ Future<void> _lost(Browser b, BrowserStore kept) async {
   try {
     await Net.instance.shutdown();
   } catch (_) {}
-  await kept.wipe();
+  if (core.storeFailed(problem: core.StoreProblem.lost, page: true, attempt: 1, tries: 1) == core.StoreAction.wipePage) {
+    await kept.wipe();
+  }
   b.reload(note: 'lost');
 }
 

@@ -6,7 +6,7 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_core/uplink_core.dart' show CoreRefusal;
+import 'package:uplink_core/uplink_core.dart' show CoreRefusal, storeFailed, StoreProblem, StoreAction;
 import 'package:uplink_crypto/aside.dart';
 import '../desktop/desk_voice.dart';
 import '../desktop/platform.dart';
@@ -190,16 +190,15 @@ class StandaloneCalls implements SmsCalls {
     for (var i = 1;; i++) {
       try {
         return await load();
-      } on StoreLost {
-        rethrow;
-      } on KeychainUnavailable {
-        // A retry would ask for the same permission again.
-        rethrow;
       } on NoRoom {
-        // There is no more a moment later.
         rethrow;
-      } catch (_) {
-        if (i >= tries) rethrow;
+      } catch (error) {
+        final problem = switch (error) {
+          StoreLost() => StoreProblem.lost,
+          KeychainUnavailable() => StoreProblem.keychain,
+          _ => StoreProblem.unavailable,
+        };
+        if (storeFailed(problem: problem, page: false, attempt: i, tries: tries) != StoreAction.retry) rethrow;
         await Future<void>.delayed(apart);
       }
     }

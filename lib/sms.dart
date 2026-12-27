@@ -12,7 +12,7 @@ import 'analytics/analytics.dart';
 import 'store_build.dart';
 import 'net/required_version.dart';
 import 'package:flutter/services.dart';
-import 'package:uplink_core/uplink_core.dart' show messageLine;
+import 'package:uplink_core/uplink_core.dart' show messageLine, OpenIntent, openRequest;
 
 /// A person in a conversation: their number (or email address, for an MMS) and what the phone's contacts know of them.
 class Person {
@@ -750,28 +750,13 @@ class OpenRequest {
   final String? relay;
 
   /// What was opened, as analytics counts it (UsageEvent.notificationOpened): never whose or which.
-  String get kind => circle != null
-      ? 'circle_link'
-      : add != null
-          ? 'add_link'
-          : relay != null
-              ? 'relay_link'
-              : pairing != null
-                  ? 'pairing'
-                  : computers
-                      ? 'computers'
-                      : inbox != null
-                          ? switch (inbox!.split(':').first) {
-                              'circle' => 'circle',
-                              'space' => 'space',
-                              'snooze' => 'snooze',
-                              _ => 'network_chat',
-                            }
-                          : thread != null
-                              ? 'thread'
-                              : body != null
-                                  ? 'share'
-                                  : 'conversation';
+  String get kind => openRequest(intent, (shell: true, navigator: true, ready: true, due: false, standalone: false, named: true)).kind;
+
+  OpenIntent get intent => (
+    widget: homeWidget, inbox: inbox, circle: circle, add: add, relay: relay, pair: pairing,
+    computers: computers, thread: thread, addressed: addresses.isNotEmpty, body: body != null,
+  );
+
   factory OpenRequest.from(Map m) => OpenRequest(
         homeWidget: m['homeWidget'] as String?,
         thread: (m['thread'] as num?)?.toInt(),

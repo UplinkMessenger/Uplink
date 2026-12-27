@@ -115,6 +115,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | **In the branch** |
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | [core](https://github.com/UplinkMessenger/core/tree/codex/media), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-media) |
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | **In the branch** |
+| 18 | How the app starts, and what a link opens | `lib/main.dart`, `lib/web`, `lib/desktop`, `lib/ui/shell` | `start`, `open_text` | Core 3 | 7, 10 | **In the branch** |
 | 22 | Me, profiles and linked numbers | `lib/me`, `lib/ui/people`, `lib/ui/common` | `account/profile`, `me` | Core 3 | 7 | **In the branch** |
 | 23 | Friends, adding, inviting and blocking | `lib/friends`, `lib/invites`, `lib/ui/people` | `friends`, `people`, `account/invites` | Core 3 | 5, 22 | **In the branch** |
 | 24 | One open chat, of any kind | `lib/chat`, `lib/ui/chat`, `lib/ui/inbox`, `lib/ui/calls/hangout_screen.dart` | `open_chat`, `text/format` | Core 3 | 2, 8, 9 | **In the branch**. Check 0.16.6 drafts, returning words and files after a failed send, changes of account during upload, and very long messages in the last round. |
@@ -147,7 +148,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 
 | | Part | In the app | In the core | After |
 | ---: | --- | --- | --- | --- |
-| 18 | How the app starts, and what a link opens | `lib/main.dart`, `lib/web`, `lib/desktop`, `lib/ui/shell` | new `start`, `open_text` | 7, 10 |
 | 19 | Settings and kept choices | `lib/ui/settings`, `lib/standalone`, the files straight in `lib` | new `settings` | 7, 18 |
 | 20 | Account and lock on screen | `lib/ui/account`, `lib/vault` | `account/entry`, `locks` | 18 |
 | 25 | Notices, and what the list and search still decide | `lib/inbox`, `lib/standalone`, Kotlin | `linked`, `list`, new `notices` | 4, 10, 24 |

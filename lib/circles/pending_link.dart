@@ -36,7 +36,8 @@ class PendingCircleLink {
   /// Holds the circle's link in [text] for when the app is set up; false where [text] has none.
   static Future<bool> hold(String text) async {
     // A circle's link, or a blend's invite (lib/circles/blend.dart): offered once the app is set up.
-    final link = rust.pendingSpaceInvite(text);
+    final to = rust.openText(text, rust.OpenFrom.phone);
+    final link = to.place == rust.OpenPlace.add ? null : to.pending;
     if (link == null) return false;
     _held = link;
     await writePref(_key, link);

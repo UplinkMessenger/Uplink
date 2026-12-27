@@ -2,7 +2,7 @@ import 'dart:async';
 import '../inbox/inbox.dart' show onlineInUplink;
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show RadioPlug, radioPlug, NetDevice, OwnHow, RelayNotAdded, relayForLinks, relayIsHosted, relayTidy;
+import 'package:uplink_core/uplink_core.dart' show RadioPlug, radioPlug, NetDevice, OwnHow, RelayNotAdded, relayForLinks, relayIsHosted, relayTidy, Turns;
 
 import '../app_core.dart';
 import 'package:uplink_core/uplink_core.dart' as rust;
@@ -1045,7 +1045,12 @@ class Net extends ChangeNotifier implements PeerBook {
   }
 
   void resume(Duration away) {
-    _hub?.nudge(away: away);
+    final app = _app;
+    if (_homes != null && app != null) {
+      unawaited(AppCore.of(app).running.seen(away.inMilliseconds));
+    } else {
+      _hub?.nudge(away: away);
+    }
     unawaited(_board?.unlock());
     // The network may be another than when the app was put away: the local network route says it is here again, and the
     // direct route's node looks at its paths again.

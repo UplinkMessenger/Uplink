@@ -28,7 +28,12 @@ mixin RoomsHost implements Host {
   }
 
   /// That is in the database at [file] now, which the conversations opened; or in memory, where there is none.
-  void spacesIn(String? file) {
+  bool _openedWithChats = false;
+
+  void spacesClosed() => _openedWithChats = false;
+
+  void spacesIn(String? file, {bool opened = false}) {
+    _openedWithChats = opened;
     _file = file;
     if (_spaces case final had?) {
       running.remove(had);
@@ -40,7 +45,7 @@ mixin RoomsHost implements Host {
     running.add(
       _spaces = CorePart(
         begin: (core) {
-          core.roomsBegin(_file).ignore();
+          if (!_openedWithChats) core.roomsBegin(_file).ignore();
           _tellNames(core);
           for (final room in _rooms.values) {
             room.begin(core);

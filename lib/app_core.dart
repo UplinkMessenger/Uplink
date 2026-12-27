@@ -39,6 +39,7 @@ import 'net/switchboard.dart';
 import 'platform_info.dart';
 import 'plugins/pack/installed.dart' show PacksHost;
 import 'plugins/plugin_sync.dart' show SwitchesHost;
+import 'sms.dart';
 import 'standalone/chats.dart';
 import 'voice/calls_host.dart';
 import 'vpn/vpn.dart' show VpnHost;
@@ -78,19 +79,15 @@ class AppCore
   static AppCore of(AppState app) {
     final core = beforeStart(app);
     if (core._hasRail) return core;
-    void Function(String) keep(String name) => (value) => app.set(name, value);
     // No test reaches a relay.
     if (isUnderTest) core.askRelay = (_) async => null;
-    core
-      ..keepAccount(AppMeStore(app), of: Me.instance)
-      ..keepRail(app)
-      ..inCall = (() => Voice.instance.session != null)
-      ..beginRelays(added: app.choice(AddedRelays.keptAs, ''), keep: keep(AddedRelays.keptAs), picks: !PlatformInfo.isWeb && !isUnderTest);
-    if (!isUnderTest) core.beginFallback(kept: app.choice(CircleFallback.keptAs, ''), keep: keep(CircleFallback.keptAs));
+    core.keepAccount(AppMeStore(app), of: Me.instance);
+    core.inCall = () => Voice.instance.session != null;
+    core._begin(app);
     OfficialRelays.instance.follow(core);
     AddedRelays.instance.follow(core);
     CircleFallback.instance.follow(core);
-    Moves.instance.follow(core, kept: app.choice(Moves.keptAs, ''), keep: keep(Moves.keptAs));
+    Moves.instance.follow(core, started: true);
     return core;
   }
 
@@ -131,6 +128,34 @@ class AppCore
   bool _ended = false;
 
   bool _hasRail = false, _hasLater = false;
+
+  /// The names available before the account and its hosts attach. Scheduled messages
+  /// are supplied by [keepLater] once the send and wake callbacks are in place.
+  void _begin(AppState app) {
+    _hasRail = true;
+    const rail = ['rail_order', 'rail_order_sync'];
+    const names = [...rail, AddedRelays.keptAs, CircleFallback.keptAs, Moves.keptAs];
+    final desktop = PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux;
+    final on = PlatformInfo.isWeb ? StartOn.page : desktop ? StartOn.computer : StartOn.phone;
+    final linked = Sms.paired || Sms.phoneTexts;
+    final adopted = Sms.paired && Sms.ownNetwork;
+    running.add(CorePart(
+      kept: {
+        for (final name in names) name: app.choice(name, ''),
+        'me_username': app.choice('me_username', ''),
+      },
+      keep: (name, value) {
+        if (name == 'me_username') return; // The profile owns its writes.
+        rail.contains(name) ? app.keep(name, value) : app.set(name, value);
+      },
+      begin: (core) {
+        if (_me.isNotEmpty) unawaited(core.signedIn(_me));
+        core.start((on: on, linked: linked, adopted: adopted, taken: false, offline: isUnderTest, chats: null, network: null)).ignore();
+        restoreRelayViews(core);
+        if (_started) unawaited(core.railSay());
+      },
+    ));
+  }
 
   /// Keeps the rail with [app]'s choices.
   void keepRail(AppState app) {

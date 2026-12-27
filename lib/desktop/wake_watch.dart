@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' show WakeClock, WakeLink, wakeLook;
 import 'package:uplink_routes/carrier.dart';
 
 /// Sees that this computer slept, by its clock having run on while no timer of the app's did, and has the app come back
@@ -29,31 +30,17 @@ class WakeWatch {
   /// as a computer wakes, and each dial that fails puts the next further off.
   static const looksAfter = 6;
 
-  DateTime? _last;
-
-  /// How long it slept, until the app has been told; and the looks left of [looksAfter].
-  Duration? _slept;
-  int _looks = 0;
+  WakeClock? _clock;
 
   void look() {
-    final now = _now(), gap = now.difference(_last ?? now);
-    _last = now;
-    if (gap > every + late) {
-      _slept = gap;
-      _looks = looksAfter;
-    } else if (_looks > 0) {
-      _looks--;
-    } else if (_slept == null) {
-      return;
-    }
-    final slept = _slept, state = hub();
-    // A dial under way is waited for: another beside it would be a second connection.
-    if (state == CarrierState.connecting) return;
-    if (slept != null) {
-      _slept = null;
-      resume(slept);
-    } else if (state == CarrierState.down) {
-      resume(Duration.zero);
-    }
+    final link = switch (hub()) {
+      CarrierState.connecting => WakeLink.connecting,
+      CarrierState.down => WakeLink.down,
+      CarrierState.up => WakeLink.up,
+      _ => WakeLink.absent,
+    };
+    final next = wakeLook(previous: _clock, now: _now().millisecondsSinceEpoch, every: every.inMilliseconds, link: link);
+    _clock = next;
+    if (next.resume case final ms?) resume(Duration(milliseconds: ms));
   }
 }

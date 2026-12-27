@@ -8,7 +8,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Brightness, SystemUiOverlayStyle, HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'package:uplink_core/uplink_core.dart' show NameChange;
+import 'package:uplink_core/uplink_core.dart' show NameChange, OpenFrom, OpenPlace, openText;
 
 import '../motion/motion.dart';
 import '../../account/account.dart' show Account;
@@ -64,7 +64,7 @@ import '../network/circle_fallback_ui.dart' show askCircleRelayDirect;
 import '../circles/alpha_invite.dart' show AlphaInviteBanner;
 import '../circles/blend_invite.dart' show openBlendInvite;
 import '../circles/circle_dock.dart';
-import '../circles/circle_invite_card.dart' show CircleInviteBanner, circleLinkElsewhere;
+import '../circles/circle_invite_card.dart' show CircleInviteBanner, circleLinkElsewhere, openCircleLink;
 import '../circles/circle_screen.dart';
 import '../circles/members_drawer.dart' show CircleMembersAside;
 import '../circles/new_circle.dart';
@@ -1184,7 +1184,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final link = await PendingCircleLink.take(fresh: Circles.instance.all.isEmpty);
     if (link == null || !mounted) return;
     // A blend's invite held: which circle to bring in is asked, and it waits under Circles where there is none yet.
-    if (BlendInvite.isIn(link)) {
+    final place = openText(link, OpenFrom.phone).place;
+    if (place == OpenPlace.word) {
+      openCircleLink(this, link, words: widget.inviteWords);
+      return;
+    }
+    if (place == OpenPlace.blend) {
       openBlendInvite(context, link);
       return;
     }
@@ -1861,15 +1866,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   void _joinByLink() => askCircleWords(context, title: 'Join a circle', hint: 'Paste the invite link someone sent you, or its invite word.', then: (text) async {
         // A blend's invite pasted here: which of this device's circles to bring in is asked (it was answered "That isn't
         // a circle's invite link").
-        if (BlendInvite.isIn(text)) {
-          openBlendInvite(context, text);
+        final to = openText(text, OpenFrom.join);
+        if (to.place == OpenPlace.blend) {
+          openBlendInvite(context, to.target);
           return;
         }
-        var link = Circles.linkIn(text) ?? text;
-        // An invite word, as satellite.im/c/bookclub or the word alone (lib/circles/invite_word.dart): the relay is asked
-        // for the circle's link it is.
-        final word = Circles.linkIn(text) == null ? (inviteWordIn(text) ?? (text.contains('/') ? null : tidyInviteWord(text))) : null;
-        if (word != null) {
+        var link = to.target;
+        if (to.place == OpenPlace.word) {
+          final word = to.target;
           try {
             final got = await (widget.inviteWords ?? InviteWords()).resolve(word);
             if (!mounted) return;

@@ -85,6 +85,8 @@ class Homes extends ChangeNotifier {
   // The relay in use.
 
   static RelayInUse _at(HubRelay? relay, String dialled) => (url: dialled, id: relay?.id, own: relay?.url, via: relay?.via);
+  /// The relay currently answering for this install.
+  RelayInUse? get inUse => _here;
   RelayInUse? get _here => _hub == null ? null : _at(_hub!.relay, _hub!.url);
 
   /// Whether the relay this app uses passes packets to other relays, as it said in its hello.

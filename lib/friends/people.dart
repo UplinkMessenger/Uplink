@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' show startServices, StartService;
 import '../notes/notes_doc.dart';
 import 'dart:async';
 
@@ -41,31 +42,7 @@ import '../voice/channels.dart';
 /// On a computer paired with a phone that has handed over its identity (lib/desktop/own_calls.dart): the routes, the
 /// directory and friends by username run here, beside the phone, under the same identity; texts stay the phone's, and
 /// voice and circles are started as a paired computer's (lib/desktop/main.dart).
-Future<void> startOwnFriends(AppState app) {
-  SummarySync.instance.start(app);
-  // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
-  NotesDoc.startApp(app);
-  // What the core keeps the same on every device: the rail's order and folders (native/core/src/rail.rs). Friends are in it
-  // too, from before the routes bring anything of theirs.
-  Buddies.instance.sitIn(AppCore.of(app)..start());
-  // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
-  TelegramApproval.startApp(app);
-  // A linking code the phone can't scan off its own screen, on the account's computer (lib/inbox/code_on_computer.dart).
-  CodeOnComputer.startApp();
-  // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
-  ClaudeNetwork.startApp(app);
-  // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
-  _watchOwnMove(app);
-  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => _watchStrangers(app));
-  Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes), core: AppCore.of(app));
-  _shareChoices(app);
-  // An Uplink account of this computer's own, under the identity it took on.
-  Account.instance.start(AppMeStore(app));
-  // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
-  unawaited(Recovery.instance.start());
-  startLater(app);
-  return Future.wait<void>([rooms, _hearBuddies()]);
-}
+Future<void> startOwnFriends(AppState app) => _people(app, adopted: true);
 
 /// As the app is put away, its conversations and spaces are kept in the form the version before reads, too.
 void _putAway() {
@@ -148,7 +125,25 @@ Future<void> _hearBuddies() {
 /// Starts everything about people where the app's own network runs whole (a phone, a device of its own): the
 /// routes, then friends, groups, voice and circles in that order, each built on the one before; and beside them
 /// who this is, the account, scheduled messages and friends by username.
-Future<void> startPeople(AppState app) {
+Future<void> startPeople(AppState app) => _people(app, adopted: false);
+
+Future<void> _attach(AppState app, bool adopted) async {
+  for (final service in startServices(adopted)) {
+    switch (service) {
+      case StartService.ownMove: _watchOwnMove(app);
+      case StartService.routes: await Net.instance.start(app);
+      case StartService.friends: await Friends.instance.start(app);
+      case StartService.checkRelay: await quietly(_checkRelay);
+      case StartService.groups: await Groups.instance.start();
+      case StartService.voice: await Voice.instance.start(app);
+      case StartService.circles: await Circles.instance.start(app);
+      case StartService.strangers: _watchStrangers(app);
+      case StartService.offers: RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance);
+    }
+  }
+}
+
+Future<void> _people(AppState app, {required bool adopted}) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
@@ -162,8 +157,7 @@ Future<void> startPeople(AppState app) {
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // What checks the relay is started quietly: nothing it does can stop groups, voice and the circles starting after it.
-  _watchOwnMove(app);
-  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app)).then((_) => RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance));
+  final rooms = _attach(app, adopted);
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes), core: AppCore.of(app));

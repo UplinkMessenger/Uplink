@@ -32,10 +32,10 @@ class Moves extends ChangeNotifier {
   }
 
   /// Shows those of [core], which begins with what was [kept] of them; a change is given to [keep]. Only the first time.
-  void follow(AppCore core, {String kept = '', void Function(String json)? keep}) {
+  void follow(AppCore core, {bool started = false, String kept = '', void Function(String json)? keep}) {
     if (_has != null) return;
     _has = core;
-    core.running.add(CorePart(kept: {keptAs: kept}, keep: (_, json) => keep?.call(json), begin: (core) => unawaited(core.movesBegin())));
+    if (!started) core.running.add(CorePart(kept: {keptAs: kept}, keep: (_, json) => keep?.call(json), begin: (core) => unawaited(core.movesBegin())));
     core.running.moved().listen((now) {
       if (now.whole) _all.clear();
       for (final it in now.moved) {
