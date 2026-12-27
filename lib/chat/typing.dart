@@ -23,97 +23,47 @@ import '../l10n/words.dart';
 
 /// Who is typing where: each chat by its key ([friendChat], [groupChat], [roomChat]), and in it each person by id.
 class Typing extends ChangeNotifier {
-  Typing({DateTime Function()? now, Duration life = life}) : _now = now ?? DateTime.now, _life = life;
+  Typing({DateTime Function()? now, Duration? life}) : _now = now ?? DateTime.now, _life = life ?? Typing.life;
   static final instance = Typing();
   final DateTime Function() _now;
   final Duration _life;
 
   /// How long one `on` is believed without another, and how often a box with words in it says so again.
-  static const life = Duration(seconds: 6);
-  static const every = Duration(seconds: 3);
+  static final _timing = core.chatTiming();
+  static final life = Duration(milliseconds: _timing.life);
+  static final every = Duration(milliseconds: _timing.every);
 
   /// How old (by the sender's clock) an `on` may be and still be taken: a relay that held one, or a clock far out,
   /// shows nobody typing who stopped long ago.
-  static const stale = Duration(seconds: 30);
+  static final stale = Duration(milliseconds: _timing.stale);
 
   static String friendChat(String address) => 'friend:$address';
   static String groupChat(String id) => 'group:$id';
   static String roomChat(String room) => 'room:$room';
 
-  final _until = <String, List<core.WhoTypes>>{};
+  List<core.TypingChat> _chats = const [];
   Timer? _sweep;
 
   /// [id] said, in [chat], that they are typing ([on]) or stopped.
-  void heard(String chat, String id, {required bool on, int? at}) {
-    final people = _until[chat] ?? const <core.WhoTypes>[];
-    final next = core.typingActive(
-      people: people, signal: (who: id, on: on, at: at),
-      now: _now().millisecondsSinceEpoch, life: _life.inMilliseconds,
-    );
-    if (next.isEmpty) {
-      _until.remove(chat);
-    } else {
-      _until[chat] = next;
-    }
-    if (next.length != people.length || !on || !people.any((p) => p.who == id) && next.any((p) => p.who == id)) {
-      notifyListeners();
-    }
-    _plan();
+  void heard(String chat, String id, {required bool on, int? at}) =>
+      _take(chat: chat, signal: (who: id, on: on, at: at));
+
+  List<String> inChat(String chat) => core.typingNames(chats: _chats, chat: chat, now: _now().millisecondsSinceEpoch);
+
+  void _take({String? chat, core.TypingSignal? signal}) {
+    final panel = core.typingPanel(chats: _chats, chat: chat, signal: signal, now: _now().millisecondsSinceEpoch, life: _life.inMilliseconds);
+    _chats = panel.chats;
+    _sweep?.cancel();
+    _sweep = panel.wait == null ? null : Timer(Duration(milliseconds: panel.wait!), _take);
+    if (panel.changed) notifyListeners();
   }
 
-  /// Who is typing in [chat] now, in the order they began. Use the cached
-  /// list while the timer is pending, also with a test's own clock.
-  List<String> inChat(String chat) {
-    final now = _now().millisecondsSinceEpoch;
-    final people = _until[chat];
-    if (people == null) return const [];
-    final active = people.any((p) => p.until <= now)
-        ? core.typingActive(people: people, signal: null, now: now, life: _life.inMilliseconds)
-        : people;
-    return [for (final p in active) p.who];
-  }
-
-  /// Forgets everyone, for a test.
   @visibleForTesting
   void clear() {
-    _until.clear();
+    _chats = const [];
     _sweep?.cancel();
     _sweep = null;
     notifyListeners();
-  }
-
-  // One device timer for the next deadline the core supplied.
-  void _plan() {
-    _sweep?.cancel();
-    _sweep = null;
-    int? first;
-    for (final people in _until.values) {
-      for (final p in people) {
-        if (first == null || p.until < first) first = p.until;
-      }
-    }
-    if (first == null) return;
-    final wait = first - _now().millisecondsSinceEpoch;
-    _sweep = Timer(Duration(milliseconds: wait < 0 ? 0 : wait + 20), _expire);
-  }
-
-  void _expire() {
-    _sweep = null;
-    final now = _now().millisecondsSinceEpoch;
-    var gone = false;
-    for (final chat in _until.keys.toList()) {
-      final people = _until[chat]!;
-      if (!people.any((p) => p.until <= now)) continue;
-      final next = core.typingActive(people: people, signal: null, now: now, life: _life.inMilliseconds);
-      if (next.isEmpty) {
-        _until.remove(chat);
-      } else {
-        _until[chat] = next;
-      }
-      gone = true;
-    }
-    if (gone) notifyListeners();
-    _plan();
   }
 }
 
@@ -130,11 +80,9 @@ class TypingOut {
 
   /// The box's words are now [text].
   void changed(String text) {
-    final now = _now().millisecondsSinceEpoch;
-    final signal = core.typingSay(hasWords: text.trim().isNotEmpty, lastOn: _last, now: now);
-    if (signal == null) return;
-    _last = signal ? now : null;
-    say(signal);
+    final next = core.typingComposed(text: text, last: _last, now: _now().millisecondsSinceEpoch);
+    _last = next.last;
+    if (next.say case final signal?) say(signal);
   }
 
   void dispose() {

@@ -20,32 +20,18 @@ abstract final class LinkRelay {
   /// relayForLinks), and where nothing set this (a test). Set as the routes start (lib/net/net.dart).
   static String? Function()? here;
 
-  /// A relay's host at the end of a link, after an `@`: as [relayIsHost] takes one. As a pattern's end, for whatever
-  /// reads a link out of other words ([Circles.linkIn]): a full stop after the link is not part of it.
-  static const pattern = r'(?:@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::[0-9]{1,5})?)?';
-
   /// [link], naming the relay this app is on where that is not Uplink's own.
-  static String mark(String link) {
-    final host = here?.call()?.toLowerCase();
-    return host == null || !relayIsHost(host) ? link : '$link@$host';
-  }
+  static String mark(String link) => inviteMark(link, here?.call());
 
-  /// [link] without the relay it names, and that relay: null where it names none, or what follows its last `@` could
-  /// not be a relay's host (then the link is left as it is, for whoever reads it to refuse).
-  static ({String link, String? relay}) split(String link) {
-    final at = link.lastIndexOf('@');
-    final hash = link.indexOf('#');
-    if (at < 0 || (hash >= 0 && at < hash)) return (link: link, relay: null);
-    final host = link.substring(at + 1).toLowerCase();
-    return relayIsHost(host) ? (link: link.substring(0, at), relay: host) : (link: link, relay: null);
-  }
+  /// Only a valid relay suffix after the fragment names another relay.
+  static ({String link, String? relay}) split(String link) => inviteAddress(link);
 
   /// Where [link] names a relay other than the one this app uses, that relay's host; null where it names none (it is
   /// taken to be here, as every link from before is) or names this one. [mine]: this app's relay as a link names it,
   /// null on Uplink's own; [isHere]: whether a host is this app's relay under another of its names.
   static String? elsewhere(String link, {required String? mine, bool Function(String host)? isHere}) {
-    final theirs = split(link).relay;
-    if (theirs == null || theirs == mine || (isHere?.call(theirs) ?? false)) return null;
+    final theirs = inviteOther(link, mine);
+    if (theirs != null && (isHere?.call(theirs) ?? false)) return null;
     return theirs;
   }
 

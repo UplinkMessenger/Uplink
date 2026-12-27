@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -26,12 +27,7 @@ import '../ui/chat/thread.dart';
 /// engine already does it beside this one.
 
 /// The conversation a bubble was opened on: its thread, the first argument; null where there is none to show.
-int? bubbleThread(List<String> args) {
-  if (args.isEmpty) return null;
-  final thread = int.tryParse(args.first.trim());
-  // -1 is "the list", never a conversation (android Notifier.incoming). Bridged conversations are below it.
-  return thread == null || thread == -1 ? null : thread;
-}
+int? bubbleThread(List<String> args) => core.bubbleTarget(args.firstOrNull);
 
 /// The bubble's own start, in place of the app's (lib/main.dart): loads the look and the person's choices and shows
 /// the one conversation [args] names.

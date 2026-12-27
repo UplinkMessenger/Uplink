@@ -2604,7 +2604,7 @@
   "w062e9fe9": "Konnte nicht gelesen werden",
   "w0cf0900a": "Eingebaut",
   "w0f430c3b": "MetaMask, Phantom, Rainbow und andere, über WalletConnect. Solange sie verbunden ist, wird sie statt deiner Uplink-Wallet verwendet.",
-  "w2244e8a5": "Noch nicht auf {network}. Uplink verwahrt deinen Sternenstaub, bis es so weit ist.",
+  "w2acc8dad": "Prüfe die Wallet-Adresse.",
   "w244c9369": "Betrag",
   "w37d5746c": "Die aus deinem Konto erstellte, auf {network}. Diese Wallet bleibt verbunden.",
   "w3bb7fc45": "Uplink-Wallet",

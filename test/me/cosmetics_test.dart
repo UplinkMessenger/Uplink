@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
@@ -117,7 +118,9 @@ void main() {
     late VouchPort friends;
     setUp(() async {
       final world = VouchWorld(), sam = VouchPort(world, 'sam');
-      friends = VouchPort(world, 'me')
+      // The screen and its friends share the app's clock and the lifetime
+      // of its alarms. This suite never advances a separate network clock.
+      friends = VouchPort(world, 'me', core: AppCore())
         ..list = jsonEncode([
           Buddy(username: 'maya', id: _maya, key: sam.key, name: 'Maya Chen', status: 'Out walking', cosmetics: Cosmetics.fromJson(_dressed)!).toJson(),
           friendOf(sam).toJson(),
@@ -125,14 +128,25 @@ void main() {
       Buddies.instance = await friends.start();
       CosmeticArt.instance.reset();
     });
-    tearDown(() => Buddies.instance = null);
+    tearDown(() async {
+      Buddies.instance.dispose();
+      Buddies.instance = null;
+      await friends.leave();
+      await friends.seat.end();
+    });
+
+    // The same device that changes the profile tells its friends about the change.
+    Future<void> openProfile(WidgetTester tester, MemoryMeStore store) async {
+      final me = Me.instance;
+      await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null, core: friends.seat));
+      addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    }
 
     testWidgets('Crystal Valley purchases can be worn separately from Your look and shared with friends', (tester) async {
       final h = await SpaceHarness.load(tester);
       final me = Me.instance;
       final store = MemoryMeStore()..set('me_username', 'echo')..set('me_owned', 'np:crystal-valley');
-      await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       addTearDown(me.forgetOwned);
       await h.shoot(tester, const LookAside(), 'valley-wardrobe', dir: '../build/profile-plate');
       Finder tile(String slot, [String piece = 'crystal-valley']) => find.byKey(ValueKey('look-$slot-$piece'));
@@ -142,7 +156,7 @@ void main() {
       await tester.tap(tile('nameplate'));
       await tester.pump();
       expect(me.cosmetics, const Cosmetics(nameplate: 'crystal-valley'));
-      me.hear({'dir': 'souls', 'n': 0, 'owned': ['np:crystal-valley', 'd:crystal-valley', 'fr:crystal-valley']});
+      await me.hear({'dir': 'souls', 'n': 0, 'owned': ['np:crystal-valley', 'd:crystal-valley', 'fr:crystal-valley']});
       await tester.pump();
       for (final slot in ['decoration', 'frame']) {
         await tester.ensureVisible(tile(slot));
@@ -192,9 +206,8 @@ void main() {
           ..set('me_username', 'matt')
           ..set('me_display', 'Matt')
           ..set('me_cosmetics', jsonEncode(const Cosmetics(decoration: 'frost-crystals', banner: 'deep-space', name: 'shimmer').toJson()));
-        await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-        addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
-        Me.instance.hear({'dir': 'souls', 'n': 5, 'special': ['alpha', 'bughunter'], 'show': 'alpha'});
+        await openProfile(tester, store);
+        await Me.instance.hear({'dir': 'souls', 'n': 5, 'special': ['alpha', 'bughunter'], 'show': 'alpha'});
         addTearDown(() => Me.instance.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'show': ''}));
         await h.shoot(tester, const ProfileScreen(), 'profile-look', dark: dark, size: const Size(412, 1900));
         expect(find.byKey(const ValueKey('look-preview')), findsOneWidget);
@@ -230,8 +243,7 @@ void main() {
     testWidgets('in a wide window the profile opens in a window of its own with Your look beside it: every kind with the pieces you have, worn with a press', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'matt')..set('me_display', 'Matt');
-      await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       ListPhone(const []).install();
       await pumpScreen(tester, h.sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: const Size(1280, 832));
       await settle(tester);
@@ -303,8 +315,7 @@ void main() {
     testWidgets('the picker puts a piece on, tells friends, and None takes it off', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'me')..set('me_display', 'Matt');
-      await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       await h.shoot(tester, const CosmeticPickerScreen(kind: CosmeticKind.banner), 'cosmetics-picker-banner');
       await tester.tap(find.byKey(const ValueKey('piece-aurora')));
       await tester.pump(const Duration(milliseconds: 100));
@@ -325,8 +336,7 @@ void main() {
     testWidgets('the Galaxy plate worn: its level, Level up, and its wings (from level 3) and frame chosen and worn at once', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'me')..set('me_display', 'Matt');
-      await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
-      addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      await openProfile(tester, store);
       addTearDown(() => Me.instance.asking = null);
       var owned = <String>['np:galaxy', 'np:galaxy-2'];
       Me.instance.asking = (what) async => {'dir': 'shop-buy', 'ok': true, 'item': what['item'], 'n': 0, 'owned': owned};

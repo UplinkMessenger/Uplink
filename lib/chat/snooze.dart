@@ -15,7 +15,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show Away, Core, PutAway, Turns, snoozedIn;
+import 'package:uplink_core/uplink_core.dart' show Away, Core, SnoozeId, SnoozeLength, SnoozeReminder, Turns, snoozeChat, snoozeChoices, snoozedIn;
 
 import '../app_core.dart';
 import '../app_state.dart';
@@ -53,7 +53,9 @@ class Snoozed extends ChangeNotifier {
 
   /// The messages back from a snooze, pinned at the top of their conversation until shown or put away, the first back
   /// first.
-  List<PutAway> _back = const [];
+  List<SnoozeReminder> _back = const [];
+  List<SnoozeId> _followUps = const [];
+  Map<String, int> _spaces = const {};
 
   /// Those back from a snooze and not yet opened: at the top of Messages.
   Set<String> _woken = const {};
@@ -67,7 +69,9 @@ class Snoozed extends ChangeNotifier {
   void _take(Away away) {
     _until = {for (final it in away.chats) it.key: it.at};
     _messages = {for (final it in away.messages) it.key: it.at};
-    _back = away.back;
+    _back = away.reminders;
+    _followUps = away.followUps;
+    _spaces = {for (final it in away.spaces) it.key: it.at};
     _woken = away.woken.toSet();
     _mirrored = away.mirrored.toSet();
     notifyListeners();
@@ -92,13 +96,13 @@ class Snoozed extends ChangeNotifier {
     _seat = null;
     _until = _messages = const {};
     _back = const [];
+    _followUps = const [];
+    _spaces = const {};
     _woken = _mirrored = const {};
     _show = null;
   }
 
-  Map<String, int> get spaceTimers => {
-    for (final e in _until.entries.followedBy(_messages.entries)) if (e.key.startsWith('space:')) e.key: e.value,
-  };
+  Map<String, int> get spaceTimers => Map.of(_spaces);
 
   /// What the account's other devices have put away in spaces, and until when: only ids and times cross devices, no titles
   /// or words.
@@ -118,10 +122,7 @@ class Snoozed extends ChangeNotifier {
   static String message(String chat, String id) => '$chat#$id';
 
   /// The conversation's key in a message's [key], or [key] itself where it is a conversation's.
-  static String chatOf(String key) {
-    final at = key.indexOf('#');
-    return at < 0 ? key : key.substring(0, at);
-  }
+  static String chatOf(String key) => snoozeChat(key);
 
   /// Whether [key] is out of Messages now.
   bool hides(String key) => _until.containsKey(key);
@@ -161,27 +162,17 @@ class Snoozed extends ChangeNotifier {
   Future<void> unsnoozeMessage(String chat, String id) => unsnooze(message(chat, id));
 
   /// Only IDs are needed to link reminders older than the dashboard window.
-  Iterable<({String chat, String id})> get followUps sync* {
-    for (final key in _messages.keys.followedBy(_back.map((it) => it.key))) {
-      final chat = chatOf(key);
-      if (key.length > chat.length) yield (chat: chat, id: key.substring(chat.length + 1));
-    }
-  }
+  Iterable<({String chat, String id})> get followUps => _followUps;
 
   /// Also include reminders already delivered but not dismissed.
-  DateTime? followUpAt(String chat, String id) {
-    final key = message(chat, id);
-    return _when(_messages[key] ?? _back.where((it) => it.key == key).firstOrNull?.at);
-  }
+  DateTime? followUpAt(String chat, String id) =>
+      _when(_messages[message(chat, id)] ?? _back.where((it) => it.chat == chat && it.id == id).firstOrNull?.at);
 
-  /// The messages in [chat] back from a snooze and not yet shown or put away, the first back first.
-  List<({String id, String words, DateTime at})> remindersIn(String chat) {
-    final start = '$chat#';
-    return [
-      for (final it in _back)
-        if (it.key.startsWith(start)) (id: it.key.substring(start.length), words: it.words, at: DateTime.fromMillisecondsSinceEpoch(it.at)),
-    ];
-  }
+  /// The reminders back in [chat], in the core's order.
+  List<({String id, String words, DateTime at})> remindersIn(String chat) => [
+    for (final it in _back)
+      if (it.chat == chat) (id: it.id, words: it.words, at: DateTime.fromMillisecondsSinceEpoch(it.at)),
+  ];
 
   /// Message [id] in [chat]'s reminder is put away (shown, or closed).
   Future<void> dismiss(String chat, String id) => _core.snoozeDismiss(message(chat, id));
@@ -207,14 +198,19 @@ class Snoozed extends ChangeNotifier {
   /// at nine, and next Monday at nine.
   static List<({String label, DateTime at})> choices(DateTime from) {
     final day = DateTime(from.year, from.month, from.day);
-    final tomorrow = day.add(const Duration(days: 1));
-    final monday = day.add(Duration(days: 8 - from.weekday));
+    final choices = snoozeChoices(now: from.microsecondsSinceEpoch, midnight: day.microsecondsSinceEpoch, hour: from.hour, weekday: from.weekday);
     return [
-      (label: 'For an hour', at: from.add(const Duration(hours: 1))),
-      (label: 'For 3 hours', at: from.add(const Duration(hours: 3))),
-      if (from.hour < 17) (label: 'Until this evening (6 PM)', at: day.add(const Duration(hours: 18))),
-      (label: 'Until tomorrow (9 AM)', at: tomorrow.add(const Duration(hours: 9))),
-      (label: 'Until next week (Monday, 9 AM)', at: monday.add(const Duration(hours: 9))),
+      for (final it in choices)
+        (
+          label: switch (it.length) {
+            SnoozeLength.hour => 'For an hour',
+            SnoozeLength.threeHours => 'For 3 hours',
+            SnoozeLength.evening => 'Until this evening (6 PM)',
+            SnoozeLength.tomorrow => 'Until tomorrow (9 AM)',
+            SnoozeLength.monday => 'Until next week (Monday, 9 AM)',
+          },
+          at: DateTime.fromMicrosecondsSinceEpoch(it.at, isUtc: from.isUtc && (it.length == SnoozeLength.hour || it.length == SnoozeLength.threeHours)),
+        ),
     ];
   }
 }

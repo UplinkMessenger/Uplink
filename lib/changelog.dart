@@ -7,6 +7,7 @@
 /// them again.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 /// One release's entry: its version, its day, and a line for each thing it brought.
@@ -1464,18 +1465,14 @@ const List<ReleaseNotes> changelog = [
 ];
 
 /// Whether [a] is a later version than [b] ("0.9.10" is later than "0.9.9"); anything unreadable is earliest.
-bool laterVersion(String a, String b) {
-  List<int> parts(String v) => [for (final p in v.split('+').first.split('.')) int.tryParse(p) ?? -1];
-  final x = parts(a), y = parts(b);
-  for (var i = 0; i < x.length || i < y.length; i++) {
-    final p = i < x.length ? x[i] : 0, q = i < y.length ? y[i] : 0;
-    if (p != q) return p > q;
-  }
-  return false;
-}
+bool laterVersion(String a, String b) => core.releaseLater(a, b);
 
 /// The entries after [seen] up to and including [current], newest first, [most] at the most.
-List<ReleaseNotes> notesSince(String seen, String current, {List<ReleaseNotes> from = changelog, int most = 5}) => [
-      for (final r in from)
-        if (laterVersion(r.version, seen) && !laterVersion(r.version, current)) r,
-    ].take(most).toList();
+List<ReleaseNotes> notesSince(String seen, String current, {List<ReleaseNotes> from = changelog, int most = 5}) {
+  RangeError.checkNotNegative(most, 'most');
+  final result = core.releaseWindow(
+    versions: [for (final r in from) r.version], seen: seen, current: current,
+    most: most, automatic: false, store: false, remote: false, onboarded: false,
+  );
+  return [for (final i in result.places) from[i]];
+}

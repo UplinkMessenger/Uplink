@@ -20,11 +20,6 @@ class _ProfileCore {
   Future<void> begin(MeStore app) async {
     final names = core.profileKeys(app.choice('acct_address', ''), app.choice('me_username', ''));
     _listening.addAll([
-      engine.profileTasks().listen((tasks) {
-        for (final task in tasks) {
-          unawaited(_runTask(task));
-        }
-      }),
       engine.profileNow().listen((now) {
         if (now == null) return;
         if (profile?.mode != now.mode) Net.instance.setMode(now.mode);
@@ -43,10 +38,16 @@ class _ProfileCore {
         me
           ..ways = (jsonDecode(now.ways) as Map).cast<String, String>()
           ..links = (jsonDecode(now.links) as Map).cast<String, String>()
+          ..syncV2 = now.numbers
           ..ready = now.ready
           ..listed = now.listed
           ..phoneSaid = now.phoneSaid == 'phone' ? "Your phone can't reach the relay server right now." : now.phoneSaid
           .._changed();
+      }),
+      engine.profileTasks().listen((tasks) {
+        for (final task in tasks) {
+          unawaited(_runTask(task));
+        }
       }),
       engine.handleChanges().listen(_handles),
       for (final kind in CosmeticKind.worn)
@@ -64,7 +65,7 @@ class _ProfileCore {
         begin: (it) {
           _reset();
           final signer = me._hubNow?.call()?.signer;
-          final opening = it.profileBegin(key: signer?.publicKey ?? Uint8List(0), device: 0, devices: 1, paired: Sms.followsPhone && me._asking == null);
+          final opening = it.profileBegin(key: signer?.publicKey ?? Uint8List(0), device: 0, devices: 1, paired: me._standIn || (Sms.followsPhone && me._asking == null));
           unawaited(it.profileHub(me._hubNow?.call()?.link));
           if (me._woken) unawaited(it.profileWake());
           if (!all.isCompleted) all.complete(opening);
@@ -79,6 +80,7 @@ class _ProfileCore {
   void _handles(core.HandleChanges delta) {
     Watched read(core.WatchedHandle w) => Watched(w.network, w.handle);
     final gone = delta.removed.map(read).toSet();
+    me._unseen = delta.unseen;
     me.watch = [
       ...delta.watched.map(read),
       if (!delta.whole)
@@ -150,6 +152,36 @@ class _ProfileCore {
     core.ProfileReply? reply;
     try {
       switch (task.kind) {
+        case 'initial':
+          if (!me._firstSync.isCompleted) me._firstSync.complete();
+          return;
+        case 'shop':
+          me._shopFrame(jsonDecode(task.value) as Map<String, dynamic>);
+          return;
+        case 'spent':
+          me.stardustSpent.add(jsonDecode(task.value) as Map<String, dynamic>);
+          return;
+        case 'lists':
+          await KeptLists.instance.pull();
+          yes = true;
+        case 'links':
+          await KeptLists.instance.syncLinks();
+          yes = true;
+        case 'plugins':
+          await PluginSync.instance.sync();
+          yes = true;
+        case 'telegram':
+          TelegramApproval.instance?.read();
+          yes = true;
+        case 'curl':
+          await CurlSync.instance.pull();
+          yes = true;
+        case 'portable':
+          me.onPortableSync?.call();
+          return;
+        case 'choices':
+          me.onSharedChoices?.call();
+          return;
         case 'changed':
           me._ownChanged.add(task.value);
           return;
@@ -169,10 +201,12 @@ class _ProfileCore {
         case 'phone':
           final ask = me.asking ?? Sms.instance.me;
           final what = (jsonDecode(task.value) as Map).cast<String, Object?>();
-          said = me._standIn && what['dir'] == 'state'
-              ? jsonEncode({'ready': me.ready, 'links': me.links, 'ways': me.ways, 'listed': me.listed})
-              : jsonEncode(await ask(what));
+          said = me._standIn && what['dir'] == 'state' ? me._standInState : jsonEncode(await ask(what));
+        case 'sign':
+          final signature = await me.nameSigner?.sign(base64Decode(task.value));
+          if (signature != null) said = base64Encode(signature);
         case 'rpc':
+          if (NameChain.contract == null) break;
           final response = await ChainRpc.straight(Uri.parse(task.value), task.other!);
           reply = (status: response.status, body: response.body);
       }
@@ -191,11 +225,27 @@ class _ProfileCore {
     List<String>? ids,
     List<String>? names,
   }) async {
+    if (me._standIn && (op == 'claim' || op == 'release')) await _standInDirectory();
+    return send(
+      (n) => ids == null ? engine.handleRequest(number: n, op: op, network: network, handle: handle, code: code) : engine.handleBadges(number: n, ids: ids, names: names!),
+      open: open,
+    );
+  }
+
+  Future<void> _standInDirectory() async {
+    await engine.changed(_part, 'me_username', me._app!.choice('me_username', ''));
+    await engine.profileStandIn(key: me.nameSigner?.publicKey ?? Uint8List(0), every: me.chainLook.inMilliseconds, tries: me.chainLooks);
+  }
+
+  Future<void> checkChain() async {
+    if (me._standIn) await _standInDirectory();
+    await send(engine.profileChain);
+  }
+
+  Future<String> send(Future<void> Function(int) submit, {Future<bool> Function(String)? open}) async {
     final n = ++_serial, wait = _pending[n] = Completer<String>();
     if (open != null) _open[n] = open;
-    final sent = ids == null
-        ? engine.handleRequest(number: n, op: op, network: network, handle: handle, code: code)
-        : engine.handleBadges(number: n, ids: ids, names: names!);
+    final sent = submit(n);
     unawaited(
       sent.catchError((Object problem) {
         _pending.remove(n)?.completeError(problem);

@@ -22,51 +22,8 @@ class Did {
 class Base58 {
   static const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
-  static String encode(List<int> bytes) {
-    var zeros = 0;
-    while (zeros < bytes.length && bytes[zeros] == 0) {
-      zeros++;
-    }
-    var n = BigInt.zero;
-    for (final b in bytes) {
-      n = (n << 8) | BigInt.from(b & 0xff);
-    }
-    final out = StringBuffer();
-    final digits = <int>[];
-    final base = BigInt.from(58);
-    while (n > BigInt.zero) {
-      digits.add((n % base).toInt());
-      n = n ~/ base;
-    }
-    for (var i = 0; i < zeros; i++) {
-      out.write('1');
-    }
-    for (final d in digits.reversed) {
-      out.write(alphabet[d]);
-    }
-    return out.toString();
-  }
-
-  /// The bytes [text] spells, or null where it has a letter that isn't base58's.
-  static Uint8List? decode(String text) {
-    var n = BigInt.zero;
-    final base = BigInt.from(58);
-    var zeros = 0;
-    while (zeros < text.length && text[zeros] == '1') {
-      zeros++;
-    }
-    for (var i = 0; i < text.length; i++) {
-      final d = alphabet.indexOf(text[i]);
-      if (d < 0) return null;
-      n = n * base + BigInt.from(d);
-    }
-    final body = <int>[];
-    while (n > BigInt.zero) {
-      body.add((n & BigInt.from(0xff)).toInt());
-      n = n >> 8;
-    }
-    return Uint8List.fromList([...List.filled(zeros, 0), ...body.reversed]);
-  }
+  static String encode(List<int> bytes) => core.profileBase58(Uint8List.fromList(bytes));
+  static Uint8List? decode(String text) => core.profileUnbase58(text);
 }
 
 /// What a pasted proof turned out to be ([Proof.check]).
@@ -113,15 +70,8 @@ class Proof {
   /// The most a block (from BEGIN to END) may be: anything longer is not one of ours. What is around it is not counted.
   static String tidy(String text) => core.profileStatement(text);
 
-  static final timeShape = RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$');
-  static final signatureShape = RegExp(r'^[A-Za-z0-9_-]{86}$');
-
   /// A time as a proof writes it: UTC, to the second.
-  static String timeOf(DateTime at) {
-    final u = at.toUtc();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${u.year.toString().padLeft(4, '0')}-${two(u.month)}-${two(u.day)}T${two(u.hour)}:${two(u.minute)}:${two(u.second)}Z';
-  }
+  static String timeOf(DateTime at) => core.profileTime(at.millisecondsSinceEpoch);
 
   /// What is signed.
   static Uint8List signedBytes(String did, String time, String statement) => Uint8List.fromList(utf8.encode('$words$did\n$time\n$statement'));

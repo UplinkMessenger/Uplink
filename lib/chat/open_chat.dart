@@ -172,41 +172,36 @@ class OpenChat {
   }
 
   Future<void>? _looking;
-  bool _again = false, _reads = false;
+  OpenReading? _request;
 
-  /// Looks at the chat again, and reads it from the phone where it is the phone's. Askings that overlap are one more look.
-  /// With [read] what came is marked read, once where it begins has been noted.
+  OpenReading _step(PageReadEvent event, {bool read = false, int count = 0}) =>
+      _request = chatReading(previous: _request, event: event, read: read, closed: _ended, limit: limit, count: count,
+          front: event == PageReadEvent.shown && !_ended && inFront());
+
+  /// Requests share the phone handle. The core carries the read mark across a superseded or failed page.
   Future<void> look({bool read = false}) {
-    _again = true;
-    _reads |= read;
+    _step(PageReadEvent.asked, read: read);
     return _looking ??= _look().whenComplete(() {
       _looking = null;
-      return _again && !_ended ? look() : null;
+      return _request!.again && !_ended ? look() : null;
     });
   }
 
   Future<void> _look() async {
-    while (_again && !_ended) {
-      final asked = limit, read = _reads;
-      _again = _reads = false;
+    while (_step(PageReadEvent.begin).proceed) {
       onLook();
       try {
-        final list = _own ? null : await Sms.instance.messages(thread, limit: asked);
-        if (_ended) return;
-        // More of it was asked for meanwhile, and is read next.
-        if (_again && asked < limit) {
-          _reads |= read;
-          continue;
-        }
-        if (list != null) await _hand(list, older: list.length >= asked);
+        final list = _own ? null : await Sms.instance.messages(thread, limit: _request!.asked);
+        final page = _step(PageReadEvent.received, count: list?.length ?? 0);
+        if (!page.proceed) continue;
+        if (list != null) await _hand(list, older: page.older);
         if (_ended) return;
         onNews(null);
       } catch (_) {
-        if (!_again) rethrow;
-        _reads |= read;
+        if (_step(PageReadEvent.failed).fail) rethrow;
         continue;
       }
-      if (read && inFront() && await _core.openChatRead(_number)) unawaited(Sms.instance.markRead(thread));
+      if (_step(PageReadEvent.shown).mark && await _core.openChatRead(_number)) unawaited(Sms.instance.markRead(thread));
     }
   }
 

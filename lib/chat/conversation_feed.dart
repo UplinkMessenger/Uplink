@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_core/uplink_core.dart' show Core, listReading;
+import 'package:uplink_core/uplink_core.dart' show Core, PhoneEvent, PhoneFetch, PhoneProgress, PhoneAsk, listReading, listNotify, listRequest, listRemaining;
 
 import '../sms.dart';
 import 'phone_list.dart';
@@ -54,33 +54,38 @@ class ConversationFeed extends ChangeNotifier {
   String? _error;
 
   /// A reading has been going for long enough to say so.
-  bool get slow => _slow;
-  bool _slow = false;
+  bool get slow => _state?.slow ?? false;
 
   /// Older conversations are still being read behind the ones held.
-  bool get more => _more;
-  bool _more = false;
+  bool get more => _state?.more ?? false;
 
   /// While [more]: the date every conversation newer than which is held. Older ones may be held too (the pinned, the
   /// newest unread, what was held before), with others still to come between them.
-  DateTime? get floor => _more ? _floor : null;
+  DateTime? get floor => more ? _floor : null;
   DateTime? _floor;
 
   /// How many whole readings have ended: after each, [items] is all there is.
-  int get whole => _whole;
-  int _whole = 0;
+  int get whole => _state?.whole ?? 0;
+  PhoneProgress? _state;
 
   bool _gone = false;
   int _reads = 0;
-  bool _reading = false;
   Timer? _slowTimer;
-
-  /// What to read once the changes have settled: the newest lot, and these conversations by themselves. [_soon] is
-  /// put off by each change that comes; [_atMost] runs from the first of a run, and is not.
-  bool _wantNewest = false;
-  final Set<int> _wanted = {};
   Timer? _soon;
   Timer? _atMost;
+
+  PhoneAsk _step(PhoneEvent event, {int? thread, bool last = false}) {
+    final ask = listRequest(state: _state, event: event, thread: thread, archived: archived, loaded: _items != null, last: last);
+    _state = ask.state;
+    if (ask.quiet) _slowTimer?.cancel();
+    if (!_gone && ask.wait != null) {
+      _soon?.cancel();
+      _soon = Timer(Duration(milliseconds: ask.wait!), _catchUp);
+      _atMost ??= Timer(Duration(milliseconds: ask.latest!), _catchUp);
+    }
+    if (ask.tell) _say();
+    return ask;
+  }
 
   @override
   void dispose() {
@@ -107,34 +112,20 @@ class ConversationFeed extends ChangeNotifier {
   /// Reads the conversations, the newest first.
   Future<void> load() async {
     final read = ++_reads;
-    _reading = true;
-    // Whatever was waiting to be read is read by this.
     _unwait();
-    _wantNewest = false;
-    _wanted.clear();
-    // Said only once it has taken a moment: a quick reading would only flicker.
+    _step(PhoneEvent.begin);
     _slowTimer?.cancel();
     _slowTimer = Timer(Duration(milliseconds: _readingPlan.slow), () {
-      if (_gone || read != _reads || _slow) return;
-      _slow = true;
-      _say();
+      if (!_gone && read == _reads) _step(PhoneEvent.slow);
     });
-    void quiet() {
-      _slowTimer?.cancel();
-      _slow = false;
-    }
-
     try {
       if (archived) {
         final page = await Sms.instance.conversationsPage(archived: true);
         if (_gone || read != _reads) return;
         onRead?.call(page.items);
-        quiet();
         _items = page.items;
         _error = null;
-        _more = false;
-        _whole++;
-        _say();
+        _step(PhoneEvent.page, last: true);
         return;
       }
       int? at = 0;
@@ -147,54 +138,25 @@ class ConversationFeed extends ChangeNotifier {
         onRead?.call(page.items);
         _items = rows;
         _error = null;
-        _more = !last;
         _floor = _phone.floor;
-        if (last) _whole++;
-        // The screen has its conversations: the rest arrive without a word.
-        if (at == 0) quiet();
-        _say();
+        _step(PhoneEvent.page, last: last);
         at = page.next;
       }
     } catch (e) {
       if (_gone || read != _reads) return;
       _items ??= const [];
       _error = '$e';
-      _more = false;
-      _say();
+      _step(PhoneEvent.failed);
     } finally {
-      if (read == _reads) {
-        final was = _slow;
-        quiet();
-        _reading = false;
-        if (was) _say();
-        // A text came or went while everything was being read: the newest are read again now it has ended.
-        if (!_gone && (_wantNewest || _wanted.isNotEmpty)) _later(Duration.zero);
-      }
+      if (read == _reads) _step(PhoneEvent.finished);
     }
   }
 
-  /// A text came or went in [thread] (-1: in some conversation, which is not known): the newest lot is read again a
-  /// moment from now, once for a run of them, and [thread] by itself where that lot does not bring it.
-  void changed([int thread = -1]) {
-    _wantNewest = true;
-    if (thread != -1) _wanted.add(thread);
-    _later(Duration(milliseconds: _readingPlan.soon));
-  }
+  /// A text came or went. A thread of -1 means the device did not name it.
+  void changed([int thread = -1]) => _step(PhoneEvent.changed, thread: thread);
 
-  /// [thread]'s row is read again a moment from now, and nothing else: it was marked read here, or come back from.
-  void refresh(int thread) {
-    if (thread == -1) return changed();
-    _wanted.add(thread);
-    _later(Duration(milliseconds: _readingPlan.afterRead));
-  }
-
-  void _later(Duration wait) {
-    if (_gone) return;
-    _soon?.cancel();
-    _soon = Timer(wait, _catchUp);
-    // Changes that keep coming put the reading off for [settleMost] at the longest.
-    _atMost ??= Timer(Duration(milliseconds: _readingPlan.latest), _catchUp);
-  }
+  /// This conversation was just read or returned from.
+  void refresh(int thread) => _step(PhoneEvent.refresh, thread: thread);
 
   void _unwait() {
     _soon?.cancel();
@@ -206,29 +168,23 @@ class ConversationFeed extends ChangeNotifier {
   Future<void> _catchUp() async {
     _unwait();
     if (_gone) return;
-    if (_reading) return;
-    // Nothing held yet, the archive (asked for all at once), or more changed than is worth reading one by one.
-    if (archived || _items == null || _wanted.length > mostAlone) return load();
-    final read = _reads;
-    final more = _more;
-    final newest = _wantNewest;
-    final wanted = _wanted.toSet();
-    _wantNewest = false;
-    _wanted.clear();
+    final ask = _step(PhoneEvent.catchUp);
+    if (ask.fetch == PhoneFetch.wait) return;
+    if (ask.fetch == PhoneFetch.load) return load();
+    final read = _reads, wasMore = more;
+    var wanted = ask.wanted;
     try {
       final fresh = <Conversation>[];
       final gone = <int>[];
       var all = false;
-      if (newest) {
+      if (ask.fetch == PhoneFetch.recent) {
         final page = await Sms.instance.conversationsPage(limit: _readingPlan.first, pinned: true);
         if (_gone || read != _reads) return;
         onRead?.call(page.items);
         // A list short enough to come in one lot came whole: what it has not is gone.
         all = page.next == null;
         fresh.addAll(page.items);
-        wanted.removeAll([for (final c in page.items) c.id]);
-        // Gone with a whole list that did not have them.
-        if (all) wanted.clear();
+        wanted = listRemaining(wanted: wanted, seen: [for (final c in page.items) c.id], whole: all);
       }
       for (final thread in wanted) {
         final c = await Sms.instance.conversation(thread);
@@ -242,14 +198,11 @@ class ConversationFeed extends ChangeNotifier {
       }
       final next = await _phone.read(fresh, start: true, last: all, gone: gone);
       if (_gone || read != _reads) return;
-      if (all) {
-        _more = false;
-        _whole++;
-      }
-      // Read again and nothing in it is new, as at most openings and closings of a page: nobody is told, and the list
-      // held stays the very one it was. Held against what is shown now, which a finger may have changed since the reading
-      // began ([patch], [remove]).
-      if (_error == null && _more == more && _saidOn == clock().day && sameConversations(_items!, next) && !(stale?.call() ?? false)) return;
+      _step(PhoneEvent.updated, last: all);
+      // Compare the rows the user actually sees, including edits made during the read.
+      final tell = listNotify(error: _error != null, moreChanged: more != wasMore, newDay: _saidOn != clock().day,
+          same: sameConversations(_items!, next), stale: false);
+      if (!tell && !(stale?.call() ?? false)) return;
       _items = next;
       _error = null;
       _say();

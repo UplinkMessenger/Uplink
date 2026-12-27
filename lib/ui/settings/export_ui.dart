@@ -9,7 +9,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../chat/export_chat.dart';
-import '../../chat/effects.dart' show sentWith;
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../sms.dart';
@@ -18,11 +17,10 @@ import '../../voice/hangout.dart';
 import '../common/common.dart';
 
 /// The most messages of a conversation of texts an export reads.
-const exportMost = 20000;
+int get exportMost => exportMessageLimit;
 
 /// Exports the conversation of texts (or with a friend) [thread], called [title], with [people] in it.
 Future<void> exportTexts(BuildContext context, int thread, String title, List<Person> people) async {
-  final byAddress = {for (final p in people) p.address: p.label};
   final List<Message> all;
   try {
     all = await Sms.instance.messages(thread, limit: exportMost);
@@ -30,26 +28,27 @@ Future<void> exportTexts(BuildContext context, int thread, String title, List<Pe
     if (context.mounted) toast(context, 'The messages couldn\'t be read: $e', tone: GlacierToastTone.danger);
     return;
   }
-  final kept = [for (final m in all) if (m.notice == null) m];
-  // A picture or file with no name of its own goes by its kind: "attachment 12.jpeg".
-  String nameOf(Attachment a) => core.exportAttachment(name: a.name, id: a.id, mime: a.type);
-  final lines = <ExportLine>[
-    for (final m in kept)
-      (
-        at: m.date,
-        who: m.outgoing ? 'You' : (byAddress[m.address] ?? (people.length == 1 ? people.first.label : m.address)),
-        text: sentWith(m.body).text,
-        files: [for (final a in m.attachments) a.name ?? a.type],
-        replyTo: null,
-        edited: m.edited,
-      ),
-  ];
   if (!context.mounted) return;
-  // Each picture and file is read from the phone as it is packed (Sms.part).
-  await _choose(context, title, lines, [
-    for (var i = 0; i < kept.length; i++)
-      for (var k = 0; k < kept[i].attachments.length; k++)
-        (line: i, file: k, name: nameOf(kept[i].attachments[k]), size: 0, read: () => Sms.instance.part(kept[i].attachments[k].id)),
+  final rows = core.exportTextLines(
+    [for (final p in people) (address: p.address, label: p.label)],
+    [
+      for (final m in all)
+        (
+          address: m.address, body: m.body, outgoing: m.outgoing, notice: m.notice != null,
+          files: [for (final a in m.attachments) (id: a.id, mime: a.type, name: a.name)],
+        ),
+    ],
+  );
+  await _choose(context, title, [
+    for (final row in rows)
+      (
+        at: all[row.index].date, who: row.who, text: row.text, files: [for (final f in row.files) f.label],
+        replyTo: null, edited: all[row.index].edited,
+      ),
+  ], [
+    for (final (line, row) in rows.indexed)
+      for (final (file, part) in row.files.indexed)
+        (line: line, file: file, name: part.name, size: 0, read: () => Sms.instance.part(part.id)),
   ]);
 }
 

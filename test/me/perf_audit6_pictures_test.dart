@@ -785,7 +785,8 @@ void main() {
 
       // The picture changed: the next greeting names the new one.
       final newer = _weight(14000, 10);
-      store.set('me_picture', newer);
+      await Me.instance.setProfile(picture: newer);
+      expect(store.kept['me_picture'], newer);
       final late = NetKeys.generate();
       final channel = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'later', owner: NetCrypto.hex(NetKeys.generate().public), kind: SpaceKind.text);
       final route = _Route(late.id, channel.key);
@@ -793,7 +794,8 @@ void main() {
       await room.open();
       expect(route.said.firstWhere((m) => m['t'] == 'hi')['ph'], ProfilePictures.hashOf(newer));
       // And taken away: none named.
-      store.set('me_picture', '');
+      await Me.instance.setProfile(picture: '');
+      expect(store.kept['me_picture'], isEmpty);
       final gone = NetKeys.generate();
       final channel2 = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'last', owner: NetCrypto.hex(NetKeys.generate().public), kind: SpaceKind.text);
       final route2 = _Route(gone.id, channel2.key);

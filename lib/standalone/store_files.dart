@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -40,23 +41,18 @@ class StandaloneFiles implements FolderStore {
   File _besideFile(String name) => _secretFile('record_$name');
   File get _keyFile => File('${dir.path}/identity.key');
   File get _namesFile => File('${dir.path}/secret-names.json');
-  File _secretFile(String name) => File('${dir.path}/secret-${name.replaceAll(RegExp(r'[^a-z0-9_]'), '')}.key');
+  File _secretFile(String name) => File('${dir.path}/${core.standaloneSecret(name)}');
 
-  /// The names of the secrets kept here ([_namesFile]), read once.
-  Set<String>? _names;
-
-  /// Those names; none where the list is not there or can't be read.
-  Set<String> _keptNames() {
-    final had = _names;
-    if (had != null) return had;
+  core.SecretIndex _secrets([String? add]) {
+    String text;
     try {
-      return _names = {for (final n in jsonDecode(_namesFile.readAsStringSync()) as List) '$n'};
+      text = _namesFile.readAsStringSync();
     } catch (_) {
-      return _names = {};
+      text = '[]';
     }
+    return core.standaloneSecrets(text, add);
   }
 
-  /// Where the first builds kept it by mistake: inside tmp, which iOS may empty. Moved from once, if it is there.
   static Directory get _misplaced => Directory('${Directory.systemTemp.path}/Library/Application Support/Ghost Messaging');
 
   @override
@@ -179,10 +175,9 @@ class StandaloneFiles implements FolderStore {
 
   @override
   Future<void> writeSecret(String name, String value) async {
-    final names = _keptNames();
-    if (names.add(name)) {
+    if (_secrets(name).write case final next?) {
       try {
-        _namesFile.writeAsStringSync(jsonEncode([...names]), flush: true);
+        _namesFile.writeAsStringSync(next, flush: true);
       } catch (_) {}
     }
     await VaultFiles.keep(_secretFile(name), 'standalone-secret-$name', value, vault: keychain);
@@ -199,22 +194,16 @@ class StandaloneFiles implements FolderStore {
     // forgotten, lib/account/account.dart; this finds what they don't name).
     if (keychain) {
       await MacPlatform.keyDelete(_account);
-      for (final name in _keptNames()) {
+      for (final name in _secrets().names) {
         await MacPlatform.keyDelete('standalone-secret-$name');
       }
     }
-    _names = {};
-    // The folder's own files, by name: on an iPhone the folder is the app's Application Support, which keeps more
-    // than this. A copy kept aside because it couldn't be read ([unreadableState]) is the person's too.
-    // A secret's `.new`, or the writer's `.<pid>.<count>.<random>.tmp` (PrivateFileWriter), is one whose write was cut
-    // short, the secret in it as it is.
-    final ours = RegExp(r'^(standalone\.json(\.history)?(\.new|\.unreadable-[0-9]+)?|secret-chats\.key(\.unreadable-[0-9]+)?(-wal|-shm)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)(\.[0-9]+\.[0-9]+\.[0-9a-f]{16}\.tmp)?$');
     if (dir.existsSync()) {
-      for (final f in dir.listSync().whereType<File>()) {
-        if (ours.hasMatch(f.uri.pathSegments.last)) f.deleteSync();
+      final files = {for (final f in dir.listSync(followLinks: false).whereType<File>()) f.uri.pathSegments.last: f};
+      for (final name in core.standaloneFiles(files.keys.toList())) {
+        files[name]!.deleteSync();
       }
     }
-    // And what a first build left in tmp, which [open] would otherwise carry back over.
     final old = _misplaced;
     if (PlatformInfo.isIOS && old.path != dir.path) {
       for (final name in ['standalone.json', 'identity.key']) {

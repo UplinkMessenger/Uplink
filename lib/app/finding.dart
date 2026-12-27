@@ -8,10 +8,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 export 'package:uplink_core/uplink_core.dart' show Matching;
 
 /// The words of what was typed.
-List<String> wordsOf(String typed) => [
-      for (final word in typed.toLowerCase().split(RegExp(r'\s+')))
-        if (word.isNotEmpty) word,
-    ];
+List<String> wordsOf(String typed) => core.findTerms(typed);
 
 /// What a row is found by: its [text], and what is said [about] it, both folded as what was typed is. Of two that answer
 /// alike the lower [group] comes first, then the newer, then by [title].

@@ -45,13 +45,14 @@ class ApiServer {
     store: StoreBuild.on,
     local: app.flag('api_local', fallback: false),
     agents: app.flag('agents_gateway', fallback: false),
-    lan: app.flag('api_lan', fallback: false),
+    lan: lan(app),
     remote: app.flag('api_remote', fallback: false),
     port: app.choice('api_port', ''),
   );
   static bool on(AppState app) => serving(app).local;
   static bool agentsOn(AppState app) => serving(app).agents;
-  static bool lan(AppState app) => serving(app).lan;
+  /// The saved switch stays checked while the server is off. Only [serving] decides where to bind.
+  static bool lan(AppState app) => app.flag('api_lan', fallback: false);
   static int port(AppState app) => serving(app).port;
 
   static String token(AppState app) {

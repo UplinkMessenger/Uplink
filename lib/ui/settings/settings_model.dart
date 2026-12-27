@@ -35,8 +35,14 @@ import '../calls/watched.dart';
 export '../../app_version.dart' show appVersion;
 
 /// Whether a device that needs no model of its own still keeps some from before: Messages has a card to remove them.
-bool get oldModelsKept => !Qwen.deviceRunsIt && Qwen.canManageFiles && QwenModel.values.any(_modelKept);
-bool _modelKept(QwenModel m) => Qwen.instance.stateOf(m) == QwenState.ready || Qwen.instance.partialBytes(m) > 0;
+bool get oldModelsKept => core.settingsOldModels(
+  canRun: Qwen.deviceRunsIt,
+  manages: Qwen.canManageFiles,
+  files: [for (final model in QwenModel.values) settingsDownload(model)],
+);
+
+core.SettingsDownload settingsDownload(QwenModel model) =>
+    (state: Qwen.instance.stateOf(model).name, partial: Qwen.instance.partialBytes(model));
 
 /// Opens a settings section by [id], optionally scrolling to [seek].
 typedef OpenSettingsSection = void Function(BuildContext context, SettingsModel model, String id, {String? seek});
@@ -45,7 +51,7 @@ typedef OpenSettingsSection = void Function(BuildContext context, SettingsModel 
 /// the app's update stands, who encryption is on with, the blocked numbers. Asked for as Settings opens and again
 /// after anything changes it; the choices themselves are [app].
 class SettingsModel extends ChangeNotifier {
-  SettingsModel(this.app) : _developer = app.flag('dev_mode', fallback: false) {
+  SettingsModel(this.app) : _reads = core.settingsReader(app.flag('dev_mode', fallback: false)) {
     app.addListener(_chosen);
   }
 
@@ -156,14 +162,13 @@ class SettingsModel extends ChangeNotifier {
   void startPhone() {
     if (_updates != null) return;
     _updates = Sms.instance.updates.stream.listen((u) {
-      _pending.remove('update');
-      _unread.remove('update');
+      _reads = core.settingsReadResult(state: _reads, name: 'update').next;
       update = u;
       _say();
     });
     _changes = Sms.instance.changes.stream.listen((_) => _changed());
     _computers = Sms.instance.computersChanged.stream.listen((_) {
-      unawaited(_read('computers', Sms.instance.computers, (list) => computers = list, notify: true));
+      unawaited(_read(core.SettingsReadEvent.computers));
     });
     refresh();
   }
@@ -215,47 +220,15 @@ class SettingsModel extends ChangeNotifier {
   bool get _otherwise => !_sameAnswer(_shows, _shown) || _aged;
 
   /// Whether a row says something else than it was drawn with. After a minute the pages are taken to, for the ages on them.
-  bool get _aged => _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || clock.now().difference(_toldAt).abs() >= const Duration(minutes: 1);
+  bool get _aged => _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || core.settingsAged(clock.now().difference(_toldAt).inMicroseconds);
 
-  /// What is being read for the first time, by [waiting]'s names.
-  final Set<String> _unread = {};
-  bool _readOnce = false;
+  core.SettingsReads _reads;
 
-  /// [what] (a name given in [refresh]) hasn't been read yet, and is being: its rows are drawn in bones (lib/ui/common/boned.dart)
-  /// rather than as if there were none. False once it has answered or been refused, and for a model never started.
-  bool waiting(String what) => _unread.contains(what);
-
-  // A lifecycle refresh can start before the first read finishes. A stream
-  // event can also supersede just one field, leaving the other reads useful.
-  final Map<String, Object> _pending = {};
-
-  Future<void> _read<T>(String name, Future<T> Function() read, void Function(T) apply, {bool notify = false}) async {
-    final request = _pending[name] = Object();
-    try {
-      final value = await read();
-      if (!_gone && _pending[name] == request) apply(value);
-    } catch (_) {
-      // Android can deny one setting independently of all the others.
-    } finally {
-      if (_pending[name] == request) {
-        _pending.remove(name);
-        if (_unread.remove(name) || notify) _say();
-      }
-    }
-  }
-
-  /// Whether developer mode has been on while Settings was open: its page stays when it is switched off there. The log is
-  /// read as it is first switched on, in bones until it has been.
-  bool _developer;
+  /// A refused answer also ends the initial wait.
+  bool waiting(String what) => _reads.waiting.contains(what);
 
   void _chosen() {
-    if (!_developer && app.flag('dev_mode', fallback: false)) {
-      _developer = true;
-      if (_updates != null) {
-        _unread.add('log');
-        refresh(quietly: true);
-      }
-    }
+    unawaited(_read(core.SettingsReadEvent.preferences, quietly: true));
     notifyListeners();
   }
 
@@ -283,12 +256,29 @@ class SettingsModel extends ChangeNotifier {
   /// Asks the phone for all of it. The first time, each field is shown as it comes, without waiting for the slowest;
   /// from then on the pages are drawn again at the end. [quietly], for a change of the phone's own, only where they
   /// would be drawn otherwise: what was done here may be in none of the answers.
-  Future<void> refresh({bool quietly = false}) async {
-    final first = !_readOnce;
-    _readOnce = true;
-    Future<void> ask<T>(String name, Future<T> Function() read, void Function(T) apply) {
-      if (first) _unread.add(name);
-      return _read(name, read, apply);
+  Future<void> refresh({bool quietly = false}) => _read(core.SettingsReadEvent.refresh, quietly: quietly);
+
+  Future<void> _read(core.SettingsReadEvent event, {bool quietly = false}) async {
+    final plan = core.settingsReadPlan(
+      state: _reads, event: event, developer: app.flag('dev_mode', fallback: false), phone: _updates != null,
+    );
+    _reads = plan.next;
+    if (plan.requests.isEmpty) return;
+
+    Future<void> ask<T>(String name, Future<T> Function() read, void Function(T) apply) async {
+      late final T value;
+      var answered = false;
+      try {
+        value = await read();
+        answered = true;
+      } catch (_) {
+        // Android can deny one setting independently of all the others.
+      }
+      if (_gone) return;
+      final result = core.settingsReadResult(state: _reads, name: name, round: plan.next.round);
+      _reads = result.next;
+      if (result.accept && answered) apply(value);
+      if (result.notify) _say();
     }
 
     final sms = Sms.instance;
@@ -311,8 +301,8 @@ class SettingsModel extends ChangeNotifier {
       }),
       'archived': () => ask('archived', sms.archivedCount, (count) => archived = count),
     };
-    await Future.wait([for (final name in core.settingsRequests(_developer)) requests[name]!()]);
-    if (!first && !_gone && (!quietly || _otherwise)) _say();
+    await Future.wait([for (final name in plan.requests) requests[name]!()]);
+    if (plan.refreshAtEnd && !_gone && (!quietly || _otherwise)) _say();
   }
 
   @override
@@ -469,7 +459,11 @@ class SettingsSection {
 }
 
 /// Open the first core destination, even when the plugin catalog comes first.
-SettingsSection? settingsFirst(Iterable<SettingsSection> sections) => sections.where((s) => s.listed && s.group != 'plugins' && s.group != pluginPagesGroup).firstOrNull ?? sections.where((s) => s.listed).firstOrNull;
+SettingsSection? settingsFirst(Iterable<SettingsSection> sections) {
+  final listed = [for (final section in sections) if (section.listed) section];
+  final index = core.settingsFirst([for (final section in listed) section.group]);
+  return index == null ? null : listed[index];
+}
 
 /// Whether [s] is in Settings on this device as [model] stands: for its kind of device, in this build, and its [when].
 bool settingsHere(SettingsSection s, SettingsModel model) {
@@ -505,15 +499,8 @@ String _profileName() {
 }
 
 /// Follow nested destinations such as Devices > This phone > Android.
-String? settingsOwner(List<SettingsSection> sections, String? id) {
-  final seen = <String>{};
-  while (id != null && seen.add(id)) {
-    final parent = sections.where((s) => s.id == id).firstOrNull?.inside;
-    if (parent == null) break;
-    id = parent;
-  }
-  return id;
-}
+String? settingsOwner(List<SettingsSection> sections, String? id) =>
+    core.settingsOwner([for (final section in sections) (id: section.id, parent: section.inside)], id);
 
 List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<SettingsSection> parts, {String? title}) {
   if (parts.length == 1 && !parts.single.apart && parts.single.screen == null) return parts.single.page(context, model);

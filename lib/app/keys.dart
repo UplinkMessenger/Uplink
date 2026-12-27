@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 
@@ -85,31 +86,31 @@ class KeyBinding {
   bool get chord => primary || alt || control;
 
   /// As it is kept: the key's id under 'k', and a 1 under 'p', 's', 'a' or 'c' for each thing held with it.
-  Map<String, Object> toJson() => {'k': key.keyId, if (primary) 'p': 1, if (shift) 's': 1, if (alt) 'a': 1, if (control) 'c': 1};
+  Map<String, Object> toJson() => (jsonDecode(core.shortcutWrite(Keys._wire(this))) as Map).cast<String, Object>();
 
   static KeyBinding? fromJson(Object? j) {
     if (j is! Map || j['k'] is! int) return null;
-    final key = LogicalKeyboardKey.findKeyByKeyId(j['k'] as int);
-    if (key == null) return null;
-    return KeyBinding(key, primary: j['p'] == 1, shift: j['s'] == 1, alt: j['a'] == 1, control: j['c'] == 1);
+    try {
+      return Keys._binding(core.shortcutRead(jsonEncode(j)));
+    } on JsonUnsupportedObjectError {
+      return null;
+    }
   }
 
-  /// The binding made by a key pressed now, with what is held: what a person sets in Settings.
-  static KeyBinding? pressed(KeyEvent e) {
-    final k = e.logicalKey;
-    if (_modifier(k)) return null;
+  static core.KeyStroke _stroke(KeyEvent event) {
     final held = HardwareKeyboard.instance;
-    final meta = held.isMetaPressed, ctrl = held.isControlPressed;
-    return KeyBinding(
-      k,
-      primary: _mac ? meta : ctrl,
-      control: _mac && ctrl,
-      shift: held.isShiftPressed,
-      alt: held.isAltPressed,
+    return (
+      key: event.logicalKey.keyId, meta: held.isMetaPressed, ctrl: held.isControlPressed,
+      shift: held.isShiftPressed, alt: held.isAltPressed, mac: _mac,
     );
   }
 
-  /// A key that is only ever held with another: pressed by itself it is no binding.
+  static KeyBinding? pressed(KeyEvent e) {
+    if (_modifier(e.logicalKey)) return null;
+    final b = core.shortcutPressed(_stroke(e));
+    return KeyBinding(e.logicalKey, primary: b.primary, control: b.control, shift: b.shift, alt: b.alt);
+  }
+
   static bool _modifier(LogicalKeyboardKey k) => {
         LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight, LogicalKeyboardKey.shift,
         LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight, LogicalKeyboardKey.control,
@@ -120,22 +121,8 @@ class KeyBinding {
 
   /// Whether [e] is this key with exactly what this holds held (Shift and the rest must match, so Cmd+Shift+M is not
   /// Cmd+M).
-  bool matches(KeyEvent e) {
-    if (!_same(e.logicalKey, key)) return false;
-    final held = HardwareKeyboard.instance;
-    final meta = held.isMetaPressed, ctrl = held.isControlPressed;
-    final wantMeta = _mac && primary, wantCtrl = _mac ? control : primary;
-    return meta == wantMeta && ctrl == wantCtrl && held.isShiftPressed == shift && held.isAltPressed == alt;
-  }
+  bool matches(KeyEvent e) => core.shortcutMatches(_stroke(e), Keys._wire(this));
 
-  /// The same key, either side's for a modifier used alone and the number row's or the keypad's Enter.
-  static bool _same(LogicalKeyboardKey a, LogicalKeyboardKey b) {
-    if (a == b) return true;
-    bool enter(LogicalKeyboardKey k) => k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter;
-    return enter(a) && enter(b);
-  }
-
-  /// How it is written: "Cmd+Shift+M" on a Mac, "Ctrl+Shift+M" elsewhere.
   String get label {
     final name = _keyName(key);
     // In words, not ⌘ and ⇧: the app's own font has no such signs.
@@ -241,8 +228,10 @@ class Keys extends ChangeNotifier {
   };
 
   /// The command already on this binding, for the confirmation dialog.
-  KeyCommand? usedBy(KeyBinding b, {KeyCommand? except}) =>
-      KeyCommand.values.where((c) => c != except && of(c) == b).firstOrNull;
+  KeyCommand? usedBy(KeyBinding b, {KeyCommand? except}) {
+    final name = core.shortcutUsed(kept: _kept, device: _here, binding: _wire(b), except: except?.name);
+    return name == null ? null : KeyCommand.values.byName(name);
+  }
 
   /// Puts [c] on [b] (null: on no key). Another command on the same keys is taken off them.
   void set(KeyCommand c, KeyBinding? b) => _change(c.name, b, false);
@@ -264,14 +253,8 @@ class Keys extends ChangeNotifier {
   /// The command [e] is, given whether the cursor is in a text field ([typing]): one on a key alone is not taken
   /// from someone typing, and one of something this device hasn't got ([offered]) is no command here.
   KeyCommand? commandFor(KeyEvent e, {required bool typing}) {
-    for (final c in KeyCommand.values) {
-      final row = _row(c);
-      if (!row.offered || typing && !row.typing) continue;
-      final b = _binding(row.bound);
-      if (b == null || !b.matches(e)) continue;
-      return c;
-    }
-    return null;
+    final name = core.shortcutCommand(kept: _kept, device: _here, stroke: KeyBinding._stroke(e), typing: typing);
+    return name == null ? null : KeyCommand.values.byName(name);
   }
 
   /// The field the cursor is in, where it is one that formats its words (the composer of a chat that shows

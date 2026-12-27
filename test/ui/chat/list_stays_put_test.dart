@@ -141,17 +141,25 @@ void main() {
 
     // A finger comes down on the list and stays: its time comes and goes, and nothing moves under it.
     final finger = await tester.startGesture(tester.getCenter(find.text('Maya Chen')));
+    // Hold a scroll. A stationary long press on this row opens a menu, whose
+    // route cancels the pointer before the core's two-minute alarm.
+    await finger.moveBy(const Offset(0, -32));
+    await tester.pump();
     now = now.add(const Duration(minutes: 3));
     await tester.pump(const Duration(minutes: 3));
     await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Chat settings'), findsNothing);
     expect(_drawn(tester), held, reason: 'never under a hand');
     await finger.cancel();
     await tester.pump();
 
     // Left alone for the whole time after that: put straight, with nothing else asked of the phone.
     final asked = phone.lots.length;
-    now = now.add(const Duration(minutes: 2, seconds: 1));
-    await tester.pump(const Duration(minutes: 2, seconds: 1));
+    now = now.add(const Duration(minutes: 1, seconds: 59));
+    await tester.pump(const Duration(minutes: 1, seconds: 59));
+    expect(_drawn(tester), held, reason: 'the full delay begins when the finger lifts');
+    now = now.add(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
     await tester.pump(const Duration(milliseconds: 100));
     expect(_drawn(tester), ['Dad', 'Maya Chen', 'Priya Natarajan', 'Parcel Desk', 'Jo Park']);
     expect(phone.lots.length, asked);

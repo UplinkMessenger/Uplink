@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Which of the choices a computer keeps are only the app's own bookkeeping, and how a change of nothing else is kept
@@ -51,19 +49,10 @@ abstract final class Bookkeeping {
   /// is kept there ([of]; all of it where that is not said). Null where it goes with another record or makes no sense:
   /// the record stands without it.
   static Map<String, String>? read(String text, String revision, [bool Function(String key)? of]) {
-    try {
-      final file = jsonDecode(text) as Map;
-      if (file['base'] != revision) return null;
-      return {
-        for (final MapEntry(:key, :value) in (file['changes'] as Map).entries)
-          if (key is String && value is String && (of == null || of(key))) key: value,
-      };
-    } catch (_) {
-      return null;
-    }
+    final patch = core.settingsPatch(text, revision);
+    if (patch == null) return null;
+    return {for (final item in patch) if (of == null || of(item.name)) item.name: item.value};
   }
 
-  /// Whether a file of marks this long is too long to be written again at each of them, beside a record of [record]:
-  /// written into it instead, it begins anew.
   static bool tooLong(int marks, int record) => core.settingsTooLong(marks, record);
 }

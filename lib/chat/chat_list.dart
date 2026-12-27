@@ -52,6 +52,8 @@ class ChatList extends ChangeNotifier {
   Map<String, core.ListItem> _items = const {};
   Map<String, Object> _objects = const {};
   final _people = <String, InboxChat>{};
+  final _revisions = <String, int>{};
+  int _revision = 0;
   List<String> _keys = const [];
   int pinnedStart = 0, pinnedEnd = 0;
   String? _links;
@@ -67,18 +69,31 @@ class ChatList extends ChangeNotifier {
   Object? _get(String key) => _objects[key] ?? _people[key];
   List<Object> get rows => [for (final key in _keys) ?_get(key)];
 
+  /// A row's own news arrives with its new place. Reading live network or
+  /// space data here could show the change a frame before the order catches up.
+  ({String key, int? news}) placeOf(Object row) {
+    final key = listKey(row);
+    return (key: key, news: _revisions[key]);
+  }
+
   void _take(core.ListNews news) {
     final remove = {...news.gone, for (final row in news.put) row.key};
-    if (news.whole) _people.clear();
+    if (news.whole) {
+      _people.clear();
+      _revisions.clear();
+    }
     for (final key in news.gone) {
       _people.remove(key);
+      _revisions.remove(key);
     }
+    _revision++;
     final left = _keys.where((key) => !news.whole && !remove.contains(key)).iterator;
     final next = <String>[];
     for (final row in news.put) {
       while (next.length < row.index && left.moveNext()) {
         next.add(left.current);
       }
+      _revisions[row.key] = _revision;
       if (row.person case final line?) _people[row.key] = MergedChats.lineOf(line);
       next.add(row.key);
     }
@@ -119,7 +134,10 @@ class ChatList extends ChangeNotifier {
   final _names = Expando<List<String>>();
   final _numbers = Expando<List<String>>();
 
-  void show({
+  /// Bind the next list and return its current badge. A menu asking at
+  /// [countAt] instead gets a fresh count without changing the view.
+  int show({
+    int? countAt,
     required String? section,
     required String typed,
     required int? open,
@@ -157,8 +175,10 @@ class ChatList extends ChangeNotifier {
     final merged = MergedChats.instance;
     final friends = UsernameChats.app;
     final other = otherTexts.where((c) => c.archived != archived && linkedText(c));
-    merged.noteTexts(texts);
-    merged.noteTexts(other);
+    if (countAt == null) {
+      merged.noteTexts(texts);
+      merged.noteTexts(other);
+    }
     for (final c in texts.followedBy(other)) {
       final key = listKey(c);
       final person = !c.group && c.people.length == 1 ? c.people.first : null;
@@ -186,6 +206,7 @@ class ChatList extends ChangeNotifier {
         pinned: c.pinned,
         muted: c.muted,
         archived: c.archived,
+        localArchive: false,
         snoozed: snooze(Snoozed.text(c.id)),
         held: false,
         workspace: false,
@@ -193,6 +214,8 @@ class ChatList extends ChangeNotifier {
       ));
     }
     for (final network in networks) {
+      final localArchive = network.localList('archived');
+      final held = network.heldIds;
       void chat(InboxChat c, bool away) {
         final key = listKey(c);
         final source = network is LinkedAccount ? network.listSource(_core, c.id) : null;
@@ -214,8 +237,9 @@ class ChatList extends ChangeNotifier {
           pinned: network.isPinned(c),
           muted: c.muted,
           archived: away,
+          localArchive: localArchive.contains(c.id),
           snoozed: null,
-          held: false,
+          held: held.contains(c.id),
           workspace: workspaceOnly(c),
           tags: tags(key, chatTags(c)),
         ));
@@ -250,24 +274,29 @@ class ChatList extends ChangeNotifier {
         pinned: false,
         muted: false,
         archived: voice.archived(v),
+        localArchive: false,
         snoozed: snooze(Snoozed.space(v.room)),
         held: false,
         workspace: false,
         tags: const [],
       ));
     }
+    final links = ChatLinks.instance.kept;
+    final chosen = _tab(section);
+    if (countAt != null) {
+      return core.listUnread(chosen: chosen, kinds: kinds, others: others, links: links, items: items.values.toList(), now: countAt);
+    }
     final gone = [
       for (final key in _items.keys)
         if (!items.containsKey(key)) key,
     ];
-    final chosen = _tab(section), beside = open == null ? null : 't:$open', date = floor?.millisecondsSinceEpoch;
-    final links = ChatLinks.instance.kept;
+    final beside = open == null ? null : 't:$open', date = floor?.millisecondsSinceEpoch;
     final changedKinds = others != _others || !listEquals(kinds, _kinds);
     final changedLinks = links != _links;
     _items = items;
     _objects = objects;
     if (put.isEmpty && gone.isEmpty && !changedKinds && !changedLinks && _chosen == chosen && _typed == typed && _open == beside && _floor == date) {
-      return;
+      return unread(section);
     }
     _kinds = kinds;
     _others = others;
@@ -277,6 +306,7 @@ class ChatList extends ChangeNotifier {
     _open = beside;
     _floor = date;
     _send(put, gone, kinds: changedKinds, links: changedLinks);
+    return unread(section);
   }
 
   void motion(core.ListMotion motion) => unawaited(_core.listMotion(_id, motion));

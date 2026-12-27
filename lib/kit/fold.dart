@@ -1,5 +1,4 @@
-/// Lower-cased with curly quotes made straight, for matching words (Ghost Keyboard's settings_search.dart `fold`).
-String fold(String text) => text.toLowerCase().replaceAll(_singles, "'").replaceAll(_doubles, '"');
+import 'package:uplink_core/uplink_core.dart' as core;
 
-// Made once: a search folds every conversation's words at every key pressed.
-final RegExp _singles = RegExp('[‘’]'), _doubles = RegExp('[“”]');
+/// Match the same words and quotes as searches in the core.
+String fold(String text) => core.settingsFold(text);

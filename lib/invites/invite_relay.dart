@@ -2,9 +2,9 @@
 /// numbers not on Uplink yet, and, on the install that verified a number, taking those left for it.
 library;
 
-import 'dart:async';
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 
-import 'package:uplink_routes/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 
@@ -20,21 +20,21 @@ class InviteRelayError implements Exception {
 /// with the same `dir`, or an error about it.
 typedef InviteAsk = Future<Map<String, dynamic>> Function(Map<String, Object?> what);
 
-/// Asks [hub], which must be up, and waits up to [wait] for the answer.
-Future<Map<String, dynamic>> askHub(HubCarrier hub, Map<String, Object?> what, {Duration wait = const Duration(seconds: 15)}) async {
-  final dir = what['dir'];
-  final done = Completer<Map<String, dynamic>>();
-  final sub = hub.handles.listen((m) {
-    if (done.isCompleted) return;
-    if (m['dir'] == dir) done.complete(m);
-    if (m['dir'] == 'err' && m['about'] == dir) done.completeError(InviteRelayError((m['err'] as String?) ?? 'The relay server said no.'));
-  });
+int _question = 0;
+
+/// The link owns the request and its deadline, including when the relay
+/// predates invitations and never answers.
+Future<Map<String, dynamic>> askHub(HubCarrier hub, Map<String, Object?> what, {Duration? wait}) async {
+  final engine = hub.core.running, number = ++_question;
+  await engine.inviteQuestion(number: number, link: hub.link, text: jsonEncode(what), within: wait?.inMilliseconds);
   try {
-    if (!hub.sayHandles(what)) throw const InviteRelayError('The relay server can\'t be reached right now.');
-    // A relay from before invites were kept (0.9.2's) does not answer at all: given up on, never waited on for long.
-    return await done.future.timeout(wait, onTimeout: () => throw const InviteRelayError('The relay server did not answer.'));
+    final answer = (await engine.inviteReply(number).firstWhere((it) => it != null))!;
+    if (answer.away) throw const InviteRelayError("The relay server can't be reached right now.");
+    if (answer.error case final error?) throw InviteRelayError(error.isEmpty ? 'The relay server said no.' : error);
+    if (answer.reply case final reply?) return jsonDecode(reply) as Map<String, dynamic>;
+    throw const InviteRelayError('The relay server did not answer.');
   } finally {
-    await sub.cancel();
+    await engine.inviteFinished(number);
   }
 }
 
@@ -44,6 +44,6 @@ Future<Map<String, dynamic>> askHub(HubCarrier hub, Map<String, Object?> what, {
 /// the phone is what sends the texts anyway.
 Future<Map<String, dynamic>> askAnyHub(Map<String, Object?> what) async {
   final own = Net.instance.hub;
-  if (own != null && own.state.value == CarrierState.up) return askHub(own, what);
+  if (own != null) return askHub(own, what);
   throw const InviteRelayError('The relay server can\'t be reached right now.');
 }

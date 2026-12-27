@@ -28,7 +28,7 @@ class VerifiedNumbers extends ChangeNotifier {
   Me? _test;
   Future<void>? _ready;
   core.Core? _core;
-  StreamSubscription<List<core.FaceBadges>>? _feed;
+  StreamSubscription<core.BadgeChanges>? _feed;
   final _shown = <core.BadgeFace, core.FaceBadges>{};
   final _drawn = <core.BadgeFace>{};
 
@@ -56,12 +56,12 @@ class VerifiedNumbers extends ChangeNotifier {
     if (!identical(engine, _core)) {
       reset();
       _core = engine;
-      _feed = engine.faceBadges().listen((rows) {
-        if (rows.isEmpty || _shown.length + rows.length > 4096) _shown.clear();
-        for (final one in rows) {
+      _feed = engine.faceBadges().listen((changes) {
+        if (changes.replace) _shown.clear();
+        for (final one in changes.rows) {
           _shown[one.face] = one;
         }
-        if (rows.isNotEmpty) notifyListeners();
+        if (changes.rows.isNotEmpty || changes.replace) notifyListeners();
       });
     }
     await engine.profileBadges(batch);

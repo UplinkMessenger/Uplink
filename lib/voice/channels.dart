@@ -1212,6 +1212,15 @@ class Voice extends ChangeNotifier {
   @visibleForTesting
   set testApp(AppState? app) => _app = app;
 
+  /// Attaches the real space preferences without starting the calls and network
+  /// listeners. Detach with null before ending the test's core.
+  @visibleForTesting
+  Future<void> testPersonalSpaces(AppState? app) async {
+    _app = app;
+    _spaces = app == null ? null : _openSpaces(app);
+    await _spaces?.settled;
+  }
+
   /// For a picture or a test: who the relay says is in [room], as a look would ([members] empty clears it).
   @visibleForTesting
   void putLook(String room, List<String> members) {

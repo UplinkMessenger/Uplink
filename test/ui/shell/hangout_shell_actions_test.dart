@@ -158,6 +158,7 @@ void main() {
     );
     final circles = Circles.forTest(app: app);
     addTearDown(circles.clear);
+    await circles.settled;
     expect(circles.blends.notesIn(ch.seed), hasLength(2));
     await pumpScreen(
       t,

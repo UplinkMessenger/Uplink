@@ -66,9 +66,24 @@ String _braced(String src, int at) {
   return src.substring(at);
 }
 
+// Work's status/tone pairs and the shop's named sets now come from the
+// core. Only their display text is translated, never their wire IDs.
+final _coreLabels = {
+  'work/services.rs': RegExp(r'\("([A-Z][^"\\\n]*)",\s*"(?:quiet|good|bad|going|attention)"\)'),
+  'money/shop.rs': RegExp(r'\("([A-Z][^"\\\n]*)",\s*"[a-z0-9-]+",\s*&\['),
+};
+final _labelSwitch = RegExp(r'\blabel:\s*switch\s*\([^)]*\)\s*\{');
+final _caseLabel = RegExp(r'''=>\s*('(?:[^'\\$\n]|\\.)*'|"(?:[^"\\$\n]|\\.)*")''');
+
 /// Every piece of English in [root]'s lib/, by key. What's New's notes are left out: they say what each version was.
 Map<String, String> extract(String root) {
   final out = <String, String>{};
+  for (final MapEntry(key: name, value: labels) in _coreLabels.entries) {
+    final src = File('$root/native/core/src/$name').readAsStringSync();
+    for (final m in labels.allMatches(src)) {
+      out[keyOf(m[1]!)] = m[1]!;
+    }
+  }
   final files = Directory('$root/lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart') && !f.path.endsWith('changelog.dart')).toList()
     ..sort((a, b) => a.path.compareTo(b.path));
   for (final f in files) {
@@ -84,6 +99,12 @@ Map<String, String> extract(String root) {
       final body = _braced(src, src.indexOf(RegExp(r'[{(]|=>'), start.end));
       for (final m in _wordsLiteral.allMatches(body)) {
         out[keyOf(m[1]!)] = m[1]!;
+      }
+    }
+    for (final start in _labelSwitch.allMatches(src)) {
+      for (final m in _caseLabel.allMatches(_braced(src, start.end - 1))) {
+        final words = unquote(m[1]!);
+        if (words.trim().isNotEmpty) out[keyOf(words)] = words;
       }
     }
     for (final p in _patterns) {

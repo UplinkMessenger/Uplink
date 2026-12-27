@@ -1158,11 +1158,18 @@ void main() {
     testWidgets('someone coming among a circle\'s members', (tester) async {
       _phone(1);
       final circle = _circle('7', 'Night Owls', {'General': SpaceKind.text});
-      _device(FakeHub(), [circle]);
+      // The roster is a feed of the core that holds both the circle and
+      // the room. Editing the adapter's copy cannot publish a greeting.
+      final line = _device(FakeHub(), const []);
       final room = Voice.instance.hangoutFor(circle.channels.single)!;
+      addTearDown(room.close);
+      final circles = Circles.instance..seat = room.store.seat;
+      await circles.join(circle);
+      await _opened(tester, circle.channels);
       for (var i = 1; i <= 10; i++) {
-        room.present['p$i'] = HangoutPerson('p$i', name: 'Person ${i * 10 + 10}');
+        await room.greets(HangoutPerson('p$i', name: 'Person ${i * 10 + 10}'));
       }
+      await circles.settled;
       await pumpScreen(tester, await loadSheet(tester), CircleMembersAside(seed: circle.seed, onClose: () {}), AppState(), size: const Size(268, 900), platform: 'desktop');
       Map<Key, Element> rows() => {for (final e in _all<CircleMemberRow>()) e.widget.key!: e};
       int anew(Map<Key, Element> before) {
@@ -1170,27 +1177,25 @@ void main() {
         return [for (final k in before.keys) if (now[k] != null && !identical(now[k], before[k])) k].length;
       }
 
-      Future<void> says(void Function() what) async {
-        what();
-        room.notifyListeners();
-        await _frame(tester);
-      }
-
       var before = rows();
       expect(before, hasLength(11), reason: 'ten people and this one');
-      await says(() => room.present['new'] = const HangoutPerson('new', name: 'Person 55'));
+      await room.greets(const HangoutPerson('new', name: 'Person 55'));
+      await _frame(tester);
       expect(rows(), hasLength(12));
       _perf('list34', 'members\' rows made anew when someone came into the middle of a circle\'s list of eleven', anew(before), 'rows');
       expect(anew(before), 0);
       expect([for (final e in _all<CircleMemberRow>()) (e.widget as CircleMemberRow).person.name].join(','), contains('Person 50,Person 55,Person 60'));
       // Gone, they are among the offline, below: a row of their own there.
       before = rows()..remove(const ValueKey('circle-member-new'));
-      await says(() => room.present.remove('new'));
+      line._events.add(RoomEvent(room.hubRoom, went: 'new'));
+      await circles.settled;
+      await _frame(tester);
       expect(rows(), hasLength(12));
       _perf('list34', 'the others\' rows made anew when they went again', anew(before), 'rows');
       expect(anew(before), 0);
       // A row whose own person changed says so.
-      await says(() => room.present['p5'] = const HangoutPerson('p5', name: 'Person 60', status: 'Out climbing'));
+      await room.greets(const HangoutPerson('p5', name: 'Person 60', status: 'Out climbing'));
+      await _frame(tester);
       expect(find.text('Out climbing'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _shut(tester);

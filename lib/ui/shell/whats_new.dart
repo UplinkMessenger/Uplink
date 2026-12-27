@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -24,18 +25,13 @@ const changelogSeenKey = 'changelog_seen';
 /// install shows nothing (it has nothing new to it yet) and starts from the version it is. Notes are marked
 /// seen as they are shown, so they come up once.
 Future<void> showWhatsNewIfUpdated(BuildContext context, {String current = appVersion}) async {
-  // Never in the App Store build (lib/store_build.dart): the App Store says what an update brings, and these notes are
-  // every build's, Android's texts and the shop's included.
-  if (StoreBuild.on) return;
   final app = AppState.of(context);
-  final seen = app.choice(changelogSeenKey, '');
-  if (seen == current) return;
-  app.set(changelogSeenKey, current);
-  // From before the notes were kept: a phone that has been set up has been used, so it has updated into them; a
-  // phone still to be set up is new. A computer or an iPhone can't tell a new install from an update, so it starts
-  // from the version it is and is shown the notes from its next update on.
-  if (seen.isEmpty && (Sms.remote || !app.flag('onboarded', fallback: false))) return;
-  final notes = seen.isEmpty ? notesSince('', current, most: 1) : notesSince(seen, current);
+  final window = core.releaseWindow(
+    versions: [for (final r in changelog) r.version], seen: app.choice(changelogSeenKey, ''), current: current,
+    most: 5, automatic: true, store: StoreBuild.on, remote: Sms.remote, onboarded: app.flag('onboarded', fallback: false),
+  );
+  if (window.remember) app.set(changelogSeenKey, current);
+  final notes = [for (final i in window.places) changelog[i]];
   if (notes.isEmpty || !context.mounted) return;
   await showWhatsNew(context, notes);
 }

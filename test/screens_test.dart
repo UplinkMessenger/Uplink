@@ -868,6 +868,9 @@ void main() {
       }
       // Settings › Me and Friends joining: the number verified by a code texted to it, two accounts linked, X's
       // sign-in not set up on the server, a watch list, and one of them here and new.
+      // Leaving Friends joining marks it seen. Open its directory before
+      // seeding these screens so that first use cannot reset the relay state.
+      await tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
       Me.instance.seed(
         ready: true,
         listed: true,
@@ -899,7 +902,7 @@ void main() {
       expect(find.text('Text me a code'), findsOneWidget);
       // Not verified, on a server that has no texting service: the Me page says so in two words, and the page it
       // opens says why nothing can be sent.
-      Me.instance.seed(links: {'discord': 'matt'}, ways: const {'discord': 'signin', 'telegram': 'signin', 'x': 'off', 'bluesky': 'proof', 'mastodon': 'proof', 'github': 'proof'});
+      Me.instance.seed(ready: true, links: {'discord': 'matt'}, ways: const {'discord': 'signin', 'telegram': 'signin', 'x': 'off', 'bluesky': 'proof', 'mastodon': 'proof', 'github': 'proof'});
       await _shoot(tester, sheet, const SettingsSectionScreen('me'), '5-settings-me-unverified', dark: dark);
       expect(find.text('Not verified'), findsOneWidget);
       await _shoot(tester, sheet, const NumberScreen(own: '5550100142'), '5-settings-me-number-off', dark: dark);

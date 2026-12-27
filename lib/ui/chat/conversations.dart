@@ -215,8 +215,21 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   @override
   Future<void> markShownRead() => _markAllRead(_section);
 
+  Map<InboxNetwork, int> _stamps = const {};
+  List<InboxNetwork> get _sources => [...Inbox.instance.ready, ...ClaudeNetwork.visible];
+
   @override
-  int get unreadShown => _list.unread(_section);
+  int get unreadShown {
+    // A network can replace its chats before telling the list. Only a
+    // direct enquiry during that gap needs a count outside the feed.
+    if (!_building && _drawnBesides != null) {
+      final sources = _sources;
+      if (sources.length != _stamps.length || sources.any((n) => _stamps[n] != n.stamp)) {
+        return _showList(_sort(), countAt: AppCore.clock().millisecondsSinceEpoch);
+      }
+    }
+    return _list.unread(_section);
+  }
 
   @override
   List<Conversation> saying(String query) {
@@ -287,7 +300,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _running = AppCore.of(AppState.of(context)).running;
     _list = ChatList(_running, archived: widget.archived)
       ..watching = _watching
-      ..addListener(_summed);
+      ..addListener(_redraw);
     _load();
   }
 
@@ -386,7 +399,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   late final ListPlugins _plugins = ListPlugins(
     changed: () {
       if (mounted && !widget.archived) ConversationsScreen.searchChanges.value++;
-      if (mounted) setState(() {});
+      _summed();
     },
     open: (thread) {
       final c = _all?.where((c) => c.id == thread).firstOrNull;
@@ -405,6 +418,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _look();
     final was = _openWas;
     _openWas = _shell?.thread;
+    if (_openWas != was) _queueList();
     _countArchived();
     _feed.changed(was ?? -1);
   }
@@ -419,7 +433,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
     final whole = _feed.whole != _wholeSeen;
     _wholeSeen = _feed.whole;
-    setState(() {
+    _changeList(() {
       if (!whole) return;
       // A conversation that has gone is no longer chosen.
       _selected.removeWhere((id) => !items.any((c) => c.id == id));
@@ -452,6 +466,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (watching == _watching) return;
     _list.watching = _watching = watching;
     if (watching) {
+      if ((context as Element).dirty) _queueList();
       // If the device clock was corrected while away, the previous read
       // can appear to be in the future. Don't wait for it to catch up.
       final age = AppCore.clock().difference(_loadedAt);
@@ -608,8 +623,45 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     });
   }
 
-  void _summed() {
+  /// A core reply changes only the output. Do not submit it as another input.
+  void _redraw() {
     if (mounted) setState(() {});
+  }
+
+  void _summed() {
+    if (mounted) _changeList(() {});
+  }
+
+  void _changeList(VoidCallback change) {
+    setState(change);
+    _queueList();
+  }
+
+  /// Give the core worker the first change immediately. If a network announces
+  /// each chat separately, submit the rest together just before the frame builds.
+  bool _queued = false;
+  Sorted? _prepared;
+  void _queueList() {
+    if (_queued || _drawnBesides == null) return;
+    _queued = true;
+    void prepare() {
+      _queued = false;
+      if (!mounted || !WidgetsBinding.instance.framesEnabled) return;
+      final sorted = _sort();
+      _showList(sorted);
+      _prepared = sorted;
+    }
+    if (_prepared == null) {
+      scheduleMicrotask(prepare);
+    } else {
+      WidgetsBinding.instance.scheduleFrameCallback((_) => prepare());
+    }
+  }
+
+  Sorted _sort() {
+    final networkSpam = <String, bool>{};
+    return _plugins.sort(widget.archived ? null : _all,
+        chats: widget.archived ? const [] : _chatFacts(networkSpam), networkSpam: networkSpam);
   }
 
   /// What this list shows of the spaces: the newest message, the counts and how many are in the call of each space of
@@ -669,7 +721,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final want = ConversationsScreen.wantTab.value;
     if (want == null || widget.archived) return;
     ConversationsScreen.wantTab.value = null;
-    if (mounted) setState(() => _section = want);
+    if (mounted) _changeList(() => _section = want);
   }
 
   @override
@@ -736,7 +788,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     Sms.instance.conversationsPage(archived: true).then((page) {
       if (!mounted || asked != _counted) return;
       final linked = page.items.where(linkedText).toList();
-      if (!sameConversations(linked, _archiveLinks)) setState(() => _archiveLinks = linked);
+      if (!sameConversations(linked, _archiveLinks)) _changeList(() => _archiveLinks = linked);
       final n = page.items.length;
       _archivedIs(n);
       _shell?.archived.value = n;
@@ -745,9 +797,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   /// The plugins supply their tags. The core puts each row in its tabs and hands the list back in order.
-  void _showList(Sorted sorted) {
+  int _showList(Sorted sorted, {int? countAt}) {
     final codes = !widget.archived && _codesHost != null;
-    _list.show(
+    final sources = _sources;
+    if (countAt == null) _stamps = {for (final n in sources) n: n.stamp};
+    return _list.show(
+      countAt: countAt,
       section: _section, typed: _query, open: _shell?.thread, floor: _feed.floor,
       kinds: [
         for (final s in sorted.sections) (
@@ -765,7 +820,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         if (codes && inboxCode(c) != null) CodesPlugin.section
         else ?_plugins.sectionOfChat('${c.network}:${c.id}')?.id,
       ],
-      networks: [...Inbox.instance.ready, ...ClaudeNetwork.visible],
+      networks: sources,
       spaces: Voice.instance.channels.where((c) => c.hangout && c.circle == null),
     );
   }
@@ -807,12 +862,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     return DateTime.fromMillisecondsSinceEpoch(said > active ? said : active);
   }
 
-  /// Which chat [row] is, and what moves it in the list ([RefreshableList.rowOf]); null for what is no chat. [inbox] is
-  /// the network whose own tab is shown.
-  ({String key, Object? news})? _rowIn(Object row, InboxNetwork? inbox) => switch (row) {
-        Conversation c => (key: listKey(c), news: (c.date, c.unread, c.pinned)),
-        InboxChat c => (key: listKey(c), news: (c.date, c.unread, (inbox ?? Inbox.instance.named(c.network))?.isPinned(c))),
-        VoiceChannel v => (key: listKey(v), news: (Voice.instance.lastMessage(v)?.id, Voice.instance.unreadIn(v), _inCall(v) > 0)),
+  /// Which chat [row] is, and what moves it in the list ([RefreshableList.rowOf]).
+  ({String key, Object? news})? _rowIn(Object row) => switch (row) {
+        Conversation() || InboxChat() || VoiceChannel() => _list.placeOf(row),
         Circle c => (key: 'c:${c.seed}', news: null),
         _ => null,
       };
@@ -1147,7 +1199,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         for (final network in Inbox.instance.networks)
           if (_hasNetworkTab(network)) network,
     ];
-    final tabs = _plugins.tabs(_section, (section) => setState(() => _section = section), onMenu: _tabMenu,
+    final tabs = _plugins.tabs(_section, (section) => _changeList(() => _section = section), onMenu: _tabMenu,
       marks: {for (final n in services) inboxTab(n): inboxMark(n, size: 17)},
       extra: [
       for (final n in services) (id: inboxTab(n), icon: Lucide.messageSquare, label: n.name, count: 0),
@@ -1195,7 +1247,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 child: Text(_section == ListPlugins.hiddenView ? 'Hidden by the filter' : 'Only ${_plugins.tabName(_section)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'))),
               ),
               GlacierPressable(
-                onPressed: () => setState(() => _section = null),
+                onPressed: () => _changeList(() => _section = null),
                 builder: (context, state) => Padding(
                   padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
                   child: Text('Show all', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed ? 'app-ink-3' : 'app-ink'))
@@ -1359,7 +1411,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       // Every conversation of the tab chosen at once, for the bar at the top to archive or delete.
       if (all.isNotEmpty)
         Choice('Select all', Lucide.listChecks, () {
-          setState(() {
+          _changeList(() {
             _section = section;
             _selected
               ..clear()
@@ -1654,9 +1706,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _plugins.shown = (k) => ListPlugins.kindShown(app, k);
       _plugins.othersShown = () => ListPlugins.othersShownFor(app);
     }
-    final networkSpam = <String, bool>{};
-    final sorted = _plugins.sort(widget.archived ? null : _all,
-        chats: widget.archived ? const [] : _chatFacts(networkSpam), networkSpam: networkSpam);
+    final prepared = _prepared;
+    _prepared = null;
+    final sorted = prepared ?? _sort();
+    final tab = _section;
     _drawnBesides = _besides;
     final network = widget.archived ? null : inboxOfTab(_section);
     final inbox = network != null && (t.graphite ? _hasNetworkTab(network) : network.state == InboxState.ready) ? network : null;
@@ -1668,7 +1721,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       final now = _section;
       WidgetsBinding.instance.addPostFrameCallback((_) => ConversationsScreen.shownTab.value = now);
     }
-    _showList(sorted);
+    if (prepared == null || tab != _section) _showList(sorted);
     _drawn = _list.rows;
     final shown = order;
     final List<Object> rows = _section == circlesTab ? _circlesTabRows() : [
@@ -1922,7 +1975,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           return _load();
         },
         itemCount: extras + rows.length + (foot ? 1 : 0) + (tail ? 1 : 0) + (coming ? 1 : 0) + 1,
-        rowOf: (i) => i < extras || i >= extras + rows.length ? null : _rowIn(rows[i - extras], inbox),
+        rowOf: (i) => i < extras || i >= extras + rows.length ? null : _rowIn(rows[i - extras]),
         itemBuilder: (context, i) {
           if (i < extras) return headers[i];
           final at = i - extras;
@@ -2054,7 +2107,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           }
           if (foot && at == rows.length) {
             return GlacierPressable(
-              onPressed: () => setState(() => _section = ListPlugins.hiddenView),
+              onPressed: () => _changeList(() => _section = ListPlugins.hiddenView),
               semanticLabel: '$hiddenNow hidden by the filter. Show them.',
               builder: (context, state) => insetRow(t, state, vertical: t.space(4),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -2190,7 +2243,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                     onValueChange: (v) {
                       // That the list was searched, once for each search begun: never what was typed.
                       if (_query.trim().isEmpty && v.trim().isNotEmpty) Analytics.instance.capture(UsageEvent.searched, {'where': widget.archived ? 'archived' : 'conversations'});
-                      setState(() => _query = v);
+                      _changeList(() => _query = v);
                     },
                   );
                   final search = dialup ? DialupWell(child: field) : field;
@@ -2229,7 +2282,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               if (!widget.archived)
                 ..._plugins.above(
                   context,
-                  ListPlace(section: _section, shown: shown.length, counts: _plugins.counts, unread: _plugins.unreadSections, show: (section) => setState(() => _section = section)),
+                  ListPlace(section: _section, shown: shown.length, counts: _plugins.counts, unread: _plugins.unreadSections, show: (section) => _changeList(() => _section = section)),
                 ),
               // Requests paid to reach this account (GMFB-161): here, above the conversations, not in Contacts.
               if (!widget.archived && !_selecting) const PaidRequests(),

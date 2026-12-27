@@ -3,61 +3,66 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:uplink_core/uplink_core.dart' show chatLinksJoined, linkedShared, linkedJoinList, linkedRecoverList;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../inbox/chat_links.dart';
 import '../me/me.dart';
 import '../sms.dart';
 
-/// Uplink's own lists of what was archived or deleted where the network itself could not do it, kept on the person's
-/// Uplink account too: a network's chats archived, deleted, pinned or with messages
-/// deleted in Uplink alone (lib/inbox/inbox.dart's lists), and the conversations and texts deleted beside Google
-/// Messages that Android would not let go of (android Store.kt's hidden_threads and hidden_msgs).
-///
-/// Kept on the relay sealed with a key only this install has (Me.keep), so the relay holds what it can't read. Read
-/// back as Uplink reaches the relay and joined with what is here: an item deleted on either side stays deleted.
+/// The relay, preferences and phone handles for the core's account list exchanges.
+/// Each account has a last observed base. Links also travel in the signed-in
+/// devices' document while they wait for the legacy lists key.
 class KeptLists {
   KeptLists._();
   static final KeptLists instance = KeptLists._();
 
-  /// One of its own, reading and writing the account's copy with [read] and [write] (a test).
   @visibleForTesting
   KeptLists.forTest({required Future<Map<String, Object?>?> Function() read, required Future<void> Function(Map<String, Object?>) write})
       : _read = read,
         _write = write;
 
-  /// The account's copy, read and written: Me's.
   Future<Map<String, Object?>?> Function() _read = () => Me.instance.kept(strict: true);
   Future<void> Function(Map<String, Object?>) _write = (what) => Me.instance.keep(what);
+  AppState? app;
+  String get _account => app?.choice('acct_address', '') ?? '';
 
-  // The legacy lists key is generated per installation and may not yet
-  // have been backed up when another device signs in. Mirror only chat
-  // links in the account-encrypted document shared by signed-in devices.
-  Timer? _linksRetry;
+  /// A paired computer without its own account can share only links.
+  bool Function(String key) shares = (_) => true;
+
+  Future<void> _tail = Future.value();
   Future<void>? _linkRun;
-  bool _again = false;
-  int _linkFailures = 0;
+  Timer? _push, _linksRetry;
+  core.ListClock? _clock;
 
-  void linksChanged() {
-    if (_account.isEmpty) return;
-    _linksRetry?.cancel();
-    _linksRetry = Timer(const Duration(milliseconds: 350), () => unawaited(syncLinks()));
+  core.ListWork _event(core.ListEvent event, {int before = 0}) {
+    final account = _account;
+    final work = core.keptNext(
+      clock: _clock, event: event, account: account, active: _push?.isActive ?? false,
+      linking: _linkRun != null, pending: app?.choice(core.keptNames(account).pending, '') ?? '',
+      before: before, random: Random().nextInt(1 << 30),
+    );
+    _clock = work.clock;
+    if (work.saving case final choice?) app?.keep(choice.key, choice.value);
+    if (work.pushMs case final delay?) {
+      _push?.cancel();
+      _push = Timer(Duration(milliseconds: delay), () {
+        if (account == _account) unawaited(push());
+      });
+    }
+    if (work.linksMs case final delay?) {
+      _linksRetry?.cancel();
+      _linksRetry = Timer(Duration(milliseconds: delay), () => unawaited(syncLinks()));
+    }
+    return work;
   }
 
+  void linksChanged() => _event(core.ListEvent.linksChanged);
+
   Future<void> syncLinks() {
-    if (_account.isEmpty) return Future.value();
-    if (_linkRun != null) {
-      _again = true;
-      return _linkRun!;
-    }
-    return _linkRun = _syncLinks().whenComplete(() {
-      _linkRun = null;
-      if (_again) {
-        _again = false;
-        linksChanged();
-      }
-    });
+    if (!_event(core.ListEvent.linksBegin).startLinks) return _linkRun ?? Future.value();
+    _linksRetry?.cancel();
+    return _linkRun = _syncLinks().whenComplete(() => _linkRun = null);
   }
 
   Future<void> _syncLinks() async {
@@ -65,16 +70,28 @@ class KeptLists {
     final state = app!;
     final joined = state.choice('acct_joined', '');
     bool valid() => identical(state, app) && account == _account && joined == state.choice('acct_joined', '');
-    _linksRetry?.cancel();
     try {
-      if (!await Me.instance.curlReady() || !valid()) return;
+      if (!await Me.instance.curlReady() || !valid()) {
+        _event(core.ListEvent.linksSkipped);
+        return;
+      }
       await exchangeLinks(state, valid, () => Me.instance.curlKept(strict: true),
           (next) => Me.instance.curlKeep(next, fromRead: true));
-      _linkFailures = 0;
+      _event(core.ListEvent.linksDone);
     } catch (_) {
-      if (valid()) {
-        final delay = 2 << min(7, _linkFailures++);
-        _linksRetry = Timer(Duration(seconds: delay), () => unawaited(syncLinks()));
+      _event(valid() ? core.ListEvent.linksFailed : core.ListEvent.linksSkipped);
+    }
+  }
+
+  static String? _document(Map<String, Object?>? value) => value == null ? null : jsonEncode(value);
+  static Map<String, Object?> _readBack(String text) => jsonDecode(text) as Map<String, Object?>;
+
+  static Future<void> _attempt(Future<void> Function() run) async {
+    for (var number = 1;; number++) {
+      try {
+        return await run();
+      } on MeError catch (e) {
+        if (!core.keptRetry(number, e.code)) rethrow;
       }
     }
   }
@@ -82,37 +99,17 @@ class KeptLists {
   @visibleForTesting
   static Future<void> exchangeLinks(AppState state, bool Function() valid,
       Future<Map<String, Object?>?> Function() read,
-      Future<void> Function(Map<String, Object?>) write) async {
-    for (var attempt = 0; attempt < 3 && valid(); attempt++) {
-      final doc = await read();
-      if (!valid() || (doc != null && doc['v'] != 1)) return;
-      final remote = doc?['chatLinks'] ?? '';
-      if (remote is! String) return;
-      final local = state.choice(ChatLinks.key, '');
-      final merged = chatLinksJoined(local, remote);
-      if (merged != local) {
-        state.set(ChatLinks.key, merged);
-        ChatLinks.instance.heard();
-      }
-      if (!valid() || merged == remote) return;
-      try {
-        await write({'v': 1, 'entries': const <String, Object?>{}, ...?doc, 'chatLinks': merged});
-        return;
-      } on MeError catch (e) {
-        if (e.code != 'conflict' || attempt == 2) rethrow;
-      }
+      Future<void> Function(Map<String, Object?>) write) => _attempt(() async {
+    if (!valid()) return;
+    final doc = await read();
+    if (!valid()) return;
+    final plan = core.keptLinks(_document(doc), state.choice(ChatLinks.key, ''));
+    for (final edit in plan.edits) {
+      state.set(edit.key, edit.value);
+      ChatLinks.instance.heard();
     }
-  }
-
-  /// The app's choices, which hold the networks' lists; set as the app starts (lib/main.dart), null in a test.
-  AppState? app;
-  Timer? _push;
-  String? _scheduledFor;
-  int _failures = 0;
-
-  Future<void> _tail = Future.value();
-  String get _account => app?.choice('acct_address', '') ?? '';
-  int _edits = 0;
+    if (plan.remote case final next? when valid()) await write(_readBack(next));
+  });
 
   Future<T> _serial<T>(Future<T> Function() action) {
     final account = _account;
@@ -124,164 +121,92 @@ class KeptLists {
     return run;
   }
 
-  /// Which of the `inbox_` lists this device keeps on the account and reads back: all of them, but on a computer that
-  /// is in no account of its own only one person's linked chats ([ChatLinks.key]; GMFB-176, Matt, 2026-12-15). Every
-  /// computer kept its others to itself: a chat pinned, archived or blocked on the phone was none of it on the computer.
-  bool Function(String key) shares = (_) => true;
+  List<String> _allowed(String? remote, [String local = '{}', String base = '{}']) =>
+      core.keptCandidates(remote: remote, local: local, base: base).where(shares).toList();
 
-  bool _shared(String key) => shares(key) && (key == ChatLinks.key || linkedShared(key));
-  static String _text(Object? value) => value is String ? value : '';
+  Future<void> _send(core.ListExchange plan) async {
+    if (plan.fault case final fault?) {
+      throw MeError(switch (fault) {
+        core.ListFault.lost => 'The relay has lost the saved lists.',
+        core.ListFault.version => 'Unsupported list version.',
+        core.ListFault.recovery => 'List recovery context changed.',
+        core.ListFault.malformed => 'Could not read the saved lists.',
+      });
+    }
+    if (plan.remote case final next?) await _write(_readBack(next));
+  }
 
-  /// Import missing set members without resurrecting observed removals.
-  /// A newer explicit home addition beats a stale satellite deletion.
   Future<void> recover(Map<String, Object?> edge) => _serial(() async {
     final account = _account;
     final home = await _read();
-    if (account != _account || edge['v'] != 1 || (home != null && home['v'] != 1)) {
-      throw MeError('List recovery context changed.');
-    }
-    final inbox = Map<String, Object?>.from(home?['inbox'] as Map? ?? const {});
-    final removed = Map<String, Object?>.from(home?['removed'] as Map? ?? const {});
-    final old = Map<String, Object?>.from(edge['inbox'] as Map? ?? const {});
-    final gone = Map<String, Object?>.from(edge['removed'] as Map? ?? const {});
-    var changed = false;
-    for (final k in {...old.keys, ...gone.keys}.where(_shared)) {
-      final next = linkedRecoverList(home: _text(inbox[k]), removed: _text(removed[k]), edge: _text(old[k]), gone: _text(gone[k]));
-      if ((inbox[k] ?? '') != next.live || (removed[k] ?? '') != next.dead) {
-        inbox[k] = next.live;
-        removed[k] = next.dead;
-        changed = true;
-      }
-    }
-    if (changed) await _write({...?home, 'v': 1, 'inbox': inbox, 'removed': removed});
+    if (account != _account) throw MeError('List recovery context changed.');
+    final old = jsonEncode(edge);
+    await _send(core.keptRecover(home: _document(home), edge: old, keys: _allowed(old)));
   });
 
-  static String _heldKey(String account) => 'kept_held_$account';
-
-  /// Another account's lists are here as [account] is signed in to: what they have now stays on this device, as its
-  /// networks do, and is not given to [account], nor what was taken from them meanwhile taken from it.
   void holdBack(String account) {
     final state = app;
     if (state == null) return;
-    state.keep('kept_base_$account', '{}');
-    state.keep(_heldKey(account), jsonEncode({for (final e in state.withPrefix('inbox_').entries) if (linkedShared(e.key) && e.value.isNotEmpty) e.key: e.value}));
+    for (final choice in core.keptHold(account, jsonEncode(state.withPrefix('inbox_')))!) {
+      state.keep(choice.key, choice.value);
+    }
   }
 
-  // Three-way merge against the last observed server state. Local removals
-  // subtract only the items this device saw. A stale device cannot undo a
-  // remote unpin by echoing its entire list. Links have their own timestamps.
   Future<bool> _exchange({required bool writing}) async {
     final account = _account;
     final state = app;
     if (state == null) return false;
-    final edits = _edits;
-    final saved = 'kept_base_$account';
-    final base = (jsonDecode(state.choice(saved, '{}')) as Map).cast<String, Object?>();
-    final remote = await _read();
-    if (account != _account || !identical(state, app)) return false;
-    if (remote == null && base.isNotEmpty) throw MeError('The relay has lost the saved lists.');
-    if (remote != null && remote['v'] != 1) throw MeError('Unsupported list version.');
-    final inbox = Map<String, Object?>.from(remote?['inbox'] as Map? ?? const {});
-    final removals = Map<String, Object?>.from(remote?['removed'] as Map? ?? const {});
-    final before = <String, Object?>{for (final k in inbox.keys) if (_shared(k)) k: inbox[k]};
-    final local = state.withPrefix('inbox_');
-    final changes = <String, String>{};
-    final held = (jsonDecode(state.choice(_heldKey(account), '{}')) as Map).cast<String, Object?>(), holding = <String, String>{};
-    for (final k in {...before.keys, ...local.keys, ...base.keys}) {
-      if (!_shared(k)) continue;
-      final next = linkedJoinList(
-        key: k, local: local[k] ?? '', remote: _text(inbox[k]), base: base.containsKey(k) ? _text(base[k]) : null,
-        held: _text(held[k]), removed: _text(removals[k]),
-      );
-      if (next.held.isNotEmpty) holding[k] = next.held;
-      if (next.here != (local[k] ?? '')) changes[k] = next.here;
-      inbox[k] = next.there;
-      if (next.removed.isNotEmpty || removals.containsKey(k)) removals[k] = next.removed;
+    bool valid() => account == _account && identical(state, app);
+    final edits = _clock?.edits ?? 0;
+    final names = core.keptNames(account);
+    final base = state.choice(names.base, '{}');
+    final remote = _document(await _read());
+    if (!valid()) return false;
+    final local = jsonEncode(state.withPrefix('inbox_'));
+    final held = state.choice(names.held, '{}');
+    final keys = _allowed(remote, local, base);
+    final phone = writing ? await Sms.instance.hiddenLists() : const {};
+    if (!valid()) return false;
+    final plan = core.keptMerge(account: account, remote: remote, local: local, base: base,
+        held: held, writing: writing, keys: keys, phone: jsonEncode(phone));
+    await _send(plan);
+    if (!valid()) return false;
+    for (final choice in plan.saving) {
+      state.keep(choice.key, choice.value);
     }
-    if (writing) {
-      final hidden = await Sms.instance.hiddenLists();
-      if (account != _account || !identical(state, app)) return false;
-      final phones = Map<String, Object?>.from(remote?['phones'] as Map? ?? const {}), phone = hidden['phone'];
-      if (phone is String && phone.isNotEmpty) {
-        final had = phones[phone] as Map?;
-        phones[phone] = {
-          'threads': {...?had?['threads'] as Map?, ...?hidden['threads'] as Map?},
-          'msgs': {...?had?['msgs'] as List?, ...?hidden['msgs'] as List?}.toList(),
-        };
-      }
-      await _write({...?remote, 'v': 1, 'inbox': inbox, 'removed': removals, if (phones.isNotEmpty) 'phones': phones});
-    }
-    if (account != _account || !identical(state, app)) return false;
-    if (held.isNotEmpty) state.keep(_heldKey(account), jsonEncode(holding));
-    state.keep(saved, jsonEncode(writing ? {for (final k in inbox.keys) if (_shared(k)) k: inbox[k]} : before));
     var changed = false;
-    for (final e in changes.entries) {
-      if (state.choice(e.key, '') != (local[e.key] ?? '')) continue;
-      state.set(e.key, e.value);
+    for (final edit in plan.edits) {
+      if (state.choice(edit.key, '') != edit.before) continue;
+      state.set(edit.key, edit.value);
       changed = true;
-      if (e.key == ChatLinks.key) {
+      if (edit.links) {
         ChatLinks.instance.heard();
         linksChanged();
       }
     }
-    if (writing && edits == _edits) state.keep('kept_pending_$account', '');
-    if (!writing && state.choice('kept_pending_$account', '') == 'yes') _schedule();
-    // The phone's own texts deleted beside Google Messages, by the numbers its own store gives them: only what this very
-    // phone kept. They were given to any phone of the account, where the same number is another conversation, and one
-    // with somebody else was left out of the list (what was kept so, `threads` and `msgs`, is no longer read).
-    if (remote?['phones'] case final Map phones) {
+    _event(writing ? core.ListEvent.pushed : core.ListEvent.pulled, before: edits);
+    if (plan.phones case final phones?) {
       final phone = (await Sms.instance.hiddenLists())['phone'];
-      if (phones[phone] case final Map mine when phone is String && phone.isNotEmpty) {
-        final threads = (mine['threads'] as Map? ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt()));
-        final msgs = [for (final m in (mine['msgs'] as List? ?? const [])) '$m'];
-        if ((threads.isNotEmpty || msgs.isNotEmpty) && await Sms.instance.addHiddenLists(threads, msgs)) changed = true;
-      }
+      if (!valid()) return changed;
+      final mine = core.keptRestore(phones, phone is String ? phone : null);
+      if (mine != null) changed |= await Sms.instance.addHiddenLists({for (final t in mine.threads) t.key: t.at}, mine.msgs);
     }
     return changed;
   }
 
-  /// A list changed here: kept on the account a few seconds later, once.
   void changed() {
-    if (app == null) return;
-    _edits++;
-    app!.keep('kept_pending_$_account', 'yes');
-    _schedule();
-  }
-
-  void _schedule({bool retry = false}) {
-    final account = _account;
-    if (_scheduledFor != account) _failures = 0;
-    if (_push?.isActive == true && _scheduledFor == account && (retry || _failures == 0)) return;
-    _push?.cancel();
-    _scheduledFor = account;
-    final wait = retry ? 5 << min(6, _failures++) : 5;
-    if (!retry) _failures = 0;
-    _push = Timer(Duration(seconds: wait + (retry ? Random().nextInt(wait) : 0)), () {
-      if (account == _account) unawaited(push());
-    });
+    if (app != null) _event(core.ListEvent.edited);
   }
 
   Future<void> push() async {
     final account = _account;
     try {
-      await _serial(() async {
-        for (var i = 0; i < 3; i++) {
-          try {
-            await _exchange(writing: true);
-            if (account == _account) _failures = 0;
-            return;
-          } on MeError catch (e) {
-            if (e.code != 'conflict' || i == 2) rethrow;
-          }
-        }
-      });
+      await _serial(() => _attempt(() async { await _exchange(writing: true); }));
     } catch (_) {
-      if (account == _account && app?.choice('kept_pending_$account', '') == 'yes') _schedule(retry: true);
+      if (account == _account) _event(core.ListEvent.failed);
     }
   }
 
-  /// Another device of the account gave the key they are sealed with ([Me.takeListsKey]): read at last, and what was
-  /// chosen here meanwhile written with them.
   Future<void> unlocked() async {
     try {
       await pull();

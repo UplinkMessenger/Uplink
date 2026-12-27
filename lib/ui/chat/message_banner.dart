@@ -73,9 +73,11 @@ class _MessageBannerState extends State<MessageBanner> {
     final notice = _notice;
     if (notice == null) return null;
     final app = AppState.of(context);
-    if (!app.flag('notif_island') || (notice.thread != null && (widget.hasIsland || AppShell.threadOf(context) == notice.thread))) {
-      return null;
-    }
+    final placement = IslandNotices.placement(
+      thread: notice.thread, open: AppShell.threadOf(context), island: widget.hasIsland,
+      on: app.flag('notif_island'), previews: app.flag('notif_preview'), locked: AppLock.instance.locked,
+    );
+    if (!placement.banner) return null;
     final t = context.tokens;
     return SafeArea(
       bottom: false,
@@ -86,7 +88,7 @@ class _MessageBannerState extends State<MessageBanner> {
           constraints: const BoxConstraints(maxWidth: 388),
           child: Builder(
             builder: (context) {
-              final words = app.flag('notif_preview') ? notice.said : DeskNotices.hidden;
+              final words = placement.preview ? notice.said : DeskNotices.hidden;
               return DecoratedBox(
                   key: const ValueKey('message-banner'),
                   decoration: BoxDecoration(

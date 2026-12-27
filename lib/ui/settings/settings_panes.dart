@@ -168,6 +168,10 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
   ];
 }
 
+core.SettingsPhoneMenu get _phoneMenu => core.settingsPhoneMenu(
+  remote: Sms.remote, store: StoreBuild.on, textsOff: Sms.textsOff, standalone: Sms.standalone,
+);
+
 /// Each of the app's sections as it stands alone, before [settingsSectionsOn] folds them.
 List<SettingsSection> _sectionsEach() => [
   SettingsSection(
@@ -333,7 +337,7 @@ List<SettingsSection> _sectionsEach() => [
     group: 'privacy',
     summary: (m) {
       if (m.waiting('e2e')) return settingsWaiting;
-      final on = m.e2e.where((e) => e.on).length;
+      final on = core.settingsCount([for (final e in m.e2e) e.on]);
       final waiting = m.e2e.length - on;
       if (m.e2e.isEmpty) return 'Off';
       return [if (on > 0) 'On with $on ${on == 1 ? 'person' : 'people'}', if (waiting > 0) '$waiting waiting'].join(' · ');
@@ -452,7 +456,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.messageSquare),
     hue: 'green',
     group: 'phone',
-    when: (m) => Sms.textsOff && !Sms.remote && !Sms.standalone,
+    when: (_) => _phoneMenu.texts,
     summary: (m) => 'Off',
     page: _texts,
   ),
@@ -495,7 +499,7 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) {
       if (m.waiting('computers')) return settingsWaiting;
       if (m.computers.isEmpty) return 'None paired';
-      final on = m.computers.where((c) => c.via != null).length;
+      final on = core.settingsCount([for (final c in m.computers) c.via != null]);
       final names = m.computers.length == 1 ? m.computers.first.name : '${m.computers.length} computers';
       return on > 0 ? '$names · connected' : names;
     },
@@ -508,7 +512,7 @@ List<SettingsSection> _sectionsEach() => [
     // phone speaks through it and has none. It was the phone's alone, so a computer that runs its routes (Direct on by
     // default since 0.12.87, LoRa by USB since 0.12.88) could neither see nor switch them. Not in a browser, whose
     // routes aren't the person's to choose.
-    when: _routesHere,
+    when: (_) => _route('routes'),
     // Routes controls delivery. Connections manages linked accounts.
     label: 'Routes',
     icon: _icon(Lucide.network),
@@ -518,18 +522,18 @@ List<SettingsSection> _sectionsEach() => [
     page: networkPane,
   ),
   // Routes' own pages, each opened by its row there (lib/ui/network/network.dart).
-  SettingsSection(id: 'routes-relay', label: 'Relay server', icon: _icon(Lucide.globe), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board?.carrier('hub') != null, page: routesRelayPage),
-  SettingsSection(id: 'routes-direct', label: 'Direct', icon: _icon(Lucide.link2), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && (Net.instance.directOffered || Net.instance.board?.carrier('p2p') != null), page: routesDirectPage),
-  SettingsSection(id: 'routes-lan', label: 'Local network', icon: _icon(Lucide.wifi), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board?.carrier('lan') != null, page: routesLanPage),
-  SettingsSection(id: 'routes-sms', label: 'SMS', icon: _icon(Lucide.messageSquare), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board?.carrier('sms') != null, page: routesSmsPage),
-  SettingsSection(id: 'routes-lora', label: 'LoRa', icon: _icon(Lucide.waves), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null, page: routesLoraPage),
+  SettingsSection(id: 'routes-relay', label: 'Relay server', icon: _icon(Lucide.globe), hue: 'blue', group: 'app', when: (_) => _route('routes-relay'), page: routesRelayPage),
+  SettingsSection(id: 'routes-direct', label: 'Direct', icon: _icon(Lucide.link2), hue: 'blue', group: 'app', when: (_) => _route('routes-direct'), page: routesDirectPage),
+  SettingsSection(id: 'routes-lan', label: 'Local network', icon: _icon(Lucide.wifi), hue: 'blue', group: 'app', when: (_) => _route('routes-lan'), page: routesLanPage),
+  SettingsSection(id: 'routes-sms', label: 'SMS', icon: _icon(Lucide.messageSquare), hue: 'blue', group: 'app', when: (_) => _route('routes-sms'), page: routesSmsPage),
+  SettingsSection(id: 'routes-lora', label: 'LoRa', icon: _icon(Lucide.waves), hue: 'blue', group: 'app', when: (_) => _route('routes-lora'), page: routesLoraPage),
   // Settings › Host Relay (lib/ui/network/host_relay.dart; docs/network/circle-relays.md, section 1): the Mac, Windows, Linux and
   // Android, where the app makes a relay host; never an
   // iPhone or a browser.
-  SettingsSection(id: 'host-relay', label: 'Host Relay', icon: _icon(Lucide.hardDrive), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null && Net.instance.relayHost != null, summary: (m) => hostRelaySummary(Net.instance.relayHost), page: hostRelayPage),
-  SettingsSection(id: 'routes-check', label: 'Checking the relay', icon: _icon(Lucide.shieldCheck), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null, page: routesCheckPage),
-  SettingsSection(id: 'routes-people', label: 'People you can reach', icon: _icon(Lucide.users), hue: 'blue', group: 'app', when: _routesHere, page: routesPeoplePage),
-  SettingsSection(id: 'routes-lately', label: 'Lately', icon: _icon(Lucide.history), hue: 'blue', group: 'app', when: _routesHere, page: routesLatelyPage),
+  SettingsSection(id: 'host-relay', label: 'Host Relay', icon: _icon(Lucide.hardDrive), hue: 'blue', group: 'app', when: (_) => _route('host-relay'), summary: (m) => hostRelaySummary(Net.instance.relayHost), page: hostRelayPage),
+  SettingsSection(id: 'routes-check', label: 'Checking the relay', icon: _icon(Lucide.shieldCheck), hue: 'blue', group: 'app', when: (_) => _route('routes-check'), page: routesCheckPage),
+  SettingsSection(id: 'routes-people', label: 'People you can reach', icon: _icon(Lucide.users), hue: 'blue', group: 'app', when: (_) => _route('routes-people'), page: routesPeoplePage),
+  SettingsSection(id: 'routes-lately', label: 'Lately', icon: _icon(Lucide.history), hue: 'blue', group: 'app', when: (_) => _route('routes-lately'), page: routesLatelyPage),
   SettingsSection(
     id: 'updates',
     // The phone app's updates; a computer's are under "This Mac".
@@ -605,9 +609,8 @@ List<SettingsSection> _sectionsEach() => [
 /// Settings › About › Sealed, end to end: where texts stay and which relay the rest goes through. It named satellite.im's
 /// whatever relay the app used (GMFB-25).
 String sealedWords(String hubUrl) {
-  final u = Uri.tryParse(hubUrl);
-  final host = hubUrl == Net.defaultHub || u == null || u.host.isEmpty ? 'uplinkmessenger.com' : u.host;
-  final through = hubUrl == Net.defaultHub ? 'Uplink\'s relay' : 'the relay you chose ($host)';
+  final host = core.settingsRelay(hubUrl, Net.defaultHub);
+  final through = host == null ? 'Uplink\'s relay' : 'the relay you chose ($host)';
   // The App Store build has no texts (lib/store_build.dart).
   if (StoreBuild.on) return 'Friends, circles and spaces go through $through, sealed so it can\'t read them.';
   return 'Your texts stay on this phone. Friends, circles and spaces go through $through, sealed so it can\'t read them.';
@@ -669,7 +672,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
     ]),
     PaneLive(listenable: makers, cards: () => _summaries(context, app)),
     if (Qwen.deviceRunsIt || oldModelsKept) PaneLive(listenable: makers, cards: () => _models(context)),
-    if (!Sms.remote && !StoreBuild.on)
+    if (_phoneMenu.rcs)
       PaneSection(children: [
         SettingRow(label: 'Phone messaging', icon: _icon(Lucide.smartphone), value: const Text('RCS'), onPress: () => _openSection(context, m, 'rcs')),
       ]),
@@ -679,33 +682,32 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
 /// Messages' card for summaries of unread conversations: what makes them here, and what of.
 PaneSection _summaries(BuildContext context, AppState app) {
   final q = Qwen.instance;
-  final status = q.summaryReady ? 'available' : Summaries.instance.status;
-  final desktop = SummarySync.instance.desktop;
-  // A paired client cannot sync on its own, even if a preference was kept
-  // from before pairing. Use the same capability for the status and switch.
-  final canSync = !PlatformInfo.isWeb && Sms.ownNetwork;
-  final send = canSync && desktop && app.flag(SummarySync.sendKey, fallback: false);
-  final receive = canSync && !desktop && app.flag(SummarySync.receiveKey);
-  final canSummarize = receive || const {'available', 'downloading', 'downloadable', 'unknown'}.contains(status);
+  final chosen = Summaries.chosen(app);
+  final view = core.settingsSummaries(
+    status: Summaries.instance.status, ready: q.summaryReady, web: PlatformInfo.isWeb, own: Sms.ownNetwork,
+    desktop: SummarySync.instance.desktop, send: app.flag(SummarySync.sendKey, fallback: false),
+    receive: app.flag(SummarySync.receiveKey), chosen: chosen, map: Summaries.mapChosen(app),
+    canRun: Qwen.deviceRunsIt, busy: q.busy, unsupported: q.state == QwenState.unsupported,
+  );
   return PaneSection(
     title: 'Summaries',
-    footer: Text(switch (status) {
+    footer: Text(switch (view.status) {
       'available' when q.summaryReady => '{name} runs on this device for unread summaries, TL;DR, and the chat map.'.tf({'name': q.summaryModel?.label ?? 'Qwen'}),
-      'available' when send || receive => 'Summaries are generated on your devices.'.t,
-      'downloading' || 'downloadable' when send || receive => 'This device is preparing its local model.'.t,
+      'available' when view.syncing => 'Summaries are generated on your devices.'.t,
+      'downloading' || 'downloadable' when view.syncing => 'This device is preparing its local model.'.t,
       // A Mac's or an iPhone's are Apple Intelligence's (lib/ai/local_ai.dart, apple/LocalAi.swift).
       'available' => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a brain icon. They are made on this ${Sms.remote ? 'device by Apple Intelligence' : 'phone by Android\'s own model'}; nothing is sent anywhere.',
       'downloading' || 'downloadable' => Sms.remote ? 'Apple Intelligence is still fetching its model. Summaries begin once it is here; nothing is sent anywhere.' : 'Android is fetching its on-phone model for this, over Wi-Fi. Summaries begin once it is here; nothing is sent anywhere.',
       'unknown' => 'Looking for this device\'s own model.',
-      _ when receive => 'This phone can display matching desktop summaries without a local model.'.t,
+      _ when view.receiveSwitch == true => 'This phone can display matching desktop summaries without a local model.'.t,
       _ when Qwen.deviceRunsIt => 'Choose Lightweight under Summary quality to download Qwen2.5 1.5B for summaries.'.t,
       _ => Sms.remote ? 'Summaries are made by Apple Intelligence on a Mac or an iPhone that has it switched on, or by Android\'s own model on your phone.' : 'This phone has no on-phone model for summaries (Android\'s Gemini Nano, on newer phones). The list shows the texts as they came.',
     }),
     children: [
       SettingRow(
         label: 'Summarize unread conversations',
-        disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Choose Lightweight under Summary quality' : Sms.remote ? 'Not on this device' : 'Not on this phone',
-        control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
+        disabledReason: view.canSummarize ? null : Qwen.deviceRunsIt ? 'Choose Lightweight under Summary quality' : Sms.remote ? 'Not on this device' : 'Not on this phone',
+        control: GlacierSwitch(checked: chosen, onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
       ),
       _summaryLanguageRow(context, app),
       SettingRow(
@@ -723,8 +725,8 @@ PaneSection _summaries(BuildContext context, AppState app) {
         icon: _icon(Lucide.listTree),
         label: 'Summaries on the chat map',
         hint: const Tr('Prepare topic summaries on this device before you open recent chats and channels.'),
-        disabledReason: Summaries.chosen(app) && canSummarize ? null : 'Needs summaries on',
-        control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
+        disabledReason: view.mapEnabled ? null : 'Needs summaries on',
+        control: GlacierSwitch(checked: view.mapChecked, onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
       ),
       if (Qwen.deviceRunsIt)
         SettingRow(
@@ -733,23 +735,22 @@ PaneSection _summaries(BuildContext context, AppState app) {
           icon: _icon(Lucide.brain),
           hint: Text(q.summaryFailure?.t ?? _summaryHint(q)),
           value: Text(_qualityName(q.summaryOverride)),
-          disabled: q.busy || q.state == QwenState.unsupported,
+          disabled: view.qualityDisabled,
           onPress: () => _chooseQuality(context),
         ),
-      if (desktop && Qwen.deviceRunsIt)
+      if (view.summaryModels)
         for (final model in QwenModel.values)
-          if (model.summaryOnly && (q.stateOf(model) != QwenState.absent || q.partialBytes(model) > 0))
-            _modelRow(context, model),
-      if (canSync && desktop)
+          ?_modelRow(context, model, summary: true),
+      if (view.sendSwitch case final send?)
         SettingRow(
           key: const ValueKey('summary-send'),
           label: 'Send summaries to phone',
           icon: _icon(Lucide.smartphone),
           hint: const Tr('Send encrypted summaries through Uplink relays. Your phone can be on another network. Only matching chats use them.'),
-          disabledReason: Summaries.chosen(app) ? null : 'Needs summaries on',
-          control: GlacierSwitch(checked: send && Summaries.chosen(app), onCheckedChange: (v) => app.setFlag(SummarySync.sendKey, v), ariaLabel: 'Send summaries to phone'),
+          disabledReason: chosen ? null : 'Needs summaries on',
+          control: GlacierSwitch(checked: send, onCheckedChange: (v) => app.setFlag(SummarySync.sendKey, v), ariaLabel: 'Send summaries to phone'),
         ),
-      if (canSync && !desktop)
+      if (view.receiveSwitch case final receive?)
         SettingRow(
           key: const ValueKey('summary-receive'),
           label: 'Use desktop summaries',
@@ -761,8 +762,6 @@ PaneSection _summaries(BuildContext context, AppState app) {
   );
 }
 
-bool _modelKept(QwenModel m) => Qwen.instance.stateOf(m) == QwenState.ready || Qwen.instance.partialBytes(m) > 0;
-
 /// Messages' card for the models that run on this device, or for those it still keeps ([oldModelsKept]).
 PaneSection _models(BuildContext context) {
   if (Qwen.deviceRunsIt) {
@@ -771,7 +770,7 @@ PaneSection _models(BuildContext context) {
       title: 'On-device model',
       description: const Tr('Choose a model for suggested replies here. Summary quality controls summaries separately.'),
       footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
-      children: [for (final model in QwenModel.values) if (!model.summaryOnly) _modelRow(context, model)],
+      children: [for (final model in QwenModel.values) ?_modelRow(context, model)],
     );
   }
   return PaneSection(
@@ -779,7 +778,7 @@ PaneSection _models(BuildContext context) {
     description: PlatformInfo.isMacOS
         ? const Tr('Apple Intelligence handles summaries and suggested replies. You can remove these unused downloads.')
         : const Tr('This phone now uses built-in AI. You can remove these unused models to free space.'),
-    children: [for (final model in QwenModel.values) if (_modelKept(model)) _modelRow(context, model)],
+    children: [for (final model in QwenModel.values) ?_modelRow(context, model)],
   );
 }
 
@@ -850,20 +849,23 @@ void _chooseQuality(BuildContext context) {
   ]);
 }
 
-SettingRow _modelRow(BuildContext context, QwenModel model) {
+SettingRow? _modelRow(BuildContext context, QwenModel model, {bool summary = false}) {
   final q = Qwen.instance;
-  final state = q.stateOf(model);
   final active = q.active == model;
-  final installed = state == QwenState.ready;
-  final downloading = state == QwenState.downloading;
-  final partial = q.partialBytes(model);
+  final row = core.settingsModel(
+    file: settingsDownload(model), canRun: Qwen.deviceRunsIt, active: active, busy: q.busy,
+    summaryOnly: model.summaryOnly, chosen: model == q.summaryOverride, ollama: q.usingOllama,
+    forSummaries: q.forSummaries(model), summary: model == q.summaryModel, got: q.got, size: model.bytes,
+  );
+  if (!(summary ? row.showSummary : row.showModel)) return null;
   final size = fileSize(model.bytes);
-  final detail = switch (state) {
-    QwenState.downloading when q.got >= model.bytes => 'Verifying download…'.t,
-    QwenState.downloading => '{got} of {all}'.tf({'got': fileSize(q.got), 'all': size}),
-    QwenState.ready => active ? 'In use'.t : model == q.summaryModel && !q.usingOllama ? 'Used for summaries'.t : 'On this device'.t,
-    _ when partial > 0 => '{got} of {all}'.tf({'got': fileSize(partial), 'all': size}),
-    _ => switch (model) {
+  final detail = switch (row.detail) {
+    core.SettingsModelDetail.verifying => 'Verifying download…'.t,
+    core.SettingsModelDetail.progress => '{got} of {all}'.tf({'got': fileSize(row.bytes), 'all': size}),
+    core.SettingsModelDetail.active => 'In use'.t,
+    core.SettingsModelDetail.summaries => 'Used for summaries'.t,
+    core.SettingsModelDetail.local => 'On this device'.t,
+    core.SettingsModelDetail.description => switch (model) {
       QwenModel.qwen25 => 'Smallest download'.t,
       QwenModel.qwen35Two => 'Balanced'.t,
       QwenModel.qwen35Four => 'High quality'.t,
@@ -871,26 +873,32 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
       QwenModel.qwen35TwentySeven => 'High memory use'.t,
     },
   };
-  final action = switch (state) {
-    QwenState.downloading => 'Stop'.t,
-    QwenState.ready => 'Use'.t,
-    QwenState.failed => 'Try again'.t,
-    _ => partial > 0 ? 'Resume'.t : 'Download'.t,
+  final action = switch (row.action) {
+    core.SettingsModelAction.stop => 'Stop'.t,
+    core.SettingsModelAction.use => 'Use'.t,
+    core.SettingsModelAction.retry => 'Try again'.t,
+    core.SettingsModelAction.resume => 'Resume'.t,
+    core.SettingsModelAction.download => 'Download'.t,
+    null => null,
   };
-  final offered = Qwen.deviceRunsIt && !active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama);
   return SettingRow(
     key: ValueKey('qwen-${model.name}'),
     label: model.label,
     icon: _icon(active ? Lucide.circleCheck : Lucide.brain),
-    disabled: state == QwenState.unsupported || (q.busy && !downloading),
-    onPress: !offered || downloading ? null : () => unawaited(
-      model.summaryOnly || q.forSummaries(model) ? q.useForSummaries(model) : installed ? q.use(model) : q.download(model)),
-    hint: Text([if (!downloading && partial == 0) size, detail, ?q.errorFor(model)?.t].join(' · ')),
+    disabled: row.disabled,
+    onPress: switch (row.press) {
+      core.SettingsModelPress.summaries => () => unawaited(q.useForSummaries(model)),
+      core.SettingsModelPress.use => () => unawaited(q.use(model)),
+      core.SettingsModelPress.download => () => unawaited(q.download(model)),
+      null => null,
+    },
+    hint: Text([if (row.showSize) size, detail, ?q.errorFor(model)?.t].join(' · ')),
     value: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-      if (offered)
-        // Stop is a press of its own, so that a stray one on the row doesn't end a download.
-        downloading ? RowAction(key: ValueKey('qwen-stop-${model.name}'), onPress: q.stop, child: Text(action)) : Text(action),
-      if (installed || (!downloading && partial > 0))
+      if (action != null)
+        row.action == core.SettingsModelAction.stop
+            ? RowAction(key: ValueKey('qwen-stop-${model.name}'), onPress: q.stop, child: Text(action))
+            : Text(action),
+      if (row.canRemove)
         IconTap(
           key: ValueKey('qwen-delete-${model.name}'),
           icon: Lucide.trash2, size: 16,
@@ -1065,11 +1073,17 @@ List<Widget> _encryption(BuildContext context, SettingsModel m) {
 
 List<Widget> _blocked(BuildContext context, SettingsModel m) => const [BlockedList()];
 
-/// Opens [id]'s own page over the one drawn, at [seek] where given: a part with a page of its own, from a row on its
-/// section's page that leads there (Security's switches).
-/// Whether Routes is there: wherever the app's own network runs, but not in a browser.
-bool _routesHere(SettingsModel m) => Sms.ownNetwork && !Sms.browser;
+bool _route(String id) {
+  final net = Net.instance;
+  final board = net.board;
+  return core.settingsRoute(
+    id: id, own: Sms.ownNetwork, browser: Sms.browser, board: board != null,
+    direct: net.directOffered, host: net.relayHost != null,
+    carriers: [for (final name in ['hub', 'p2p', 'lan', 'sms']) if (board?.carrier(name) != null) name],
+  );
+}
 
+/// Opens [id]'s own page over the one drawn, at [seek] where given.
 void _openSection(BuildContext context, SettingsModel m, String id, {String? seek}) {
   final s = settingsSections.where((s) => s.id == id && settingsHere(s, m)).firstOrNull;
   if (s != null) push<void>(context, (context) => SectionPage(section: s, model: m, seek: seek));
@@ -1150,6 +1164,10 @@ List<Widget> _texts(BuildContext context, SettingsModel m) => [
 List<Widget> _android(BuildContext context, SettingsModel m) {
   final s = m.status;
   final a = m.arriving;
+  final controls = core.settingsAndroid(
+    beside: s?.beside ?? false, defaultApp: s?.isDefault, gm: s?.gmInstalled ?? false, contacts: s?.contacts,
+    phone: s?.phone, rcs: a.rcsLikely, recent: a.recentTexts, waiting: m.mms.waiting,
+  );
   // What Android's store holds, said so a person can tell "nothing was read" from "there was little to read".
   final held = a.texts == null
       ? null
@@ -1158,7 +1176,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           '${a.recentTexts == null ? '' : ' · ${_thousands(a.recentTexts!)} in the last 30 days'}';
   return [
     // Beside Google Messages (android GmBridge.kt).
-    if (s != null && (s.beside || (!s.isDefault && s.gmInstalled)))
+    if (controls.beside && s != null)
       PaneSection(
         title: 'Beside Google Messages',
         description: const Tr('Google Messages is the default SMS app and keeps RCS. Uplink reads your texts from Android and RCS chats from Google Messages\' notifications, and replies through it.'),
@@ -1178,7 +1196,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           ),
         ],
       ),
-    if (a.rcsLikely && !(s?.beside ?? false))
+    if (controls.explainRcs)
       PaneSection(
         title: 'Coming from ${a.app}',
         description: Text('Android can\'t tell this app whether RCS chats are on for your number. ${a.app} is on this phone, and RCS chats are on there unless you turned them off.'),
@@ -1227,7 +1245,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           SettingRow(icon: _icon(m.mms.lastSend!.ok ? Lucide.check : Lucide.circleAlert), label: 'Last one sent', hint: Text('${m.mms.lastSend!.ok ? 'Went' : 'Did not go'}: ${m.mms.lastSend!.detail} · ${listWhen(m.mms.lastSend!.at)}')),
         if (m.mms.lastDownload != null)
           SettingRow(icon: _icon(m.mms.lastDownload!.ok ? Lucide.check : Lucide.circleAlert), label: 'Last one received', hint: Text('${m.mms.lastDownload!.ok ? 'Came' : 'Did not come'}: ${m.mms.lastDownload!.detail} · ${listWhen(m.mms.lastDownload!.at)}')),
-        if (m.mms.waiting > 0)
+        if (controls.retry)
           SettingRow(
             icon: _icon(Lucide.rotateCcw),
             label: '${m.mms.waiting} waiting to be fetched',
@@ -1250,7 +1268,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
     ),
     PaneSection(
       title: 'Android\'s store of texts',
-      footer: Text(a.recentTexts != null && a.rcsLikely && a.recentTexts! < 10
+      footer: Text(controls.fewTexts
           ? 'Few of your recent messages are texts, so most of your chats were probably RCS. Those are in ${a.app}.'
           : 'What this app reads and shows. If these numbers are right and the list is not, pull the list down to read it again.'),
       children: [
@@ -1280,7 +1298,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           label: 'Default SMS app',
           hint: const Tr('Only the default app may send texts and is handed the ones that arrive.'),
           value: Text(s == null ? '' : (s.isDefault ? 'Yes' : 'No')),
-          onPress: s == null || s.isDefault
+          onPress: !controls.requestDefault
               ? null
               : () async {
                   await Sms.instance.requestDefault();
@@ -1294,7 +1312,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           // pack/format.dart packSees).
           hint: const Tr('Names and photos in place of numbers. Plugins from other developers see nothing without it, as they can\'t tell your contacts from strangers.'),
           value: Text(s == null ? '' : (s.contacts ? 'Allowed' : 'Off')),
-          onPress: s == null || s.contacts
+          onPress: !controls.requestContacts
               ? null
               : () async {
                   await Sms.instance.requestPermissions();
@@ -1306,7 +1324,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           label: 'Phone number',
           hint: const Tr('So Android can say this phone\'s number, for group messages.'),
           value: Text(s == null ? '' : (s.phone ? 'Allowed' : 'Off')),
-          onPress: s == null || s.phone
+          onPress: !controls.requestPhone
               ? null
               : () async {
                   await Sms.instance.requestPermissions();
@@ -1350,55 +1368,53 @@ List<Widget> _keyboard(BuildContext context, SettingsModel m) {
 
 // --- Updates ----------------------------------------------------------------------------------------------------------
 
-String _host(UpdateState u) => u.source.isEmpty ? 'uplinkmessenger.com' : u.source.replaceFirst('https://', '');
-
-/// Whether the look for an update failed because the site is not there to ask: no certificate, no such name, nothing
-/// answering, or no release published (Updater.kt says `notServing`; the words are what a copy before 0.4.0's
-/// native half would say).
-bool _notServing(UpdateState u) {
-  final e = (u.error ?? '').toLowerCase();
-  return e == 'notserving' || e.contains('ssl') || e.contains('handshake') || e.contains('certpath') || e.contains('trust anchor') || e.contains('answered 404') || e.contains('unable to resolve host') || e.contains('failed to connect');
-}
+core.SettingsUpdate _update(UpdateState u) => core.settingsUpdate(
+  phase: u.phase, available: u.available != null, progress: u.progress, error: u.error, canInstall: u.canInstall, source: u.source,
+);
 
 /// Where the update stands, in a sentence.
-String updateLine(UpdateState u) => switch (u.phase) {
-      'checking' => 'Checking ${_host(u)}…',
-      'upToDate' => 'Up to date.',
-      'available' => '${u.available} is available.',
-      'downloading' => 'Downloading ${u.available}${u.progress == null ? '' : ' · ${(u.progress! * 100).round()}%'}',
-      'ready' => u.error == 'needsPermission' || !u.canInstall
-          ? '${u.available} is downloaded. Allow Uplink to install its own updates, then tap Update now.'
-          : '${u.available} is downloaded and ready.',
-      'installing' => 'Installing ${u.available}…',
-      'failed' => u.error == 'offline'
-          ? 'This phone is offline. It will look again the next time the app is in front.'
-          : u.error != null && u.error!.contains('not signed by this app')
-              ? 'This copy is a test build, signed differently from the release. Install the release from ${_host(u)} once, and it updates itself from then on.'
-              : _notServing(u)
-                  ? '${_host(u)} isn\'t serving updates yet.'
-                  : 'Couldn\'t update: ${u.error ?? 'something went wrong'}',
-      'disabled' => 'Updates are off in debug builds.',
-      _ => 'Looks for a new version whenever the app is in front.',
-    };
+String updateLine(UpdateState u) => _updateLine(u, _update(u));
+
+String _updateLine(UpdateState u, core.SettingsUpdate view) => switch (view.phase) {
+  core.SettingsUpdatePhase.checking => 'Checking ${view.host}…',
+  core.SettingsUpdatePhase.current => 'Up to date.',
+  core.SettingsUpdatePhase.available => '${u.available} is available.',
+  core.SettingsUpdatePhase.downloading => 'Downloading ${u.available}${view.percent == null ? '' : ' · ${view.percent}%'}',
+  core.SettingsUpdatePhase.permission => '${u.available} is downloaded. Allow Uplink to install its own updates, then tap Update now.',
+  core.SettingsUpdatePhase.ready => '${u.available} is downloaded and ready.',
+  core.SettingsUpdatePhase.installing => 'Installing ${u.available}…',
+  core.SettingsUpdatePhase.offline => 'This phone is offline. It will look again the next time the app is in front.',
+  core.SettingsUpdatePhase.differentSignature => 'This copy is a test build, signed differently from the release. Install the release from ${view.host} once, and it updates itself from then on.',
+  core.SettingsUpdatePhase.notServing => '${view.host} isn\'t serving updates yet.',
+  core.SettingsUpdatePhase.failed => 'Couldn\'t update: ${u.error ?? 'something went wrong'}',
+  core.SettingsUpdatePhase.disabled => 'Updates are off in debug builds.',
+  core.SettingsUpdatePhase.idle => 'Looks for a new version whenever the app is in front.',
+};
 
 /// The same, short, for the row on Settings' list.
-String updateSummary(UpdateState u) => switch (u.phase) {
-      'upToDate' => 'Up to date',
-      'available' || 'ready' => '${u.available} is available',
-      'downloading' => 'Downloading ${u.available}',
-      'installing' => 'Installing ${u.available}',
-      'checking' => 'Checking…',
-      'failed' => u.error == 'offline' ? 'Offline' : (_notServing(u) ? '${_host(u)} isn\'t serving updates yet' : 'Couldn\'t update'),
-      'disabled' => 'Off in debug builds',
-      _ => u.auto ? 'Automatic' : 'Automatic updates off',
-    };
+String updateSummary(UpdateState u) {
+  final view = _update(u);
+  return switch (view.phase) {
+    core.SettingsUpdatePhase.current => 'Up to date',
+    core.SettingsUpdatePhase.available || core.SettingsUpdatePhase.ready || core.SettingsUpdatePhase.permission => '${u.available} is available',
+    core.SettingsUpdatePhase.downloading => 'Downloading ${u.available}',
+    core.SettingsUpdatePhase.installing => 'Installing ${u.available}',
+    core.SettingsUpdatePhase.checking => 'Checking…',
+    core.SettingsUpdatePhase.offline => 'Offline',
+    core.SettingsUpdatePhase.failed || core.SettingsUpdatePhase.differentSignature || core.SettingsUpdatePhase.notServing =>
+      view.notServing ? '${view.host} isn\'t serving updates yet' : 'Couldn\'t update',
+    core.SettingsUpdatePhase.disabled => 'Off in debug builds',
+    core.SettingsUpdatePhase.idle => u.auto ? 'Automatic' : 'Automatic updates off',
+  };
+}
 
 /// Settings › Updates: automatic updates, and checking for or installing one now.
 List<Widget> _updates(BuildContext context, SettingsModel m) {
   final u = m.update;
+  final view = _update(u);
   return [
     PaneSection(
-      footer: bonedWhile(m.waiting('update'), Text(updateLine(u))),
+      footer: bonedWhile(m.waiting('update'), Text(_updateLine(u, view))),
       children: [
         bonedWhile(m.waiting('update'), SettingRow(
           icon: _icon(Lucide.download),
@@ -1412,12 +1428,12 @@ List<Widget> _updates(BuildContext context, SettingsModel m) {
             },
           ),
         )),
-        if (u.phase == 'downloading') SettingRowBox(child: GlacierProgressBar(value: (u.progress ?? 0) * 100, ariaLabel: 'Downloading the update')),
-        if (u.phase == 'ready' && (!u.canInstall || u.error == 'needsPermission'))
+        if (view.phase == core.SettingsUpdatePhase.downloading) SettingRowBox(child: GlacierProgressBar(value: view.progress ?? 0, ariaLabel: 'Downloading the update')),
+        if (view.phase == core.SettingsUpdatePhase.permission)
           SettingRow(icon: _icon(LucideMore.settings), label: 'Allow installing updates', onPress: () => Sms.instance.allowInstalls()),
-        if (const {'available', 'ready', 'failed'}.contains(u.phase) && u.available != null)
+        if (view.action == core.SettingsUpdateAction.install)
           SettingRow(icon: _icon(Lucide.rotateCcw), label: 'Update now', value: Text(u.available!), onPress: () => Sms.instance.updateInstall())
-        else if (!const {'checking', 'downloading', 'installing', 'disabled'}.contains(u.phase))
+        else if (view.action == core.SettingsUpdateAction.check)
           SettingRow(icon: _icon(Lucide.refreshCw), label: 'Check for updates', onPress: () => Sms.instance.updateCheck()),
       ],
     ),
@@ -1433,7 +1449,7 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
   // The settings' own state: a search builds this page with no app around it.
   final app = m.app;
   // The newest first: what just happened is what is being looked for.
-  final lines = m.devLines.reversed.toList();
+  final lines = m.devLines;
   return [
     // Developer mode: Settings › API, and what else is for developers.
     PaneSection(
@@ -1514,7 +1530,7 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
               : lines.isEmpty
               ? Text('Nothing has gone wrong that the app knows of.', style: TextStyle(fontSize: t.fontSize('sm'), color: t.color('app-ink-3')))
               : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  for (final line in lines.take(120))
+                  for (final line in core.settingsLog(lines))
                     Padding(
                       padding: EdgeInsets.only(bottom: t.space(2)),
                       child: Text(line, style: TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: t.fontSize('xs'), height: 1.4, color: t.color('app-ink-2'))),
@@ -1526,17 +1542,10 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// How many taps on Version turn developer mode on, as Android's own build number does.
-const devModeTaps = 12;
-int _versionTaps = 0;
-DateTime _lastVersionTap = DateTime.fromMillisecondsSinceEpoch(0);
+core.SettingsVersion? _version;
 
-/// The count of taps started again, for a test that taps quicker than two seconds after another's.
 @visibleForTesting
-void resetVersionTaps() {
-  _versionTaps = 0;
-  _lastVersionTap = DateTime.fromMillisecondsSinceEpoch(0);
-}
+void resetVersionTaps() => _version = null;
 
 /// A tap on Settings › About › Version. Taps more than two seconds apart start the count again; from the eighth on
 /// a toast says how many are left, and the twelfth turns developer mode on, which shows Settings › Developer.
@@ -1547,25 +1556,17 @@ void resetVersionTaps() {
 /// phone's About, with Updates under it), it is brought into view and lit; where it is not (a computer's Updates is a
 /// page of its own), [check] looks for an update now and a toast says so. The taps after it only count.
 void versionTapped(BuildContext context, AppState app, {DateTime? now, String updateRow = 'Check for updates', Future<void> Function()? check}) {
-  // No developer mode in the App Store build (lib/store_build.dart), and no updates of its own: the version is only
-  // the version, a row with no arrow.
-  if (StoreBuild.on) return;
-  final at = now ?? DateTime.now();
-  if (at.difference(_lastVersionTap) > const Duration(seconds: 2)) _versionTaps = 0;
-  _lastVersionTap = at;
-  if (_versionTaps == 0) _showUpdates(context, updateRow, check);
-  if (app.flag('dev_mode', fallback: false)) {
-    _versionTaps = 0;
+  final result = _version = core.settingsVersion(
+    previous: _version, nowUs: (now ?? DateTime.now()).microsecondsSinceEpoch,
+    store: StoreBuild.on, developer: app.flag('dev_mode', fallback: false),
+  );
+  if (result.showUpdates) _showUpdates(context, updateRow, check);
+  if (result.alreadyOn) {
     toast(context, 'Developer mode is already on: Settings › Developer.');
-    return;
-  }
-  _versionTaps++;
-  final left = devModeTaps - _versionTaps;
-  if (left <= 0) {
-    _versionTaps = 0;
+  } else if (result.enable) {
     app.setFlag('dev_mode', true);
     toast(context, 'Developer mode is on: Settings › Developer.', tone: GlacierToastTone.success);
-  } else if (left <= 4) {
+  } else if (result.remaining case final left?) {
     toast(context, left == 1 ? 'One more tap to turn on developer mode.' : '$left more taps to turn on developer mode.');
   }
 }

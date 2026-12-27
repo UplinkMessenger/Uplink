@@ -2604,7 +2604,7 @@
   "w062e9fe9": "Không đọc được",
   "w0cf0900a": "Tích hợp sẵn",
   "w0f430c3b": "MetaMask, Phantom, Rainbow và các ví khác, qua WalletConnect. Khi đang kết nối, ví đó được dùng thay cho ví Uplink của bạn.",
-  "w2244e8a5": "Chưa có trên {network}. Uplink giữ bụi sao của bạn cho đến khi có.",
+  "w2acc8dad": "Kiểm tra địa chỉ ví.",
   "w244c9369": "Số lượng",
   "w37d5746c": "Ví được tạo từ tài khoản của bạn, trên {network}. Ví này luôn được kết nối.",
   "w3bb7fc45": "Ví Uplink",

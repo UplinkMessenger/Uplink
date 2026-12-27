@@ -439,6 +439,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
     // empty here, where every other change of what it is drawn from comes through.
     Widget? made;
     Object? madeFor;
+    // Crossing the preview's height threshold changes the layout. The list
+    // and filters still show the same search until the next overlay build.
+    late final results = _list(t);
+    late final tabs = _filters(t);
     return BlockSemantics(
       child: Stack(
         fit: StackFit.expand,
@@ -490,7 +494,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               _input(t, narrow),
-                              if (filters && !_choosing) _filters(t),
+                              if (filters && !_choosing) tabs,
                               if (quickBar && (_advanced && !_home || _choosing)) _quickBar(t, narrow),
                               const _Rule(),
                               Expanded(
@@ -500,7 +504,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                                     direction: narrow ? Axis.vertical : Axis.horizontal,
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
-                                      Expanded(flex: 57, child: _list(t)),
+                                      Expanded(flex: 57, child: results),
                                       if (selected != null && !narrow && selected.id.startsWith('quick:value:')) ...[
                                         const _Rule(vertical: true),
                                         Expanded(flex: 43, child: _filterPreview(t, selected)),
@@ -784,7 +788,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
       );
     }
     final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
-    if (_windowed) return _messageList(t, today);
+    final display = (_query, _kind, _choosing);
+    if (_windowed) return _messageList(t, today, display);
     return SingleChildScrollView(
       controller: _scroll,
       padding: EdgeInsets.fromLTRB(9, _home ? 1 : 9, 9, 10),
@@ -797,13 +802,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 8, 5),
                 child: _line(t, (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t).toUpperCase(), 11),
               ),
-            // The cursor moving draws two rows again, the one it leaves and the one it comes to. All else a row draws
-            // comes with [_hits], a new list at every change of what is typed, chosen or searched, but for the day its
-            // time is told by and a member's face.
-            DrawnFor(
-              of: [_hits, i, i == _cursor, today, t, if (hit.member case final who?) ...CircleMemberFace.drawnFrom(who)],
-              builder: (_) => _result(t, i, hit),
-            ),
+            _drawResult(t, today, display, i, hit),
           ],
         ],
       )),
@@ -812,7 +811,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   // Avoid constructing sixty previews, avatars and highlighted labels at
   // every keystroke. TravelScope still owns the one moving selection mark.
-  Widget _messageList(Tokens t, DateTime today) {
+  Widget _messageList(Tokens t, DateTime today, (String, _Kind, bool) display) {
     final hits = _hits;
     return ClipRect(
       child: TravelScope(
@@ -828,11 +827,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                   final i = hits.indexWhere((hit) => ValueKey(hit.id) == key);
                   return i < 0 ? null : i;
                 },
-                itemBuilder: (_, i) => DrawnFor(
-                  key: ValueKey(hits[i].id),
-                  of: [hits, i, i == _cursor, today, t],
-                  builder: (_) => _result(t, i, hits[i]),
-                ),
+                itemBuilder: (_, i) => _drawResult(t, today, display, i, hits[i], key: ValueKey(hits[i].id)),
               ),
             ),
           ],
@@ -855,9 +850,30 @@ class _CommandPreviewState extends State<_CommandPreview> {
     });
   }
 
+  PaletteRow _faceRow(_Hit hit) => (hit.parent?.results != null ? hit : hit.parent ?? hit).row;
+
+  // A repeated search can return new hit objects for exactly the same rows.
+  // Keep the widgets until the label, face, highlight or selection changes.
+  Widget _drawResult(Tokens t, DateTime today, (String, _Kind, bool) display, int i, _Hit hit, {Key? key}) {
+    final face = _faceRow(hit);
+    return DrawnFor(
+      key: key,
+      of: [
+        hit.id, hit.kind, hit.enabled, hit.title, hit.detail, hit.row.command.shortcut, hit.date,
+        if (display.$2 == _Kind.all) hit.label,
+        display, i, i == _cursor, today, t,
+        face.icon, face.circle, face.channel != null, hit.file != null, hit.file?.thumb,
+        if (hit.member case final who?) ...CircleMemberFace.drawnFrom(who),
+        for (final p in face.conversation?.people ?? [if (face.person != null) face.person!])
+          (p.address, p.name, p.photo, p.business, p.gmGroup),
+      ],
+      builder: (_) => _result(t, i, hit),
+    );
+  }
+
   Widget _face(Tokens t, _Hit hit, double size) {
     if (hit.member case final member?) return CircleMemberFace(person: member, size: size);
-    final row = (hit.parent?.results != null ? hit : hit.parent ?? hit).row;
+    final row = _faceRow(hit);
     final people = row.conversation?.people ?? [if (row.person != null) row.person!];
     final file = hit.file;
     final focused = row.channel != null;
@@ -903,18 +919,22 @@ class _CommandPreviewState extends State<_CommandPreview> {
     final label = hit.kind == _Kind.messages ? CommandPaletteState.around(hit.title, _query) : hit.title;
     final start = _query.isEmpty ? -1 : label.toLowerCase().indexOf(_query.toLowerCase());
     final stop = start + _query.length;
+    // The display can stay the same while the command or its source changes.
+    _Hit? current() => i < _hits.length && _hits[i].id == hit.id ? _hits[i] : null;
     return MenuTarget(
-      open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null,
+      open: hit.enabled && hit.kind != _Kind.actions ? () {
+        if (current() case final item? when item.enabled) _menu(item);
+      } : null,
       child: MouseRegion(
         key: _keys.putIfAbsent(hit.id, GlobalKey.new),
         onHover: (_) {
-          if (i != _cursor && hit.enabled) _choose(i);
+          if (i != _cursor && current()?.enabled == true) _choose(i);
         },
         child: GlacierPressable(
           key: ValueKey('command-hit-${hit.id}'),
           semanticLabel: [label, detail, end].where((part) => part.isNotEmpty).join(', '),
           selected: selected,
-          onPressed: hit.enabled ? () => _run(hit) : null,
+          onPressed: hit.enabled ? () => _run(current()) : null,
           builder: (context, state) => GlacierFocusRing(
             visible: state.focused,
             radius: 9,

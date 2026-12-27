@@ -80,17 +80,22 @@ bool get askPassword => !Account.keepsWords;
 /// username is had. Answers what to say: null where nothing was typed, else whether it was taken or why not. Never
 /// stops the sign-up: a code refused or not sent can still be entered on the Invite friends page that first week.
 Future<({bool ok, String words})?> sendSignupReferral(String typed, Future<Map<String, dynamic>> Function(String code) claim) async {
-  final code = typed.trim();
-  if (code.isEmpty) return null;
+  final plan = core.signupCode(typed, false);
+  if (plan == null) return null;
   final later = 'You can enter it on the Invite friends page in your first week.'.t;
+  Map<String, dynamic>? answer;
   try {
-    final s = await claim(code).timeout(const Duration(seconds: 10));
-    if (s['off'] == true) return (ok: false, words: 'Inviting friends for Stardust isn’t available on this relay.'.t);
-    if (s['claimed'] == true) return (ok: true, words: 'Your friend\'s code is in.'.t);
-    return (ok: false, words: '${referralErrorWords(s['err'] as String?)} $later');
+    answer = await claim(plan.code).timeout(Duration(milliseconds: plan.timeoutMs));
   } catch (_) {
-    return (ok: false, words: '${'Your friend\'s code couldn\'t be sent just now.'.t} $later');
+    // A failed claim still allows the person to make an account.
   }
+  final result = core.signupResult(off: answer?['off'] == true, claimed: answer?['claimed'] == true, failed: answer == null);
+  return switch (result) {
+    core.SignupResult.disabled => (ok: false, words: 'Inviting friends for Stardust isn’t available on this relay.'.t),
+    core.SignupResult.accepted => (ok: true, words: 'Your friend\'s code is in.'.t),
+    core.SignupResult.refused => (ok: false, words: '${referralErrorWords(answer?['err'] is String ? answer!['err'] as String : null)} $later'),
+    core.SignupResult.unavailable => (ok: false, words: '${'Your friend\'s code couldn\'t be sent just now.'.t} $later'),
+  };
 }
 
 class _StandaloneWelcomeState extends State<StandaloneWelcome> {
@@ -158,7 +163,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     Analytics.instance.capture(UsageEvent.signupSubmitted, {'attempt': ++_attempts});
     final want = core.entryName(_username.text);
     final password = _password.text;
-    final code = _referral.text.trim();
+    final code = core.signupCode(_referral.text, StoreBuild.on);
     if (want == null) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username', 'reason': 'not_a_username'});
       return setState(() => _problem = 'A username is 3 to 20 letters, numbers, dots or underscores.');
@@ -177,7 +182,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     final navigator = Navigator.of(context, rootNavigator: true);
     final flow = EntryFlow(app);
     try {
-      await flow.begin(core.EntryPage.welcome, referral: !StoreBuild.on && code.isNotEmpty, password: askPassword);
+      await flow.begin(core.EntryPage.welcome, referral: code != null, password: askPassword);
       if ((await flow.advance(core.EntryEvent.submit))?.action != core.EntryAction.claim) {
         if (mounted) setState(() => _busy = null);
         flow.close();
@@ -205,12 +210,12 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   }
 
   /// The rest of signing up, once [want] is this device's: the friend's [code], the account, and its callsign.
-  Future<void> _account(AppState app, NavigatorState navigator, String want, String password, String code, EntryFlow flow) async {
+  Future<void> _account(AppState app, NavigatorState navigator, String want, String password, core.SignupCode? code, EntryFlow flow) async {
     // The friend's code, now there is a username for it to belong to.
     if (flow.step?.action == core.EntryAction.refer) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);
-      final said = await sendSignupReferral(code, Me.instance.claimReferral);
-      if (said?.ok == true) PendingAddLink.acceptedCode = code.toUpperCase();
+      final said = await sendSignupReferral(code?.code ?? '', Me.instance.claimReferral);
+      if (said?.ok == true) PendingAddLink.acceptedCode = code?.accepted;
       Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'referral', 'choice': said == null ? 'none' : (said.ok ? 'added' : 'refused')});
       if (said != null && mounted) toast(context, said.words);
       await flow.advance(said?.ok == true ? core.EntryEvent.referred : core.EntryEvent.failed);

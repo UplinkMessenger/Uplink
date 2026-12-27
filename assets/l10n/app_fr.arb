@@ -2604,7 +2604,7 @@
   "w062e9fe9": "Lecture impossible",
   "w0cf0900a": "Intégré",
   "w0f430c3b": "MetaMask, Phantom, Rainbow et d'autres, via WalletConnect. Tant qu'il est connecté, il remplace ton portefeuille Uplink.",
-  "w2244e8a5": "Pas encore sur {network}. Uplink garde ta poussière d'étoiles en attendant.",
+  "w2acc8dad": "Vérifie l'adresse du portefeuille.",
   "w244c9369": "Montant",
   "w37d5746c": "Celui créé à partir de ton compte, sur {network}. Ce portefeuille reste connecté.",
   "w3bb7fc45": "Portefeuille Uplink",

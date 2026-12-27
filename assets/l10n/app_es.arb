@@ -2604,7 +2604,7 @@
   "w062e9fe9": "No se pudo leer",
   "w0cf0900a": "Integrada",
   "w0f430c3b": "MetaMask, Phantom, Rainbow y otras, mediante WalletConnect. Mientras esté conectada, se usa en lugar de tu cartera de Uplink.",
-  "w2244e8a5": "Aún no está en {network}. Uplink guarda tu polvo de estrellas hasta entonces.",
+  "w2acc8dad": "Revisa la dirección de la cartera.",
   "w244c9369": "Cantidad",
   "w37d5746c": "La creada a partir de tu cuenta, en {network}. Esta cartera sigue conectada.",
   "w3bb7fc45": "Cartera de Uplink",

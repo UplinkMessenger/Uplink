@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -26,7 +25,12 @@ class FriendDirectory {
 
   /// A friend's address here is their username with an @ before it, which no phone number has.
   static String addressOf(String username) => '@$username';
-  static bool isUsername(String address) => address.startsWith('@');
+  static bool isUsername(String address) => core.usernameContact(address) != null;
+
+  static List<Buddy> read(String text) => [
+    for (final row in core.usernameDirectoryEntries(text))
+      Buddy(id: row.id, username: row.username, key: row.key, state: row.state, name: row.name, at: row.at, picture: row.picture),
+  ];
 
   static core.DirectoryRows _rows(List<Buddy> list, [String query = '']) => core.directoryRows(
     [for (final b in list) (state: b.state, name: b.name, username: b.username)],
@@ -45,25 +49,27 @@ class FriendDirectory {
     if (identical(_indexed, list) && list.length == _indexedCount) return;
     _byName.clear();
     _devices.clear();
-    final yes = [for (final i in _rows(list).friends) list[i]];
-    for (final b in yes) {
-      (_devices[b.username.toLowerCase()] ??= []).add(b.id);
-    }
-    for (final b in Buddies.onePerUsername(yes)) {
-      _byName[b.username.toLowerCase()] = b;
+    final devices = core.usernameDevices([
+      for (final b in list) (id: b.id, username: b.username, at: b.at, state: b.state),
+    ]);
+    for (final device in devices) {
+      final b = list[device.place];
+      _byName[device.name] = b;
+      _devices[b.username] = device.others;
     }
     _indexed = list;
     _indexedCount = list.length;
   }
 
   /// The friend by username [address] stands for, as [states] has them: of those who said yes under that username, the
-  /// newest (Buddies.onePerUsername). Never a request not yet answered, or someone blocked, whatever username it gave:
+  /// newest (usernameDevices). Never a request not yet answered, or someone blocked, whatever username it gave:
   /// one could name itself after a friend and give the conversation with them its own name (found in review,
   /// 2026-11-23). Null for anyone else.
   Buddy? buddyAt(String address) {
-    if (!isUsername(address)) return null;
+    final name = core.usernameContact(address);
+    if (name == null) return null;
     _index();
-    return _byName[address.substring(1).toLowerCase()];
+    return _byName[name];
   }
 
   /// The friend at [address] in the shape the phone gives a person of a conversation.
@@ -76,7 +82,7 @@ class FriendDirectory {
   }
 
   /// Where things stand with each friend, as the phone's encryption record has it: on, and friends. One for each
-  /// username, by the install it stands for (the newest: Buddies.onePerUsername), which is where what is written to them
+  /// username, by the install it stands for (the newest: usernameDevices), which is where what is written to them
   /// goes (`id`), with the username's other installs that are friends too (`others`), whose words are theirs as well.
   /// Who sent something, and where it goes, is decided by these ids (lib/friends/friends.dart), never by the address
   /// the routes were given for someone: on Android a member of a group can be there as "@anyone" (found in review,
@@ -98,7 +104,7 @@ class FriendDirectory {
         'hasGhost': true,
         'person': _person(addressOf(b.username), b),
         'id': b.id,
-        'others': [for (final id in _devices[b.username.toLowerCase()]!) if (id != b.id) id],
+        'others': List.of(_devices[b.username]!),
       };
 
   /// The phone's own records (android E2e.list) with any whose address is a username's left out: a number's record
@@ -110,83 +116,46 @@ class FriendDirectory {
       ];
 
   NetKeys? _identity;
-  final _derived = <(String, String), Uint8List>{};
-  Future<List<Map<String, Object>>>? _building;
+  Future<List<core.UsernamePeer>>? _building;
   List<Buddy>? _buildingFor;
 
-  /// The list of friends is another.
   void changed() {
     _buildingFor = null;
     _building = null;
     _indexed = null;
     _byName.clear();
     _devices.clear();
-    final list = buddies();
-    final active = {for (final i in _rows(list).peers) (list[i].id, list[i].key)};
-    _derived.removeWhere((id, _) => !active.contains(id));
   }
 
   void forgetPeers() {
     _identity = null;
-    _building = null;
-    _buildingFor = null;
-    _derived.clear();
-    _indexed = null;
-    _byName.clear();
-    _devices.clear();
+    changed();
   }
 
-  // Keep only keys for current eligible devices. The worker receives
-  // neither profile pictures nor references to the store or platform.
-  Future<List<Map<String, Object>>> peers(NetKeys keys) {
-    if (!identical(_identity, keys)) {
-      forgetPeers();
-      _identity = keys;
-    }
+  /// Share the worker request for this exact directory and identity. Never
+  /// give a phone channel the cached key buffers or a previous account's answer.
+  Future<List<Map<String, Object>>> peers(NetKeys keys) async {
     final list = buddies();
-    if (identical(list, _buildingFor) && _building != null) return _building!;
-    _buildingFor = list;
-    final eligible = [for (final i in _rows(list).peers) list[i]];
-    final ids = {for (final b in eligible) (b.id, b.key)};
-    _derived.removeWhere((id, _) => !ids.contains(id));
-    final missing = ids.difference(_derived.keys.toSet()).toList();
-    if (missing.isEmpty) return _resolve(keys, list, eligible, missing);
-    return _building = _resolve(keys, list, eligible, missing);
-  }
-
-  Future<List<Map<String, Object>>> _resolve(NetKeys keys, List<Buddy> list, List<Buddy> eligible, List<(String, String)> missing) async {
-    try {
-      if (missing.isNotEmpty) {
-        final results = await _derive(keys.scalar, missing);
-        if (!identical(_identity, keys)) return [];
-        if (!identical(_buildingFor, list)) return await peers(keys);
-        _derived.addAll(results);
-      }
-      return [
-        for (final b in eligible)
-          if (_derived[(b.id, b.key)] case final key?)
-            {'id': b.id, 'address': b.state == 'yes' ? addressOf(b.username) : '', 'key': Uint8List.fromList(key)},
-      ];
-    } finally {
-      if (identical(_buildingFor, list) && identical(_identity, keys)) _building = null;
+    if (!identical(_identity, keys) || !identical(_buildingFor, list)) {
+      _identity = keys;
+      _buildingFor = list;
+      _building = null;
     }
-  }
-
-  static Future<Map<(String, String), Uint8List>> _derive(Uint8List own, List<(String, String)> missing) async {
-    final public = {for (final id in missing) id: ?_publicKey(id.$1, id.$2)};
-    final made = await core.routeKeys(own, [...public.values]);
-    return {for (final (i, id) in public.keys.indexed) id: ?made[i]};
-  }
-
-  static Uint8List? _publicKey(String id, String encoded) {
-    Uint8List pub;
+    final request = _building ??= core.usernamePeers(keys.scalar, [
+      for (final b in list) (id: b.id, username: b.username, key: b.key, state: b.state),
+    ]);
+    late final List<core.UsernamePeer> result;
     try {
-      pub = base64Decode(encoded);
+      result = await request;
     } catch (_) {
-      return null;
+      if (identical(_building, request)) _building = null;
+      rethrow;
     }
-    if (pub.length != 33 || NetCrypto.idOf(pub) != id) return null;
-    return pub;
+    if (!identical(_identity, keys)) return [];
+    if (!identical(_building, request)) return peers(keys);
+    return [
+      for (final p in result) {'id': p.id, 'address': p.address, 'key': Uint8List.fromList(p.key)},
+    ];
   }
 
   /// Friends by username whose name or username has [query] in it, as the phone's contacts are searched.

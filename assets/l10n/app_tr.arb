@@ -2604,7 +2604,7 @@
   "w062e9fe9": "Okunamadı",
   "w0cf0900a": "Yerleşik",
   "w0f430c3b": "MetaMask, Phantom, Rainbow ve diğerleri, WalletConnect üzerinden. Bağlı olduğu sürece Uplink cüzdanının yerine o kullanılır.",
-  "w2244e8a5": "Henüz {network} üzerinde değil. O zamana kadar yıldız tozunu Uplink tutar.",
+  "w2acc8dad": "Cüzdan adresini kontrol et.",
   "w244c9369": "Tutar",
   "w37d5746c": "Hesabından oluşturulan, {network} üzerinde. Bu cüzdan bağlı kalır.",
   "w3bb7fc45": "Uplink cüzdanı",

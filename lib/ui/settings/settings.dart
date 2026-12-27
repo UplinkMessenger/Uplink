@@ -37,14 +37,14 @@ export 'settings_model.dart' hide appVersion, oldModelsKept;
 /// Where [s] is opened, with [seek]: a part drawn on another section's page ([SettingsSection.inside]) opens that page
 /// at the setting, or at the part's heading; anything else, itself. [sections]: Settings' own, where they are at hand.
 (SettingsSection, String?) settingsOpenedAt(SettingsSection s, SettingsModel model, String? seek, {List<SettingsSection>? sections}) {
-  final inside = s.inside;
-  if (inside == null || s.apart || s.screen != null) return (s, seek);
-  final parent = (sections ?? settingsSections).where((p) => p.id == inside && settingsHere(p, model)).firstOrNull;
-  if (parent == null) return (s, seek);
-  // Alone on its page there is no heading: the page itself is the part.
-  final first = s.id == 'me' || s.id == 'appearance' || s.id == 'messages' || s.id == 'notifications' ||
-      s.id == 'security-switches' || s.id == 'routes-switches' || s.english == parent.english;
-  return (parent, seek ?? (first ? null : s.id == 'privacy' ? 'Blocked'.t : s.label));
+  final parent = s.inside == null ? null : (sections ?? settingsSections).where((p) => p.id == s.inside && settingsHere(p, model)).firstOrNull;
+  final anchor = core.settingsAnchor(id: s.id, parent: parent != null, apart: s.apart, screen: s.screen != null, sameTitle: s.english == parent?.english);
+  return switch (anchor) {
+    core.SettingsAnchor.own => (s, seek),
+    core.SettingsAnchor.parent => (parent!, seek),
+    core.SettingsAnchor.label => (parent!, seek ?? s.label),
+    core.SettingsAnchor.blocked => (parent!, seek ?? 'Blocked'.t),
+  };
 }
 
 /// Settings' home: a search field over the list of sections. While words are typed the list gives way to what they
@@ -346,12 +346,9 @@ class SettingsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final groups = <String, List<SettingsSection>>{};
-    for (final section in sections) {
-      groups.putIfAbsent(section.group, () => []).add(section);
-    }
     var index = 0;
     final expanded = model.app.flag('settings_all_plugins', fallback: false);
+    final groups = core.settingsMenu(items: [for (final s in sections) (id: s.id, group: s.group)], expanded: expanded, chosen: chosen);
     void open(SettingsSection s) => onOpen != null ? onOpen!(s) : push<void>(context, (context) =>
         s.screen != null ? s.screen!(context, model) : SectionPage(section: s, model: model));
     Widget entry(SettingsSection section) {
@@ -379,7 +376,7 @@ class SettingsList extends StatelessWidget {
     }
 
     return TravelScope(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final MapEntry(key: name, value: group) in groups.entries) ...[
+      for (final (group: name, :indexes, :expandable) in groups) ...[
         if (name == pluginPagesGroup || name == 'preferences' || name == 'system')
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 18, 10, 7),
@@ -387,9 +384,8 @@ class SettingsList extends StatelessWidget {
                 ? const PaneCaps('Plugin settings', key: ValueKey('settings-plugins-heading'))
                 : PaneCaps(settingsGroupLabel(name)),
           ),
-        for (final (i, s) in group.indexed)
-          if (name != pluginPagesGroup || expanded || i < 3 || s.id == chosen) entry(s),
-        if (name == pluginPagesGroup && group.length > 3)
+        for (final i in indexes) entry(sections[i]),
+        if (expandable)
           SettingsSectionRow(
             key: const ValueKey('settings-plugins-expand'), flat: true, chevron: false,
             label: expanded ? 'Show less'.t : 'Show all'.t,
@@ -717,38 +713,26 @@ List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List
 /// Include the page name so "notifications preview" finds the switch.
 SettingsIndex settingsIndex(BuildContext context, SettingsModel model, List<SettingsSection> sections) {
   final index = SettingsIndex();
-  final settings = <(SettingsHit, String)>[];
-  final seen = <String>{};
-  // A section folded from parts (GMFB-112) is found by its name; what is on its page, by its parts', each found where
-  // it is.
-  final folded = {for (final s in sections) ?s.inside};
-  final destinations = {for (final s in sections) s.id: s};
-  // Shortcut rows are also destinations. Prefer a direct search result.
-  const shortcuts = {'background', 'emoji-effects', 'emoji', 'effects', 'plugin-quiet', 'android-alerts', 'message-marks', 'rcs'};
-  final direct = {for (final s in sections) if (shortcuts.contains(s.id)) s.label};
-  for (final s in sections) {
-    // A network that is a plugin, on, has its page in Settings (GMFB-174): found there, not again at the page
-    // Connections leads to.
-    if (s.id.startsWith('inbox-') && destinations.containsKey('plugin-net${s.id.substring(6)}')) continue;
+  final sources = <core.SettingsIndexSource>[
+    for (final s in sections) (id: s.id, label: s.label, inside: s.inside, apart: s.apart),
+  ];
+  final rows = List<List<(String, String)>>.filled(sections.length, const []);
+  for (final page in core.settingsIndexPages(sources)) {
+    final s = sections[page.index];
     final alias = switch (s.id) {
       'voice' => 'voice and video',
       'friends-joining' => 'Friends joining'.t,
       'about' || 'mac-about' || 'browser-about' => 'About Uplink'.t,
       _ => '',
     };
-    final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
-    index._add(SettingsHit(s), '${s.label} $alias ${model.said(s) ?? ''}', duplicate: duplicate);
-    // The combined emoji page uses the two original, searchable routes.
-    if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
-    // A section with a screen of its own is searched by its page too, which is empty for most (Archived), and for
-    // the Plugins page is every plugin by name: a hit opens the screen at it ([SettingsSeek]).
-    for (final (label, detail) in pageEntries(s.page(context, model))) {
-      if (label == s.label || (s.inside != null && direct.contains(label)) || !seen.add('${s.id}|$label')) continue;
-      settings.add((SettingsHit(s, setting: label), '$label $detail ${s.label}'));
-    }
+    index._add(SettingsHit(s), '${s.label} $alias ${model.said(s) ?? ''}', duplicate: page.duplicate);
+    if (page.read) rows[page.index] = pageEntries(s.page(context, model));
   }
-  for (final (hit, text) in settings) {
-    index._add(hit, text);
+  final labels = [for (final page in rows) [for (final row in page) row.$1]];
+  for (final item in core.settingsIndexLabels(sources, labels)) {
+    final s = sections[item.page];
+    final (label, detail) = rows[item.page][item.row];
+    index._add(SettingsHit(s, setting: label), '$label $detail ${s.label}');
   }
   return index;
 }

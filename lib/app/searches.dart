@@ -30,7 +30,7 @@ class Searches extends ChangeNotifier {
 
   /// Whose they are. Nobody's while the app is locked; without an account they are of the phone's own messages.
   String get profile => _profile;
-  static String get _profile => AppLock.instance.locked ? '' : "${Net.instance.id ?? ''}|${Account.instance.address ?? ''}";
+  static String get _profile => searchProfile(locked: AppLock.instance.locked, device: Net.instance.id, account: Account.instance.address);
   String _begunFor = '';
 
   SearchLibrary library = const (readable: true, searches: [], tags: [], reminders: 0, digest: 0, canUndo: false, runs: false);

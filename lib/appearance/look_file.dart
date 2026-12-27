@@ -18,7 +18,6 @@
 library;
 
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'dart:convert';
 import 'dart:ui' show Color;
 
 import 'custom_css.dart';
@@ -45,9 +44,8 @@ class LookFile {
 
   /// [theme] as a file's text, with [css] where it is given and not blank.
   static String write(CustomTheme theme, {String? css}) {
-    final raw = core.lookExport((name: theme.name, dark: theme.dark, font: theme.font,
+    return core.lookExport((name: theme.name, dark: theme.dark, font: theme.font,
         paper: theme.paper.toARGB32(), surface: theme.surface.toARGB32(), ink: theme.ink.toARGB32(), accent: theme.accent.toARGB32()), css);
-    return const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
   }
 
   static String fileName(CustomTheme theme) => core.lookFilename(theme.name);

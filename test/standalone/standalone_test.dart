@@ -112,8 +112,11 @@ void main() {
     final friends = Friends(port);
     addTearDown(friends.shutdown);
     await friends.start();
+    // FakePort sends real dated packets. Copies and read marks refer to that same timeline.
+    final startAt = a.chats.seat.now().millisecondsSinceEpoch - 10000;
     // A message comes, from Bee or as a copy from another device of the account, and is said if it is to be.
-    Future<void> hear(String body, int at, {bool fresh = true}) async {
+    Future<void> hear(String body, int offset, {bool fresh = true}) async {
+      final at = startAt + offset;
       if (fresh) {
         port.arriveAgain('@bee', Envelope(kind: 'text', at: at, body: {'t': body}));
       } else {
@@ -123,8 +126,8 @@ void main() {
     }
 
     /// Another device of the account has read it up to then.
-    Future<void> readThere(int at) async {
-      port.arriveFrom('mine', '', Envelope(kind: Own.read, body: {'r': {'@bee': at}}));
+    Future<void> readThere(int offset) async {
+      port.arriveFrom('mine', '', Envelope(kind: Own.read, body: {'r': {'@bee': startAt + offset}}));
       await pumpEventQueue();
     }
 

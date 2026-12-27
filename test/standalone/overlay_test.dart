@@ -18,6 +18,7 @@ import '../support/version_before.dart';
 /// The phone's own channel, as a test holds it: a texts conversation (id 7) and a contact, and every call it is asked.
 class _Phone implements SmsCalls {
   final asked = <String>[];
+  List<int>? deleted;
 
   /// What each friend's notification was told to say (`notifyChat`, android Notifier.chat).
   final notices = <Map>[];
@@ -36,6 +37,7 @@ class _Phone implements SmsCalls {
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     asked.add(method);
+    if (method == 'deleteThreads') deleted = ((arguments as Map)['threads'] as List).cast<int>();
     if (method == 'notifyChat') notices.add(arguments as Map);
     if (method == 'setPref') prefs['${(arguments as Map)['key']}'] = '${arguments['value']}';
     final Object? answer = switch (method) {
@@ -96,9 +98,14 @@ void main() {
   /// The conversation with Bee.
   ChatLine bee() => calls.chats.withAddress('@bee')!;
 
+  // FakePort now hands encrypted packets to the real receiver. Keep the timeline relative to
+  // this run, including across restarts, so these messages are inside its replay window.
+  late int startAt;
+  int sentAt(int offset) => startAt + offset;
+
   /// What Bee writes comes, and the phone has been told what to say of it.
-  Future<void> comes(String body, int at, {String? id, String? tune}) async {
-    port.arriveAgain('@bee', Envelope(id: id, kind: 'text', at: at, body: {'t': body, 'cs': ?tune}));
+  Future<void> comes(String body, int offset, {String? id, String? tune}) async {
+    port.arriveAgain('@bee', Envelope(id: id, kind: 'text', at: sentAt(offset), body: {'t': body, 'cs': ?tune}));
     await pumpEventQueue();
   }
 
@@ -112,6 +119,7 @@ void main() {
     root = Directory.systemTemp.createTempSync('overlay');
     phone = _Phone();
     await open();
+    startAt = calls.chats.seat.now().millisecondsSinceEpoch - 10000;
     // A notification is said as its message comes, not a moment after (a run of them said once has its own test).
     ChatNotice.after = Duration.zero;
   });
@@ -120,6 +128,11 @@ void main() {
     root.deleteSync(recursive: true);
     ChatNotice.resetTiming();
     UsernameOverlay.replyEvery = const Duration(seconds: 1);
+  });
+
+  test('unrelated phone calls can carry textual identifiers and offsets', () async {
+    await calls.invokeMethod<void>('lookup', {'id': 'phone', 'thread': 'abc', 'offset': 'start'});
+    expect(phone.asked.where((name) => name == 'lookup'), hasLength(1));
   });
 
   test('the app starts without the conversations where the core fails as it opens them, and has them once it is back', () async {
@@ -284,6 +297,7 @@ void main() {
     await calls.invokeMethod('deleteThreads', {'threads': [7, bee().id]});
     expect(calls.chats.all, isEmpty);
     expect(phone.asked, ['deleteThreads']);
+    expect(phone.deleted, [7], reason: 'the phone gets no username ids, even after they have been deleted here');
     expect(await calls.invokeMethod('archivedCount'), 2);
   });
 
@@ -305,7 +319,7 @@ void main() {
   group('the file of the version before', () {
     /// A message as that version kept it, [n] of the phone's.
     Map<String, Object?> row(int n, String body, {bool out = false}) =>
-        {'i': OverlayCalls.base + n, 'b': body, 't': n * 1000, 'o': out, 's': out ? 'sent' : 'received'};
+        {'i': OverlayCalls.base + n, 'b': body, 't': sentAt(n * 1000), 'o': out, 's': out ? 'sent' : 'received'};
     Future<List<Object?>> said() => wordsWith(calls.chats, '@bee');
 
     setUp(() async {
@@ -315,7 +329,7 @@ void main() {
       file().writeAsStringSync(jsonEncode({
         'next': OverlayCalls.base + 3,
         'threads': [
-          {'id': OverlayCalls.base + 5, 'a': '@bee', 'm': 500, 'u': true, 'ra': 1000, 'ar': false, 'p': true, 'mu': false, 'd': 'half', 'rows': [row(1, 'one', out: true), row(2, 'two')]},
+          {'id': OverlayCalls.base + 5, 'a': '@bee', 'm': sentAt(500), 'u': true, 'ra': sentAt(1000), 'ar': false, 'p': true, 'mu': false, 'd': 'half', 'rows': [row(1, 'one', out: true), row(2, 'two')]},
         ],
       }));
       await open();
@@ -323,7 +337,7 @@ void main() {
 
     test('is taken in once, and what is gone since stays gone', () async {
       final chat = bee();
-      expect((chat.id, chat.unread, chat.readAt, chat.pinned, chat.draft), (OverlayCalls.base + 5, true, 1000, true, 'half'));
+      expect((chat.id, chat.unread, chat.readAt, chat.pinned, chat.draft), (OverlayCalls.base + 5, true, sentAt(1000), true, 'half'));
       expect(await said(), ['one', 'two']);
       await calls.invokeMethod('deleteMessage', {'id': OverlayCalls.base + 2});
       await again();
@@ -385,8 +399,8 @@ void main() {
     expect(n['who'], 'Bee');
     expect(n['body'], 'call me', reason: 'what has just come');
     expect(n['lines'], [
-      {'body': 'are you up', 'at': 9000},
-      {'body': 'call me', 'at': 9500},
+      {'body': 'are you up', 'at': sentAt(9000)},
+      {'body': 'call me', 'at': sentAt(9500)},
     ], reason: 'the first is still unread: it used to be gone from the notification once the second came');
     expect(n['unread'], 2);
     expect(n.containsKey('picture'), isFalse, reason: 'no picture of theirs: their letter');
@@ -394,11 +408,11 @@ void main() {
     await calls.invokeMethod('markRead', {'thread': bee().id});
     await comes('never mind', 9900);
     expect(phone.notices.last['lines'], [
-      {'body': 'never mind', 'at': 9900},
+      {'body': 'never mind', 'at': sentAt(9900)},
     ]);
     expect(phone.notices.last['unread'], 1);
     // An answer reads what came before it, and is never a line itself; a muted conversation says nothing.
-    await calls.chats.textOut('@bee', 'ok', at: 9950);
+    await calls.chats.textOut('@bee', 'ok', at: sentAt(9950));
     await comes('good', 9990);
     expect([for (final l in phone.notices.last['lines'] as List) (l as Map)['body']], ['good']);
     final said = phone.notices.length;
@@ -425,7 +439,7 @@ void main() {
     await comes('> are you coming?\nYes, at 7', 9000);
     expect(phone.notices.last['body'], 'Yes, at 7');
     expect(phone.notices.last['lines'], [
-      {'body': 'Yes, at 7', 'at': 9000},
+      {'body': 'Yes, at 7', 'at': sentAt(9000)},
     ]);
   });
 

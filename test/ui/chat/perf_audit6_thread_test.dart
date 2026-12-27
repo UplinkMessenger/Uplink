@@ -955,7 +955,7 @@ void main() {
   });
 
   group('thread6: the friend a chat by username is with, at each keystroke', () {
-    testWidgets('ten letters typed read the friends list ten times, not once for every button', (tester) async {
+    testWidgets('ten letters typed reuse the same directory lookup until the friend changes', (tester) async {
       final buddies = _Buddies()
         ..all = [
           const Buddy(username: 'maya', id: '0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a', key: '', name: 'Maya'),
@@ -963,6 +963,7 @@ void main() {
         ];
       Buddies.instance = buddies;
       addTearDown(() => Buddies.instance = null);
+      ThreadScreen.debugPartnerLookups = 0;
       phone.messages[52] = _texts(52, 30, address: friend.address);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const ThreadScreen(thread: 52, people: [friend]), AppState());
@@ -974,6 +975,7 @@ void main() {
       final before = controls();
       expect(find.byKey(const ValueKey('composer-plus')), findsOneWidget);
 
+      expect(ThreadScreen.debugPartnerLookups, 1);
       buddies.shown = 0;
       const words = 'hello maya';
       for (var i = 1; i <= words.length; i++) {
@@ -981,12 +983,25 @@ void main() {
         await tester.pump();
       }
       _perf('thread6', 'reads of the friends list (100 friends) for ten letters typed', buddies.shown, 'reads');
-      expect(buddies.shown, words.length, reason: 'once a letter, for all the composer\'s buttons');
+      expect(buddies.shown, 0, reason: 'no Dart directory sort for any button');
+      expect(ThreadScreen.debugPartnerLookups, 1, reason: 'the original directory still applies');
       _perf('thread6', 'mark of the composer\'s buttons, to compare runs', _mark([before, controls()]), 'fnv32');
 
-      // The + still offers what it offered, for the friend as they are when it is pressed.
       await tester.enterText(find.byType(EditableText), '');
       await settle(tester);
+      expect(controls(), before);
+
+      // A new directory of the same size can revoke the friend without removing the username.
+      final original = buddies.all;
+      buddies.all = [original.first.copyWith(state: 'blocked'), ...original.skip(1)];
+      await tester.enterText(find.byType(EditableText), 'x');
+      await settle(tester);
+      expect(ThreadScreen.debugPartnerLookups, 2);
+      expect(tester.widget<IconTap>(find.byKey(const ValueKey('composer-plus'))).onPressed, isNull);
+      buddies.all = original;
+      await tester.enterText(find.byType(EditableText), '');
+      await settle(tester);
+      expect(ThreadScreen.debugPartnerLookups, 3);
       expect(controls(), before);
       tester.widget<IconTap>(find.byKey(const ValueKey('composer-plus'))).onPressed!();
       await settle(tester);

@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_core.dart';
-import '../chat/notes_to_self.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import '../me/me.dart' show Me;
@@ -209,31 +208,28 @@ class UsernameChats {
 
   /// The conversations shown (those with something in them), newest first. Notes to self (GMFB-88) are always there, empty
   /// or not.
-  Future<List<core.ChatLine>> sorted({bool archived = false}) async {
+  Future<List<core.ChatLine>> sorted({bool archived = false}) async => (await page(archived: archived)).items;
+
+  Future<({List<core.ChatLine> items, int? next})> page({bool archived = false, int offset = 0, int limit = 0, bool pinned = false}) async {
     await _told();
-    return [
-      for (final chat in all)
-        if (chat.archived == archived && (chat.last != null || chat.draft != null || (_notesTold && isNotes(chat.address)))) chat,
-    ]..sort((a, b) => _at(b).compareTo(_at(a)));
+    if (!_isOpen) return (items: <core.ChatLine>[], next: null);
+    RangeError.checkNotNegative(offset, 'offset');
+    final result = await _chats.usernamePage(archived: archived, offset: offset, limit: limit, pinned: pinned);
+    return (items: [for (final id in result.ids) ?_byId[id]], next: result.next);
   }
 
-  /// When a conversation last had something written in it, or was made: what the list is sorted by.
-  int _at(core.ChatLine chat) => chat.last?.at ?? chat.made;
-
-  /// A row of the conversation list, in the shape the phone's own conversations have.
   Map<String, Object?> conversation(core.ChatLine chat) {
-    final last = chat.last, now = DateTime.now().millisecondsSinceEpoch, at = _at(chat);
-    final said = last == null ? '' : core.messageLine(last.body);
+    final row = core.usernameSummary(chat, DateTime.now().millisecondsSinceEpoch);
     return {
       'id': chat.id,
       // Never later than now: a friend whose clock runs ahead wrote "tomorrow", and their conversation would stand over
       // everything that is said until then.
-      'date': at > now ? now : at,
+      'date': row.date,
       'people': [friends.person(chat.address)],
       // A reply (GMFB-93) by its answer; notes by their words alone, all of them yours.
-      'snippet': last != null && last.out && !isNotes(chat.address) ? 'You: $said' : said,
+      'snippet': row.mine ? 'You: ${row.snippet}' : row.snippet,
       'unread': chat.unread,
-      'error': last?.state == core.ChatState.failed,
+      'error': row.failed,
       'archived': chat.archived,
       'pinned': chat.pinned,
       'muted': chat.muted,
@@ -282,11 +278,23 @@ class UsernameChats {
   /// again [every] so often until a route takes it, and kept as not sent only where none did. Counted in tries, not time:
   /// Android may stop the app's clock between them.
   Future<int> send(String address, String body, {int tries = 1, Duration every = const Duration(seconds: 1)}) async {
-    if (body.isEmpty) throw StateError('Only words can be sent to a friend by username yet');
-    for (var n = 1; ; n++) {
-      if (await sendBy(address, body)) return threadWith(address);
-      if (n >= tries) return _chats.chatNotSent(address, body);
-      await Future<void>.delayed(every);
+    bool? sent;
+    var attempt = 0;
+    while (true) {
+      switch (core.usernameDelivery(empty: body.isEmpty, sent: sent, attempt: attempt, tries: tries)) {
+        case core.DeliveryStep.empty:
+          throw StateError('Only words can be sent to a friend by username yet');
+        case core.DeliveryStep.sent:
+          return threadWith(address);
+        case core.DeliveryStep.failed:
+          return _chats.chatNotSent(address, body);
+        case core.DeliveryStep.retry:
+          await Future<void>.delayed(every);
+        case core.DeliveryStep.send:
+          break;
+      }
+      sent = await sendBy(address, body);
+      attempt++;
     }
   }
 
@@ -309,9 +317,7 @@ class UsernameChats {
   Future<void> archive(int thread, bool on) => _chats.chatMark(thread: thread, mark: core.ChatMark.archived, on: on);
 
   /// Sets a conversation's 'pinned' or 'muted'; any other name changes nothing.
-  Future<void> flag(String name, int thread, bool on) async {
-    if (core.ChatMark.values.asNameMap()[name] case final mark? when mark != core.ChatMark.archived) await _chats.chatMark(thread: thread, mark: mark, on: on);
-  }
+  Future<void> flag(String name, int thread, bool on) => _chats.usernameFlag(name: name, thread: thread, on: on);
 
   String? draft(int thread) => this[thread]?.draft;
 
@@ -320,10 +326,47 @@ class UsernameChats {
 
   Future<void> delete(Iterable<int> ids) => _chats.chatsDelete([...ids]);
 
-  // --- the friends ---------------------------------------------------------------------------------------------------
+  /// One adapter for the phone-shaped calls shared by the overlay and a
+  /// device of its own. The overlay's routing has already selected this store.
+  Future<Object?> answer(String method, Map a, void Function(int id) dismiss) async {
+    int thread() => (a['thread'] as num).toInt();
+    switch (method) {
+      case 'e2e':
+        return friends.stateOf('${a['address']}');
+      case 'contact':
+        return friends.person('${a['address']}');
+      case 'callNote':
+        await callNote('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
+      case 'conversation':
+        final chat = this[thread()];
+        return chat == null ? null : conversation(chat);
+      case 'people':
+        final chat = this[thread()];
+        return chat == null ? const [] : [friends.person(chat.address)];
+      case 'messages':
+        return messages(thread(), (a['limit'] as num?)?.toInt() ?? 0);
+      case 'markRead':
+        await markRead(thread());
+        dismiss(thread());
+      case 'setOpenThread':
+        await setOpen((a['thread'] as num?)?.toInt() ?? -1);
+      case 'deleteThread':
+        await delete([thread()]);
+      case 'deleteMessage':
+        await deleteRow((a['id'] as num).toInt());
+      case 'archive':
+        await archive(thread(), a['archived'] == true);
+      case 'threadFlag':
+        await flag('${a['name']}', thread(), a['on'] == true);
+      case 'draft':
+        return draft(thread());
+      case 'setDraft':
+        await setDraft(thread(), '${a['text'] ?? ''}');
+    }
+    return null;
+  }
 
-  /// The list of friends is another. One no longer labelled by their relay has their conversation under that label joined
-  /// to their own.
+  /// The list of friends is another. An old relay label may now refer to the same friend.
   void directoryChanged() {
     friends.changed();
     if (_part != null) _tellFriends(_chats);

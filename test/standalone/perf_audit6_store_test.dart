@@ -193,24 +193,34 @@ void main() {
     });
 
     test('a computer of its own hears ten messages in the space it has open', () async {
-      final calls = await used();
+      final room = _room('Book club');
+      // This computer already listened to the space. Otherwise the first
+      // listen marks everything up to now read, including all ten fixtures.
+      const first = 1797451200000;
+      final calls = await used({'voice_read': jsonEncode({room.channel.seed: first - 1000})});
       await calls.chats.textIn('@bee', 'hello', 1000);
 
       final app = (await device(calls)).app;
-      final room = _room('Book club');
-      final voice = Voice.instance..testApp = app;
-      voice.own = [room.channel];
+      final voice = Voice.instance;
+      await voice.testPersonalSpaces(app);
+      addTearDown(() async {
+        await voice.testPersonalSpaces(null);
+        voice
+          ..own = []
+          ..clearHangouts()
+          ..clearRead();
+      });
       voice.putHangout(room);
-      voice.clearRead();
-      addTearDown(() => voice
-        ..own = []
-        ..clearHangouts()
-        ..clearRead()
-        ..testApp = null);
+      await voice.takeShared(room.channel);
+      await calls.chats.seat.running.settled;
+      await calls.flushed();
       StandaloneFiles.written.clear();
       for (var i = 0; i < 10; i++) {
-        await room.says(HangoutMessage(id: 'new-$i', from: 'a', name: 'Maya', text: 'Line $i', at: 1797451200000 + i * 1000));
+        final at = first + i * 1000;
+        await room.says(HangoutMessage(id: 'new-$i', from: 'a', name: 'Maya', text: 'Line $i', at: at));
         voice.markRead(room.channel);
+        await calls.chats.seat.running.settled;
+        expect(jsonDecode(app.choice('voice_read', '{}')), {room.channel.seed: at});
         await calls.flushed();
         // Told to the account's other device, which says it has it (Friends.readSettle).
         await until(() => app.choice('read_out', '').isEmpty);
@@ -220,7 +230,7 @@ void main() {
       _perf('store1', 'computer of its own, ten messages heard in the open space: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 100000);
       final again = await open(StandaloneFiles(root, keychain: false));
       expect(await again.invokeMethod<Map>('prefs'), await calls.invokeMethod<Map>('prefs'));
-      expect(jsonDecode((await again.invokeMethod<Map>('prefs'))!['voice_read'] as String), {room.channel.seed: 1797451200000 + 9000});
+      expect(jsonDecode((await again.invokeMethod<Map>('prefs'))!['voice_read'] as String), {room.channel.seed: first + 9000});
     });
 
     test('a computer of its own hears of ten reactions in a space', () async {

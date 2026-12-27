@@ -63,7 +63,7 @@ class TextInvites {
   /// `invite-leave`): the computer has no connection of its own the relay would take them from.
   static Future<int> _phoneLeaves(List<String> numbers, WaitingInvite invite) async {
     final got = await Sms.instance.me({'dir': 'invite-leave', 'who': numbers, 'invite': invite.toJson()});
-    return (got['left'] as num?)?.toInt() ?? 0;
+    return core.inviteReceipts([jsonEncode(got)]);
   }
 
   /// Texts [invite]'s words to each of [who], one text each (never a group text: they don't know each other), and
@@ -99,13 +99,8 @@ class TextInvites {
   Future<int> leave(List<TextInvitee> who, WaitingInvite invite) async {
     final phone = _viaPhone;
     final paired = phone != null && Sms.paired;
-    final text = jsonEncode(invite.toJson());
-    final plan = core.invitePlan(
-      reached: [for (final w in who) (number: w.number, onApp: w.onGhost)],
-      text: text,
-      own: paired ? null : await _ownNumber(),
-      paired: paired,
-    );
+    final text = invite.record;
+    final plan = core.invitePlan(reached: [for (final w in who) (number: w.number, onApp: w.onGhost)], text: text, own: paired ? null : await _ownNumber(), paired: paired);
     if (plan == null) return 0;
     if (plan.phone case final request?) {
       final numbers = ((jsonDecode(request) as Map)['who'] as List).cast<String>();
@@ -122,11 +117,11 @@ class TextInvites {
       }
       to.add((number: ask.number, key: signature == null ? null : signer?.publicKey, signature: signature));
     }
-    var kept = 0;
+    final replies = <String>[];
     for (final question in await core.invitesLeave(text, to)) {
       final got = await _ask((jsonDecode(question) as Map).cast<String, Object?>());
-      kept += (got['left'] as num?)?.toInt() ?? 0;
+      replies.add(jsonEncode(got));
     }
-    return kept;
+    return core.inviteReceipts(replies);
   }
 }

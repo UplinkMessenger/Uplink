@@ -64,17 +64,19 @@ Future<Uint8List?> Function(String url) fetchPicture = _fetch;
 /// The bytes at [url], over https only; null where it can't be had, takes too long, or is over 8 MB.
 Future<Uint8List?> _fetch(String url) async {
   final u = Uri.tryParse(url);
-  if (u == null || u.scheme != 'https') return null;
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  final photo = core.entryPhoto(u?.scheme ?? '');
+  if (u == null || photo == null) return null;
+  final client = HttpClient()..connectionTimeout = Duration(milliseconds: photo.connect);
   try {
     final req = await client.getUrl(u);
-    final res = await req.close().timeout(const Duration(seconds: 20));
-    if (res.statusCode != 200) return null;
+    final wait = Duration(milliseconds: photo.wait);
+    final res = await req.close().timeout(wait);
+    if (res.statusCode != photo.status) return null;
     final b = BytesBuilder(copy: false);
-    await for (final chunk in res.timeout(const Duration(seconds: 20))) {
+    await for (final chunk in res.timeout(wait)) {
       b.add(chunk);
       // A profile picture is small; anything this large is not one.
-      if (b.length > 8 * 1024 * 1024) return null;
+      if (b.length > photo.most) return null;
     }
     return b.takeBytes();
   } catch (_) {
@@ -113,20 +115,20 @@ Future<SignUpProfile> signUpFromInbox(String from, InboxProfile p) async {
 }
 
 /// What Discord's sign-in gave: its username, and its name and picture where it said them.
-Future<SignUpProfile> signUpFromDiscord(String handle, Map<String, String> about) async => SignUpProfile(
-      from: 'Discord',
-      name: (about['name'] ?? '').trim(),
-      username: usernameFrom(handle),
-      picture: await profilePictureFrom(url: about['picture']),
-    );
+Future<SignUpProfile> signUpFromDiscord(String handle, Map<String, String> about) async {
+  final profile = core.entryProfile(source: 'Discord', name: about['name'] ?? '', handle: handle, status: '', bio: '');
+  return SignUpProfile(
+    from: 'Discord',
+    name: profile.name,
+    username: profile.username,
+    picture: await profilePictureFrom(url: about['picture']),
+  );
+}
 
 /// The ways to start from an account that this device and the relay server have: Discord where the server signs in
 /// with it, Telegram and Signal where this build has them.
-List<String> signUpSources() => core.entrySources(
-  discord: Me.instance.ways['discord'] == 'signin',
-  telegram: Inbox.instance.named('telegram') is Telegram,
-  signal: Inbox.instance.named('signal') is Signal,
-);
+List<String> signUpSources() =>
+    core.entrySources(discord: Me.instance.ways['discord'] == 'signin', telegram: Inbox.instance.named('telegram') is Telegram, signal: Inbox.instance.named('signal') is Signal);
 
 /// Starts from [source]: signs in or connects there, and reads the profile. Null where it was left unfinished.
 Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
@@ -144,7 +146,7 @@ Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
       if (n.state != InboxState.ready) return null;
       // Signal's profile comes a moment after the link: asked a few times.
       InboxProfile? p;
-      for (var reads = 0;; reads++) {
+      for (var reads = 0; ; reads++) {
         final delay = core.entryProfileRetry(reads: reads, named: p?.name.isNotEmpty ?? false, ready: n.state == InboxState.ready);
         if (delay == null) break;
         if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
@@ -205,13 +207,15 @@ class _SignUpFromSectionState extends State<SignUpFromSection> {
             key: ValueKey('sign-up-from-$id'),
             icon: n != null ? inboxMark(n) : NetworkMark(networkOf('discord')),
             label: 'Sign up with $name',
-            hint: Text(busy
-                ? (id == 'discord' ? 'Finish signing in in your browser…' : 'Reading your $name profile…')
-                : id == 'discord'
-                    ? 'Your Discord username, name and picture, and Discord linked to your profile'
-                    : id == 'telegram'
-                        ? 'Your Telegram name, username, picture and bio, and your Telegram chats here'
-                        : 'Your Signal name, picture and About, and your Signal chats here'),
+            hint: Text(
+              busy
+                  ? (id == 'discord' ? 'Finish signing in in your browser…' : 'Reading your $name profile…')
+                  : id == 'discord'
+                  ? 'Your Discord username, name and picture, and Discord linked to your profile'
+                  : id == 'telegram'
+                  ? 'Your Telegram name, username, picture and bio, and your Telegram chats here'
+                  : 'Your Signal name, picture and About, and your Signal chats here',
+            ),
             value: busy ? const GhostSpinner(size: 16) : null,
             onPress: _busy == null ? () => _start(id) : null,
           );

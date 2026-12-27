@@ -50,7 +50,8 @@ class WaitingInvite {
   WaitingInvite keptAt(DateTime? when) => WaitingInvite(kind: kind, link: link, name: name, by: by, at: when, signer: signer);
 
   /// What is sealed: the kind, the link, the place's name and the inviter's. Its date and its signer are not in it.
-  Map<String, Object> toJson() => {'v': 1, 'k': kind, 'l': link, 'n': name, 'by': by};
+  String get record => core.inviteRecord(kind: kind, link: link, name: name, by: by);
+  Map<String, Object> toJson() => (jsonDecode(record) as Map).cast<String, Object>();
 
   static WaitingInvite? fromJson(Object? j, {DateTime? at, String? signer}) {
     if (j is! Map) return null;
@@ -60,8 +61,7 @@ class WaitingInvite {
     return WaitingInvite(kind: it['k'] as String, link: it['l'] as String, name: it['n'] as String, by: it['by'] as String, at: at, signer: signer);
   }
 
-  static WaitingInvite opened(core.InviteOffered it) => fromJson(jsonDecode(it.invite),
-    signer: it.signer, at: it.at == null ? null : DateTime.fromMillisecondsSinceEpoch(it.at!))!;
+  static WaitingInvite opened(core.InviteOffered it) => fromJson(jsonDecode(it.invite), signer: it.signer, at: it.at == null ? null : DateTime.fromMillisecondsSinceEpoch(it.at!))!;
 }
 
 String? inviteNumber(String number) => core.inviteNumber(number);
@@ -70,15 +70,22 @@ String numberHash(String e164) => core.inviteHash(e164);
 
 Future<Uint8List> sealKey(String e164, List<int> salt) => core.inviteKey(e164, Uint8List.fromList(salt));
 
-Uint8List inviteSigned(String e164, WaitingInvite invite) => core.inviteWords(e164, jsonEncode(invite.toJson()))!;
+Uint8List inviteSigned(String e164, WaitingInvite invite) => core.inviteWords(e164, invite.record)!;
 
 Future<String> sealInvite(String e164, WaitingInvite invite, {List<int>? publicKey, List<int>? signature}) async {
   final to = (number: e164, key: publicKey == null ? null : Uint8List.fromList(publicKey), signature: signature == null ? null : Uint8List.fromList(signature));
-  return (await core.inviteSeal(jsonEncode(invite.toJson()), to))!;
+  return (await core.inviteSeal(invite.record, to))!;
 }
 
 Future<WaitingInvite?> openInvite(String e164, String blob, {DateTime? at}) async {
-  final got = await core.invitesOpen(e164, jsonEncode({'list': [{'i': '', 'b': blob, 'at': at?.millisecondsSinceEpoch}]}));
+  final got = await core.invitesOpen(
+    e164,
+    jsonEncode({
+      'list': [
+        {'i': '', 'b': blob, 'at': at?.millisecondsSinceEpoch},
+      ],
+    }),
+  );
   return got.offer.isEmpty ? null : WaitingInvite.opened(got.offer.first);
 }
 

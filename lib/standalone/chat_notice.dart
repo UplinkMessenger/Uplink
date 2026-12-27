@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -46,19 +47,20 @@ class ChatNotice {
   /// How long a friend's message waits for another before the conversation's notification is said ([soon]), and the
   /// longest the first of a run of them waits. Nothing: said at once (a test's).
   @visibleForTesting
-  static Duration after = const Duration(milliseconds: 300);
+  static Duration after = Duration(milliseconds: _limits.after);
   @visibleForTesting
-  static Duration most = const Duration(milliseconds: 1200);
+  static Duration most = Duration(milliseconds: _limits.most);
+  static final _limits = core.noticeLimits();
 
   /// As the app has them, for a test to put back.
   @visibleForTesting
   static void resetTiming() {
-    after = const Duration(milliseconds: 300);
-    most = const Duration(milliseconds: 1200);
+    after = Duration(milliseconds: _limits.after);
+    most = Duration(milliseconds: _limits.most);
   }
 
   /// The most of a friend's unread messages one notification lists, as a text's does (android Notifier.MOST_LINES).
-  static const lines = 8;
+  static int get lines => _limits.lines;
 
   /// [thread]'s notification, said a moment from now and once for everything that comes in that moment. What the relay
   /// held for a closed phone is handed over all at once (android HubPeek.kt starts the app to take it): said message
@@ -86,7 +88,7 @@ class ChatNotice {
   /// The conversation, where it is still kept, still unread and not muted: read or deleted meanwhile, there is nothing
   /// to say.
   ChatLine? wanted(int thread) => switch (chats[thread]) {
-    final chat? when chat.unread && !chat.muted && chats.isOpen => chat,
+    final chat? when core.noticeStillWanted(open: chats.isOpen, unread: chat.unread, muted: chat.muted) => chat,
     _ => null,
   };
 

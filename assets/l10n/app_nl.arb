@@ -2604,7 +2604,7 @@
   "w062e9fe9": "Kon niet lezen",
   "w0cf0900a": "Ingebouwd",
   "w0f430c3b": "MetaMask, Phantom, Rainbow en andere, via WalletConnect. Zolang die gekoppeld is, wordt hij gebruikt in plaats van je Uplink-wallet.",
-  "w2244e8a5": "Nog niet op {network}. Tot die tijd bewaart Uplink je sterrenstof.",
+  "w2acc8dad": "Controleer het walletadres.",
   "w244c9369": "Bedrag",
   "w37d5746c": "Die van je account, op {network}. Deze wallet blijft gekoppeld.",
   "w3bb7fc45": "Uplink-wallet",

@@ -237,7 +237,8 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
     super.initState();
     _changes = Sms.instance.computersChanged.stream.listen((_) => _read());
     // A code that runs out is noticed when asked about: asked now and then while the page waits.
-    _tick = Timer.periodic(const Duration(seconds: 5), (_) => _read());
+    final page = core.entryPair(phase: _state.phase, offered: widget.offered != null, accepted: _accepted, relay: '');
+    _tick = Timer.periodic(Duration(milliseconds: page.poll), (_) => _read());
     _read();
     final offered = widget.offered;
     if (offered != null) {

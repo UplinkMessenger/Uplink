@@ -1,13 +1,28 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
+import 'package:ghost_messaging/friends/friends.dart' show Friends;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/own_links.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
+import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
 import 'package:uplink_crypto/packet.dart';
 
+import '../support/fake_friends.dart' show FakePort;
 import '../support/vouch_world.dart';
+
+/// Friends shares this phone's running core and connection with its profile.
+class _OnPhone extends FakePort {
+  _OnPhone(this.phone, UsernameChats chats) : super(phone.name, chats: chats, keys: phone.keys);
+  final VouchDevice phone;
+
+  @override
+  AppCore get seat => phone.seat;
+  @override
+  Listenable get changed => phone.hub.state;
+}
 
 /// The profile was put in place once, as a
 /// device signed in; a change on one device was told to friends and never to the account's others. Now each part
@@ -22,6 +37,16 @@ void main() {
   }
 
   Map<String, Object> joined(List<Map<String, Object>> pieces) => {for (final p in pieces) ...p};
+
+  test('switching profiles cancels a background words merge and reports an interrupted request', () async {
+    final me = await device();
+    final merge = me.syncOwnWords();
+    final lookup = expectLater(me.heldName(), throwsA(isA<MeError>().having((e) => e.unheard, 'unheard', isTrue)));
+    await me.start(MemoryMeStore()..set('me_username', 'sam'), ValueNotifier(0), () => null);
+    await merge;
+    await lookup;
+    expect(me.username, 'sam');
+  });
 
   test('callsign changes and undo sync independently and cannot cross accounts', () async {
     final first = MemoryMeStore()..set('acct_address', 'ACCOUNT-one');
@@ -110,7 +135,9 @@ void main() {
     expect((old.ownAt('picture'), old.ownAt('banner'), old.ownAt('words')), (1, 0, 0));
     expect(await other.takeOwn('picture', 1, joined(await old.ownPieces('picture'))), isTrue);
     expect(await old.takeOwn('picture', 1, {'p': 'b3RoZXI='}), isFalse, reason: 'neither is known to be the newer');
+    // A legacy status is read from disk at startup, before any edits.
     store.set('me_status', 'Out');
+    await old.start(store, ValueNotifier(0), () => null);
     expect(old.ownAt('words'), 1);
   });
 
@@ -326,6 +353,14 @@ void main() {
       final maya = VouchPort(w, 'maya');
       final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      // A device's greeting goes to Friends too. The room cannot finish
+      // handing over until the conversations can take their copy.
+      final chats = UsernameChats(buddies: () => b[phone]!.all, seat: phone.seat);
+      await chats.open();
+      addTearDown(chats.close);
+      final friends = Friends(_OnPhone(phone, chats));
+      await friends.start();
+      addTearDown(friends.shutdown);
       await phone.hears('desk');
       await w.clock.pass(const Duration(minutes: 2));
       phone.went.clear();
@@ -337,6 +372,7 @@ void main() {
       phone.deliver(phone, Envelope(kind: 'profile-mine', body: {'q': {for (final p in Me.ownParts) p: me.ownAt(p)}}));
       done();
       await w.clock.pass(const Duration(seconds: 20));
+      expect(phone.own!.handingOver, isFalse);
       expect([for (final e in phone.told.where(_asking)) e.kind], ['vouch-mine']);
       for (final x in b.values) {
         x.dispose();

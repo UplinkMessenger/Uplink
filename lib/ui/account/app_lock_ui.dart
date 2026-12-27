@@ -76,7 +76,11 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   Future<void> _back(AppLock lock) async {
     final back = lock.back();
-    if (lock.isSet && !lock.locked) setState(() => _checking = back);
+    if (lock.isSet && !lock.locked) {
+      setState(() {
+        _checking = back;
+      });
+    }
     await back;
     if (mounted && _checking == back) setState(() => _checking = null);
   }

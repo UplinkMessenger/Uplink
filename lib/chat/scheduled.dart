@@ -15,7 +15,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show Asks, Core, CoreFault, NoWay, ScheduledMessage, Turns;
+import 'package:uplink_core/uplink_core.dart' show Asks, Core, CoreFault, NoWay, ScheduledMessage, ScheduledWay, Turns, scheduledBatches, scheduledRoute;
 
 import '../app_core.dart';
 import '../app_state.dart';
@@ -59,9 +59,12 @@ class Scheduled extends ChangeNotifier {
   /// Every message waiting, soonest first.
   List<ScheduledMessage> get all => _all;
   List<ScheduledMessage> _all = const [];
+  Map<(String, String), List<int>> _rows = const {};
 
   /// Those waiting for one conversation, soonest first.
-  List<ScheduledMessage> forConversation(String kind, String target) => [for (final m in _all) if (m.kind == kind && m.target == target) m];
+  List<ScheduledMessage> forConversation(String kind, String target) => [
+    for (final i in _rows[(kind, target)] ?? const <int>[]) _all[i],
+  ];
 
   /// Shows what was kept, and sends what is due from now on.
   void start(AppState app) {
@@ -71,7 +74,9 @@ class Scheduled extends ChangeNotifier {
     _seat = seat..keepLater(app);
     _sending = {};
     _news = _core.scheduled().listen((all) {
+      final batches = scheduledBatches([for (final m in all) m.kind], [for (final m in all) m.target]);
       _all = all;
+      _rows = {for (final batch in batches) (batch.kind, batch.target): batch.rows};
       notifyListeners();
     });
   }
@@ -83,6 +88,7 @@ class Scheduled extends ChangeNotifier {
     unawaited(_seat?.end());
     _seat = null;
     _all = const [];
+    _rows = const {};
   }
 
   /// Keeps [text] for [to], to go at [at], and answers what it is known by.
@@ -127,23 +133,21 @@ class Scheduled extends ChangeNotifier {
 
 /// Sends [m] the way its conversation's Send does.
 Future<bool> sendScheduled(ScheduledMessage m) async {
-  switch (m.kind) {
-    case 'text':
-      return _went(sendTo(Asks.later, [for (final a in m.target.split(',')) if (a.isNotEmpty) a], m.text));
-    case 'group':
-      return _went(sendToFriends(Asks.later, m.target, m.text));
-    case 'inbox':
-      final cut = m.target.indexOf(':');
-      if (cut < 0) return false;
-      final network = Inbox.instance.named(m.target.substring(0, cut));
+  final route = scheduledRoute(m.kind, m.target);
+  if (route == null) return false;
+  switch (route.way) {
+    case ScheduledWay.text:
+      return _went(sendTo(Asks.later, route.addresses, m.text));
+    case ScheduledWay.group:
+      return _went(sendToFriends(Asks.later, route.target, m.text));
+    case ScheduledWay.inbox:
+      final network = Inbox.instance.named(route.network);
       if (network == null) return false;
-      return InboxNetwork.accepted(() => network.send(m.target.substring(cut + 1), m.text));
-    case 'space':
-      final channel = Voice.instance.channels.where((c) => c.seed == m.target).firstOrNull;
+      return InboxNetwork.accepted(() => network.send(route.target, m.text));
+    case ScheduledWay.space:
+      final channel = Voice.instance.channels.where((c) => c.seed == route.target).firstOrNull;
       final room = channel == null ? null : Voice.instance.hangoutFor(channel);
       return room != null && await room.send(m.text);
-    default:
-      return false;
   }
 }
 

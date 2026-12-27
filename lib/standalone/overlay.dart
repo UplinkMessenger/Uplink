@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -104,11 +103,7 @@ abstract class UsernameOverlay implements SmsCalls {
 
   /// Takes the friends' list as JSON; a list that cannot be read is no friends.
   void keepBuddies(String json) {
-    try {
-      _buddies = [for (final j in jsonDecode(json) as List) ?Buddy.fromJson(j)];
-    } catch (_) {
-      _buddies = const [];
-    }
+    _buddies = FriendDirectory.read(json);
     chats.directoryChanged();
   }
 
@@ -178,37 +173,30 @@ abstract class UsernameOverlay implements SmsCalls {
   static const pass = Object();
   static const _pass = pass;
 
-  bool _isName(Object? address) => address is String && FriendDirectory.isUsername(address);
-
   /// What this answers of a call, or [pass] for what goes on to [inner].
   Future<Object?> _answer(String method, Map a) async {
     final own = await answerOwn(method, a);
     if (!identical(own, pass)) return own;
-    final thread = (a['thread'] as num?)?.toInt();
-    final ours = thread != null && chats.ownsThread(thread);
-    final row = (a['id'] as num?)?.toInt() ?? 0, ourRow = row > base;
+    // Unrelated platform calls can use these same names for text.
+    int? number(String key) => switch (a[key]) {
+      final num value when value.isFinite => value.toInt(),
+      _ => null,
+    };
+    final thread = number('thread');
+    final route = core.usernameOverlay(
+      method: method, own: thread != null && chats.ownsThread(thread),
+      address: a['address'] is String ? a['address'] as String : null,
+      row: number('id') ?? 0, base: base,
+      offset: number('offset') ?? 0, textsOff: Sms.textsOff,
+    );
     switch (method) {
       // The list kept where the phone works out the sealing keys: passed on, and read here too.
       case 'buddiesKeep':
         keepBuddies((a['json'] as String?) ?? '[]');
         return _pass;
 
-      case 'callNote' when _isName(a['address']):
-        await chats.callNote(a['address'] as String, '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
-        return null;
-      case 'deleteMessage' when ourRow:
-        await chats.deleteRow(row);
-        return null;
-
-      // Where encryption stands: friends by username are on, and friends.
       case 'e2eList':
         return [...FriendDirectory.phoneRecords(await inner.invokeMethod<List>('e2eList')), ...chats.friends.states()];
-      case 'e2e' when _isName(a['address']):
-        return chats.friends.stateOf(a['address'] as String);
-      case 'friendSet' when _isName(a['address']):
-        return null;
-      case 'contact' when _isName(a['address']):
-        return chats.friends.person(a['address'] as String);
       case 'searchContacts':
         final found = [...?(await inner.invokeMethod<List>('searchContacts', a))];
         return [...found, ...chats.friends.search('${a['query'] ?? ''}')];
@@ -216,51 +204,22 @@ abstract class UsernameOverlay implements SmsCalls {
       // The list: the phone's, with these.
       case 'conversations':
         // Texts off (Sms.textsOff): Android's list is not asked for; these alone.
-        return [if (!Sms.textsOff) ...?(await inner.invokeMethod<List>('conversations', a)), for (final chat in await chats.sorted()) chats.conversation(chat)];
+        return [if (route.phone) ...?(await inner.invokeMethod<List>('conversations', a)), for (final chat in await chats.sorted()) chats.conversation(chat)];
       case 'conversationsPage':
-        final page = Sms.textsOff ? <String, Object?>{'items': const [], 'next': null} : Map<String, Object?>.from((await inner.invokeMethod<Map>('conversationsPage', a)) ?? const {});
+        final page = !route.phone ? <String, Object?>{'items': const [], 'next': null} : Map<String, Object?>.from((await inner.invokeMethod<Map>('conversationsPage', a)) ?? const {});
         // On the first lot: they are few, and the list sorts them in by date.
-        if (((a['offset'] as num?)?.toInt() ?? 0) == 0) {
+        if (route.local) {
           page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await chats.sorted(archived: a['archived'] == true)) chats.conversation(chat)];
         }
         return page;
       case 'archivedCount':
-        return (Sms.textsOff ? 0 : (((await inner.invokeMethod('archivedCount', a)) as num?)?.toInt() ?? 0)) + (await chats.sorted(archived: true)).length;
+        return (!route.phone ? 0 : (((await inner.invokeMethod('archivedCount', a)) as num?)?.toInt() ?? 0)) + (await chats.sorted(archived: true)).length;
 
-      // A conversation kept here.
-      case 'conversation' when ours:
-        return chats.conversation(chats[thread]!);
-      case 'messages' when ours:
-        return chats.messages(thread, (a['limit'] as num?)?.toInt() ?? 0);
-      case 'people' when ours:
-        return [chats.friends.person(chats[thread]!.address)];
-      case 'markRead' when ours:
-        await chats.markRead(thread);
-        unawaited(dropNotice(thread).catchError((_) {}));
-        return null;
-      case 'archive' when ours:
-        await chats.archive(thread, a['archived'] == true);
-        return null;
-      case 'threadFlag' when ours:
-        await chats.flag('${a['name']}', thread, a['on'] == true);
-        return null;
-      case 'draft' when ours:
-        return chats.draft(thread);
-      case 'setDraft' when ours:
-        await chats.setDraft(thread, '${a['text'] ?? ''}');
-        return null;
-      case 'deleteThread' when ours:
-        await chats.delete([thread]);
-        return null;
       case 'deleteThreads':
         final ids = [for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()];
-        await chats.delete(ids.where(chats.ownsThread));
-        final theirs = ids.where((id) => !chats.ownsThread(id)).toList();
+        final theirs = await chats.seat.running.usernameDelete(ids);
         if (theirs.isNotEmpty) await inner.invokeMethod('deleteThreads', {...a, 'threads': theirs});
         return null;
-      case 'setOpenThread':
-        await chats.setOpen(thread ?? -1);
-        return _pass;
       case 'threadFor':
       case 'sendGmGroup':
       case 'send':
@@ -278,7 +237,9 @@ abstract class UsernameOverlay implements SmsCalls {
             return _pass;
         }
     }
-    return _pass;
+    if (!route.local) return _pass;
+    final result = await chats.answer(method, a, (id) => unawaited(dropNotice(id).catchError((_) {})));
+    return route.phone ? _pass : result;
   }
 }
 

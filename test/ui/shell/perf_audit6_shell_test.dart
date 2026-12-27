@@ -8,8 +8,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_core/uplink_core.dart' show NewDevices;
 import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/friends/buddies.dart' show Buddy;
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show workspaceChatsCounted;
@@ -541,8 +543,18 @@ void main() {
   });
 
   group('shell2: a person\'s loudness in a call, kept', () {
+    Future<AppCore> keepVolumes() async {
+      final core = AppCore.of(state);
+      addTearDown(() async {
+        await Voice.instance.testPersonalSpaces(null);
+        await core.end();
+      });
+      await Voice.instance.testPersonalSpaces(state);
+      return core;
+    }
+
     test('tells Voice\'s own listeners and not the whole app', () async {
-      Voice.instance.testApp = state;
+      final core = await keepVolumes();
       var app = 0, voice = 0, shape = 0;
       void heard() => voice++;
       void shaped() => shape++;
@@ -557,7 +569,7 @@ void main() {
       for (var i = 1; i <= ticks; i++) {
         Voice.instance.setVolume('perf-person', 0.05 * i);
       }
-      await Future<void>.delayed(Duration.zero);
+      await core.running.settled;
       _perf('shell2', 'times the whole app was told for $ticks ticks of one person\'s volume slider', app, 'AppState notifications');
       _perf('shell2', 'times what follows a call\'s shape (the frame, its rail, the conversations, a call\'s cards) was told for those $ticks ticks', shape, 'Voice.shape notifications');
       expect(voice, ticks, reason: 'the person\'s own sheet, the one place that draws a loudness, is told each time');
@@ -571,6 +583,7 @@ void main() {
       Voice.instance.setSilenced('perf-person', true);
       expect(shape, greaterThan(0));
       expect(voice, greaterThan(ticks));
+      await core.running.settled;
       expect((jsonDecode(state.choice('voice_people', '{}')) as Map)['m'], ['perf-person']);
       Voice.instance.setSilenced('perf-person', false);
       Voice.instance.setVolume('perf-person', 1.0);
@@ -606,8 +619,8 @@ void main() {
     testWidgets('and the slider\'s own sheet still shows the loudness set, and who is muted for me', (tester) async {
       final sheet = await loadSheet(tester);
       final s = VoiceSession(channel: VoiceChannel.make('Friday hang'), route: _NoRoute(), media: _NoMedia(), name: 'Me')..members['c'] = const VoiceMember('c', name: 'Riley');
+      final core = await keepVolumes();
       Voice.instance.session = s;
-      Voice.instance.testApp = state;
       late BuildContext page;
       await pumpScreen(tester, sheet, Builder(builder: (context) {
         page = context;
@@ -623,6 +636,7 @@ void main() {
       expect(find.text('100%'), findsNothing);
       expect(find.bySemanticsLabel('Mute Riley for me'), findsOneWidget);
       Voice.instance.setSilenced('c', true);
+      await core.running.settled;
       await tester.pump();
       expect(Voice.instance.silenced('c'), isTrue);
       expect((jsonDecode(state.choice('voice_people', '{}')) as Map)['m'], ['c']);
@@ -1027,16 +1041,17 @@ void main() {
     test('friends\' devices first heard tell nobody, and a new one still says its line', () async {
       const friends = 20;
       final world = VouchWorld(), me = _KeepsInApp(world, 'sam', state);
+      final peers = [for (var i = 0; i < friends; i++) NetKeys.generate()];
+      String peer(int i) => peers[i].id;
+      // The switchboard receives the keys in the port's friend list at startup.
+      me.list = jsonEncode([for (var i = 0; i < friends; i++) Buddy(username: 'friend$i', id: peer(i), key: base64Encode(peers[i].public), at: 1)]);
       var app = 0, told = 0;
       state.addListener(() => app++);
       final people = me.open()..addListener(() => told++);
       await people.start();
       await pumpEventQueue();
       final before = (app: app, told: told);
-      final peers = [for (var i = 0; i < friends; i++) NetKeys.generate()];
-      String peer(int i) => peers[i].id;
       void heard(int i, int device) => me.hub.adopt(peer(i), offerPacket(from: peer(i), key: me.keyWith(peers[i]), device: device.toRadixString(16).padLeft(32, 'd'), made: world.clock.now().millisecondsSinceEpoch));
-      peers.forEach(me.knows);
       for (var i = 0; i < friends; i++) {
         heard(i, i);
       }

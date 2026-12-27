@@ -2604,7 +2604,7 @@
   "w062e9fe9": "无法读取",
   "w0cf0900a": "内置",
   "w0f430c3b": "MetaMask、Phantom、Rainbow 等，通过 WalletConnect 连接。连接期间，它会代替你的 Uplink 钱包使用。",
-  "w2244e8a5": "尚未上线 {network}。在此之前，你的星尘由 Uplink 保管。",
+  "w2acc8dad": "请核对钱包地址。",
   "w244c9369": "金额",
   "w37d5746c": "由你的账户生成，位于 {network}。此钱包始终保持连接。",
   "w3bb7fc45": "Uplink 钱包",

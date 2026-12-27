@@ -2604,7 +2604,7 @@
   "w062e9fe9": "읽을 수 없어요",
   "w0cf0900a": "기본 제공",
   "w0f430c3b": "MetaMask, Phantom, Rainbow 등을 WalletConnect로 연결해요. 연결되어 있는 동안에는 Uplink 지갑 대신 사용돼요.",
-  "w2244e8a5": "아직 {network}에 없어요. 그때까지 스타더스트는 Uplink가 보관해요.",
+  "w2acc8dad": "지갑 주소를 확인하세요.",
   "w244c9369": "금액",
   "w37d5746c": "내 계정으로 만든 {network} 지갑이에요. 이 지갑은 계속 연결되어 있어요.",
   "w3bb7fc45": "Uplink 지갑",

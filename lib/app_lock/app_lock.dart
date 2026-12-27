@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Directory, File;
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -50,7 +49,7 @@ class AppLock extends ChangeNotifier {
     if (tell && !kIsWeb && PlatformInfo.isAndroid) lock.sayTo = (state) => app.keep(statePref, state);
     lock._device = AppCore.beforeStart(app);
     await lock.load();
-    if (lock.isSet && Sms.standalone && app.choice(StandaloneCalls.noteKey, '').isNotEmpty) await lock.remove();
+    if (core.lockSuperseded(set: lock.isSet, standalone: Sms.standalone, note: app.choice(StandaloneCalls.noteKey, ''))) await lock.remove();
   }
 
   final AppLockStore store;
@@ -88,7 +87,7 @@ class AppLock extends ChangeNotifier {
   );
   static final afterChoices = core.lockChoices();
   static Duration waitAfter(int fails) => Duration(
-    milliseconds: core.lockWait(fails: fails, until: 1 << 40, now: 0),
+    milliseconds: core.lockWait(fails: fails, until: 0x10000000000, now: 0),
   );
   void Function(String state)? sayTo;
   String _said = '';
@@ -298,12 +297,9 @@ class AppLock extends ChangeNotifier {
 
   /// [wait] in words, for the lock screen's line: "30 seconds", "1 minute", "14 minutes".
   static String waitWords(Duration wait) {
-    if (wait.inSeconds < 60) {
-      final s = max(1, wait.inSeconds);
-      return '$s ${s == 1 ? 'second' : 'seconds'}';
-    }
-    final m = (wait.inSeconds / 60).ceil();
-    return '$m ${m == 1 ? 'minute' : 'minutes'}';
+    final (:minutes, :count) = core.lockDelay(wait.inMilliseconds);
+    if (minutes) return '$count ${count == 1 ? 'minute' : 'minutes'}';
+    return '$count ${count == 1 ? 'second' : 'seconds'}';
   }
 }
 

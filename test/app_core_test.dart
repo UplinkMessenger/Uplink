@@ -5,77 +5,80 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/own_room.dart';
-import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/ui/shell/rail_order.dart';
 import 'package:uplink_crypto/packet.dart';
-import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_core/uplink_core.dart' show OwnHow;
+import 'package:uplink_crypto/crypto.dart';
 
+import 'support/hub_pair.dart';
+import 'support/network.dart';
 import 'support/shared_record.dart';
 
-/// What the app gives its core and hears from it. What the core makes of it is tested in native/core: here it is the rail's
-/// order (GMFB-157), on every device of the account.
-class _Account extends Fake implements Buddies {
+/// Rail messages now travel inside the core, without Net.listen or Net.sendMine.
+/// Observe their sealed frames at the in-memory hub used by the network tests.
+class _Identity extends Fake implements Net {
+  _Identity(this.id);
   @override
-  ({String id, String key})? me = (id: 'mine', key: 'local');
+  final String id;
 }
 
-class _Routes extends Fake implements Net {
-  @override
-  String? id = 'mine';
-  bool up = true;
-  late void Function(Received) deliver;
-  final sent = <({Envelope envelope, String? room, bool relay})>[];
-
-  @override
-  void listen(void Function(Received) onReceived) => deliver = onReceived;
-
-  @override
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
-    if (!up) throw Exception('no network');
-    sent.add((envelope: envelope, room: room, relay: relay));
-    return const Delivery('delivered', via: 'test');
+class _Device extends Device {
+  _Device(MemoryHub hub, FakeAsync async, NetKeys keys, String name)
+      : super(hub, device: name, keys: keys, mine: NetCrypto.sha256(const [1]), pace: saysNothing,
+          core: () => AppCore(network: _Identity(keys.id), now: async.getClock(DateTime.now()).now)) {
+    use(hub);
+    core.keepRail(app);
+    rail = RailOrder(core, app);
+    connect();
   }
-}
 
-class _Device {
-  _Device([String order = '']) {
-    app.keep('rail_order', order);
-  }
   final app = AppState();
-  final routes = _Routes();
-  late final core = AppCore(network: routes)
-    ..keepRail(app)
-    ..start();
-  late final rail = RailOrder(core, app);
+  late final RailOrder rail;
   String get kept => app.choice('rail_order', '');
+  List<Went> get sends => went.where((it) => it.envelope.kind == 'rail-mine').toList();
+
+  Future<void> close() async {
+    await leave();
+    await core.end();
+  }
 }
 
 const _all = ['c:owls', 'c:book', 'w:slack:T1'];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final previous = Buddies.instance;
-  late _Account account;
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
-    Buddies.instance = account = _Account();
   });
-  tearDown(() => Buddies.instance = previous);
 
-  void run(void Function(FakeAsync, _Device mac, _Device phone) what) => fakeAsync((async) {
-    final mac = _Device(), phone = _Device();
-    for (final it in [mac, phone]) {
-      it.rail;
-      it.core;
-    }
+  void run(void Function(FakeAsync, _Device mac, _Device phone) what, {bool start = true}) => fakeAsync((async) {
+    final keys = NetKeys.generate(), hub = MemoryHub();
+    final mac = _Device(hub, async, keys, 'mac'), phone = _Device(hub, async, keys, 'phone');
     async.flushMicrotasks();
-    mac.routes.sent.clear();
-    phone.routes.sent.clear();
+    for (final it in [mac, phone]) {
+      expect(it.own!.joined, isTrue);
+      if (start) it.core.start();
+    }
+    // A room keeps the order only once another device has been heard there.
+    phone.board!.sendToOwn(Envelope(kind: 'words', ack: false), key: phone.mine, room: OwnHow.live, relay: false);
+    async.flushMicrotasks();
+    expect(mac.own!.siblings, isTrue);
+    mac.went.clear();
+    phone.went.clear();
     what(async, mac, phone);
-    expect(async.nonPeriodicTimerCount, 0);
+    // HubCarrier acknowledges replay on the next event, after its
+    // listeners have stored the packets. Finish it before closing.
+    async.elapse(Duration.zero);
+    var closed = 0;
+    mac.close().then((_) => closed++);
+    phone.close().then((_) => closed++);
+    async.flushMicrotasks();
+    expect(closed, 2);
+    hub.hub.stop();
+    async.flushMicrotasks();
+    expect(async.nonPeriodicTimerCount, 0, reason: async.pendingTimersDebugString.join('\n'));
   });
 
   test('a folder made on one is on the other, sent once and kept for it; open or closed is each one\'s own', () => run((async, mac, phone) {
@@ -85,10 +88,10 @@ void main() {
     mac.rail.change.railRename(id!, 'Work');
     mac.rail.change.railToggle(id!);
     async.elapse(const Duration(seconds: 2));
-    final sent = mac.routes.sent.single;
-    expect((sent.envelope.kind, sent.envelope.ack, sent.room, sent.relay), ('rail-mine', true, 'kept', true));
-    phone.routes.deliver(Received(Peer(id: 'mine'), sent.envelope, 'test'));
-    async.flushMicrotasks();
+    final sent = mac.told.where((e) => e.kind == 'rail-mine').single;
+    expect(sent.ack, isTrue);
+    expect(mac.sends.map((s) => s.room), unorderedEquals([OwnHow.kept, null]));
+    expect(mac.sends.every((s) => s.sealed && s.envelope.id == sent.id), isTrue);
     final there = phone.rail.folder(id!)!;
     expect(there.items, ['c:owls', 'c:book']);
     expect((there.name, there.open), ('Work', false));
@@ -98,14 +101,18 @@ void main() {
 
   test('only what is sealed and from this account is heard, and another device that says it is here is answered', () => run((async, mac, phone) {
     final order = Envelope(kind: 'rail-mine', body: {'at': 10, 'order': '["c:book","c:owls"]'}), hello = Envelope(kind: OwnRoom.helloKind, body: {'d': 'desktop'});
+    final other = NetKeys.generate();
+    mac.knows(other);
+    mac.board!.know();
     void deliver(Envelope what, {String from = 'mine', bool sealed = true}) {
-      mac.routes.deliver(Received(Peer(id: from), what, 'test', sealed: sealed));
+      // Separate packet IDs ensure a refused attempt cannot mask the next check.
+      mac.given(from == 'mine' ? mac.keys : other, Envelope(kind: what.kind, body: what.body), sealed: sealed, device: 'desktop');
       async.flushMicrotasks();
     }
 
-    account.me = null;
+    mac.core.running.netKeys(false, [(who: mac.id, key: null)]);
     deliver(order);
-    account.me = (id: 'mine', key: 'local');
+    mac.core.running.netKeys(false, [(who: mac.id, key: mac.mine)]);
     deliver(order, sealed: false);
     deliver(order, from: 'other');
     deliver(hello, from: 'other');
@@ -113,22 +120,25 @@ void main() {
       deliver(Envelope(kind: 'rail-mine', body: body));
     }
     expect(mac.kept, '');
-    expect(mac.routes.sent, isEmpty);
+    expect(mac.sends, isEmpty);
     deliver(order);
     expect(mac.kept, '["c:book","c:owls"]');
     deliver(hello);
-    expect((mac.routes.sent.single.room, mac.routes.sent.single.relay), ('live', false));
-    expect(mac.routes.sent.single.envelope.body, {'at': 10, 'order': '["c:book","c:owls"]', 'ask': 1});
+    expect((mac.sends.single.room, mac.sends.single.sealed), (OwnHow.live, true));
+    expect(mac.sends.single.envelope.body, {'at': 10, 'order': '["c:book","c:owls"]', 'ask': 1});
   }));
 
   test('a change made with no network is sent once there is one', () => run((async, mac, phone) {
-    mac.routes.up = false;
+    mac.relay.down = true;
+    mac.pair!.cut();
+    async.flushMicrotasks();
     mac.rail.change.railPlace(present: _all, id: 'c:owls');
     async.elapse(const Duration(seconds: 10));
     expect(jsonDecode(mac.app.choice('rail_order_sync', '')), containsPair('told', 0));
-    mac.routes.up = true;
+    expect(mac.sends, isEmpty);
+    mac.relay.down = false;
     async.elapse(const Duration(seconds: 5));
-    expect(mac.routes.sent.single.envelope.body['order'], '["c:book","w:slack:T1","c:owls"]');
+    expect(mac.told.where((e) => e.kind == 'rail-mine').single.body['order'], '["c:book","w:slack:T1","c:owls"]');
   }));
 
   recordTest('the order is in the account\'s record once there is one, and a newer from there is this device\'s', (async, relay) {
@@ -153,11 +163,10 @@ void main() {
     expect(relay.writes, writes + 1, reason: 'and the record has the newer again');
   });
 
-  test('nothing is said to other devices where the app runs no network of the account\'s', () => fakeAsync((async) {
-    final app = AppState(), routes = _Routes();
-    final rail = RailOrder(AppCore(network: routes)..keepRail(app), app);
-    rail.change.railPlace(present: _all, id: 'c:owls');
+  test('nothing is said to other devices where the app runs no network of the account\'s', () => run((async, mac, phone) {
+    mac.rail.change.railPlace(present: _all, id: 'c:owls');
     async.elapse(const Duration(minutes: 1));
-    expect((routes.sent.length, async.nonPeriodicTimerCount), (0, 0));
-  }));
+    expect(mac.sends, isEmpty);
+    expect(phone.kept, '');
+  }, start: false));
 }

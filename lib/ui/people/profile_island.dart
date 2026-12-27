@@ -166,7 +166,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   void _onSaid() {
     final said = IslandNotices.latest.value;
     if (!mounted) return;
-    if (said == null || said.thread == null || said.thread == _openThread) {
+    if (said == null || !IslandNotices.placement(thread: said.thread, open: _openThread, island: true).island) {
       if (_said != null) {
         _said = null;
         _sync();
@@ -315,8 +315,12 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   /// A message that just came: whose it is and its newest line, as one thing to press.
   Widget _saidRow(Tokens t, IslandNotice said) {
     final app = AppState.of(context);
-    if (!app.flag('notif_island')) return const SizedBox.shrink();
-    final words = app.flag('notif_preview') ? said.said : 'New message'.t;
+    final placement = IslandNotices.placement(
+      thread: said.thread, open: _openThread, island: true,
+      on: app.flag('notif_island'), previews: app.flag('notif_preview'),
+    );
+    if (!placement.island) return const SizedBox.shrink();
+    final words = placement.preview ? said.said : 'New message'.t;
     const face = 30.0;
     final people = _saidPeople;
     return GlacierPressable(

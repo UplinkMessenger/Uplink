@@ -35,7 +35,9 @@ typedef ExportLinks = String? Function(int line, int file);
 typedef ExportFile = ({int line, int file, String name, int size, Future<Object?> Function() read});
 
 /// The most an export's pictures and files may come to, in bytes: what is past it is named and not packed.
-const exportFilesMost = 1024 * 1024 * 1024;
+final _limits = core.exportPlan(messages: 0, files: 0, web: false, saves: false);
+int get exportFilesMost => _limits.bytes;
+int get exportMessageLimit => _limits.most;
 
 String chatMarkdown(String title, List<ExportLine> lines, {DateTime? now, String? where, ExportLinks? links}) =>
     _document(title, lines, now, where, links, false);
@@ -58,17 +60,27 @@ String _document(String title, List<ExportLine> lines, DateTime? now, String? wh
     ]);
 
 /// A space's chat as export lines: the chat and its threads, a thread's replies under a quote of where they hang.
-List<ExportLine> spaceLines(HangoutRoom room, {String Function(String id)? nameOf}) => [
-      for (final m in room.messages)
-        (
-          at: DateTime.fromMillisecondsSinceEpoch(m.at),
-          who: m.from == room.me ? 'You' : (m.name.isNotEmpty ? m.name : (nameOf?.call(m.from) ?? 'Someone')),
-          text: m.poll != null ? '📊 ${m.text}' : (m.sticker != null && m.text.isEmpty ? 'Sticker' : m.text),
-          files: [for (final f in m.files) f.name],
-          replyTo: m.reply == null ? null : '${m.thread != null ? 'In the thread on' : 'Replying to'} ${m.reply!.name}: ${m.reply!.text}',
-          edited: m.edited != null,
-        ),
-    ];
+List<ExportLine> spaceLines(HangoutRoom room, {String Function(String id)? nameOf}) {
+  final messages = room.messages;
+  final lines = core.exportSpaceLines(room.me, [
+    for (final m in messages)
+      (
+        author: m.from, name: m.name, text: m.text, poll: m.poll != null, sticker: m.sticker != null,
+        thread: m.thread != null, replyName: m.reply?.name, replyText: m.reply?.text,
+      ),
+  ]);
+  return [
+    for (final (i, line) in lines.indexed)
+      (
+        at: DateTime.fromMillisecondsSinceEpoch(messages[i].at),
+        who: line.who ?? nameOf?.call(messages[i].from) ?? 'Someone',
+        text: line.text,
+        files: [for (final f in messages[i].files) f.name],
+        replyTo: line.replyTo,
+        edited: messages[i].edited != null,
+      ),
+  ];
+}
 
 /// A file name made from [title] for the export: what a file system takes, and the day. [ending]: "md", "json", or
 /// "zip" for one with its files.
@@ -85,35 +97,42 @@ String exportFileName(String name, Set<String> taken) {
 /// each of [files] that can be read under "files/", then the export itself, called [textName], as [text] writes it
 /// once told where each file went. Its path, how many files it holds, and how many it could only name (not to be
 /// had, or past [most] bytes in all).
-Future<({String path, int packed, int named})> writeExportZip(String name, String textName, List<ExportFile> files, String Function(ExportLinks links) text, {int most = exportFilesMost}) async {
+Future<({String path, int packed, int named})> writeExportZip(String name, String textName, List<ExportFile> files, String Function(ExportLinks links) text, {int? most}) async {
+  final limit = most ?? exportFilesMost;
   final dir = await Directory.systemTemp.createTemp('ghost-export');
   final path = '${dir.path}${PlatformInfo.pathSeparator}$name';
   // Pictures, sound and video are packed already: stored as they are, which is quick.
   final zip = ZipFileEncoder()..create(path, level: ZipFileEncoder.store);
-  final went = <(int, int), String>{};
-  final taken = <String>{};
-  var total = 0, named = 0;
+  final results = <core.ExportZipResult>[];
+  final taken = <String>[];
+  var total = 0;
   for (final f in files) {
+    String? written;
     try {
-      if (!core.exportFits(total: total, size: f.size, most: most)) throw const FileSystemException('past the most an export takes');
+      if (!core.exportFits(total: total, size: f.size, most: limit)) continue;
       final got = await f.read();
       final size = switch (got) { final String p => await File(p).length(), final Uint8List b => b.length, _ => -1 };
-      if (!core.exportFits(total: total, size: size, most: most)) throw const FileSystemException('not to be had');
-      final as = exportFileName(f.name, taken);
+      final member = core.exportZipMember(total: total, size: size, most: limit, name: f.name, taken: taken);
+      if (member == null) continue;
+      taken.add(member.reserve);
       if (got is String) {
-        await zip.addFile(File(got), 'files/$as');
+        await zip.addFile(File(got), member.path);
       } else {
-        zip.addArchiveFile(ArchiveFile.bytes('files/$as', got as Uint8List));
+        zip.addArchiveFile(ArchiveFile.bytes(member.path, got as Uint8List));
       }
-      total += size;
-      went[(f.line, f.file)] = 'files/$as';
+      total = member.total;
+      written = member.path;
     } catch (_) {
-      named++;
+      // A failed read or write leaves only the attachment's name in the document.
+    } finally {
+      results.add((line: f.line, file: f.file, path: written));
     }
   }
+  final report = core.exportZipReport(results);
+  final went = {for (final link in report.links) (link.line, link.file): link.path};
   zip.addArchiveFile(ArchiveFile.string(textName, text((line, file) => went[(line, file)])));
   await zip.close();
-  return (path: path, packed: went.length, named: named);
+  return (path: path, packed: report.packed, named: report.named);
 }
 
 /// Writes [markdown] to a file of the app's own to hand to Save: its path.

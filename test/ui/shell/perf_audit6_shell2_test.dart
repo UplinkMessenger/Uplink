@@ -209,9 +209,17 @@ void main() {
 
   /// The app's own window over [circles], every space of theirs with [each] messages in it. One that is to be [dragged]
   /// keeps its theme until its size has stood still, as the computer's does (lib/desktop/main.dart, deskResizeSettle).
-  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false, Widget shell = const AppShell()}) async {
-    Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
+  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false, bool sharedRooms = false, Widget shell = const AppShell()}) async {
+    final route = FakeRoute(FakeHub(), NetKeys.generate().id);
+    Voice.instance.testRoute = route;
     for (final c in circles) {
+      if (sharedRooms) {
+        // Joining can open the rooms straight away. Install them on the
+        // circle's in-memory core before it starts listening for messages.
+        for (final s in c.channels) {
+          Voice.instance.putHangout(HangoutRoom(channel: s, route: route, name: 'Me', store: MemoryHangoutStore(Circles.instance.seat)));
+        }
+      }
       await Circles.instance.join(c);
       for (final (i, s) in c.channels.indexed) {
         await Voice.instance.hangoutFor(s)!.holds(_said('${c.name} $i', each));
@@ -561,7 +569,7 @@ void main() {
 
     testWidgets('the members beside the chat are the open circle\'s, whatever was open before, and follow its people', (tester) async {
       final a = _circle('7', 'Night Owls', 2), b = _circle('8', 'Runners', 2);
-      final shell = await window(tester, [a, b], each: 5);
+      final shell = await window(tester, [a, b], each: 5, sharedRooms: true);
       Finder aside(Circle c) => find.byKey(ValueKey('members-aside-${c.seed}'));
       shell.openCircle(a);
       await settle(tester);
@@ -575,6 +583,7 @@ void main() {
       expect(find.descendant(of: aside(b), matching: find.text('Nina Patel')), findsNothing);
       final room = Voice.instance.heldHangout(b.channels.first)!;
       await room.says(HangoutMessage(id: 'nina', from: 'nina'.padRight(32, 'e'), name: 'Nina Patel', text: 'Hello', at: DateTime.now().millisecondsSinceEpoch));
+      await Circles.instance.settled;
       await settle(tester);
       expect(find.descendant(of: aside(b), matching: find.text('Nina Patel')), findsOneWidget);
       // Put away and brought back, and gone with the circle.

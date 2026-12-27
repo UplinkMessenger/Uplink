@@ -19,6 +19,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/github/github.dart';
 import 'package:ghost_messaging/github/link.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:uplink_core/uplink_core.dart' show apiResult;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Attachment;
@@ -151,9 +152,13 @@ class _Member {
     }
   }
 
-  /// Asked as the gateway asks once it knows the agent by its token (lib/api/server.dart).
-  Future<Object?> ask(String method, [Map<String, Object?> p = const {}]) =>
-      agentApiMethods(manager: mgr).firstWhere((m) => m.name == method).run({...p, Api.authenticatedAgentParam: agent});
+  /// Use both halves of the gateway. The host reads authorized rows, then
+  /// the core orders the page and supplies the cursor and hasMore flag.
+  Future<Object?> ask(String method, [Map<String, Object?> p = const {}]) async {
+    final host = agentApiMethods(manager: mgr).firstWhere((m) => m.name == method);
+    final raw = await host.run({...p, Api.authenticatedAgentParam: agent});
+    return jsonDecode(apiResult(method: method, params: jsonEncode(p), raw: jsonEncode(jsonSafe(raw))));
+  }
 
   /// What was said in [space], as the API gives it. Worked out from the rooms here, with nothing of the manager's.
   List<Map<String, Object?>> _said(CircleSpace space, int after, String? afterId, int most, bool excludeSelf) => [
