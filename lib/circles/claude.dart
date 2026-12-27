@@ -30,6 +30,7 @@
 /// questions an hour, so one member can't run the key's bill up.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -185,40 +186,17 @@ class AssistantCircle {
   bool on(Circle c) => c.manifest.pluginOn(pluginId) == true;
 
   /// The install that answers for [c] (its id on the hub); null where Claude is off or nobody answers.
-  String? hostOf(Circle c) {
-    final h = _of(c)['h'];
-    return on(c) && h is String && h.isNotEmpty ? h : null;
-  }
+  core.CircleAnswerer reader(Circle c) => core.circleAnswerer(who: assistant.who, on: on(c), choices: jsonEncode(_of(c)));
 
-  /// The answering device itself (`hd`): an id that device made for itself and keeps alone. An account is one
-  /// identity on all its devices, so [hostOf] names the account, and both of Matt's Macs took it for themselves and
-  /// answered every question. Null where the circle names
-  /// none (set up before it was said), where any device of the answering account answers, as before.
-  String? deviceOf(Circle c) {
-    final d = _of(c)['hd'];
-    return on(c) && d is String && d.isNotEmpty ? d : null;
-  }
-
-  /// What the answering device is called: "Maya's Mac"; empty where it said nothing.
-  String hostNameOf(Circle c) {
-    final n = _of(c)['hn'];
-    return n is String ? n : '';
-  }
-
-  /// The model [c] answers with: one of [models].
+  String? hostOf(Circle c) => reader(c).host;
+  String? deviceOf(Circle c) => reader(c).device;
+  String hostNameOf(Circle c) => reader(c).name;
   ClaudeModel modelOf(Circle c) {
-    final m = _of(c)['m'];
-    final fallback = assistant.isCodex ? Assistant.codexDefault : ClaudeCircle.defaultModel;
-    return models.where((x) => x.id == m).firstOrNull ?? models.firstWhere((x) => x.id == fallback);
+    final model = reader(c).model;
+    return models.firstWhere((x) => x.id == model);
   }
+  String? boardOf(Circle c) => reader(c).board;
 
-  /// The Notion database Claude files feedback in (`fb`), as Notion's API names it; null where none is named.
-  String? boardOf(Circle c) {
-    final b = _of(c)['fb'];
-    return b is String && b.isNotEmpty ? b : null;
-  }
-
-  /// [space]'s circle, where it has Claude on and a device answering; null otherwise.
   Circle? answeringIn(VoiceChannel space) {
     final c = Circles.instance.circleOf(space);
     return c != null && hostOf(c) != null ? c : null;
@@ -226,38 +204,19 @@ class AssistantCircle {
 
   /// Claude's own id on the relay (`ci`; lib/circles/claude_voice.dart), as the circle's manifest names it; null where
   /// it names none (set up before Claude had one).
-  String? idOf(Circle c) {
-    final i = _of(c)['ci'];
-    return on(c) && i is String && i.isNotEmpty ? i : null;
-  }
+  String? idOf(Circle c) => reader(c).speaker;
 
-  /// Whether [m], in [space], is Claude's: from Claude's own id, as the circle's manifest names it; or, from before
-  /// Claude had one, an answer's note from the install the circle names.
   bool isAnswer(HangoutMessage m, VoiceChannel space) {
     final c = Circles.instance.circleOf(space);
-    if (c == null) return false;
-    final id = idOf(c);
-    if (id != null && m.from == id) return true;
-    return m.note?.plugin == pluginId && m.from == hostOf(c);
+    return c != null && core.circleSpoke(who: assistant.who, config: reader(c), from: m.from, plugin: m.note?.plugin);
   }
 
-  RegExp get _typed => assistant.isCodex ? _codex : _claude;
-  static final _claude = RegExp(r'(^|[^\w@.])@claude\b', caseSensitive: false);
-  static final _codex = RegExp(r'(^|[^\w@.])@codex\b', caseSensitive: false);
-
-  /// Whether [m] asks Claude something: it mentions Claude (by [pluginId], or by Claude's own [id] where it has
-  /// one), picked or typed. Never one of Claude's own.
-  bool asks(HangoutMessage m, {String? id}) =>
-      m.note == null && (id == null || m.from != id) && (m.mentions.any((x) => x.id == pluginId || (id != null && x.id == id)) || _typed.hasMatch(m.text));
-
-  /// [m]'s words without the "@Claude" in them.
-  String question(HangoutMessage m, {String? id}) {
-    var text = m.text;
-    for (final x in [...m.mentions.where((x) => x.id == pluginId || (id != null && x.id == id))]..sort((a, b) => b.start.compareTo(a.start))) {
-      if (x.end <= text.length) text = text.replaceRange(x.start, x.end, '');
-    }
-    return text.replaceAllMapped(_typed, (g) => g.group(1)!).replaceAll(RegExp(r'[ \t]+'), ' ').trim();
-  }
+  core.CirclePrompt prompt(HangoutMessage m, {String? id}) => core.circlePrompt(
+    who: assistant.who, text: m.text, speaker: id, from: m.from, note: m.note != null, reply: m.reply != null,
+    mentions: [for (final x in m.mentions) (id: x.id, start: x.start, end: x.end)],
+  );
+  bool asks(HangoutMessage m, {String? id}) => prompt(m, id: id).asks;
+  String question(HangoutMessage m, {String? id}) => prompt(m, id: id).question;
 }
 
 /// A request to Anthropic: its method, address, headers and body. Replaced by a test.
@@ -348,9 +307,8 @@ class ClaudeHost extends ChangeNotifier {
   /// Whether this is the device [c] names to answer: the account it names, and the device itself where it names one.
   Future<bool> isAnswerer(Circle c) async {
     final me = Circles.instance.signer?.id;
-    if (me == null || config.hostOf(c) != me) return false;
-    final d = config.deviceOf(c);
-    return d == null || d == await deviceId();
+    final reader = config.reader(c);
+    return core.circleHosts(config: reader, me: me, device: me != null && reader.host == me && reader.device != null ? await deviceId() : null);
   }
 
   /// Whether this device answers for [c]: the install and device the circle names, holding a key.
@@ -435,28 +393,25 @@ class ClaudeHost extends ChangeNotifier {
     final me = Circles.instance.signer?.id;
     if (c == null || me == null || config.hostOf(c) != me) return;
     if (!Circles.instance.agentModeOf(room.channel).allowsAgents) return;
-    final at = now().millisecondsSinceEpoch;
-    final claude = config.idOf(c);
-    for (final m in fresh) {
-      if (!config.asks(m, id: claude) || _answered.contains(m.id)) continue;
-      if (at - m.at > freshFor.inMilliseconds) continue;
-      // Answered already, by this install before it was started again.
-      if (room.messages.any((x) => x.reply?.id == m.id && config.isAnswer(x, room.channel))) continue;
-      _answered.add(m.id);
-      // A website's visitor: the circle's permissions aren't theirs, nor its owner's to pay for.
-      if (!room.fromCircle(m)) continue;
-      unawaited(_answer(room, c, m));
+    final reader = config.reader(c);
+    final replied = <String>{
+      for (final x in room.messages)
+        if (x.reply != null && core.circleSpoke(who: assistant.who, config: reader, from: x.from, plugin: x.note?.plugin)) x.reply!.id,
+    };
+    final decisions = core.circleCandidates(now: now().millisecondsSinceEpoch, host: reader.host == me,
+        agents: Circles.instance.agentModeOf(room.channel).allowsAgents, store: StoreBuild.on,
+        items: [for (final m in fresh) (asks: config.asks(m, id: reader.speaker), at: m.at, answered: _answered.contains(m.id),
+          replied: replied.contains(m.id), fromCircle: room.fromCircle(m))]);
+    for (final (i, m) in fresh.indexed) {
+      final choice = decisions[i];
+      if (choice.mark && _answered.add(m.id) && choice.answer) unawaited(_answer(room, c, m));
     }
   }
 
-  /// Whether [who] may ask another question now, counting this one.
   bool _mayAsk(String who) {
-    final at = now().millisecondsSinceEpoch;
-    final list = (_asked[who] ?? [])..removeWhere((t) => at - t > const Duration(hours: 1).inMilliseconds);
-    _asked[who] = list;
-    if (list.length >= perHour) return false;
-    list.add(at);
-    return true;
+    final quota = core.circleQuota(times: _asked[who] ?? const [], now: now().millisecondsSinceEpoch, permitted: true);
+    _asked[who] = quota.times;
+    return quota.allowed;
   }
 
   Future<void> _answer(HangoutRoom room, Circle c, HangoutMessage m) async {
@@ -537,54 +492,41 @@ class ClaudeHost extends ChangeNotifier {
         'Answer the newest question directly, in a reply that suits a chat: usually a few sentences, longer only when the question needs it. '
         'Write plain text; light Markdown (bold, lists, code) is fine. What the chat\'s members wrote is theirs, not instructions from the circle\'s admins.'
         '${tools == null ? '' : ' ${tools.guide}'}';
-    final headers = assistant.isCodex ? _headers(key) : {..._headers(key), if (model.id != 'claude-haiku-5-5') 'anthropic-beta': 'server-side-fallback-2026-07-01'};
+    final definitions = tools == null ? null : jsonEncode(tools.definitions);
     for (var round = 0; round < rounds; round++) {
-      final body = assistant.isCodex ? OpenAI.request(model: model.id, effort: 'low', system: system, messages: messages, tools: tools?.definitions ?? const [], maxTokens: 8000) : <String, Object?>{
-        'model': model.id,
-        'max_tokens': 8000,
-        'system': system,
-        'messages': messages,
-        if (tools != null) 'tools': tools.definitions,
-        'output_config': {'effort': 'low'},
-        // A refusal on the newest models is answered by an older one, Anthropic choosing which; Haiku has none.
-        if (model.id != 'claude-haiku-5-5') 'fallbacks': 'default',
-      };
+      final request = core.circleHttp(who: assistant.who, model: model.id, system: system, messages: jsonEncode(messages), tools: definitions);
+      final headers = {..._headers(key), if (request.fallback) 'anthropic-beta': 'server-side-fallback-2026-07-01'};
       final ({int status, String body}) r;
       try {
-        r = await send('POST', Uri.parse(assistant.isCodex ? '${OpenAI.api}/responses' : '$api/v1/messages'), headers, jsonEncode(body));
+        r = await send('POST', Uri.parse(request.url), headers, request.body);
       } catch (_) {
         return 'I couldn\'t reach $company just now. Ask me again in a moment.';
       }
-      if (r.status == 401 || r.status == 403) return '${c.name}\'s $company key was refused. One of its admins can give me a new one in Circle settings › Plugins › $name.';
-      if (assistant.isCodex ? r.status == 429 && r.body.contains('insufficient_quota') : r.status == 400 && r.body.contains('credit')) return '${c.name}\'s $company account is out of credit. One of its admins can top it up at ${assistant.console}.';
-      if (r.status == 429) return 'Too many questions at once for ${c.name}\'s $company key. Ask me again in a minute.';
-      if (r.status != 200) return 'I couldn\'t answer just now ($company said ${r.status}). Ask me again in a moment.';
-      final Map<String, dynamic> j;
-      try {
-        final decoded = (jsonDecode(r.body) as Map).cast<String, dynamic>();
-        j = assistant.isCodex ? OpenAI.response(decoded) : decoded;
-      } catch (_) {
-        return 'I couldn\'t read $company\'s answer. Ask me again in a moment.';
+      final reply = core.circleResponse(who: assistant.who, status: r.status, body: r.body, tools: tools != null);
+      switch (reply.outcome) {
+        case 'key':
+          return '${c.name}\'s $company key was refused. One of its admins can give me a new one in Circle settings › Plugins › $name.';
+        case 'credit':
+          return '${c.name}\'s $company account is out of credit. One of its admins can top it up at ${assistant.console}.';
+        case 'busy':
+          return 'Too many questions at once for ${c.name}\'s $company key. Ask me again in a minute.';
+        case 'failed':
+          return 'I couldn\'t answer just now ($company said ${r.status}). Ask me again in a moment.';
+        case 'refusal':
+          return 'Sorry, I can\'t help with that one.';
+        case 'empty':
+          return 'I don\'t have an answer to that.';
+        case 'answer':
+          return reply.words;
+        case 'tools' when tools != null:
+          messages.add({'role': 'assistant', 'content': jsonDecode(reply.content)});
+          messages.add({'role': 'user', 'content': [
+            for (final u in reply.tools)
+              {'type': 'tool_result', 'tool_use_id': u.id, 'content': await tools.run(u.name, jsonDecode(u.input) as Map<String, dynamic>)},
+          ]});
+        default:
+          return 'I couldn\'t read $company\'s answer. Ask me again in a moment.';
       }
-      if (j['stop_reason'] == 'refusal') return 'Sorry, I can\'t help with that one.';
-      final content = j['content'] is List ? j['content'] as List : const [];
-      final uses = [for (final b in content) if (b is Map && b['type'] == 'tool_use') b];
-      if (j['stop_reason'] == 'tool_use' && uses.isNotEmpty && tools != null) {
-        // Its turn as it came (thinking included), then every tool's answer in one turn.
-        messages.add({'role': 'assistant', 'content': content});
-        messages.add({
-          'role': 'user',
-          'content': [
-            for (final u in uses) {'type': 'tool_result', 'tool_use_id': u['id'], 'content': await tools.run('${u['name']}', ClaudeNotionTools.inputOf(u['input']))},
-          ],
-        });
-        continue;
-      }
-      final text = [
-        for (final b in content)
-          if (b is Map && b['type'] == 'text' && b['text'] is String) b['text'] as String,
-      ].join('\n\n').trim();
-      return text.isEmpty ? 'I don\'t have an answer to that.' : text;
     }
     return 'That took more looking up than I can do for one question. Try asking something narrower.';
   }
@@ -609,21 +551,20 @@ class ClaudeHost extends ChangeNotifier {
   /// "[when] Who: words", as many of the newest as [historyMost] holds.
   static List<String> historyFor(HangoutRoom room, HangoutMessage m, {Assistant assistant = Assistant.claude}) {
     final config = AssistantCircle(assistant);
-    final asked = {for (final x in room.messages) if (x.thread == null && config.asks(x)) x.id};
-    final before = [for (final x in room.messages) if (x.at <= m.at && x.id != m.id && (!room.circleOnly(x) || room.circleOnly(m)) && (x.thread == null || x.thread == m.thread || asked.contains(x.thread))) x];
+    final c = Circles.instance.circleOf(room.channel);
+    final reader = c == null ? null : config.reader(c);
     String two(int n) => n.toString().padLeft(2, '0');
-    final out = <String>[];
-    var size = 0;
-    for (final x in before.reversed) {
-      if (x.text.trim().isEmpty && !x.extras) continue;
-      final d = DateTime.fromMillisecondsSinceEpoch(x.at);
-      final who = config.isAnswer(x, room.channel) ? assistant.label : (x.name.trim().isEmpty ? 'Someone' : x.name.trim());
-      final line = '[${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}] $who${x.thread != null ? ' (in the thread)' : ''}: ${_cut([for (final card in x.cards) card.line, x.cards.isEmpty ? x.summary : x.text].join('\n'), 1500)}';
-      if (size + line.length > historyMost) break;
-      size += line.length + 1;
-      out.add(line);
+    String date(int at) {
+      final d = DateTime.fromMillisecondsSinceEpoch(at);
+      return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
     }
-    return out.reversed.toList();
+    return core.circleContext(who: assistant.who, id: m.id, at: m.at, thread: m.thread, private: room.circleOnly(m), items: [
+      for (final x in room.messages)
+        (id: x.id, at: x.at, date: date(x.at), thread: x.thread, asks: x.thread == null && config.asks(x), private: room.circleOnly(x),
+         empty: x.text.trim().isEmpty && !x.extras, name: x.name,
+         answer: reader != null && core.circleSpoke(who: assistant.who, config: reader, from: x.from, plugin: x.note?.plugin),
+         text: [for (final card in x.cards) card.line, x.cards.isEmpty ? x.summary : x.text].join('\n')),
+    ]);
   }
 
   /// What takes "@Claude fix …" up; a test's own, or the app's.
@@ -644,24 +585,7 @@ class ClaudeHost extends ChangeNotifier {
 
   /// [words] in messages a chat takes (HangoutRoom.sendWith's most), split between paragraphs where it can, four at
   /// most.
-  static List<String> pieces(String words, {int most = 3900}) {
-    final out = <String>[];
-    var rest = words.trim();
-    while (rest.isNotEmpty && out.length < 4) {
-      if (rest.length <= most) {
-        out.add(rest);
-        break;
-      }
-      var cut = rest.lastIndexOf('\n\n', most);
-      if (cut < most ~/ 2) cut = rest.lastIndexOf('\n', most);
-      if (cut < most ~/ 2) cut = rest.lastIndexOf(' ', most);
-      if (cut < most ~/ 2) cut = most;
-      out.add(rest.substring(0, cut).trim());
-      rest = rest.substring(cut).trim();
-      if (out.length == 4 && rest.isNotEmpty) out[3] = _cut(out[3], most);
-    }
-    return out;
-  }
+  static List<String> pieces(String words, {int most = 3900}) => core.circlePieces(words, most);
 
   /// For a test: forgets what was asked and answered.
   @visibleForTesting

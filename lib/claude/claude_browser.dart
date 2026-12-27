@@ -14,6 +14,7 @@
 /// - Screenshots are kept in the task's own folder too, so Claude can send one to the thread (send_files).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -93,11 +94,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
   static const width = 1280, height = 800;
 
   /// The members this runs; the four optional ones stay off.
-  static const members = {
-    'navigate', 'screenshot', 'zoom', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'hover', //
-    'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'mouse_move', 'scroll', 'scroll_to', 'type', 'key', 'hold_key',
-    'wait', 'read_page', 'find', 'get_page_text', 'form_input', 'new_tab', 'list_tabs', 'switch_tab', 'close_tab',
-  };
+  static final members = Set<String>.unmodifiable(core.driverMembers());
 
   /// A Chrome, Chromium, Edge or Brave on this computer: CHROME_PATH where it is set, else the usual places; null where
   /// there is none.
@@ -370,10 +367,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
     }
   }
 
-  static String _clip(String s, int most) {
-    final t = s.replaceAll(RegExp(r'[\u0000-\u001f\u007f\u2028\u2029]+'), ' ').trim();
-    return t.length > most ? '${t.substring(0, most - 1)}…' : t;
-  }
+  static String _clip(String s, int most) => core.driverClip(s, most);
 
   /// The tabs as the browser has them: one a page opened adopted (and said, where [adoptAsOpened]), one closed let go.
   Future<void> _sync({bool adoptAsOpened = true}) async {
@@ -446,19 +440,12 @@ class ClaudeBrowser implements ClaudeBrowsing {
   /// A new_tab result says only the tab it opened ([opened]); list, switch and close say none ([changes] false), the
   /// next result saying any a page opened meanwhile.
   Map<String, Object?> _state({String? opened, bool changes = true}) {
-    final said = opened != null ? [opened] : (changes ? List.of(_opened) : const <String>[]);
-    _opened.removeWhere(said.contains);
-    final opens = [
-      for (final id in said)
-        if (_tabs.any((t) => t.id == id)) {'type': 'tab_opened', 'tab_id': id},
-    ];
-    return {
-      'type': 'browser_state',
-      'tabs': [
-        for (final t in _tabs.take(100)) {'tab_id': t.id, 'title': _clip(t.title, 300), 'url': _clip(t.url, 2000), if (identical(t, _active)) 'active': true},
-      ],
-      if (opens.isNotEmpty) 'state_changes': opens,
-    };
+    final state = core.driverState(
+      tabs: [for (final tab in _tabs) (id: tab.id, title: tab.title, url: tab.url)],
+      active: _active?.id, pending: _opened, opened: opened, changes: changes,
+    );
+    _opened..clear()..addAll(state.pending);
+    return jsonDecode(state.block) as Map<String, Object?>;
   }
 
   /// A successful result: [blocks] (text, or an image and text), with what happened meanwhile and the tabs.
@@ -481,6 +468,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
   Future<BrowserResult> _text(String text) => _ok([{'type': 'text', 'text': text}]);
 
   Future<BrowserResult> _run(String name, Map<String, Object?> input, _Tab tab) async {
+    final action = core.driverInput(name, jsonEncode(input));
     switch (name) {
       case 'new_tab':
         final t = await _newTab();
@@ -514,9 +502,8 @@ class ClaudeBrowser implements ClaudeBrowsing {
         return _zoom(tab, input);
       case 'left_click' || 'right_click' || 'middle_click' || 'double_click' || 'triple_click':
         final p = await _point(tab, input['target']);
-        final button = switch (name) { 'right_click' => 'right', 'middle_click' => 'middle', _ => 'left' };
-        final count = switch (name) { 'double_click' => 2, 'triple_click' => 3, _ => 1 };
-        final mods = _modifiers(input['modifiers']);
+        final button = action.button, count = action.clicks;
+        final mods = action.modifiers;
         await _move(tab, p.x, p.y, mods);
         for (var c = 1; c <= count; c++) {
           await _button(tab, 'mousePressed', p.x, p.y, button, c, mods);
@@ -553,9 +540,10 @@ class ClaudeBrowser implements ClaudeBrowsing {
         return _text('Dragged from ${from.what} to ${to.what}.');
       case 'scroll':
         final p = await _point(tab, input['target'], refs: false);
-        final n = (input['scroll_amount'] is num ? (input['scroll_amount'] as num).toInt() : 3).clamp(1, 10);
+        final n = action.scroll;
         final dir = '${input['scroll_direction'] ?? 'down'}';
-        final (dx, dy) = switch (dir) { 'up' => (0, -100 * n), 'left' => (-100 * n, 0), 'right' => (100 * n, 0), 'down' => (0, 100 * n), _ => throw _Fail('Error: scroll_direction must be up, down, left or right, not "$dir".') };
+        if (!action.validDirection) throw _Fail('Error: scroll_direction must be up, down, left or right, not "$dir".');
+        final dx = action.dx, dy = action.dy;
         await _move(tab, p.x, p.y, 0);
         await _cdp('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': p.x, 'y': p.y, 'deltaX': dx, 'deltaY': dy, 'modifiers': 0}, tab.session);
         await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -580,7 +568,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
       case 'key':
         final text = '${input['text'] ?? ''}'.trim();
         if (text.isEmpty) throw const _Fail('Error: No key was given.');
-        final repeat = (input['repeat'] is num ? (input['repeat'] as num).toInt() : 1).clamp(1, 100);
+        final repeat = action.repeat;
         for (var i = 0; i < repeat; i++) {
           for (final chord in text.split(RegExp(r'\s+'))) {
             await _press(tab, chord);
@@ -590,20 +578,20 @@ class ClaudeBrowser implements ClaudeBrowsing {
         return _text('Pressed $text${repeat > 1 ? ' $repeat times' : ''}.');
       case 'hold_key':
         final text = '${input['text'] ?? ''}'.trim();
-        final secs = (input['duration'] is num ? (input['duration'] as num).toDouble() : 1.0).clamp(0.0, 30.0);
-        await _press(tab, text, holdFor: Duration(milliseconds: (secs * 1000).round()));
+        final secs = action.seconds;
+        await _press(tab, text, holdFor: Duration(milliseconds: action.waitMs));
         await _settle(tab);
         return _text('Held $text for ${secs.toStringAsFixed(secs % 1 == 0 ? 0 : 1)} seconds.');
       case 'wait':
-        final secs = (input['duration'] is num ? (input['duration'] as num).toDouble() : 1.0).clamp(0.0, 30.0);
-        await Future<void>.delayed(Duration(milliseconds: (secs * 1000).round()));
+        final secs = action.seconds;
+        await Future<void>.delayed(Duration(milliseconds: action.waitMs));
         return _text('Waited ${secs.toStringAsFixed(secs % 1 == 0 ? 0 : 1)} seconds.');
       case 'read_page' || 'find':
         final find = name == 'find';
         final query = '${input['query'] ?? ''}'.trim();
         if (find && query.isEmpty) throw const _Fail('Error: find needs a query.');
         final filter = find ? 'all' : input['filter'];
-        final depth = find ? 1000 : (input['depth'] is num ? (input['depth'] as num).toInt() : 15).clamp(1, 1000);
+        final depth = action.depth;
         final ref = find ? null : input['ref'];
         final r = await _js(tab, '($_readJs)(${jsonEncode({'filter': filter, 'depth': depth, 'ref': ref, 'query': find ? query : null, 'most': 50000})})');
         if (r is! Map) throw const _Fail('Error: The page could not be read.');
@@ -669,23 +657,6 @@ class ClaudeBrowser implements ClaudeBrowsing {
         : 'Error: target must be {"type": "coordinate", "x": …, "y": …} here.');
   }
 
-  static int _modifiers(Object? m) {
-    final names = m is List ? m.map((x) => '$x') : '${m ?? ''}'.split(RegExp(r'[+\s,]+'));
-    var bits = 0;
-    for (final n in names) {
-      bits |= _modifierBit(n.toLowerCase().trim()) ?? 0;
-    }
-    return bits;
-  }
-
-  static int? _modifierBit(String n) => switch (n) {
-        'alt' || 'option' || 'opt' => 1,
-        'ctrl' || 'control' => 2,
-        'meta' || 'cmd' || 'command' || 'super' || 'win' || 'windows' => 4,
-        'shift' => 8,
-        _ => null,
-      };
-
   Future<void> _move(_Tab tab, double x, double y, int mods, {int buttons = 0}) async {
     await _cdp('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x, 'y': y, 'modifiers': mods, 'buttons': buttons, if (buttons == 1) 'button': 'left'}, tab.session);
   }
@@ -746,14 +717,8 @@ class ClaudeBrowser implements ClaudeBrowsing {
   /// [raw] as a URL to open: https where it says no scheme (http for this computer's own addresses, a dev server's);
   /// null for any scheme but http and https.
   static Uri? urlOf(String raw) {
-    var s = raw.trim();
-    final scheme = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):').firstMatch(s);
-    final hostPort = RegExp(r'^[\w.-]+:\d+(/|$|\?|#)').hasMatch(s);
-    if (scheme == null || hostPort) {
-      final host = s.split(RegExp(r'[:/?#]')).first.toLowerCase();
-      final local = host == 'localhost' || host == '127.0.0.1' || host == '0.0.0.0' || host.endsWith('.localhost') || s.startsWith('[::1]');
-      s = '${local ? 'http' : 'https'}://$s';
-    }
+    final s = core.driverAddress(raw);
+    if (s == null) return null;
     final u = Uri.tryParse(s);
     if (u == null || (u.scheme != 'http' && u.scheme != 'https') || u.host.isEmpty) return null;
     return u;
@@ -780,10 +745,10 @@ class ClaudeBrowser implements ClaudeBrowsing {
     final region = input['region'];
     if (region is! List || region.length != 4 || region.any((v) => v is! num)) throw const _Fail('Error: region must be [x0, y0, x1, y1] in viewport pixels.');
     final v = [for (final n in region) (n as num).toDouble()];
-    final x0 = v[0].clamp(0.0, width.toDouble()), y0 = v[1].clamp(0.0, height.toDouble()), x1 = v[2].clamp(0.0, width.toDouble()), y1 = v[3].clamp(0.0, height.toDouble());
-    if (x1 - x0 < 1 || y1 - y0 < 1) throw _Fail('Error: The region [${region.join(', ')}] is empty within the $width×$height viewport.');
-    final w = x1 - x0, h = y1 - y0;
-    final scale = math.min(8.0, math.min(width / w, height / h));
+    final zoom = core.driverZoom(v);
+    if (zoom == null) throw _Fail('Error: The region [${region.join(', ')}] is empty within the $width×$height viewport.');
+    final x0 = zoom.x, y0 = zoom.y, w = zoom.width, h = zoom.height, scale = zoom.scale;
+    final x1 = x0 + w, y1 = y0 + h;
     // The clip is in the page's own coordinates: where the viewport is scrolled to, added.
     final m = await _cdp('Page.getLayoutMetrics', const {}, tab.session);
     final vp = (m['cssVisualViewport'] ?? m['visualViewport']) as Map? ?? const {};
@@ -868,144 +833,25 @@ class ClaudeBrowser implements ClaudeBrowsing {
 
   /// Presses [chord] ("Enter", "ctrl+a", "shift+Tab", "a"), held for [holdFor] where given.
   Future<void> _press(_Tab tab, String chord, {Duration? holdFor}) async {
-    final c = chord.trim();
-    if (c.isEmpty) return;
-    final parts = c == '+'
-        ? ['+']
-        : c.endsWith('++')
-            ? [...c.substring(0, c.length - 2).split('+'), '+']
-            : c.split('+');
-    final keyName = parts.last.trim();
-    var mods = 0;
-    final held = <({String key, String code, int keyCode, String? text, int bit})>[];
-    for (final m in parts.take(parts.length - 1)) {
-      final bit = _modifierBit(m.trim().toLowerCase());
-      final k = _keyOf(m.trim());
-      if (bit == null || k == null) throw _Fail('Error: "$m" in "$chord" is not a modifier; use ctrl, shift, alt or meta.');
-      mods |= bit;
-      held.add((key: k.key, code: k.code, keyCode: k.keyCode, text: null, bit: bit));
+    final events = core.driverChord(chord, PlatformInfo.isMacOS);
+    if (events.error case final words?) throw _Fail(words);
+    Future<void> send(String event) async {
+      await _cdp('Input.dispatchKeyEvent', jsonDecode(event) as Map<String, Object?>, tab.session);
     }
-    final k = _keyOf(keyName);
-    if (k == null) {
-      throw _Fail('Error: "$keyName" is not a key this browser knows. Use names such as Enter, Tab, Escape, Backspace, Delete, ArrowDown, PageDown, Home, F5 or a single character.');
+    for (final event in events.down) {
+      await send(event);
     }
-    var key = k.key;
-    String? text = k.text;
-    if (mods & 8 != 0 && text != null && RegExp(r'^[a-z]$').hasMatch(text)) key = text = text.toUpperCase();
-    // A shortcut: on a Mac the editing ones are commands to the page (as Chrome's own keyboard does), and elsewhere
-    // the Mac's command key is control.
-    final commands = <String>[];
-    if (mods & (2 | 4) != 0 && k.code.startsWith('Key')) {
-      if (PlatformInfo.isMacOS) {
-        final command = switch (k.code) {
-          'KeyA' => 'selectAll',
-          'KeyC' => 'copy',
-          'KeyX' => 'cut',
-          'KeyV' => 'paste',
-          'KeyZ' => mods & 8 != 0 ? 'redo' : 'undo',
-          'KeyY' => 'redo',
-          _ => null,
-        };
-        if (command != null) commands.add(command);
-      } else if (mods & 4 != 0) {
-        mods = (mods & ~4) | 2;
-      }
-    }
-    if (mods & (1 | 2 | 4) != 0) text = null;
-    var down = 0;
-    for (final h in held) {
-      down |= h.bit;
-      await _cdp('Input.dispatchKeyEvent', {'type': 'rawKeyDown', 'key': h.key, 'code': h.code, 'windowsVirtualKeyCode': h.keyCode, 'modifiers': down}, tab.session);
-    }
-    await _cdp('Input.dispatchKeyEvent', {
-      'type': text != null ? 'keyDown' : 'rawKeyDown',
-      'key': key,
-      'code': k.code,
-      'windowsVirtualKeyCode': k.keyCode,
-      'modifiers': mods,
-      'text': ?text,
-      'unmodifiedText': ?text,
-      if (commands.isNotEmpty) 'commands': commands,
-    }, tab.session);
-    if (holdFor != null && holdFor > Duration.zero) {
-      // As a held key does: it repeats, about thirty times a second after the first half second.
+    if (holdFor != null && holdFor > Duration.zero && events.repeat != null) {
       final end = DateTime.now().add(holdFor);
       await Future<void>.delayed(holdFor < const Duration(milliseconds: 500) ? holdFor : const Duration(milliseconds: 500));
       while (DateTime.now().isBefore(end) && _ws != null) {
-        await _cdp('Input.dispatchKeyEvent', {
-          'type': text != null ? 'keyDown' : 'rawKeyDown',
-          'key': key,
-          'code': k.code,
-          'windowsVirtualKeyCode': k.keyCode,
-          'modifiers': mods,
-          'autoRepeat': true,
-          'text': ?text,
-          'unmodifiedText': ?text,
-        }, tab.session);
+        await send(events.repeat!);
         await Future<void>.delayed(const Duration(milliseconds: 33));
       }
     }
-    await _cdp('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': key, 'code': k.code, 'windowsVirtualKeyCode': k.keyCode, 'modifiers': mods}, tab.session);
-    for (final h in held.reversed) {
-      down &= ~h.bit;
-      await _cdp('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': h.key, 'code': h.code, 'windowsVirtualKeyCode': h.keyCode, 'modifiers': down}, tab.session);
+    for (final event in events.up) {
+      await send(event);
     }
-  }
-
-  /// A key by its name ("Enter", "ArrowDown", "F5", "space") or its character; null where there is none.
-  static ({String key, String code, int keyCode, String? text})? _keyOf(String name) {
-    if (name.isEmpty) return null;
-    final n = name.toLowerCase();
-    final named = switch (n) {
-      'enter' || 'return' => ('Enter', 'Enter', 13, '\r'),
-      'tab' => ('Tab', 'Tab', 9, null),
-      'escape' || 'esc' => ('Escape', 'Escape', 27, null),
-      'backspace' => ('Backspace', 'Backspace', 8, null),
-      'delete' || 'del' => ('Delete', 'Delete', 46, null),
-      'arrowup' || 'up' => ('ArrowUp', 'ArrowUp', 38, null),
-      'arrowdown' || 'down' => ('ArrowDown', 'ArrowDown', 40, null),
-      'arrowleft' || 'left' => ('ArrowLeft', 'ArrowLeft', 37, null),
-      'arrowright' || 'right' => ('ArrowRight', 'ArrowRight', 39, null),
-      'home' => ('Home', 'Home', 36, null),
-      'end' => ('End', 'End', 35, null),
-      'pageup' || 'page_up' => ('PageUp', 'PageUp', 33, null),
-      'pagedown' || 'page_down' => ('PageDown', 'PageDown', 34, null),
-      'insert' => ('Insert', 'Insert', 45, null),
-      'space' || 'spacebar' => (' ', 'Space', 32, ' '),
-      'capslock' => ('CapsLock', 'CapsLock', 20, null),
-      'shift' => ('Shift', 'ShiftLeft', 16, null),
-      'ctrl' || 'control' => ('Control', 'ControlLeft', 17, null),
-      'alt' || 'option' || 'opt' => ('Alt', 'AltLeft', 18, null),
-      'meta' || 'cmd' || 'command' || 'super' || 'win' || 'windows' => ('Meta', 'MetaLeft', 91, null),
-      _ => null,
-    };
-    if (named != null) return (key: named.$1, code: named.$2, keyCode: named.$3, text: named.$4);
-    final f = RegExp(r'^f([1-9]|1[0-2])$').firstMatch(n);
-    if (f != null) {
-      final i = int.parse(f.group(1)!);
-      return (key: 'F$i', code: 'F$i', keyCode: 111 + i, text: null);
-    }
-    if (name.runes.length != 1) return null;
-    if (RegExp(r'^[a-zA-Z]$').hasMatch(name)) {
-      return (key: name, code: 'Key${name.toUpperCase()}', keyCode: name.toUpperCase().codeUnitAt(0), text: name);
-    }
-    if (RegExp(r'^[0-9]$').hasMatch(name)) return (key: name, code: 'Digit$name', keyCode: name.codeUnitAt(0), text: name);
-    final p = switch (name) {
-      '-' => ('Minus', 189),
-      '=' => ('Equal', 187),
-      '[' => ('BracketLeft', 219),
-      ']' => ('BracketRight', 221),
-      r'\' => ('Backslash', 220),
-      ';' => ('Semicolon', 186),
-      "'" => ('Quote', 222),
-      ',' => ('Comma', 188),
-      '.' => ('Period', 190),
-      '/' => ('Slash', 191),
-      '`' => ('Backquote', 192),
-      ' ' => ('Space', 32),
-      _ => ('', 0),
-    };
-    return (key: name, code: p.$1, keyCode: p.$2, text: name);
   }
 
   /// The page as read_page and find give it: the elements it shows, each with its role, name and reference, nested as

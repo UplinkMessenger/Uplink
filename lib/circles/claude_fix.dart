@@ -23,6 +23,7 @@
 /// the site, the Mac, Windows and Linux, and main moved to the version commit. Same who and where as a fix.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -127,11 +128,11 @@ class ClaudeFixer extends ChangeNotifier {
   /// on a stale sign-in although the circle's key was set: "I have the anthropic key set and plenty of credits".
   static bool notSignedIn(ClaudeRunResult r) {
     final said = '${r.out}\n${r.err}';
-    return said.contains('Not logged in') || said.contains('authentication_error') || said.contains('OAuth access token') || said.contains('Invalid API key') || said.contains('API Error: 401');
+    return core.circleSignInFailed(said);
   }
 
   /// How long one fix may run before it is stopped.
-  static const most = Duration(minutes: 60);
+  static final most = Duration(milliseconds: core.circleTools(false).limitMs);
 
   /// Whether this device can fix from chat at all: a computer, not a browser or phone.
   static bool get canHere => !PlatformInfo.isWeb && (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows);
@@ -147,15 +148,8 @@ class ClaudeFixer extends ChangeNotifier {
     try {
       raw = await store.read(_name(seed));
     } catch (_) {}
-    var s = ClaudeFixSetup(on: !assistant.isCodex);
-    try {
-      if (raw != null && raw.isNotEmpty) {
-        final data = jsonDecode(raw);
-        if (data is Map && (!assistant.isCodex || data['on'] is bool)) s = ClaudeFixSetup.fromJson(data);
-      }
-    } catch (_) {
-    }
-    return _setups[seed] = s;
+    final data = core.circleFixSetup(assistant.who, raw ?? '');
+    return _setups[seed] = ClaudeFixSetup.fromJson(jsonDecode(data));
   }
 
   Future<void> keep(String seed, ClaudeFixSetup s) async {
@@ -178,32 +172,10 @@ class ClaudeFixer extends ChangeNotifier {
 
   // --- what is asked -------------------------------------------------------------------------------------------
 
-  static final _fix = RegExp(r'^fix\b[:,]?\s*', caseSensitive: false);
-
-  /// What [m] asks to be fixed: its words after "@Claude fix"; null where it asks nothing of the kind.
-  static String? fixOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) {
-    final q = AssistantCircle(assistant).question(m, id: id);
-    final f = _fix.firstMatch(q);
-    if (f == null) return null;
-    final rest = q.substring(f.end).trim();
-    return rest.isEmpty && m.reply == null ? null : rest;
-  }
-
-  /// Whether [m] says to stop the fix under way.
-  static bool stops(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => RegExp(r'^stop\b', caseSensitive: false).hasMatch(AssistantCircle(assistant).question(m, id: id));
-
-  static final _land = RegExp(r'^(land|merge|commit)( (it|them|all|everything|(all |the |your )?(fixes|worktrees|branches|work)))?( (to|into|onto|on) main)?[.!]*$', caseSensitive: false);
-  static final _release = RegExp(r'^(release|ship)( (it|now|uplink|a new version|v?(\d+\.\d+\.\d+)))?( now)?[.!]*$', caseSensitive: false);
-
-  /// Whether [m] says to put every fix on main: "@Claude land", "@Claude merge the fixes", "@Claude commit them to main".
-  static bool lands(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => _land.hasMatch(AssistantCircle(assistant).question(m, id: id).trim());
-
-  /// What [m] says to release: '' for the next version, the version where it names one ("@Claude release 0.12.95");
-  /// null where it asks no release.
-  static String? releaseOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) {
-    final r = _release.firstMatch(AssistantCircle(assistant).question(m, id: id).trim());
-    return r == null ? null : (r.group(4) ?? '');
-  }
+  static String? fixOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => AssistantCircle(assistant).prompt(m, id: id).fix;
+  static bool stops(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => AssistantCircle(assistant).prompt(m, id: id).stop;
+  static bool lands(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => AssistantCircle(assistant).prompt(m, id: id).land;
+  static String? releaseOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => AssistantCircle(assistant).prompt(m, id: id).release;
 
   /// The fix under way: what it is for, and how to stop it.
   ({String what, String branch, void Function() kill})? _now;
@@ -219,38 +191,34 @@ class ClaudeFixer extends ChangeNotifier {
   /// not allowed). [say] writes Claude's words in the chat as Claude (ClaudeHost.say).
   Future<bool> take(HangoutRoom room, Circle c, HangoutMessage m, {required String me, required Future<void> Function(String words) say}) async {
     final id = AssistantCircle(assistant).idOf(c);
-    final stop = stops(m, id: id, assistant: assistant);
-    final land = !stop && lands(m, id: id, assistant: assistant);
-    final release = stop || land ? null : releaseOf(m, id: id, assistant: assistant);
-    final what = stop || land || release != null ? null : fixOf(m, id: id, assistant: assistant);
-    if (!stop && !land && release == null && what == null) return false;
+    final prompt = AssistantCircle(assistant).prompt(m, id: id);
+    core.CircleFixPlan decide(String raw) => core.circleFixPlan(who: assistant.who, prompt: prompt, raw: raw,
+        policy: (computer: computer ?? canHere, space: room.channel.seed, me: me, owner: c.manifest.ownerId,
+          from: m.from, name: m.name, working: _now != null));
+    final first = decide('');
+    if (first.action == 'question') return false;
     final where = AssistantCircle(assistant).hostNameOf(c).isEmpty ? 'the device I answer from' : AssistantCircle(assistant).hostNameOf(c);
-    if (!(computer ?? canHere)) {
+    if (first.action == 'computer') {
       await say('I can only change Uplink\'s code from a computer, and I answer from $where. Set $_who up from a Mac, Windows or Linux computer that the circle\'s owner uses, and ask me there.');
       return true;
     }
     final s = await setupFor(c.seed);
-    if (!s.on || (assistant.isCodex && me != c.manifest.ownerId)) {
+    final plan = decide(jsonEncode(s.toJson()));
+    if (plan.action == 'off') {
       await say('Fixes from chat are off on $where. Its owner can turn them on there, in Circle settings › Plugins › $_who › Fixes from chat.');
       return true;
     }
-    if (s.space.isNotEmpty && room.channel.seed != s.space) {
+    if (plan.action == 'space') {
       final named = c.spaces.where((x) => x.seed == s.space).firstOrNull?.name;
       await say('I take fixes in ${named == null ? 'another space' : '#$named'} only.');
       return true;
     }
-    if (m.from != me && m.from != c.manifest.ownerId && !s.allowed.contains(m.from)) {
-      final name = m.name.trim().isEmpty ? 'Someone' : m.name.trim();
-      final asked = {...s.asked}..remove(m.from);
-      asked[m.from] = name;
-      while (asked.length > 10) {
-        asked.remove(asked.keys.first);
-      }
-      await keep(c.seed, s.copyWith(asked: asked));
+    if (plan.action == 'ask') {
+      await keep(c.seed, ClaudeFixSetup.fromJson(jsonDecode(plan.setup!)));
       await say('Only the circle\'s owner can ask me to change Uplink\'s code. If this is one of your own devices, allow it on $where, in Circle settings › Plugins › $_who › Fixes from chat.');
       return true;
     }
-    if (stop) {
+    if (plan.action == 'stop' || plan.action == 'idle') {
       final now = _now;
       if (now == null) {
         await say('I\'m not working on anything.');
@@ -260,16 +228,17 @@ class ClaudeFixer extends ChangeNotifier {
       }
       return true;
     }
-    if (_now != null) {
+    if (plan.action == 'busy') {
       await say('I\'m still on "${_now!.what}". Ask again when it\'s done, or say @$_who stop.');
       return true;
     }
-    if (land) {
-      unawaited(_landIt(c, s, say));
-    } else if (release != null) {
-      unawaited(_releaseIt(c, s, release, say));
-    } else {
-      unawaited(_fixIt(room, c, m, s, what!, say));
+    switch (plan.action) {
+      case 'land':
+        unawaited(_landIt(c, s, say));
+      case 'release':
+        unawaited(_releaseIt(c, s, prompt.release!, say));
+      case 'fix':
+        unawaited(_fixIt(room, c, m, s, prompt.fix!, say));
     }
     return true;
   }
@@ -277,7 +246,7 @@ class ClaudeFixer extends ChangeNotifier {
   /// Lets [id] ask for fixes in the circle [seed], and takes it off the refused.
   Future<void> allow(String seed, String id, {bool on = true}) async {
     final s = await setupFor(seed);
-    await keep(seed, s.copyWith(allowed: on ? {...s.allowed, id}.toList() : ([...s.allowed]..remove(id))));
+    await keep(seed, s.copyWith(allowed: core.circleFixAllow(ids: s.allowed, id: id, on: on)));
   }
 
   // --- where Uplink's code is ------------------------------------------------------------------------------------
@@ -348,10 +317,9 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   Future<void> _fixIt(HangoutRoom room, Circle c, HangoutMessage m, ClaudeFixSetup s, String what, Future<void> Function(String words) say) async {
-    final id = m.id.replaceAll(RegExp(r'[^0-9A-Za-z]'), '').padRight(6, '0').substring(0, 6).toLowerCase();
-    final branch = '$_id/fix-$id';
-    final title = what.isEmpty ? (m.reply?.text ?? 'the message above') : what;
-    final short = title.length > 60 ? '${title.substring(0, 59)}…' : title;
+    core.CircleWork work(String repo) => core.circleWork(who: assistant.who, id: m.id, what: what, reply: m.reply?.text, repo: repo);
+    final job = work('');
+    final branch = job.branch, short = job.title;
     var killed = false;
     void Function() stop = () => killed = true;
     _now = (what: short, branch: branch, kill: () => stop());
@@ -359,7 +327,7 @@ class ClaudeFixer extends ChangeNotifier {
     try {
       final repo = await repoFor(c.seed, s, say);
       if (repo == null || killed) return;
-      final dir = '$repo/.$_id/worktrees/$_id-fix-$id';
+      final dir = work(repo).dir;
       final base = await run('git', ['-C', repo, 'rev-parse', 'HEAD'], repo).done;
       final add = await run('git', ['-C', repo, 'worktree', 'add', '-b', branch, dir, 'HEAD'], repo).done;
       if (base.code != 0 || add.code != 0) {
@@ -568,16 +536,13 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   /// How long a release may run before it is stopped: the suite, four builds and the uploads.
-  static const releaseMost = Duration(hours: 3);
+  static final releaseMost = Duration(milliseconds: core.circleTools(true).limitMs);
 
   /// The least a release may spend, in US dollars, whatever a fix may.
   static const releaseBudget = 50.0;
 
   /// The version after [pubspec]'s: its last number one up. Null where it names none.
-  static String? nextVersion(String pubspec) {
-    final v = RegExp(r'^version:\s*(\d+)\.(\d+)\.(\d+)', multiLine: true).firstMatch(pubspec);
-    return v == null ? null : '${v[1]}.${v[2]}.${int.parse(v[3]!) + 1}';
-  }
+  static String? nextVersion(String pubspec) => core.circleNextVersion(pubspec);
 
   Future<void> _releaseIt(Circle c, ClaudeFixSetup s, String asked, Future<void> Function(String words) say) async {
     var killed = false;
@@ -660,17 +625,10 @@ class ClaudeFixer extends ChangeNotifier {
 
   /// What Claude Code may do for a release: what a fix may, git and flutter in full, the release scripts and GitHub's
   /// runs. Not the deploy scripts on their own, and not a push from the checkout (origin is the public snapshot).
-  static const releaseAllowed = [
-    ...allowed,
-    'Bash(git:*)', 'Bash(flutter:*)', 'Bash(cd:*)', 'Bash(cp:*)', 'Bash(mkdir:*)', 'Bash(diff:*)', 'Bash(cmp:*)', 'Bash(ps:*)', 'Bash(cat:*)', 'Bash(shasum:*)', 'Bash(sleep:*)',
-    'Bash(curl -s:*)', 'Bash(curl -sS:*)', 'Bash(curl -fsS:*)',
-    'Bash(gh workflow run:*)', 'Bash(gh run:*)', 'Bash(gh release view:*)',
-    'Bash(node tool/release/release.mjs:*)', 'Bash(node tool/release/release-web.mjs:*)', 'Bash(node tool/release/release-mac.mjs:*)', 'Bash(node tool/release/release-linux.mjs:*)',
-    'Bash(node tool/release/release-windows.mjs:*)', 'Bash(node tool/release/release-github.mjs:*)', 'Bash(node tool/release/publish-source.mjs:*)',
-  ];
+  static final releaseAllowed = List<String>.unmodifiable(core.circleTools(true).allowed);
 
   /// What a release may never do.
-  static const releaseDenied = ['Bash(git push:*)', 'Bash(git push --force:*)', 'Bash(git reset --hard:*)', 'Bash(git clean:*)', 'Bash(node tool/deploy-:*)', 'Bash(rm -rf /:*)', 'Bash(rm -rf ~:*)', 'WebFetch'];
+  static final releaseDenied = List<String>.unmodifiable(core.circleTools(true).denied);
 
   static const releaseSystem = 'You are releasing Uplink, asked for in Uplink\'s own chat by the circle\'s owner. '
       'Never push to the checkout\'s origin (Satellite-im/Uplink, a public snapshot) and never force-push anything; the only push is to InfamousVague/glyph, as the steps say. '
@@ -699,15 +657,10 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   /// What Claude Code may do: read and change files, run flutter and dart, and git short of pushing.
-  static const allowed = [
-    'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite',
-    'Bash(flutter test:*)', 'Bash(flutter analyze:*)', 'Bash(flutter pub get:*)', 'Bash(dart:*)',
-    'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)', 'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(git restore:*)', 'Bash(git grep:*)',
-    'Bash(ls:*)', 'Bash(grep:*)', 'Bash(rg:*)', 'Bash(find:*)', 'Bash(head:*)', 'Bash(tail:*)', 'Bash(wc:*)', 'Bash(sed -n:*)',
-  ];
+  static final allowed = List<String>.unmodifiable(core.circleTools(false).allowed);
 
   /// What it may never do, whatever it is asked.
-  static const denied = ['Bash(git push:*)', 'Bash(git checkout main:*)', 'Bash(git reset --hard:*)', 'Bash(node:*)', 'Bash(curl:*)', 'WebFetch'];
+  static final denied = List<String>.unmodifiable(core.circleTools(false).denied);
 
   static String systemFor(String branch) =>
       'You are fixing Uplink, asked for in Uplink\'s own chat by the circle\'s owner. Work only in this worktree, on the branch $branch, which is already checked out. '
@@ -827,22 +780,13 @@ class _CircleShell extends ClaudeShell {
   final bool release;
   void Function()? _kill;
 
-  Iterable<String> get prefixes => (release ? ClaudeFixer.releaseAllowed : ClaudeFixer.allowed)
-      .where((s) => s.startsWith('Bash(')).map((s) => s.substring(5, s.length - 3));
+  Iterable<String> get prefixes => core.circleTools(release).prefixes;
 
   @override
   Future<({int code, String out})> run(String command) async {
     const refused = (code: 1, out: 'This command is unavailable in circle chat.');
-    if (RegExp(r'[;&|<>\n\r$]').hasMatch(command) || command.contains(String.fromCharCode(96))) return refused;
-    final args = RegExp(r'''(?:"[^"]*"|'[^']*'|[^\s"']+)''').allMatches(command).map((m) {
-      final word = m[0]!;
-      return word.startsWith('"') || word.startsWith("'") ? word.substring(1, word.length - 1) : word;
-    }).toList();
-    if (args.isEmpty) return refused;
-    final words = args.join(' ');
-    if (!prefixes.any((p) => words == p || words.startsWith('$p '))) return refused;
-    if (args.first == 'git' && args.any({'push', 'clean', 'reset', 'checkout', 'switch'}.contains)) return refused;
-    if (args.first == 'find' && args.any((a) => a.startsWith('-exec') || a == '-delete')) return refused;
+    final args = core.circleArguments(command, release);
+    if (args == null) return refused;
     final job = launch(args.first, args.sublist(1), dir);
     _kill = job.kill;
     try {
