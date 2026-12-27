@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart';
 
 import 'ai/recap_host.dart';
@@ -118,7 +119,12 @@ class AppCore
   final Timer Function(Duration, void Function())? _timer;
 
   /// It wakes where it was made, whoever asked last.
-  static Timer Function(Duration, void Function()) _timersOf(Zone zone) => (after, then) => zone.run(() => Timer(after, then));
+  static Timer Function(Duration, void Function()) _timersOf(Zone zone) =>
+      (after, then) => debugTimer?.call(zone, after, then) ?? zone.run(() => Timer(after, then));
+
+  /// For tests, which rest its alarm when they are over (test/support/core_alarms.dart).
+  @visibleForTesting
+  static Timer Function(Zone zone, Duration after, void Function() then)? debugTimer;
   String _me = '';
 
   /// For a test: it ends as with the app, whose choices are begun with anew by the next.
