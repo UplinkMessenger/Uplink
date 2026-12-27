@@ -1,5 +1,6 @@
 // Builds the Android app: its signing, its Android libraries and the native code it carries, for arm64 phones alone.
-// The Rust libraries are taken from build/, where tool/build/build-p2p.sh and tool/build/build-update.sh leave them.
+// The library of native/p2p is taken from build/, where tool/build/build-p2p.sh leaves it. Flutter builds the core
+// (native/core) and puts it in by itself.
 import java.util.Properties
 
 plugins {

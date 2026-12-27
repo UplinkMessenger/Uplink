@@ -25,6 +25,17 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.17.0', '2026-12-27', [
+    'In the apps for computers and Android, links to Notion, Sentry, Vercel, Expo, Linear, Figma and GitHub now show the page, issue or build itself, and how it stands.',
+    'Change a status or take an issue in Notion, Linear and Sentry without leaving the chat, and comment in Notion and Linear. Add your accounts under Settings › Work apps.',
+    'Pick how work links look: a ledger with a line for each, or a working card with everything in view.',
+    'Uplink checks every few minutes that your other apps still answer, and gets a lost connection back by itself. See how each one stands in Settings › Connections.',
+    'Sign in to another app on your computer and your Android phone sets it up too, even if you had switched it off there before.',
+    'On an Android phone, approve Discord in Discord\'s own app, and link WhatsApp with an eight-letter code. For Signal, your computer shows the code to scan.',
+    'The icons on your rail are larger, so they are easier to tell apart.',
+    'Screens say less and are easier to press: a whole row works, not only its button, and things stay where they are.',
+    'Friends\' messages, circles and spaces run on a new engine, built so that long chats and busy spaces hold up the screen less.',
+  ]),
   ReleaseNotes('0.16.6', '2026-12-25', [
     'Telegram has its current logo in the Connect ring.',
   ]),

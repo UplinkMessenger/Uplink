@@ -59,6 +59,10 @@ description = "The WebSocket handshake's sample nonce (RFC 6455), and placeholde
 regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==''', '''^(?:0123456789abcdef){2,}$''', '''^(?:ntn_)?abcdefghijklmnop''']
 
 [[allowlists]]
+description = "The secret two keys share in RFC 7748's example (6.1)"
+regexes = ['''^4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742$''']
+
+[[allowlists]]
 description = "The public key an app names itself by to the relay, in the relay API's pages and their sample values"
 targetRules = ["generic-api-key"]
 regexTarget = "line"
@@ -82,7 +86,13 @@ paths = [
   '''(?:^|/)(?:test|tests|integration_test)/''',
   '''(?:_test\.(?:dart|mjs|go)|\.test\.ts|\.t\.sol|/tests\.rs)$''',
   '''(?:^|/)tool/(?:vectors/)?desk_vectors\.mjs$''', # writes test/desk_vectors.json, from keys fixed for it
+  '''(?:^|/)vectors/[^/]+\.json$''', # what the core is held to (native/core/vectors)
 ]
+
+[[allowlists]]
+description = "In the core's vectors: numbers made from made-up chats, after the word discord, and what a made-up wallet signs to join WalletConnect"
+targetRules = ["discord-client-secret", "jwt"]
+paths = ['''(?:^|/)vectors/(?:list|money)_v1\.json$''']
 
 [[allowlists]]
 description = "Sealed text in the desktop link's test vectors, which begins as a Grafana key does"
