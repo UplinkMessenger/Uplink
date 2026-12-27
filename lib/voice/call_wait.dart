@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 
 import '../inbox/discord_voice.dart' show DiscordVoiceRoute;
 import 'package:uplink_voice/rtc.dart' show PeerLink;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'voice.dart';
 
 @immutable
@@ -28,44 +29,49 @@ class CallWait {
 
   /// How long after coming in the microphone is still said to be starting where nothing has been heard from it. Its
   /// level is not read while the app is out of sight, so it may never be said to have started: the line goes anyway.
-  static const micPatience = Duration(seconds: 8);
+  static final micPatience = Duration(milliseconds: core.callPatience());
 
   /// What [s] is waiting for now; null when it is through, and for a call nothing is bringing in.
   ///
   /// [joining]: this call is being come into (Voice.joining), which is what makes a call not yet joined one that is
   /// connecting. [links]: how the way through to each person stands (RtcMedia.links). [micLive]: the microphone has
   /// been heard (RtcMedia.micLive). [nameOf] names the one person still being reached.
-  static CallWait? of(VoiceSession s, {required bool joining, Map<String, PeerLink> links = const {}, bool micLive = true, DateTime? now, String Function(String id)? nameOf}) {
-    final discord = s.route is DiscordVoiceRoute;
-    if (!s.joined) {
-      if (!joining) return null;
-      if (discord && s.step != JoinStep.microphone) return const CallWait('Connecting…', 'Joining Discord voice');
-      return CallWait('Connecting…', switch (s.step) {
-        JoinStep.room => 'Reaching the relay server',
-        JoinStep.microphone => 'Starting the microphone',
-        JoinStep.relay || JoinStep.done => 'Joining the call',
-      });
-    }
-    // Out of the room until the relay server is back; whoever was connected is still heard.
-    if (s.reconnecting) return const CallWait('Reconnecting…', 'The relay server was lost');
-    // Others are here and nobody can be heard yet. With anyone through, each face says how its own way stands
-    // (LinkBadge) and the call as a whole is connected.
-    final waiting = [for (final id in s.members.keys) if (links[id] == PeerLink.connecting || links[id] == PeerLink.reconnecting) id];
-    final through = s.members.keys.any((id) => links[id] == PeerLink.connected || links[id] == PeerLink.poor);
-    // Discord already admitted us. Each link is to the helper on this
-    // computer. A failed link will be retried by the session.
-    if (discord && !through && s.members.isNotEmpty) {
-      final retrying = s.members.keys.any((id) => links[id] == PeerLink.failed || links[id] == PeerLink.reconnecting);
-      return retrying ? const CallWait('Reconnecting…', 'Retrying Discord audio') : const CallWait('Connecting…', 'Setting up Discord audio');
-    }
-    if (waiting.isNotEmpty && !through) {
-      final again = waiting.every((id) => links[id] == PeerLink.reconnecting);
-      final who = waiting.length == 1 ? (nameOf?.call(waiting.single) ?? '').trim() : '';
-      return CallWait(again ? 'Reconnecting…' : 'Connecting…', waiting.length > 1 ? 'Reaching ${waiting.length} people' : (who.isEmpty ? 'Reaching the other person' : 'Reaching $who'));
-    }
-    final since = s.since;
-    if (!micLive && since != null && (now ?? DateTime.now()).difference(since) < micPatience) return const CallWait('Connecting…', 'Starting the microphone');
-    return null;
+  static CallWait? of(
+    VoiceSession s, {
+    required bool joining,
+    Map<String, PeerLink> links = const {},
+    bool micLive = true,
+    DateTime? now,
+    String Function(String id)? nameOf,
+  }) {
+    final stage = s.joined
+        ? core.CallStage.joined
+        : !joining
+        ? core.CallStage.left
+        : switch (s.step) {
+            JoinStep.room => core.CallStage.before,
+            JoinStep.microphone => core.CallStage.microphone,
+            JoinStep.relay || JoinStep.done => core.CallStage.relay,
+          };
+    final it = core.callWait(
+      stage: stage,
+      lost: s.reconnecting,
+      discord: s.route is DiscordVoiceRoute,
+      mic: micLive || s.since == null ? null : (now ?? DateTime.now()).difference(s.since!).inMilliseconds,
+      people: [for (final id in s.members.keys) (id: id, way: links[id] == null ? null : core.WaitLink.values.byName(links[id]!.name))],
+    );
+    if (it == null) return null;
+    final who = it.who.length == 1 ? (nameOf?.call(it.who.single) ?? '').trim() : '';
+    final detail = switch (it.what) {
+      core.WaitFor.space => 'Reaching the relay server',
+      core.WaitFor.microphone => 'Starting the microphone',
+      core.WaitFor.relay => 'Joining the call',
+      core.WaitFor.back => 'The relay server was lost',
+      core.WaitFor.discord => 'Joining Discord voice',
+      core.WaitFor.discordAudio => it.again ? 'Retrying Discord audio' : 'Setting up Discord audio',
+      core.WaitFor.people => it.who.length > 1 ? 'Reaching ${it.who.length} people' : (who.isEmpty ? 'Reaching the other person' : 'Reaching $who'),
+    };
+    return CallWait(it.again ? 'Reconnecting…' : 'Connecting…', detail);
   }
 
   @override

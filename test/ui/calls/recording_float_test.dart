@@ -22,6 +22,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/spotify_stand_ins.dart' show FakeHub, FakeRoute, FakeMedia;
 import '../../support/voice_files.dart';
 
 /// The recording over the app (lib/ui/calls/recording_float.dart). Pictures in build/themes/recording.
@@ -470,9 +471,14 @@ void main() {
   // GMFB-42: a recording that takes cameras and shared screens asks for both, in the same one answer.
   testWidgets('someone else\'s recording asks for the voice, or for voice and video where it takes pictures', (tester) async {
     final v = Voice.instance;
-    final s = v.session = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: _NoMedia(), name: 'Matt');
+    final hub = FakeHub(), room = VoiceChannel.make('Lounge');
+    final s = v.session = VoiceSession(channel: room, route: FakeRoute(hub, 'me'), media: FakeMedia(), name: 'Matt');
+    final recorder = VoiceSession(channel: room, route: FakeRoute(hub, 'kev'), media: FakeMedia(), name: 'Kevin');
     addTearDown(() => v.session = null);
-    s.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-1', recordingDestination: '');
+    await s.join();
+    await recorder.join();
+    await recorder.setRecording('rec-1');
+    await tester.pump();
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const Align(alignment: Alignment.topCenter, child: RecordingBanner()), AppState());
     expect(find.textContaining('Include your voice?'), findsOneWidget);
@@ -482,9 +488,7 @@ void main() {
     expect(find.textContaining('your voice is in it'), findsOneWidget);
     expect(s.pictured, isEmpty, reason: 'a yes to the voice is not one to the picture');
 
-    s.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-2', recordsVideo: true, recordingDestination: 'Band › Takes › Recordings');
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    s.notifyListeners();
+    await recorder.setRecording('rec-2', video: true, destination: 'Band › Takes › Recordings');
     await tester.pump();
     expect(find.textContaining('Include your voice and video?'), findsOneWidget);
     expect(find.textContaining('current and future circle members in Band › Takes › Recordings'), findsOneWidget);
@@ -498,6 +502,8 @@ void main() {
     expect(find.textContaining('Band › Takes › Recordings'), findsOneWidget, reason: 'the audience stays visible before opting back in');
     expect(find.text('Include me'), findsOneWidget);
     expect(s.pictured, isEmpty);
+    await recorder.leave();
+    await s.leave();
   });
 
   // GMFB-16 (@kevin, Android 0.11.5: "Audio recording banner covers ui elements in a way that makes them unusable and

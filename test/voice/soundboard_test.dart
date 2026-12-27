@@ -264,11 +264,11 @@ void main() {
 
     // Deafened: nothing of the call is heard, the soundboard with it.
     his.log.clear();
-    sam.setDeafened(true);
+    await sam.setDeafened(true);
     a.press(horn);
     await _settle();
     expect(his.log, isEmpty);
-    sam.setDeafened(false);
+    await sam.setDeafened(false);
 
     // The plugin off here: not played, and not shown.
     final off = Soundboard.forTest(isOn: () => false, player: his.play, locate: his.locate, app: samApp);

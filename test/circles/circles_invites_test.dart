@@ -209,7 +209,7 @@ void main() {
     setUpAll(_fonts);
     tearDown(() async {
       await Circles.instance.clear();
-      Voice.instance.dismissRing();
+      await Voice.instance.dismissRing();
     });
 
     testWidgets('a new invite is a banner and a card at the top of Messages under the rail; Not now leaves it under Invites; Join opens the circle', (tester) async {

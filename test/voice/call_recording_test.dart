@@ -369,7 +369,7 @@ void main() {
     /// Lets what the recorder does after the session or the media changes run.
     Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
-    setUp(() {
+    setUp(() async {
       calls.clear();
       dir = Directory.systemTemp.createTempSync('gm-rec-');
       CallRecorder.folderForTest = dir;
@@ -378,12 +378,14 @@ void main() {
         return c.method == 'stop' ? <String, int>{} : true;
       });
       media = _SoundsMedia();
-      s = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: media, name: 'Matt')..joined = true;
+      s = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: media, name: 'Matt');
+      await s.join();
       Voice.instance.session = s;
     });
 
     tearDown(() async {
       await CallRecorder.instance.stop();
+      await s.leave();
       Voice.instance.session = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
       CallRecorder.folderForTest = null;

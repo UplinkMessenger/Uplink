@@ -391,8 +391,8 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       }
     }
     t.approved = RecordCallPlugin.destinationFor(s.channel);
-    s.setRecording(id, video: t.video, destination: t.approved?.label ?? '');
-    s.answerRecording(id, true);
+    await s.setRecording(id, video: t.video, destination: t.approved?.label ?? '');
+    await s.answerRecording(id, true);
     // A line every build shows, the browser page and older apps among them.
     // With Record call's note, which draws it as a card with its icon (lib/plugins/record_call.dart); the words are what
     // a build without it shows.
@@ -554,7 +554,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     final s = Voice.instance.session;
     if (s != null && s.recording == t.id) {
       t.checkConsent(s);
-      s.setRecording(null);
+      await s.setRecording(null);
     } else {
       t.approved = null;
     }

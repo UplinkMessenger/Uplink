@@ -707,7 +707,7 @@ void main() {
       final (_, sam) = await playing();
       expect((sam.ear.volume, sam.ear.silent, sam.ear.plays, sam.ear.speaker), (0.6, false, true, ''));
       sam.music.setVolume(25);
-      sam.session.setDeafened(true);
+      await sam.session.setDeafened(true);
       await settle();
       expect((sam.ear.volume, sam.ear.silent), (0.25, true));
       sam.speaker.value = 'the headset';

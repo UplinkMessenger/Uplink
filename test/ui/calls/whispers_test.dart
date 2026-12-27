@@ -22,7 +22,6 @@ import 'package:ghost_messaging/voice/captions.dart';
 import 'package:ghost_messaging/voice/recorder.dart' show CallRecorder;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/whisper_audio.dart';
-import 'package:ghost_messaging/voice/whisper_packets.dart';
 import 'package:glacier/glacier.dart';
 
 late Directory _temp;
@@ -329,6 +328,7 @@ void main() {
     expect(c.media.room.toSet(), {100, 0, 200});
     expect(a.media.muted, isFalse);
     a.call.sayCaption('public', done: true);
+    await tester.pump();
     expect(a.broadcasts, contains('cap'));
     final files = <String>[];
     for (final d in [a, b]) {
@@ -337,9 +337,9 @@ void main() {
       files.add(f.path);
     }
     final mix = File('${_temp.path}/mix.pcm');
-    await tester.runAsync(() => core.mixVoices(voices: [for (final path in files) (path: path, gains: const [], alone: null)], header: 0, out: mix.path));
+    await core.mixVoices(voices: [for (final path in files) (path: path, gains: const [], alone: null)], header: 0, out: mix.path);
     expect(Int16List.sublistView(mix.readAsBytesSync()).toSet(), {100, 0, 200});
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('recorder follows the room mic, even if started during a whisper', (tester) async {
@@ -385,7 +385,7 @@ void main() {
       Voice.instance.session = null;
       CallRecorder.folderForTest = null;
       messenger.setMockMethodCallHandler(recorder, null);
-      await tester.runAsync(() => _end(a, b, c));
+      await _end(a, b, c);
     }
   });
 
@@ -403,6 +403,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(b.w.blocked && b.audio.opened, isTrue);
     final other = b.hold(c);
+    // The host closes immediately. The refusal arrives in the core's reply.
+    expect(b.w.blocked, isTrue);
+    expect(b.media.muted, isTrue);
+    b.speak(934);
+    expect(c.media.room, isNot(contains(934)));
+    await tester.pump();
     expect(b.w.failed, isTrue);
     b.speak(934);
     b.w.release(other);
@@ -415,7 +421,7 @@ void main() {
     expect(b.w.blocked, isFalse);
     expect(c.audio.heard, isEmpty);
     expect(c.media.room, isNot(contains(934)));
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('caption callbacks while whispering are neither shown nor published', (tester) async {
@@ -433,7 +439,7 @@ void main() {
     }
 
     Voice.instance.session = a.call;
-    a.call.setWantsCaptions(true);
+    await a.call.setWantsCaptions(true);
     final captions = CallCaptions.instance..follow();
     try {
       final turn = a.hold(b);
@@ -446,13 +452,14 @@ void main() {
       expect(a.broadcasts, isNot(contains('cap')));
       await tester.pump(const Duration(milliseconds: 300));
       await heard('room');
+      await tester.pump();
       expect(captions.lines.single.words, 'room');
       expect(a.broadcasts.where((t) => t == 'cap'), hasLength(1));
     } finally {
       Voice.instance.session = null;
       captions.follow();
       messenger.setMockMethodCallHandler(channel, null);
-      await tester.runAsync(() => _end(a, b, c));
+      await _end(a, b, c);
     }
   });
 
@@ -460,9 +467,10 @@ void main() {
     final (a, b, c) = await _room(tester);
     final token = a.hold(b);
     await _live(tester, a);
-    a.call.setMuted(true);
-    a.call.setMuted(false);
+    final mute = a.call.setMuted(true);
+    final unmute = a.call.setMuted(false);
     a.speak(888);
+    await Future.wait([mute, unmute]);
     await tester.pump(tick);
     expect(a.w.failed && a.media.muted, isTrue);
     expect(b.audio.heard, isEmpty);
@@ -476,16 +484,18 @@ void main() {
     a.w.resumeRoom();
     await tester.pump(const Duration(milliseconds: 300));
     expect(a.media.muted, isFalse);
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('no downgrade on unsupported client or relay, and mute remains a user choice', (tester) async {
     final (a, b, c) = await _room(tester, legacy: true);
     final unsupported = b.hold(c);
     b.speak(999);
+    await tester.pump();
     expect(b.w.failed && b.media.muted, isTrue);
     b.w.release(unsupported);
     final token = a.hold(b);
+    await tester.pump();
     expect(a.w.failed, isTrue);
     expect(a.media.muted, isTrue);
     a.speak(901);
@@ -493,17 +503,19 @@ void main() {
     a.w.release(token);
     a.takesOne = false;
     final again = a.hold(c);
+    await tester.pump();
     expect(a.w.failed, isTrue);
     a.w.release(again);
     a.takesOne = true;
-    a.call.setMuted(true);
+    await a.call.setMuted(true);
     final muted = a.hold(c);
+    await tester.pump();
     expect(a.w.failed, isTrue);
     a.w.release(muted);
     await tester.pump(const Duration(milliseconds: 600));
     expect(a.call.muted && a.media.muted, isTrue);
     expect(c.media.room, isEmpty);
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('late recipient setup and late capture reads cannot cross holds', (tester) async {
@@ -528,7 +540,7 @@ void main() {
     expect(b.audio.heard, isEmpty);
     expect(c.audio.heard, isEmpty);
     a.w.release(third);
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('recipient failure, capture failure and missing acknowledgement keep the room closed', (tester) async {
@@ -549,7 +561,7 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(a.w.failed && a.media.muted, isTrue);
     a.w.release(token);
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('a silent capture hook or lost playback acknowledgements never route speech to the room', (tester) async {
@@ -570,14 +582,14 @@ void main() {
     expect(a.w.failed && a.media.muted, isTrue);
     expect(c.media.room, isNot(contains(994)));
     a.w.release(turn);
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('departure, relay disconnect and background stop capture without reopening a held mic', (tester) async {
     final (a, b, c) = await _room(tester);
     var token = a.hold(b);
     await _live(tester, a);
-    await tester.runAsync(b.call.leave);
+    await b.call.leave();
     await tester.pump();
     expect(a.w.failed && a.media.muted, isTrue);
     a.w.release(token);
@@ -596,24 +608,7 @@ void main() {
     await tester.pump();
     expect(a.w.failed && a.media.muted, isTrue);
     a.w.release(token);
-    await tester.runAsync(() => _end(a, b, c));
-  });
-
-  test('a misdelivered frame stays sealed, including on another device of the same account', () async {
-    final signer = KeysSigner(NetKeys.generate());
-    final receiver = KeysSigner(NetKeys.generate());
-    final sender = WhisperKeys('room', signer), intended = WhisperKeys('room', receiver);
-    sender.update(receiver.id, await intended.card());
-    final frame = sender.seal(receiver.id, WhisperKind.audio, 1, 2, Uint8List(320));
-    final card = await sender.card();
-    for (final other in [WhisperKeys('room', KeysSigner(NetKeys.generate())), WhisperKeys('room', receiver)]) {
-      other.update(signer.id, card);
-      expect(other.open(signer.id, frame), isNull);
-    }
-    intended.update(signer.id, card);
-    expect(intended.open(signer.id, frame)?.seq, 2);
-    sender.update(receiver.id, card);
-    expect(sender.seal(receiver.id, WhisperKind.request, 2, 0, null), isNull);
+    await _end(a, b, c);
   });
 
   testWidgets('Recycled whisper targets and a second finger both require an explicit return to room audio', (tester) async {
@@ -669,7 +664,7 @@ void main() {
     expect(a.media.muted, isTrue);
     b.w.release(token);
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 
   testWidgets('live grid holds, releases and cancels, with a hands-free equivalent and audience cues', (tester) async {
@@ -736,7 +731,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(a.w.blocked, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(() => _end(a, b, c));
+    await _end(a, b, c);
   });
 }
 

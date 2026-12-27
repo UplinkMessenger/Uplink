@@ -260,7 +260,7 @@ void main() {
       return [for (final t in (last.arguments as Map)['tiles'] as List) '${(t as Map)['track']}'];
     }
 
-    setUp(() {
+    setUp(() async {
       calls.clear();
       dir = Directory.systemTemp.createTempSync('gm-recv-');
       CallRecorder.folderForTest = dir;
@@ -274,12 +274,14 @@ void main() {
         };
       });
       media = _PicturesMedia();
-      s = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: media, name: 'Matt')..joined = true;
+      s = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: media, name: 'Matt');
+      await s.join();
       Voice.instance.session = s;
     });
 
     tearDown(() async {
       await CallRecorder.instance.stop();
+      await s.leave();
       Voice.instance.session = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
       CallRecorder.folderForTest = null;
@@ -319,6 +321,7 @@ void main() {
       expect(await CallRecorder.instance.start(video: true), isNull);
       final rec = CallRecorder.instance.recording!;
       await settle();
+      expect(s.recording, rec);
       expect(CallRecorder.instance.recordingVideo, isTrue);
       expect(s.recordingVideo, isTrue, reason: 'said to the call, so the others are asked "voice and video"');
       expect(s.pictured, {rec}, reason: 'its maker is in their own picture');

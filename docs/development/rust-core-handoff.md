@@ -92,7 +92,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | ---: | --- | --- | --- | --- | --- | --- |
 | 1 | Plugin packs and the marketplace | `lib/plugins/pack`, `lib/market` | `packs` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/packs), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-packs) |
 | 2 | Files, folder sync and Drop | `lib/files`, `lib/drop` | `shared_files` | Codex | | **In the branch** |
-| 3 | Calls | `lib/voice` | `talk` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/calls), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-calls) |
+| 3 | Calls | `lib/voice` | `talk` | Core | | **In the branch** |
 | 4 | The assistant | `lib/claude`, `lib/mcp_images` | `assistant` | Codex | | **In the branch** |
 | 5 | Sending from friends to the network inside the core | `lib/friends`, `lib/net` | `friends`, `people`, `net` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/wires), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-wires): switched; some tests of `test/friends` still to follow the new stand-ins. Its base is older than the others' |
 | 6 | Money, then the app's lock, the vault and agents | `lib/wallet`, `lib/stardust`, `lib/app_lock`, `lib/vault`, `lib/agents` | `money`, `locks`, `agents` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/money), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-money): money and passes switched, 1,500 core tests and the wallet's screens passed. The lock, the vault and agents: the core's side is written, the app isn't switched |

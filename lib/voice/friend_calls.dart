@@ -10,7 +10,7 @@
 /// - **call** (`t: call`, its id, whether video): the caller is in the call already and hears it ring out; every device
 ///   of the friend's rings (one identity, so the relay hands it to each that is connected).
 /// - **decline**: the friend said no; the caller's call ends.
-/// - **cancel**: the caller hung up, or nobody answered in [ringFor]; the friend's ringing stops, and a missed call is
+/// - **cancel**: the caller hung up, or nobody answered in time; the friend's ringing stops, and a missed call is
 ///   kept in the chat.
 /// - **answered**, to this account's own other devices (Net.mine, GMFB-21): one of them answered or declined, so the
 ///   rest stop ringing.
@@ -26,7 +26,8 @@ import 'package:flutter/foundation.dart';
 import '../friends/buddies.dart';
 import '../me/me.dart';
 import 'package:uplink_routes/carrier.dart' show Peer;
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../app_core.dart';
 import '../net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
@@ -82,212 +83,229 @@ class _NetPort implements FriendCallsPort {
 
 /// What is said in place of ringing a friend who lives on another relay (docs/network/open-network.md, section 4): a call's
 /// room is on one relay, and rooms don't cross relays yet, so they would ring and never be met in it.
-String callElsewhereWords(String name, String relay) => 'Calls don\'t reach another relay yet. $name is on ${relay.isEmpty ? 'another one' : relay}${Buddies.instance.relayTalks ? '; you can still write to each other' : ', and your relay doesn\'t pass messages to theirs'}.';
+String callElsewhereWords(String name, String relay) =>
+    'Calls don\'t reach another relay yet. $name is on ${relay.isEmpty ? 'another one' : relay}${Buddies.instance.relayTalks ? '; you can still write to each other' : ', and your relay doesn\'t pass messages to theirs'}.';
 
-/// A call to a friend this device made and that nobody has answered yet.
-class _Outgoing {
-  _Outgoing(this.id, this.buddy, this.video, this.channel);
-  final String id;
-  final Buddy buddy;
-  final bool video;
-  final VoiceChannel channel;
-
-  /// Gives up after [FriendCalls.ringFor].
-  Timer? gives;
-}
-
-/// The friend a call is with before they are in it: [ringing] while this device rings them, not where they rang it and
-/// were answered. The call's page draws them from it (lib/ui/calls/call_layouts.dart).
+/// The friend a call is with, until they come in.
 typedef FriendRung = ({Buddy buddy, VoiceChannel channel, bool video, bool ringing});
 
-/// Rings a friend and is rung by one: makes the call's channel, says and hears the ringing envelopes, and keeps the
-/// call lines in the conversation.
+/// What the core shows about a friend's call, and the way to ring a friend or a group.
 class FriendCalls {
-  FriendCalls({FriendCallsPort? port, CallNotes? notes})
-      : _port = port ?? _NetPort(),
-        _notes = notes ?? _SmsCallNotes();
+  FriendCalls({FriendCallsPort? port, CallNotes? notes}) : _port = port ?? _NetPort(), _notes = notes ?? _SmsCallNotes();
   static FriendCalls instance = FriendCalls();
-
   final FriendCallsPort _port;
   final CallNotes _notes;
-
-  /// How long a call rings before it is a missed call.
-  static const ringFor = Duration(seconds: 35);
-
-  /// The marker a call's channel carries in place of a group's id: it is nobody's space, and is listed nowhere.
   static const groupMark = 'call';
-
-  _Outgoing? _out;
-
-  /// The call this device is ringing out, while it is.
-  String? get ringingOut => _out?.id;
-
-  /// Who the call this device is in is with, until they are in it; null in any other call, and in none.
+  String? ringingOut;
   final ValueNotifier<FriendRung?> rung = ValueNotifier(null);
-
-  void _notRung(VoiceChannel c) {
-    if (rung.value?.channel.room == c.room) rung.value = null;
-  }
-
-  /// Told when a call this device made ends unanswered, with why ("declined", "no answer"): the screen says so.
   final ValueNotifier<String?> ended = ValueNotifier(null);
-
-  /// The channel of a call between this install and [other] (install names): the same on both sides, whoever calls.
-  static VoiceChannel channelWith(String me, String other, String name) {
-    final pair = ([me, other]..sort()).join('|');
-    return VoiceChannel(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice call|$pair'))), name: name, group: groupMark);
-  }
-
-  /// Whether [c] is a call between two friends.
+  final _channels = <String, VoiceChannel>{};
+  AppCore? _seat;
+  core.CorePart? _part;
+  StreamSubscription<core.CallRings>? _watch;
+  bool _own = false;
+  Voice get _voice => Voice.instance;
+  String get _me => _port.myId ?? '';
+  String get _name => Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
+  static VoiceChannel channelWith(String me, String other, String name) =>
+      VoiceChannel(seed: core.callFriendSeed(me, other), name: name, group: groupMark);
   static bool isCall(VoiceChannel c) => c.group == groupMark;
 
-  static String _addressOf(Buddy b) => '@${b.username}';
+  core.Core get host => _core;
+  core.Core get _core {
+    if (_seat case final seat?) return seat.running;
+    final app = _port is _NetPort ? _voice.app : null;
+    _own = app == null;
+    final seat = _seat = app == null ? AppCore() : AppCore.of(app);
+    seat.rings = this;
+    seat.running.add(
+      _part = core.CorePart(
+        kept: {'voice_offers': app?.choice('voice_offers', '[]') ?? '[]'},
+        keep: (name, value) => app?.set(name, value),
+        begin: (core) {
+          core.ringsBegin(_me, [for (final c in _voice.own) c.seed]).ignore();
+          if (_voice.session case final call?) core.ringJoining(call.channel.wire).ignore();
+        },
+      ),
+    );
+    _watch = seat.running.callRings().listen(_show, onError: (_) {});
+    return seat.running;
+  }
 
-  String get _myName => Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
+  Future<void> start() => _core.settled;
+  Future<void> close() async {
+    if (_seat case final seat?) {
+      await _watch?.cancel();
+      if (_part case final part?) seat.running.remove(part);
+      if (identical(seat.rings, this)) seat.rings = null;
+      if (_own) await seat.end();
+      _seat = null;
+    }
+  }
 
-  /// Calls [buddy]: this device goes into the call's channel, and the friend's devices ring. False where they can't be
-  /// reached now (no way to them, or the send failed); this device is then not left waiting in the call.
+  VoiceChannel _channel(core.CallChannel c) {
+    final was = _channels[c.seed];
+    if (was != null && was.wire == c) return was;
+    return _channels[c.seed] = VoiceChannel.of(c);
+  }
+
+  void _show(core.CallRings state) {
+    final top = state.top, waiting = state.waiting;
+    final buddy = waiting == null ? null : Buddies.instance.byId(waiting.friend);
+    ringingOut = waiting != null && waiting.ringing && waiting.number.isNotEmpty ? waiting.number : null;
+    rung.value = waiting == null || buddy == null
+        ? null
+        : (buddy: buddy, channel: _channel(waiting.channel), video: waiting.video, ringing: waiting.ringing);
+    VoiceRing ring(core.CallRing it) => VoiceRing(
+      _channel(it.channel),
+      it.name,
+      DateTime.fromMillisecondsSinceEpoch(it.at),
+      invite: it.invite,
+      offer: it.offer,
+      call: it.number,
+      video: it.video,
+      caller: it.caller,
+    );
+    _voice.offers = [for (final it in state.offers) ring(it)];
+    final before = _voice.ringing;
+    final next = top == null ? null : ring(top);
+    _channels.removeWhere((key, _) => key != top?.channel.seed && key != waiting?.channel.seed && !state.offers.any((it) => it.channel.seed == key));
+    if (before?.callId != next?.callId) {
+      if (before?.callId != null) Sms.instance.ringEnded().ignore();
+      if (next != null && next.callId != null) Sms.instance.ringIncoming(next.from, video: next.video).ignore();
+    }
+    _voice.showRing(next);
+  }
+
+  Future<void> offer(VoiceChannel c, String from) => _core.ringOffer(c.wire, from);
+  Future<void> taken(String seed) => _core.ringTaken(seed);
+  Future<void> dismiss(String seed) => _core.ringDismiss(seed);
+  Future<void> joining(VoiceChannel c) => _core.ringJoining(c.wire);
+  Future<void> answered(VoiceRing r) {
+    _channels[r.channel.seed] = r.channel;
+    return _core.ringAnswered((
+      channel: r.channel.wire,
+      name: r.from,
+      at: r.at.millisecondsSinceEpoch,
+      invite: r.invite,
+      offer: r.offer,
+      video: r.video,
+      caller: r.caller,
+      number: r.callId,
+    ));
+  }
+
+  core.CallFriend _friend(Buddy b) => (id: b.id, name: b.shown, reachable: _port.peerOf(b.id) != null, apart: Buddies.instance.apart(b));
   Future<bool> call(Buddy buddy, {bool video = false, Future<void> Function(VoiceChannel c, bool video)? join}) async {
-    final me = _port.myId;
-    final peer = _port.peerOf(buddy.id);
     bool failed(String reason) {
       Analytics.instance.capture(UsageEvent.callRingFailed, {'kind': 'friend', 'video': video, 'reason': reason});
       return false;
     }
-    if (me == null || peer == null) return failed('unavailable');
-    // A call is a room on one relay: a friend on another would ring and never come into it (whoever asks for the call,
-    // not only the conversation's button).
-    if (Buddies.instance.apart(buddy)) return failed('different_relay');
-    final c = channelWith(me, buddy.id, buddy.shown);
-    await (join ?? (c, v) => Voice.instance.join(c, video: v))(c, video);
-    rung.value = (buddy: buddy, channel: c, video: video, ringing: true);
-    final id = NetCrypto.hex(NetCrypto.randomBytes(8));
-    final sent = await _port.send(peer, Envelope(kind: 'voice', body: {'t': 'call', 'i': id, 'v': video, 'n': _myName}), urgent: true);
-    if (!sent) {
-      _notRung(c);
-      return failed('not_sent');
+
+    if (_me.isEmpty) return failed('unavailable');
+    final start = await _core.ringFriend(me: _me, friend: _friend(buddy), video: video);
+    if (start.why != null) return failed(start.why == core.NoCall.otherRelay ? 'different_relay' : 'unavailable');
+    if (start.channel == null) return true;
+    final c = _channel(start.channel!);
+    try {
+      await (join ?? (c, v) => _voice.join(c, video: v))(c, video);
+    } catch (_) {
+      await left(c);
+      rethrow;
     }
+    final ask = await _core.ringCameIn(c.room, _name);
+    if (ask == null) return _voice.session?.channel.room == c.room;
+    final packet = _packet(ask.body);
+    final sent = await _send(ask.to, packet, urgent: true);
+    await _core.ringSent(packet.body['i'] as String, sent);
+    if (!sent) return failed('not_sent');
     Analytics.instance.capture(UsageEvent.callStarted, {'kind': 'friend', 'video': video});
-    final out = _out = _Outgoing(id, buddy, video, c);
-    Sounds.instance.loop(UiSound.ringOut);
-    out.gives = Timer(ringFor, () => _unanswered(out, 'no answer'));
     return true;
   }
 
-  /// Someone came into the call this device is ringing out: answered.
-  void joined(VoiceChannel c) {
-    _notRung(c);
-    final out = _out;
-    if (out == null || out.channel.room != c.room) return;
-    Analytics.instance.capture(UsageEvent.callAnswered, {'kind': 'friend', 'video': out.video});
-    out.gives?.cancel();
-    _out = null;
-    Sounds.instance.stopLoop(UiSound.ringOut);
-  }
-
-  /// This device left [c]: a call it was still ringing out is called off, and the friend's devices stop ringing.
-  void left(VoiceChannel c) {
-    _notRung(c);
-    final out = _out;
-    if (out == null || out.channel.room != c.room) return;
-    _cancel(out, 'cancelled');
-  }
-
-  /// Nobody answered in time: the call is called off and this device leaves it.
-  void _unanswered(_Outgoing out, String why) {
-    if (!identical(_out, out)) return;
-    _cancel(out, why);
-    if (Voice.instance.session?.channel.room == out.channel.room) unawaited(Voice.instance.leave());
-  }
-
-  /// Stops ringing out, tells the friend's devices to stop ringing, and keeps the line in the conversation.
-  void _cancel(_Outgoing out, String why) {
-    Analytics.instance.capture(UsageEvent.callUnanswered, {'reason': why == 'no answer' ? 'timeout' : 'cancelled', 'video': out.video});
-    out.gives?.cancel();
-    _out = null;
-    Sounds.instance.stopLoop(UiSound.ringOut);
-    final peer = _port.peerOf(out.buddy.id);
-    if (peer != null) unawaited(_port.send(peer, Envelope(kind: 'voice', body: {'t': 'cancel', 'i': out.id})).catchError((_) => false));
-    final kind = out.video ? 'video call' : 'call';
-    _notes.note(_addressOf(out.buddy), why == 'no answer' ? 'No answer · $kind' : 'Cancelled $kind', out: true);
-    if (why == 'no answer') ended.value = '${out.buddy.shown} didn\'t answer';
-  }
-
-  /// A `voice` envelope for calls; true where it was one ([Voice] passes on what it doesn't take itself).
-  bool received(Received r, {required bool mine}) {
-    final b = r.envelope.body;
-    final id = b['i'];
-    if (id is! String) return false;
-    final v = Voice.instance;
-    switch (b['t']) {
-      case 'call':
-        final buddy = Buddies.instance.byId(r.peer.id);
-        final me = _port.myId;
-        // Only a friend's, and only someone this install knows.
-        if (buddy == null || buddy.state != 'yes' || me == null) return true;
-        // From a friend on another relay: the call's room is on theirs, and answering would join one here they never
-        // come into. Not rung: kept as missed, with why (found in the review, 2026-11-23).
-        if (Buddies.instance.apart(buddy)) {
-          _notes.note(_addressOf(buddy), 'Missed ${b['v'] == true ? 'video call' : 'call'} · calls don\'t reach another relay yet', out: false);
-          return true;
-        }
-        // A ring that stopped ringing before it got here (held, or sent again late): missed, not rung (GMFB-26). A
-        // little slack for the two clocks.
-        if (DateTime.now().millisecondsSinceEpoch - r.envelope.at > (ringFor + const Duration(seconds: 30)).inMilliseconds) {
-          _missed(buddy, VoiceRing(channelWith(me, buddy.id, buddy.shown), buddy.shown, DateTime.fromMillisecondsSinceEpoch(r.envelope.at), call: id, video: b['v'] == true, caller: buddy.id));
-          return true;
-        }
-        final c = channelWith(me, buddy.id, buddy.shown);
-        final ring = VoiceRing(c, buddy.shown, DateTime.now(), call: id, video: b['v'] == true, caller: buddy.id);
-        v.ringFor(ring, ringFor, onUnanswered: () => _missed(buddy, ring));
-        return true;
-      case 'cancel':
-        final ring = v.ringing;
-        if (ring == null || ring.callId != id) return true;
-        final buddy = Buddies.instance.byId(r.peer.id);
-        v.clearRing(ring);
-        if (buddy != null) _missed(buddy, ring);
-        return true;
-      case 'decline':
-        final out = _out;
-        if (out == null || out.id != id || out.buddy.id != r.peer.id) return true;
-        out.gives?.cancel();
-        _out = null;
-        Sounds.instance.stopLoop(UiSound.ringOut);
-        _notes.note(_addressOf(out.buddy), 'Declined · ${out.video ? 'video call' : 'call'}', out: true);
-        Analytics.instance.capture(UsageEvent.callUnanswered, {'reason': 'declined', 'video': out.video});
-        ended.value = '${out.buddy.shown} declined';
-        if (v.session?.channel.room == out.channel.room) unawaited(v.leave());
-        return true;
-      case 'answered':
-        // Another device of this account answered or declined: this one stops ringing, with no missed call kept.
-        if (!mine) return true;
-        final ring = v.ringing;
-        if (ring != null && ring.callId == id) v.clearRing(ring);
-        return true;
+  Future<int> group(String id, List<String> members) async {
+    final asks = await _core.ringGroup(me: _me, id: id, members: members, name: _name);
+    var reached = 0;
+    for (final ask in asks) {
+      if (await _send(ask.to, _packet(ask.body), urgent: true)) reached++;
     }
-    return false;
+    await _core.ringGroupSent(id, reached);
+    return reached;
   }
 
-  void _missed(Buddy buddy, VoiceRing ring) => _notes.note(_addressOf(buddy), 'Missed ${ring.video ? 'video call' : 'call'}', out: false);
-
-  /// The friend's ring answered here: the other devices of this account stop ringing.
-  void answered(VoiceRing ring) {
-    final id = ring.callId;
-    if (id == null) return;
-    final buddy = Buddies.instance.byId(ring.caller ?? '');
-    if (buddy != null) rung.value = (buddy: buddy, channel: ring.channel, video: ring.video, ringing: false);
-    _tellMine(id);
+  Future<void> joined(VoiceChannel c) async {
+    final was = rung.value;
+    final ringing = ringingOut;
+    if (_seat == null) return;
+    await _core.ringMet(c.room);
+    if (ringing != null && was != null && was.channel.room == c.room) {
+      Analytics.instance.capture(UsageEvent.callAnswered, {'kind': 'friend', 'video': was.video});
+    }
   }
 
-  void _tellMine(String id) => unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'answered', 'i': id})).catchError((_) {}));
-
-  /// The friend's ring declined here: the caller is told, and this account's other devices stop ringing.
-  void decline(VoiceRing ring) {
-    final id = ring.callId, caller = ring.caller;
-    if (id == null || caller == null) return;
-    final peer = _port.peerOf(caller);
-    if (peer != null) unawaited(_port.send(peer, Envelope(kind: 'voice', body: {'t': 'decline', 'i': id})).catchError((_) => false));
-    _tellMine(id);
+  Future<void> left(VoiceChannel c) async {
+    if (_seat != null) await _core.ringLeft(c.room);
   }
+
+  Future<bool> received(Received r, {required bool mine, String? group}) async {
+    final b = r.envelope.body;
+    if (b['t'] != 'channel' && b['t'] != 'ring' && b['i'] is! String) return false;
+    final buddy = Buddies.instance.byId(r.peer.id);
+    final friend = buddy != null && buddy.state == 'yes' && (_me.isNotEmpty || b['t'] == 'channel') ? _friend(buddy) : null;
+    await _core.ringHeard((me: _me, from: r.peer.id, mine: mine, time: r.envelope.at, packet: jsonEncode(b), friend: friend, group: group));
+    return true;
+  }
+
+  Envelope _packet(String body) => Envelope(kind: 'voice', body: jsonDecode(body) as Map<String, dynamic>);
+  Future<bool> _send(String id, Envelope packet, {bool urgent = false}) async {
+    final peer = _port.peerOf(id);
+    if (peer == null) return false;
+    try {
+      return await _port.send(peer, packet, urgent: urgent);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void send(String? to, String body) {
+    final packet = _packet(body);
+    if (to == null) {
+      _port.sendMine(packet).ignore();
+    } else {
+      _send(to, packet).ignore();
+    }
+  }
+
+  void leave(String room) {
+    if (_voice.session?.channel.room == room) unawaited(_voice.leave());
+  }
+
+  void play(bool incoming, bool on) {
+    final sound = incoming ? UiSound.ringIn : UiSound.ringOut;
+    if (on) {
+      Sounds.instance.loop(sound);
+    } else {
+      Sounds.instance.stopLoop(sound);
+    }
+  }
+
+  void note(String id, core.CallLine line, bool video) {
+    final buddy = Buddies.instance.byId(id);
+    if (buddy == null) return;
+    final kind = video ? 'video call' : 'call';
+    final words = switch (line) {
+      core.CallLine.missed => 'Missed $kind',
+      core.CallLine.otherRelay => "Missed $kind · calls don't reach another relay yet",
+      core.CallLine.noAnswer => 'No answer · $kind',
+      core.CallLine.declined => 'Declined · $kind',
+      core.CallLine.cancelled => 'Cancelled $kind',
+    };
+    final out = line != core.CallLine.missed && line != core.CallLine.otherRelay;
+    _notes.note('@${buddy.username}', words, out: out);
+    if (out) Analytics.instance.capture(UsageEvent.callUnanswered, {'reason': line == core.CallLine.noAnswer ? 'timeout' : line.name, 'video': video});
+    if (line == core.CallLine.noAnswer) ended.value = "${buddy.shown} didn't answer";
+    if (line == core.CallLine.declined) ended.value = '${buddy.shown} declined';
+  }
+
+  void take(core.CallChannel channel) => _voice.takeShared(_channel(channel)).ignore();
 }

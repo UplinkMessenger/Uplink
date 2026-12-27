@@ -88,7 +88,8 @@ void main() {
     FriendCalls.instance = calls;
   });
 
-  tearDown(() {
+  tearDown(() async {
+    await calls.close();
     final r = Voice.instance.ringing;
     if (r != null) Voice.instance.clearRing(r);
     Buddies.instance = null;
@@ -128,12 +129,12 @@ void main() {
 
     // Maya came in: answered, no line kept.
     expect(events, [UsageEvent.callStarted]);
-    calls.joined(joined!);
-    calls.joined(joined!);
+    await calls.joined(joined!);
+    await calls.joined(joined!);
     expect(events, [UsageEvent.callStarted, UsageEvent.callAnswered]);
     expect(calls.ringingOut, isNull);
     expect(calls.rung.value, isNull);
-    calls.left(joined!);
+    await calls.left(joined!);
     expect(port.sent.length, 1, reason: 'an answered call is not called off');
     expect(notes.lines, isEmpty);
   });
@@ -143,7 +144,7 @@ void main() {
     late VoiceChannel c;
     await calls.call(maya, join: (ch, _) async => c = ch);
     final id = port.sent.single.envelope.body['i'];
-    calls.left(c);
+    await calls.left(c);
     expect(port.sent.last.envelope.body, {'t': 'cancel', 'i': id});
     expect(notes.lines.single, (address: '@maya', words: 'Cancelled call', out: true));
   });
@@ -168,16 +169,16 @@ void main() {
     expect(calls.ringingOut, isNull);
   });
 
-  test('rung by a friend: it rings here; declined, the caller and this account\'s other devices are told', () {
+  test('rung by a friend: it rings here; declined, the caller and this account\'s other devices are told', () async {
     final v = Voice.instance;
-    expect(calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c1', 'v': false, 'n': 'Maya'})), mine: false), isTrue);
+    expect(await calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c1', 'v': false, 'n': 'Maya'})), mine: false), isTrue);
     final ring = v.ringing!;
     expect(ring.callId, 'c1');
     expect(ring.caller, _maya);
     expect(ring.from, 'Maya Chen', reason: 'the name kept for the friend here');
     expect(ring.channel.room, FriendCalls.channelWith(_me, _maya, '').room);
 
-    v.dismissRing();
+    await v.dismissRing();
     expect(v.ringing, isNull);
     expect(port.sent.single.to, _maya);
     expect(port.sent.single.envelope.body, {'t': 'decline', 'i': 'c1'});
@@ -186,29 +187,29 @@ void main() {
     expect(calls.rung.value, isNull);
 
     // Answered here, the call's page shows them until they are heard from; another call's end is not theirs.
-    calls.answered(ring);
+    await calls.answered(ring);
     expect(calls.rung.value, (buddy: Buddies.instance.byId(_maya)!, channel: ring.channel, video: false, ringing: false));
-    calls.left(FriendCalls.channelWith(_me, 'cccc', 'X'));
+    await calls.left(FriendCalls.channelWith(_me, 'cccc', 'X'));
     expect(calls.rung.value, isNotNull);
-    calls.left(ring.channel);
+    await calls.left(ring.channel);
     expect(calls.rung.value, isNull);
   });
 
-  test('called off by the friend before an answer: a missed call', () {
+  test('called off by the friend before an answer: a missed call', () async {
     final v = Voice.instance;
-    calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c2', 'v': true})), mine: false);
-    calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'cancel', 'i': 'c2'})), mine: false);
+    await calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c2', 'v': true})), mine: false);
+    await calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'cancel', 'i': 'c2'})), mine: false);
     expect(v.ringing, isNull);
     expect(notes.lines.single, (address: '@maya', words: 'Missed video call', out: false));
   });
 
-  test('answered on another device of this account: it stops ringing here, with nothing missed', () {
+  test('answered on another device of this account: it stops ringing here, with nothing missed', () async {
     final v = Voice.instance;
-    calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c3'})), mine: false);
+    await calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c3'})), mine: false);
     // Only this account's own devices may say so.
-    calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'answered', 'i': 'c3'})), mine: false);
+    await calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'answered', 'i': 'c3'})), mine: false);
     expect(v.ringing?.callId, 'c3');
-    calls.received(_from(_me, Envelope(kind: 'voice', body: {'t': 'answered', 'i': 'c3'})), mine: true);
+    await calls.received(_from(_me, Envelope(kind: 'voice', body: {'t': 'answered', 'i': 'c3'})), mine: true);
     expect(v.ringing, isNull);
     expect(notes.lines, isEmpty);
   });
@@ -218,16 +219,16 @@ void main() {
     await calls.call(maya, join: (_, _) async {});
     final id = port.sent.single.envelope.body['i'];
     // Someone else can't decline it.
-    calls.received(_from('cccc2222cccc2222cccc2222cccc2222', Envelope(kind: 'voice', body: {'t': 'decline', 'i': id})), mine: false);
+    await calls.received(_from('cccc2222cccc2222cccc2222cccc2222', Envelope(kind: 'voice', body: {'t': 'decline', 'i': id})), mine: false);
     expect(calls.ringingOut, id);
-    calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'decline', 'i': id})), mine: false);
+    await calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'decline', 'i': id})), mine: false);
     expect(calls.ringingOut, isNull);
     expect(calls.ended.value, 'Maya Chen declined');
     expect(notes.lines.single, (address: '@maya', words: 'Declined · call', out: true));
   });
 
-  test('a call from someone who is not a friend does not ring', () {
-    calls.received(_from('dddd3333dddd3333dddd3333dddd3333', Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c4'})), mine: false);
+  test('a call from someone who is not a friend does not ring', () async {
+    await calls.received(_from('dddd3333dddd3333dddd3333dddd3333', Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c4'})), mine: false);
     expect(Voice.instance.ringing, isNull);
   });
 }

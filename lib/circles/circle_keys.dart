@@ -13,6 +13,7 @@ import 'circles.dart';
 class CircleKeys {
   CircleKeys(this._circles);
   final Circles _circles;
+  AppCore get callSeat => _circles.callSeat;
 
   AppCore get seat => _circles.seat;
 

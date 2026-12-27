@@ -44,7 +44,10 @@ class _Calls extends FriendCalls {
     other = VoiceSession(channel: c, route: spotify.FakeRoute(hub, buddy.id), media: spotify.FakeMedia(), name: buddy.shown, username: buddy.username);
     await me.join();
     Voice.instance.session = me;
-    me.addListener(() => me.members.isEmpty ? null : joined(c));
+    // This stand-in sets the ringing banner directly, without placing a core call.
+    me.addListener(() {
+      if (me.members.isNotEmpty && rung.value?.channel.room == c.room) rung.value = null;
+    });
   }
 
   void over() {

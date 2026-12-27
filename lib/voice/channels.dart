@@ -4,7 +4,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show relayTidy;
+import 'package:uplink_core/uplink_core.dart' show relayTidy, Core, Turns;
+import '../app_core.dart';
 
 import '../app/app_seen.dart';
 import '../app_state.dart';
@@ -70,14 +71,6 @@ class VoiceRing {
   /// pressed, since anyone who knows a number can leave one.
   final bool offer;
 
-  Map<String, Object> toJson() => {'c': channel.toJson(), 'f': from, 'at': at.millisecondsSinceEpoch};
-
-  /// A kept offer read back ([Voice.offers]); always an invite and an offer.
-  static VoiceRing? offerFromJson(Object? j) {
-    if (j is! Map || j['f'] is! String || j['at'] is! int) return null;
-    final c = VoiceChannel.fromJson(j['c']);
-    return c == null ? null : VoiceRing(c, j['f'] as String, DateTime.fromMillisecondsSinceEpoch(j['at'] as int), invite: true, offer: true);
-  }
 }
 
 /// The voice channels this device can see and the one it is in (lib/voice/voice.dart says what a channel is).
@@ -140,7 +133,7 @@ class Voice extends ChangeNotifier {
   RtcMedia? media;
 
   /// The call that went from this device to another of the person's, until it is brought back or put away (GMFB-50).
-  late final MovedAway movedAway = MovedAway(bring: join);
+  late final MovedAway movedAway = MovedAway(bring: join, host: () => FriendCalls.instance.host);
 
   /// Someone calling a group, or a friend's invite into a space, until it is answered or put away.
   VoiceRing? ringing;
@@ -226,52 +219,32 @@ class Voice extends ChangeNotifier {
   /// named or held until the person presses Join on its ring ([acceptOffer]).
   List<VoiceRing> offers = [];
 
-  /// How long an offer waits, as the relay keeps its copy.
-  static const offerLife = Duration(days: 30);
-
-  /// Offers put off with Not now while the app has been open: raised again the next time it opens.
-  final Set<String> _putOff = {};
-
-  /// Keeps [c] as an offer from [from] and raises its ring where nothing else is ringing. True once it is held here,
-  /// so the relay's copy can go: offered, or already among the spaces, or removed here.
-  bool offerSpace(VoiceChannel c, String from) {
+  Future<bool> offerSpace(VoiceChannel c, String from) async {
     if (own.any((o) => o.seed == c.seed) || circled.any((o) => o.seed == c.seed) || removed(c.seed)) return true;
-    offers = [for (final o in offers) if (o.channel.seed != c.seed) o, VoiceRing(c, from, DateTime.now(), invite: true, offer: true)];
-    _keepOffers();
-    _putOff.remove(c.seed);
-    _raiseOffer();
+    await FriendCalls.instance.offer(c, from);
     return true;
   }
 
-  void _keepOffers() => _app?.set('voice_offers', jsonEncode([for (final o in offers) o.toJson()]));
-
-  /// The next offer not put off, on the ring, where nothing rings and its call is not the one this device is in.
-  void _raiseOffer() {
-    if (ringing != null) return;
-    final next = offers.where((o) => !_putOff.contains(o.channel.seed) && session?.channel.room != o.channel.room && !own.any((c) => c.seed == o.channel.seed)).firstOrNull;
-    if (next == null) return;
+  void showRing(VoiceRing? next) {
     ringing = next;
     notifyListeners();
   }
 
-  /// Join on an offer's ring: the space goes among the spaces as a friend's share does, then its call is joined where
-  /// it has one.
+  Future<void> takeShared(VoiceChannel c) async {
+    if (own.any((o) => o.seed == c.seed)) return;
+    _unmarkGone(c.seed);
+    own = [...own, c];
+    _came(c.seed);
+    await _keep();
+    notifyListeners();
+  }
+
+  /// Keep the offer and join its call where calls are available.
   Future<void> acceptOffer(VoiceRing r) async {
     final c = r.channel;
-    offers = [for (final o in offers) if (o.channel.seed != c.seed) o];
-    _keepOffers();
-    if (identical(ringing, r)) ringing = null;
-    // Pressed Join after it was removed: wanted again.
-    _unmarkGone(c.seed);
-    if (!own.any((o) => o.seed == c.seed)) {
-      own = [...own, c];
-      _came(c.seed);
-      await _keep();
-    }
-    notifyListeners();
-    // Its call is joined with it, where calls are (not in a browser yet: Sms.callsHere); its chat is there either way.
+    await FriendCalls.instance.taken(c.seed);
+    await takeShared(c);
     if (c.hasVoice && Sms.callsHere) await join(c);
-    _raiseOffer();
   }
 
   /// Notes [seed] as removed, newest last, and saves the list.
@@ -388,8 +361,6 @@ class Voice extends ChangeNotifier {
     standings.load(app, _gone);
     read('voice_came', '{}', (j) => _cameAt.addAll((j as Map).map((k, v) => MapEntry('$k', v is int ? v : 0))));
     read('voice_archived', '[]', (j) => _archived.addAll((j as List).whereType<String>()));
-    final cutoff = DateTime.now().subtract(offerLife);
-    read('voice_offers', '[]', (j) => offers = [for (final o in j as List) ?VoiceRing.offerFromJson(o)].where((o) => o.at.isAfter(cutoff) && !own.any((c) => c.seed == o.channel.seed)).toList());
     read('voice_people', '{}', (j) {
       _silenced.addAll((((j as Map)['m'] as List?) ?? const []).whereType<String>());
       _volumes.addAll({for (final e in ((j['v'] as Map?) ?? const {}).entries) if (e.value is num) '${e.key}': (e.value as num).toDouble()});
@@ -402,7 +373,7 @@ class Voice extends ChangeNotifier {
     Groups.instance.addListener(_look);
     Net.instance.listen(_received);
     _follow();
-    _raiseOffer();
+    await FriendCalls.instance.start();
   }
 
   /// Every channel: each group's, then those made or shared; on a computer, the phone's too.
@@ -1074,124 +1045,39 @@ class Voice extends ChangeNotifier {
 
   /// Rings everyone in [group]: their apps say the group is calling.
   Future<int> ring(Group group) async {
-    var told = 0;
-    final name = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
-    for (final m in group.others) {
-      final peer = Net.instance.byId(m.id);
-      if (peer == null) continue;
-      final d = await Net.instance.send(peer, Envelope(kind: 'voice', body: {'t': 'ring', 'g': group.id, 'n': name}), urgent: true);
-      if (d.sent) told++;
-    }
-    // Ringing out until someone comes in (VoiceSession: someone joining stops it), the call is left, or half a minute.
+    final told = await FriendCalls.instance.group(group.id, [for (final m in group.others) m.id]);
     Analytics.instance.capture(told > 0 ? UsageEvent.callStarted : UsageEvent.callRingFailed, {'kind': 'group', 'size': group.others.length + 1});
-    if (told > 0) {
-      Sounds.instance.loop(UiSound.ringOut);
-      _ringOutEnds?.cancel();
-      _ringOutEnds = Timer(_ringTime, () => Sounds.instance.stopLoop(UiSound.ringOut));
-    }
     return told;
   }
 
-  Timer? _ringOutEnds, _ringInEnds, _ringClears;
-
-  /// How long a group's call rings, here or out.
-  static const _ringTime = Duration(seconds: 30);
-
-  /// Ringing here while [ringing] is, half a minute at most.
-  void _ringIn(bool on) {
-    _ringInEnds?.cancel();
-    if (!on) return Sounds.instance.stopLoop(UiSound.ringIn);
-    Sounds.instance.loop(UiSound.ringIn);
-    _ringInEnds = Timer(_ringTime, () => Sounds.instance.stopLoop(UiSound.ringIn));
-  }
-
-  /// A `voice` envelope from someone: a space a friend shared (`channel`), or a group calling (`ring`).
   void _received(Received r) {
     if (r.envelope.kind != 'voice') return;
     final b = r.envelope.body;
+    final mine = r.peer.id == Net.instance.id;
     switch (b['t']) {
-      case 'channel':
-        // Only from a friend.
-        if (Buddies.instance.byId(r.peer.id)?.state != 'yes') return;
-        final c = VoiceChannel.fromJson({'s': b['s'], 'n': b['n'], 'o': b['o'], 'k': b['k']});
-        if (c == null) return;
-        // Said on screen, Join and Not now, unless already in its call or a group is calling.
-        // The name this phone keeps for the friend first: the sender's own word for itself after.
-        final ring = ringing;
-        if (session?.channel.room != c.room && (ring == null || ring.invite || DateTime.now().difference(ring.at) >= _ringTime)) {
-          ringing = VoiceRing(c, Buddies.instance.byId(r.peer.id)?.shown ?? '${b['by'] ?? nameOf(r.peer.id)}', DateTime.now(), invite: true);
-          notifyListeners();
-        }
-        if (own.any((o) => o.seed == c.seed)) return;
-        // Shared again by a friend, after it was removed: wanted again.
-        _unmarkGone(c.seed);
-        own = [...own, c];
-        _came(c.seed);
-        unawaited(_keep());
       case 'rcs' || 'rcc' || 'rcq':
-        // A call on another of this account's devices, worked from here, or this one's worked from there (GMFB-67;
-        // lib/voice/remote_call.dart).
-        RemoteCall.instance.received(b, mine: r.peer.id == Net.instance.id, at: r.envelope.at);
+        RemoteCall.instance.received(b, mine: mine, at: r.envelope.at).ignore();
+      case 'channel':
+        FriendCalls.instance.received(r, mine: mine).ignore();
       case 'call' || 'cancel' || 'decline' || 'answered':
-        // Calling one friend (lib/voice/friend_calls.dart, GMFB-28). Not rung where a call can't be answered: a page
-        // in a browser, which has no calls yet (Sms.callsHere); the account's other devices ring as they did.
-        if (!Sms.callsHere) return;
-        FriendCalls.instance.received(r, mine: r.peer.id == Net.instance.id);
+        if (Sms.callsHere) FriendCalls.instance.received(r, mine: mine).ignore();
       case 'ring':
         if (!Sms.callsHere) return;
         final g = Groups.instance.all.where((g) => g.id == b['g'] && !g.gone).firstOrNull;
         if (g == null || g.member(r.peer.id) == null) return;
-        final ring = ringing = VoiceRing(VoiceChannel.ofGroup(g.id, g.name), '${b['n'] ?? nameOf(r.peer.id)}', DateTime.now());
-        // Not while already in that call.
-        if (session?.channel.room != ring.channel.room) _ringIn(true);
-        // Put away when unanswered for as long as it rings.
-        _ringClears?.cancel();
-        _ringClears = Timer(_ringTime, () {
-          if (identical(ringing, ring)) dismissRing();
-        });
-        notifyListeners();
+        FriendCalls.instance.received(r, mine: mine, group: g.name).ignore();
     }
   }
 
-  /// A friend's call ringing here ([FriendCalls]) for [time] at most; [onUnanswered] where it rang out.
-  void ringFor(VoiceRing ring, Duration time, {required void Function() onUnanswered}) {
-    ringing = ring;
-    if (session?.channel.room != ring.channel.room) _ringIn(true);
-    _ringClears?.cancel();
-    _ringClears = Timer(time, () {
-      if (!identical(ringing, ring)) return;
-      clearRing(ring);
-      onUnanswered();
-    });
-    unawaited(Sms.instance.ringIncoming(ring.from, video: ring.video).catchError((_) {}));
-    notifyListeners();
-  }
-
-  /// [ring] put away without an answer from here (called off, answered on another device).
   void clearRing(VoiceRing ring) {
-    if (!identical(ringing, ring)) return;
-    _ringClears?.cancel();
-    ringing = null;
-    _ringIn(false);
-    unawaited(Sms.instance.ringEnded().catchError((_) {}));
-    _raiseOffer();
-    notifyListeners();
+    if (identical(ringing, ring)) showRing(null);
   }
 
-  void dismissRing() {
-    _ringClears?.cancel();
-    // An offer put off is kept, and raised again when the app next opens; the next one waiting comes up now.
+  Future<void> dismissRing() async {
     final r = ringing;
-    if (r != null && r.offer) _putOff.add(r.channel.seed);
-    // A friend's call: Decline, and the caller is told (GMFB-28).
-    if (r != null && r.callId != null) {
-      FriendCalls.instance.decline(r);
-      unawaited(Sms.instance.ringEnded().catchError((_) {}));
-    }
-    ringing = null;
-    _ringIn(false);
-    _raiseOffer();
-    notifyListeners();
+    if (r == null) return;
+    await FriendCalls.instance.dismiss(r.channel.seed);
+    clearRing(r);
   }
 
   // --- hangouts: chat and roles (lib/voice/hangout.dart, lib/voice/roles.dart) -----------------------------------
@@ -1421,20 +1307,12 @@ class Voice extends ChangeNotifier {
     for (final id in s.members.keys) {
       m.setPeerMuted(id, _silenced.contains(id) || (room != null && !room.heard(id)));
     }
-    s.whispers.check();
-    if (room == null) return;
+    if (room == null) return s.relink();
     if (room.putOut != null) {
       unawaited(leave());
       return;
     }
-    s.locked = !room.heard(room.me);
-    if (s.locked && !s.muted) s.setMuted(true);
-    // Brought up to speak on a stage: the hand goes down. And the connections the stage now wants (GMFB-29).
-    if (!s.locked && s.hand) s.raiseHand(false);
-    s.relink();
-    s.videoLocked = !room.can(Perm.video);
-    if (s.videoLocked && s.video) unawaited(s.setVideo(false));
-    if (s.videoLocked && s.screen) unawaited(s.setScreen(false));
+    s.rights(!room.heard(room.me), !room.can(Perm.video));
   }
 
   /// Hops into [c], leaving any other first. [via] is the route of a call that does not go through the relay (a
@@ -1515,16 +1393,7 @@ class Voice extends ChangeNotifier {
     await leave();
     // In a call here again, this one or another: the note that one moved away has had its answer (GMFB-50).
     movedAway.dismiss();
-    if (ringing?.channel.room == c.room) {
-      // A friend's call answered here: this account's other devices stop ringing (GMFB-28).
-      final r = ringing!;
-      if (r.callId != null) {
-        FriendCalls.instance.answered(r);
-        unawaited(Sms.instance.ringEnded().catchError((_) {}));
-      }
-      ringing = null;
-      _ringIn(false);
-    }
+    await FriendCalls.instance.joining(c);
     final settings = _app == null ? const VoiceSettings() : VoiceSettings.of(_app!);
     // The relay's TURN server, as the hub handed it out with the last room joined: a call falls back on it where the
     // two devices can't reach each other directly (services/relay/lib/turn.dart).
@@ -1566,7 +1435,7 @@ class Voice extends ChangeNotifier {
     s.onMovedAway = () async {
       if (!identical(session, s)) return;
       await leave();
-      movedAway.moved(c);
+      await movedAway.moved(c);
     };
     // An open space's floor is followed from here, before the chat is held and the relay has answered: the floor is
     // on the screen at once, saying it is connecting, and not the normal call until the relay answers.
@@ -1575,21 +1444,26 @@ class Voice extends ChangeNotifier {
     // the chat's room had been opened (which waits for the relay server).
     notifyListeners();
     // A hangout's chat and roles while in its call: whoever is banned is not answered, and the roster is done.
-    final room = await hold(c);
+    final HangoutRoom? held;
+    try {
+      held = await hold(c);
+    } catch (_) {
+      if (identical(session, s)) await leave();
+      rethrow;
+    }
     // Left while its room was being opened (Leave pressed on "Connecting…"): nothing more of it is started. Leaving
     // has let go of the room already.
     if (!identical(session, s)) return;
+    final room = held;
     if (room != null) {
-      if (room.putOut != null) {
-        session = null;
-        media = null;
-        OpenSpaces.instance.follow();
-        await release(c);
-        throw StateError(room.putOut!);
+      if (room.putOut case final reason?) {
+        await leave();
+        throw StateError(reason);
       }
       s.refuse = (id) => room.roster.banned.contains(id) || Circles.instance.putOutOf(c, id);
       // On a stage two listeners make no connection (GMFB-29).
       s.listens = (id) => room.listens(id == s.route.me ? room.me : id);
+      s.rights(!room.heard(room.me), !room.can(Perm.video));
       room.sayMe(inVoice: true);
     }
     _saw(c.room);
@@ -1598,7 +1472,11 @@ class Voice extends ChangeNotifier {
     // Its camera or its screen shown to the call is said in the space's room too (GMFB-66).
     s.addListener(_sayPicture);
     // A friend this device is calling came in: it stops ringing out (GMFB-28).
-    if (FriendCalls.isCall(c)) s.addListener(() => s.members.isNotEmpty ? FriendCalls.instance.joined(c) : null);
+    var together = false;
+    s.addListener(() {
+      if (s.members.isNotEmpty && !together) FriendCalls.instance.joined(c).ignore();
+      together = s.members.isNotEmpty;
+    });
     notifyListeners();
     try {
       final withVideo = video && (room == null || room.can(Perm.video));
@@ -1611,7 +1489,8 @@ class Voice extends ChangeNotifier {
       // Left while it was coming in: the call has undone what it had started (VoiceSession.join).
       if (!identical(session, s)) return;
       // Push to talk (lib/app/keys.dart): in with the microphone off, on only while its key is held.
-      if (Keys.instance.pushToTalk) s.setMuted(true, quiet: true);
+      if (Keys.instance.pushToTalk) await s.setMuted(true, quiet: true);
+      if (!identical(session, s)) return;
       _enforce();
       // The call's captions follow it: this device writes out its own voice while anyone wants them (captions.dart).
       CallCaptions.instance.follow();
@@ -1726,13 +1605,12 @@ class Voice extends ChangeNotifier {
     ScreenSound.instance.follow();
     if (s != null) _hangouts[s.channel.seed]?.sayMusic('');
     OpenSpaces.instance.follow();
-    Sounds.instance.stopLoop(UiSound.ringOut);
     media = null;
     AutoLeveler.instance.follow();
     unawaited(LiveChanger.instance.follow());
     if (s != null) unawaited(Sms.instance.callEnded());
     // A call to a friend not answered yet is called off (GMFB-28).
-    if (s != null) FriendCalls.instance.left(s.channel);
+    if (s != null) FriendCalls.instance.left(s.channel).ignore();
     if (s == null) {
       // Nothing to leave here; a call still being closed ([_leaving]) is waited for, so that the next is not come into
       // while the last still holds the microphone.
@@ -1756,10 +1634,13 @@ class Voice extends ChangeNotifier {
       try {
         await before;
       } catch (_) {}
-      await s.leave();
-      final r = s.route;
-      if (r is SessionRoute) (r as SessionRoute).detach();
-      if (room != null) await release(s.channel);
+      try {
+        await s.leave();
+      } finally {
+        final r = s.route;
+        if (r is SessionRoute) (r as SessionRoute).detach();
+        if (room != null) await release(s.channel);
+      }
     }();
     try {
       await closing;
@@ -1780,46 +1661,45 @@ class MovedCall {
   final DateTime at;
 }
 
-/// The note that a call moved from this device to another of the person's (GMFB-50, Kevin: "If you are on your pc
-/// talking in a call and switch to your phone a "would you like to reconnect" notification could be nice. Maybe a
-/// sticky toast notification?"). It holds the call from [moved] until the person brings it back ([bringBack]) or puts
-/// the note away ([dismiss]), and lets go of it by itself when the call is over ([looked]: nobody left in its room)
-/// or after [keep], when the offer is stale. The screens only draw what it holds (lib/ui/calls/call_moved_note.dart).
+/// The note that a call moved to another device. Joining it here moves it back.
 class MovedAway extends ValueNotifier<MovedCall?> {
-  MovedAway({required this.bring, this.keep = const Duration(minutes: 10)}) : super(null);
-
-  /// Joins the call again from this device, which moves it back here (Voice.join).
+  MovedAway({required this.bring, this.host}) : super(null);
   final Future<void> Function(VoiceChannel channel) bring;
+  final Core Function()? host;
+  AppCore? _own;
+  Core? _core;
+  StreamSubscription<String?>? _watch;
 
-  /// How long the note stays when nobody answers it.
-  final Duration keep;
-  Timer? _ends;
-
-  /// The call in [channel] was taken over by another of this person's devices just now.
-  void moved(VoiceChannel channel) {
-    _ends?.cancel();
-    value = MovedCall(channel, DateTime.now());
-    _ends = Timer(keep, dismiss);
+  Future<void> moved(VoiceChannel channel) async {
+    final core = _core ??= host?.call() ?? (_own = AppCore()).running;
+    value = MovedCall(channel, AppCore.clock());
+    await core.ringMoved(channel.wire);
+    _watch ??= core.movedRoom().listen((room) {
+      if (room == null) value = null;
+    });
   }
 
-  /// Puts the note away: it is not shown again for this move.
   void dismiss() {
-    _ends?.cancel();
-    _ends = null;
     value = null;
+    _core?.ringNoted(null).ignore();
   }
 
-  /// Who the relay says is in [room] now: with nobody left the call is over, and there is nothing to bring back.
-  void looked(String room, List<String> members) {
-    if (members.isEmpty && value?.channel.room == room) dismiss();
+  Future<void> looked(String room, List<String> members) async {
+    if (members.isEmpty && value != null) await _core?.ringNoted(room);
   }
 
-  /// Bring it back here: the note goes, and this device joins the call again. Whatever stops the join is thrown.
   Future<void> bringBack() async {
     final c = value?.channel;
     if (c == null) return;
     dismiss();
     await bring(c);
+  }
+
+  @override
+  void dispose() {
+    _watch?.cancel().ignore();
+    _own?.end().ignore();
+    super.dispose();
   }
 }
 

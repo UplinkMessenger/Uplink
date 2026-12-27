@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../app_state.dart';
@@ -89,11 +90,16 @@ class _VoicePaneState extends State<VoicePane> {
     ]);
   }
 
+  static String _mbps(int height) {
+    final bits = core.callPicture(height, 1).bits;
+    return (bits / 1000000).toStringAsFixed(bits % 1000000 == 0 ? 0 : 1);
+  }
+
   /// The chosen device's name for its row: an empty [id] is the system's own; one found again by [name] (its id
   /// changed) is that one; one not there at all is unplugged, and a call uses the system's own until it is back.
   static String _name(List<MediaDeviceInfo> list, String id, String name) {
     if (id.isEmpty) return 'System default'.t;
-    final c = DeviceChoice.resolve(id, name, list);
+    final c = core.callDevice(id: id, name: name, there: [for (final d in list) (id: d.deviceId, name: d.label)]);
     if (c.missing) return name.isEmpty ? 'Not connected: using the system\'s own' : '$name is not connected: using the system\'s own';
     for (final d in list) {
       if (d.deviceId == c.id) return d.label.isEmpty ? 'A device' : d.label;
@@ -185,7 +191,7 @@ class _VoicePaneState extends State<VoicePane> {
             value: Text(VoiceSettings.videoLabel(v.video)),
             onPress: () => showChoices(context, title: 'Video quality', choices: [
               for (final q in VoiceSettings.videoChoices)
-                Choice('${q == v.video ? '✓  ' : ''}${VoiceSettings.videoLabel(q)} · up to ${switch (q) { 480 => '1.5', 720 => '4', 1080 => '12', _ => '25' }} Mb/s', Lucide.video, () => set('voice_video', '$q')),
+                Choice('${q == v.video ? '✓  ' : ''}${VoiceSettings.videoLabel(q)} · up to ${_mbps(q)} Mb/s', Lucide.video, () => set('voice_video', '$q')),
             ]),
           ),
         ],

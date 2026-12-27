@@ -7,7 +7,7 @@
 /// one device is (lib/voice/friend_calls.dart, `answered`), each naming the device it is from (`d`):
 ///
 /// - **rcs**, the device in a call says how it stands: the call (its channel), muted, deafened and the output volume;
-///   again whenever one changes and every [beat] while it lasts, and `e: 1` once it has left. A state not heard again in
+///   again whenever one changes and periodically while it lasts, and `e: 1` once it has left. A state not heard again in
 ///   [stale] is taken as gone (that device closed, or lost the hub).
 /// - **rcc**, another device asks the one in the call (`to`) to mute or unmute, deafen or undeafen, set the output
 ///   volume, or leave. Only this account's own devices are listened to, and only the one named does it.
@@ -18,12 +18,15 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/packet.dart';
 
+import '../app_core.dart';
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
-import 'package:uplink_crypto/packet.dart';
 import '../platform_info.dart';
 import 'channels.dart';
 import 'voice.dart';
@@ -31,7 +34,16 @@ import 'voice.dart';
 /// How a call on another of your devices stands, as that device last said.
 @immutable
 class RemoteCallState {
-  const RemoteCallState({required this.device, required this.deviceName, required this.channel, this.muted = false, this.deafened = false, this.volume = 100, this.locked = false, required this.heard});
+  const RemoteCallState({
+    required this.device,
+    required this.deviceName,
+    required this.channel,
+    this.muted = false,
+    this.deafened = false,
+    this.volume = 100,
+    this.locked = false,
+    required this.heard,
+  });
 
   /// Which device is in the call, and what it is called ("Mac", "Android phone").
   final String device, deviceName;
@@ -48,46 +60,9 @@ class RemoteCallState {
 
   /// When it was last heard from.
   final DateTime heard;
-
-  RemoteCallState copyWith({bool? muted, bool? deafened, int? volume, DateTime? heard}) => RemoteCallState(
-        device: device,
-        deviceName: deviceName,
-        channel: channel,
-        muted: muted ?? this.muted,
-        deafened: deafened ?? this.deafened,
-        volume: volume ?? this.volume,
-        locked: locked,
-        heard: heard ?? this.heard,
-      );
 }
 
-/// The call as an envelope carries it: enough to join it from another device.
-Map<String, Object> remoteChannelJson(VoiceChannel c) => {
-      ...c.toJson(),
-      if (c.group != null) 'g': c.group!,
-      if (c.circle != null) 'c': c.circle!,
-      if (c.blend) 'b': 1,
-      if (c.adminsOnlyBy != null) 'a': c.adminsOnlyBy!,
-    };
-
-/// And read back.
-VoiceChannel? remoteChannelOf(Object? j) {
-  final c = VoiceChannel.fromJson(j);
-  if (c == null || j is! Map) return null;
-  return VoiceChannel(
-    seed: c.seed,
-    name: c.name,
-    group: j['g'] is String ? j['g'] as String : null,
-    mine: c.mine,
-    owner: c.owner,
-    kind: c.kind,
-    circle: j['c'] is String ? j['c'] as String : null,
-    blend: j['b'] == 1,
-    adminsOnlyBy: j['a'] is String ? j['a'] as String : null,
-  );
-}
-
-/// What this device says of itself to the others: "Mac", "Windows PC", "Android phone".
+/// A short device name for the controls on the other devices.
 String thisDeviceWord() {
   if (PlatformInfo.isWeb) return 'browser';
   if (PlatformInfo.isMacOS) return 'Mac';
@@ -171,7 +146,14 @@ class _NetPort implements RemoteCallPort {
   /// device is not in the room just now does it go by the hub, as the rest does.
   @override
   Future<void> sendMine(Envelope envelope, {bool live = false}) async {
-    if (live && (await Net.instance.sendMine(Envelope(kind: envelope.kind, body: envelope.body, ack: false), room: 'live', relay: false)).sent) return;
+    if (live &&
+        (await Net.instance.sendMine(
+          Envelope(kind: envelope.kind, body: envelope.body, ack: false),
+          room: 'live',
+          relay: false,
+        )).sent) {
+      return;
+    }
     await Net.instance.sendMine(envelope, hubOnly: true, room: 'live');
   }
 }
@@ -179,245 +161,144 @@ class _NetPort implements RemoteCallPort {
 /// Tells this account's other devices how a call here stands and does what they ask of it; and keeps how a call on
 /// another of them stands, for the remote control (lib/ui/calls/remote_call_ui.dart).
 class RemoteCall extends ChangeNotifier {
-  RemoteCall({RemoteCallPort? port, RemoteCallHere? here, DateTime Function()? now})
-      : _port = port ?? _NetPort(),
-        _here = here ?? _VoiceHere(),
-        _now = now ?? DateTime.now;
-
+  RemoteCall({RemoteCallPort? port, RemoteCallHere? here, DateTime Function()? now, AppCore? seat, bool probe = true})
+    : _port = port ?? _NetPort(),
+      _here = here ?? _VoiceHere(),
+      _now = now,
+      _probe = probe,
+      _given = seat;
   static RemoteCall instance = RemoteCall();
 
   final RemoteCallPort _port;
   final RemoteCallHere _here;
-  final DateTime Function() _now;
-
-  /// How often a call here says it is still on; how long one elsewhere is believed without hearing so.
-  static const beat = Duration(seconds: 20);
+  final DateTime Function()? _now;
+  final AppCore? _given;
+  @visibleForTesting
   static const stale = Duration(seconds: 55);
 
-  /// The longest a beat comes behind what was said after it: the wait for the account's room (OwnRoom.joinWait), and
-  /// the way.
-  static const behind = Duration(seconds: 10);
+  bool _watching = false, _own = false;
+  final bool _probe;
+  AppCore? _seat;
+  core.CorePart? _part;
+  StreamSubscription<core.RemoteCalls?>? _changes;
+  RemoteCallState? shown;
+  List<RemoteCallState> elsewhere = const [];
 
-  /// Calls on the account's other devices, by device.
-  final Map<String, RemoteCallState> _elsewhere = {};
-
-  /// When the newest word heard of each device's call was said, by that device's own clock.
-  final Map<String, int> _newest = {};
-
-  /// Calls put away from this device's screen ("Not now"), by device and call: shown again for the next call.
-  final Set<String> _hidden = {};
-
-  Timer? _beat, _send, _sweep;
-  final List<Timer> _probes = [];
-  String? _said;
-  bool _watching = false;
-
-  /// The call on another device to show the remote control for: the latest heard, while this device is not in it
-  /// itself and it hasn't been put away here.
-  RemoteCallState? get shown {
-    final here = _here.now?.channel.room;
-    final calls = [
-      for (final s in _elsewhere.values)
-        if (s.channel.room != here && !_hidden.contains('${s.device}|${s.channel.room}')) s,
-    ]..sort((a, b) => b.heard.compareTo(a.heard));
-    return calls.firstOrNull;
+  core.Core get _core {
+    if (_seat case final seat?) return seat.running;
+    final app = _port is _NetPort && _here is _VoiceHere ? Voice.instance.app : null;
+    _own = app == null && _given == null;
+    final seat = _seat = _given ?? (app == null ? AppCore(now: _now) : AppCore.of(app));
+    seat.remote = this;
+    seat.running.add(
+      _part = core.CorePart(
+        begin: (core) {
+          core.remoteBegin(device: _port.device, name: _port.deviceName, watch: _watching, probe: _probe).ignore();
+          _changed();
+        },
+      ),
+    );
+    _changes = seat.running.remoteCalls().listen(_show, onError: (_) {});
+    return seat.running;
   }
 
-  /// Every call on another device, as last heard.
-  List<RemoteCallState> get elsewhere => List.unmodifiable(_elsewhere.values);
+  void _show(core.RemoteCalls? state) {
+    if (state == null) return;
+    elsewhere = List.unmodifiable([
+      for (final it in state.devices)
+        RemoteCallState(
+          device: it.device,
+          deviceName: it.name.isEmpty ? 'other device' : it.name,
+          channel: VoiceChannel.of(it.call.channel),
+          muted: it.call.muted,
+          deafened: it.call.deafened,
+          volume: it.call.volume,
+          locked: it.call.locked,
+          heard: DateTime.fromMillisecondsSinceEpoch(it.heard),
+        ),
+    ]);
+    shown = elsewhere.where((it) => it.device == state.shown).firstOrNull;
+    notifyListeners();
+  }
 
-  /// Begins following the call here, and asks the other devices whether one of them is in a call.
   void watch() {
     if (_watching) return;
     _watching = true;
     _here.changes.addListener(_changed);
-    _sweep = Timer.periodic(const Duration(seconds: 10), (_) => _forget());
-    _changed();
-    // Asked once the hub is likely up, and once more in case it wasn't yet (an ask that can't go is dropped).
-    for (final after in const [Duration(seconds: 3), Duration(seconds: 12)]) {
-      _probes.add(Timer(after, () {
-        if (_watching) _probe();
-      }));
+    if (_seat == null) {
+      _core;
+    } else {
+      _core.remoteBegin(device: _port.device, name: _port.deviceName, watch: true, probe: _probe).ignore();
+      _changed();
     }
     _routes();
     Net.instance.addListener(_routes);
   }
 
-  /// Asks the other devices whether one of them is in a call.
-  void _probe({bool live = false}) => unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcq', 'd': _port.device}), live: live).catchError((_) {}));
-
-  /// Whether this device is in the account's own room (lib/net/own_room.dart); null until it first was.
   bool? _in;
-
-  /// Asks again as this device comes back into that room, as a phone does that was put away: the beats said meanwhile
-  /// were kept for nobody ([_NetPort.sendMine]), and it would hear how a call stands only with the next.
   void _routes() {
     final own = Net.instance.own, now = own?.joined ?? false;
-    if (now && _in == false && own!.siblings) _probe(live: true);
+    if (now && _in == false && own!.siblings) _core.remoteBack().ignore();
     if (now || _in != null) _in = now;
   }
+
+  void _changed() {
+    final n = _here.now;
+    _core.remoteHere(n == null ? null : (channel: n.channel.wire, muted: n.muted, deafened: n.deafened, locked: n.locked, volume: n.volume)).ignore();
+  }
+
+  void send(String packet, bool live) {
+    final envelope = Envelope(kind: 'voice', body: jsonDecode(packet) as Map<String, dynamic>);
+    _port.sendMine(envelope, live: live).ignore();
+  }
+
+  void change(core.RemoteCommand command, int value) {
+    switch (command) {
+      case core.RemoteCommand.mute:
+        _here.setMuted(value != 0);
+      case core.RemoteCommand.deafen:
+        _here.setDeafened(value != 0);
+      case core.RemoteCommand.volume:
+        _here.setVolume(value);
+      case core.RemoteCommand.leave:
+        unawaited(_here.leave());
+    }
+  }
+
+  Future<void> received(Map<String, Object?> b, {required bool mine, int? at}) => _core.remoteHeard(mine: mine, time: at ?? 0, packet: jsonEncode(b));
+
+  Future<void> ask(RemoteCallState s, String command, [Object? value]) => _core.remoteAsk(
+    device: s.device,
+    command: core.RemoteCommand.values.byName(command),
+    value: value is num
+        ? value.toInt()
+        : value == true
+        ? 1
+        : 0,
+  );
+
+  Future<void> switchHere(RemoteCallState s) async {
+    await _here.join(s.channel);
+    await _core.remoteMoved(s.device, s.channel.room);
+  }
+
+  Future<void> hide(RemoteCallState s) => _core.remoteHide(s.device);
 
   @override
   void dispose() {
     if (_watching) _here.changes.removeListener(_changed);
     Net.instance.removeListener(_routes);
     _watching = false;
-    for (final probe in _probes) {
-      probe.cancel();
-    }
-    _probes.clear();
-    _beat?.cancel();
-    _send?.cancel();
-    _sweep?.cancel();
-    super.dispose();
-  }
-
-  /// What this device's call is, as it would be said; null where it is in none.
-  Map<String, Object>? _state() {
-    final n = _here.now;
-    if (n == null) return null;
-    return {'c': remoteChannelJson(n.channel), 'm': n.muted ? 1 : 0, 'f': n.deafened ? 1 : 0, 'o': n.volume, if (n.locked) 'l': 1};
-  }
-
-  /// The call here changed (or may have): said at once, a moment after, so a run of changes is said once.
-  void _changed() {
-    _send?.cancel();
-    _send = Timer(const Duration(milliseconds: 150), () => _say());
-    // Joining a call elsewhere's room from here moves it here: the remote control for it goes.
-    notifyListeners();
-  }
-
-  /// Says how the call here stands; nothing where it is as last said, unless [again] (the beat, an ask). [still]: it is
-  /// the beat, which says only that the call is still on; where something has changed since it was last said, and that
-  /// is not said yet, it is that change's own word, and goes as one.
-  void _say({bool again = false, bool still = false}) {
-    final s = _state();
-    if (s == null) {
-      _beat?.cancel();
-      _beat = null;
-      if (_said == null) return;
-      _said = null;
-      unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcs', 'd': _port.device, 'e': 1})).catchError((_) {}));
-      return;
-    }
-    final words = '$s', news = words != _said;
-    if (!news && !again) return;
-    _said = words;
-    _beat ??= Timer.periodic(beat, (_) => _say(again: true, still: true));
-    unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcs', 'd': _port.device, 'n': _port.deviceName, ...s}), live: still && !news).catchError((_) {}));
-  }
-
-  /// Puts away calls not heard from in [stale].
-  void _forget() {
-    final cut = _now().subtract(stale);
-    final before = _elsewhere.length;
-    _elsewhere.removeWhere((_, s) => s.heard.isBefore(cut));
-    if (_elsewhere.length != before) notifyListeners();
-  }
-
-  /// A `voice` envelope with `t` rcs, rcc or rcq, from one of this account's own devices ([mine]), made [at] by that
-  /// device's clock; true where it was one.
-  bool received(Map<String, Object?> b, {required bool mine, int? at}) {
-    final t = b['t'];
-    if (t != 'rcs' && t != 'rcc' && t != 'rcq') return false;
-    final from = b['d'];
-    // Only this account's own, and never this device's own word come back.
-    if (!mine || from is! String || from.isEmpty || from == _port.device) return true;
-    switch (t) {
-      case 'rcq':
-        if (_state() != null) _say(again: true);
-      case 'rcs':
-        // A beat comes by the account's room alone, and a change or the call's end by the hub as well, which can be
-        // quicker: a beat behind what was said after it says nothing now, or a call that is over would be shown until
-        // it went [stale]. (Further behind, that device's clock was set back.)
-        if (at != null) {
-          final newest = _newest[from] ?? 0;
-          if (at < newest && newest - at < behind.inMilliseconds) return true;
-          _newest[from] = at;
-        }
-        _forget();
-        if (b['e'] == 1) {
-          if (_elsewhere.remove(from) != null) notifyListeners();
-          return true;
-        }
-        final c = remoteChannelOf(b['c']);
-        if (c == null) return true;
-        final had = _elsewhere[from];
-        _elsewhere[from] = RemoteCallState(
-          device: from,
-          deviceName: b['n'] is String && (b['n'] as String).isNotEmpty ? b['n'] as String : 'other device',
-          channel: c,
-          muted: b['m'] == 1,
-          deafened: b['f'] == 1,
-          volume: b['o'] is num ? (b['o'] as num).toInt() : 100,
-          locked: b['l'] == 1,
-          heard: _now(),
-        );
-        // A new call on that device is shown again, though the last one was put away.
-        if (had != null && had.channel.room != c.room) _hidden.removeWhere((k) => k.startsWith('$from|'));
-        notifyListeners();
-      case 'rcc':
-        if (b['to'] != _port.device) return true;
-        final n = _here.now;
-        if (n == null) return true;
-        final v = b['v'];
-        switch (b['c']) {
-          case 'mute':
-            _here.setMuted(v == true);
-          case 'deafen':
-            _here.setDeafened(v == true);
-          case 'volume':
-            if (v is num) _here.setVolume(v.toInt().clamp(0, 200));
-          case 'leave':
-            unawaited(_here.leave());
-        }
-    }
-    return true;
-  }
-
-  /// Asks [s]'s device to do [command] (mute, deafen, volume, leave) with [value]; what is shown here changes at once,
-  /// and is put right by that device's next word.
-  void ask(RemoteCallState s, String command, [Object? value]) {
-    final had = _elsewhere[s.device];
-    if (had != null) {
-      final next = switch (command) {
-        'mute' => s.locked && value != true ? had : had.copyWith(muted: value == true),
-        'deafen' => had.copyWith(deafened: value == true),
-        'volume' => had.copyWith(volume: value is num ? value.toInt() : had.volume),
-        _ => had,
-      };
-      if (command == 'leave') {
-        _elsewhere.remove(s.device);
-      } else {
-        _elsewhere[s.device] = next;
+    unawaited(_changes?.cancel());
+    if (_seat case final seat?) {
+      if (identical(seat.remote, this)) {
+        seat.remote = null;
+        seat.running.remoteEnd().ignore();
       }
-      notifyListeners();
+      if (_part case final part?) seat.running.remove(part);
+      if (_own) seat.end().ignore();
+      _seat = null;
     }
-    unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcc', 'd': _port.device, 'to': s.device, 'c': command, 'v': ?value})).catchError((_) {}));
-  }
-
-  /// Moves [s]'s call to this device: joins it here, and the device in it is moved out by the call.
-  Future<void> switchHere(RemoteCallState s) async {
-    // Keep the controls and their error feedback alive until the join succeeds.
-    // The other device may have left or started a different call in the meantime.
-    await _here.join(s.channel);
-    if (_elsewhere[s.device]?.channel.room != s.channel.room) return;
-    _elsewhere.remove(s.device);
-    notifyListeners();
-  }
-
-  /// Puts [s] away from this device's screen until that device's next call.
-  void hide(RemoteCallState s) {
-    _hidden.add('${s.device}|${s.channel.room}');
-    notifyListeners();
-  }
-
-  /// Forgets everything (a test's tearDown).
-  @visibleForTesting
-  void reset() {
-    _elsewhere.clear();
-    _hidden.clear();
-    _said = null;
-    notifyListeners();
+    super.dispose();
   }
 }

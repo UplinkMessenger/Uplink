@@ -981,8 +981,11 @@ void main() {
       final asked = Envelope(kind: 'profile-mine', body: const {'q': {'picture': 0}});
       final gave = Envelope(kind: 'vouch-mine', body: const {'v': [], 'q': 1});
       expect([(await Net.instance.sendMine(asked, room: 'live')).sent, (await Net.instance.sendMine(gave, room: 'kept')).sent], [isTrue, isTrue]);
-      FriendCalls().answered(VoiceRing(VoiceChannel.make('call'), 'Ben', DateTime.now(), call: 'call-1'));
-      RemoteCall().ask(RemoteCallState(device: 'desk', deviceName: 'Mac', channel: VoiceChannel.make('call'), heard: DateTime.now()), 'mute', true);
+      final calls = FriendCalls(), remote = RemoteCall();
+      addTearDown(calls.close);
+      addTearDown(remote.dispose);
+      await calls.answered(VoiceRing(VoiceChannel.make('call'), 'Ben', DateTime.now(), call: 'call-1'));
+      await remote.ask(RemoteCallState(device: 'desk', deviceName: 'Mac', channel: VoiceChannel.make('call'), heard: DateTime.now()), 'mute', true);
       bool answered(Envelope e) => e.kind == 'voice' && e.body['t'] == 'answered' && e.body['i'] == 'call-1';
       bool muted(Envelope e) => e.kind == 'voice' && e.body['t'] == 'rcc' && e.body['to'] == 'desk' && e.body['c'] == 'mute' && e.body['v'] == true;
       Envelope? came(List<Received> got, bool Function(Envelope e) which) => got.map((x) => x.envelope).where(which).firstOrNull;
