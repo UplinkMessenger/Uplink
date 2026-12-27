@@ -237,7 +237,16 @@ class InstalledPlugins extends ChangeNotifier {
 
   // Reopening a running registry replays the roster used for those copies.
   // New installs and marketplace requests still use the live roster.
-  List<String> _checkedTeam = const [];
+  List<String>? _checkedTeam;
+
+  void _teamChanged() {
+    final roster = team.current;
+    if (_gone || roster == null) return;
+    _checkedTeam = roster;
+    unawaited(_serial(() async {
+      if (!_gone && identical(roster, _checkedTeam)) await running.packsWithdraw(null, roster);
+    }));
+  }
 
   /// Pinned keys retired by a verified PackRetirement.
   Set<String> get retiredKeys => _retired;
@@ -298,6 +307,7 @@ class InstalledPlugins extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    team.removeListener(_teamChanged);
     _app?.removeListener(_onApp);
     _listened?.removeErrorListener(_heard);
     if (_seat case final seat?) {
@@ -449,7 +459,8 @@ class InstalledPlugins extends ChangeNotifier {
     }
     if (scan.plan.later) _due = scan.plan.withdrawn;
     if (_gone) return;
-    _checkedTeam = List.unmodifiable(team.admins);
+    _checkedTeam = team.current;
+    team.addListener(_teamChanged);
     _ownCore = PlatformInfo.environment.containsKey('FLUTTER_TEST');
     final seat = _seat = _ownCore ? AppCore(now: _now) : AppCore.of(app);
     seat.packs = this;
@@ -609,7 +620,7 @@ class InstalledPlugins extends ChangeNotifier {
     if (_due case final due?) {
       try {
         await team.refresh();
-        if (!_gone) await running.packsWithdraw(due, team.admins);
+        if (!_gone) await running.packsWithdraw(due, team.current);
       } finally {
         _due = null;
       }
@@ -851,7 +862,7 @@ class InstalledPlugins extends ChangeNotifier {
     if (_gone) return _notLoaded;
     await _restorePauses();
     if (_gone) return _notLoaded;
-    final reviewers = team.admins;
+    final reviewers = team.current;
     final listed = listing['listedAt'];
     final plan = await running.packWant((
       package: bytes,
@@ -886,7 +897,7 @@ class InstalledPlugins extends ChangeNotifier {
     final receipt = core.pluginReceipt(draft: false, problem: why, running: item?.running ?? false, written: written);
     if (receipt.rollback && plan.undo != null) _deleteFolder(plan.undo!);
     if (receipt.problem case final code?) return failed(code);
-    if (review.cache) _checkedTeam = List.unmodifiable(reviewers);
+    if (review.cache && identical(reviewers, team.current)) _checkedTeam = reviewers;
     if (replacing != null) Analytics.instance.capture(UsageEvent.pluginRemoved, {'plugin': replacing.id});
     return PackOutcome.ok(item!.plugin!);
   });
@@ -1064,7 +1075,7 @@ class InstalledPlugins extends ChangeNotifier {
       if (withdrawalsDue case final due?) await due;
       await team.refresh();
     }
-    return _serial(() => core.packHostReady(_loaded, _gone) ? running.packsWithdraw(list, team.admins) : Future.value(0));
+    return _serial(() => core.packHostReady(_loaded, _gone) ? running.packsWithdraw(list, team.current) : Future.value(0));
   }
 }
 

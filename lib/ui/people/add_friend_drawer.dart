@@ -196,20 +196,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       _busy = true;
       _problem = null;
     });
-    final String receipt;
-    try {
-      receipt = await StardustV2.instance.payForRequest(payment);
-    } on StardustSpendError catch (e) {
-      if (mounted) setState(() => _problem = e.message);
-      if (mounted) setState(() => _busy = false);
-      return;
-    } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
-      if (mounted) setState(() => _busy = false);
-      return;
-    }
-    // A committed payment still needs its request if the drawer has since closed.
-    await _sendRequest(buddies, payment.name, pay: receipt);
+    await _sendRequest(buddies, payment.name, payment: payment);
   }
 
   /// Asks [name] to be a friend, or accepts where they asked first.
@@ -222,10 +209,12 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     await _sendRequest(_buddies, name);
   }
 
-  /// [pay] is the receipt for a paid request, or empty for a regular request.
-  Future<void> _sendRequest(Buddies buddies, String name, {String pay = ''}) async {
+  Future<void> _sendRequest(Buddies buddies, String name, {core.PaidRequest? payment}) async {
     try {
-      final b = await buddies.add(name, pay: pay);
+      // A paid request must still be saved if the drawer closes during payment.
+      final b = payment == null
+          ? await buddies.add(name, pay: '')
+          : await StardustV2.instance.payForRequest(payment, (id) => buddies.add(name, pay: id));
       if (!mounted) return;
       if (buddies.unreached(b)) {
         // Found on their relay, but this app's relay couldn't pass the request to it.

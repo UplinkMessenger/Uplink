@@ -24,7 +24,9 @@ class TeamRoster extends ChangeNotifier {
   Future<void>? _reading;
 
   core.MarketAdmin _plan(bool force) => core.marketTeamPlan(_age.isRunning ? _age.elapsedMilliseconds : null, force);
-  List<String> get admins => _plan(false).visible ? _admins : const [];
+  /// Null until a current answer is available. A team may also be empty.
+  List<String>? get current => _plan(false).visible ? _admins : null;
+  List<String> get admins => current ?? const [];
 
   /// What [ask] asked, until it ends.
   Future<void>? _early;
@@ -42,7 +44,8 @@ class TeamRoster extends ChangeNotifier {
 
   Future<void> _refresh() async {
     try {
-      _admins = core.packTeam(await _read().timeout(Duration(seconds: _plan(false).wait))) ?? (throw const FormatException());
+      final answer = core.packTeam(await _read().timeout(Duration(seconds: _plan(false).wait))) ?? (throw const FormatException());
+      _admins = List.unmodifiable(answer);
       _age
         ..reset()
         ..start();

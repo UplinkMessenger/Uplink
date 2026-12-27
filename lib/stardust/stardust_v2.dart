@@ -210,8 +210,8 @@ class StardustV2 extends ChangeNotifier {
   /// this wallet) or block it (theirs).
   Future<StardustSpent> payToReach(String to, int n, String id) => _spend(StardustOn.firstMessage, id, n, to: to);
 
-  /// The receipt to attach to the request, including when the person resumes it in a new drawer.
-  Future<String> payForRequest(core.PaidRequest request) async {
+  /// Keep the receipt with the request until the host has saved both.
+  Future<T> payForRequest<T>(core.PaidRequest request, Future<T> Function(String receipt) save) async {
     _signIn();
     final owner = api.me;
     final engine = seat.running;
@@ -220,12 +220,13 @@ class StardustV2 extends ChangeNotifier {
     try {
       await payToReach(request.id, request.amount, order.id);
     } on StardustSpendError catch (e) {
-      await engine.firstMessageResult(order, e.code).catchError((Object _) {});
-      rethrow;
+      final paid = await engine.firstMessageResult(order, e.code).catchError((Object _) => false);
+      if (!paid) rethrow;
     }
-    // A completed payment still needs its request even if local bookkeeping fails.
-    await engine.firstMessageResult(order, null).catchError((Object _) {});
-    return order.id;
+    if (owner != api.me) throw StardustSpendError('changed', 'The wallet or transfer changed. Review it again.'.t);
+    final result = await save(order.id);
+    await engine.firstMessageResult(order, null).catchError((Object _) => false);
+    return result;
   }
 
   Future<StardustSpent> _spend(StardustOn on, String id, int count, {String to = '', String? wallet, String of = '', int gigabytes = 0}) async {

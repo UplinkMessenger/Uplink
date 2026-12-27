@@ -28,6 +28,7 @@ class _Lookup extends ProfileFriends {
 
   final looked = <String>[];
   final receipts = <String?>[];
+  bool ready = true;
   Completer<BuddyLookup>? pendingLookup;
   @override
   Future<BuddyLookup> lookup(String username) async {
@@ -43,6 +44,7 @@ class _Lookup extends ProfileFriends {
   String? foundIdOf(String username) => 'peer-$username';
   @override
   Future<Buddy> add(String username, {String? keyPrefix, String? pay}) async {
+    if (!ready) throw StateError('try again');
     receipts.add(pay);
     return super.add(username, keyPrefix: keyPrefix, pay: pay);
   }
@@ -295,6 +297,44 @@ void main() {
     await tap(t, 'pay-to-reach');
     expect(spend.paid, [first, first]);
     expect(friends.receipts, [first.token]);
+    expect(friends.calls, ['ask alice']);
+    await close(t);
+  });
+
+  testWidgets('A paid request resumes after reopening the drawer', (t) async {
+    await open(t);
+    await enter(t, 'alice');
+    spend.reject = const StardustSpendError('unreachable', 'Try again');
+    await tap(t, 'pay-to-reach');
+    final receipt = spend.paid.single.token;
+    await close(t);
+    for (final code in ['paused', 'no_wallet', 'id_used']) {
+      await open(t);
+      await enter(t, 'alice');
+      spend.reject = StardustSpendError(code, 'Try again');
+      await tap(t, 'pay-to-reach');
+      expect(spend.paid.last.token, receipt);
+      expect(friends.receipts, code == 'id_used' ? [receipt] : isEmpty);
+      await close(t);
+    }
+    expect(friends.calls, ['ask alice']);
+  });
+
+  testWidgets('A receipt stays with the request until the friend is saved', (t) async {
+    await open(t);
+    await enter(t, 'alice');
+    friends.ready = false;
+    await tap(t, 'pay-to-reach');
+    final receipt = spend.paid.single.token;
+    expect(friends.receipts, isEmpty);
+    await close(t);
+    await open(t);
+    await enter(t, 'alice');
+    friends.ready = true;
+    spend.reject = const StardustSpendError('id_used', 'Already accepted');
+    await tap(t, 'pay-to-reach');
+    expect(spend.paid.last.token, receipt);
+    expect(friends.receipts, [receipt]);
     expect(friends.calls, ['ask alice']);
     await close(t);
   });

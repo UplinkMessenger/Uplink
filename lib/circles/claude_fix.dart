@@ -194,7 +194,7 @@ class ClaudeFixer extends ChangeNotifier {
       AssistantCircle(assistant).prompt(m, id: id).release;
 
   /// The fix under way: what it is for, and how to stop it.
-  ({String what, String branch, void Function() kill})? _now;
+  ({String circle, String what, String branch, void Function() kill})? _now;
 
   /// What is being fixed now; null where nothing is.
   String? get working => _now?.what;
@@ -208,7 +208,7 @@ class ClaudeFixer extends ChangeNotifier {
   Future<bool> take(HangoutRoom room, Circle c, HangoutMessage m, {required String me, required Future<void> Function(String words) say}) async {
     final id = AssistantCircle(assistant).idOf(c);
     final prompt = AssistantCircle(assistant).prompt(m, id: id);
-    core.CircleFixPlan decide(String raw) => core.circleFixPlan(
+    core.CircleFixPlan decide(String? raw) => core.circleFixPlan(
       who: assistant.who,
       prompt: prompt,
       raw: raw,
@@ -219,7 +219,8 @@ class ClaudeFixer extends ChangeNotifier {
         owner: c.manifest.ownerId,
         from: m.from,
         name: m.name,
-        working: _now != null,
+        currentCircle: c.seed,
+        activeCircle: _now?.circle,
       ),
     );
     final first = decide('');
@@ -232,7 +233,7 @@ class ClaudeFixer extends ChangeNotifier {
       return true;
     }
     final s = await setupFor(c.seed);
-    final plan = decide(s._saved);
+    final plan = decide(s.available ? s._saved : null);
     if (plan.action == 'off') {
       await say('Fixes from chat are off on $where. Its owner can turn them on there, in Circle settings › Plugins › $_who › Fixes from chat.');
       return true;
@@ -321,7 +322,7 @@ class ClaudeFixer extends ChangeNotifier {
   }) async {
     final work = core.circleFixTask(who: assistant.who, request: request, id: message?.id ?? '', what: asked, reply: message?.reply?.text);
     final handle = _FixHandle();
-    _now = (what: work.title, branch: work.branch, kill: handle.kill);
+    _now = (circle: c.seed, what: work.title, branch: work.branch, kill: handle.kill);
     notifyListeners();
     try {
       final step = await _drive(request, c.seed, setup, say, circle: c, asked: asked, message: message, handle: handle, branch: work.branch);

@@ -238,7 +238,7 @@ class MarketState extends ChangeNotifier {
     if (here.withdrawalsDue case final due?) await due;
     if (!here.loaded || !identical(here, installed)) return;
     final known = core.marketMarks(await _readFile(_verifiedFile));
-    final plan = await here.running.marketLook(catalog: jsonEncode(catalog.toJson()), verified: known, team: here.team.admins);
+    final plan = await here.running.marketLook(catalog: jsonEncode(catalog.toJson()), verified: known, team: here.team.current);
     _verified?.call(plan.checked);
     if (core.marketSaveMarks(known, plan.verified) case final marks?) await _saveFile(_verifiedFile, marks);
     for (final skip in plan.omitted) {

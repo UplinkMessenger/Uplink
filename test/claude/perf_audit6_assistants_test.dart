@@ -680,9 +680,21 @@ void main() {
       // A device that asks may have only just signed in, and not be in the room yet: all it is told goes by the relay too.
       port.sent.clear();
       await dm.heard({'ask': 1});
-      await Future<void>.delayed(Duration.zero);
-      expect([for (final s in port.sent) s.body.keys.single], ['here', 'm', 'm', 'm', 's', 'a']);
+      await _until(() => port.sent.length >= 6, 'the device has not received the whole chat');
+      // Only the task waits for its status. Replies and the archive flag are stored by id.
+      expect([for (final s in port.sent) s.body.keys.single], ['here', 's', 'm', 'm', 'a', 'm']);
+      expect(port.sent[1].body['s'], dm.stateOf('m0').toJson());
+      expect((port.sent[4].body['a'] as Map)['k'], 'm0');
+      expect((port.sent.last.body['m'] as Map)['i'], 'm0');
       expect(port.sent.any((s) => s.keep || s.live), isFalse);
+      final receiver = ClaudeDm(_Kept());
+      addTearDown(receiver.dispose);
+      for (final packet in port.sent) {
+        await receiver.heard(packet.body);
+      }
+      expect(receiver.messages.map((m) => m.id), dm.messages.map((m) => m.id));
+      expect(receiver.stateOf('m0').toJson(), dm.stateOf('m0').toJson());
+      expect(receiver.archived('m0'), isTrue);
 
       // One that has come back is told how the tasks at work on this computer stand, as they stand, and no others.
       await dm.heard({'s': ClaudeTaskState(task: 'm1', status: ClaudeTaskStatus.running, at: dm.stateOf('m0').at + 1, runner: 'PC', doing: 'Running tests').toJson()});

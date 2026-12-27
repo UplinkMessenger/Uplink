@@ -534,11 +534,11 @@ void main() {
     late Completer<ClaudeRunResult> claudeDone;
     var killed = 0;
 
-    ClaudeFixer fixer({String space = '', bool on = true, Assistant assistant = Assistant.claude}) {
+    ClaudeFixer fixer({String space = '', bool on = true, Assistant assistant = Assistant.claude, MemoryFsStore? settings, Completer<void>? started}) {
       ran = [];
       killed = 0;
       claudeDone = Completer();
-      final store = MemoryFsStore()..kept['${assistant.name}_fix_${'c7' * 32}'] = jsonEncode(ClaudeFixSetup(on: on, repo: '/code/uplink', space: space.isEmpty ? general.seed : space, budget: 25).toJson());
+      final store = (settings ?? MemoryFsStore())..kept['${assistant.name}_fix_${'c7' * 32}'] = jsonEncode(ClaudeFixSetup(on: on, repo: '/code/uplink', space: space.isEmpty ? general.seed : space, budget: 25).toJson());
       return ClaudeFixer.forTest(
         store: store,
         assistant: assistant,
@@ -551,6 +551,7 @@ void main() {
           if (exe == 'git' && args.contains('log')) return (done: Future.value((code: 0, out: 'f00d1e Space chat keeps its place on a Wi-Fi change\n', err: '')), kill: () {});
           if (exe == 'git' && args.contains('--shortstat')) return (done: Future.value((code: 0, out: ' 2 files changed, 30 insertions(+), 4 deletions(-)\n', err: '')), kill: () {});
           if (exe == 'git') return (done: Future.value((code: 0, out: '', err: '')), kill: () {});
+          started?.complete();
           return (
             done: claudeDone.future,
             kill: () {
@@ -591,6 +592,40 @@ void main() {
       store.ready = true;
       expect((await f.setupFor(c.seed)).toJson(), jsonDecode(saved));
     });
+
+    for (final role in ['owner', 'host']) {
+      test('the $role can stop an active fix', () async {
+        final c = await circle(host: member.id, as: member);
+        final first = said('@claude fix the dock', id: 'd0d0d0d0', from: owner.id);
+        final room = await roomOf(c, member, [first]);
+        final store = _SettingsStore();
+        final started = Completer<void>();
+        final f = fixer(settings: store, started: started)..keyOf = (_) async => null;
+        final responses = <String>[];
+        Future<void> take(HangoutMessage m) async {
+          expect(await f.take(room, c, m, me: member.id, say: (words) async => responses.add(words)), isTrue);
+        }
+
+        try {
+          await take(first);
+          await started.future.timeout(const Duration(seconds: 5));
+          final saved = store.kept['claude_fix_${c.seed}'];
+          expect(saved, isNotNull);
+          store.ready = false;
+          await take(said('@claude stop', from: NetKeys.generate().id));
+          expect(killed, 0);
+          expect(f.working, isNotNull);
+          await take(said('@claude stop', from: role == 'owner' ? owner.id : member.id));
+          expect(killed, 1);
+          expect(responses, contains(startsWith('Stopping.')));
+          expect(store.kept['claude_fix_${c.seed}'], saved);
+        } finally {
+          if (!claudeDone.isCompleted) claudeDone.complete((code: 0, out: '', err: ''));
+          await pump();
+        }
+        expect(f.working, isNull);
+      });
+    }
 
     test('reading chat settings again keeps the earlier device choices', () async {
       for (final assistant in [Assistant.claude, Assistant.codex]) {
