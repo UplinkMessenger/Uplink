@@ -642,7 +642,10 @@ class Me extends ChangeNotifier {
   static final _defaults = core.profileDefaults();
   core.ProfileNow get _view => _profile?.profile ?? _defaults.now;
   core.ProfilePhotos get _photos => _profile?.pictures ?? _defaults.photos;
-  String? get username => _view.username.ifEmptyNull;
+
+  /// Until the core has read this install's profile, the name kept here answers, so an account is never taken for a new
+  /// one on the first frame.
+  String? get username => (_profile?.profile?.username ?? _app?.choice('me_username', '') ?? '').ifEmptyNull;
 
   /// An account can be created after this profile started with only a username.
   Future<void> refreshCallsignOwner() async {

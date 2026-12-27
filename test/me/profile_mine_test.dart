@@ -48,6 +48,15 @@ void main() {
     expect(me.username, 'sam');
   });
 
+  test('the username kept here is known from the first moment, before the core has read the profile', () async {
+    final me = Me.forTest();
+    final starting = me.start(MemoryMeStore()..set('me_username', 'sam'), ValueNotifier(0), () => null);
+    expect(me.started, isTrue);
+    expect(me.username, 'sam');
+    await starting;
+    expect(me.username, 'sam');
+  });
+
   test('callsign changes and undo sync independently and cannot cross accounts', () async {
     final first = MemoryMeStore()..set('acct_address', 'ACCOUNT-one');
     final other = MemoryMeStore()..set('acct_address', 'account-one');
