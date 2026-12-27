@@ -77,6 +77,9 @@ class WebStandaloneStore implements StandaloneStore {
   Future<void> writeState(String text) => store.writeSealed(stateName, text);
 
   @override
+  String? get stateFile => null;
+
+  @override
   String? get chatsFile => null;
 
   @override

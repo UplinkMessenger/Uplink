@@ -12,6 +12,17 @@ import '../me/me.dart' show Me;
 import '../sms.dart';
 import 'friend_directory.dart';
 
+/// The disk has too little room for the conversations to be taken in, and all is as it was: there are to be [bytes] free.
+class NoRoom implements Exception {
+  const NoRoom(this.bytes);
+  final int bytes;
+
+  int get megabytes => (bytes / 1000000).ceil();
+
+  @override
+  String toString() => 'the conversations need $megabytes MB of room';
+}
+
 /// Conversations with friends by username, since no store of a phone's has room for someone with no number: on an iPhone
 /// of its own as all its conversations (StandaloneCalls), and on an Android phone beside its texts (OverlayCalls).
 ///
@@ -49,10 +60,11 @@ class UsernameChats {
   /// changed one given to [keepBlock]. [marks] is what was last given to [keepMarks].
   ///
   /// The file [oldForm] has them as an older version of the app keeps them, for one that is put back to find; what such a
-  /// version leaves there is taken in again. So is [record], which it left somewhere else; [unreadable] is told where that
-  /// makes no sense.
+  /// version leaves there is taken in again. So is [record], which it left somewhere else, in [recordFile] where there are
+  /// files; once this is done, that is needed no more. [unreadable] is told where it makes no sense.
   ///
-  /// Throws [core.CoreRefusal] where the file can't be opened just now. It is tried again as something is asked of them.
+  /// Throws [NoRoom] where the disk has too little for them, and [core.CoreRefusal] where the file can't be opened just now.
+  /// It is tried again as something is asked of them.
   Future<void> open({
     String? file,
     Map<String, Uint8List> blocks = const {},
@@ -61,6 +73,7 @@ class UsernameChats {
     void Function(String marks)? keepMarks,
     String? oldForm,
     Uint8List? record,
+    String? recordFile,
     Future<void> Function()? unreadable,
   }) async {
     if (_part != null) await close();
@@ -68,7 +81,7 @@ class UsernameChats {
     _rev = 0;
     _open = -1;
     _notesTold = false;
-    Future<bool>? begun;
+    Future<core.ChatsBegun>? begun;
     seat.running.add(
       _part = core.CorePart(
         kept: {_marksName: marks},
@@ -76,7 +89,7 @@ class UsernameChats {
         blocks: blocks,
         keepBlock: keepBlock,
         begin: (core) {
-          begun = core.chatsBegin(file: file, oldForm: oldForm, base: base, record: record, again: begun != null)..ignore();
+          begun = core.chatsBegin(file: file, oldForm: oldForm, base: base, record: record, recordFile: recordFile, again: begun != null)..ignore();
           if (file == null && keepBlock != null) core.assistantsStore().ignore();
           _tellFriends(core);
           if (_notesTold) core.chatsNotes(true).ignore();
@@ -87,7 +100,9 @@ class UsernameChats {
     );
     seat.spacesIn(file);
     _watch = _chats.chats().listen(_show);
-    final read = await begun!;
+    final (:read, :needs) = await begun!;
+    if (needs != null) throw NoRoom(needs);
+    // It is held on to until they are open: a core that is begun again tries with it again.
     record = null;
     // A retry can reopen the store while the same assistant watches are live.
     // The empty, temporary chat list after a wipe has no store to reopen.
@@ -121,8 +136,11 @@ class UsernameChats {
   /// Keeps all of them as an older version does, where that was not done for a while or something was deleted since.
   /// The accounts at other apps are kept beside them, and go the same way.
   Future<void> keepOldForm({Duration after = const Duration(hours: 1)}) async {
-    await _chats.chatsKeepOldForm(after.inMilliseconds);
-    await _chats.linkedKeepOldForm(after.inMilliseconds);
+    try {
+      await _chats.linkedKeepOldForm(after.inMilliseconds);
+    } finally {
+      await _chats.chatsKeepOldForm(after.inMilliseconds);
+    }
   }
 
   /// All that was asked of them is done, and what was deleted is gone.

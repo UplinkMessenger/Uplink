@@ -136,7 +136,6 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
 
   @override
   Future<bool> load() async {
-    dir.createSync(recursive: true);
     if (!await super.load()) return false;
     try {
       _buddyJson = await _buddyFile.readAsString();

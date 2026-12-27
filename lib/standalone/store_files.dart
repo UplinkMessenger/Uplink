@@ -92,6 +92,9 @@ class StandaloneFiles implements FolderStore {
   }
 
   @override
+  String get stateFile => _file.path;
+
+  @override
   String get chatsFile => _secretFile('chats').path;
 
   @override

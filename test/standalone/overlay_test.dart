@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/call_sign.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
-import 'package:uplink_core/uplink_core.dart' show ChatLine;
+import 'package:uplink_core/uplink_core.dart' show ChatLine, CoreFault;
 import 'package:uplink_crypto/packet.dart';
 
 import '../support/chat_words.dart';
@@ -119,6 +120,53 @@ void main() {
     root.deleteSync(recursive: true);
     ChatNotice.resetTiming();
     UsernameOverlay.replyEvery = const Duration(seconds: 1);
+  });
+
+  test('the app starts without the conversations where the core fails as it opens them, and has them once it is back', () async {
+    await comes('hello', 9000, id: 'm1');
+    await close();
+    calls = OverlayCalls(phone, file());
+    // After the second it is not begun again for a second.
+    for (var i = 0; i < 2; i++) {
+      await calls.chats.seat.running.debugFail().catchError((_) {});
+    }
+    expect(await calls.load(), isFalse);
+    expect(calls.shut, isA<CoreFault>());
+    expect(calls.buddyList.single.username, 'bee');
+    while (!calls.chats.isOpen) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(await wordsWith(calls.chats, '@bee'), ['hello']);
+  });
+
+  test('what an older version left is taken in once there is a screen', () async {
+    final binding = TestWidgetsFlutterBinding.instance, before = Sms.calls;
+    Sms.calls = phone;
+    Sms.noScreen = true;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+    addTearDown(() {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      Sms.noScreen = false;
+      Sms.calls = before;
+    });
+    final left = File('${root.path}/left.json'), text = (VersionBefore()..say('@bee', 'hello', 1000)).record;
+    left.writeAsStringSync(text);
+    var isSet = false;
+    final setup = overlaySetup(file: left).then((_) => isSet = true);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect((isSet, left.readAsStringSync(), File('${root.path}/left.db').existsSync()), (false, text, false));
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await setup;
+    final chats = (Sms.calls as OverlayCalls).chats;
+    expect(await wordsWith(chats, '@bee'), ['hello']);
+    await chats.close();
+
+    // It is not waited for where nothing is to be taken in.
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+    Sms.calls = phone;
+    await overlaySetup(file: left);
+    await (Sms.calls as OverlayCalls).chats.close();
   });
 
   test('Android receives the callsign WAV once, rendered locally for an unread DM', () async {

@@ -1,12 +1,23 @@
 import 'package:flutter/widgets.dart';
 
 import '../ui/common/app_scale.dart';
+import 'chats.dart';
 
 /// What an iPhone or a computer of its own shows in the app's place where what it keeps couldn't be read as it started
 /// (StandaloneCalls.loadAgain): said, and nothing started, so nothing is written over what is there. Drawn with no
 /// stylesheet, since it stands before anything is loaded.
 class StoreUnreadableNotice extends StatelessWidget {
   const StoreUnreadableNotice({super.key, required this.device, this.keychain = false, this.title, this.detail});
+
+  /// For what stopped the start, [why]. Where it was too little room it is said how much there has to be.
+  factory StoreUnreadableNotice.of(Object? why, {required String device}) => why is! NoRoom
+      ? StoreUnreadableNotice(device: device)
+      : StoreUnreadableNotice(
+          device: device,
+          title: 'Uplink needs more free space on this $device.',
+          detail:
+              'It has a new way to keep your conversations, and needs about ${why.megabytes} MB free to move them. Nothing was changed. Free up some space, then open Uplink again.',
+        );
 
   /// What this is called in the words: 'iPhone', 'computer'.
   final String device;

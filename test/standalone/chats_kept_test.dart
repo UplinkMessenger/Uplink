@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
@@ -45,8 +46,19 @@ class _Folder implements _Place {
   }
 }
 
+/// A browser that has room for the record, and none for a block.
+class _Filled extends MemoryBrowserStore {
+  bool full = false;
+
+  @override
+  Future<void> writeBytes(String name, Uint8List value) async {
+    if (full && name != WebStandaloneStore.stateName) throw StateError('the browser\'s store: full');
+    await super.writeBytes(name, value);
+  }
+}
+
 class _Browser implements _Place {
-  final kept = MemoryBrowserStore();
+  final kept = _Filled();
 
   @override
   StandaloneStore get store => WebStandaloneStore(kept);
@@ -102,7 +114,7 @@ void main() {
 
       expect(jsonDecode((await place.record())!), {'prefs': before.prefs, 'buddies': '[]', 'history': 1, 'core': 1});
       final old = await goBack(place);
-      expect([old.next, old.words('@bee'), old.words('@cee')], [4, ['hello', 'hi'], ['shall we say eight?']]);
+      expect([old.next, old.words('@bee'), old.words('@cee')], [1000004, ['hello', 'hi'], ['shall we say eight?']]);
       expect((old.thread('@bee')['p'], old.thread('@cee')['d']), (true, 'half a thought'));
     });
 
@@ -112,7 +124,7 @@ void main() {
       await chats.textIn('@bee', 'hello', 1000, mid: 'a');
       await chats.textOut('@bee', 'hi', at: 2000, mid: 'b', state: ChatState.sent);
       await chats.keepOldForm(after: Duration.zero);
-      // The version before will not find this one, and gives its number to one of its own.
+      // The version before will not find this one.
       await chats.textIn('@bee', 'one more', 3000, mid: 'c');
       await calls.flushed();
       await chats.close();
@@ -151,6 +163,41 @@ void main() {
 
     await browser.leave(apart, history: 'broken');
     await expectLater(start(browser), throwsA(isA<StoreLost>()));
+  });
+
+  test('the conversations stay in the record where the version before could not find them anywhere else', () async {
+    final before = VersionBefore(prefs: {'theme': 'dark'})..say('@bee', 'hello', 1000, mid: 'a');
+    Future<void> isAsItWas(_Place place) async {
+      expect(await place.record(), before.record);
+      expect(VersionBefore.open((await place.record())!, null).words('@bee'), ['hello']);
+    }
+
+    await folder.leave(before.record);
+    // In the way of the file, and of a second name for the record.
+    final inTheWay = Directory('${folder.dir.path}/standalone.json.history.new')..createSync();
+    await expectLater(start(folder), throwsA(isA<core.CoreRefusal>()));
+    await isAsItWas(folder);
+    inTheWay.deleteSync();
+
+    await browser.leave(before.record);
+    browser.kept.full = true;
+    final calls = StandaloneCalls.on(browser.store);
+    addTearDown(calls.chats.close);
+    await calls.load();
+    await expectLater(calls.flushed(), throwsStateError);
+    await calls.invokeMethod<void>('setPref', {'key': 'theme', 'value': 'light'});
+    await expectLater(calls.flushed(), throwsStateError);
+    await isAsItWas(browser);
+    browser.kept.full = false;
+    await calls.invokeMethod<void>('setPref', {'key': 'theme', 'value': 'dark'});
+    await calls.flushed();
+
+    for (final place in [folder, browser]) {
+      final again = await start(place);
+      expect(await wordsWith(again.chats, '@bee'), ['hello']);
+      expect(jsonDecode((await place.record())!), {'prefs': {'theme': 'dark'}, 'buddies': '[]', 'history': 1, 'core': 1});
+      expect((await goBack(place)).words('@bee'), ['hello']);
+    }
   });
 
   test('in a browser a message is sealed, and one that could not be written is written with whatever is next', () async {

@@ -239,9 +239,9 @@ Future<void> _startDesktop({
       await mine.loadAgain();
     } on KeychainUnavailable {
       rethrow;
-    } catch (_) {
+    } catch (why) {
       // What it keeps couldn't be read: said, and nothing started, so nothing is written over it.
-      return runApp(const StoreUnreadableNotice(device: 'computer'));
+      return runApp(StoreUnreadableNotice.of(why, device: 'computer'));
     }
     // A worker makes a long record ([StandaloneCalls]), and a quit asked for meanwhile would leave it unwritten.
     MacQuit.also(mine.flushed);
@@ -260,7 +260,8 @@ Future<void> _startDesktop({
   DeskOwnCalls? own;
   if (adopted) {
     own = DeskOwnCalls(calls, ownDir, keychain: store.keychain);
-    if (!await own.load()) return runApp(const StoreUnreadableNotice(device: 'computer'));
+    if (!await own.load()) return runApp(StoreUnreadableNotice.of(own.shut, device: 'computer'));
+    MacQuit.also(own.chats.settled);
   }
   if (!alone) Sms.calls = own ?? calls;
   // The look, for the launch splash (lib/desktop/ui/launch_splash.dart): it shows while the app looks for an update

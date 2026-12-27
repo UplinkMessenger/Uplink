@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' show chatsLeftOver;
 
 import '../me/call_sign.dart';
 import '../me/me.dart' show Me;
@@ -60,8 +61,16 @@ abstract class UsernameOverlay implements SmsCalls {
   late final UsernameChats chats;
   List<Buddy> _buddies = const [];
 
+  String get _database => '${file.path.replaceFirst(RegExp(r'\.json$'), '')}.db';
+
+  /// Whether an older version left conversations for [load] to take in, which can be long work.
+  Future<bool> leftOver() => chatsLeftOver(_database, file.path);
+
+  /// What [load] could not open them for.
+  Object? shut;
+
   /// Opens the conversations kept, and reads the friends by username from where [inner] keeps their list. False where they
-  /// can't be opened just now, as on a full disk. What [inner] answers goes on without them.
+  /// can't be opened just now ([shut]), as on a full disk. What [inner] answers goes on without them.
   Future<bool> load() async {
     try {
       keepBuddies(await inner.invokeMethod<String>('buddiesKept') ?? '[]');
@@ -70,13 +79,15 @@ abstract class UsernameOverlay implements SmsCalls {
     try {
       file.parent.createSync(recursive: true);
       await chats.open(
-        file: '${file.path.replaceFirst(RegExp(r'\.json$'), '')}.db',
+        file: _database,
         oldForm: file.path,
         marks: await _choice(_marks),
         keepMarks: (marks) => unawaited(inner.invokeMethod<void>('setPref', {'key': _marks, 'value': marks}).catchError((_) {})),
       );
       return true;
-    } on Exception {
+    } catch (why) {
+      // Errors too: a fault of the core is one, and no reason for the app not to start.
+      shut = why;
       return false;
     }
   }
@@ -276,9 +287,22 @@ abstract class UsernameOverlay implements SmsCalls {
 const textsOffWords = 'Texts are off. Turn them on in Settings › Texts to text a number.';
 
 /// Sets the phone up to keep its friends by username in Dart, before anything is drawn.
+///
+/// What an older version left is taken in where there is a screen. Started with none ([Sms.noScreen]) the app has seconds,
+/// and waits for one: a message stays with the relay, and Android says that there is one.
 Future<void> overlaySetup({File? file}) async {
   if (Sms.calls is PhoneSide) return;
   final calls = OverlayCalls(Sms.calls, file ?? OverlayCalls.defaultFile());
+  if (Sms.noScreen && await calls.leftOver().catchError((_) => false)) await _screen();
   await calls.load();
   Sms.calls = calls;
+}
+
+/// Done once the app is in front.
+Future<void> _screen() async {
+  if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
+  final here = Completer<void>();
+  final listener = AppLifecycleListener(onResume: here.complete);
+  await here.future;
+  listener.dispose();
 }

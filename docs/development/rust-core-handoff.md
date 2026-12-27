@@ -108,7 +108,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | [core](https://github.com/UplinkMessenger/core/tree/codex/stream), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-stream) |
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | [core](https://github.com/UplinkMessenger/core/tree/codex/media), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-media) |
 
-**The update's fixes** ([core](https://github.com/UplinkMessenger/core/tree/claude/update), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-update)) belong to no part: an update on a full disk, what an older version left behind, and the way back to 0.16.6. They are whole, with 1,555 core and 700 app tests passed.
+**The update's fixes** are in the branch. They cover a full disk, data kept by an older version and the way back to 0.16.6.
 
 Beside these, Core is making the core's library smaller.
 

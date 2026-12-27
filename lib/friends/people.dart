@@ -71,9 +71,10 @@ Future<void> startOwnFriends(AppState app) {
 void _putAway() {
   final chats = UsernameChats.app;
   if (AppSeen.now.value || chats == null) return;
-  unawaited(chats.seat.keepOldAssistants().catchError((_) {}));
-  unawaited(chats.keepOldForm().catchError((_) {}));
-  unawaited(chats.seat.keepOldSpaces().catchError((_) {}));
+  // Keep the conversations last so the database has been flushed.
+  unawaited(chats.seat.keepOldAssistants().catchError((_) {})
+      .then((_) => chats.seat.keepOldSpaces()).catchError((_) {})
+      .then((_) => chats.keepOldForm()).catchError((_) {}));
 }
 
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
