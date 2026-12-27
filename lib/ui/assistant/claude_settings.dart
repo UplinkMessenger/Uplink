@@ -116,9 +116,10 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
     final s = n.setup;
     final t = context.tokens;
     void set(ClaudeDeskSetup next) => n.setup = next;
-    final tasks = n.dm.tasks;
-    final cost = tasks.fold<double>(0, (a, x) => a + n.dm.stateOf(x.id).cost);
-    final runners = {for (final x in tasks) n.dm.stateOf(x.id).runner}..remove('');
+    final stats = n.dm.stats;
+    final total = stats?.total ?? 0;
+    final cost = stats?.cost ?? 0.0;
+    final runners = stats?.runners ?? const <String>[];
     final home = PlatformInfo.environment['HOME'] ?? '';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneSection(
@@ -267,13 +268,13 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
           SettingRow(
             icon: _icon(Lucide.listChecks),
             label: 'Tasks'.t,
-            value: Text('{n} · \${cost}'.tf({'n': '${tasks.length}', 'cost': cost.toStringAsFixed(2)}), style: TextStyle(color: t.color('app-ink-3'))),
+            value: Text('{n} · \${cost}'.tf({'n': '$total', 'cost': cost.toStringAsFixed(2)}), style: TextStyle(color: t.color('app-ink-3'))),
           ),
           SettingRow(
             key: ValueKey('${assistant.name}-clear'),
             icon: _icon(Lucide.trash2),
             label: 'Clear the chat on this device'.t,
-            onPress: tasks.isEmpty
+            onPress: total == 0
                 ? null
                 : () => showChoices(
                       context,

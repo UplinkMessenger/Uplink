@@ -241,6 +241,7 @@ class ClaudeDm extends ChangeNotifier {
   final _states = <String, ClaudeTaskState>{};
   final _views = <String, core.TaskView>{};
   int asking = 0, working = 0, unread = 0;
+  core.AssistantStats? stats;
   String? said;
   final _seenAt = <String, int>{};
   List<String> readyComputers = const [];
@@ -303,6 +304,7 @@ class ClaudeDm extends ChangeNotifier {
         _views[id] = row.view;
       }
     }
+    stats = change.stats;
     asking = change.asking;
     working = change.working;
     unread = change.unread;
@@ -361,11 +363,8 @@ class ClaudeDm extends ChangeNotifier {
   /// How long nothing has been heard of a running task, where that is longer than [quietAfter]; null where it is not
   /// running, or its computer is heard from.
   Duration? quietFor(String task) {
-    if (stateOf(task).status != ClaudeTaskStatus.running) return null;
-    final seen = _seenAt[task];
-    if (seen == null) return null;
-    final quiet = Duration(milliseconds: port.now() - seen);
-    return quiet > quietAfter ? quiet : null;
+    final quiet = core.assistantQuiet(status: core.TaskStatus.values[stateOf(task).status.index], seen: _seenAt[task], now: port.now());
+    return quiet == null ? null : Duration(milliseconds: quiet);
   }
 
   /// How many tasks written before [task] wait for a computer too, or run: those ahead of it, while it waits.
@@ -375,7 +374,7 @@ class ClaudeDm extends ChangeNotifier {
   }
 
   /// How many tasks run now, anywhere.
-  int get runningCount => tasks.where((t) => stateOf(t.id).status == ClaudeTaskStatus.running).length;
+  int get runningCount => stats?.running ?? 0;
 
   /// Every message, oldest first.
   List<ClaudeMessage> get messages =>

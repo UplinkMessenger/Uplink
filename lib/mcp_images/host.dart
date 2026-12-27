@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../app_state.dart';
 import '../platform_info.dart';
 import '../plugins/pack/pack.dart';
@@ -10,17 +11,12 @@ import 'provider.dart';
 McpImageProvider? reviewedImageProvider(PackPlugin plugin) {
   final profile = plugin.pack.mcp;
   final approval = plugin.approval;
-  if (profile == null ||
-      plugin.pack.id != profile.provider ||
-      plugin.pack.icon == null ||
-      plugin.source != PluginSource.reviewed ||
-      plugin.paused ||
-      approval == null ||
-      approval.plugin != plugin.pack.id ||
-      approval.version != plugin.pack.version ||
-      approval.sha256 != plugin.digest) {
-    return null;
-  }
+  final allowed = core.pictureReviewed((
+    provider: profile?.provider, id: plugin.pack.id, version: plugin.pack.version, digest: plugin.digest,
+    icon: plugin.pack.icon != null, reviewed: plugin.source == PluginSource.reviewed, paused: plugin.paused,
+    approvedId: approval?.plugin, approvedVersion: approval?.version, approvedDigest: approval?.sha256,
+  ));
+  if (!allowed) return null;
   return McpImageProvider(plugin.pack);
 }
 

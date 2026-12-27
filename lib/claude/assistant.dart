@@ -20,8 +20,12 @@ enum Assistant {
   core.Assistant get who => core.Assistant.values.byName(name);
   bool accepts(String key) => core.assistantAccepts(who, key);
 
-  static const claudeModels = ['fable', 'opus', 'sonnet', 'haiku'];
-  static const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+  static final _options = <Assistant, core.AssistantOptions>{};
+  core.AssistantOptions get options => _options.putIfAbsent(this,
+      () => core.assistantOptions(who: who, settings: '{}', enabled: false, desktop: false));
+  static List<String> get claudeModels => claude.options.models;
+  static List<String> get claudeEfforts => claude.options.efforts;
+
   // Keep the default independent of display order so an upgrade never changes
   // the model used by an existing desk or circle without an explicit choice.
   static const codexDefault = 'gpt-5.5';
@@ -36,7 +40,7 @@ enum Assistant {
   ];
   static final _codexNames = {for (final m in codexModels) m.id: m.name};
   static String? codexModelName(String id) => _codexNames[id];
-  List<String> get models => isCodex ? _codexNames.keys.toList() : claudeModels;
-  List<String> get efforts => isCodex ? const ['low', 'medium', 'high', 'xhigh'] : claudeEfforts;
+  List<String> get models => options.models;
+  List<String> get efforts => options.efforts;
   String get defaultModel => isLocal ? '' : isCodex ? codexDefault : 'opus';
 }

@@ -2,6 +2,7 @@
 /// against its SHA-256, and put in place only then.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 
@@ -58,34 +59,39 @@ Future<void> fetchInto(
   var have = await part.exists() ? await part.length() : 0;
   // The app was quit after the last of it came and before it was checked: asked for the bytes after its end, a server
   // refuses (416), every time.
-  if (most != null && have == most) return;
-  if (most != null && have > most) {
+  core.ModelTransfer transfer([HttpClientResponse? reply]) =>
+      core.modelTransfer(have: have, most: most, status: reply?.statusCode, length: reply?.contentLength ?? -1);
+  final first = transfer();
+  if (first.action == 'verify') return;
+  if (first.action == 'restart') {
     await part.delete();
-    have = 0;
+    have = first.offset;
   }
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
   try {
     Future<HttpClientResponse> ask() async {
       final request = await client.getUrl(Uri.parse(url));
-      if (have > 0) request.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
+      if (transfer().range case final range?) request.headers.set(HttpHeaders.rangeHeader, range);
       return request.close();
     }
 
     var response = await ask();
-    if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable && have > 0) {
+    var plan = transfer(response);
+    if (plan.action == 'restart') {
       // Nothing after what is here, and it is not the whole file: begun again.
       await response.drain<void>();
       await part.delete();
-      have = 0;
+      have = plan.offset;
       response = await ask();
+      plan = transfer(response);
     }
-    final goesOn = response.statusCode == HttpStatus.partialContent;
-    if (response.statusCode != HttpStatus.ok && !goesOn) {
+    final goesOn = plan.action == 'append';
+    if (plan.action == 'refuse') {
       await response.drain<void>();
       throw HttpException('The model\'s server answered ${response.statusCode}', uri: Uri.parse(url));
     }
-    var done = goesOn ? have : 0;
-    final whole = response.contentLength < 0 ? null : response.contentLength + done;
+    var done = plan.offset;
+    final whole = plan.whole;
     final sink = part.openWrite(mode: goesOn ? FileMode.append : FileMode.write);
     try {
       await for (final chunk in response) {

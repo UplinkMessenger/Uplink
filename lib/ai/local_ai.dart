@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -51,10 +52,6 @@ class LocalAi {
     return PlatformInfo.isAndroid ? 'Gemini Nano' : 'On this device'.t;
   }
 
-  // Android owns the SMS method channel. Both Apple apps install a desktop
-  // (remote SMS) transport, even when paired with an Android phone.
-  bool get _useApple => appleDevice && Sms.remote;
-
   // Replies and automatic recaps can arrive together. Keep a single Apple
   // generation in flight, rechecking stale requests when their turn arrives.
   Future<void> _turn = Future.value();
@@ -67,23 +64,23 @@ class LocalAi {
   final Map<String, Future<List<String>?>> _replies = {};
   static const _kept = 200;
 
-  Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted}) async {
+  Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted, String? transcript}) async {
     final test = debugCalls;
     if (test != null) return test(method, args);
     final qwen = Qwen.instance;
     if (Qwen.deviceRunsIt) await qwen.look();
-    if (wanted?.call() == false) return null;
-    if (Qwen.deviceRunsIt && method == 'status' && qwen.usingOllama) return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
-    if (Qwen.deviceRunsIt && ((method == 'summarize' || method == 'status') ? qwen.summaryReady : qwen.ready)) {
+    final provider = core.localProvider(method: method, inference: Qwen.deviceRunsIt, ollama: qwen.usingOllama,
+        general: qwen.ready, summaries: qwen.summaryReady, apple: appleDevice, remote: Sms.remote, wanted: wanted?.call() ?? true);
+    if (provider == 'skip') return null;
+    if (provider == 'ollama') return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
+    if (provider == 'model') {
       return switch (method) {
-        'replies' => qwen.replies([
-            for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
-          ].join('\n'), wanted: wanted),
+        'replies' => qwen.replies(transcript!, wanted: wanted),
         'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted),
         _ => 'available',
       };
     }
-    if (_useApple && method != 'status') {
+    if (provider == 'serial') {
       final next = _turn.then((_) => wanted?.call() == false ? Future<Object?>.value() : _profileSystem(method, args));
       _turn = next.then<void>((_) {}, onError: (Object _) {});
       return next;
@@ -131,11 +128,7 @@ class LocalAi {
     final target = args['language'] as String?;
     if (answer == null || target == null) return answer;
     final result = await Sms.instance.translate(answer, to: target, fetch: false);
-    return switch (result['state']) {
-      'same' => answer,
-      'done' => result['text'] as String?,
-      _ => null,
-    };
+    return core.modelTranslation(state: result['state'] as String? ?? '', answer: answer, translated: result['text'] as String?);
   }
 
   Future<String?> review(String instructions, String text) async {
@@ -154,9 +147,10 @@ class LocalAi {
   /// no model here, the newest is the person's own, a language it doesn't read, nothing that fits. The model is run for
   /// them only if somebody who asked still wants them ([wanted]) when its turn comes.
   Future<List<String>?> replies(List<AiLine> lines, {bool Function()? wanted}) {
-    final talk = [for (final l in lines.length > 12 ? lines.sublist(lines.length - 12) : lines) if (l.text.trim().isNotEmpty) l];
-    if (talk.isEmpty || talk.last.mine) return Future.value(null);
-    final key = [for (final l in talk) '${l.mine ? 1 : 0}${l.who}\u0001${l.text}'].join('\u0000');
+    final question = core.modelQuestion([for (final line in lines) (mine: line.mine, who: line.who, text: line.text)]);
+    if (question == null) return Future.value(null);
+    final talk = question.indices.map((i) => lines[i]);
+    final key = question.key;
     if (_replies[key] case final had?) {
       _askers[had]?.add(wanted);
       return had;
@@ -166,7 +160,7 @@ class LocalAi {
       final span = ProfileSession.begin(ProfileTask.replies);
       final r = await _call('replies', {
         'messages': [for (final l in talk) {'mine': l.mine, 'who': l.who, 'text': l.text, 'at': l.at}],
-      }, wanted: () {
+      }, transcript: question.transcript, wanted: () {
         if (askers.any((wants) => wants?.call() ?? true)) return true;
         // Nobody's now: whoever asks from here on asks anew.
         _replies.removeWhere((_, kept) => identical(_askers[kept], askers));

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -98,16 +99,18 @@ class AssistantTasks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final layout = TaskLayout.of(network);
-    final filter = network.filterIn(network.id);
-    final tasks = threads.timeline.reversed.toList();
-    DateTime updated(InboxMessage m) {
-      final last = threads.repliesOf(m.id).lastOrNull?.date ?? m.date;
-      final at = network.dm.stateOf(m.id).at;
-      return at > last.millisecondsSinceEpoch ? DateTime.fromMillisecondsSinceEpoch(at) : last;
-    }
-
-    if (layout == TaskLayout.timeline) tasks.sort((a, b) => updated(b).compareTo(updated(a)));
+    final timeline = threads.timeline.toList();
+    final stats = network.dm.stats;
+    final plan = core.assistantArrange(items: [
+      for (final m in timeline)
+        (status: core.TaskStatus.values[network.dm.stateOf(m.id).status.index],
+          at: network.dm.stateOf(m.id).at, latest: (threads.repliesOf(m.id).lastOrNull?.date ?? m.date).millisecondsSinceEpoch),
+    ], layout: network.layout, filter: network.filterIn(network.id), total: stats?.total ?? 0, archived: stats?.archived ?? false);
+    final layout = TaskLayout.values.byName(plan.layout);
+    final filter = plan.filter;
+    final tasks = [for (final i in plan.order) timeline[i]];
+    final times = {for (final (i, m) in timeline.indexed) m.id: plan.updated[i]};
+    DateTime updated(InboxMessage m) => DateTime.fromMillisecondsSinceEpoch(times[m.id]!);
     final terminal = layout == TaskLayout.terminal;
     final key = ValueKey((network.id, layout, filter));
     final ink = t.color('app-ink');
@@ -181,16 +184,10 @@ class AssistantTasks extends StatelessWidget {
         );
       }
       if (layout == TaskLayout.board) {
-        final groups = <String, List<InboxMessage>>{'Needs you'.t: [], 'Working'.t: [], 'Done'.t: []};
-        for (final m in tasks) {
-          final state = network.dm.stateOf(m.id).status;
-          groups[state == ClaudeTaskStatus.asking
-                  ? 'Needs you'.t
-                  : state.open
-                  ? 'Working'.t
-                  : 'Done'.t]!
-              .add(m);
-        }
+        final labels = ['Needs you'.t, 'Working'.t, 'Done'.t];
+        final groups = <String, List<InboxMessage>>{
+          for (final (i, lane) in plan.lanes.indexed) labels[i]: [for (final index in lane) timeline[index]],
+        };
         final lanes = groups.entries.where((e) => e.value.isNotEmpty).toList();
         return LayoutBuilder(
           builder: (context, bounds) {
@@ -252,18 +249,7 @@ class AssistantTasks extends StatelessWidget {
           },
         );
       }
-      // Pin one actionable task. The remaining inbox stays newest first,
-      // including when a question is answered or the current task finishes.
-      InboxMessage? featured;
-      if (layout == TaskLayout.focus && filter != 'archived') {
-        InboxMessage? firstWith(ClaudeTaskStatus status) => tasks.where((m) => network.dm.stateOf(m.id).status == status).firstOrNull;
-        featured = firstWith(ClaudeTaskStatus.asking) ?? firstWith(ClaudeTaskStatus.running) ?? firstWith(ClaudeTaskStatus.waiting);
-        if (featured != null && featured != tasks.first) {
-          tasks
-            ..remove(featured)
-            ..insert(0, featured);
-        }
-      }
+      final featured = plan.featured == null ? null : timeline[plan.featured!];
       return ListView.builder(
         padding: EdgeInsets.symmetric(horizontal: layout == TaskLayout.timeline ? 16 : 0, vertical: terminal ? 0 : 10),
         itemCount: tasks.length,
@@ -312,12 +298,11 @@ class AssistantTasks extends StatelessWidget {
       );
     }
 
-    final every = network.dm.tasks;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Over a handful of tasks there is nothing to narrow, unless some of them are put away.
-        if (filter != 'all' || every.length > 5 || every.any((m) => network.dm.archived(m.id))) Container(
+        if (plan.showFilters) Container(
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: rule)),
           ),

@@ -308,7 +308,7 @@ class ClaudeNetwork extends InboxNetwork {
     if (chatId != id) return const [];
     return [
       InboxFilter('all', 'All'.t),
-      InboxFilter('you', 'Needs you'.t, count: dm.tasks.where((t) => dm.inView(t.id, 'you')).length),
+      InboxFilter('you', 'Needs you'.t, count: dm.stats?.needsYou ?? 0),
       InboxFilter('working', 'Working'.t),
       InboxFilter('done', 'Done'.t),
       InboxFilter('archived', 'Archived'.t),
