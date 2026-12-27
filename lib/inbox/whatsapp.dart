@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:uplink_core/uplink_core.dart';
 
 import 'inbox_network.dart';
-import 'linked_account.dart';
 import 'phone_account.dart';
 
 /// What the person is told before linking WhatsApp, and in WhatsApp's settings.
@@ -30,16 +29,16 @@ class WhatsApp extends PhoneAccount {
 
   /// Used locally to match a connection even after a display name changes.
   @override
-  String? get portableAccountId => myServiceId?.split('@').first.split(':').first;
+  String? get portableAccountId => whatsappPortable(myServiceId);
 
   /// The eight-letter code to type on the phone instead, once asked for ([pairWithPhone]).
-  String? get pairCode => orNull(news?.signing?.code ?? '');
+  String? get pairCode => linking(news).code;
 
   /// WhatsApp's "Link with phone number instead": an eight-letter code for [phone] ([pairCode]), typed on the phone.
   Future<String?> pairWithPhone(String phone) async {
     if (helper == null) return null;
     await core.linkedSignInByPhone(there, phone).catchError((_) {});
-    await until((it) => it.signing == null || it.signing!.code.isNotEmpty || it.why != null);
+    await until((it) => linking(it).answered);
     return pairCode;
   }
 

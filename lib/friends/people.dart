@@ -1,4 +1,4 @@
-import 'package:uplink_core/uplink_core.dart' show startServices, StartService;
+import 'package:uplink_core/uplink_core.dart' show startServices, StartService, FriendDevice, friendDevice, friendsWarnMove, friendsWatch, friendReminder;
 import '../notes/notes_doc.dart';
 import 'dart:async';
 
@@ -70,11 +70,13 @@ void _shareChoices(AppState app) {
   );
 }
 
+FriendDevice get _device => friendDevice(words: Account.keepsWords, remote: Sms.remote, android: PlatformInfo.isAndroid);
+
 /// Looks for a device using the account that isn't on its list (lib/account/strangers.dart), once the routes have
 /// started: where words are kept to ask the list with (not a browser). A notification says so on a phone, and
 /// Settings › Me › Signed in on these devices everywhere.
 void _watchStrangers(AppState app) {
-  if (StrangerWatch.instance != null || !Account.keepsWords) return;
+  if (StrangerWatch.instance != null || !_device.strangers) return;
   final devices = StrangerDevices(AppMeStore(app));
   (StrangerWatch.instance = StrangerWatch(
     devices: devices,
@@ -91,8 +93,9 @@ void _watchStrangers(AppState app) {
 void _watchOwnMove(AppState app) {
   void heard() {
     final me = Net.instance.id;
-    if (me == null || !Moves.instance.retired(me) || app.choice(movedToldKept, '') == me) return;
-    app.set(movedToldKept, me);
+    final warning = friendsWarnMove(me: me, retired: me != null && Moves.instance.retired(me), told: app.choice(movedToldKept, ''));
+    if (warning == null) return;
+    app.set(movedToldKept, warning);
     unawaited(Sms.instance.notifyInbox(strangerKey, network: 'Uplink', title: 'Your account moved to new keys'.t, body: 'Sign in again on this device with your new recovery words.'.t));
   }
 
@@ -101,18 +104,23 @@ void _watchOwnMove(AppState app) {
 }
 
 /// Where the identity is kept whose move was last told of.
-const movedToldKept = 'net_moved_told';
+final movedToldKept = _device.moved;
 
 /// What the notification of a device not on the account's list is put up under; pressed, it opens the devices
 /// (lib/main.dart).
-const strangerKey = 'account:devices';
+final strangerKey = _device.warning;
 
 /// Friends by username are heard over the hub: it is dialled while there are any, or a username of one's own, and
 /// each friend is watched on it for their presence. Asked again whenever the friends or the username change.
 Future<void> _hearBuddies() {
   void hear() {
-    Net.instance.want('buddies', Buddies.instance.all.isNotEmpty || Me.instance.username != null);
-    Net.instance.watchToo([for (final b in Buddies.instance.friends) if (!Buddies.instance.apart(b)) b.id]);
+    final buddies = Buddies.instance;
+    final watch = friendsWatch(
+      known: buddies.all.isNotEmpty, username: Me.instance.username,
+      friends: [for (final b in buddies.friends) (id: b.id, apart: buddies.apart(b))],
+    );
+    Net.instance.want('buddies', watch.wanted);
+    Net.instance.watchToo(watch.peers);
   }
 
   return Buddies.instance.start().then((_) {
@@ -202,24 +210,17 @@ void startLater(AppState app) {
 /// which has none of its own, in the app while it is open (GMFB-36).
 void startSnoozed(AppState app) {
   // Sms.notifyInbox puts one up on an Android phone's own app, and nowhere else.
-  Snoozed.notifies = !Sms.remote && PlatformInfo.isAndroid;
-  Snoozed.woke = (key, title) {
-    final name = title.isEmpty ? 'A conversation' : title;
+  Snoozed.notifies = _device.notify;
+  void show(String chat, String? id, String title, String words) {
+    final notice = friendReminder(chat: chat, id: id, title: title, words: words);
     if (Snoozed.notifies) {
-      unawaited(Sms.instance.notifyInbox('snooze:$key', network: 'Snoozed', title: name, body: 'Back from snooze'));
+      unawaited(Sms.instance.notifyInbox(notice.key, network: 'Snoozed', title: notice.title, body: notice.body));
     } else {
-      Snoozed.back?.call(name);
+      Snoozed.back?.call(notice.toast);
     }
-  };
-  // One message's (GMFB-36): its words in the notification, which opens its conversation at it (lib/main.dart).
-  Snoozed.wokeMessage = (chat, id, title, words) {
-    final name = title.isEmpty ? 'A conversation' : title;
-    if (Snoozed.notifies) {
-      final said = words.length > 120 ? '${words.substring(0, 120)}…' : words;
-      unawaited(Sms.instance.notifyInbox('snooze:${Snoozed.message(chat, id)}', network: 'Snoozed', title: name, body: said.isEmpty ? 'A snoozed message is back' : 'Snoozed: $said'));
-    } else {
-      Snoozed.back?.call('A message in $name');
-    }
-  };
+  }
+
+  Snoozed.woke = (key, title) => show(key, null, title, '');
+  Snoozed.wokeMessage = show;
   Snoozed.instance.start(app);
 }

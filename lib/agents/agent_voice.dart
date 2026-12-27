@@ -12,6 +12,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../circles/circles.dart';
 import '../circles/claude.dart' show AssistantCircle;
@@ -56,13 +57,15 @@ abstract class AgentSpeaker {
 
 /// Real relay-backed speaker managing one [HubCarrier] per active agent ID.
 class AgentVoice implements AgentSpeaker {
-  AgentVoice({HubCarrier Function(NetSigner signer)? hubFor, Circles? circles, this.joinWithin = const Duration(seconds: 15)})
+  AgentVoice({HubCarrier Function(NetSigner signer)? hubFor, Circles? circles, Duration? joinWithin})
       : _hubFor = hubFor ?? _appHub,
+        _joinWithin = joinWithin,
         _circles = circles;
 
   final HubCarrier Function(NetSigner signer) _hubFor;
   final Circles? _circles;
-  final Duration joinWithin;
+  final Duration? _joinWithin;
+  Duration get joinWithin => _joinWithin ?? Duration(milliseconds: core.agentJoinWithin());
 
   final Map<String, HubCarrier> _hubs = {};
   final Map<String, Map<String, HangoutRoom>> _rooms = {};
@@ -98,8 +101,10 @@ class AgentVoice implements AgentSpeaker {
     if (!room.reached) {
       unawaited(room.open());
       final until = DateTime.now().add(joinWithin);
-      while (!room.reached && DateTime.now().isBefore(until)) {
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+      while (true) {
+        final delay = core.agentJoinDelay(room.reached, until.difference(DateTime.now()).inMicroseconds);
+        if (delay == null) break;
+        await Future<void>.delayed(Duration(milliseconds: delay));
       }
     }
     return room.reached ? room : null;

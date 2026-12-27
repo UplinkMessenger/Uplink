@@ -106,12 +106,14 @@ class InboxAlerts {
     _unread[n.id] = {for (final c in chats) c.id: c.unread};
     // The first look only takes the counts down: what was unread already is not news.
     if (before == null) return;
-    for (final c in chats) {
-      // Its key is written out only for a chat there is something to say of: most looks find none.
-      final was = before[c.id] ?? 0;
-      if (c.unread == was) continue;
-      final key = _keyOf(n, c);
-      final event = n is AccountHelper && c.unread > was ? n.latestEvent(c.id) : null;
+    final changes = core.inboxDeltas(n.id, [for (final c in chats) (id: c.id, unread: c.unread, previous: before[c.id])]);
+    assert(() {
+      debugKeys += changes.length;
+      return true;
+    }());
+    for (final change in changes) {
+      final c = chats[change.index], was = change.was, key = change.key;
+      final event = n is AccountHelper && change.event ? n.latestEvent(c.id) : null;
       final update = core.inboxChange((
         network: n.id, chat: noticeChat(c), was: was, since: since.millisecondsSinceEpoch, prior: _targets[key],
         quiet: quiet?.call(n, c.id) ?? false,
@@ -133,15 +135,5 @@ class InboxAlerts {
     }
   }
 
-  static String _keyOf(InboxNetwork n, InboxChat c) {
-    assert(() {
-      debugKeys++;
-      return true;
-    }());
-    return '${n.id}:${c.id}';
-  }
-
-  /// [c] as it is now is not news: what it holds is not told when it next comes into the list. For a chat the person
-  /// let in by hand from the Human check's held list, while looking at it.
   void seen(InboxNetwork n, InboxChat c) => _unread[n.id]?[c.id] = c.unread;
 }

@@ -26,6 +26,7 @@ void main() {
       expect(WalletAsset.all.map((a) => a.id), ['143', '143:usdc'], reason: 'Monad, USDC on Monad, and nothing on Ethereum, Base or Solana');
       expect(WalletChain.all, [WalletChain.monad]);
       expect(WalletAsset.on(WalletChain.monad), [WalletAsset.mon, WalletAsset.usdcMonad]);
+      expect(WalletAsset.on(WalletChain.monadTestnet), isEmpty, reason: 'the built-in wallet alone has testnet assets');
       for (final gone in ['1', '1:usdc', '8453', '8453:usdc', '101', '101:usdc']) {
         expect(WalletAsset.ofId(gone), isNull, reason: '$gone was Ethereum, Base or Solana');
       }

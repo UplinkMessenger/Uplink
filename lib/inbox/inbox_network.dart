@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory, linkedUnreadCount;
+import 'package:uplink_core/uplink_core.dart' show linkedListIndices, linkedBlockWrites, inboxListKey, LinkedGroupChange, linkedNoChange, linkedPersonal, linkedLocalDirectory, LocalConversation, linkedContactAllowed, linkedExistingDirect,
+    linkedWantsHelper, linkedEnabled, linkedCanConnect, linkedSwitch, HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory, linkedUnreadCount;
 
 import '../app_state.dart';
 import '../chat/kept_lists.dart';
@@ -179,9 +180,13 @@ class GroupChange {
   final bool? announcementsOnly, editInfoAdminsOnly, addPeopleAdminsOnly;
   final bool leave;
 
-  /// Whether it changes nothing.
-  bool get isEmpty =>
-      title == null && description == null && photo == null && timer == null && add.isEmpty && remove.isEmpty && admin.isEmpty && unadmin.isEmpty && announcementsOnly == null && editInfoAdminsOnly == null && addPeopleAdminsOnly == null && !leave;
+  LinkedGroupChange get value => (
+    title: title, description: description, picture: photo, timer: timer, add: add, remove: remove, admin: admin, unadmin: unadmin,
+    adminsWrite: announcementsOnly, adminsEdit: editInfoAdminsOnly, adminsAdd: addPeopleAdminsOnly, leave: leave,
+  );
+
+  bool get isEmpty => linkedNoChange(value);
+
 }
 
 /// The timers disappearing messages offer, as Signal's and Telegram's apps do: seconds and their words.
@@ -328,9 +333,9 @@ abstract class InboxNetwork extends ChangeNotifier {
     final held = heldIds;
     final key = '$stamp|${_raw('archived')}|${_raw('deleted')}|${_raw('blocked')}|${identityHashCode(held)}';
     if (key == _shownKey && _shown != null) return _shown!;
-    final gone = linkedExcluded(archived: _raw('archived'), deleted: _raw('deleted'), blocked: _raw('blocked'), held: held.toList()).toSet();
+    final gone = linkedExcluded(archived: _raw('archived'), deleted: _raw('deleted'), blocked: _raw('blocked'), held: held.toList());
     _shownKey = key;
-    return _shown = gone.isEmpty ? chats : [for (final c in chats) if (!gone.contains(c.id)) c];
+    return _shown = _rows(chats, gone, (c) => c.id);
   }
 
   /// What holds chats back from the list, its counts and its notifications, from outside the network: the Human check
@@ -347,7 +352,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   bool get marksStrangers => false;
 
   /// A workspace adapter must explicitly identify a personal chat before a hold.
-  bool personalCheckTarget(String chatId) => id != 'slack' && id != 'discord';
+  bool personalCheckTarget(String chatId) => linkedPersonal(id);
 
   // The lists last made for [shownChats] and [archivedChats], and what each was made from: made again only when
   // that changes.
@@ -360,7 +365,7 @@ abstract class InboxNetwork extends ChangeNotifier {
     if (key == _archivedKey && _archivedList != null) return _archivedList!;
     final kept = localList('archived');
     _archivedKey = key;
-    return _archivedList = kept.isEmpty ? const [] : [for (final c in chats) if (kept.contains(c.id)) c];
+    return _archivedList = kept.isEmpty ? const [] : _rows(chats, kept.toList(), (c) => c.id, only: true);
   }
 
   /// Whether two lists of chats would draw the same rows: a network that asks its service every so often tells its
@@ -470,16 +475,17 @@ abstract class InboxNetwork extends ChangeNotifier {
   void _saveBlocks(LinkedBlocks next, {bool fromNetwork = false}) {
     final store = listStore;
     if (store == null) return;
-    if (next.names != _raw('blocked_names')) store.set('inbox_${id}_blocked_names', next.names);
-    if (next.who != _raw('blocked')) {
-      store.set('inbox_${id}_blocked', next.who);
-      KeptLists.instance.changed();
+    for (final write in linkedBlockWrites(network: id, old: _blocks, next: next, remote: fromNetwork)) {
+      if (write.local) {
+        store.keep(write.key, write.value);
+      } else {
+        store.set(write.key, write.value);
+      }
+      if (write.redraw) KeptLists.instance.changed();
     }
-    if (fromNetwork) store.keep('inbox_${id}_blocked_seen', next.seen);
   }
 
-  /// Blocks the person [chatId] is with, or unblocks them ([on] false): on the network where it can, then in Uplink's
-  /// list. Throws with the network's reason where it refuses; Uplink's list is left as it was then.
+  /// Update the local list after the service accepts the change. A refusal leaves it untouched.
   Future<void> block(String chatId, {required String name, bool on = true}) async {
     keepBlocked(chatId, name: name, on: on);
     notifyListeners();
@@ -522,15 +528,23 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// determines whether an incoming message is from a stranger.
   List<InboxContact> get directory {
     if (state != InboxState.ready) return const [];
-    final hidden = hiddenFromDirectory;
-    final people = {for (final c in contacts) if (!hidden.contains(c.id)) c.id: c};
-    for (final chat in chats) {
-      if (chat.group || chat.service || chat.stranger || chat.cold || hidden.contains(chat.id) || people.containsKey(chat.id)) continue;
-      final c = directContact(chat);
-      if (c != null && !hidden.contains(c.id)) people.putIfAbsent(c.id, () => c);
-    }
-    return people.values.toList();
+    final saved = contacts, rows = chats;
+    final direct = [for (final c in rows) directContact(c)];
+    final order = linkedLocalDirectory(
+      contacts: [for (final c in saved) c.id],
+      chats: [for (final (i, c) in rows.indexed) _conversation(c, direct[i])],
+      hidden: hiddenFromDirectory.toList(),
+    );
+    final all = [...saved, ...direct];
+    return [for (final i in order) all[i]!];
   }
+
+  static LocalConversation _conversation(InboxChat c, InboxContact? direct) =>
+      (id: c.id, target: direct?.id, group: c.group, service: c.service, stranger: c.stranger, cold: c.cold);
+
+  @protected
+  bool mayOpenContact(InboxContact c) =>
+      linkedContactAllowed(view: state, network: id, source: c.network, hidden: hiddenFromDirectory.contains(c.id));
 
   Set<String> get hiddenFromDirectory => {...localList('deleted'), ...localList('blocked'), ...heldIds};
 
@@ -539,10 +553,11 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// The chat with [contact], made where there is none yet; its id, or null where it can't be.
   Future<String?> chatWith(InboxContact contact) async {
-    if (state != InboxState.ready || contact.network != id || hiddenFromDirectory.contains(contact.id)) return null;
+    if (!mayOpenContact(contact)) return null;
     final chat = chatById(contact.id);
-    if (chat == null || chat.group || chat.service || chat.stranger || chat.cold) return null;
-    return directContact(chat)?.key == contact.key ? chat.id : null;
+    if (chat == null) return null;
+    final direct = directContact(chat);
+    return linkedExistingDirect(_conversation(chat, direct), direct?.key == contact.key);
   }
 
   /// The people here that [query] finds, to start a chat with (GMFB-61, Matt, Android 0.12.25: "I'd like to be able to
@@ -627,7 +642,13 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   List<InboxMessage> _kept(String chatId, List<InboxMessage> all) {
     final gone = localList('deleted_msg_$chatId');
-    return gone.isEmpty ? all : [for (final m in all) if (!gone.contains(m.id)) m];
+    return gone.isEmpty ? all : _rows(all, gone.toList(), (m) => m.id);
+  }
+
+  static List<T> _rows<T>(List<T> rows, List<String> ids, String Function(T) key, {bool only = false}) {
+    if (ids.isEmpty && !only) return rows;
+    final order = linkedListIndices(ids: rows.map(key).toList(), chosen: ids, only: only);
+    return [for (final i in order) rows[i]];
   }
 
   /// Where Uplink's own lists are kept: the app's preferences on this device, given as the network starts.
@@ -647,7 +668,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   /// The list [what] as it is kept: one string in the app's choices.
-  String _raw(String what) => listStore?.choice('inbox_${id}_$what', '') ?? '';
+  String _raw(String what) => listStore?.choice(inboxListKey(id, what), '') ?? '';
 
   /// Each list as last split, with the string it was split from: the same set is handed back until the string changes.
   final Map<String, (String, Set<String>)> _lists = {};
@@ -655,7 +676,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Puts [item] in the list [what], or takes it out, and saves. The items are kept as one string, joined by the unit
   /// separator (U+001F), which no id holds.
   void setLocal(String what, String item, bool on) {
-    listStore?.set('inbox_${id}_$what', linkedListSet(kept: _raw(what), item: item, on: on));
+    listStore?.set(inboxListKey(id, what), linkedListSet(kept: _raw(what), item: item, on: on));
     KeptLists.instance.changed();
   }
 
@@ -696,7 +717,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   String? get helperName => null;
 
   /// Its helper is not on this computer yet and would be fetched first: switching it on downloads it.
-  bool get wanting => helperName != null && state == InboxState.unavailable && HelperStore.instance.offers(helperName!);
+  bool get wanting => linkedWantsHelper(state, helperName != null && HelperStore.instance.offers(helperName!));
 
   /// Its helper keeps ending on this device (lib/inbox/helper_watch.dart): [error] says so, signed in or not.
   bool get troubled => false;
@@ -715,12 +736,12 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Stop the process on disconnect even when sign-in was never completed.
   Future<void> releaseRuntime() async {}
 
-  bool get canConnect => !soon && (enabled || state != InboxState.unavailable || wanting || fetching != null);
+  bool get canConnect => linkedCanConnect(soon: soon, enabled: enabled, view: state, wanting: wanting, fetching: fetching != null);
 
   /// Whether this plugin network is switched on (Settings › Connections › Plugins, kept per network). Official ones are
   /// always on. An unset switch reads as off; `Inbox.start` settles it once on upgrade, keeping a network already
   /// signed in.
-  bool get enabled => official || state == InboxState.ready || state == InboxState.signingIn || (listStore?.choice('inbox_on_$id', '') == 'on');
+  bool get enabled => linkedEnabled(official: official, view: state, choice: listStore?.choice(linkedSwitch(id, true).key, '') ?? '');
 
   /// Reactions can be put on its messages ([react]), and which: the first few are offered in a row.
   bool get canReact => false;

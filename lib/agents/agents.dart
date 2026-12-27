@@ -40,7 +40,7 @@ export 'agent_voice.dart';
 class LocalAgentRecord {
   LocalAgentRecord._(core.AgentRecord row, Map<String, String> tokens)
       : delegation = AgentDelegation.fromPaper(row.paper),
-        token = row.revoked ? '' : tokens[row.id] ?? '',
+        token = tokens[row.credential] ?? '',
         createdAt = row.created,
         revoked = row.revoked,
         revokedAt = row.revokedAt,
@@ -115,9 +115,6 @@ class AgentsManager extends ChangeNotifier {
     now: now,
   );
 
-  static const _recordsPref = 'agents_records_v2';
-  static const _revokedPref = 'agents_revoked_v2';
-
   /// Anti-loop safeguard: maximum messages a single delegated agent may send
   /// within one minute through the gateway.
   static int get maxMessagesPerMinute => core.agentLimit();
@@ -146,11 +143,10 @@ class AgentsManager extends ChangeNotifier {
 
   List<LocalAgentRecord> get all => List.unmodifiable(_records);
   List<LocalAgentRecord> get active {
-    final ts = now().millisecondsSinceEpoch;
-    return [
-      for (final r in _records)
-        if (r.activeAt(now: ts)) r,
-    ];
+    final indices = core.agentAvailable([
+      for (final r in _records) (revoked: r.revoked, token: r.token.isNotEmpty, ends: r.delegation.expiresAt),
+    ], now().millisecondsSinceEpoch);
+    return [for (final i in indices) _records[i]];
   }
 
   /// All verified signed revocations known to this device (for sync replay).
@@ -162,12 +158,12 @@ class AgentsManager extends ChangeNotifier {
     device.running.add(
       _part = core.CorePart(
         kept: {
-          for (final key in [_recordsPref, _revokedPref]) key: app?.choice(key, '') ?? '',
+          for (final key in core.agentPreferences()) key: app?.choice(key, '') ?? '',
         },
         keep: (name, value) {
           if (app == null) return;
           // A message changes only last use. The Agents page listens to that itself.
-          if (name == _recordsPref && core.agentUsageOnly(value, [for (final r in _records) (id: r.id, revoked: r.revoked)])) {
+          if (core.agentUsageOnly(name: name, text: value, shown: [for (final r in _records) (id: r.id, revoked: r.revoked)])) {
             app.keep(name, value);
             return;
           }
@@ -201,10 +197,10 @@ class AgentsManager extends ChangeNotifier {
     for (final agent in missing) {
       String? token;
       try {
-        token = (await _secrets.read(_tokenName(agent)))?.trim();
+        token = core.agentLoadedToken(await _secrets.read(_tokenName(agent)));
       } catch (_) {}
       if (!identical(device, _device)) return;
-      if (token == null || token.isEmpty) continue;
+      if (token == null) continue;
       _tokens[agent] = token;
       await device.running.agentToken(agent, token);
     }
@@ -223,8 +219,8 @@ class AgentsManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  String _keyName(String agentId) => 'agent_key_$agentId';
-  String _tokenName(String agentId) => 'agent_tok_$agentId';
+  String _keyName(String agentId) => core.agentSecrets(agentId).key;
+  String _tokenName(String agentId) => core.agentSecrets(agentId).token;
 
   Future<LocalAgentRecord?> byToken(String token) async {
     final id = await _core.agentByToken(token);
@@ -240,8 +236,8 @@ class AgentsManager extends ChangeNotifier {
   /// before [at] (or locally revoked for live checks).
   bool isRevoked(String agentId, {required String principalId, int? at}) {
     final r = byId(agentId);
-    return core.agentRevoked(
-      local: r != null && r.delegation.principalId == principalId && r.revoked, when: r?.revokedAt,
+    return core.agentIsRevoked(
+      person: principalId, owner: r?.delegation.principalId, revoked: r?.revoked ?? false, when: r?.revokedAt,
       heard: _revocations[AgentRevocation.keyOf(principalId, agentId)]?.at, at: at,
     );
   }
@@ -263,8 +259,9 @@ class AgentsManager extends ChangeNotifier {
   Future<void> _cleanupSecrets(String agentId) async {
     await speaker.stopAgent(agentId);
     try {
-      await _secrets.write(_keyName(agentId), '');
-      await _secrets.write(_tokenName(agentId), '');
+      for (final slot in core.agentStorage(agentId)) {
+        await _secrets.write(slot.name, '');
+      }
     } catch (_) {}
   }
 
@@ -285,33 +282,31 @@ class AgentsManager extends ChangeNotifier {
     if (activeSigner == null) {
       throw StateError('No Uplink identity is available to sign an agent delegation.');
     }
-    if (ttl != null && ttl <= Duration.zero) {
-      throw ArgumentError('Delegation TTL must be positive.');
-    }
+    final ts = now().millisecondsSinceEpoch;
+    final options = core.agentOptions(name: principalName, shown: Me.instance.shownName, username: Me.instance.username, now: ts, micros: ttl?.inMicroseconds);
+    if (options == null) throw ArgumentError('Delegation TTL must be positive.');
     final running = _core;
     final keys = NetKeys.generate();
-    final ts = now().millisecondsSinceEpoch;
-    final expiresAt = ttl == null ? null : ts + ttl.inMilliseconds;
-    final pName = (principalName ?? Me.instance.shownName).trim();
     final delegation = await AgentDelegation.issue(
       signer: activeSigner,
       agentPublicKey: keys.public,
       agentName: name,
-      principalName: pName.isEmpty ? (Me.instance.username ?? 'Member') : pName,
+      principalName: options.person,
       kind: kind,
       hue: hue,
       allCircles: allCircles,
       circles: circlesScope,
       spaces: spacesScope,
       issuedAt: ts,
-      expiresAt: expiresAt,
+      expiresAt: options.ends,
     );
     await _ready;
     if (running != _core) throw StateError('The account changed.');
     final token = core.agentNewToken();
     try {
-      await _secrets.write(_keyName(delegation.agentId), NetCrypto.hex(keys.scalar));
-      await _secrets.write(_tokenName(delegation.agentId), token);
+      for (final slot in core.agentStorage(delegation.agentId)) {
+        await _secrets.write(slot.name, slot.token ? token : NetCrypto.hex(keys.scalar));
+      }
       _tokens[delegation.agentId] = token;
       if (running != _core || !await running.agentAdd(delegation.paper, token)) {
         throw StateError('Could not keep the agent.');
@@ -332,8 +327,8 @@ class AgentsManager extends ChangeNotifier {
     if (at == null) return false;
     await _forgetting[agentId];
     final activeSigner = signer ?? circles.signer;
-    if (activeSigner != null && activeSigner.id == rec.delegation.principalId) {
-      final notice = await AgentRevocation.sign(signer: activeSigner, agentId: agentId, at: at);
+    if (core.agentMayRevoke(activeSigner?.id, rec.delegation.principalId)) {
+      final notice = await AgentRevocation.sign(signer: activeSigner!, agentId: agentId, at: at);
       if (running == _core) await running.agentHear(jsonEncode(notice.toJson()), true);
     }
     return true;
@@ -344,7 +339,7 @@ class AgentsManager extends ChangeNotifier {
       for (final s in c.spaces) {
         if (!s.agentMode.allowsAgents) continue;
         final room = _roomFor(c.channelOf(s));
-        if (room != null && room.opened) room.sendAgentRevocation(notice);
+        if (core.agentNotifyRoom(s.agentMode.wire, room?.opened ?? false)) room!.sendAgentRevocation(notice);
       }
     }
   }
@@ -360,8 +355,8 @@ class AgentsManager extends ChangeNotifier {
     try {
       kept = await _secrets.read(_keyName(agentId));
     } catch (_) {}
-    if (kept == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(kept.trim())) return null;
-    return NetKeys.fromScalar(NetCrypto.unhex(kept.trim()));
+    final key = core.agentPrivateKey(kept);
+    return key == null ? null : NetKeys.fromScalar(key);
   }
 
   HangoutRoom? _roomFor(VoiceChannel channel) => _roomLookup != null ? _roomLookup(channel) : Voice.instance.hangoutFor(channel);
@@ -383,18 +378,18 @@ class AgentsManager extends ChangeNotifier {
       return true;
     }());
     final ts = now().millisecondsSinceEpoch;
-    if (!agent.activeAt(now: ts) || isRevoked(agent.id, principalId: agent.delegation.principalId)) return const [];
     final principal = agent.delegation.principalId, all = circles.all;
     final allowed = core.agentSpaces(
       text: agent.delegation.paper,
       now: ts,
-      circles: [for (final c in all) (seed: c.seed, record: c.manifest.said, out: circles.isOut(c, principal) || circles.isOut(c, agent.id))],
+      active: agent.activeAt(now: ts),
+      revoked: isRevoked(agent.id, principalId: principal),
+      circles: [
+        for (final c in all)
+          (seed: c.seed, record: c.manifest.said, personOut: circles.isOut(c, principal), agentOut: circles.isOut(c, agent.id), spaces: [for (final s in c.spaces) s.seed]),
+      ],
     );
-    return [
-      for (final (index, ids) in allowed.indexed)
-        for (final space in all[index].spaces)
-          if (ids.contains(space.seed)) (circle: all[index], space: space),
-    ];
+    return [for (final p in allowed) (circle: all[p.circle], space: all[p.circle].spaces[p.space])];
   }
 
   /// Resolves an opaque 32-hex `spaceId` (and optional opaque 32-hex `circleId`)
@@ -431,18 +426,11 @@ class AgentsManager extends ChangeNotifier {
     final room = _roomFor(target.circle.channelOf(target.space));
     if (room == null) return const [];
     final messages = room.messages;
-    final ids = core
-        .agentRead(
-          messages: [for (final m in messages) (id: m.id, by: m.from, at: m.at, thread: m.thread)],
-          most: limit,
-          after: after,
-          afterId: afterId ?? '',
-          ahead: lookAhead,
-          thread: thread,
-          but: excludeSelf ? agent.id : null,
-        )
-        .toSet();
-    return messages.where((it) => ids.contains(it.id)).toList();
+    final shown = core.agentRead(
+      [for (final m in messages) (id: m.id, by: m.from, at: m.at, thread: m.thread)],
+      (most: limit, after: after, afterId: afterId, ahead: lookAhead, thread: thread, excludeSelf: excludeSelf, agent: agent.id),
+    );
+    return [for (final i in shown) messages[i]];
   }
 
   /// Sends a message to an authorized `mixed` or `agents` space on behalf of
@@ -457,86 +445,98 @@ class AgentsManager extends ChangeNotifier {
     String? thread,
     List<Object?> cards = const [],
   }) async {
-    final trimmed = core.agentMessage(text, cards.isNotEmpty);
-    if (trimmed == null) {
-      return (message: null, error: 'Message text or cards are required.');
-    }
-    final initial = resolveSpace(agent, spaceId: spaceId, circleId: circleId);
-    if (initial == null) {
-      return (message: null, error: 'This agent is not authorized to access that space (it may be human-only, read-only, paid, or outside delegation scope).');
-    }
-    if (!await _core.agentMaySend(agent.id)) {
-      return (message: null, error: 'Rate limit exceeded ($maxMessagesPerMinute messages per minute per agent).');
-    }
-    final keys = await keysFor(agent.id);
-    if (keys == null) {
-      return (message: null, error: 'Agent private key is missing on this device.');
-    }
-    final fallbackName = AgentAttribution.fallbackDisplayName(agent.delegation.agentName, agent.delegation.principalName);
-    final channel = initial.circle.channelOf(initial.space);
-
-    final room = await speaker.roomFor(channel, keys: keys, displayName: fallbackName);
-    if (room == null) {
-      return (message: null, error: 'Could not connect agent "${agent.name}" to the space on the relay.');
+    String? trimmed;
+    NetKeys? keys;
+    HangoutRoom? room;
+    LocalAgentRecord? current;
+    VoiceChannel? channel;
+    late String fallbackName, msgId;
+    late int msgAt;
+    late core.AgentDraft plan;
+    late AgentAttribution bound;
+    SpaceReply? reply;
+    core.AgentPostFault? fault;
+    VoiceChannel? lookup(LocalAgentRecord? record) {
+      if (record == null) return null;
+      final target = resolveSpace(record, spaceId: spaceId, circleId: circleId);
+      return target?.circle.channelOf(target.space);
     }
 
-    // Re-check authorization after awaiting relay connection (closes H5 TOCTOU window).
-    final currentRec = byId(agent.id);
-    final target = currentRec == null ? null : resolveSpace(currentRec, spaceId: spaceId, circleId: circleId);
-    if (currentRec == null || target == null) {
-      return (message: null, error: 'This agent is no longer authorized to access that space.');
+    HangoutMessage? message(HangoutRoom? source, String? id) => source?.messages.where((m) => m.id == id).firstOrNull;
+    var ok = true;
+    core.AgentSend? step;
+    while (true) {
+      step = core.agentSendStep(after: step, ok: ok, fault: fault);
+      switch (step) {
+        case core.AgentSend.prepare:
+          trimmed = core.agentMessage(text, cards.isNotEmpty);
+          ok = trimmed != null;
+        case core.AgentSend.resolve:
+          channel = lookup(agent);
+          ok = channel != null;
+        case core.AgentSend.checkRate:
+          ok = await _core.agentMaySend(agent.id);
+        case core.AgentSend.readKey:
+          keys = await keysFor(agent.id);
+          ok = keys != null;
+        case core.AgentSend.connect:
+          fallbackName = AgentAttribution.fallbackDisplayName(agent.delegation.agentName, agent.delegation.principalName);
+          room = await speaker.roomFor(channel!, keys: keys!, displayName: fallbackName);
+          ok = room != null;
+        case core.AgentSend.recheck:
+          current = byId(agent.id);
+          channel = lookup(current);
+          ok = channel != null;
+        case core.AgentSend.visibility:
+          final local = _roomFor(channel!);
+          core.AgentQuote? source(HangoutMessage? m) =>
+              m == null ? null : (id: m.id, text: m.text, by: m.from, name: m.name, inside: local?.circleOnly(m) ?? false);
+          final root = message(local, thread);
+          plan = core.agentDraft(
+            open: channel.webOpen, local: local != null, reply: replyTo, thread: thread,
+            here: source(message(local, replyTo)), there: source(message(room, replyTo)),
+            root: root == null ? null : (id: root.id, text: root.text, inside: local?.circleOnly(root) ?? false),
+          );
+          fault = plan.fault;
+        case core.AgentSend.bind:
+          for (final id in plan.keep) {
+            await room!.keepForCircle(id);
+          }
+          if (plan.reply case final quote?) {
+            reply = SpaceReply(id: quote.id, from: quote.by, name: quote.name, text: quote.text);
+          }
+          msgId = core.agentMessageId();
+          msgAt = room!.nextMessageTime();
+          bound = await AgentAttribution(delegation: current!.delegation)
+              .bind(signer: KeysSigner(keys!), chatRoom: channel!.chatRoom, messageId: msgId, at: msgAt);
+        case core.AgentSend.checkAgain:
+          ok = lookup(byId(agent.id)) != null;
+        case core.AgentSend.deliver:
+          ok = await room!.sendWith(id: msgId, at: msgAt, text: trimmed!, byName: fallbackName, reply: reply, thread: thread, agent: bound, cards: cards);
+        case core.AgentSend.record:
+          final sent = message(room, msgId);
+          await _core.agentSent(agent.id);
+          return (message: sent, error: null);
+        case core.AgentSend.empty:
+          return (message: null, error: 'Message text or cards are required.');
+        case core.AgentSend.denied:
+          return (message: null, error: 'This agent is not authorized to access that space (it may be human-only, read-only, paid, or outside delegation scope).');
+        case core.AgentSend.limited:
+          return (message: null, error: 'Rate limit exceeded ($maxMessagesPerMinute messages per minute per agent).');
+        case core.AgentSend.noKey:
+          return (message: null, error: 'Agent private key is missing on this device.');
+        case core.AgentSend.noRoom:
+          return (message: null, error: 'Could not connect agent "${agent.name}" to the space on the relay.');
+        case core.AgentSend.lostAccess:
+          return (message: null, error: 'This agent is no longer authorized to access that space.');
+        case core.AgentSend.noReply:
+          return (message: null, error: 'Cannot reply in a web-open space when the original message visibility is unknown.');
+        case core.AgentSend.noThread:
+          return (message: null, error: 'Cannot post to a thread in a web-open space when thread visibility is unknown.');
+        case core.AgentSend.refused:
+          return (message: null, error: 'Space refused the agent message.');
+      }
     }
-    final liveChannel = target.circle.channelOf(target.space);
-    final localRoom = _roomFor(liveChannel);
-
-    HangoutMessage? message(HangoutRoom? r, String? id) => id == null ? null : r?.messages.where((m) => m.id == id).firstOrNull;
-    final original = message(localRoom, replyTo) ?? message(room, replyTo);
-    core.AgentOriginal? source(HangoutMessage? m) =>
-        m == null ? null : (id: m.id, text: m.text, inside: localRoom?.circleOnly(m) ?? false);
-    final plan = core.agentPost(
-      open: liveChannel.webOpen, local: localRoom != null, reply: replyTo, thread: thread,
-      original: source(original), root: source(message(localRoom, thread)),
-    );
-    switch (plan.fault) {
-      case core.AgentPostFault.replyUnknown:
-        return (message: null, error: 'Cannot reply in a web-open space when the original message visibility is unknown.');
-      case core.AgentPostFault.threadUnknown:
-        return (message: null, error: 'Cannot post to a thread in a web-open space when thread visibility is unknown.');
-      case null:
-        break;
-    }
-    for (final id in plan.keep) {
-      await room.keepForCircle(id);
-    }
-    final reply = original == null || plan.quote == null
-        ? null : SpaceReply(id: original.id, from: original.from, name: original.name, text: plan.quote!);
-
-    final msgId = NetCrypto.hex(NetCrypto.randomBytes(8));
-    final msgAt = room.nextMessageTime();
-    final boundAttribution = await AgentAttribution(
-      delegation: currentRec.delegation,
-    ).bind(signer: KeysSigner(keys), chatRoom: liveChannel.chatRoom, messageId: msgId, at: msgAt);
-
-    final latest = byId(agent.id);
-    if (latest == null || resolveSpace(latest, spaceId: spaceId, circleId: circleId) == null) {
-      return (message: null, error: 'This agent is no longer authorized to access that space.');
-    }
-    final ok = await room.sendWith(
-      id: msgId,
-      at: msgAt,
-      text: trimmed,
-      byName: fallbackName,
-      reply: reply,
-      thread: thread,
-      agent: boundAttribution,
-      cards: cards,
-    );
-    if (!ok) {
-      return (message: null, error: 'Space refused the agent message.');
-    }
-    final sent = room.messages.where((m) => m.id == msgId).firstOrNull;
-    await _core.agentSent(agent.id);
-    return (message: sent, error: null);
   }
 }
 

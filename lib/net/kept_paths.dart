@@ -2,6 +2,8 @@
 /// themselves, so a test can ask it of any platform.
 library;
 
+import 'package:uplink_core/uplink_core.dart' show networkFolder;
+
 /// The folder [name] is kept in on a device of [os] (`android`, `ios`, `macos`, `windows`, `linux`), and the build's own
 /// (the second review, N5: a release, a `flutter run` and any other build of the app never share one):
 ///
@@ -16,14 +18,8 @@ library;
 /// release's (`ledger-debug`), as it may run while the release does. A phone runs one build of the app at a time. Null
 /// where none can be named.
 String? keptPathFor(String name, {required String os, String? base, Map<String, String> env = const {}, String mode = 'release'}) {
-  final own = mode == 'release' || os == 'android' || os == 'ios' ? name : '$name-$mode';
-  String? join(String? from, List<String> parts) => from == null || from.isEmpty ? null : [from, ...parts].join(os == 'windows' ? r'\' : '/');
-  return switch (os) {
-    'android' || 'ios' || 'macos' => join(base, [own]),
-    // The folder's name on disk stays what every install already has (the app was Ghost Messaging until 2026-11-27):
-    // renamed, a Windows PC would lose what it keeps.
-    'windows' => join(env['LOCALAPPDATA'], ['Ghost Messaging', own]),
-    'linux' => join(env['XDG_CACHE_HOME'] ?? (env['HOME'] == null ? null : '${env['HOME']}/.cache'), ['ghost-messaging', own]),
-    _ => null,
-  };
+  return networkFolder((
+    name: name, os: os, mode: mode, base: base,
+    local: env['LOCALAPPDATA'], cache: env['XDG_CACHE_HOME'], home: env['HOME'],
+  ));
 }

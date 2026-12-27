@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show LinkedAdapter, linkedAdapters, LinkedLaunch, linkedLaunch, linkedStartAfter, linkedStartDue, linkedSwitch, linkedSettled, linkedRetired;
+import 'package:uplink_core/uplink_core.dart' show linkedUnset, linkedStartedHere, LinkedStop, linkedStop, LinkedSubset, linkedSubset, linkedPresenceQuery, linkedBestSeen, LinkedAdapter, linkedAdapters, LinkedLaunch, linkedLaunch, linkedStartAfter, linkedStartDue, linkedSwitch, linkedSettled, linkedRetired;
 
 import '../app_state.dart';
 import '../claude/claude_network.dart';
@@ -93,27 +93,25 @@ class Inbox {
   /// The presence of whoever [address] names: `<network>:<id>` (a chat or person on that network), or a phone number,
   /// looked for on every network signed in. Online anywhere wins; else the latest seen.
   InboxPresence? presenceOfAddress(String address) {
-    final colon = address.indexOf(':');
-    if (colon > 0) {
-      final n = named(address.substring(0, colon));
-      if (n != null) return n.state == InboxState.ready ? n.presenceOf(address.substring(colon + 1)) : null;
-    }
-    final digits = address.replaceAll(_notDigit, '');
-    if (digits.length < 7) return null;
-    InboxPresence? best;
-    for (final n in ready) {
-      final p = n.presenceOfNumber(digits);
-      if (p == null) continue;
-      if (p.online) return p;
-      if (best == null || (p.lastSeen != null && (best.lastSeen == null || p.lastSeen!.isAfter(best.lastSeen!)))) best = p;
-    }
-    return best;
+    final lookup = linkedPresenceQuery(address);
+    final n = lookup.network == null ? null : named(lookup.network!);
+    if (n != null) return n.state == InboxState.ready ? n.presenceOf(lookup.id) : null;
+    final digits = lookup.digits;
+    if (digits == null) return null;
+    final seen = [for (final network in ready) ?network.presenceOfNumber(digits)];
+    final best = linkedBestSeen([for (final p in seen) (online: p.online, last: p.lastSeen?.microsecondsSinceEpoch)]);
+    return best == null ? null : seen[best];
   }
 
-  static final _notDigit = RegExp(r'\D');
+  List<InboxNetwork> _subset(LinkedSubset which) {
+    final indices = linkedSubset(which, [
+      for (final n in networks) (soon: n.soon, official: n.official, ready: n.state == InboxState.ready),
+    ]);
+    return [for (final i in indices) networks[i]];
+  }
 
   /// The networks signed in, whose chats the list shows.
-  List<InboxNetwork> get ready => [for (final n in networks) if (!n.soon && n.state == InboxState.ready) n];
+  List<InboxNetwork> get ready => _subset(LinkedSubset.ready);
 
   /// Told whenever any network changes. The same object each time it is asked for, so what listens to it from a
   /// build is not made to leave every network and listen again at each one (the sixth performance audit, shell4); made
@@ -135,8 +133,9 @@ class Inbox {
   /// its turn came a later one had no choices to read its switch from — so it showed as switched off, in Settings and
   /// in the Marketplace, and couldn't be switched on.
   Future<void> start(AppState app, {Duration launchSpacing = Duration.zero, Duration launchDelay = Duration.zero}) async {
-    for (final n in networks) {
-      if (!n.soon) n.listStore = app;
+    final available = _subset(LinkedSubset.available);
+    for (final n in available) {
+      n.listStore = app;
     }
     // LinkedIn is no longer a network here: what it kept on this device (the sign-in, its chats) goes.
     if (identical(this, _instance) && linkedRetired(linkedInService.id, app.choice('inbox_on_linkedin', ''))) {
@@ -146,14 +145,14 @@ class Inbox {
     // Only enabled networks take a slot. No adapter waits for another to connect.
     var slot = 0;
     Duration stagger() => Duration(microseconds: linkedStartAfter(slot: slot++, delay: launchDelay.inMicroseconds, spacing: launchSpacing.inMicroseconds));
-    await Future.wait([for (final n in networks) if (!n.soon) _startOne(n, app, stagger)]);
+    await Future.wait([for (final n in available) _startOne(n, app, stagger)]);
   }
 
   /// Starts one network where its switch allows, and settles a switch never set.
   Future<void> _startOne(InboxNetwork n, AppState app, Duration Function() stagger) async {
     await n.clearLeft(app);
-    final key = 'inbox_on_${n.id}';
-    final unset = !n.official && app.choice(key, '').isEmpty;
+    final key = linkedSwitch(n.id, true).key;
+    final unset = linkedUnset(n.official, app.choice(key, ''));
     LinkedLaunch decide([bool? kept]) => linkedLaunch(choice: app.choice(key, ''), official: n.official, helper: n.helperName != null, kept: kept);
     if (n.listStore != app || _stops.containsKey(n)) return;
     var next = decide();
@@ -167,10 +166,10 @@ class Inbox {
       case LinkedLaunch.inspect:
         return;
       case LinkedLaunch.keepOff:
-        app.set(key, 'off');
+        app.set(key, linkedSwitch(n.id, false).on);
         return;
       case LinkedLaunch.keepOn:
-        app.set(key, 'on');
+        app.set(key, linkedSwitch(n.id, true).on);
       case LinkedLaunch.start:
         break;
     }
@@ -179,7 +178,7 @@ class Inbox {
       await Future<void>.delayed(delay);
       if (n.listStore != app || !linkedStartDue(
         official: n.official, choice: app.choice(key, ''), stopping: _stops.containsKey(n),
-        started: n.state == InboxState.ready || n.state == InboxState.signingIn,
+        started: linkedStartedHere(n.state),
       )) {
         return;
       }
@@ -187,7 +186,7 @@ class Inbox {
     await _launch(n, app);
     final settled = linkedSettled(
       unset: unset, same: n.listStore == app, stopping: _stops.containsKey(n), choice: app.choice(key, ''),
-      started: n.state == InboxState.ready || n.state == InboxState.signingIn,
+      started: linkedStartedHere(n.state),
     );
     if (settled != null) app.set(key, settled);
   }
@@ -232,15 +231,14 @@ class Inbox {
     if (n.helperName != null) HelperStore.instance.cancel(n.helperName!);
     await _launches[n];
     final store = n.listStore;
-    if (n.state == InboxState.ready || n.state == InboxState.signingIn) {
-      await n.signOut();
-    } else if (n is HelperWatch && store != null && await n.keptHere(store)) {
-      // One whose helper wouldn't start shows as signed out, and what it was signed in with is still here. Only this
-      // device's: the account's other devices keep theirs.
-      await (n is AccountHelper ? n.signOut(shared: false) : n.signOut());
-    }
+    final state = n.state;
+    LinkedStop next([bool? kept]) => linkedStop(state: state, helper: n is HelperWatch, store: store != null, kept: kept);
+    var action = next();
+    if (action == LinkedStop.inspect) action = next(await n.keptHere(store!));
+    if (action == LinkedStop.signOut) await n.signOut();
+    if (action == LinkedStop.local) await (n is AccountHelper ? n.signOut(shared: false) : n.signOut());
     if (n is OfficeBridge) {
-      if (store!=null && await n.keptHere(store)) await n.signOut();
+      if (store != null && await n.keptHere(store)) await n.signOut();
       n.disconnect();
     }
     final choice = linkedSwitch(n.id, false);
@@ -266,6 +264,6 @@ class Inbox {
   ValueListenable<int> get switches => _change;
 
   /// Official networks, then plugins the person switched on.
-  List<InboxNetwork> get official => [for (final n in networks) if (n.official) n];
-  List<InboxNetwork> get plugins => [for (final n in networks) if (!n.official) n];
+  List<InboxNetwork> get official => _subset(LinkedSubset.official);
+  List<InboxNetwork> get plugins => _subset(LinkedSubset.plugins);
 }

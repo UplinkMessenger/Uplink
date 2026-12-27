@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' show relaySocketDelays;
+
 import 'hub_link.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
 
@@ -25,7 +27,7 @@ Future<HubLink> dialHub(String url, {HttpClient? client}) async {
     unawaited(connecting.then<void>((late) => late.close(), onError: (Object _) {}));
     rethrow;
   }
-  ws.pingInterval = const Duration(seconds: 25);
+  ws.pingInterval = Duration(milliseconds: relaySocketDelays().ping);
   return _WebSocketLink(ws);
 }
 

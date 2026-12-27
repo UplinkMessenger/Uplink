@@ -1,20 +1,8 @@
 import 'package:meta/meta.dart';
-import 'package:uplink_core/uplink_core.dart' show linkedLookupNumber, linkedMatches;
+import 'package:uplink_core/uplink_core.dart' show linkedMediaKind, LinkedView, linkedLookupNumber, linkedMatches;
 
 /// Where a network stands.
-enum InboxState {
-  /// This build cannot run it (Telegram without its app id, or without its library on this computer).
-  unavailable,
-
-  /// Not signed in.
-  signedOut,
-
-  /// Partway through signing in: [InboxNetwork.step] says what it waits for.
-  signingIn,
-
-  /// Signed in, and its chats arriving.
-  ready,
-}
+typedef InboxState = LinkedView;
 
 /// What a sign-in waits for next.
 /// [elsewhere]: waiting for another device signed in to the account to approve this one (Telegram's login link).
@@ -124,13 +112,7 @@ class InboxMedia {
   final String kind;
 
   /// The kind a file of [mime] is shown as; [sticker] where the network said it is one.
-  static String kindOf(String mime, {bool sticker = false}) => mime.startsWith('image/')
-      ? (sticker ? 'sticker' : 'photo')
-      : mime.startsWith('video/')
-      ? 'video'
-      : mime.startsWith('audio/')
-      ? 'audio'
-      : 'file';
+  static String kindOf(String mime, {bool sticker = false}) => linkedMediaKind(mime, sticker).name;
   final int fileId;
   final String? mime;
   final String? path;

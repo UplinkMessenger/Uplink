@@ -49,9 +49,10 @@ mixin LinkedHost implements Host {
 /// What the core gives, as the screens have it.
 abstract final class _Drawn {
   /// A username has an `@` before it; an id on Matrix has its server after it besides.
-  static InboxMention _mentionOf(LinkedMention a) => a.user.startsWith('@') && !a.user.contains(':')
-      ? InboxMention(start: a.start, length: a.length, username: a.user.substring(1))
-      : InboxMention(start: a.start, length: a.length, user: a.user);
+  static InboxMention _mentionOf(LinkedMention a) => switch (linkedMentionName(a.user)) {
+    final username? => InboxMention(start: a.start, length: a.length, username: username),
+    null => InboxMention(start: a.start, length: a.length, user: a.user),
+  };
 
   static InboxMedia _mediaOf(LinkedMedia a) => InboxMedia(
     kind: a.kind.name,

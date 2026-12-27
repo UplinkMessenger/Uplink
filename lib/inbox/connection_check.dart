@@ -69,8 +69,9 @@ class ConnectionCheck extends ChangeNotifier {
   Listenable? _changes;
   bool _disposed = false;
 
-  static const every = Duration(minutes: 5), everyAway = Duration(minutes: 15);
-  static const longer = Duration(minutes: 3);
+  static final _times = core.connectionTimes();
+  static final every = Duration(milliseconds: _times.every), everyAway = Duration(milliseconds: _times.away);
+  static final longer = Duration(milliseconds: _times.longer);
   static Duration beginAfter(int begins) => Duration(milliseconds: core.signInWait(begins));
 
   void follow(List<InboxNetwork> Function() networks, {Listenable? changes}) {
@@ -91,7 +92,9 @@ class ConnectionCheck extends ChangeNotifier {
   void _changed() => unawaited(_help.step(core.HelpEvent.signedIn));
 
   List<InboxNetwork> get shown => [for (final n in _networks()) if (_can(n)) n];
-  static bool _can(InboxNetwork n) => !n.soon && n.state == InboxState.ready && n.canPing;
+  static core.ConnectionProbe _probe(InboxNetwork n, [int? standing]) =>
+      core.connectionProbe(soon: n.soon, ready: n.state == InboxState.ready, ping: n.canPing, standing: standing);
+  static bool _can(InboxNetwork n) => _probe(n).eligible;
 
   @visibleForTesting
   Future<void> look() => _help.step(core.HelpEvent.look);
@@ -165,7 +168,7 @@ class ConnectionCheck extends ChangeNotifier {
       // A helper that has stopped has no answer.
     }
     if (!current()) return;
-    final online = (answer != null && answer.connected && answer.answered) || await _online();
+    final online = core.connectionOnline(connected: answer?.connected == true, answered: answer?.answered == true) ?? await _online();
     if (!current()) return;
     // The answer can ask us to reconnect. Let the core record the result before the next look,
     // even though the ping itself is no longer outstanding when _apply runs.
@@ -178,9 +181,7 @@ class ConnectionCheck extends ChangeNotifier {
   }
 
   LinkState stateOf(InboxNetwork n) {
-    if (!_can(n)) return LinkState.none;
-    final link = _links[_id(n)];
-    return link == null ? LinkState.connecting : LinkState.values[link.standing];
+    return LinkState.values[_probe(n, _links[_id(n)]?.standing).standing];
   }
 
   LinkAnswer? answerOf(InboxNetwork n) {
@@ -206,13 +207,13 @@ class ConnectionCheck extends ChangeNotifier {
 
   static Future<bool> _hasNetwork() async {
     try {
-      final all = await NetworkInterface.list(includeLoopback: false, includeLinkLocal: false).timeout(const Duration(seconds: 5));
+      final all = await NetworkInterface.list(includeLoopback: false, includeLinkLocal: false).timeout(Duration(milliseconds: _times.probe));
       return anyNetwork([
         for (final i in all)
           if (i.addresses.any((a) => a.type == InternetAddressType.IPv4 || a.type == InternetAddressType.IPv6)) i.name,
       ]);
     } catch (_) {
-      return true;
+      return _times.unknown;
     }
   }
 

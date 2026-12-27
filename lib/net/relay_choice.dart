@@ -65,7 +65,7 @@ class RelayCheck {
 /// How long [checkRelay] gives an address to be reached, and then to answer as a relay, where nothing is in between; a test
 /// makes it shorter.
 @visibleForTesting
-Duration checkRelayWithin = const Duration(seconds: 8);
+Duration checkRelayWithin = Duration(milliseconds: relaySocketDelays().probe);
 
 /// Asks [url] whether an Uplink relay is there. Nothing about this install is sent to it. It is dialled with [connect]
 /// where one is given (a test's stand-in, or another way to a hub), and with [dialHub]'s WebSocket where not.

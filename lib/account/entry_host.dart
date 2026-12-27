@@ -45,7 +45,7 @@ extension _EntryHost on Account {
               } on AccountUnanswered {
                 // The core decides whether to retry.
               } on AccountError catch (e) {
-                reply = jsonEncode({'dir': 'err', 'err': e.message});
+                reply = rust.accountRefusal(e.message);
               }
               check();
               steps = await core.entryHeard(work, reply);
@@ -57,34 +57,33 @@ extension _EntryHost on Account {
               steps = await core.entryAwake(work);
             case rust.EntryAct.choose:
               store.set(step.name, step.value);
+            case rust.EntryAct.saveRecovery:
+              await recovery!._save(step.value);
+              check();
             case rust.EntryAct.secret:
-              if (step.name == Recovery.secretName) {
-                await recovery!._save(step.value);
-              } else {
-                await port.secretKeep(step.name, step.value);
-                if (_left != left && address == null) await port.secretKeep(step.name, '');
-              }
+              await port.secretKeep(step.name, step.value);
+              if (rust.accountDiscardSecret(left: _left, since: left, address: address)) await port.secretKeep(step.name, '');
               check();
             case rust.EntryAct.become:
               final keys = NetKeys.fromScalar(NetCrypto.unhex(step.value));
               id = keys.id;
-              if (restore != null && identical(this, Account._instance) && Buddies.instance.me?.id != id) await Buddies.forget();
+              if (rust.accountForgetBuddies(restore: restore != null, current: identical(this, Account._instance), was: Buddies.instance.me?.id, id: id)) {
+                await Buddies.forget();
+              }
               check();
               await port.identityImport(keys.scalar, keys.public);
               check();
-            case rust.EntryAct.take:
+            case rust.EntryAct.pauseSharing:
               await SharedChoices.rest();
               check();
+            case rust.EntryAct.take:
               await profiles.apply(restore!.backup);
               check();
+            case rust.EntryAct.moveOwner:
+              final previous = rust.accountPreviousOwner(previous: recovery?._progress?._it.previous, address: address, stored: store.choice(OwnThings.ofKey, ''));
+              OwnThings.moved(store, previous, step.name);
             case rust.EntryAct.turn:
-              if (step.yes) {
-                await SharedChoices.rest();
-                check();
-                OwnThings.moved(store, recovery?._progress?._it.previous ?? address ?? store.choice(OwnThings.ofKey, ''), step.name);
-              } else if (OwnThings.turnTo(store, step.name, was: address, identity: id)) {
-                KeptLists.instance.holdBack(step.name);
-              }
+              if (OwnThings.turnTo(store, step.name, was: address, identity: id)) KeptLists.instance.holdBack(step.name);
             case rust.EntryAct.wipeInbox:
               await recovery!.world.wipeIdentityKeys();
               check();
@@ -167,27 +166,31 @@ extension _EntryHost on Account {
         active: here,
       );
       return result != null;
-    } on _Unreadable {
-      if (password) rethrow;
+    } on AccountError catch (error) {
+      if (rust.accountRenewError(password: password, unreadable: error is _Unreadable, active: _in(here))) rethrow;
       return false;
-    } on AccountError {
-      if (!_in(here) && !password) return false;
-      rethrow;
     }
   }
 
   Future<Map<String, dynamic>> _roster(rust.RosterRequest what, {String? number, AccountKeys? keys}) async {
     final here = address;
-    if (here == null) throw AccountError('This device is not signed in.');
-    if (rust.accountRosterPassword(request: what, browser: Sms.browser, keys: keys != null)) {
-      throw AccountError('Type your password first: this browser keeps nothing that can change your account.');
+    final List<String>? words;
+    switch (rust.accountRosterCredentials(request: what, address: here, browser: Sms.browser, supplied: keys != null)) {
+      case rust.RosterCredentials.signedOut:
+        throw AccountError('This device is not signed in.');
+      case rust.RosterCredentials.password:
+        throw AccountError('Type your password first: this browser keeps nothing that can change your account.');
+      case rust.RosterCredentials.supplied:
+        words = keys!._words;
+      case rust.RosterCredentials.kept:
+        words = await _keptWords();
     }
-    final words = keys?._words ?? await _keptWords();
-    final request = await rust.rosterAsk(what: what, device: _device, words: words?.join(' '), address: here, number: number ?? device, now: _now);
-    if (request == null || !rust.accountRosterCurrent(request: what, address: address, was: here, inFlight: _leaving)) {
+    final target = here!;
+    final request = await rust.rosterAsk(what: what, device: _device, words: words?.join(' '), address: target, number: number ?? device, now: _now);
+    if (!rust.accountRosterSend(request: what, address: address, was: target, leaving: _leaving, signed: request != null)) {
       throw AccountError("This device's copy of the account can't be read. Sign in again.");
     }
-    return relay.ask(_message(request));
+    return relay.ask(_message(request!));
   }
 
   int get _now => AppCore.clock().millisecondsSinceEpoch;

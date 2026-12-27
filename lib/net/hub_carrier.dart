@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart';
@@ -80,7 +79,8 @@ class HubCarrier implements Carrier, QuietSender {
   }
 
   /// How the names begin that a room's place is kept under.
-  static const places = ['hub_room_at|', 'own_room_at|'];
+  static final _limits = linkLimits();
+  static final places = _limits.places;
 
   /// The core this is a link of, and the number it has there.
   final AppCore core;
@@ -158,7 +158,7 @@ class HubCarrier implements Carrier, QuietSender {
   /// How long a connection held through a long time away has to answer before it is made again, and how long the mark that
   /// ends a room's packets is waited for, where [_retry] is given.
   @visibleForTesting
-  static Duration nudgeWait = const Duration(seconds: 3), markWait = const Duration(seconds: 2);
+  static Duration nudgeWait = Duration(milliseconds: _limits.nudge), markWait = Duration(milliseconds: _limits.mark);
 
   @override
   String get id => 'hub';
@@ -229,14 +229,9 @@ class HubCarrier implements Carrier, QuietSender {
     takesAdminsOnly = now.takesAdminsOnly;
     takesRoomOne = now.takesToOne;
     relayStartedAt = now.startedAt;
-    roomsAt = now.rooms == '' ? url : now.rooms;
+    roomsAt = now.roomsAt;
     if (now.ice case final ice? when ice != _ice) callRelay = (jsonDecode(_ice = ice) as Map).cast();
-    passRefused = switch (now.trouble) {
-      LinkTrouble.passNeeded => 'needed',
-      LinkTrouble.passWrong => 'wrong',
-      LinkTrouble.passBusy => 'busy',
-      _ => null,
-    };
+    passRefused = now.passRefused;
     problem = switch (now.trouble) {
       null => null,
       LinkTrouble.unreached => 'The relay server could not be reached',
@@ -250,16 +245,11 @@ class HubCarrier implements Carrier, QuietSender {
     if (!up) looking.clear();
     if (up && state.value != CarrierState.up) {
       signedInAt = now.signedInAt;
-      heardAt = max(heardAt, signedInAt);
+      heardAt = linkLatest(heard: heardAt, at: signedInAt, current: true, up: up);
       // Before the route is up: whoever acts on that has the helpers this hub names.
       _helpers.value = List.unmodifiable(now.helpers);
     }
-    state.value = switch (now.phase) {
-      LinkPhase.off => CarrierState.off,
-      LinkPhase.connecting => CarrierState.connecting,
-      LinkPhase.up => CarrierState.up,
-      LinkPhase.down => CarrierState.down,
-    };
+    state.value = CarrierState.values.byName(now.phase.name);
   }
 
   // The connection.
@@ -303,8 +293,8 @@ class HubCarrier implements Carrier, QuietSender {
   ///
   /// [rooms]: whoever keeps this connection's rooms is asked instead, by the way the rooms' packets go. Its answer says it
   /// has taken everything this connection said of rooms before the asking.
-  Future<bool> alive({Duration within = const Duration(seconds: 5), bool rooms = false}) =>
-      _host._ask(this, (number) => _core.linkAsk(link: link, number: number, within: within.inMilliseconds, rooms: rooms));
+  Future<bool> alive({Duration? within, bool rooms = false}) =>
+      _host._ask(this, (number) => _core.linkAsk(link: link, number: number, within: within?.inMilliseconds ?? _limits.alive, rooms: rooms));
 
   Future<HubLink> _dialled(int line) {
     _last = line;
@@ -314,7 +304,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// Something came on the connection [line] at [at], and the core has it.
   void _heardOn(int line, int at) {
-    if (line == _last && state.value == CarrierState.up) heardAt = max(heardAt, at);
+    heardAt = linkLatest(heard: heardAt, at: at, current: line == _last, up: state.value == CarrierState.up);
   }
 
   // Packets for one name.
@@ -376,8 +366,13 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// Asks to be told when these names come and go ([here]).
   void watch(Iterable<String> ids) {
-    final fresh = ids.where(_watched.add).toList();
-    if (fresh.isNotEmpty) unawaited(_core.linkWatch(link, fresh));
+    final names = ids.toList();
+    _watched.addAll(names);
+    // _begin replays this subscription after a restart. A turn queued behind
+    // the failed turn belongs to the old link, even for a newly watched name.
+    unawaited(_core.linkWatch(link, names).onError<CoreFault>((fault, stack) {
+      if (!fault.behind) Error.throwWithStackTrace(fault, stack);
+    }));
   }
 
   /// Whether this install asked to be told when [id] comes and goes: only then does [here] say anything of them.
@@ -393,18 +388,8 @@ class HubCarrier implements Carrier, QuietSender {
   /// Goes up whenever [here], [away], [busy] or [seen] changes: the one thing a face's presence listens to.
   final ValueNotifier<int> presence = ValueNotifier(0);
 
-  void _people(List<LinkPerson> all) {
-    final nowHere = {...here.value}, nowAway = {...away.value}, nowBusy = {...busy.value};
-    var changed = false;
-    void has(Set<String> of, String id, bool on) => changed |= on ? of.add(id) : of.remove(id);
-    for (final it in all) {
-      has(nowHere, it.id, it.here);
-      has(nowAway, it.id, it.away);
-      has(nowBusy, it.id, it.busy);
-      if (it.seen > 0 && seen[it.id]?.millisecondsSinceEpoch != it.seen) {
-        seen[it.id] = DateTime.fromMillisecondsSinceEpoch(it.seen);
-        changed = true;
-      }
+  void _people(LinkUpdate update) {
+    for (final it in update.deliveries) {
       it.crossed ? _crossed.add(it.id) : _crossed.remove(it.id);
       it.waiting ? waitingFor.add(it.id) : waitingFor.remove(it.id);
       if (it.refused case final why?) {
@@ -413,7 +398,14 @@ class HubCarrier implements Carrier, QuietSender {
         refusedWhy.remove(it.id);
       }
     }
-    if (!changed) return;
+    if (update.presence.isEmpty) return;
+    final nowHere = {...here.value}, nowAway = {...away.value}, nowBusy = {...busy.value};
+    for (final it in update.presence) {
+      it.here ? nowHere.add(it.id) : nowHere.remove(it.id);
+      it.away ? nowAway.add(it.id) : nowAway.remove(it.id);
+      it.busy ? nowBusy.add(it.id) : nowBusy.remove(it.id);
+      if (it.seen case final at?) seen[it.id] = DateTime.fromMillisecondsSinceEpoch(at);
+    }
     here.value = nowHere;
     away.value = nowAway;
     busy.value = nowBusy;
@@ -433,7 +425,7 @@ class HubCarrier implements Carrier, QuietSender {
   String get mode => _mode;
   String _mode = 'online';
   set mode(String value) {
-    final mode = LinkMode.values.asNameMap()[value] ?? LinkMode.online;
+    final mode = linkModeNamed(value);
     if (mode.name == _mode) return;
     _mode = mode.name;
     unawaited(_core.linkMode(link, mode));
@@ -463,7 +455,7 @@ class HubCarrier implements Carrier, QuietSender {
   Stream<RoomPacket> get roomReactions => _roomReactions.stream;
 
   /// The rooms this install is in, with what each was joined with.
-  final Map<String, ({String token, Map<String, Object?>? ro, Future<void> Function()? own})> _joins = {};
+  final Map<String, ({String token, String? ro, Future<void> Function()? own})> _joins = {};
 
   /// Joins without an answer yet, and the rooms of which the relay says whether a packet is kept.
   final Map<String, Completer<List<String>>> _joining = {};
@@ -486,18 +478,18 @@ class HubCarrier implements Carrier, QuietSender {
   ///
   /// [ro]: a circle's read-only space's room, bound to its owner's key (lib/circles/welcome.dart).
   Future<List<String>> join(String room, String token, {Map<String, Object?>? ro, Future<void> Function()? own}) {
-    _joins[room] = (token: token, ro: ro, own: own);
+    _joins[room] = (token: token, ro: ro == null ? null : jsonEncode(ro), own: own);
     final done = _joining[room] ??= Completer<List<String>>();
     _sayJoin(room);
     return done.future;
   }
 
   void _sayJoin(String room) {
-    final it = _joins[room]!, ro = it.ro;
+    final it = _joins[room]!;
     unawaited(_core.linkJoin(link, (
       room: room,
       token: it.token,
-      ro: ro == null ? null : jsonEncode(ro),
+      ro: it.ro,
       circle: circleClaims[room],
       recover: localReplay.containsKey(room),
       own: it.own != null,
@@ -579,10 +571,12 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// Tells the relay a read-only room's newer admin list ([grants]: `gv`, `g`, `gs`), kept for the next join too.
   void anchorRoom(String room, Map<String, Object?> grants) {
-    final it = _joins[room], ro = it?.ro;
-    if (it == null || ro == null) return;
-    _joins[room] = (token: it.token, ro: {...ro, ...grants}, own: it.own);
-    unawaited(_core.linkAnchor(link: link, room: room, grants: jsonEncode(grants)));
+    final it = _joins[room], text = jsonEncode(grants);
+    if (it == null) return;
+    final ro = linkJoinGrants(it.ro, text);
+    if (ro == null) return;
+    _joins[room] = (token: it.token, ro: ro, own: it.own);
+    unawaited(_core.linkAnchor(link: link, room: room, grants: text));
   }
 
   /// Sends a packet to everyone else in a room this install is in. [keep]: the hub keeps it too, sealed as it is, for whoever
@@ -596,7 +590,7 @@ class HubCarrier implements Carrier, QuietSender {
   void sendReaction(String room, Uint8List packet) => _toRoom(room, packet, RoomHow.reaction);
 
   void _toRoom(String room, Uint8List packet, RoomHow how, {String? to}) {
-    if (state.value != CarrierState.up || !joins(room)) throw CarrierError('not in that room');
+    if (!linkCanSendRoom(state.value == CarrierState.up, joins(room))) throw CarrierError('not in that room');
     unawaited(_core.linkRoomSend(link: link, room: room, packet: packet, how: how, to: to));
   }
 
@@ -648,7 +642,7 @@ class _Line {
   bool _telling = false, _over = false;
 
   /// The most that is told in one, so that a turn stays short; and the most that waits before no more is read.
-  static const _most = 64, _full = 512;
+  static final _most = HubCarrier._limits.batch, _full = HubCarrier._limits.pause;
 
   void _hears(Object said) {
     if (_over) return;
@@ -714,12 +708,10 @@ mixin LinkHost implements Host {
         _visits.keys.toList().forEach((link) => relayMet(link, _unmet));
       }));
       // Who is there comes first: whoever hears that a route is down finds nobody there.
-      running.linkPeople().listen((all) {
-        final by = <int, List<LinkPerson>>{};
-        for (final one in all) {
-          (by[one.link] ??= []).add(one);
+      running.linkUpdates().listen((all) {
+        for (final update in all) {
+          _carriers[update.link]?._people(update);
         }
-        by.forEach((link, all) => _carriers[link]?._people(all));
       });
       running.links().listen((all) {
         for (final it in all) {

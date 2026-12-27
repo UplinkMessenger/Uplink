@@ -31,7 +31,7 @@ class FileCard {
   final List<SpaceFile> files;
 
   /// The most files one card carries: the card must fit one packet.
-  static const mostFiles = 5;
+  static final mostFiles = core.friendCardLimit();
 
   /// How much one file's small picture may weigh where [n] go together.
   static int thumbMost(int n) => core.filesSentPictureRoom(n);

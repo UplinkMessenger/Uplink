@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -23,9 +24,8 @@ abstract class SocialClient extends InboxNetwork {
   final Map<String, String> options;
   final HttpClient? client;
 
-  final _view = OfficeView()
-    ..state = InboxState.signedOut
-    ..step = InboxStep.credentials;
+  late final _plan = core.officePlan(id: id, client: '', temp: '');
+  late final _view = OfficeView()..show(id, jsonDecode(_plan.initial!));
   Set<String> _older = const {};
   OfficeLoop? _loop;
 
@@ -46,11 +46,10 @@ abstract class SocialClient extends InboxNetwork {
   @override
   Future<void> start(AppState app) async {
     _disconnect();
-    final plan = core.officePlan(id: id, client: '', temp: '');
     AppSeen.follow();
     _loop = OfficeLoop(AppCore.of(app).running, client, (frame) {
       if (frame['session'] case final String saved) {
-        app.set(plan.key, saved);
+        app.set(_plan.key, saved);
       } else {
         _view.show(id, frame);
         _older = Set<String>.from(frame['older']);
@@ -58,7 +57,10 @@ abstract class SocialClient extends InboxNetwork {
       }
     }, _disconnect);
     AppSeen.now.addListener(_visibility);
-    await request('start', {'provider': id, 'session': app.choice(plan.key, ''), 'visible': AppSeen.now.value, ...options});
+    final boot = core.officeBoot((
+      id: id, client: '', session: app.choice(_plan.key, ''), secret: null, visible: AppSeen.now.value, folder: null, options: jsonEncode(options),
+    ));
+    await request('start', jsonDecode(boot) as Map<String, Object?>);
   }
 
   void _visibility() => request('visible', {'visible': AppSeen.now.value}).ignore();

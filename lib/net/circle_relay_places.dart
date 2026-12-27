@@ -11,7 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show RelayAt, Turns, Core, CirclePlace;
+import 'package:uplink_core/uplink_core.dart' show RelayAt, Turns, Core, CirclePlace, circleMapGrants, circleMapSighting, circleMapInterval;
 
 import '../circles/circles.dart';
 import '../app_core.dart';
@@ -33,8 +33,9 @@ class CircleRelayPlace {
 typedef CircleRelaysNow = List<({String name, String addr, String circle})> Function();
 
 class CircleRelayPlaces extends ChangeNotifier {
-  CircleRelayPlaces({CircleRelaysNow? relays, Future<RelayCheck> Function(String addr)? check, this.every = const Duration(seconds: 60)})
-    : _relays = relays ?? _granted,
+  CircleRelayPlaces({CircleRelaysNow? relays, Future<RelayCheck> Function(String addr)? check, Duration? every})
+    : every = every ?? Duration(milliseconds: circleMapInterval()),
+      _relays = relays ?? _granted,
       _own = relays == null,
       _running = relays == null && check == null,
       _check = check ?? ((a) => checkRelay(a));
@@ -46,12 +47,11 @@ class CircleRelayPlaces extends ChangeNotifier {
 
   /// Every live grant in every circle, each relay once.
   static List<({String name, String addr, String circle})> _granted() {
-    final seen = <String>{};
-    return [
+    return circleMapGrants([
       for (final c in Circles.instance.all)
         for (final r in Circles.instance.relaysOf(c))
-          if (seen.add(r.relay)) (name: r.relay, addr: r.addr, circle: c.name),
-    ];
+          (name: r.relay, addr: r.addr, circle: c.name),
+    ]);
   }
 
   final CircleRelaysNow _relays;
@@ -96,13 +96,13 @@ class CircleRelayPlaces extends ChangeNotifier {
       final answers = await Future.wait(list.map((r) => _check(r.addr).catchError((Object _) => const RelayCheck.failed(''))));
       var changed = false;
       for (var i = 0; i < list.length; i++) {
-        final r = list[i], a = answers[i], was = _placed[r.name];
-        final place = a.ok ? a.place : was?.place;
-        if (place == null) {
+        final r = list[i], a = answers[i];
+        final next = circleMapSighting(grant: r, old: _placed[r.name]?.place, answered: a.ok, place: a.place, ms: a.took?.inMilliseconds);
+        if (next == null) {
           changed |= _placed.remove(r.name) != null;
           continue;
         }
-        _placed[r.name] = CircleRelayPlace(name: r.name, circle: r.circle, place: place, up: a.ok, ms: a.took?.inMilliseconds);
+        _placed[r.name] = CircleRelayPlace(name: next.name, circle: next.circle, place: next.place, up: next.up, ms: next.ms);
         changed = true;
       }
       if (changed) notifyListeners();

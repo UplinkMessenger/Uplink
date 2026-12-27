@@ -346,15 +346,18 @@ void main() {
     final core = _Core();
     Tunnel.torStarter = () async => (port: proxy.port, core: core);
     await show(tester, const HideFromRelaySection());
-    await Tunnel.instance.choose(TunnelWay.tor);
+    await tester.runAsync(() => Tunnel.instance.choose(TunnelWay.tor));
     await tester.pump();
     expect(find.textContaining('Finding a way into Tor… 35%'), findsWidgets);
     core.state = TorState.failed;
     expect(tunnelStatusWords(Tunnel.instance), "Tor couldn't find its way into the network.");
     expect(Tunnel.instance.ready, isFalse);
-    await tester.pump(const Duration(milliseconds: 500));
+    // show starts the core on the real clock. Let its sample run there
+    // before pumping the frame. The Rust test checks 499 ms and 500 ms.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
+    await tester.pump();
     expect(find.textContaining("Tor couldn't find its way"), findsWidgets);
-    await Tunnel.instance.choose(TunnelWay.off);
+    await tester.runAsync(() => Tunnel.instance.choose(TunnelWay.off));
     await tester.pump();
     expect(core.state, TorState.off);
   });

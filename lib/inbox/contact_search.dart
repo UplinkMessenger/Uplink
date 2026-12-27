@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -27,7 +28,16 @@ class ContactSearch extends ChangeNotifier {
   final _friends = Listenable.merge([Friends.instance, Buddies.instance]);
   List<InboxNetwork> get networks => Inbox.instance.ready;
   bool get hasPhone => !Sms.browser && Sms.texts;
-  bool get showFilters => networks.isNotEmpty || Friends.instance.friends.isNotEmpty || Buddies.instance.friends.isNotEmpty;
+  bool get showFilters => _plan().filters;
+
+  core.ContactRequest _plan({String? typed, bool typing = false}) {
+    final linked = networks;
+    return core.contactRequest(
+      typed: typed ?? query, filter: filter, phone: hasPhone,
+      friends: linked.isEmpty && (Friends.instance.friends.isNotEmpty || Buddies.instance.friends.isNotEmpty),
+      networks: [for (final n in linked) n.id], typing: typing,
+    );
+  }
   String filter = 'all';
   String query = '';
   final pending = <String>{};
@@ -75,12 +85,11 @@ class ContactSearch extends ChangeNotifier {
   /// says comes before the change it tells of is in place.
   void _changed() {
     final now = _linked();
-    final removed = filter != 'all' && (!showFilters || !{'friends', if (hasPhone) 'phone', for (final n in networks) n.id}.contains(filter));
-    if (removed || !listEquals(now, _accounts)) {
+    final plan = _plan();
+    if (filter != plan.filter || !listEquals(now, _accounts)) {
       _accounts = now;
       _local.clear();
-      if (removed) filter = 'all';
-      _search();
+      _search(plan);
     }
     // The Phone filter is offered by this, which no listener tells of.
     if (_hadPhone != hasPhone) {
@@ -126,9 +135,9 @@ class ContactSearch extends ChangeNotifier {
   }
 
   void type(String value) {
-    if (value.trim() == query) return;
-    query = value.trim();
-    _search(debounce: query.isNotEmpty);
+    final plan = _plan(typed: value, typing: true);
+    if (plan.query == query) return;
+    _search(plan);
     notifyListeners();
   }
 
@@ -144,23 +153,25 @@ class ContactSearch extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _search({bool debounce = false}) {
+  void _search([core.ContactRequest? request]) {
     final generation = ++_generation;
     _timer?.cancel();
     _people = null;
     failed.clear();
     _hits.clear();
     _phone = const [];
-    final q = query;
-    final ask = [for (final n in networks) if (q.isNotEmpty && (filter == 'all' || filter == n.id)) n];
-    final phone = hasPhone && (filter == 'all' || filter == 'phone' || filter == 'friends');
+    final plan = request ?? _plan();
+    final q = query = plan.query;
+    filter = plan.filter;
+    final all = networks;
+    final ask = [for (final i in plan.networks) all[i]];
     pending
       ..clear()
-      ..addAll([if (phone) 'phone', for (final n in ask) n.id]);
+      ..addAll([if (plan.phone) 'phone', for (final n in ask) n.id]);
 
     Future<void> read<T>(String source, Future<T> Function() fetch, void Function(T) take) async {
       try {
-        final result = await fetch().timeout(const Duration(seconds: 8));
+        final result = await fetch().timeout(Duration(milliseconds: plan.timeout));
         if (generation == _generation) {
           take(result);
           _people = null;
@@ -176,10 +187,10 @@ class ContactSearch extends ChangeNotifier {
     }
 
     void start() {
-      if (phone) {
+      if (plan.phone) {
         unawaited(read('phone', () => Sms.instance.searchContacts(q), (result) {
           _phone = result;
-          if (q.isEmpty) _recent = result;
+          if (plan.remember) _recent = result;
         }));
       }
       for (final n in ask) {
@@ -187,8 +198,8 @@ class ContactSearch extends ChangeNotifier {
       }
     }
 
-    if (debounce) {
-      _timer = Timer(const Duration(milliseconds: 180), start);
+    if (plan.delay != 0) {
+      _timer = Timer(Duration(milliseconds: plan.delay), start);
     } else {
       start();
     }
@@ -200,43 +211,33 @@ class ContactSearch extends ChangeNotifier {
   List<Someone> get people {
     final had = _people, linked = _linked();
     if (had != null && listEquals(linked, _peopleFor) && !_moved()) return had;
-    final book = <(String?, String?), Map<String, String?>>{
-      for (final c in [..._recent, ..._phone]) (c['address'], c['name']): c,
-    };
-    final byDigits = {for (final c in book.values) Friends.digits(c['address'] ?? ''): c};
-    final phone = <PhoneContact>[];
-    for (final s in Friends.instance.friends) {
-      final c = byDigits[Friends.digits(s.address)];
-      phone.add(PhoneContact(
-        address: s.person?.address ?? c?['address'] ?? s.address,
-        name: s.person?.name ?? c?['name'],
-        photo: s.person?.photo ?? c?['photo'],
-        label: c?['label'],
-        friend: true,
-      ));
-    }
-    for (final c in book.values) {
-      final address = c['address'] ?? '';
-      // Username entries come from Uplink's friend list below, never via SMS.
-      if (address.isEmpty || address.startsWith('@') || Friends.instance.isFriend(address)) continue;
-      phone.add(PhoneContact(address: address, name: c['name'], photo: c['photo'], label: c['label']));
-    }
-
+    final phone = core.contactPhone(
+      [for (final c in _recent.followedBy(_phone)) (address: c['address'], name: c['name'], photo: c['photo'], label: c['label'])],
+      [
+        for (final f in Friends.instance.friends)
+          (address: f.address, person: switch (f.person) {
+            final p? => (address: p.address, name: p.name, photo: p.photo, label: null),
+            null => null,
+          }),
+      ],
+    );
     final contacts = <InboxContact>[];
+    final sources = <core.DirectorySource>[];
     for (final n in networks) {
-      final hidden = n.hiddenFromDirectory;
       if (_local[n]?.$1 != n.stamp) _local[n] = (n.stamp, n.directory);
-      final unique = {for (final c in _local[n]!.$2) c.key: c};
-      for (final c in _hits[n.id] ?? const <InboxContact>[]) {
-        if (c.network == n.id && c.id.isNotEmpty && !hidden.contains(c.id)) unique[c.key] = c;
-      }
-      contacts.addAll(unique.values);
+      final local = _local[n]!.$2;
+      final batch = [...local, ...?_hits[n.id]];
+      sources.add((
+        source: n.id, local: local.length, hidden: n.hiddenFromDirectory.toList(),
+        contacts: [for (final c in batch) (network: c.network, workspace: c.workspace, id: c.id)],
+      ));
+      contacts.addAll(batch);
     }
     gathered++;
     _peopleFor = linked;
     return _people = gather(
-      phone,
-      contacts,
+      [for (final p in phone) PhoneContact(address: p.address, name: p.name, photo: p.photo, label: p.label, friend: p.isFriend)],
+      [for (final i in core.contactOrder(sources)) contacts[i]],
       friends: [for (final b in Buddies.instance.shownFriends) PhoneContact(address: '@${b.username}', name: b.shown, friend: true)],
       whom: filter,
       typed: query,

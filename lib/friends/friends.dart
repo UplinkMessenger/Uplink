@@ -114,14 +114,10 @@ class Friends extends ChangeNotifier {
   /// What it runs in, from [start] to [shutdown].
   AppCore? _seat;
   CorePart? _part;
-  StreamSubscription<FriendsNow>? _sub;
+  StreamSubscription<FriendsDirectory>? _sub;
 
   /// What the core keeps from one run to the next, with the app's choices.
-  static const _kept = [
-    'friends_out', 'friends_in', 'friends_seen', 'copies_out', 'read_out', //
-    'since_last', 'since_by', 'since_asks', 'since_done', 'since_reset', 'since_again',
-    'history_n', 'history_done', 'history_tries', 'history_last', 'history_answered', 'history_note', 'history_empty', 'history_partial',
-  ];
+  static final _kept = friendsKeptNames();
 
   /// Starts friends in the core. Asked for once, as the app opens, after the routes are set up. It is
   /// done when where everyone stands has been read, or can't be just now.
@@ -133,7 +129,7 @@ class Friends extends ChangeNotifier {
       _part = CorePart(
         kept: {for (final name in _kept) name: app?.choice(name, '') ?? ''},
         // The screens follow what is said of the history, and whether friends are to be offered.
-        keep: (name, value) => name.startsWith('history_') || name == 'friends_seen' ? app?.set(name, value) : app?.keep(name, value),
+        keep: (name, value) => friendsVisibleChoice(name) ? app?.set(name, value) : app?.keep(name, value),
         begin: (core) {
           seat.letGo();
           core.friendsBegin(port.numbers, _routes()).ignore();
@@ -141,7 +137,7 @@ class Friends extends ChangeNotifier {
       ),
     );
     final read = _read = Completer<void>();
-    _sub = seat.core.friends().listen((now) {
+    _sub = seat.core.friendsDirectory().listen((now) {
       _show(now);
       _wasRead();
     });
@@ -166,10 +162,10 @@ class Friends extends ChangeNotifier {
     seat.running.remove(_part!);
     if (identical(seat.friends, this)) seat.friends = null;
     seat.letGo();
-    _records = const [];
-    _now.clear();
-    _by = {};
-    _byId = {};
+    _records = const {};
+    _by.clear();
+    _byId.clear();
+    _friends.clear();
     _offered = false;
     _wasRead();
     // One that failed has let go of them.
@@ -208,17 +204,18 @@ class Friends extends ChangeNotifier {
 
   /// The records as they were last read; by [digits], where the core has each of their people and the record as that has it;
   /// and whose record names each install.
-  List<E2eState> _records = const [];
-  final Map<String, FriendNow> _now = {};
-  Map<String, E2eState> _by = {};
-  Map<String, String> _byId = {};
+  Map<String, E2eState> _records = const {};
+  final _by = <String, ({E2eState state, String? id})>{};
+  final _byId = <String, String>{};
+  final _friends = <E2eState>[];
   bool _offered = false;
 
   /// The records, as the core asks for them.
   Future<FriendRecords> records() async {
     final List<E2eState> all;
     try {
-      all = _records = await port.states();
+      all = await port.states();
+      _records = {for (final row in all) digits(row.address): row};
     } catch (_) {
       _wasRead();
       rethrow;
@@ -231,24 +228,24 @@ class Friends extends ChangeNotifier {
   }
 
   /// Where friendship stands, as the records have it.
-  static String nameOf(Stands stands) => stands == Stands.nothing ? '' : stands.name;
+  static String nameOf(Stands stands) => friendStandingName(stands);
   static Stands _standing(String name) => Stands.values.asNameMap()[name] ?? Stands.nothing;
 
-  void _show(FriendsNow news) {
-    if (news.whole) _now.clear();
-    news.gone.map(digits).forEach(_now.remove);
-    for (final one in news.people) {
-      _now[digits(one.address)] = one;
-    }
+  void _show(FriendsDirectory news) {
     _offered = news.offered;
-    _by = {
-      for (final s in _records)
-        if (digits(s.address) case final key) key: _as(s, nameOf(_now[key]?.stands ?? _standing(s.friend))),
-    };
-    _byId = {
-      for (final MapEntry(:key, :value) in _now.entries)
-        for (final id in value.installs) id: key,
-    };
+    _by.clear();
+    _byId.clear();
+    _friends.clear();
+    for (final row in news.records) {
+      final record = _records[row.key];
+      if (record == null) continue;
+      final state = _as(record, row.state);
+      _by[row.key] = (state: state, id: row.id);
+      if (row.friend) _friends.add(state);
+      for (final id in row.installs) {
+        _byId[id] = state.address;
+      }
+    }
     notifyListeners();
   }
 
@@ -270,29 +267,20 @@ class Friends extends ChangeNotifier {
 
   /// Where [address] stands, where anything has been exchanged with them; their friend state ('' for none); and
   /// whether they are a friend.
-  E2eState? of(String address) => _by[digits(address)];
+  E2eState? of(String address) => _by[digits(address)]?.state;
   String stateOf(String address) => of(address)?.friend ?? '';
   bool isFriend(String address) => of(address)?.isFriend ?? false;
 
   /// The install the record for [address] names, while encryption is on with it: who that address is to the routes
   /// (a number's key, or the install a username stands for). Null where there is no such record, or it names no key.
-  String? idOf(String address) {
-    final s = of(address);
-    return s != null && s.on ? s.id : null;
-  }
+  String? idOf(String address) => _by[digits(address)]?.id;
 
   /// The address of the record that names the install [id] ([idOf] the other way): a number, or `@username`. Null
   /// where no record encryption is on with names it: a member of a group, say, is nobody's by an address an admin wrote.
-  String? addressOf(String id) => _whose(id)?.address;
-
-  /// The record that names the install [id], while encryption is on with it; null for anyone else.
-  E2eState? _whose(String id) {
-    final s = _by[_byId[id]];
-    return s != null && s.on ? s : null;
-  }
+  String? addressOf(String id) => _byId[id];
 
   /// Everyone who is a friend.
-  List<E2eState> get friends => _by.values.where((s) => s.isFriend).toList();
+  List<E2eState> get friends => _friends.toList();
 
   /// Whether the conversation with someone who stands at [e] should offer Add friend: both have the app, nothing
   /// has been said about being friends, and friends can be offered.
@@ -341,11 +329,12 @@ class Friends extends ChangeNotifier {
   /// caller sends them as a text. Notes to self are kept, and go to this account's other devices alone.
   Future<bool> sendText(String address, String words) async {
     lastRefusal = null;
-    final me = Me.instance, key = address.startsWith('@') ? me.callsignKey(me.callsignOwner) : '';
+    final keeps = friendSendsTune(address);
+    final me = Me.instance, key = keeps ? me.callsignKey(me.callsignOwner) : '';
     final did = await _seat?.doing(
       (core, ticket) => core.friendSend(ticket: ticket, address: address, words: words, tune: key.isEmpty ? null : CallSign(key).score),
       // Kept in the conversation in the same moment, and sent again from there.
-      keeps: address.startsWith('@'),
+      keeps: keeps,
     );
     lastRefusal = did?.said;
     return did?.went ?? false;
@@ -400,8 +389,10 @@ class Friends extends ChangeNotifier {
   }
 
   /// The conversations here were handed to the account's device of that name (lib/ui/account/account_screens.dart says so).
-  void historySent(String name) =>
-      _app?.set('history_note', 'History sent to ${name.trim().isEmpty ? 'a device' : name.trim()} on ${DateTime.now().toIso8601String().substring(0, 10)}');
+  void historySent(String name) {
+    final note = friendHistoryNote(name, DateTime.now().toIso8601String());
+    _app?.set(note.name, note.value);
+  }
 }
 
 /// The app's own: the routes as the app holds them (lib/net/net.dart) and the phone.
@@ -450,7 +441,8 @@ class _AppPort implements FriendsPort {
     final peer = Net.instance.byId(id);
     if (peer == null) return;
     final to = Peer(id: id, key: peer.key, address: address, name: peer.name);
-    Net.instance.board?.send(to, Envelope(kind: 'wake', ack: false), metered: true, sealed: false, only: const {'sms'}).ignore();
+    final plan = friendWakePlan();
+    Net.instance.board?.send(to, Envelope(kind: plan.kind, ack: plan.ack), metered: plan.metered, sealed: plan.sealed, only: {plan.via}).ignore();
   }
 
   @override
@@ -463,7 +455,7 @@ class _AppPort implements FriendsPort {
   @override
   List<String> get listed => [for (final b in Buddies.instance.all) b.id];
   @override
-  List<String> get blocked => [for (final b in Buddies.instance.blocked) if (Buddies.instance.isBlockedAddress('@${b.username}')) '@${b.username}'];
+  List<String> get blocked => Buddies.instance.blockedAddresses;
 
   @override
   Future<void> setFriend(String address, String state) => Sms.instance.friendSet(address, state);
@@ -512,9 +504,10 @@ class _AppPort implements FriendsPort {
   Future<bool> probe() async {
     HubLink? socket;
     try {
-      socket = await dialHub(Net.instance.hubUrl).timeout(const Duration(seconds: 5));
+      final within = Duration(milliseconds: friendsProbeTimeout());
+      socket = await dialHub(Net.instance.hubUrl).timeout(within);
       // A hub says hello first (services/relay/lib/hub.dart).
-      final first = await socket.said.first.timeout(const Duration(seconds: 5));
+      final first = await socket.said.first.timeout(within);
       return friendsProbe(first is String ? first : null);
     } catch (_) {
       return false;

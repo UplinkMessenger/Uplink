@@ -6,12 +6,11 @@ import 'package:uplink_core/uplink_core.dart';
 import '../circles/pending_link.dart';
 import '../net/net.dart';
 import '../platform_info.dart';
-import 'add_link.dart';
 
 /// An explicit link wins over a saved invite or a download's clipboard handoff.
 /// Signup can read the code without consuming the separate friend request.
 class PendingAddLink {
-  static const _key = 'pending_friend_invite';
+  static final _key = pendingFriendKey();
   static final link = ValueNotifier<String?>(null);
   static String? acceptedCode;
   static int _revision = 0;
@@ -46,10 +45,10 @@ class PendingAddLink {
     try {
       final prefs = await PendingCircleLink.readPrefs();
       if (revision != _revision) return;
-      final plan = installInvite(saved: prefs[_key] ?? '', checked: false, fresh: fresh, heldAdd: link.value != null, heldCircle: false);
+      final plan = pendingFriend(saved: prefs[_key] ?? '', fresh: fresh, web: PlatformInfo.isWeb, held: link.value != null);
       if (plan.saved case final saved?) link.value = saved;
-      if (!fresh || PlatformInfo.isWeb) return;
-      final clip = await PendingCircleLink.installInvite(prefs, fresh: link.value == null);
+      if (!plan.check) return;
+      final clip = await PendingCircleLink.installInvite(prefs, fresh: plan.fresh);
       if (clip == null || revision != _revision || link.value != null) return;
       if (openText(clip, OpenFrom.clipboard).place == OpenPlace.add) {
         await hold(clip);
@@ -66,7 +65,7 @@ class PendingAddLink {
     final held = link.value;
     link.value = null;
     acceptedCode = null;
-    if (held != null && addLinkReferral(held) != null) unawaited(_save(''));
+    if (pendingFriendClear(held)) unawaited(_save(''));
     return held;
   }
 }

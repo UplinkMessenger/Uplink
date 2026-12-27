@@ -1,13 +1,13 @@
 // Talks to TDLib, Telegram's own C library. This is the device's half of lib/inbox/td_json.dart.
 // lib/inbox/telegram.dart is the client built on it.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import '../platform_info.dart';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show kReleaseMode;
 
 import 'linked_account.dart' show HelperLink;
@@ -15,12 +15,11 @@ import 'linked_account.dart' show HelperLink;
 /// A line of TDLib's: which client it is for, and whether it is that client's last.
 typedef _Said = ({int client, String line, bool closed});
 
-_Said? _said(String line) => switch (jsonDecode(line)) {
-  {'@client_id': final int client, '@type': 'updateAuthorizationState', 'authorization_state': {'@type': 'authorizationStateClosed'}} =>
-    (client: client, line: line, closed: true),
-  {'@client_id': final int client} => (client: client, line: line, closed: false),
-  _ => null,
-};
+final _td = core.tdSettings();
+_Said? _said(String line) {
+  final it = core.tdDelivery(line);
+  return it == null ? null : (client: it.client, line: line, closed: it.closed);
+}
 
 /// TDLib's JSON client (libtdjson, built by tool/build/build-tdlib.sh), through its four C functions.
 ///
@@ -102,7 +101,7 @@ class TdJson implements HelperLink {
   /// Done once TDLib has closed this client, and let go of its folder.
   @override
   Future<void> close() {
-    say(jsonEncode({'@type': 'close'}));
+    say(_td.close);
     _closing = true;
     return _closed.future;
   }
@@ -122,7 +121,7 @@ class TdJson implements HelperLink {
   static Future<void> _closeAll() async {
     final clients = _active.toList();
     try {
-      await Future.wait([for (final client in clients) client.close()]).timeout(const Duration(seconds: 3));
+      await Future.wait([for (final client in clients) client.close()]).timeout(Duration(milliseconds: _td.stop));
     } finally {
       await _Receiver.stop();
     }
@@ -147,7 +146,7 @@ class _Receiver {
   static Future<Stream<_Said>> start(DynamicLibrary lib, String path) => _started ??= () async {
         final execute = lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>('td_execute');
         // TDLib's own log, kept to errors: it writes to stderr otherwise.
-        final quiet = jsonEncode({'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1}).toNativeUtf8();
+        final quiet = _td.quiet.toNativeUtf8();
         execute(quiet);
         malloc.free(quiet);
         final port = ReceivePort();

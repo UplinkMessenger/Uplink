@@ -20,7 +20,9 @@ extension RecapHistory on AccountHelper {
 
   Stream<SnapshotPage> _recapPages(SnapshotKind kind, bool Function() active, {String? team, String? chat, DateTime? from, Set<String>? roots}) async* {
     final epoch = accessEpoch;
-    bool current() => active() && !isDisposed && epoch == accessEpoch && state == InboxState.ready && (chat == null || recapAllowed(chat));
+    bool current() => linkedSnapshotCurrent((
+      active: active() && !isDisposed, original: epoch, current: accessEpoch, ready: state == InboxState.ready, allowed: chat == null || recapAllowed(chat),
+    ));
     final deleted = chat == null ? const <String>[] : localList('deleted_msg_$chat').toList();
     SnapshotPlan? plan = (kind: kind, team: team, chat: chat ?? '', since: from?.millisecondsSinceEpoch ?? 0, roots: roots?.toList() ?? const [], cursors: const []);
     while (plan != null) {

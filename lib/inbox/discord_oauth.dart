@@ -32,8 +32,9 @@ class DiscordOAuth {
   final String _clientId;
   final int? _mock;
   final _code = Completer<String>();
+  static final _limits = core.profileLimits();
   final _client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 12)
+    ..connectionTimeout = Duration(seconds: _limits.connect)
     ..userAgent = 'DiscordBot (https://uplinkmessenger.com, 1.0)';
   HttpServer? _listener;
   bool _finished = false;
@@ -53,7 +54,7 @@ class DiscordOAuth {
     _client.close(force: true);
   }
 
-  Future<String> authorize(Future<bool> Function(String) open, {Duration timeout = const Duration(minutes: 5)}) async {
+  Future<String> authorize(Future<bool> Function(String) open, {Duration? timeout}) async {
     if (_started || _finished) throw DiscordSignInProblem.cancelled;
     _started = true;
     try {
@@ -76,13 +77,13 @@ class DiscordOAuth {
       final attempt = core.profileAttempt(_clientId, redirect.toString());
       final url = _endpoint('/oauth2/authorize').replace(queryParameters: _fields(attempt.query));
       server.listen((r) => _arrived(r, redirect, attempt.state), onError: (Object _) => cancel());
-      if (!await open(url.toString()).timeout(const Duration(seconds: 15))) {
+      if (!await open(url.toString()).timeout(Duration(seconds: _limits.open))) {
         throw DiscordSignInProblem.browser;
       }
-      final code = await _code.future.timeout(timeout);
+      final code = await _code.future.timeout(timeout ?? Duration(seconds: _limits.authorize));
       if (_finished) throw DiscordSignInProblem.cancelled;
       if (code.isEmpty) throw DiscordSignInProblem.denied;
-      return await _verify(code, attempt.verifier, redirect).timeout(const Duration(seconds: 30));
+      return await _verify(code, attempt.verifier, redirect).timeout(Duration(seconds: _limits.verify));
     } on TimeoutException {
       throw DiscordSignInProblem.expired;
     } on DiscordSignInProblem {
@@ -168,10 +169,10 @@ class DiscordOAuth {
       request.write(Uri(queryParameters: form).query);
     }
     final response = await request.close();
-    if (response.statusCode != HttpStatus.ok) throw DiscordSignInProblem.verification;
+    if (!core.profileAccepts(response.statusCode, 0)) throw DiscordSignInProblem.verification;
     final bytes = <int>[];
     await for (final chunk in response) {
-      if (bytes.length + chunk.length > 128 * 1024) throw DiscordSignInProblem.verification;
+      if (!core.profileAccepts(response.statusCode, bytes.length + chunk.length)) throw DiscordSignInProblem.verification;
       bytes.addAll(chunk);
     }
     return utf8.decode(bytes);

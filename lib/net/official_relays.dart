@@ -30,13 +30,13 @@ extension type const OfficialRelay(OfficialIs _it) {
   Uri get meshUrl => Uri.parse(_it.mesh);
 
   /// The box itself, which keeps the rooms, the files and the names of them all.
-  bool get home => code == homeCode;
+  bool get home => relayIsHome(hub);
 
   /// Whether [hubUrl] is this relay, under any of its names.
   bool isAt(String hubUrl) => relayOfficial(hubUrl) == code;
 }
 
-const homeCode = 'sea';
+final homeCode = officialRelays.first.code;
 
 /// Uplink's own relays, west to east.
 final List<OfficialRelay> officialRelays = [for (final it in relaysOfficial()) OfficialRelay(it)];
@@ -50,13 +50,11 @@ String countryFlag(String iso) {
 }
 
 /// The official relay whose code is [code], or null.
-OfficialRelay? officialRelayByCode(String code) => officialRelays.where((r) => r.code == code).firstOrNull;
+OfficialRelay? officialRelayByCode(String code) => _byCode[code];
 
 /// The official relay at [hubUrl], or null where it is none of them (a relay of someone's own).
-OfficialRelay? officialRelayAt(String hubUrl) => switch (relayOfficial(hubUrl)) {
-      final code? => officialRelayByCode(code),
-      null => null,
-    };
+OfficialRelay? officialRelayAt(String hubUrl) => _byCode[relayOfficial(hubUrl)];
+final _byCode = {for (final relay in officialRelays) relay.code: relay};
 
 /// Where what is kept for everyone goes when the relay in use is [hubUrl]: the box's hub on any of Uplink's relays,
 /// since only the box keeps Files spaces, circle pictures and souls, and [hubUrl] itself on a relay of someone's own.
@@ -121,7 +119,7 @@ abstract class RelaysShown extends ChangeNotifier {
   @protected
   void heard(RelaysNow now);
 
-  void _tell() => _core?._isShown(this, _close > 0 ? Shown.all : hasListeners ? Shown.inUse : Shown.none);
+  void _tell() => _core?._isShown(this, relayListening(_close, hasListeners));
 
   @override
   void addListener(VoidCallback listener) {
@@ -157,20 +155,21 @@ class OfficialRelays extends RelaysShown {
   static const picksKey = 'net_hub_auto';
 
   /// Whether the app picks the nearest relay itself, where [app] keeps it. Never in a browser, which can't time them.
-  static bool picksIn(AppState? app) => !PlatformInfo.isWeb && (app?.flag(picksKey) ?? true);
+  static bool picksIn(AppState? app, {bool attached = true}) => relayAutomatic(page: PlatformInfo.isWeb, enabled: app?.flag(picksKey) ?? true, attached: attached);
 
   final Map<String, RelayStatus> _status = {};
 
   @override
   void heard(RelaysNow now) {
-    var changed = false;
-    for (final it in now.relays) {
-      final code = relayOfficial(it.hub);
-      if (code == null) continue;
-      it.known ? _status[code] = RelayStatus.of(it) : _status.remove(code);
-      changed = true;
+    final updates = relayOfficialUpdates(now.relays);
+    for (final update in updates) {
+      if (update.row case final index?) {
+        _status[update.code] = RelayStatus.of(now.relays[index]);
+      } else {
+        _status.remove(update.code);
+      }
     }
-    if (changed) notifyListeners();
+    if (updates.isNotEmpty) notifyListeners();
   }
 
   /// How [relay] answered last; null before it has been asked.
@@ -280,7 +279,7 @@ mixin RelaysHost implements Host {
     final using = network.hubUrl;
     final round = await running.relayRoundBegin(hubs, using);
     final asked = [for (final hub in hubs) officialRelayAt(hub)!];
-    final current = asked.indexWhere((it) => it.isAt(using));
+    final current = relayRoundCurrent(hubs, using);
 
     void took(int index, RelayAnswer? it) {
       final hub = hubs[index];
@@ -319,7 +318,7 @@ mixin RelaysHost implements Host {
   // Moving by itself.
 
   @override
-  Future<MayMove> mayMove() async => (picks: OfficialRelays.picksIn(network.app) && network.hub != null, inCall: inCall());
+  Future<MayMove> mayMove() async => (picks: OfficialRelays.picksIn(network.app, attached: network.hub != null), inCall: inCall());
 
   @override
   Future<bool> relayUse({required String hub, required RelayUse why, required String circle}) async {
@@ -331,7 +330,8 @@ mixin RelaysHost implements Host {
       RelayUse.straight => 'Uplink\'s relays didn\'t answer for 30 s: on $circle\'s relays, directly',
       RelayUse.back => 'Back on Uplink\'s relays${to == null ? '' : ', in ${to.city}'}',
     };
-    await net.setHub(hub == Net.homeHub ? '' : hub, temporary: why != RelayUse.nearer);
+    final move = relayMoveChoice(hub: hub, home: Net.homeHub, why: why);
+    await net.setHub(move.address, temporary: move.temporary);
     net.noted(words);
     return true;
   }

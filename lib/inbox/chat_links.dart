@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart';
 
@@ -82,9 +80,9 @@ class ChatLinks extends ChangeNotifier {
   /// Links [other] to [address]: both become one person's, with everyone either was linked to already.
   /// Answers the person's id.
   String link(String address, String other) {
-    final person = _newId();
-    _write(chatsLinked(kept: _raw, chat: address, other: other, person: person, now: _now));
-    return personOf(address) ?? person;
+    final result = chatLink(kept: _raw, chat: address, other: other, now: _now);
+    _write(result.kept);
+    return result.person;
   }
 
   /// Takes [address] out of whoever it was linked to. A person left with one chat has no one else to be: that one is
@@ -111,6 +109,4 @@ class ChatLinks extends ChangeNotifier {
   }
 
   static int get _now => DateTime.now().microsecondsSinceEpoch;
-  static final _random = Random.secure();
-  static String _newId() => List.generate(12, (_) => _random.nextInt(16).toRadixString(16)).join();
 }

@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:uplink_crypto/aside.dart';
 
@@ -11,7 +14,7 @@ import 'package:uplink_crypto/aside.dart';
 /// The file is written beside itself and moved into place, so it is whole or the one before. [flush] writes at once
 /// on the calling thread, for the app going and for a test.
 class KeptWriter {
-  KeptWriter({required this.file, required this.snapshot, this.put = putWhole, this.done, this.wait = const Duration(seconds: 2), this.most = const Duration(seconds: 10)});
+  KeptWriter({required this.file, required this.snapshot, this.put = putWhole, this.done, this.wait, this.most});
 
   /// Where it is kept.
   final File Function() file;
@@ -28,8 +31,8 @@ class KeptWriter {
   final void Function(Object? data, int? written)? done;
 
   /// How long after the last change it is written, and the longest a first change waits while more keep coming.
-  final Duration wait;
-  final Duration most;
+  final Duration? wait;
+  final Duration? most;
 
   // The write to come, when the first change it holds was made, and the last write begun.
   Timer? _timer;
@@ -45,8 +48,10 @@ class KeptWriter {
     final now = DateTime.now();
     _since ??= now;
     _timer?.cancel();
-    final left = most - now.difference(_since!);
-    _timer = Timer(left < wait ? (left.isNegative ? Duration.zero : left) : wait, _go);
+    final delay = core.linkedWriteAfter(
+      elapsed: now.difference(_since!).inMicroseconds, wait: wait?.inMicroseconds, most: most?.inMicroseconds,
+    );
+    _timer = Timer(Duration(microseconds: delay), _go);
   }
 
   /// The wait is over: what is to be kept is taken as it stands now, and written on another isolate.
@@ -62,27 +67,40 @@ class KeptWriter {
       return;
     }
     // One write after another: a later one never lands before an earlier.
-    _last = _last.then((_) => holdForTest?.call()).then<int?>((_) => _elsewhere(put, path, data)).catchError((_) {
-      // The other isolate could not be had (or the data not handed over): written here, as it always was.
-      try {
-        return put(path, data);
-      } catch (_) {
-        return null;
-      }
-    }).then((n) {
+    _last = _last.then((_) => _write(path, data)).then((n) {
       assert((written += n ?? 0) >= 0);
       done?.call(data, n);
     });
   }
 
   // A function of its own, so what is handed to the other isolate is the path and the data and nothing of this object.
+  Future<int?> _write(String path, Object? data) async {
+    var failures = 0;
+    while (true) {
+      final mode = core.linkedWriteMode(failures);
+      try {
+        switch (mode) {
+          case .background:
+            await holdForTest?.call();
+            return await _elsewhere(put, path, data);
+          case .inline:
+            return put(path, data);
+          case .stop:
+            return null;
+        }
+      } catch (_) {
+        failures++;
+      }
+    }
+  }
+
   static Future<int> _elsewhere(int Function(String, Object?) put, String path, Object? data) => runAside(() => put(path, data));
 
   /// Writes [data] as JSON beside [path] and moves it into place; how long it is.
   static int putWhole(String path, Object? data) {
     File(path).parent.createSync(recursive: true);
     // A write at once can come while one is under way elsewhere: each has a file of its own.
-    final beside = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp')..createSync(exclusive: true);
+    final beside = File(core.linkedWriteBeside(path, DateTime.now().microsecondsSinceEpoch))..createSync(exclusive: true);
     try {
       final sink = _FileSink(beside.openSync(mode: FileMode.write));
       try {
@@ -147,10 +165,7 @@ class _FileSink implements Sink<List<int>> {
   @override
   void add(List<int> data) {
     file.writeFromSync(data);
-    for (final b in data) {
-      if (b < 0x80 || b >= 0xc0) length++;
-      if (b >= 0xf0) length++;
-    }
+    length += core.linkedWriteUnits(data is Uint8List ? data : Uint8List.fromList(data));
   }
 
   @override

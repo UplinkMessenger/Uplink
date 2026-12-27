@@ -35,7 +35,7 @@ class CommunityRelaysScreen extends StatefulWidget {
 class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
   late final RelayRewards _rewards = widget.rewards ?? RelayRewards();
   final _hub = TextEditingController();
-  RewardRules _rules = const RewardRules();
+  RewardRules _rules = rewardDefaults();
   List<RewardedRelay>? _relays;
   String? _why;
   bool _claiming = false;

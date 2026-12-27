@@ -27,17 +27,27 @@ class SmsCarrier implements Carrier {
   final SmsBridge bridge;
 
   /// What one data text holds: 140 bytes, less the seven that say which app it is for.
-  static const perText = 133;
+  static final _route = rust.smsTextRoute();
+  static final perText = _route.maxPacket;
+  static final _traits = CarrierTraits(
+    maxPacket: perText,
+    maxParts: _route.maxParts,
+    metered: _route.metered,
+    live: _route.live,
+    wakes: _route.wakes,
+    ackWait: Duration(milliseconds: _route.answerWithin),
+    named: _route.named,
+  );
 
   @override
-  String get id => 'sms';
+  String get id => _route.id;
   @override
   String get name => 'SMS';
   @override
   String get about =>
       'As data texts over the phone network. Needs no internet and reaches a phone whose app is closed. Each one counts as a text on your plan, so only small things that matter go this way.';
   @override
-  CarrierTraits get traits => const CarrierTraits(maxPacket: perText, maxParts: 6, metered: true, live: false, wakes: true);
+  CarrierTraits get traits => _traits;
   @override
   final ValueNotifier<CarrierState> state = ValueNotifier(CarrierState.off);
   @override
@@ -79,15 +89,21 @@ class SmsCarrier implements Carrier {
   static bool isNumber(String? address) => rust.isSmsNumber(address ?? '');
 
   @override
-  bool reaches(Peer peer) => state.value == CarrierState.up && isNumber(peer.address);
+  bool reaches(Peer peer) => rust.smsTextReaches(state.value == CarrierState.up, peer.address);
 
   @override
   Future<Handed> send(Peer peer, Uint8List packet) async {
     final to = peer.address;
-    if (to == null || !isNumber(to)) throw CarrierError('no number is known for them');
-    if (packet.length > perText) throw CarrierError('too long for a text');
+    switch (rust.smsPacketProblem(to, packet.length)) {
+      case rust.SmsPacketProblem.noNumber:
+        throw CarrierError('no number is known for them');
+      case rust.SmsPacketProblem.tooLong:
+        throw CarrierError('too long for a text');
+      case null:
+        break;
+    }
     try {
-      await bridge.send(to, packet);
+      await bridge.send(to!, packet);
     } catch (e) {
       throw CarrierError('the text could not be sent: $e');
     }

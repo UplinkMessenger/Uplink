@@ -26,7 +26,7 @@ class WalletChain {
   /// Every chain that a card may name, and those that a connected wallet has.
   static final List<WalletChain> known = [for (final it in core.moneyChains()) WalletChain._(it)];
   static final monad = of(143)!, monadTestnet = of(10143)!;
-  static final all = [monad];
+  static final all = WalletAsset.all.map((it) => it.chain).toSet().toList();
   static WalletChain? of(int id) => known.where((it) => it.id == id).firstOrNull;
 
   @override
@@ -66,7 +66,7 @@ class WalletAsset {
   static final mon = nativeOf(WalletChain.monad), usdcMonad = ofId('143:usdc')!, monTestnet = nativeOf(WalletChain.monadTestnet);
   static final stardust = builtIn.lastWhere((it) => !it.native);
 
-  static List<WalletAsset> on(WalletChain chain) => [for (final it in all) if (it.chain == chain) it];
+  static List<WalletAsset> on(WalletChain chain) => [for (final id in core.walletAssets(false, chain.id)) ofId(id)!];
   static WalletAsset nativeOf(WalletChain chain) => known.firstWhere((it) => it.chain == chain && it.native);
   static WalletAsset? ofId(String id) => known.where((it) => it.id == id).firstOrNull;
 

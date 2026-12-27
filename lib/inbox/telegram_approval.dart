@@ -79,14 +79,15 @@ class TelegramApproval {
   }
 
   /// What a message about it is sent as.
-  static const kind = 'telegram-mine';
+  static final _td = core.tdSettings();
+  static String get kind => _td.kind;
 
   /// How soon what could not be sent (the network not up yet, as the app starts) is tried again, and how many times.
-  static const retry = Duration(seconds: 5);
-  static const tries = 24;
+  static final retry = Duration(milliseconds: _td.retry);
+  static int get tries => _td.tries;
 
   /// How long Telegram has, once it runs, to ask for the person's number.
-  static const patience = Duration(seconds: 20);
+  static final patience = Duration(milliseconds: _td.patience);
 
   final Telegram _telegram;
   final TelegramApprovalPort _port;
@@ -147,17 +148,17 @@ class AppTelegramApprovalPort implements TelegramApprovalPort {
   final AppState _app;
   final Telegram _telegram;
 
-  static const _onKey = 'tg_in_on';
+  static String get _onKey => TelegramApproval._td.saved;
 
-  core.HelpChoice _choice({bool remember = false}) => core.signInChoice(
-    can: PlatformInfo.isAndroid && _telegram.configured && _telegram.canConnect,
-    off: _app.choice(Inbox.offByHandKey(_telegram.id), '') == 'hand',
+  core.HelpChoice _choice({bool remember = false}) => core.tdChoice((
+    android: PlatformInfo.isAndroid, configured: _telegram.configured, connect: _telegram.canConnect,
+    off: _app.choice(Inbox.offByHandKey(_telegram.id), ''),
     on: PluginSync.instance.saidOnAt('net${_telegram.id}'),
     syncing: PluginSync.instance.enabled,
-    was: _app.flag('tg_was_in', fallback: false),
+    was: _app.flag(TelegramApproval._td.was, fallback: false),
     saved: _app.choice(_onKey, ''),
     remember: remember,
-  );
+  ));
 
   @override
   bool get wanted => _choice().wanted;
@@ -171,7 +172,7 @@ class AppTelegramApprovalPort implements TelegramApprovalPort {
 
   @override
   void nowIn() {
-    if (!_app.flag('tg_was_in', fallback: false)) _app.setFlag('tg_was_in', true);
+    if (!_app.flag(TelegramApproval._td.was, fallback: false)) _app.setFlag(TelegramApproval._td.was, true);
     _note();
   }
 
@@ -201,13 +202,17 @@ class AppTelegramApprovalPort implements TelegramApprovalPort {
   /// What the account's other devices say of Telegram, and their saying they are here.
   void listen(TelegramApproval approval) {
     Net.instance.listen((r) {
-      if (!r.sealed || !Sms.ownNetwork) return;
-      final me = Buddies.instance.me?.id;
-      if (me == null || r.peer.id != me) return;
-      if (r.envelope.kind == TelegramApproval.kind) {
-        unawaited(approval.heard(r.envelope.body));
-      } else if (r.envelope.kind == OwnRoom.helloKind) {
-        unawaited(approval.say());
+      final action = core.tdApproval(
+        sealed: r.sealed, own: Sms.ownNetwork, me: Buddies.instance.me?.id,
+        peer: r.peer.id, kind: r.envelope.kind, hello: OwnRoom.helloKind,
+      );
+      switch (action) {
+        case .ignore:
+          return;
+        case .heard:
+          unawaited(approval.heard(r.envelope.body));
+        case .say:
+          unawaited(approval.say());
       }
     });
   }

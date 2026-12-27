@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'package:uplink_core/uplink_core.dart';
 
 import '../app_state.dart';
-import '../platform_info.dart';
 import '../sms.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
@@ -31,12 +30,22 @@ abstract class HelpedAccount extends LinkedAccount with HelperWatch {
   Future<void>? _starting;
   late bool Function() _wanted;
 
+  HelperLife _life({bool wanted = true, bool same = true, bool talking = false, bool busy = false}) => helperLife((
+    disposed: isDisposed, active: isUp, running: helper != null, wanted: wanted, soon: soon, starting: _starting != null,
+    same: same, talking: talking, busy: busy,
+  ));
+
   @override
   Future<void> start(AppState app) {
-    if (soon || isDisposed) return Future.value();
     final before = _starting;
-    if (before != null && _wanted()) return before;
-    if (helper != null) return Future.value();
+    switch (_life(wanted: before == null || _wanted()).launch) {
+      case .skip:
+        return Future.value();
+      case .join:
+        return before!;
+      case .start:
+        break;
+    }
     final wanted = _wanted = helperAsked();
     return _starting = _start(app, before, wanted).whenComplete(() {
       if (identical(_wanted, wanted)) _starting = null;
@@ -83,7 +92,9 @@ abstract class HelpedAccount extends LinkedAccount with HelperWatch {
   @override
   Future<bool> reconnect() async {
     final link = helper;
-    if (link == null || !isUp || isTalking || await core.linkedIsBusy(there!) || !identical(helper, link)) return false;
+    if (link == null || !_life(talking: isTalking).reconnect) return false;
+    final busy = await core.linkedIsBusy(there!);
+    if (!_life(talking: isTalking, busy: busy, same: identical(helper, link)).reconnect) return false;
     ended(link);
     await letEnd(link.close());
     return true;
@@ -118,10 +129,10 @@ abstract class HelpedAccount extends LinkedAccount with HelperWatch {
   }
 
   Future<void> _startAgain(bool Function() wanted) async {
-    if (isDisposed || helper != null) return;
+    if (!_life().accept) return;
     final started = await (link ?? startHelper)();
     // Switched off meanwhile, or started by the person.
-    if (isDisposed || helper != null || !wanted()) return unawaited(started?.close());
+    if (!_life(wanted: wanted()).accept) return unawaited(started?.close());
     if (started == null) return _stopped();
     // Signed out of meanwhile.
     if (state == InboxState.unavailable) state = InboxState.signedOut;
@@ -131,7 +142,7 @@ abstract class HelpedAccount extends LinkedAccount with HelperWatch {
   @override
   void stood(InboxState was, LinkedNews? had) {
     super.stood(was, had);
-    if (had?.standing == LinkedStanding.away && news!.standing != LinkedStanding.away && error == keepsStopping) error = null;
+    if (helperRecovered(away: had?.standing == LinkedStanding.away, back: news!.standing != LinkedStanding.away, stopped: error == keepsStopping)) error = null;
   }
 
   @override
@@ -145,12 +156,12 @@ abstract class HelpedAccount extends LinkedAccount with HelperWatch {
 
   @override
   Future<void> clearLeft(AppState app) async {
-    if (app.choice('inbox_on_$id', '') == 'off') await clearLeftBehind(dir);
+    if (helperClearLeft(choice: app.choice(linkedSwitch(id, false).key, ''), signedOut: false, empty: false)) await clearLeftBehind(dir);
   }
 
   /// The helper says nobody is signed in: the files an earlier sign-out left here go. The core has let go of the rest.
   Future<void> _clearLeft() async {
-    if (state == InboxState.signedOut && rows.isEmpty) await clearLeftBehind(dir);
+    if (helperClearLeft(signedOut: state == InboxState.signedOut, empty: rows.isEmpty)) await clearLeftBehind(dir);
   }
 
   /// The key the helper's session file is sealed with, once it has been started.
@@ -163,7 +174,7 @@ abstract class HelpedAccount extends LinkedAccount with HelperWatch {
   Future<HelperLink?> startHelper() async {
     String? binary;
     final it = helperName!;
-    if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
+    if (HelperStore.here != null) {
       binary = await HelperStore.instance.locate(it, beside: [?helperPlace('$it-sidecar', env: 'GHOST_${it.toUpperCase()}SIDECAR')]);
     }
     if (binary == null || !File(binary).existsSync()) return null;

@@ -37,22 +37,15 @@ class GroupMember {
   String get label => me ? 'You' : (name ?? (shown.isEmpty ? 'Someone' : shown));
 
   /// Shown under a stand-in that is nobody's (android Groups.memberAddress): no address of theirs is known here.
-  bool get standIn => shown.endsWith('@member.ghost-sms.com');
+  bool get standIn => core.phoneGroupStandIn(shown);
 
   /// As the screens draw a person: under the address they are shown by, never the listed one.
   Person get person => Person(address: shown, name: name, photo: photo);
 
   /// A member as the phone gives one (android Groups.view).
-  factory GroupMember.from(Map m) => GroupMember(
-        id: m['id'] as String,
-        key: (m['key'] as String?) ?? '',
-        address: (m['address'] as String?) ?? '',
-        shown: m['shown'] as String?,
-        name: m['name'] as String?,
-        photo: m['photo'] as String?,
-        admin: m['admin'] == true,
-        me: m['me'] == true,
-      );
+  factory GroupMember.from(Map m) => GroupMember._shown(core.phoneGroupPerson(jsonEncode(m)) ?? (throw const FormatException('Invalid group member')));
+  factory GroupMember._shown(core.PhoneMember m) =>
+      GroupMember(id: m.id, key: m.key, address: m.address, shown: m.shown, name: m.name, photo: m.photo, admin: m.admin, me: m.me);
 }
 
 /// A group of friends as this phone holds it (android Groups.view).
@@ -75,19 +68,15 @@ class Group {
   GroupMember? member(String id) => members.where((m) => m.id == id).firstOrNull;
   GroupMember? get mine => members.where((m) => m.me).firstOrNull;
   List<GroupMember> get others => members.where((m) => !m.me).toList();
-  bool get amAdmin => !gone && (mine?.admin ?? false);
+  bool get amAdmin => core.phoneGroupAdmin(gone, mine?.admin);
 
   /// What it goes by: its name, or its people where it has none.
   String get title => name.isNotEmpty ? name : Conversation.peopleTitle([for (final m in others) m.person]);
 
-  factory Group.from(Map m) => Group(
-        id: m['id'] as String,
-        name: (m['name'] as String?) ?? '',
-        v: (m['v'] as num?)?.toInt() ?? 1,
-        thread: (m['thread'] as num?)?.toInt() ?? -1,
-        gone: m['gone'] == true,
-        members: [for (final x in (m['members'] as List? ?? const [])) GroupMember.from(x as Map)],
-      );
+  factory Group.from(Map m) {
+    final g = core.phoneGroupShown(jsonEncode(m)) ?? (throw const FormatException('Invalid group'));
+    return Group(id: g.id, name: g.name, v: g.v, thread: g.thread, gone: g.gone, members: g.members.map(GroupMember._shown).toList());
+  }
 }
 
 /// What [Groups] stands on: the friends they are made of, and the phone. The app's own is [_AppPort]; a test gives several
@@ -138,7 +127,7 @@ class Groups extends ChangeNotifier {
   AppCore? _seat;
   core.CorePart? _part;
 
-  static const _owed = 'groups_owed';
+  static final _owed = core.phoneGroupOwedName();
 
   /// Starts the groups in the core, after friends: it reads them from the phone. Once.
   Future<void> start() async {
@@ -281,9 +270,9 @@ class _AppPort implements GroupsPort {
   }
 
   @override
-  Future<String?> owed() async => (await Sms.instance.prefs())['groups_owed'];
+  Future<String?> owed() async => (await Sms.instance.prefs())[Groups._owed];
   @override
-  Future<void> keepOwed(String owed) => Sms.instance.setPref('groups_owed', owed);
+  Future<void> keepOwed(String owed) => Sms.instance.setPref(Groups._owed, owed);
 
   @override
   Future<int> storeOut(String id, String words) => Sms.instance.groupTextOut(id, words);

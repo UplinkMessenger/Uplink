@@ -15,6 +15,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
+import 'package:ghost_messaging/net/relay_rewards.dart' show rewardsServiceFor, rewardClaimUrlFor;
 import 'package:ghost_messaging/site.dart' show siteUrl, webAppHost;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/ui/chat/report_sheet.dart' show reportsGoFromHere;
@@ -55,6 +56,7 @@ void main() {
     final space = '0' * 32, blob = '1' * 32;
     final share = dealBase(files);
     final souls = SoulsApi.live().hubUrl;
+    final rewards = Uri.parse(rewardsServiceFor(browser: true).base);
     return {
       'the hub': Uri.parse(Net.instance.hubUrl),
       'a Files space\'s list': Uri.parse('$files/$space/list'),
@@ -64,9 +66,8 @@ void main() {
       'feedback': feedbackUrlFor(sharedHubHere(Net.instance.hubUrl)),
       if (reportsGoFromHere(browser: true, hub: Net.instance.hubUrl)) 'a report to the review': marketUrlFor(MarketApi.live().hubUrl, const ['abuse']),
       'usage events': Analytics.usageUrl!,
-      // relay_rewards.dart rewardsBase: siteUrl's in a browser (kIsWeb, which a test can't set), held below.
-      'relay rewards': Uri.parse('https://$webAppHost/rewards'),
-      'relay rewards\' claims': Uri.parse('https://$webAppHost/rewards/claim'),
+      'relay rewards': rewards,
+      'relay rewards\' claims': rewardClaimUrlFor(rewards),
       'souls sent to a friend': soulsUrlFor(souls, 'send'),
       'a souls receipt': soulsUrlFor(souls, 'receipt'),
       // Not here: Stardust's bridge (StardustBridgeApi), asked only with the built-in wallet, which a page hasn't
@@ -86,7 +87,9 @@ void main() {
   });
 
   test('the page at satellite.im/app/ may reach everything the app asks', () {
-    expect(File('lib/net/relay_rewards.dart').readAsStringSync(), contains("Uri.parse('\${kIsWeb ? 'https://\$webAppHost' : backendUrl}/rewards')"));
+    final rewards = Uri.parse(rewardsServiceFor(browser: true).base);
+    expect(rewards, Uri.parse('https://$webAppHost/rewards'));
+    expect(rewardClaimUrlFor(rewards), Uri.parse('https://$webAppHost/rewards/claim'));
     final page = Uri.parse('$siteUrl/app/');
     final src = appConnectSrc();
     final blocked = {for (final e in asked().entries) if (!allows(src, e.value, page)) e.key: '${e.value}'};

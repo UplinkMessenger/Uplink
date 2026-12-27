@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:uplink_core/uplink_core.dart' show networkFilename, networkWritePath;
+
 import 'package:flutter/foundation.dart' show kProfileMode, kReleaseMode;
 import 'package:flutter/services.dart' show MethodChannel;
 
@@ -71,10 +73,7 @@ class FilesFsStore implements FsStore {
 
   /// The file [name] is kept in: only letters, digits, dots, dashes and underscores, and never a name of dots alone, so a
   /// name is never a path out of [dir].
-  static File _file(Directory dir, String name) {
-    final safe = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-    return File('${dir.path}${PlatformInfo.pathSeparator}${RegExp(r'^\.*$').hasMatch(safe) ? '_$safe' : safe}');
-  }
+  static File _file(Directory dir, String name) => File('${dir.path}${PlatformInfo.pathSeparator}${networkFilename(name)}');
 
   @override
   Future<String?> read(String name) async {
@@ -98,12 +97,15 @@ class FilesFsStore implements FsStore {
     final d = await _dir;
     if (d == null) return;
     final f = _file(d, name);
-    if (value.isEmpty) {
+    final path = networkWritePath(path: f.path, length: value.length, sequence: _writes);
+    if (path == null) {
       if (await f.exists()) await f.delete();
       return;
     }
+    // Reserve this temporary file before yielding to another store in the same folder.
+    _writes++;
     await d.create(recursive: true);
-    final next = File('${f.path}.${_writes++}.next');
+    final next = File(path);
     await next.writeAsString(value, flush: true);
     await next.rename(f.path);
   }

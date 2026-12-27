@@ -7,7 +7,6 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import '../analytics/analytics.dart';
 import '../app/sounds.dart';
 import '../app_core.dart';
-import '../desktop/desk_stamp.dart';
 import '../games/game_activity.dart';
 import '../invites/pending_invites.dart';
 import '../me/cosmetics.dart';
@@ -91,7 +90,7 @@ class Buddy {
   final String check;
 
   /// The directory gives [username] for this install ([check]).
-  bool get checked => check == 'ok';
+  bool get checked => core.buddyChecked(check);
 
   /// A request's payment to reach the one asked (GMFB-161, "Pay to DM me"; lib/stardust/pay_to_dm.dart): its id at
   /// the relay, which holds the Stardust until it is answered; '' for none.
@@ -194,7 +193,7 @@ abstract class BuddiesAcross {
 
 /// What a username typed is: nobody's, this account's, someone's here, or a name on another relay, which is asked of
 /// that relay only when the person asks to add them ([Buddies.add]), never as they type.
-enum BuddyLookup { nobody, you, someone, elsewhere }
+typedef BuddyLookup = core.BuddyFound;
 
 /// Friends by username on this install: the list, the requests either way, and what friends are told of this person.
 ///
@@ -254,7 +253,7 @@ class Buddies extends ChangeNotifier {
   late core.BuddyIndex _positions;
   core.BuddyIndex get _index {
     if (!identical(_indexed, all)) {
-      _positions = core.buddyIndex([for (final b in all) (username: b.username, state: b.state, at: b.at, beyond: beyond(b))]);
+      _positions = core.buddyIndex([for (final b in all) (username: b.username, state: b.state, at: b.at, beyond: beyond(b), was: b.was)]);
       _indexed = all;
     }
     return _positions;
@@ -266,6 +265,7 @@ class Buddies extends ChangeNotifier {
   List<Buddy> get requests => _at(_index.invited);
   List<Buddy> get asked => _at(_index.asked);
   List<Buddy> get blocked => _at(_index.blocked);
+  List<String> get blockedAddresses => _index.blockedAddresses;
   List<Buddy> get contested => _at(_index.contested);
 
   /// The state of a friend whose old keys were moved twice, to two different new keys: kept, shown, and sent nothing.
@@ -291,26 +291,35 @@ class Buddies extends ChangeNotifier {
   }
 
   /// How many requests and introductions wait for this person's answer: the number the Contacts ring and the dock icon wear.
-  int get waiting => requests.length + introductions.waiting;
+  int get waiting => core.buddyWaiting(_index.invited.length, introductions.items);
 
   late final introductions = Introductions._(this);
 
   // Who each id is and who stands for each username, worked out once for a list: every face asks both at every build.
   List<Buddy>? _idsOf, _standingOf;
   Map<String, Buddy> _ids = const {};
+  Set<String> _blockedIds = const {};
   Map<String, core.BuddyName> _byName = const {};
+
+  void _indexIds() {
+    if (identical(all, _idsOf)) return;
+    debugIdScans++;
+    final ids = core.buddyIdentities([for (final b in all) (name: b.id, value: b.state)]);
+    _ids = {for (final i in ids.first) all[i].id: all[i]};
+    _blockedIds = ids.blocked.toSet();
+    _idsOf = all;
+  }
 
   /// Whoever has the id [id] in [all], the first of them; null for nobody.
   Buddy? byId(String id) {
-    if (!identical(all, _idsOf)) {
-      debugIdScans++;
-      _ids = {for (final i in core.buddyIdIndices([for (final b in all) b.id])) all[i].id: all[i]};
-      _idsOf = all;
-    }
+    _indexIds();
     return _ids[id];
   }
 
-  bool isBlocked(String id) => byId(id)?.state == 'blocked';
+  bool isBlocked(String id) {
+    _indexIds();
+    return _blockedIds.contains(id);
+  }
 
   Map<String, core.BuddyName> get _named {
     if (!identical(all, _standingOf)) {
@@ -329,10 +338,7 @@ class Buddies extends ChangeNotifier {
   bool isBlockedAddress(String address) => _named[core.buddyAddress(address)]?.blockedAddress ?? false;
 
   /// The wallet [id] signed as theirs on [chain]; null where they said none.
-  String? walletOf(String id, {required int chain}) => switch (_rows[id]?.at.wallet) {
-    (chain: final its, :final address) when its == chain => address,
-    _ => null,
-  };
+  String? walletOf(String id, {required int chain}) => core.buddyWallet(_rows[id]?.at.wallet, chain);
 
   // --- where they are ------------------------------------------------------------------------------------------------
 
@@ -353,7 +359,7 @@ class Buddies extends ChangeNotifier {
 
   /// Whether [b] is on another relay as far as who is here and calls go. Where this app's relay talks to no other, a friend
   /// can be reached through it only on it, so in doubt they are taken to be here.
-  bool apart(Buddy b) => beyond(b) && relayTalks;
+  bool apart(Buddy b) => core.buddyApart(beyond(b), relayTalks);
 
   /// Whether the friend request to [b], who lives on another relay, could not be passed to their relay when it was last
   /// sent, and why, as the relay said it. It is sent again by itself.
@@ -387,7 +393,7 @@ class Buddies extends ChangeNotifier {
 
   /// Whether [b], as another copy of the list has them, is someone taken off it since; or a key someone here moved on from,
   /// which whoever copied it holds too.
-  bool outdated(Buddy b) => core.friendObsolete(at: b.at, gone: gone[b.id], retired: Moves.instance.retired(b.id), formerly: _all.any((o) => o.was.contains(b.id)));
+  bool outdated(Buddy b) => core.friendObsolete(at: b.at, gone: gone[b.id], retired: Moves.instance.retired(b.id), formerly: _index.formerly.contains(b.id));
 
   /// Pairing uses the displayed cards and their stable encoding for the list's stamp.
   List<core.BuddyCard> get handoverCards => [for (final b in _all) b._card];
@@ -467,7 +473,7 @@ class Buddies extends ChangeNotifier {
   /// Gives the core what is kept of friends beside the list, some of it under this account's own name.
   void _moveIn(core.Core it) {
     if (_part case final before?) it.remove(before);
-    final names = ['buddies_gone', 'me_untold', namesKey, 'friend_devices', if (_me case final me?) for (final name in const ['vouches', 'introductions', 'buddies_wallet', 'buddies_home_told2']) '$name:${me.id}'];
+    final names = core.buddyKeptNames(_me?.id);
     it.add(_part = core.CorePart(kept: {for (final name in names) name: _recall(name)}, keep: _remember, begin: _open));
   }
 
@@ -481,14 +487,12 @@ class Buddies extends ChangeNotifier {
     _given = false;
     _giveUp();
     it.peopleBegin(_me ?? (id: '', key: ''), list ?? json).ignore();
-    _said = null;
     _pictures = null;
     _tell(it);
     if (_started) it.peopleStart().ignore();
   }
 
   /// What the core was last told of this account's profile, and of its pictures.
-  String? _said;
   core.MyPictures? _pictures;
 
   /// Tells the core what changed of this account.
@@ -498,11 +502,7 @@ class Buddies extends ChangeNotifier {
     final (:index, :of) = port is _AppBuddiesPort ? port.device : (index: 0, of: 1);
     if (me.started && identical(it, me.seat.running)) {
       introductions._mine = me.username ?? '';
-      final device = '$index/$of';
-      if (_said != device) {
-        _said = device;
-        it.profileDevices(index, of).ignore();
-      }
+      it.buddyProfileDevices(index, of).ignore();
     } else {
       // A separate account supplied by the host, for a device without its own profile engine.
       final pictures = (picture: me.picture, sharp: me.pictureSharp, banner: me.banner);
@@ -519,13 +519,10 @@ class Buddies extends ChangeNotifier {
         device: index,
         devices: of,
       );
-      final said = [mine.username, mine.name, mine.bio, mine.status, mine.links, mine.cosmetics, mine.own, mine.parts, index, of].join('\n');
-      if (said != _said || mine.pictures != null) {
-        _said = said;
-        _pictures = pictures;
-        introductions._mine = mine.username;
-        it.peopleMine(mine).ignore();
-      }
+      // Avoid copying the same large image across the binding on every lookup.
+      _pictures = pictures;
+      introductions._mine = mine.username;
+      it.peopleMine(mine).ignore();
     }
   }
 
@@ -542,7 +539,7 @@ class Buddies extends ChangeNotifier {
       if (row.picture case final picture?) ProfilePictures.instance.keep(row.id, picture);
       assert(next.buddy.id == row.id);
     }
-    _all = [for (final row in _rows.values) row.buddy];
+    _all = [for (final id in said.order) _rows[id]!.buddy];
     _kept = null;
     if (said.save) _keep();
     _heard();
@@ -550,19 +547,24 @@ class Buddies extends ChangeNotifier {
 
   /// The list is being kept. What goes to somebody waits for it, as the phone works out from it which key that is sealed with.
   Future<void>? _keeping;
-  bool _keepWaits = false;
+  core.BuddySaveState _save = .idle;
+  bool _saveEvent(core.BuddySaveEvent event) {
+    final step = core.buddySaveStep(_save, event);
+    _save = step.state;
+    return step.schedule;
+  }
+
   void _keep() {
-    // The one that waits takes the list as it is by then.
-    if (_keepWaits) return;
-    _keepWaits = true;
+    if (!_saveEvent(.changed)) return;
     final before = _keeping;
     late final Future<void> now;
     _keeping = now = () async {
       await before;
-      _keepWaits = false;
+      _saveEvent(.begin);
       try {
         await _port.keep(json);
       } catch (_) {}
+      _saveEvent(.finish);
       if (identical(_keeping, now)) _keeping = null;
     }();
   }
@@ -658,21 +660,11 @@ class Buddies extends ChangeNotifier {
 
   /// Who [username] is, as the add-friend drawer shows it while it is typed. Asks the same server [add] asks.
   Future<BuddyLookup> lookup(String username) async {
-    if (_remote) return BuddyLookup.values.asNameMap()['${(await _ask({'op': 'lookup', 'u': username}))['found']}'] ?? BuddyLookup.nobody;
+    if (_remote) return (await _ask(.lookup, username: username)).found;
     final did = await _do((it, number) => it.friendFind(number, username));
-    switch (did.no) {
-      case null:
-        _foundIds[username] = did.id;
-        return BuddyLookup.someone;
-      case core.No.you:
-        return BuddyLookup.you;
-      case core.No.elsewhere:
-        return BuddyLookup.elsewhere;
-      case core.No.trouble:
-        throw MeError(_why(.trouble, did));
-      default:
-        return BuddyLookup.nobody;
-    }
+    final found = core.buddyFound(did.no) ?? (throw MeError(_why(.trouble, did)));
+    if (found == .someone) _foundIds[username] = did.id;
+    return found;
   }
 
   /// The account name [lookup] last found for [username], or null: what the add-friend drawer asks a price of without a
@@ -688,26 +680,26 @@ class Buddies extends ChangeNotifier {
   /// [pay], where [username] asks a price of someone new: the id of the Stardust paid for this request to reach them
   /// (lib/stardust/pay_to_dm.dart), said with it.
   Future<Buddy> add(String username, {String? keyPrefix, String? pay}) async {
-    if (_remote) return Buddy.fromJson((await _ask({'op': 'add', 'u': username, 'kp': ?keyPrefix}))['buddy'])!;
+    if (_remote) return Buddy._fromCard((await _ask(.add, username: username, key: keyPrefix)).buddy)!;
     return _now(await _doOr((it, number) => it.friendAdd(number: number, username: username, key: keyPrefix, pay: pay ?? '')));
   }
 
   /// Says yes to [b]: only where the relay's directory says their username is theirs, asked now if it hasn't said so.
   /// Where it doesn't, a [MeError] says why, and the request stays as it is.
   Future<Buddy> accept(Buddy b) async {
-    if (_remote) return Buddy.fromJson((await _ask({'op': 'accept', 'id': b.id}))['buddy'])!;
+    if (_remote) return Buddy._fromCard((await _ask(.accept, id: b.id)).buddy)!;
     return _now(await _doOr((it, number) => it.friendAccept(number, b.id)));
   }
 
   Buddy _now(core.Did did) => byId(did.id) ?? (throw MeError(_notHere));
 
   Future<void> decline(Buddy b) async {
-    _remote ? await _ask({'op': 'decline', 'id': b.id}) : await _do((it, number) => it.friendDecline(number, b.id));
+    _remote ? await _ask(.decline, id: b.id) : await _do((it, number) => it.friendDecline(number, b.id));
   }
 
   /// No longer friends: removed here, and they are told.
   Future<void> remove(Buddy b) async {
-    _remote ? await _ask({'op': 'remove', 'id': b.id}) : await _do((it, number) => it.friendRemove(number, b.id));
+    _remote ? await _ask(.remove, id: b.id) : await _do((it, number) => it.friendRemove(number, b.id));
   }
 
   /// Blocks the Uplink person [id] ([username], [key] where known): no longer friends, which they are told, and their
@@ -715,13 +707,13 @@ class Buddies extends ChangeNotifier {
   /// away.
   Future<void> block(String id, {String username = '', String key = ''}) async {
     _remote
-        ? await _ask({'op': 'block', 'id': id, 'u': username, 'k': key})
+        ? await _ask(.block, id: id, username: username, key: key)
         : await _do((it, number) => it.friendBlock(number: number, id: id, key: key, username: username));
   }
 
   /// Takes the block on [b] away: they are forgotten here, as if never met.
   Future<void> unblock(Buddy b) async {
-    _remote ? await _ask({'op': 'unblock', 'id': b.id}) : await (await _up()).friendUnblock(b.id);
+    _remote ? await _ask(.unblock, id: b.id) : await (await _up()).friendUnblock(b.id);
   }
 
   /// The new keys claimed for contested [b]: each claimant's id and key (base64), the first heard first.
@@ -751,12 +743,12 @@ class Buddies extends ChangeNotifier {
 
   /// Tells every friend this phone's name and line, after they changed.
   Future<void> shareProfile() async {
-    _remote ? await _ask({'op': 'share'}) : await (await _up()).friendsTell();
+    _remote ? await _ask(.share) : await (await _up()).friendsTell();
   }
 
   /// Tells every friend what this person is playing ([game]), or that they are not (null): lib/games/game_activity.dart.
   Future<void> sayActivity(GameActivity? game) async {
-    _remote ? await _ask({'op': 'ga', 'ga': game?.toJson()}) : await (await _up()).friendsTellPlaying(game == null ? '' : jsonEncode(game.toJson()));
+    _remote ? await _ask(.activity, extra: jsonEncode(game?.toJson())) : await (await _up()).friendsTellPlaying(game == null ? '' : jsonEncode(game.toJson()));
   }
 
   // --- vouches -------------------------------------------------------------------------------------------------------
@@ -766,7 +758,7 @@ class Buddies extends ChangeNotifier {
 
   /// Whether vouching is done here: not on a computer that speaks through its phone, where the phone's friends are.
   bool get _canSign => _port is _AppBuddiesPort || _port is BuddiesSigner;
-  bool get vouchesHere => !_remote && _canSign;
+  bool get vouchesHere => core.friendSignsHere(_remote, _canSign);
   bool canVouch(Buddy friend) => core.friendCanVouch(paired: _remote, signs: _canSign, state: friend.state);
 
   /// Whether friends are not told who vouches for this account; null until that is read.
@@ -857,41 +849,35 @@ class Buddies extends ChangeNotifier {
   /// What the phone last said its friends are, as it said it.
   String? _lastSaid;
 
-  /// Asks the phone to do [what], and takes the list it answers with. A refusal comes as a [MeError].
-  Future<Map<String, Object?>> _ask(Map<String, Object?> what) async {
+  /// Asks the phone to perform the command. Only platform exception text belongs to the adapter.
+  Future<core.BuddyReply> _ask(core.BuddyCommand command, {String? id, String? username, String? key, String? extra, String? stamp}) async {
+    final request = core.buddyPhoneRequest(command: command, id: id, username: username, key: key, extra: extra, stamp: stamp);
     final Map<String, dynamic> r;
     try {
-      r = await Sms.instance.buddies(what);
+      r = await Sms.instance.buddies(jsonDecode(request) as Map<String, dynamic>);
     } on MeError {
       rethrow;
     } catch (e) {
       final m = RegExp(r'^PlatformException\([^,]*, (.*?), .*\)$', dotAll: true).firstMatch('$e');
       throw MeError(m?.group(1) ?? '$e');
     }
-    if (_disposed) return r;
-    final list = r['list'];
-    if (list is List) {
-      // Asked of the phone every twenty seconds: the listeners (the rail, people's faces) are told only when the
-      // friends are different from the last asking.
-      final said = jsonEncode(list);
-      final same = said == _lastSaid;
-      _lastSaid = said;
-      _snapshot = said;
-      _all = [for (final j in list) ?Buddy.fromJson(j)];
-      if (!same) notifyListeners();
+    final reply = core.buddyDesktopRead(jsonEncode(r), _lastSaid);
+    if (_disposed) return reply;
+    if (reply.cards case final cards?) {
+      _lastSaid = _snapshot = reply.snapshot;
+      _all = [for (final card in cards) Buddy._fromCard(card)!];
+      if (reply.changed) notifyListeners();
     }
-    // What the phone's friends are playing (lib/games/game_activity.dart): said to the phone, so told here by it.
-    if (r['ga'] is Map) GameActivities.instance.heardAll(r['ga']);
-    if (r.containsKey('introductions')) introductions._fromPhone(r['introductions']);
-    return r;
+    if (reply.activity case final activity?) GameActivities.instance.heardAll(jsonDecode(activity));
+    if (reply.introductions case final intro?) introductions._fromPhone(intro);
+    return reply;
   }
 
   /// The phone's list read again, on a computer; nothing anywhere else.
   Future<void> refresh() async {
     if (!_remote) return;
     try {
-      final r = await _ask({'op': 'list', if (_phoneStamp != null) 'have': _phoneStamp});
-      _phoneStamp = r['stamp'] is String ? r['stamp'] as String : null;
+      _phoneStamp = (await _ask(.list, stamp: _phoneStamp)).stamp;
     } catch (_) {}
   }
 
@@ -901,40 +887,39 @@ class Buddies extends ChangeNotifier {
 
   /// On the phone: what a paired computer asks of friends by username ([_ask] there). Each answer carries the list.
   Future<Object?> forComputer(Map<String, Object?> what) async {
-    Buddy want() => byId('${what['id']}') ?? (throw MeError(_notHere));
-    List<Object> list() => [for (final b in _all) b.toJson()];
-    switch (what['op']) {
-      case 'introductions':
-        await introductions._onPhone(what);
-      case 'lookup':
-        return {'found': (await lookup('${what['u'] ?? ''}')).name, 'list': list()};
-      case 'add':
-        final b = await add('${what['u'] ?? ''}', keyPrefix: what['kp'] is String ? what['kp'] as String : null);
-        return {'buddy': b.toJson(), 'list': list()};
-      case 'accept':
-        final b = await accept(want());
-        return {'buddy': b.toJson(), 'list': list()};
-      case 'decline':
+    final text = jsonEncode(what);
+    final request = core.buddyPhoneRead(text);
+    Buddy want() => byId(request.id) ?? (throw MeError(_notHere));
+    String? found;
+    Buddy? buddy;
+    switch (request.command) {
+      case .introductions:
+        await introductions._onPhone(text);
+      case .lookup:
+        found = (await lookup(request.username)).name;
+      case .add:
+        buddy = await add(request.username, keyPrefix: request.prefix);
+      case .accept:
+        buddy = await accept(want());
+      case .decline:
         await decline(want());
-      case 'remove':
+      case .remove:
         await remove(want());
-      case 'block':
-        await block('${what['id'] ?? ''}', username: '${what['u'] ?? ''}', key: '${what['k'] ?? ''}');
-      case 'unblock':
+      case .block:
+        await block(request.id, username: request.username, key: request.key);
+      case .unblock:
         await unblock(want());
-      case 'share':
+      case .share:
         await shareProfile();
-      case 'ga':
-        // The computer's game, said to friends in this phone's name: the phone is who they are friends with.
-        await sayActivity(GameActivity.fromJson(what['ga']));
+      case .activity:
+        await sayActivity(GameActivity.fromJson(jsonDecode(request.activity)));
+      case .list || .unknown:
+        break;
     }
-    final answer = <String, Object?>{
-      'list': list(),
-      'ga': GameActivities.instance.all(),
-      if (what['op'] == 'list' || what['op'] == 'introductions') 'introductions': introductions._forComputer(),
-    };
-    // The computer's asking every twenty seconds, answered in a word where it has all of this already ([stampedFor]).
-    return what['op'] == 'list' ? stampedFor(what['have'], answer) : answer;
+    return jsonDecode(core.buddyPhoneAnswer(
+      request: request, cards: handoverCards, found: found, buddy: buddy?._card,
+      activity: jsonEncode(GameActivities.instance.all()), introductions: jsonEncode(request.introductions ? introductions._forComputer() : null),
+    ));
   }
 
   // --- from its beginning to its end ---------------------------------------------------------------------------------

@@ -159,7 +159,6 @@ class Switchboard {
     if (_secrets case final had?) unawaited(core.netUnlock(had));
     unawaited(core.netPostQuantum(_postQuantum));
     if (_log != null) unawaited(core.netLog(true));
-    _told.clear();
     know();
     _carriers.values.forEach(_sayRoute);
     _sayRoutes();
@@ -168,21 +167,9 @@ class Switchboard {
 
   // Whom it knows.
 
-  final Map<String, Uint8List> _told = {};
-
-  /// The people in [peers], or a key of theirs, may have changed.
+  /// Refresh the complete address book. The core compares it with the keys it already has.
   void know() {
-    final now = {for (final p in [...peers.people, ?peers.byId(me)]) p.id: ?p.key};
-    final changed = <NetKey>[
-      for (final MapEntry(key: who, value: key) in now.entries)
-        if (!listEquals(_told[who], key)) (who: who, key: key),
-      for (final who in _told.keys)
-        if (!now.containsKey(who)) (who: who, key: null),
-    ];
-    _told
-      ..clear()
-      ..addAll(now);
-    if (changed.isNotEmpty) unawaited(_core.netKeys(false, changed));
+    unawaited(_core.netBook([for (final p in [...peers.people, ?peers.byId(me)]) (who: p.id, key: p.key)]));
   }
 
   /// The account's other devices that something is sealed for, which offer a key in what they send each other.
@@ -249,7 +236,9 @@ class Switchboard {
   }
 
   /// The routes the person has switched off.
-  late final Set<String> off = _Off(_sayRoutes);
+  late final _disabled = _Off(_sayRoutes);
+  Set<String> get off => _disabled;
+  void switched(NetworkSwitch plan) => _disabled.replace(plan.disabled);
 
   void _sayRoutes() => unawaited(_core.routesAre(_order, [...off]));
 
@@ -263,11 +252,11 @@ class Switchboard {
   /// what is sent by its name ([CarrierTraits.named]), which is none of the person's routes; [carrier] finds it.
   List<Carrier> get carriers => _candidates();
 
-  List<Carrier> _candidates({bool sending = false, bool metered = false, Set<String>? only}) {
+  List<Carrier> _candidates({bool starting = false, bool sending = false, bool metered = false, Set<String>? only}) {
     final list = _carriers.values.toList();
     final rows = boardCandidates(
       routes: [for (final c in list) (id: c.id, named: c.traits.named, metered: c.traits.metered, up: c.state.value == CarrierState.up)],
-      order: order, off: off.toList(), sending: sending, metered: metered, only: only?.toList(),
+      order: order, off: off.toList(), starting: starting, sending: sending, metered: metered, only: only?.toList(),
     );
     return [for (final i in rows) list[i]];
   }
@@ -293,9 +282,10 @@ class Switchboard {
 
     var waiting = 0;
     final sub = c.arrived.listen((a) {
-      if (c is LiveLinks && waiting >= mostWaiting) return;
+      final first = boardArrival(c is LiveLinks, waiting);
+      if (first == null) return;
       waiting++;
-      unawaited(_take(c, a).whenComplete(() => waiting--));
+      unawaited(_take(c, a, first).whenComplete(() => waiting--));
     });
     c.state.addListener(stands);
     _undo[c.id] = () {
@@ -307,14 +297,15 @@ class Switchboard {
 
   /// Has the core take what [c] brought. Where the core fails, by this or by something else, it is given it again, for some
   /// eight minutes: a disk may be full.
-  Future<void> _take(Carrier c, Arrived a) async {
-    for (var failed = 0; identical(_carriers[c.id], c); failed++) {
+  Future<void> _take(Carrier c, Arrived a, BoardArrival next) async {
+    while (identical(_carriers[c.id], c)) {
       try {
         return await _core.routeCame((route: c.id, from: a.from, device: a.device, address: a.address, line: _numberOf(a.line), packet: a.bytes));
       } on CoreFault {
-        final delay = boardRedeliver(failed);
-        if (delay == null) return;
-        await Future<void>.delayed(Duration(milliseconds: delay));
+        final retry = boardRedeliver(next.attempt);
+        if (retry == null) return;
+        next = retry;
+        await Future<void>.delayed(Duration(milliseconds: next.delay));
       }
     }
   }
@@ -349,8 +340,8 @@ class Switchboard {
 
   /// Starts every route not switched off; none is waited for.
   Future<void> start() async {
-    for (final c in carriers) {
-      if (!off.contains(c.id)) unawaited(c.start().catchError((_) {}));
+    for (final c in _candidates(starting: true)) {
+      unawaited(c.start().catchError((_) {}));
     }
   }
 
@@ -363,13 +354,8 @@ class Switchboard {
   /// Switches a route on or off, starting or stopping it.
   Future<void> setOn(String id, bool on) async {
     final c = _carriers[id];
-    if (on) {
-      off.remove(id);
-      await c?.start().catchError((_) {});
-    } else {
-      off.add(id);
-      await c?.stop().catchError((_) {});
-    }
+    switched(networkSetRoute(id: id, on: on, disabled: off.toList()));
+    await (on ? c?.start() : c?.stop())?.catchError((_) {});
     _bump();
   }
 
@@ -385,14 +371,12 @@ class Switchboard {
   final Map<Object, int> _lines = {};
   int _line = 0;
 
-  /// No more than this many are told apart; the one longest quiet is forgotten first.
-  static final _mostLines = defaults.lines;
-
   int _numberOf(Object? line) {
     if (line == null) return 0;
-    final number = _lines.remove(line) ?? ++_line;
-    if (_lines.length >= _mostLines) _lines.remove(_lines.keys.first);
-    return _lines[line] = number;
+    final plan = boardLine(number: _lines.remove(line), last: _line, held: _lines.length);
+    _line = plan.last;
+    if (plan.evict) _lines.remove(_lines.keys.first);
+    return _lines[line] = plan.number;
   }
 
   Object? _lineOf(int number) => _lines.entries.where((it) => it.value == number).firstOrNull?.key;
@@ -405,7 +389,7 @@ class Switchboard {
   /// Someone as [by] reaches them, or as they are known.
   Peer _peer(String id, [Carrier? by]) {
     final known = [..._given.where((it) => it.id == id), ?peers.byId(id), Peer(id: id)];
-    return known.firstWhere((it) => by?.reaches(it) ?? true, orElse: () => known.first);
+    return known[boardPeer([for (final peer in known) by?.reaches(peer) ?? true])];
   }
 
   /// Sends [envelope] to [peer] by the first route that will take it.
@@ -576,6 +560,12 @@ class _Off extends SetBase<String> {
   _Off(this._changed);
   final void Function() _changed;
   final _all = <String>{};
+
+  void replace(List<String> ids) {
+    if (listEquals(ids, _all.toList())) return;
+    _all..clear()..addAll(ids);
+    _changed();
+  }
 
   @override
   bool add(String value) => _tell(_all.add(value));

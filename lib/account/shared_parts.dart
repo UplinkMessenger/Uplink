@@ -81,10 +81,10 @@ class _StoredPart extends SharedPart {
   @override
   bool get ready => _spec.ready;
   String get _kept {
-    final spec = _spec;
+    final spec = _spec, missing = core.partMissing(const []);
     return jsonEncode({
       for (final key in spec.keys)
-        if (app.choice(key, '\u0000') case final value when value != '\u0000') key: value,
+        if (app.choice(key, missing) case final value when value != missing) key: value,
       if (spec.prefixes.isNotEmpty)
         for (final key in core.partKeys(id, [for (final prefix in spec.prefixes) ...app.withPrefix(prefix).keys])) key: app.choice(key, ''),
     });

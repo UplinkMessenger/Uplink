@@ -9,6 +9,7 @@ import 'package:uplink_core/uplink_core.dart' as rust;
 import 'package:uplink_crypto/stores.dart' show FsStore;
 
 import 'net.dart';
+import 'routes_kept.dart';
 import 'p2p/node.dart';
 import 'p2p/p2p.dart';
 import 'pair_room.dart';
@@ -28,7 +29,7 @@ mixin DirectHost implements rust.Host {
     final ledger = ledgerFiles, routes = routeFiles;
     networkWrites = networkWrites.then((_) async {
       for (final it in files) {
-        final store = it.name == 'used' ? routes : ledger;
+        final store = it.name == RoutesKept.name ? routes : ledger;
         try {
           await store?.write(it.name, it.value);
         } catch (_) {}

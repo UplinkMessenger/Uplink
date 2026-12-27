@@ -22,7 +22,7 @@ class Homes extends ChangeNotifier {
     host._homes = this;
     _core.signer = signer;
     if (dial != null) _core.dialElsewhere = dial;
-    _core.running.add(_part = CorePart(kept: {for (final name in const ['net_home', 'net_home_n', 'net_home_others']) name: read(name)}, keep: write, begin: _begin));
+    _core.running.add(_part = CorePart(kept: {for (final name in homesKeys()) name: read(name)}, keep: write, begin: _begin));
     _said = _core.running.homes().listen(_is);
   }
 

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -252,7 +251,7 @@ class _DriveDevice extends Device implements AccountLeavesDrive {
   Future<void> leaveDrive() => AppAccountProfiles(files: files, networks: const []).leaveDrive();
 }
 
-/// Username claims and releases use the profile's direct core link. A Dart sayHandles override cannot see them.
+/// Username claims, releases and kept lists use the profile's core link. A Dart sayHandles override cannot see them.
 /// Exercise the real handshake and the same in-memory directory as the test account.
 Future<void> startProfileHub(Device phone) async {
   final memory = MemoryHub(Hub(handles: phone.handles));
@@ -266,20 +265,6 @@ Future<void> startProfileHub(Device phone) async {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   expect(Me.instance.ready, isTrue, reason: 'the test identity reached its directory');
-}
-
-class _KeptHub extends HubCarrier {
-  _KeptHub(this.d) : super(url: 'ws://127.0.0.1:9/hub', signer: KeysSigner(d.keys));
-  final Device d;
-  final _out = StreamController<Map<String, dynamic>>.broadcast();
-  @override
-  Stream<Map<String, dynamic>> get handles => _out.stream;
-  @override
-  bool sayHandles(Map<String, Object?> what) {
-    d.handles.came(d.connection, (m) => scheduleMicrotask(() => _out.add(Map<String, dynamic>.from(m))), key: d.keys.public);
-    unawaited(d.handles.said(d.connection, what));
-    return true;
-  }
 }
 
 void main() {
@@ -649,7 +634,7 @@ void main() {
       await running(laptop);
       addTearDown(() async => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
       // The account's lists, as another device kept them.
-      await Me.instance.start(phone.store, ValueNotifier(0), () => _KeptHub(phone));
+      await startProfileHub(phone);
       await Me.instance.keep({'v': 1, 'inbox': {'inbox_gone': 'a chat deleted'}});
       expect((await Me.instance.kept())?['inbox'], isNotNull);
       // The laptop is taken off the account, and a list changes on it.
@@ -657,11 +642,11 @@ void main() {
       await phone.account.removeDevice(theirs.id);
       await laptop.account.check();
       expect([laptop.account.removedHere, laptop.keys.id == phone.keys.id], [true, true], reason: 'it still has the identity');
-      await Me.instance.start(laptop.store, ValueNotifier(0), () => _KeptHub(laptop));
+      await startProfileHub(laptop);
       await expectLater(Me.instance.keep({'v': 1, 'inbox': {}}), throwsA(anything));
       expect(laptop.store.choice('kept_key', ''), isEmpty);
       // The phone, or a device signed in next, reads them.
-      await Me.instance.start(phone.store, ValueNotifier(0), () => _KeptHub(phone));
+      await startProfileHub(phone);
       expect((await Me.instance.kept())?['inbox'], isNotNull, reason: 'the account can no longer open its own lists');
     });
 

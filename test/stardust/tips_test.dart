@@ -78,6 +78,10 @@ void main() {
       await clock.pass(const Duration(seconds: 1));
       final t = book.tally(said, author: maya, hashOf: chat);
       expect([t.n, t.people], [25, 1], reason: 'the 500 was never paid');
+      final mine = [TipSaid(id: tip1, by: '', n: 25)];
+      expect(book.tally(mine, author: maya, hashOf: chat, me: me), t, reason: 'the blank sender stands for me');
+      expect(book.tally(mine, author: maya, hashOf: chat), TipTally.none, reason: 'an unknown sender cannot claim my receipt');
+      expect(book.tally(mine, author: maya, hashOf: chat, me: 'old', same: (a, b) => a == me && b == 'old'), t, reason: 'the account may know an older id');
       expect(book.tally([TipSaid(id: tip1, by: maya, n: 25)], author: maya, hashOf: chat).isEmpty, isTrue, reason: 'said by someone else than who paid it');
       expect(book.tally(said, author: me, hashOf: chat).isEmpty, isTrue, reason: 'paid to someone else than this message\'s writer');
       expect(book.tally(said, author: maya, hashOf: (id) => tipHashInChat(me, 'e6' * 16, id)).isEmpty, isTrue, reason: 'paid in another chat');

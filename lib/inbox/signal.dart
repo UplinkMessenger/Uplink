@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:uplink_core/uplink_core.dart' show LinkedService, signalCanFind;
+import 'package:uplink_core/uplink_core.dart' show LinkedService, signalCanFind, signalSources;
 
 import '../app_state.dart';
 import 'phone_account.dart';
@@ -24,7 +24,13 @@ class Signal extends PhoneAccount {
   // The helper writes its store and its log at every start, signed in or not, so the folder alone says nothing: what
   // only a linked device has is the chats kept here, or the faces of the people in them.
   @override
-  Future<bool> keptHere(AppState app) async => await File('$dir/chats.json').exists() || await Directory('$dir/avatars').exists();
+  Future<bool> keptHere(AppState app) async {
+    for (final source in signalSources(dir)) {
+      final entry = source.directory ? Directory(source.path) : File(source.path);
+      if (await entry.exists()) return true;
+    }
+    return false;
+  }
 
   @override
   String get lookupHint => 'Full username (name.12) or +country code and number';

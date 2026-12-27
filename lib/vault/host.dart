@@ -26,7 +26,7 @@ bool canHostVault(PackPlugin plugin) => core.vaultHost(
 );
 
 PackPlugin? vaultPlugin(AppState app) {
-  if (PlatformInfo.isWeb || !Sms.ownNetwork) return null;
+  if (!core.vaultDevice(PlatformInfo.isWeb, Sms.ownNetwork)) return null;
   final registry = PluginRegistry.instance;
   return registry.plugins
       .whereType<PackPlugin>()
@@ -83,8 +83,14 @@ class VaultHost {
     locked: AppLock.instance.locked,
     plugin: vaultPlugin(app) != null,
   );
-  bool verified(String id) =>
-      active && verifiedBuddy(app, id) && Net.instance.byId(id)?.key != null;
+  bool verified(String id) {
+    final live = active;
+    return core.vaultPeer(
+      active: live,
+      verified: live && verifiedBuddy(app, id),
+      knownKey: Net.instance.byId(id)?.key != null,
+    );
+  }
 
   static final _kind = core.vaultKind();
   Future<void> _send(String id, Json data) async {
@@ -97,12 +103,14 @@ class VaultHost {
   }
 
   void _receive(Received r) {
-    if (r.envelope.kind != _kind ||
-        !r.sealed ||
-        r.peer.key == null ||
-        !verified(r.peer.id)) {
+    if (!core.vaultPacket(
+      kind: r.envelope.kind,
+      encrypted: r.sealed,
+      peerKey: r.peer.key != null,
+    )) {
       return;
     }
+    if (!verified(r.peer.id)) return;
     unawaited(exchange.receive(r.peer.id, r.envelope.body));
   }
 

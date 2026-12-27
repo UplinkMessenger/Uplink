@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -40,7 +41,8 @@ class Telegram extends LinkedAccount with LinkedPeople {
   final String apiHash;
 
   /// Whether this build has the Telegram app credentials. TDLib is checked separately at sign-in.
-  bool get configured => apiId != 0 && apiHash.isNotEmpty;
+  static final _td = tdSettings();
+  late final bool configured = tdConfigured(apiId, apiHash.isNotEmpty);
 
   @override
   String get id => 'telegram';
@@ -65,7 +67,7 @@ class Telegram extends LinkedAccount with LinkedPeople {
 
   // Someone who began signing in to Telegram on this device: TDLib is not loaded, nor fetched, for anyone else.
   @override
-  Future<bool> keptHere(AppState app) async => app.flag('tg_used', fallback: false);
+  Future<bool> keptHere(AppState app) async => app.flag(_td.used, fallback: false);
 
   /// Android's private data folder (the cache folder's parent), a computer's support folder.
   @override
@@ -101,7 +103,7 @@ class Telegram extends LinkedAccount with LinkedPeople {
   /// Begins signing in (or, after an app restart, carries on where it was).
   Future<void> begin() async {
     if (!configured) return _isMissing();
-    (app ?? listStore)?.setFlag('tg_used', true);
+    (app ?? listStore)?.setFlag(_td.used, true);
     error = null;
     await _open();
     if (helper == null) return;
@@ -144,24 +146,30 @@ class Telegram extends LinkedAccount with LinkedPeople {
     return fetched == null ? null : TdJson.start(fetched: fetched);
   }
 
-  // Asked for its state, TDLib says it at once.
-  @override
-  InboxState get unsaid => helper == null ? .signedOut : .signingIn;
-
   @override
   void stood(InboxState was, LinkedNews? had) {
     // TDLib closes for good after a sign-out, and where a sign-in begins again: that one goes on with another client.
-    if (!news!.stage.closed || (had?.stage.closed ?? false)) return;
-    final goesOn = news!.signing != null;
-    _letGoOfClient();
-    if (goesOn) unawaited(_open());
+    switch (_view(news, had).client) {
+      case .keep:
+        return;
+      case .close:
+        _letGoOfClient();
+      case .replace:
+        _letGoOfClient();
+        unawaited(_open());
+    }
   }
+
+  TdView _view(LinkedNews? it, [LinkedNews? had]) => tdView((
+    state: state.name, client: helper != null, stage: it?.stage, wasClosed: had?.stage.closed == true, signing: it?.signing != null,
+    link: it?.signing?.link, standing: it?.standing, failed: it?.why != null,
+  ));
 
   void _letGoOfClient() {
     final it = helper;
     if (it == null) return;
     ended(it);
-    _closing = it.close().timeout(const Duration(seconds: 10), onTimeout: () {});
+    _closing = it.close().timeout(Duration(milliseconds: _td.closing), onTimeout: () {});
   }
 
   @override
@@ -175,31 +183,23 @@ class Telegram extends LinkedAccount with LinkedPeople {
   // --- signing in ----------------------------------------------------------------------------------------------------
 
   @override
-  InboxStep get step => state != .signingIn
-      ? .none
-      : switch (news?.stage.step) {
-          null => .none,
-          .phone => .phone,
-          .code => .code,
-          .password => .password,
-          .elsewhere => .elsewhere,
-        };
+  InboxStep get step => InboxStep.values.byName(_view(news).step?.name ?? 'none');
 
   /// The hint for the two-step password, where Telegram has one.
-  String? get passwordHint => orNull(news?.stage.hint ?? '');
+  String? get passwordHint => _view(news).hint;
 
   /// Where the code was sent, once asked.
-  String? get codeWhere => switch (news?.stage.codeBy) {
+  String? get codeWhere => switch (_view(news).codeBy) {
     null => null,
     .app => 'your Telegram app on another device',
-    .text => 'a text to ${orNull(news!.stage.codeTo) ?? 'your phone'}',
+    .text => 'a text to ${_view(news).codeTo ?? 'your phone'}',
     .call => 'a phone call',
     .fragment => 'Fragment',
     .other => 'Telegram',
   };
 
   /// The login link Telegram gave this device to be approved elsewhere, while it waits (tg://login?token=…).
-  String? get loginLink => orNull(news?.signing?.link ?? '');
+  String? get loginLink => _view(news).link;
 
   // What the sign-in page gives for each step ([step]): the number, the code Telegram sent, the two-step password.
   // A refusal shows as [error]; the next step comes as Telegram says it.
@@ -213,18 +213,18 @@ class Telegram extends LinkedAccount with LinkedPeople {
     notifyListeners();
     if (helper == null) return;
     await what().catchError((_) {});
-    await until((it) => !it.stage.waits).timeout(_longest, onTimeout: () {});
+    await until((it) => _view(it).answered).timeout(_longest, onTimeout: () {});
   }
 
   /// How long a client is waited for that closes, or a login link.
-  static const _longest = Duration(seconds: 20);
+  static final _longest = Duration(milliseconds: _td.patience);
 
   /// Begins the sign-in again, for a person who would rather give their number: TDLib takes none once it has given a
   /// login link. Another client then asks for the number.
   Future<void> startOver() async {
-    if (helper == null || state == .ready) return;
+    if (!_view(news).restart) return;
     await core.linkedSignInThere(true).catchError((_) {});
-    await until((it) => it.stage.step == .phone).timeout(_longest, onTimeout: () {});
+    await until((it) => _view(it).phone).timeout(_longest, onTimeout: () {});
   }
 
   /// Asks Telegram for a login link for this device, to be approved by another device signed in to the account: scanned
@@ -234,7 +234,7 @@ class Telegram extends LinkedAccount with LinkedPeople {
     if (helper == null) await begin();
     if (helper == null) throw StateError(error ?? notThere);
     await core.linkedSignInByCode(there).catchError((_) {});
-    await until((it) => loginLink != null || it.why != null || it.standing == .ready).timeout(_longest, onTimeout: () {});
+    await until((it) => _view(it).gotLink).timeout(_longest, onTimeout: () {});
     if (loginLink case final link?) return link;
     final why = news?.why == null ? null : error;
     // The page of the number has nothing to say of it.
@@ -245,7 +245,7 @@ class Telegram extends LinkedAccount with LinkedPeople {
   /// On the phone: approves [link] (another device's login link) with this signed-in session. Null when approved, or
   /// why not.
   Future<String?> approveLogin(String link) async {
-    if (state != .ready) return 'Telegram isn\'t signed in on your phone.';
+    if (!_view(news).approve) return 'Telegram isn\'t signed in on your phone.';
     final end = await does((core, _, number) => core.linkedApprove(number, link));
     return switch (end.refusal) {
       null => null,
@@ -259,20 +259,21 @@ class Telegram extends LinkedAccount with LinkedPeople {
   /// On the phone: what its paired computer asks of its Telegram (android DartAsk "telegram"). `status`: whether it is
   /// signed in, and as whom. `approve`: approves the computer's login link.
   Future<Object?> answerComputer(Map<String, Object?> args) async {
-    final what = (args['what'] as Map?)?.cast<String, Object?>() ?? args;
-    switch (what['dir']) {
-      case 'status':
-        return {'ready': state == .ready, 'account': account};
-      case 'approve':
-        if (await approveLogin('${what['link'] ?? ''}') case final why?) throw StateError(why);
-        return {'approved': true};
+    final request = tdAnswer(raw: jsonEncode(args), ready: state == .ready, account: account);
+    switch (request.action) {
+      case .ignore:
+        throw StateError('The phone does not do that for a computer.');
+      case .approve:
+        if (await approveLogin(request.link) case final why?) throw StateError(why);
+      case .status:
+        break;
     }
-    throw StateError('The phone does not do that for a computer.');
+    return jsonDecode(request.response);
   }
 
   @override
   Future<void> signOut() async {
-    (app ?? listStore)?.setFlag('tg_used', false);
+    (app ?? listStore)?.setFlag(_td.used, false);
     await super.signOut();
   }
 
@@ -295,11 +296,11 @@ class Telegram extends LinkedAccount with LinkedPeople {
     .unready => 'Finish setting up this account in Telegram\'s own app first, then sign in here.',
     .refused => words ?? 'Telegram said no.',
     // Not a sentence of Telegram's, but a word for its apps.
-    null => switch (words) {
-      'CHAT_WRITE_FORBIDDEN' || 'USER_IS_BLOCKED' => 'You can\'t write in this chat.',
-      '' => 'Telegram said no.',
-      final it? when it.startsWith('Too Many Requests') || it.startsWith('FLOOD_WAIT') => _wait,
-      _ => words,
+    null => switch (tdFailure(words)) {
+      .denied => 'You can\'t write in this chat.',
+      .refused => 'Telegram said no.',
+      .wait => _wait,
+      .text => words,
     },
     _ => super.wordsOf(why, words),
   };
@@ -343,11 +344,11 @@ class Telegram extends LinkedAccount with LinkedPeople {
 
   // A chat may write itself, a group or a channel, whose id is below nought.
   @override
-  String senderIdOf(LinkedMessage m) => m.from.startsWith('-') ? '' : m.from;
+  String senderIdOf(LinkedMessage m) => tdSender(m.from);
 
   /// The reactions every Telegram chat takes as it ships (a chat may allow fewer): Telegram has no 😂, so 🤣.
   @override
-  List<String> get reactionChoices => const ['❤️', '👍', '👎', '🤣', '😱', '😢', '🙏', '🔥', '🎉'];
+  List<String> get reactionChoices => _td.reactions;
 
   /// Telegram takes only its own reactions: no emoji picker after them (GMFB-175).
   @override
@@ -368,15 +369,15 @@ class Telegram extends LinkedAccount with LinkedPeople {
   /// left as it is.
   final _marked = <String>{};
   bool _isToMark(String path) {
-    String slashed(String p) => p.replaceAll(r'\', '/');
-    bool isIn(String dir) => slashed(path).startsWith('${slashed(dir)}/');
-    if (_marked.contains(path)) return false;
+    final root = Directory('$dir/files');
+    TdMark check([String? resolved]) => tdMark(path: path, folder: root.path, resolved: resolved, marked: _marked.contains(path));
     try {
-      if (!isIn('$dir/files') && !isIn(Directory('$dir/files').resolveSymbolicLinksSync())) return false;
+      var next = check();
+      if (next == .resolve) next = check(root.resolveSymbolicLinksSync());
+      return next == .mark && _marked.add(path);
     } catch (_) {
       return false;
     }
-    return _marked.add(path);
   }
 
   /// TDLib says itself where it put a file.
@@ -405,36 +406,32 @@ class Telegram extends LinkedAccount with LinkedPeople {
       _facesAsked.clear();
     }
     super.take(it);
-    for (final one in it.people) {
-      if (one.picture.isEmpty) _facesAsked.remove(one.id);
-      if (one.phone.length > 7) _byNumber[_lastTen(one.phone)] = one.id;
+    final change = tdChanges(
+      faces: [for (final p in it.people) (id: p.id, picture: p.picture, phone: p.phone)],
+      files: [for (final m in it.lines.expand((line) => line.messages).expand((m) => m.media)) ?m.path],
+      old: [for (final p in it.seen) _seen[p.who]], seen: it.seen, whole: it.whole,
+      now: DateTime.now().millisecondsSinceEpoch,
+    );
+    _facesAsked.removeAll(change.reset);
+    _byNumber.addEntries(change.numbers.map((n) => MapEntry(n.key, n.who)));
+    for (final path in change.files) {
+      if (_isToMark(path)) unawaited(markFoundFile(path));
     }
-    for (final one in it.lines.expand((it) => it.messages).expand((it) => it.media)) {
-      if (one.path case final path? when !isDrawnHere(path) && _isToMark(path)) unawaited(markFoundFile(path));
-    }
-    var isNews = it.whole;
-    for (final one in it.seen) {
-      final was = presenceOf(one.who);
-      _seen[one.who] = one;
-      final now = presenceOf(one.who)!;
-      isNews |= (was?.online, was?.lastSeen, was?.rough) != (now.online, now.lastSeen, now.rough);
-    }
-    if (isNews) presenceChanges.changed();
+    _seen.addEntries(it.seen.map((p) => MapEntry(p.who, p)));
+    if (change.presence) presenceChanges.changed();
   }
-
-  static String _lastTen(String number) => number.substring(number.length > 10 ? number.length - 10 : 0);
 
   /// A private chat's id is its person's own: either names them.
   @override
   InboxPresence? presenceOf(String id) {
     final it = _seen[id];
     if (it == null) return null;
-    final at = maybeTimeAt(it.at), isOn = it.online && (at == null || at.isAfter(DateTime.now()));
+    final status = tdPresence(it, DateTime.now().millisecondsSinceEpoch);
     return InboxPresence(
       network: name,
-      online: isOn,
-      lastSeen: isOn ? null : at,
-      rough: switch (it.rough) {
+      online: status.online,
+      lastSeen: maybeTimeAt(status.seen),
+      rough: switch (status.rough) {
         null => null,
         .recently => 'recently',
         .week => 'within a week',
@@ -445,7 +442,7 @@ class Telegram extends LinkedAccount with LinkedPeople {
 
   /// For an avatar of texts, to find their Telegram presence at once.
   @override
-  InboxPresence? presenceOfNumber(String digits) => switch (_byNumber[_lastTen(digits)]) {
+  InboxPresence? presenceOfNumber(String digits) => switch (_byNumber[tdKey(digits)]) {
     final who? => presenceOf(who),
     _ => null,
   };
@@ -454,7 +451,8 @@ class Telegram extends LinkedAccount with LinkedPeople {
   @override
   String? faceOf(String user) {
     final it = super.faceOf(user);
-    if (it == null && isUp && people.containsKey(user) && _facesAsked.add(user)) {
+    if (tdFace(missing: it == null, active: isUp, known: people.containsKey(user), asked: _facesAsked.contains(user))) {
+      _facesAsked.add(user);
       if (_facesWanted.isEmpty) scheduleMicrotask(_askFaces);
       _facesWanted.add(user);
     }
@@ -486,8 +484,7 @@ class Telegram extends LinkedAccount with LinkedPeople {
   String get lookupHint => 'Public name, @username or international phone number';
 
   @override
-  bool acceptsLookup(String query) =>
-      query.trim().startsWith('+') ? lookupNumber(query) != null : super.acceptsLookup(query.trim().replaceFirst(RegExp('^@'), ''));
+  bool acceptsLookup(String query) => tdLookup(query);
 
   @override
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) => super

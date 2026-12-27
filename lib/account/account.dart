@@ -27,7 +27,6 @@ import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/ledger.dart' show Ledger;
 import '../net/net.dart';
-import '../net/switchboard.dart' show Switchboard;
 import '../sms.dart';
 import '../work/work.dart';
 import 'package:uplink_crypto/account_crypto.dart';
@@ -79,11 +78,19 @@ class Account extends ChangeNotifier {
     notifyListeners();
     _hearAsks();
     unawaited(() async {
-      if (!keepsWords) await _dropKeptWords();
-      if (signedIn) {
-        await Circles.instance.readInitialList(check);
-      } else {
-        await resume();
+      var cleaned = false;
+      while (true) {
+        switch (rust.accountStart(browser: Sms.browser, cleaned: cleaned, signedIn: signedIn)) {
+          case rust.AccountStart.removeWords:
+            await _dropKeptWords();
+            cleaned = true;
+          case rust.AccountStart.check:
+            await Circles.instance.readInitialList(check);
+            return;
+          case rust.AccountStart.resume:
+            await resume();
+            return;
+        }
       }
     }());
   }
@@ -180,10 +187,7 @@ class Account extends ChangeNotifier {
     }
   }
 
-  Future<List<String>?> _keptWords() async {
-    final w = await port.secretRead(_words);
-    return w != null && rust.accountWordsValid(w) ? w.split(' ') : null;
-  }
+  Future<List<String>?> _keptWords() async => rust.accountKeptWords(await port.secretRead(_words));
 
   /// The recovery words this device keeps, to hand to a new device of the person's that a phone signed in here scanned
   /// the code of (GMFB-45; lib/account/handover.dart). Asked only once the phone's own lock was passed
@@ -222,11 +226,12 @@ class Account extends ChangeNotifier {
   /// ([wordsWithoutPassword]). Not in a browser, which keeps no words: there a password is what opens them.
   Future<bool> createWithoutPassword(AccountDraft draft) async {
     final password = rust.accountAutomaticPassword();
-    store.set('acct_pw_auto', 'yes');
+    final choice = rust.accountAutomaticChoice(false, signedIn)!;
+    store.set(choice.name, choice.value);
     try {
       return await create(draft, password);
     } catch (_) {
-      if (!signedIn) store.set('acct_pw_auto', '');
+      if (rust.accountAutomaticChoice(true, signedIn) case final write?) store.set(write.name, write.value);
       rethrow;
     }
   }
@@ -242,16 +247,7 @@ class Account extends ChangeNotifier {
   /// A first password for an account made without one ([noPasswordYet]): the backup made again from the words this
   /// device keeps and sealed both ways with [password], so the username and it sign in on another device.
   Future<void> setPassword(String password) async {
-    final address = this.address;
-    if (address == null) throw AccountError('This device is not signed in.');
-    final words = await _keptWords();
-    if (words == null || !noPasswordYet) throw AccountError('Change your password from its own page, after the one now.');
-    final identity = await port.identityExport();
-    final backup = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity), mode: mode));
-    final key = PasswordKey.fromJson(await _stretch(password))!;
-    if (!_in(address) || !noPasswordYet) throw AccountError('This device is not signed in.');
-    await _renew(backup, key, address, password: true);
-    notifyListeners();
+    await _upkeep(rust.AccountUpkeep.first, next: password);
   }
 
   /// A test can skip the wait before a listing is tried again.
@@ -280,7 +276,7 @@ class Account extends ChangeNotifier {
   }
 
   /// How long a sign-in waits for a device's answer (the relay's Accounts.askFor).
-  static const askFor = Duration(minutes: 10);
+  static final askFor = Duration(milliseconds: rust.accountTimings().approval);
 
   rust.EntryWaiting _waiting = (asks: [], answered: []);
 
@@ -342,12 +338,12 @@ class Account extends ChangeNotifier {
 
   /// Whether the sign-in [req] this device asked ([AccountNeedsApproval]) was approved (true) or refused (false) by a
   /// device of the account; null where nobody answered [within].
-  Future<bool?> answered(String req, {Duration within = askFor}) async {
+  Future<bool?> answered(String req, {Duration? within}) async {
     _hearAsks();
     final had = _answered(req);
     if (had != null) return had;
     try {
-      await _goes.stream.firstWhere((r) => r == req).timeout(within);
+      await _goes.stream.firstWhere((r) => r == req).timeout(within ?? askFor);
     } on TimeoutException {
       return null;
     }
@@ -374,15 +370,22 @@ class Account extends ChangeNotifier {
   /// True where the app is starting again; false where it cannot by itself (an iPhone) and the person is to.
   Future<bool> finish(AccountRestore restore, {String? password}) async {
     final identity = NetKeys.fromScalar(NetCrypto.unhex(restore.backup.identity));
-    var last = store.choice(Me.keptNotFor, '');
+    final excluded = store.choice(Me.keptNotFor, '');
     Uint8List? was;
     try {
       was = await port.identityExport();
-      if (address != null) last = NetKeys.fromScalar(was).id;
     } catch (_) {}
-    final from = address ?? store.choice(OwnThings.ofKey, '');
-    final moved = rust.accountRestoreMoved(from: from, was: last, next: identity.id, current: Moves.instance.current(last));
-    final key = restore.passwordKey?.toJson() ?? (rust.accountNeedsStretch(password != null, restore.sealed != null) ? await _stretch(password!) : null);
+    final previous = rust.accountRestoreFrom(
+      address: address,
+      owner: store.choice(OwnThings.ofKey, ''),
+      excluded: excluded,
+      identity: was,
+      key: restore.passwordKey != null,
+      password: password != null,
+      sealed: restore.sealed != null,
+    );
+    final moved = rust.accountRestoreMoved(from: previous.owner, was: previous.identity, next: identity.id, current: Moves.instance.current(previous.identity));
+    final key = previous.stretch ? await _stretch(password!) : restore.passwordKey?.toJson();
     await _run(
       (core, work) => core.accountJoin(
         work: work,
@@ -434,69 +437,114 @@ class Account extends ChangeNotifier {
   }
 
   Future<void> changePassword(String old, String next) async {
-    final opened = await _unlock(old);
-    final key = PasswordKey.fromJson(await _stretch(next))!;
-    if (!_in(opened.address)) throw AccountError('This device is not signed in.');
-    await _renew(profiles.fill(opened.backup), key, opened.address, password: true);
-    notifyListeners();
+    await _upkeep(rust.AccountUpkeep.change, password: old, next: next);
   }
 
-  Future<bool> refresh({bool force = false}) async {
-    final here = address;
-    if (here == null || !rust.accountResealDue(address: here, last: store.choice('acct_refreshed', ''), now: _now, force: force)) return false;
-    final words = await _keptWords();
-    final key = PasswordKey.fromJson(await port.secretRead(_pwKey));
-    if (words == null || key == null || (await _keptWords())?.join(' ') != words.join(' ')) return false;
-    return _reseal(words, key, here);
-  }
+  Future<bool> refresh({bool force = false}) => _upkeep(rust.AccountUpkeep.refresh, force: force);
 
-  Future<bool> refreshWith(String password) async {
-    final here = address;
-    final keys = await keysWith(password);
-    return _reseal(keys._words, keys._pk, here!);
-  }
-
-  Future<bool> _reseal(List<String> words, PasswordKey key, String here) async {
-    if (!_in(here) || !rust.accountPartOf(here, words.join(' '))) return false;
-    final identity = await port.identityExport();
-    if (!_in(here)) return false;
-    final mine = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity), mode: mode));
-    return _renew(mine, key, here);
-  }
+  Future<bool> refreshWith(String password) => _upkeep(rust.AccountUpkeep.withPassword, password: password);
 
   /// A failed list request is different from a successful, empty account.
   /// Review reports this distinction without exposing the relay response.
   AccountError? lastListError;
 
-  /// Takes in the friends and circles the account's kept copy has and this device does not. The copy is put
-  /// together from every device's as each seals it again ([_reseal]), but a device read it once, as it signed in:
-  /// whatever another device added afterwards stayed on that device and in the copy. Read with the words kept here
-  /// (no password is needed to read), so not in a browser; at most once in ten minutes unless [force]. True where the
-  /// copy was read.
-  Future<bool> takeIn({bool force = false}) async {
-    final address = this.address;
-    final into = profiles;
-    if (address == null || into is! AccountTakesIn) return false;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (!rust.accountCopyDue(address: address, browser: Sms.browser, last: store.choice('acct_taken', ''), now: now, force: force)) return false;
-    final words = await _keptWords();
-    if (words == null) return false;
-    if (!_in(address) || !rust.accountPartOf(address, words.join(' '))) return false;
-    lastListError = null;
-    final Map<String, dynamic> got;
-    try {
-      got = await _roster(rust.RosterRequest.seed);
-    } on AccountError catch (error) {
-      if (this.address == address) lastListError = error;
-      rethrow;
+  /// Merge another device's friends and circles from the account's kept copy.
+  Future<bool> takeIn({bool force = false}) => _upkeep(rust.AccountUpkeep.take, force: force);
+
+  /// The core orders the effects. Only this stack frame holds the opened backup and keys.
+  Future<bool> _upkeep(rust.AccountUpkeep task, {String? password, String? next, bool force = false}) async {
+    final here = address, wall = DateTime.now().millisecondsSinceEpoch;
+    var step = rust.accountBeginUpkeep(task, (
+      address: here,
+      browser: Sms.browser,
+      accepts: profiles is AccountTakesIn,
+      password: password != null,
+      force: force,
+      refreshed: store.choice('acct_refreshed', ''),
+      taken: store.choice('acct_taken', ''),
+      now: _now,
+      wall: wall,
+    ));
+    List<String>? words;
+    PasswordKey? key;
+    AccountKeys? keys;
+    AccountBackup? backup;
+    late String reply;
+    var ok = true;
+    while (true) {
+      switch (step) {
+        case rust.UpkeepStep.readWords:
+          words = await _keptWords();
+        case rust.UpkeepStep.readKey:
+          key = PasswordKey.fromJson(await port.secretRead(_pwKey));
+        case rust.UpkeepStep.recheck:
+          ok = rust.accountUnchangedWords(words!.join(' '), (await _keptWords())?.join(' '));
+        case rust.UpkeepStep.unlock:
+          backup = (await _unlock(password!)).backup;
+        case rust.UpkeepStep.openKeys:
+          keys = await keysWith(password!);
+          words = keys._words;
+          key = keys._pk;
+        case rust.UpkeepStep.verify:
+          ok = rust.accountPartOf(here!, words!.join(' '));
+        case rust.UpkeepStep.identity:
+          final identity = await port.identityExport();
+          backup = AccountBackup(words: words!, identity: NetCrypto.hex(identity), mode: mode);
+        case rust.UpkeepStep.fill:
+          backup = profiles.fill(backup!);
+        case rust.UpkeepStep.stretch:
+          key = PasswordKey.fromJson(await _stretch(next!))!;
+        case rust.UpkeepStep.password:
+          ok = await _renew(backup!, key!, here!, password: true);
+        case rust.UpkeepStep.renew:
+          ok = await _renew(backup!, key!, here!);
+        case rust.UpkeepStep.seed:
+          lastListError = null;
+          try {
+            reply = jsonEncode(await _roster(rust.RosterRequest.seed));
+          } on AccountError catch (error) {
+            if (address == here) lastListError = error;
+            rethrow;
+          }
+        case rust.UpkeepStep.openCopy:
+          final text = await rust.accountRelayCopy(words: words!.join(' '), address: here!, reply: reply);
+          backup = text == null ? null : AccountBackup.fromJson(jsonDecode(text));
+          ok = backup != null;
+        case rust.UpkeepStep.merge:
+          final write = rust.accountCopyStamp(wall);
+          store.set(write.name, write.value);
+          await (profiles as AccountTakesIn).takeIn(backup!);
+        case rust.UpkeepStep.list:
+          await _roster(rust.RosterRequest.add, keys: keys);
+          unknownHere = false;
+          removedHere = false;
+        case rust.UpkeepStep.notify:
+          notifyListeners();
+        case rust.UpkeepStep.skip:
+          return false;
+        case rust.UpkeepStep.done:
+          return true;
+        case rust.UpkeepStep.signedOut:
+          throw AccountError('This device is not signed in.');
+        case rust.UpkeepStep.hasPassword:
+          throw AccountError('Change your password from its own page, after the one now.');
+        case rust.UpkeepStep.askPassword:
+          throw AccountError('Type your password first.');
+        case rust.UpkeepStep.unreadable:
+          throw AccountError("This device's copy of the account can't be read. Sign in again.");
+        case rust.UpkeepStep.showWords:
+          throw AccountError('Show your recovery words once (above, after your password), then try this again.');
+        case rust.UpkeepStep.wrongAccount:
+          throw AccountError("That backup is not this account's.");
+        case rust.UpkeepStep.cannotList:
+          throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
+      }
+      step = rust.accountUpkeepStep(
+        task: task,
+        after: step,
+        status: (active: _in(here!), automatic: noPasswordYet, words: words != null, key: key != null, ok: ok),
+      );
     }
-    if (!_in(address)) return false;
-    final text = await rust.accountRelayCopy(words: words.join(' '), address: address, reply: jsonEncode(got));
-    final kept = text == null ? null : AccountBackup.fromJson(jsonDecode(text));
-    if (kept == null || !_in(address)) return false;
-    store.set('acct_taken', '$now');
-    await (into as AccountTakesIn).takeIn(kept);
-    return true;
   }
 
   /// While the app runs: the account's kept copy read again every half hour ([takeIn]), and sealed again soon after
@@ -509,11 +557,28 @@ class Account extends ChangeNotifier {
 
   /// One turn of keeping in step: read, and seal again where what this device has differs from what it last sealed.
   Future<void> inStep() async {
-    if (address == null) return;
     try {
-      await takeIn();
-      if (rust.accountChanged(_profile, store.choice('acct_sealed_for', ''))) await refresh(force: true);
+      await _sync(rust.accountSync(standing: null, active: signedIn, unknown: unknownHere));
     } catch (_) {}
+  }
+
+  Future<void> _sync(List<rust.AccountSync> actions) async {
+    for (final action in actions) {
+      switch (action) {
+        case rust.AccountSync.unknown:
+        case rust.AccountSync.known:
+          unknownHere = action == rust.AccountSync.unknown;
+          notifyListeners();
+        case rust.AccountSync.take:
+          await takeIn();
+        case rust.AccountSync.refresh:
+          await refresh();
+        case rust.AccountSync.ifChanged:
+          if (rust.accountChanged(_profile, store.choice('acct_sealed_for', ''))) await refresh(force: true);
+        case rust.AccountSync.periodic:
+          _keepInStep();
+      }
+    }
   }
 
   /// Whether the device numbered [device] is on this account's list now and is [hub] on the hub, the name the hub
@@ -557,32 +622,7 @@ class Account extends ChangeNotifier {
   /// of this device's and loses whatever came since the backup was last sealed (third review). [password] where this
   /// install keeps no words (a browser). Throws [AccountError] where it can't.
   Future<void> listHereAgain({String? password}) async {
-    final address = this.address;
-    if (address == null) throw AccountError('This device is not signed in.');
-    final List<String> words;
-    final PasswordKey pk;
-    AccountKeys? keys;
-    if (rust.accountMustUnlock(Sms.browser, password != null)) {
-      if (password == null) throw AccountError('Type your password first.');
-      final k = await keysWith(password);
-      words = k._words;
-      pk = k._pk;
-      keys = k;
-    } else {
-      final w = await _keptWords();
-      final p = PasswordKey.fromJson(await port.secretRead(_pwKey));
-      if (w == null) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
-      if (p == null) throw AccountError('Show your recovery words once (above, after your password), then try this again.');
-      words = w;
-      pk = p;
-    }
-    if (!_in(address)) throw AccountError('This device is not signed in.');
-    if (!rust.accountPartOf(address, words.join(' '))) throw AccountError("That backup is not this account's.");
-    if (!await _reseal(words, pk, address)) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
-    await _roster(rust.RosterRequest.add, keys: keys);
-    unknownHere = false;
-    removedHere = false;
-    notifyListeners();
+    await _upkeep(rust.AccountUpkeep.relist, password: password);
   }
 
   /// A sign-in cut short by the app starting again (2026-11-19: on a computer the account's own choices were still being
@@ -592,16 +632,16 @@ class Account extends ChangeNotifier {
   Future<bool> resume() async {
     try {
       final words = await _keptWords();
-      if (words == null) return false;
-      final today = rust.accountResumeDay(address: store.choice('acct_address', ''), last: store.choice('acct_resumed', ''), now: DateTime.now().millisecondsSinceEpoch);
-      if (today == null) return false;
-      store.set('acct_resumed', today);
-      // Asked as the app starts: the hub it is asked through is made a moment after (Net.start reads the identity first).
+      final attempt = rust.accountResumeAttempt(
+        words: words != null, address: store.choice('acct_address', ''), last: store.choice('acct_resumed', ''), now: DateTime.now().millisecondsSinceEpoch,
+      );
+      if (attempt == null) return false;
+      store.set(attempt.name, attempt.value);
       final r = relay;
-      if (r is HubAccountRelay && !await r.hubMade()) return false;
-      if (signedIn) return false;
+      final connected = r is! HubAccountRelay || await r.hubMade();
+      if (!rust.accountReadyToResume(connected, signedIn)) return false;
       final identity = await port.identityExport();
-      final done = await _run((core, work) => core.accountResume(work: work, words: words.join(' '), device: device, identity: identity, by: relay.hubId), resuming: true);
+      final done = await _run((core, work) => core.accountResume(work: work, words: words!.join(' '), device: device, identity: identity, by: relay.hubId), resuming: true);
       if (done == null) return false;
       unknownHere = false;
       notifyListeners();
@@ -617,8 +657,8 @@ class Account extends ChangeNotifier {
     // Asked as the app starts, before the hub it goes through is made (Net.start reads the identity first): it used to
     // fail there every time, unsaid, so the backup was never sealed again and a device taken off was never told.
     final r = relay;
-    if (r is HubAccountRelay && !await r.hubMade()) return;
-    if (_checking) return;
+    final connected = r is! HubAccountRelay || await r.hubMade();
+    if (!rust.accountReadyToCheck(connected: connected, checking: _checking, signedIn: signedIn)) return;
     _checking = true;
     try {
       // Signed in before devices kept when they joined: from now (a removal signed before it is an old one).
@@ -669,27 +709,15 @@ class Account extends ChangeNotifier {
             removedHere = true;
             await _forgetHere();
             return;
-          case rust.RosterState.unknown:
-            if (!unknownHere) {
-              unknownHere = true;
-              notifyListeners();
-            }
-            return;
           case rust.RosterState.listAgain:
             try {
               await _roster(rust.RosterRequest.add, number: result.value);
             } catch (_) {}
+          case rust.RosterState.unknown:
           case rust.RosterState.listed:
             break;
         }
-        if (!_in(address)) return;
-        if (unknownHere) {
-          unknownHere = false;
-          notifyListeners();
-        }
-        await takeIn();
-        await refresh();
-        _keepInStep();
+        await _sync(rust.accountSync(standing: result.state, active: _in(address), unknown: unknownHere));
         return;
       }
     } catch (_) {
@@ -823,15 +851,15 @@ class Account extends ChangeNotifier {
           await _forgetHere();
         case rust.ExitAction.renewIdentity:
           // A computer paired with a phone takes its identity again on restart.
-          if (!await port.identityForget()) {
-            final fresh = NetKeys.generate();
+          if (rust.accountRefreshIdentity(await port.identityForget()) case final key?) {
+            final fresh = NetKeys.fromScalar(key);
             await port.identityImport(fresh.scalar, fresh.public);
           }
         case rust.ExitAction.forgetProfile:
           await profiles.forget();
         case rust.ExitAction.clearKeys:
           // With the routes stopped, clear the device's prekeys and circle keys by name.
-          for (final name in const [Switchboard.secretsName, CircleKeys.secretsName]) {
+          for (final name in rust.accountExitKeys()) {
             await _clearSecret(name);
           }
         case rust.ExitAction.wipeProfile:
@@ -840,7 +868,7 @@ class Account extends ChangeNotifier {
           await port.wipeHere(plan.note!);
         case rust.ExitAction.restart:
           final again = await restart();
-          if (!again && plan.note != null) {
+          if (rust.accountEnded(again, plan.note)) {
             ended = true;
             notifyListeners();
           }
@@ -1279,14 +1307,103 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
   );
 
   @override
-  Future<void> apply(AccountBackup b) async {
-    final store = _store;
-    if (store == null) return;
-    final plan = rust.accountProfileApply(username: b.username, display: b.displayName, bio: b.bio, key: b.keptKey, circles: jsonEncode(b.circles), friends: jsonEncode(b.friends));
-    _write(store, plan.first);
-    await Circles.instance.stop();
-    _write(store, plan.after);
-    await Sms.instance.buddiesKeep(plan.friends);
+  Future<void> apply(AccountBackup b) => _effects(rust.AccountProfileTask.apply, store: _store, backup: b);
+
+  @override
+  Future<void> takeIn(AccountBackup kept) => _effects(rust.AccountProfileTask.take, store: _store, backup: kept);
+
+  /// What this install keeps of its circles, by seed and as each reads when empty.
+  static const circleLeftovers = {...Circles.emptyTexts, 'voice_read': '{}'};
+
+  @override
+  Future<void> forget() => _effects(rust.AccountProfileTask.forget, store: _store);
+
+  @override
+  Future<void> stopAll() async {
+    var push = false;
+    try {
+      push = Net.instance.push != null;
+    } catch (_) {}
+    await _effects(rust.AccountProfileTask.stop, push: push);
+  }
+
+  static final otherNetworkFolders = rust.accountNetworkFolders();
+
+  @override
+  Future<void> leaveDrive() => _effects(rust.AccountProfileTask.leave);
+
+  @override
+  Future<void> wipe() => _effects(rust.AccountProfileTask.wipe);
+
+  Future<void> _effects(rust.AccountProfileTask task, {MeStore? store, AccountBackup? backup, bool push = false}) async {
+    final host = (store: store != null, browser: Sms.browser, push: push, custom: _files != null);
+    late rust.ProfileWrites writes;
+    late int friends;
+    late final networks = _networks ?? Inbox.instance.networks;
+    for (final effect in rust.accountProfileEffects(task, host)) {
+      switch (effect) {
+        case rust.ProfileEffect.prepare:
+          final b = backup!;
+          writes = rust.accountProfileApply(
+            username: b.username, display: b.displayName, bio: b.bio, key: b.keptKey, circles: jsonEncode(b.circles), friends: jsonEncode(b.friends),
+          );
+        case rust.ProfileEffect.stopCircles:
+          await Circles.instance.stop();
+        case rust.ProfileEffect.removal:
+          writes = rust.accountProfileForget(
+            standalone: Sms.standalone,
+            empty: [for (final e in circleLeftovers.entries) (name: e.key, value: e.value)],
+            kept: [for (final key in circleLeftovers.keys) (name: key, value: store!.choice(key, ''))],
+          );
+        case rust.ProfileEffect.first:
+          _write(store!, writes.first);
+        case rust.ProfileEffect.last:
+          _write(store!, writes.after);
+        case rust.ProfileEffect.forgetFriends:
+          await Friends.ifStarted?.forget();
+        case rust.ProfileEffect.saveFriends:
+          await Sms.instance.buddiesKeep(writes.friends);
+        case rust.ProfileEffect.joinFriends:
+          friends = await Buddies.instance.join(jsonEncode(backup!.friends));
+        case rust.ProfileEffect.joinCircles:
+          await Circles.instance.fromAccount(backup!.circles);
+        case rust.ProfileEffect.catchUp:
+          if (rust.accountCatchUp(friends)) Friends.instance.catchUpAgain();
+        case rust.ProfileEffect.releasePush:
+          try {
+            Net.instance.setPush(null);
+            await Future<void>.delayed(Duration(milliseconds: rust.accountTimings().releasePush));
+          } catch (_) {}
+        case rust.ProfileEffect.shutdown:
+          try {
+            await Net.instance.shutdown();
+          } catch (_) {}
+        case rust.ProfileEffect.finishCircles:
+          await Circles.instance.stop(late: false);
+        case rust.ProfileEffect.stopSync:
+          try {
+            if (FolderSync.here) FolderSync.instance.driveGone();
+          } catch (_) {}
+        case rust.ProfileEffect.leaveDrives:
+          await (_files ?? FilesStore.instance).leaveDrives();
+        case rust.ProfileEffect.wipeFiles:
+          try {
+            await (_files ?? FilesStore.instance).wipe();
+          } catch (_) {}
+        case rust.ProfileEffect.leaveNetworks:
+          await Future.wait(networks.map(_leaveNetwork));
+        case rust.ProfileEffect.eraseFolders:
+          final home = wipeFolder;
+          if (home == null) return;
+          final helpers = [for (final n in networks.whereType<AccountHelper>()) n.service.id];
+          for (final path in rust.accountWipeFolders(home, helpers)) {
+            try {
+              final dir = Directory(path);
+              if (dir.existsSync()) dir.deleteSync(recursive: true);
+            } catch (_) {}
+          }
+      }
+    }
   }
 
   static void _write(MeStore store, List<rust.ToKeep> writes) {
@@ -1295,109 +1412,11 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     }
   }
 
-  /// Friends first: a circle's people are named by them. Neither takes anything away ([Buddies.join],
-  /// [Circles.fromAccount]).
-  @override
-  Future<void> takeIn(AccountBackup kept) async {
-    if (_store == null) return;
-    final friends = await Buddies.instance.join(jsonEncode(kept.friends));
-    await Circles.instance.fromAccount(kept.circles);
-    // What a friend new here said was passed over until now: asked for again, from the start.
-    if (rust.accountCatchUp(friends)) Friends.instance.catchUpAgain();
-  }
-
-  /// What this install keeps of its circles, much of it by each circle's seed (its key), and each as it reads when
-  /// empty: it goes with the circles at sign-out, and comes back with them at sign-in. The blends'
-  /// (lib/circles/blends.dart) and the spaces' read marks (lib/voice/channels.dart) are by each space's seed. (Older
-  /// versions read them as JSON, several in one go: an empty text would lose the others with it.)
-  static const circleLeftovers = {...Circles.emptyTexts, 'voice_read': '{}'};
-
-  @override
-  Future<void> forget() async {
-    final store = _store;
-    if (store == null) return;
-    // Who was heard in the circles a moment ago is written first: a phone keeps that past this. Nothing is after it.
-    await Circles.instance.stop();
-    final plan = rust.accountProfileForget(
-      standalone: Sms.standalone,
-      empty: [for (final e in circleLeftovers.entries) (name: e.key, value: e.value)],
-      kept: [for (final key in circleLeftovers.keys) (name: key, value: store.choice(key, ''))],
-    );
-    _write(store, plan.first);
-    await Friends.ifStarted?.forget();
-    _write(store, plan.after);
-    await Sms.instance.buddiesKeep(plan.friends);
-  }
-
-  @override
-  Future<void> stopAll() async {
-    // An iPhone's push token first (services/relay/lib/pushes.dart: `{"push": null}`), so a device that is about to be someone
-    // else, or nothing, is not woken for the identity it was ("New message" alerts on a wiped iPhone). Only where one
-    // was given: no other device has one.
+  static Future<void> _leaveNetwork(InboxNetwork network) async {
     try {
-      if (Net.instance.push != null) {
-        Net.instance.setPush(null);
-        await Future<void>.delayed(Duration(milliseconds: rust.accountTimings().releasePush));
-      }
+      // Only this installation leaves the account. Other devices keep their shared sign-in.
+      await (network is AccountHelper ? network.signOut(shared: false) : network.signOut()).timeout(Duration(milliseconds: rust.accountTimings().network));
     } catch (_) {}
-    try {
-      await Net.instance.shutdown();
-    } catch (_) {}
-    // Nothing more is heard, and what was isn't written after this: the relay hands it over again.
-    await Circles.instance.stop(late: false);
-  }
-
-  /// The other networks' folders under the app's own (lib/inbox: each network's `_dir`; Google Messages' helper on a
-  /// computer, lib/desktop/gm_web.dart), deleted with everything else of the person's on a device of its own ([wipe]),
-  /// after each network has signed itself out where it has a way to (Telegram logs out, Signal unlinks).
-  static final otherNetworkFolders = rust.accountNetworkFolders();
-
-  /// My files (lib/files/drive.dart), whose seed and signing key are made from the account's copy key: what goes up
-  /// or comes down stops and leaves the queue, and neither its page nor the folder synced with it reads it again.
-  @override
-  Future<void> leaveDrive() async {
-    if (Sms.browser) return;
-    try {
-      if (_files == null && FolderSync.here) FolderSync.instance.driveGone();
-    } catch (_) {}
-    await (_files ?? FilesStore.instance).leaveDrives();
-  }
-
-  @override
-  Future<void> wipe() async {
-    // A browser keeps no files of anyone's (lib/files is not in a page), and runs no other network.
-    if (Sms.browser) return;
-    // Files spaces' files.
-    try {
-      await (_files ?? FilesStore.instance).wipe();
-    } catch (_) {}
-    // Every other network's sign-in here: signed out, and its folder deleted. A device that stops being the person keeps
-    // no Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X, Slack or Google Messages session of theirs.
-    final networks = _networks ?? Inbox.instance.networks;
-    await Future.wait([
-      for (final n in networks)
-        () async {
-          try {
-            // This device stops being the person: what the account keeps for its other devices stays.
-            await (n is AccountHelper ? n.signOut(shared: false) : n.signOut()).timeout(Duration(milliseconds: rust.accountTimings().network));
-          } catch (_) {}
-        }(),
-    ]);
-    final home = wipeFolder;
-    if (home == null) return;
-    final helpers = [
-      for (final n in networks)
-        if (n is AccountHelper) n.service.id,
-    ];
-    // Call recordings and their list, and the voice changer's folder (its ElevenLabs key): where an iPhone or a
-    // computer keeps them (CallRecorder.folder, VoiceChanger.defaultFolder), in the app's folder. And the folder of the
-    // relay this computer hosts (lib/relay_host: its key, where its people said they live), which a plain sign-out keeps.
-    for (final path in rust.accountWipeFolders(home, helpers)) {
-      try {
-        final dir = Directory(path);
-        if (dir.existsSync()) dir.deleteSync(recursive: true);
-      } catch (_) {}
-    }
   }
 }
 

@@ -25,6 +25,8 @@ import 'exchange.dart';
 import 'host.dart';
 import 'vault.dart';
 
+final _vaultTimings = core.vaultTimings();
+
 // A direct share sends only the selected value, never the whole record.
 typedef VaultChat = ({
   String destination,
@@ -232,7 +234,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _lock.addListener(_locked);
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _timer = Timer.periodic(Duration(milliseconds: _vaultTimings.activity), (_) {
       final host = _host;
       if (host == null) return;
       if (!host.active ||
@@ -252,7 +254,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     final binding = WidgetsBinding.instance;
     if (binding.lifecycleState == AppLifecycleState.inactive) {
       final resume = _resume = Completer<void>();
-      await resume.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      await resume.future.timeout(Duration(milliseconds: _vaultTimings.focus), onTimeout: () {});
       if (identical(_resume, resume)) _resume = null;
     }
     return binding.lifecycleState == AppLifecycleState.resumed;
@@ -1268,7 +1270,7 @@ Future<void> _copy(String value) async {
   await Clipboard.setData(ClipboardData(text: value));
   final key = NetCrypto.randomBytes(32);
   final digest = NetCrypto.hex(NetCrypto.hmac(key, utf8.encode(value)));
-  Timer(const Duration(seconds: 30), () async {
+  Timer(Duration(milliseconds: _vaultTimings.clipboard), () async {
     try {
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       if (text != null &&

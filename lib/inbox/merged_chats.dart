@@ -311,8 +311,15 @@ class MergedChats extends InboxNetwork {
 
   /// Recover the original text key (including its kind) for a selected
   /// message. The current sending target has no bearing on this lookup.
-  Message? originalText(String address, String id) =>
-      _textRaw[address]?.where((m) => '${m.kind}${m.id}' == id).firstOrNull;
+  static List<int> _smsRows(List<Message> raw, [String? id]) =>
+      core.mergedSmsRows([for (final m in raw) (kind: m.kind, id: m.id)], id);
+
+  Message? originalText(String address, String id) {
+    final raw = _textRaw[address];
+    if (raw == null) return null;
+    final index = _smsRows(raw, id).firstOrNull;
+    return index == null ? null : raw[index];
+  }
 
   /// Each conversation of texts' messages once read, by address, the oldest first: as the phone gave them, and as
   /// they are drawn here (made again as a picture of theirs is brought down).
@@ -361,10 +368,11 @@ class MergedChats extends InboxNetwork {
     // performance audit, list35). With it what changes without telling anyone: which list of them it hands out
     // ([_listIn]), and the list of those left out here, as by another device's word. Two chats of one network go by the
     // whole of it, as they did: it may not hold both, and each asking would then make both anew.
+    final shared = core.mergedSharedSources([for (final m in members) m.address]);
     final key = [
-      for (final m in members)
+      for (final (index, m) in members.indexed)
         '${m.address}@${switch (m.network) {
-          final n? when members.any((o) => o.network == n && o.chatId != m.chatId) => n.stamp,
+          final n? when shared[index] => n.stamp,
           final n? => '${n.stampFor(m.chatId)}/${_listIn(n, m.chatId)}/${identityHashCode(n.localList('deleted_msg_${m.chatId}'))}',
           null => '${viaOf(m.address)}/${identityHashCode(_textMessages[m.address])}',
         }}',
@@ -390,7 +398,7 @@ class MergedChats extends InboxNetwork {
         copies++;
         return true;
       }());
-      sorted.add(_as(x, e, m.address, renumber: m.network != null));
+      sorted.add(_as(x, e, m.address));
     }
     _made[chatId] = (key, sorted);
     return sorted;
@@ -400,7 +408,7 @@ class MergedChats extends InboxNetwork {
   List<InboxMessage> shownMessages(String chatId) => messagesOf(chatId);
 
   @override
-  bool holds(String chatId) => membersOf(chatId).every((m) => m.network?.holds(m.chatId) ?? true);
+  bool holds(String chatId) => core.mergedHeld([for (final m in membersOf(chatId)) m.network?.holds(m.chatId)]);
 
   @override
   Future<List<InboxMessage>> heldMessages(String chatId, {int? newest}) async {
@@ -416,7 +424,7 @@ class MergedChats extends InboxNetwork {
     return now.isEmpty ? 0 : identityHashCode(now);
   }
 
-  InboxMessage _as(InboxMessage x, core.MergedEntry entry, String address, {required bool renumber}) => InboxMessage(
+  InboxMessage _as(InboxMessage x, core.MergedEntry entry, String address) => InboxMessage(
         id: entry.id,
         localId: entry.local,
         text: x.text,
@@ -428,7 +436,7 @@ class MergedChats extends InboxNetwork {
           for (final f in x.media)
             InboxMedia(
                 kind: f.kind,
-                fileId: renumber ? _fileOf(address, f.fileId) : f.fileId,
+                fileId: entry.renumber ? _fileOf(address, f.fileId) : f.fileId,
                 mime: f.mime,
                 path: f.path,
                 name: f.name,
@@ -436,7 +444,7 @@ class MergedChats extends InboxNetwork {
                 width: f.width,
                 height: f.height,
                 duration: f.duration,
-                thumbId: f.thumbId == null || !renumber ? f.thumbId : _fileOf(address, f.thumbId!),
+                thumbId: f.thumbId == null || !entry.renumber ? f.thumbId : _fileOf(address, f.thumbId!),
                 thumbPath: f.thumbPath),
         ],
         reactions: x.reactions,
@@ -476,12 +484,12 @@ class MergedChats extends InboxNetwork {
           ? [
               for (final (i, f) in card.files.indexed)
                 // Kept apart from the phone's parts, whose ids are never below zero.
-                media(-(m.id * FileCard.mostFiles + i) - 1, (FileCard.channelOf(card.seed), f),
+                media(core.mergedCardPart(m.id, i), (FileCard.channelOf(card.seed), f),
                     kind: InboxMedia.kindOf(f.mime), mime: f.mime, name: f.name, size: f.size, width: f.width, height: f.height),
             ]
           : [
               for (final a in m.attachments)
-                media(a.id, a.id, kind: a.isImage ? (a.isSticker ? 'sticker' : 'photo') : a.isVideo ? 'video' : a.isAudio ? 'audio' : 'file', mime: a.type, name: a.name),
+                media(a.id, a.id, kind: core.mergedSmsMedia(mime: a.type, name: a.name, heic: readsHeic()).name, mime: a.type, name: a.name),
             ],
     );
   }
@@ -490,7 +498,7 @@ class MergedChats extends InboxNetwork {
   void _remakeText(String address) {
     final raw = _textRaw[address];
     if (raw == null) return;
-    _textMessages[address] = [for (final m in raw) if (m.kind != 'pending') fromText(address, m)];
+    _textMessages[address] = [for (final i in _smsRows(raw)) fromText(address, raw[i])];
   }
 
   /// The file of a conversation of texts numbered [id] here, brought to this device: a part read from the phone and
@@ -504,15 +512,14 @@ class MergedChats extends InboxNetwork {
       if (source is (VoiceChannel, SpaceFile)) {
         path = await fetchCardFile(source.$1, source.$2);
       } else if (source is int) {
-        final sep = PlatformInfo.pathSeparator;
-        final dir = Directory('${Directory.systemTemp.path}${sep}ghost-text-files$sep$source');
-        final file = File('${dir.path}${sep}part');
-        if (await file.exists() && await file.length() > 0) {
+        core.MergedPart part(int? size) => core.mergedPart(tmp: Directory.systemTemp.path, separator: PlatformInfo.pathSeparator, id: source, size: size);
+        final file = File(part(null).path);
+        if (await file.exists() && part(await file.length()).present) {
           path = file.path;
         } else {
           final bytes = await readPart(source);
-          if (bytes != null && bytes.isNotEmpty) {
-            await dir.create(recursive: true);
+          if (bytes != null && part(bytes.length).present) {
+            await file.parent.create(recursive: true);
             await file.writeAsBytes(bytes, flush: true);
             // Drawn at once: a picture doesn't wait for its mark.
             unawaited(markFromInternet(file.path));
@@ -541,20 +548,23 @@ class MergedChats extends InboxNetwork {
   StreamSubscription<int>? _smsChanges;
 
   Future<void> _loadText(String address) async {
-    final c = _texts[address.substring(5)];
+    final c = _texts[core.mergedAddress(address, false)?.chat];
     if (c == null) return;
     try {
       final list = await Sms.instance.messages(c.id);
       // The phone gives the newest first.
-      _textRaw[address] = list.reversed.toList();
+      _textRaw[address] = list;
       _remakeText(address);
       notifyListeners();
     } catch (e) {
       debugPrint('linked: $address\'s texts were not read: $e');
     }
     _smsChanges ??= Sms.instance.changes.stream.listen((thread) {
-      for (final e in _textMessages.keys.toList()) {
-        if (_texts[e.substring(5)]?.id == thread) unawaited(_loadText(e));
+      final reload = core.mergedThreads([
+        for (final e in _textMessages.keys) (address: e, thread: _texts[core.mergedAddress(e, false)?.chat]?.id),
+      ], thread);
+      for (final e in reload) {
+        unawaited(_loadText(e));
       }
     });
   }
@@ -606,12 +616,15 @@ class MergedChats extends InboxNetwork {
 
   /// Files go everywhere a chat's own page sends them: a network's where it can, an Uplink friend's as a card, a number's
   /// as a picture message.
-  @override
-  bool get canSendFiles {
-    final w = _writer;
-    if (w == null) return false;
-    return w.network?.canSendFiles ?? true;
+  core.MergedWriter get _capabilities {
+    final writer = _writer, service = writer?.network;
+    return core.mergedWriter(writer?.address, service == null ? null : (
+      files: service.canSendFiles, react: service.canReact, reply: service.canReply,
+    ));
   }
+
+  @override
+  bool get canSendFiles => _capabilities.files;
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
@@ -649,9 +662,12 @@ class MergedChats extends InboxNetwork {
   /// The member a message here is from, and its own id there.
   (InboxNetwork, String, String)? _on(String messageId) {
     final s = split(messageId);
-    if (s == null) return null;
-    final m = _member(s.$1);
-    return m?.network == null ? null : (m!.network!, m.chatId, s.$2);
+    return s == null ? null : _onSource(s.$1, s.$2);
+  }
+
+  (InboxNetwork, String, String)? _onSource(String address, String message) {
+    final m = _member(address);
+    return m?.network == null ? null : (m!.network!, m.chatId, message);
   }
 
   @override
@@ -680,7 +696,7 @@ class MergedChats extends InboxNetwork {
   }
 
   @override
-  bool get canReact => _writer?.network?.canReact ?? false;
+  bool get canReact => _capabilities.react;
 
   @override
   List<String> get reactionChoices => _writer?.network?.reactionChoices ?? super.reactionChoices;
@@ -696,7 +712,7 @@ class MergedChats extends InboxNetwork {
   }
 
   @override
-  bool get canReply => _writer?.network?.canReply ?? false;
+  bool get canReply => _capabilities.reply;
 
   @override
   bool get hasThreads => false;
@@ -705,9 +721,10 @@ class MergedChats extends InboxNetwork {
   bool get replyIsThread => false;
 
   (InboxNetwork, String, String)? replySource(String chatId, String messageId) {
-    final parts = split(messageId);
-    if (parts == null || ChatLinks.instance.personOf(parts.$1) != chatId) return null;
-    return _on(messageId);
+    final key = core.mergedKey(messageId);
+    if (key == null) return null;
+    final source = core.mergedReply(key: messageId, person: chatId, current: ChatLinks.instance.personOf(key.address));
+    return source == null ? null : _onSource(source.address, source.id);
   }
 
   @override

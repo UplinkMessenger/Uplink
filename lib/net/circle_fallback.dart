@@ -59,7 +59,7 @@ mixin FallbackHost implements Host {
 
   @override
   Future<CirclesReach> circleRelays() async => (
-        direct: network.directChosen && !network.helpersOnly && network.p2p?.on == true,
+        direct: circleFallbackDirect(chosen: network.directChosen, helpersOnly: network.helpersOnly, on: network.p2p?.on),
         circles: [
           for (final circle in Circles.instance.all)
             (
@@ -87,9 +87,9 @@ mixin FallbackHost implements Host {
   void circleHop(CircleHop? hop) => _hop = hop;
 
   /// Dials [url] over another of the circle's relays, where that is the way there; null where it is not.
-  Future<HubLink>? dialCircle(String url) => switch (_hop) {
-        final hop? when hop.url == url => _dialOver(hop),
-        _ => null,
+  Future<HubLink>? dialCircle(String url) => switch (circleHopFor(_hop, url)) {
+        final hop? => _dialOver(hop),
+        null => null,
       };
 
   Future<HubLink> _dialOver(CircleHop hop) async {

@@ -65,8 +65,8 @@ class _Shown implements RelayRecord {
 
 /// What a Routes page reads. The core counts the comparisons and the relay's record.
 abstract class Ledger extends ChangeNotifier {
-  static const indexName = 'ldg', relayName = 'ldg_relay';
-  static String bookName(String account) => 'ldg.$account';
+  static final indexName = rust.networkFiles().index, relayName = rust.networkFiles().relay;
+  static String bookName(String account) => rust.ledgerBook(account);
   static List<String> keptIn(String index) => rust.ledgerFiles(index);
   static Future<void> forget(FsStore store) async {
     for (final name in keptIn(await store.read(indexName) ?? '')) {

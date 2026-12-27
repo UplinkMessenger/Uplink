@@ -10,7 +10,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'office_runtime.dart';
 
 abstract final class OfficeWire {
-  static const version = 1;
+  static int get version => core.officeVersion();
   static Map<String, Object?> contact(InboxContact c) => {'id': c.id, 'name': c.name, 'avatar': c.avatar, 'handle': c.handle, 'lookup': c.fromLookup};
   static InboxContact person(String service, Map c) =>
       InboxContact(network: service, id: c['id'], name: c['name'], avatar: c['avatar'], handle: c['handle'], fromLookup: c['lookup']);
@@ -142,22 +142,21 @@ class OfficeChannel {
   Future<void> input(String line) async {
     if (_closed) return;
     try {
-      for (final text in await running.officeTurn(_seat, line)) {
+      for (final frame in await running.officeFrames(_seat, line)) {
         if (_closed) return;
-        final frame = jsonDecode(text) as Map;
-        if (frame['io'] != null) {
-          write(text);
-        } else if (frame['reply'] case final int key) {
-          final pending = _waiting.remove(key);
-          if (frame['permission'] is String) {
-            pending?.completeError(LookupPermission(frame['permission']));
-          } else if (frame['failed'] == true) {
-            pending?.completeError(StateError('Adapter request failed'));
-          } else {
-            pending?.complete(frame['result']);
-          }
-        } else {
-          event(frame);
+        switch (frame.action) {
+          case .write:
+            write(frame.data);
+          case .permission:
+            _waiting.remove(frame.key)?.completeError(LookupPermission(frame.data));
+          case .failed:
+            _waiting.remove(frame.key)?.completeError(StateError('Adapter request failed'));
+          case .complete:
+            _waiting.remove(frame.key)?.complete(jsonDecode(frame.data));
+          case .view:
+            event(jsonDecode(frame.data) as Map);
+          case .lost:
+            return lost();
         }
       }
     } catch (_) {
@@ -195,6 +194,11 @@ mixin OfficeQueries {
   String get clientId;
   late final plan = core.officePlan(id: id, client: clientId, temp: Directory.systemTemp.path);
   OfficeView view = OfficeView();
+
+  Map<String, Object?> startRequest({required String session, String? secret, bool? visible, Map<String, Object?>? options}) =>
+      jsonDecode(core.officeBoot((
+        id: id, client: clientId, session: session, secret: secret, visible: visible, folder: plan.folder, options: options == null ? null : jsonEncode(options),
+      ))) as Map<String, Object?>;
   Future<Object?> request(String op, [Map<String, Object?> args = const {}]);
   Set<String> get hiddenFromDirectory;
   InboxState get state => view.state;
@@ -296,7 +300,7 @@ abstract class OfficeLocal with OfficeQueries {
       _app?.set(plan.key, saved);
     } else {
       view.show(id, frame);
-      if (view.state == InboxState.signingIn) {
+      if (frame['signing'] == true) {
         _signIn ??= Completer<void>();
       } else {
         _signIn?.complete();
@@ -308,15 +312,7 @@ abstract class OfficeLocal with OfficeQueries {
 
   Future<void> start(AdapterSession app) async {
     _app = app;
-    await _loop.channel.send('start', {
-      'version': plan.version,
-      'provider': id,
-      'clientId': clientId,
-      'session': app.choice(plan.key, ''),
-      'folder': plan.folder,
-      'clean': false,
-      ..._options,
-    });
+    await _loop.channel.send('start', startRequest(session: app.choice(plan.key, ''), options: _options));
   }
 
   @override

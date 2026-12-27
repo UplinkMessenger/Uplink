@@ -77,11 +77,12 @@ class CodeOnComputer {
   }
 
   /// What a message about it is sent as.
-  static const kind = 'code-mine';
+  static final _exchange = core.helpComputer();
+  static String get kind => _exchange.kind;
 
   /// How long a code stays on a computer that hears no more of it (the phone lost its connection): well past the time
   /// the services renew theirs in.
-  static const forgottenAfter = Duration(minutes: 3);
+  static final forgottenAfter = Duration(milliseconds: _exchange.forgotten);
 
   final shown = ValueNotifier<PhoneCode?>(null);
   CodeForComputer? _mine;
@@ -115,7 +116,7 @@ class CodeForComputer extends ChangeNotifier {
   CodeForComputer(this._all, this.service);
   final CodeOnComputer _all;
   final String service;
-  static const patience = Duration(seconds: 6);
+  static final patience = Duration(milliseconds: CodeOnComputer._exchange.patience);
 
   Completer<bool>? _answer;
   String? get on => _on;
@@ -165,7 +166,7 @@ class CodeForComputer extends ChangeNotifier {
 
 class AppCodeOnComputerPort implements CodeOnComputerPort {
   @override
-  bool get draws => NativeClient.current == NativeClient.desktop;
+  bool get draws => core.loginDevice(NativeClient.current.name, null).scan;
 
   @override
   String get name => Account.instance.profiles.deviceName;
@@ -183,9 +184,10 @@ class AppCodeOnComputerPort implements CodeOnComputerPort {
 
   void listen(CodeOnComputer codes) {
     Net.instance.listen((r) {
-      if (!r.sealed || !Sms.ownNetwork || r.envelope.kind != CodeOnComputer.kind) return;
-      final me = Buddies.instance.me?.id;
-      if (me != null && r.peer.id == me) codes.heard(r.envelope.body);
+      final accepted = core.helpCodeFrom(
+        sealed: r.sealed, own: Sms.ownNetwork, me: Buddies.instance.me?.id, peer: r.peer.id, kind: r.envelope.kind,
+      );
+      if (accepted) codes.heard(r.envelope.body);
     });
   }
 }

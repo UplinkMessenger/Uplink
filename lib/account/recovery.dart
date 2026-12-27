@@ -50,7 +50,10 @@ class Recovery extends ChangeNotifier {
 
   /// This device left the account since (removed from another device, or signed out): what was kept of the start over
   /// went with the account's words ([Account._forgetHere]), and none of it is gone on with or written again.
-  bool get _dropped => _since != account._left;
+  rust.RecoverySchedule get _schedule => rust.recoverySchedule(
+    since: _since, left: account._left, done: _progress?.done, againMicros: _again.inMicroseconds,
+  );
+  bool get _dropped => _schedule.dropped;
 
   /// Where the start over stands, for Settings › Security and the progress page; null where none was made here.
   RecoveryProgress? get progress => _dropped ? null : _progress;
@@ -61,7 +64,7 @@ class Recovery extends ChangeNotifier {
     _progress = status == null ? null : RecoveryProgress._(status);
   }
 
-  bool get underway => progress?.done == false;
+  bool get underway => _schedule.underway;
 
   String? _why(String? password) => rust.recoveryWhy(signedIn: account.signedIn, browser: Sms.browser, paired: Sms.paired, underway: underway, password: password);
   String? get whyNot => _why(null);
@@ -70,13 +73,19 @@ class Recovery extends ChangeNotifier {
   Future<void> start() async {
     _since = account._left;
     _replace(await _read());
-    if (_kept != null && !_dropped) await _continue(start: true);
+    if (_schedule.atStart) await _continue(start: true);
     notifyListeners();
-    if (underway) {
-      // A moment for the routes, friends and circles to start: what is told goes through them.
-      _timer?.cancel();
-      _timer = Timer(Duration(milliseconds: rust.accountTimings().recovery), () => unawaited(_turn()));
-    }
+    if (_schedule.first case final delay?) _wake(Duration(milliseconds: delay));
+  }
+
+  void _wake(Duration? delay) {
+    _timer?.cancel();
+    _timer = delay == null ? null : Timer(delay, () => unawaited(_turn()));
+  }
+
+  void _retry() {
+    final delay = _schedule.retry;
+    _wake(delay == null ? null : Duration(microseconds: delay));
   }
 
   Future<String?> _read() async {
@@ -112,8 +121,8 @@ class Recovery extends ChangeNotifier {
     final why = _why(password);
     if (why != null) throw AccountError(why);
     final left = account._left, oldAddress = account.address!;
-    final words = await account._keptWords();
-    if (words == null || !rust.accountPartOf(oldAddress, words.join(' '))) throw AccountError("This device's copy of the account can't be read. Sign in again.");
+    final words = (await account._keptWords())?.join(' ');
+    if (!rust.recoveryOwned(oldAddress, words)) throw AccountError("This device's copy of the account can't be read. Sign in again.");
     final identity = await account.port.identityExport();
     final key = await account._stretch(password);
     if (!rust.accountContinues(left: account._left, since: left, leaving: account._leaving, address: account.address, active: oldAddress, resuming: false)) {
@@ -123,13 +132,12 @@ class Recovery extends ChangeNotifier {
     try {
       await account._run(
         (core, work) =>
-            core.recoveryMake(work: work, here: _here(NetKeys.fromScalar(identity).id), identity: identity, words: words.join(' '), next: draft.words.join(' '), key: key),
+            core.recoveryMake(work: work, here: _here(NetKeys.fromScalar(identity).id), identity: identity, words: words!, next: draft.words.join(' '), key: key),
         recovery: this,
       );
       return await account.restart();
     } catch (_) {
-      _timer?.cancel();
-      if (underway) _timer = Timer(_again, () => unawaited(_turn()));
+      _retry();
       rethrow;
     }
   }
@@ -144,8 +152,7 @@ class Recovery extends ChangeNotifier {
     try {
       await run();
     } finally {
-      _timer?.cancel();
-      if (underway) _timer = Timer(_again, () => unawaited(_turn()));
+      _retry();
     }
   }
 

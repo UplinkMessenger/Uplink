@@ -147,6 +147,8 @@ class CurlSync {
 
   AccountHelper? named(String id) => _networks().whereType<AccountHelper>().where((n) => n.id == id).firstOrNull;
 
+  static core.NetworkState _state(AccountHelper network) => core.NetworkState.values.byName(network.state.name);
+
   Future<core.NetworksHere> here() async {
     final app = _app!;
     return (
@@ -159,16 +161,11 @@ class CurlSync {
           if (n is AccountHelper)
             (
               id: n.id,
-              state: switch (n.state) {
-                InboxState.unavailable => core.NetworkState.unavailable,
-                InboxState.signedOut => core.NetworkState.signedOut,
-                InboxState.signingIn => core.NetworkState.signingIn,
-                InboxState.ready => core.NetworkState.ready,
-              },
+              state: _state(n),
               on: n.enabled,
               // Every network a device finds no session of at its first start is settled off (Inbox._startOne), which is not
               // the person's choice.
-              off: core.signInSwitch(app.choice('inbox_on_${n.id}', ''), app.choice(Inbox.offByHandKey(n.id), '')),
+              off: core.signInSwitch(app.choice(core.linkedSwitch(n.id, true).key, ''), app.choice(Inbox.offByHandKey(n.id), '')),
               canConnect: n.canConnect,
               passcode: n.service.passcode,
               held: switch (await n.heldSignIn()) {
@@ -184,16 +181,17 @@ class CurlSync {
   /// that it is up, which the core is told of.
   Future<void> start(String id) async {
     final n = named(id), running = _seat!.running;
+    int? waitForStart() => n == null ? null : core.networkStartWait(_state(n));
     try {
-      if (n != null && n.state == InboxState.unavailable) await Inbox.instance.enable(n);
+      if (n != null && waitForStart() != null) await Inbox.instance.enable(n);
     } catch (_) {
       // One that can't be fetched now is tried again at a later pull.
     }
-    final wait = core.networkListenerWait(n?.state == InboxState.unavailable);
+    final wait = waitForStart();
     if (n != null && wait != null) {
       late final Timer patience;
       void up() {
-        if (n.state == InboxState.unavailable && patience.isActive) return;
+        if (patience.isActive && waitForStart() != null) return;
         patience.cancel();
         n.removeListener(up);
         running.networksChanged().ignore();

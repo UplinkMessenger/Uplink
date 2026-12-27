@@ -40,17 +40,16 @@ enum SpaceAgentMode {
   final String label;
   final String hint;
 
-  bool get allowsHumans => this != agents;
-  bool get allowsAgents => this != human;
+  bool get allowsHumans => core.agentWriters(wire).humans;
+  bool get allowsAgents => core.agentWriters(wire).agents;
 
   /// Parses `CircleSpace.extra['agm']`; defaults to [mixed] for backward
   /// compatibility with existing spaces and older manifests.
-  static SpaceAgentMode of(Object? wire) {
-    for (final m in values) {
-      if (m.wire == wire || m.name == wire) return m;
-    }
-    return mixed;
-  }
+  static SpaceAgentMode of(Object? wire) => switch (core.agentWriters(wire is String ? wire : null).writers) {
+    core.SpaceWriters.people => human,
+    core.SpaceWriters.both => mixed,
+    core.SpaceWriters.agents => agents,
+  };
 }
 
 /// Allowed hues for delegated agent badges (matching circle hues).
@@ -212,20 +211,20 @@ class AgentDelegation {
 
   /// A paper already read and checked by the core.
   static AgentDelegation fromPaper(String text) {
-    final j = jsonDecode(text) as Map<String, dynamic>;
+    final j = jsonDecode(core.agentBadge(text)!) as Map<String, dynamic>;
     return AgentDelegation._(
       text,
       agentId: j['aid'],
       agentKey: j['ak'],
       agentName: j['an'],
-      kind: j['k'] ?? 'custom',
-      hue: j['h'] ?? 'purple',
+      kind: j['k'],
+      hue: j['h'],
       principalId: j['pid'],
       principalKey: j['pk'],
       principalName: j['pn'],
-      allCircles: j['all'] == true,
-      circles: List<String>.unmodifiable(j['c'] ?? const []),
-      spaces: List<String>.unmodifiable(j['sp'] ?? const []),
+      allCircles: j['all'],
+      circles: List<String>.unmodifiable(j['c']),
+      spaces: List<String>.unmodifiable(j['sp']),
       issuedAt: j['at'],
       expiresAt: j['ex'],
       sig: j['s'],
@@ -233,22 +232,7 @@ class AgentDelegation {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is AgentDelegation &&
-      other.agentId == agentId &&
-      other.agentKey == agentKey &&
-      other.agentName == agentName &&
-      other.kind == kind &&
-      other.hue == hue &&
-      other.principalId == principalId &&
-      other.principalKey == principalKey &&
-      other.principalName == principalName &&
-      other.allCircles == allCircles &&
-      other.issuedAt == issuedAt &&
-      other.expiresAt == expiresAt &&
-      other.sig == sig &&
-      listEquals(other.circles, circles) &&
-      listEquals(other.spaces, spaces);
+  bool operator ==(Object other) => other is AgentDelegation && other.paper == paper;
 
   @override
   int get hashCode => Object.hash(agentId, principalId, principalName, allCircles, issuedAt, expiresAt, sig);
@@ -310,7 +294,7 @@ class AgentAttribution {
     ));
   }
 
-  Map<String, Object> toJson() => {'d': delegation.toJson(), 'ms': ?msgSig};
+  Map<String, Object> toJson() => Map<String, Object>.from(jsonDecode(core.agentProofText(delegation.paper, msgSig)!) as Map);
 
   static AgentAttribution? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -345,7 +329,7 @@ class AgentRevocation {
 
   /// Composite key isolating revocations per `(principalId, agentId)` pair.
   String get pairKey => keyOf(principalId, agentId);
-  static String keyOf(String principalId, String agentId) => '$principalId:$agentId';
+  static String keyOf(String principalId, String agentId) => core.agentPair(principalId, agentId);
 
   static Future<AgentRevocation> sign({required NetSigner signer, required String agentId, int? at}) async {
     final ts = at ?? DateTime.now().millisecondsSinceEpoch;
@@ -357,12 +341,18 @@ class AgentRevocation {
 
   bool verify() => core.agentNoticeHolds(jsonEncode(toJson()));
 
-  Map<String, Object> toJson() => {'a': agentId, 'p': principalId, 'k': principalKey, 'at': at, 's': sig};
+  Map<String, Object> toJson() => Map<String, Object>.from(jsonDecode(core.agentNoticeText((
+    agent: agentId, person: principalId, key: principalKey, at: at, signature: sig,
+  ))) as Map);
 
   static AgentRevocation? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final a = j['a'], p = j['p'], k = j['k'], at = j['at'], s = j['s'];
-    if (a is! String || p is! String || k is! String || at is! int || s is! String) return null;
-    return AgentRevocation(agentId: a, principalId: p, principalKey: k, at: at, sig: s);
+    try {
+      final notice = core.agentNotice(jsonEncode(j));
+      return notice == null ? null : AgentRevocation(
+        agentId: notice.agent, principalId: notice.person, principalKey: notice.key, at: notice.at, sig: notice.signature,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 }

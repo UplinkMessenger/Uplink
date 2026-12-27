@@ -20,6 +20,15 @@ import '../../support/direct_world.dart';
 import '../../support/settings_actions.dart';
 import '../../support/space_call_harness.dart';
 
+/// Even if the route plan refreshes while history loads, this carrier has
+/// no live connection. The route switch itself is still on.
+class _IdleCarrier extends PlainCarrier {
+  _IdleCarrier() : super('hub');
+
+  @override
+  Future<void> start() async => state.value = CarrierState.off;
+}
+
 class _Recent extends NetEvent {
   _Recent(super.words, this.age) : super(via: 'hub');
   final Duration age;
@@ -61,12 +70,13 @@ void main() {
     mockNet();
     final net = Net.instance;
     final unknown = NetKeys.generate().id;
-    final carrier = PlainCarrier('hub');
+    final carrier = _IdleCarrier();
     await tester.runAsync(() => net.start(AppState(), carriers: [carrier]));
     try {
-      carrier.state.value = CarrierState.off;
       net.recent.insertAll(0, [_Recent('Sent', const Duration(minutes: 8)), _Recent('Received', const Duration(hours: 4))]);
       await tester.runAsync(() => net.board!.seedUsed({unknown: RouteUse(sentBy: 'hub', sentAt: DateTime.now())}));
+      expect(net.board!.off, isNot(contains('hub')));
+      expect(carrier.state.value, CarrierState.off);
       expect(routeMarks().firstWhere((mark) => mark.id == 'hub').state, RouteMarkState.off);
       await drawSettings(tester, const SettingsSectionScreen('network'));
       expect(find.descendant(of: keyed('route-hub'), matching: find.text('Off')), findsOneWidget);

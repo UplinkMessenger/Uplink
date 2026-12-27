@@ -37,14 +37,10 @@ class DeviceStore implements VaultStore {
 
   @override
   Future<VaultKept> load(String account) async {
-    if (!vaultId(account) ||
-        PlatformInfo.isWeb ||
-        _held != null ||
-        !_open.add(account)) {
-      denied();
-    }
+    final name = core.vaultName(account) ?? denied();
+    if (PlatformInfo.isWeb || _held != null || !_open.add(account)) denied();
     _held = account;
-    _name = core.vaultName(account)!;
+    _name = name;
     await root.create(recursive: true);
     final lock = await File(
       '${root.path}/$_name.lock',

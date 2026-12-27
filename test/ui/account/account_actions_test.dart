@@ -127,7 +127,7 @@ class _Session extends Account {
   }
 
   @override
-  Future<bool?> answered(String req, {Duration within = Account.askFor}) => answer.future;
+  Future<bool?> answered(String req, {Duration? within}) => answer.future;
 
   @override
   Future<bool> wouldChangeIdentity(AccountRestore restore) async => true;

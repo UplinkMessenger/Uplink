@@ -72,9 +72,7 @@ abstract class OfficeBridge extends InboxNetwork with OfficeQueries {
     try {
       final path = await HelperStore.instance.locate(
         id,
-        beside: [
-          if (!kReleaseMode && !HelperStore.instance.offers(id)) '${Directory.current.path}/build/adapters/$id-sidecar${PlatformInfo.isWindows ? ".exe" : ""}',
-        ],
+        beside: core.officeBeside(id: id, release: kReleaseMode, pinned: HelperStore.instance.offers(id), windows: PlatformInfo.isWindows, cwd: Directory.current.path),
       );
       if (dropped()) return;
       if (path == null) {
@@ -98,16 +96,10 @@ abstract class OfficeBridge extends InboxNetwork with OfficeQueries {
       child.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(channel.input, onDone: lost, onError: (Object e) => lost());
       AppSeen.follow();
       AppSeen.now.addListener(_visible);
-      final version = await request('start', {
-        'version': plan.version,
-        'provider': id,
-        'session': app.choice(_key, ''),
-        'clientId': clientId,
-        if (plan.google) 'clientSecret': const String.fromEnvironment('GHOST_GCHAT_CLIENT_SECRET'),
-        if (plan.folder != null) 'folder': plan.folder,
-        'visible': AppSeen.now.value,
-      });
-      if (version != plan.version && _child == child) _close(failed: true);
+      final version = await request('start', startRequest(
+        session: app.choice(_key, ''), secret: const String.fromEnvironment('GHOST_GCHAT_CLIENT_SECRET'), visible: AppSeen.now.value,
+      ));
+      if (_child == child && !core.officeCompatible(jsonEncode(version))) _close(failed: true);
     } catch (_) {
       if (!dropped() && _child == begun) _close(failed: true);
     }
@@ -244,7 +236,7 @@ abstract class OfficeBridge extends InboxNetwork with OfficeQueries {
   void _startLater() {
     final up = _up, store = _store;
     _up = null;
-    bool wanted() => core.officeWanted(disposed: _disposed, enabled: store?.choice('inbox_on_$id', '') ?? '', kept: store?.choice(_key, '') ?? '');
+    bool wanted() => core.officeWanted(disposed: _disposed, enabled: store?.choice(plan.enabled, '') ?? '', kept: store?.choice(_key, '') ?? '');
     final retry = core.helperRestart(ends: _ends, ran: up == null ? null : DateTime.now().difference(up).inMilliseconds, on: wanted());
     _ends = retry.ends;
     final waitMs = retry.waitMs;

@@ -206,7 +206,9 @@ void main() {
     tearDown(() => checkRelayWithin = const Duration(seconds: 8));
 
     /// How much faster than the test's own time that of whoever asks for a username goes by.
-    const faster = 33;
+    // A 1.2s dial falls between the 10s direct and 40s VPN deadlines.
+    // At 33x the VPN had only 12ms left for the handshake under parallel load.
+    const faster = 20;
 
     /// A relay reached [after] the dial (as an onion is, cold), which greets, signs a stranger in and answers a
     /// username as services/relay/lib/hub.dart does.
@@ -260,6 +262,7 @@ void main() {
     test('through the VPN, each waits as long as its proxy is given', () async {
       await Tunnel.instance.useForApp(AppState(), install: false);
       Tunnel.instance.useVpn(1, 'only-uplink');
+      expect(io.dialGiven('wss://relay.example/hub', const Duration(seconds: 10)), const Duration(seconds: 40));
       expect(await ask(slow), (whois: _AnsweringHub.maya, check: 'ok'));
       Tunnel.instance.useVpn(null, null);
       expect(await ask(slow), givenUp);

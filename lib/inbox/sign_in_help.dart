@@ -20,7 +20,6 @@ class SignInHelp {
   Uint8List _memory = Uint8List(0);
   Timer? _timer;
   int? _wake;
-  int _floor = 0;
   bool _disposed = false;
 
   core.HelpTelegram Function()? telegram;
@@ -34,8 +33,7 @@ class SignInHelp {
 
   Future<void> step(core.HelpEvent event, {String id = '', String body = '', bool yes = false, int number = 0, core.HelpAnswer? answer}) {
     if (_disposed) return Future.value();
-    final clock = _now().millisecondsSinceEpoch;
-    final now = clock < _floor ? _floor : clock;
+    final now = _now().millisecondsSinceEpoch;
     final result = core.signInStep((
       memory: _memory, event: event, now: now, id: id, body: body, yes: yes, number: number, answer: answer,
       telegram: telegram?.call(), screen: screen?.call(), networks: networks?.call(),
@@ -45,10 +43,9 @@ class SignInHelp {
     if (at != _wake) {
       _timer?.cancel();
       _wake = at;
-      if (at != null) {
-        _timer = AppCore.timersOf(Zone.current)(Duration(milliseconds: at - now), () {
+      if (result.waitMs case final wait?) {
+        _timer = AppCore.timersOf(Zone.current)(Duration(milliseconds: wait), () {
           _wake = null;
-          _floor = at;
           unawaited(step(core.HelpEvent.wake));
         });
       }

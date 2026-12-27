@@ -161,7 +161,7 @@ class Vault {
     int Function() now = nowMs,
     AppCore? app,
   }) async {
-    if (!vaultId(account) || app?.openVault != null) denied();
+    if (!core.vaultAvailable(account, app?.openVault != null)) denied();
     final it = Vault._(
       account,
       store,
@@ -261,8 +261,12 @@ class Vault {
   }
 
   Future<String> createFolder(String name) async {
-    await _act(() => running.vaultCollect(name));
-    return folders.keys.last;
+    late final core.VaultCollection collection;
+    await _act(() async {
+      collection = await running.vaultCollect(name);
+      return collection.number;
+    });
+    return collection.id;
   }
 
   Future<void> save(Secret item) async {

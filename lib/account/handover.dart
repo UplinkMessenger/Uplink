@@ -57,7 +57,7 @@ class AccountTransfer {
         return;
       }
       if (_closed) return;
-      if (scan == null) codeText = await _core.transferPicture(_session);
+      codeText = await _core.transferPicture(_session);
       if (_closed) return;
       _shown = _core.transferView(_session).listen(_show, onError: (_) => _failed());
     } catch (_) {
@@ -128,7 +128,7 @@ class AccountTransfer {
     phase = view.phase;
     digits = view.digits;
     otherRelay = view.otherRelay;
-    if (phase == core.TransferPhase.done && onWords != null) {
+    if (view.take && onWords != null) {
       _core.transferTake(_session).then<void>((words) {
         if (!_closed && words != null) onWords!(words.split(' '));
       }).catchError((_) => _failed());

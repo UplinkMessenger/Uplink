@@ -12,7 +12,6 @@ class PairRoom {
   final AppState? _page;
 
   static int _next = 0;
-  static const sayAgain = Duration(seconds: 6);
   int _number = 0;
   AppCore? _host;
   Completer<bool>? _opening;

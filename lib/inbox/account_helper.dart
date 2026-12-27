@@ -36,13 +36,14 @@ class HelperService {
 
   // LinkedIn is kept only for removing what older builds left on this device.
   final LinkedService? network;
-  static final _offers = <LinkedService, LinkedOffer>{};
-  LinkedOffer? get _offer => network == null ? null : _offers.putIfAbsent(network!, () => linkedOffer(network!)!);
+  static final _offers = <LinkedService?, HelperOffer>{};
+  HelperOffer get _plan => _offers.putIfAbsent(network, () => linkedHelperOffer(network));
+  LinkedOffer get _offer => _plan.offer;
 
   /// Signs in with a code its phone app scans, as its own login page does (native/bridges/discord/PROTOCOL.md): Discord's.
   /// The helper makes the session for itself, so it stays on this device ([AccountHelper.heldSignIn]). A browser's sign-in
   /// is still taken, as another way.
-  bool get byCode => _offer?.byCode ?? false;
+  bool get byCode => _offer.byCode;
 
   /// The service's own app on Android, which opens the code's link straight to its approval: how a phone signs in with a
   /// code, having no second screen to scan it from.
@@ -55,32 +56,32 @@ class HelperService {
   /// What its workspaces offer beyond their channels (lib/inbox/workspaces.dart): Slack's everything; Discord's servers
   /// their channels alone for now (native/bridges/discord/PROTOCOL.md, Servers).
   List<WorkspaceFeature> get workspaceFeatures => [
-    for (final name in _offer?.features ?? const <String>[]) WorkspaceFeature.values.byName(name),
+    for (final name in _offer.features) WorkspaceFeature.values.byName(name),
   ];
 
   /// Its helper can show the person online in the service while they are online in Uplink ([onlineInUplink];
   /// native/bridges/slack `active`): Slack's.
-  bool get sharesPresence => _offer?.presence ?? false;
+  bool get sharesPresence => _offer.presence;
 
   /// Its helper keeps several workspaces at once, and says each chat's (native/bridges/slack/PROTOCOL.md, Workspaces): Slack's.
   /// Each is a face on the navigation rail, opened as a circle is (lib/inbox/workspaces.dart).
-  bool get workspaces => _offer?.workspaces ?? false;
+  bool get workspaces => _offer.workspaces;
 
   /// The service keeps threads, and its helper says a reply in one as a message that quotes the thread's first message
   /// and nothing else as a quote (Slack's: native/bridges/slack/README.md, Threads). So here a message's quote is the thread
   /// it is in ([InboxMessage.thread]), and a reply that quotes a message goes into that message's thread.
-  bool get threads => _offer?.threads ?? false;
+  bool get threads => _offer.threads;
 
   /// Slack and Discord can search local rosters as the user types. Other
   /// directories are searched only in response to an explicit request.
-  bool get people => _offer?.workspaces ?? false;
+  bool get people => _offer.workspaces;
 
   /// Its sign-in asks for a passcode beside the cookies: X's, which opens the keys of its encrypted chats (X Chat;
   /// native/bridges/twitter/README.md). Never kept: the helper keeps the keys it opens.
-  bool get passcode => _offer?.passcode ?? false;
+  bool get passcode => _offer.passcode;
 
   /// The network's id in the app ("messenger"), and its name as people know it.
-  String get id => _offer?.id ?? 'linkedin';
+  String get id => _offer.id;
   final String name;
 
   /// The helper's name: `<helper>-sidecar` beside the app on a computer, `lib<helper>sidecar.so` on the phone.
@@ -90,13 +91,13 @@ class HelperService {
   final String library;
 
   /// Where the person signs in, in a private window, and the site whose cookies are copied.
-  String get signInUrl => _offer?.url ?? 'https://www.linkedin.com/messaging/';
+  String get signInUrl => _offer.url;
   final String cookieSite;
 
   /// The cookies the helper cannot do without, and those it takes too where they are there.
-  List<String> get needed => _offer?.needed ?? const ['li_at', 'JSESSIONID'];
-  List<String> get optional => _offer?.optional ?? const [];
-  Set<String>? get taken => network == null ? null : {...needed, ...optional};
+  List<String> get needed => _offer.needed;
+  List<String> get optional => _offer.optional;
+  Set<String>? get taken => _plan.taken?.toSet();
 
   /// Which of the needed ones [cookies] hasn't got.
   List<String> missing(Map<String, String> cookies) => linkedMissing(network, cookies.keys.toList());
@@ -216,18 +217,18 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   LinkedService? get there => service.network;
 
   @override
-  InboxStep get step => state == InboxState.signedOut || state == InboxState.signingIn ? InboxStep.credentials : InboxStep.none;
+  InboxStep get step => _controls(.inspect).credentials ? InboxStep.credentials : InboxStep.none;
 
   // --- the account in the core --------------------------------------------------------------------------------------
 
   @override
   Future<String?> beginIn(Core core) {
-    _isNew = true;
+    _update(.begin);
     final begun = core.linkedBegin(
       network: there!,
       oldForm: '$dir/chats.json',
-      off: [..._off],
-      hidden: [..._chosen(_hiddenKey)],
+      off: _scope.off,
+      hidden: _scope.hidden,
       leaving: signOutWaits,
     );
     if (service.sharesPresence) LinkedAccount.tell(core.linkedIsHere(there!, onlineInUplink.value));
@@ -275,7 +276,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   @override
   bool ended(HelperLink link) {
     if (!super.ended(link)) return false;
-    _accessEpoch++;
+    _update(.end);
     sources.gap();
     return true;
   }
@@ -285,10 +286,10 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   /// (CurlSync.pull). Null where it is not signed in, or what the helper keeps lacks a cookie the service needs, or was made
   /// here with a code: another device signs in with a code of its own.
   Future<SyncedSignIn?> heldSignIn() async {
-    if (state != InboxState.ready) return null;
+    if (!_controls(.inspect).session) return null;
     try {
       // A helper of several workspaces keeps a list of sign-ins, one each (Slack's sessions.json).
-      final name = await File('$dir/sessions.json').exists() ? 'sessions.json' : 'session.json';
+      final name = linkedHelperFiles(await File('$dir/sessions.json').exists());
       final it = File('$dir/$name');
       if (!await it.exists()) return null;
       final said = helperSignIn(network: there!, file: await it.readAsBytes(), name: name, key: sealKey);
@@ -329,22 +330,22 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   /// is signed in here, and one that isn't taken doesn't stop the others.
   Future<bool> signInFromPage(PageSignIn got, {String? passcode}) async {
     final agent = got.agent, site = service.page?.from ?? '';
-    final attempts = linkedPageLogins(network: there, values: got.values.values.toList(), passcode: passcode);
-    var any = false;
-    String? why;
+    final attempts = linkedHelperAttempts(
+      network: there, values: got.values.values.toList(), passcode: passcode,
+      cookies: [for (final entry in got.cookies.entries) (name: entry.key, value: entry.value)],
+    );
+    final results = <HelperPageResult>[];
     for (final attempt in attempts) {
-      final cookies = attempt.token == null ? got.cookies : {...got.cookies, 'token': attempt.token!};
-      if (await _signInWith(cookies, passcode: attempt.passcode, agent: agent, site: site)) {
-        any = true;
-      } else {
-        why = error;
-      }
+      final cookies = {for (final cookie in attempt.cookies) cookie.name: cookie.value};
+      final success = await _signInWith(cookies, passcode: attempt.passcode, agent: agent, site: site);
+      results.add((success: success, issue: error));
     }
-    if (any && why != null) {
-      error = why;
+    final result = linkedHelperResults(results);
+    if (result.issue case final issue?) {
+      error = issue;
       notifyListeners();
     }
-    return any;
+    return result.success;
   }
 
   /// The cookies are with the service, being checked.
@@ -373,10 +374,11 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     final isBegun = await core.linkedSignIn(network: there!, cookies: given, passcode: login.code, agent: agent, site: site).catchError((_) => false);
     final isIn = isBegun && await untilSignedIn();
     _isSigningIn = false;
-    if (state == InboxState.signingIn) state = InboxState.signedOut;
-    if (!isIn && helper == null) error ??= notThere;
+    final result = _controls(.login, success: isIn, share: share);
+    state = InboxState.values.byName(result.state);
+    if (result.missing) error = notThere;
     notifyListeners();
-    if (isIn && share) onShare?.call(id, cookies);
+    if (result.share) onShare?.call(id, cookies);
     return isIn;
   }
 
@@ -387,49 +389,56 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   /// Asks the helper for a code to sign in with ([codeSignIn]), in place of one under way: only after the person has agreed
   /// to the warning. What comes of it is told as it goes, and ends in [state] `ready` or [CodeSignIn.error].
   Future<void> beginCode() async {
-    if (isDisposed || state == InboxState.ready) return;
-    if (helper == null) {
-      // Being started again, or not here at all, which has its own words.
-      _code = CodeSignIn(error: state == InboxState.unavailable && error != null ? error! : _codeStopped);
-      return notifyListeners();
-    }
-    error = null;
-    _code = const CodeSignIn();
-    state = InboxState.signingIn;
-    notifyListeners();
+    final result = _controls(.begin);
+    _showCode(result);
+    if (result.code != .start) return;
     await core.linkedSignInByCode(there!).catchError((_) {});
-    _codeGoes();
+    _showCode(_controls(.update));
   }
 
-  /// The person left the code's screen. One whose session has just come still signs in: they approved it.
-  void endCode() {
-    if (isDisposed || _code == null) return;
-    _code = null;
-    if (state == InboxState.signingIn) state = helper == null ? InboxState.unavailable : InboxState.signedOut;
-    if (isUp) LinkedAccount.tell(core.linkedLeaveSigning(there!));
-    notifyListeners();
-  }
+  /// Leaving the screen does not cancel an approval that has already arrived.
+  void endCode() => _showCode(_controls(.end));
 
   String get _codeStopped => 'The part of Uplink that signs in to {name} stopped. Try again.'.tf({'name': service.name});
 
-  /// How the sign-in with a code goes now; nothing where the person has left it.
-  void _codeGoes() {
-    final had = _code, it = news;
-    if (had == null || had.error != null || it == null) return;
-    _code = switch (it.signing) {
-      _ when state == InboxState.ready => null,
-      final now? => CodeSignIn(qr: orNull(now.link), who: now.scanned ? now.who : null, approved: now.agreed, check: orNull(now.page)),
-      null => CodeSignIn(error: it.why == null ? _codeStopped : wordsOf(it.why, it.trouble), again: it.why != LinkedTrouble.wait),
-    };
-    if (_code?.error == null) return;
-    // Its screen says it.
-    error = null;
+  HelperResult _controls(HelperIntent intent, {InboxState? was, LinkedNews? previous, bool share = false, bool success = false}) => linkedHelperSession((
+    intent: intent, state: state.name, was: was?.name, available: helper != null, disposed: isDisposed,
+    hasCode: _code != null, failed: _code?.error != null, hasError: error != null,
+    news: news != null, signing: news?.signing, previousSigning: previous?.signing != null,
+    why: news?.why, own: news?.own == true, waits: _waitsForPasscode, share: share, success: success,
+  ));
+
+  void _showCode(HelperResult result) {
+    switch (result.code) {
+      case .keep:
+        return;
+      case .start:
+        error = null;
+        _code = const CodeSignIn();
+        state = InboxState.values.byName(result.state);
+      case .leave:
+        _code = null;
+        state = InboxState.values.byName(result.state);
+        if (isUp) LinkedAccount.tell(core.linkedLeaveSigning(there!));
+      case .clear:
+        _code = null;
+        return;
+      case .show:
+        _code = CodeSignIn(qr: result.link, who: result.who, approved: result.agreed, check: result.check);
+        return;
+      case .unavailable:
+        _code = CodeSignIn(error: error!);
+      case .stopped:
+      case .refused:
+        _code = CodeSignIn(error: result.code == .stopped ? _codeStopped : wordsOf(news?.why, news?.trouble), again: result.retry);
+        error = null;
+    }
     notifyListeners();
   }
 
   /// Signed in to on another of the account's devices, and only the passcode is missing here (X's, which is never kept, so
   /// it isn't handed on: CurlSync).
-  bool get waitsForPasscode => _waitsForPasscode && state == InboxState.signedOut;
+  bool get waitsForPasscode => _controls(.inspect).waits;
   bool _waitsForPasscode = false;
   set waitsForPasscode(bool waits) {
     if (_waitsForPasscode == waits) return;
@@ -438,7 +447,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   }
 
   /// Whether the session here is one of this device's own, made with a code: no browser's, and shared with no device.
-  bool get ownSession => (news?.own ?? false) && state == InboxState.ready;
+  bool get ownSession => _controls(.inspect).own;
 
   /// Told of a service signed out of here, so that the account stops keeping its sign-in (CurlSync.unshare; Matt,
   /// 2026-12-11: signing out removes it from the relay's copy). Null in a test.
@@ -449,16 +458,14 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   @override
   Future<void> signOut({bool shared = true}) {
     // The sign-in the account keeps is another one, where this device has its own or was only making one.
-    if (shared && !ownSession && _code == null) onUnshare?.call(id);
+    if (_controls(.forget, share: shared).unshare) onUnshare?.call(id);
     _code = null;
     return super.signOut();
   }
 
   @override
   Future<void> letGo() {
-    _accessEpoch++;
-    _session++;
-    sources.purge();
+    if (_update(.signOut).purge) sources.purge();
     _voiceChanged.clear();
     _voiceList.clear();
     return super.letGo();
@@ -468,11 +475,11 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   void heard(String line) {
-    if (!service.workspaces || sources.isEmpty || signOutWaits || !isUp) return super.heard(line);
+    if (!linkedHelperObserves(workspaces: service.workspaces, empty: sources.isEmpty, leaving: signOutWaits, active: isUp)) return super.heard(line);
     unawaited(passOn());
     final session = _session;
     LinkedAccount.tell(core.linkedFollowed(there!, line).then((changes) {
-      if (isDisposed || session != _session) return;
+      if (!_current(session: session)) return;
       for (final c in changes) {
         if (c.purge) {
           sources.purge(chat: c.chat);
@@ -488,20 +495,20 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   @override
   void said(String ev, String line) {
     final m = (jsonDecode(line) as Map).cast<String, Object?>();
-    if (ev == 'clone_wait') return _cloneHeard.add(m);
-    if (ev == 'voice_states') _voiceStatesChanged('${m['team'] ?? ''}');
+    final notice = linkedHelperEvent(ev, m['team']?.toString());
+    if (notice.cloned) return _cloneHeard.add(m);
+    if (notice.changed case final team?) _voiceRefresh(team, .change);
     if (!_voice.isClosed) _voice.add(m);
   }
 
   @override
   void stood(InboxState was, LinkedNews? had) {
     super.stood(was, had);
-    if (state == InboxState.ready) _waitsForPasscode = false;
-    if (state == InboxState.ready || had?.signing != null) _codeGoes();
-    // Not where the person signs out here.
-    if (was == InboxState.ready && state == InboxState.signedOut && news!.why == LinkedTrouble.removed) {
-      _accessEpoch++;
-      sources.purge();
+    final result = _controls(.refresh, was: was, previous: had);
+    if (result.clearWait) _waitsForPasscode = false;
+    _showCode(result);
+    if (result.removed) {
+      if (_update(.remove).purge) sources.purge();
       _endings.add(this);
     }
   }
@@ -526,7 +533,15 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   // --- what the core shows --------------------------------------------------------------------------------------------
 
   /// Whether the core has just begun with the account.
-  bool _isNew = true;
+  HelperRevision? _revision;
+
+  HelperUpdate _update(HelperChange change, [LinkedNews? feed]) {
+    final update = linkedHelperUpdate(
+      previous: _revision, change: change, whole: feed?.whole == true, count: feed?.refresh.access.changes ?? 0, presence: feed?.presence.isNotEmpty == true,
+    );
+    _revision = update.revision;
+    return update;
+  }
 
   final _joined = <String, WorkspaceChannel>{};
   var _workspaces = <String, InboxWorkspace>{};
@@ -538,27 +553,23 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   /// Goes up each time the account may no longer see what it did: with a sign-out, a workspace or a thread that is lost, a
   /// helper that ended. A draft or an answer from before it is not gone by.
-  int get accessEpoch => _accessEpoch;
-  int _accessEpoch = 0;
+  int get accessEpoch => _revision?.access ?? 0;
 
   /// Goes up with each sign-out: what was asked before it is not taken.
-  int _session = 0;
+  int get _session => _revision?.session ?? 0;
 
   @override
   void take(LinkedNews it) {
     final access = it.refresh.access;
-    final reset = it.whole && !_isNew;
-    _accessEpoch += access.changes;
+    final update = _update(.feed, it);
     if (it.whole) {
-      _accessEpoch++;
-      _isNew = false;
       _joined.clear();
       _workspaces = {};
     }
     if (it.workspaces case final all?) _workspaces = {for (final team in all) team.id: _workspaceOf(team)};
     if (it.lost case final all?) _lost = all.toSet();
     if (it.listings case final all?) _listed = {for (final one in all) one.workspace: {for (final c in one.channels) c.chat: _channelOf(c)}};
-    if (it.whole || it.presence.isNotEmpty) _presence = {for (final one in it.presence) one.who: one.word};
+    if (update.presence) _presence = {for (final one in it.presence) one.who: one.word};
     for (final LinkedRow(chat: LinkedChat(id: chat), :channel) in it.rows) {
       if (!it.whole && rows[chat]?.channel == channel) continue;
       channel == null ? _joined.remove(chat) : _joined[chat] = _channelOf(channel);
@@ -566,7 +577,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     it.gone.forEach(_joined.remove);
     super.take(it);
     // Observers of the sources must see the new list.
-    if (reset) sources.purge();
+    if (update.purge) sources.purge();
     for (final team in access.teams) {
       sources.purge(team: team);
     }
@@ -586,21 +597,21 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   String? _teamOf(String chat) => rows[chat]?.workspace ?? (there == null ? null : linkedWorkspaceOf(there!, chat));
 
   @override
-  bool isOff(String chat) => service.workspaces && _off.contains(_teamOf(chat));
+  bool isOff(String chat) => _scope.off.contains(_teamOf(chat));
 
   InboxMessage? latestEvent(String chat) => switch (rows[chat]?.news) { null => null, final m => messageOf(chat, m) };
 
   /// The page of a message at the service, to be opened in a browser.
   String? originalUrl(String chat, String message) {
-    final page = rows[chat]?.page;
-    return page == null || state != InboxState.ready || messageDeleted(chat, message) ? null : linkedPage(page, message);
+    return linkedHelperPage(page: rows[chat]?.page, id: message, ready: state == .ready, deleted: messageDeleted(chat, message));
   }
 
-  /// The account's id in [chat], where Slack has one for each workspace.
-  String? selfFor(String chat) {
-    final member = id == 'slack' ? workspaceOf(chat)?.me : null;
-    return member != null && member.isNotEmpty ? member : news?.me;
-  }
+  /// The account's id in this workspace or direct conversation.
+  String? selfFor(String chat) => linkedHelperSelf(network: there, member: workspaceOf(chat)?.me, me: news?.me);
+
+  bool _current({int? session, int? epoch, bool ready = true, bool allowed = true}) => linkedHelperCurrent((
+    disposed: isDisposed, session: _session == (session ?? _session), ready: ready, access: accessEpoch == (epoch ?? accessEpoch), allowed: allowed,
+  ));
 
   @override
   Future<List<String>> Function()? reactorsOf(String chat, LinkedMessage m, LinkedReaction r) =>
@@ -610,7 +621,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     final session = _session;
     final end = await does((core, network, number) =>
         core.linkedReactors(network: network, number: number, chat: chat, message: message, key: key, users: users));
-    if (isDisposed || session != _session || isOff(chat)) return const [];
+    if (!_current(session: session, allowed: !isOff(chat))) return const [];
     final me = selfFor(chat);
     return [for (final p in end.people) p.id == me ? 'You'.t : p.name];
   }
@@ -637,15 +648,14 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   );
 
   @override
-  List<InboxContact> get directory => state != InboxState.ready ? const [] : [
-    for (final r in rosterDirects(_book))
-      if (r.chat != null ? chatById(r.chat!) : null case final c?)
-        InboxContact(
-          network: id, id: r.who, name: r.team == null && nameOf(r.who).isNotEmpty ? nameOf(r.who) : c.title,
-          avatar: faceOf(r.who) ?? c.avatar, handle: rosterHandle(people[r.who]?.handle),
-          workspace: r.team, workspaceName: _workspaces[r.team]?.name,
-        ),
-  ];
+  List<InboxContact> get directory {
+    if (state != .ready) return const [];
+    return linkedHelperContacts([
+      for (final r in rosterDirects(_book))
+        if (r.chat != null ? chatById(r.chat!) : null case final c?)
+          (id: r.who, team: r.team, title: c.title, avatar: c.avatar, name: nameOf(r.who), picture: faceOf(r.who), handle: people[r.who]?.handle),
+    ]).map(_contact).toList();
+  }
 
   InboxContact _contact(RosterContact p, {bool lookup = false}) => InboxContact(
     network: id, id: p.id, name: p.name, number: p.number, handle: p.handle,
@@ -654,11 +664,11 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   );
 
   @override
-  String? get lookupHint => switch (id) {
-    'twitter' || 'instagram' => 'Name or @username',
-    'messenger' => 'Search for a person by name',
-    'slack' when workspaces.isNotEmpty => 'Workspace member or full email address',
-    'discord' when workspaces.isNotEmpty => 'Choose a synced server to search',
+  String? get lookupHint => switch (service._plan.lookup) {
+    .user => 'Name or @username',
+    .person => 'Search for a person by name',
+    .member when workspaces.isNotEmpty => 'Workspace member or full email address',
+    .server when workspaces.isNotEmpty => 'Choose a synced server to search',
     _ => null,
   };
 
@@ -672,7 +682,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     final plan = request(), session = _session;
     if (plan == null) return const [];
     final rows = await askLine(plan.op, plan.args);
-    if (isDisposed || state != InboxState.ready || session != _session || request() == null) return const [];
+    if (!_current(session: session, ready: state == .ready, allowed: request() != null)) return const [];
     return [for (final p in rosterFound(_book, (team: plan.team, rows: rows))) _contact(p, lookup: true)];
   }
 
@@ -685,7 +695,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     Future<RosterPage> lookup(DirectoryQuery r) async =>
         (team: r.team, rows: await askLine(r.op, r.args).onError((_, _) => '[]'));
     final pages = await Future.wait(requests.map(lookup));
-    if (isDisposed || state != InboxState.ready || session != _session) return const [];
+    if (!_current(session: session, ready: state == .ready)) return const [];
     final results = rosterMatches(
       book: _book, query: query, pages: pages,
       direct: [for (final c in directory) (id: c.id, team: c.workspace, name: c.name, handle: c.handle, avatar: c.avatar, number: c.number)],
@@ -695,17 +705,19 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   Future<String?> chatWith(InboxContact contact) async {
-    if (state != InboxState.ready || contact.network != id) return null;
-    final choice = rosterChoice(book: _book, team: contact.workspace, who: contact.id, lookup: contact.fromLookup);
+    if (there == null) return null;
+    final choice = linkedHelperOpen((ready: state == .ready, service: contact.network, book: _book, team: contact.workspace, who: contact.id, lookup: contact.fromLookup));
     if (choice == null || choice.chat != null) return choice?.chat;
-    final chat = await _open(contact.workspace, contact.id, contact.name);
-    return state != InboxState.ready || hiddenFromDirectory.contains(chat) ? null : chat;
+    return _open(contact.workspace, contact.id, contact.name, directory: true);
   }
 
-  Future<String?> _open(String? team, String who, String name) async {
+  Future<String?> _open(String? team, String who, String name, {bool directory = false}) async {
     final session = _session;
     final end = await does((core, on, number) => core.linkedOpenDirect(network: on, number: number, workspace: team, who: who, name: name));
-    return session != _session || end.refusal == LinkedRefusal.unsure ? null : went(end).chat;
+    final show = linkedHelperOpened(
+      current: session == _session, refusal: end.refusal, directory: directory, ready: state == .ready, hidden: hiddenFromDirectory.contains(end.chat),
+    );
+    return show ? went(end).chat : null;
   }
 
   // --- sending ------------------------------------------------------------------------------------------------------
@@ -724,12 +736,11 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   /// Whether words may still go to [chat], and answer [target] there; else an error that says so.
   void checkDestination(String chat, [String? target]) {
     // While its helper is started again the account shows as it was, and what is sent fails in its bubble.
-    final isAway = news?.standing != LinkedStanding.ready;
-    final refusal = linkedDestination(
-      available: !isDisposed && state == InboxState.ready && !accessRevoked(chat),
-      writable: isAway || rows[chat]?.writes != false,
+    final refusal = linkedHelperDestination((
+      disposed: isDisposed, ready: state == .ready, revoked: accessRevoked(chat),
+      away: news?.standing != LinkedStanding.ready, writes: rows[chat]?.writes,
       target: target, deleted: target != null && messageDeleted(chat, target),
-    );
+    ));
     if (refusal == LinkedRefusal.chatGone) throw StateError('The original conversation is unavailable');
     if (refusal != null) throw StateError('The original message is unavailable');
   }
@@ -739,7 +750,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
       linkedReplyTarget(threads: service.threads, message: message, root: heldIn(chat).where((m) => m.id == message).firstOrNull?.thread);
 
   bool messageDeleted(String chat, String message) => rows[chat]?.deleted.contains(message) ?? false;
-  bool accessRevoked(String chat) => _lost.contains(chat) || _lost.contains(_teamOf(chat));
+  bool accessRevoked(String chat) => linkedHelperAccess(chat: chat, team: _teamOf(chat), lost: _lost.toList());
 
   @override
   bool get canSendFilesInThreads => service.threads;
@@ -780,21 +791,24 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   }) async {
     if (state != InboxState.ready) return sendFailed();
     final epoch = accessEpoch;
-    if (target != null && !workspaceMessaging) throw UnsupportedError('Files are unavailable for this reply');
+    HelperTransfer check([bool? accepted]) => linkedHelperTransfer(
+      workspaces: workspaceMessaging, reply: target != null, current: _current(epoch: epoch), accepted: accepted,
+    );
+    if (check() == .unsupported) throw UnsupportedError('Files are unavailable for this reply');
     final root = target == null ? null : replyTarget(chatId, target);
     final words = LinkedAccount.wordsWith(caption, target: root, mentions: entities, notify: notify);
     for (final step in transfers(paths, words)) {
       verify?.call();
-      if (epoch != accessEpoch) throw StateError('Account changed');
-      if (workspaceMessaging) checkDestination(chatId, target);
+      final permission = check();
+      if (permission == .changed) throw StateError('Account changed');
+      if (permission == .check) checkDestination(chatId, target);
       final end = await sendFile(chatId, step, sticker: sticker);
       try {
         went(end, unknown: 'Update the helper to send this attachment');
         acceptedFile?.call();
-        if (isDisposed || epoch != accessEpoch) {
-          if (!step.last) throw StateError('Account changed before all files were sent');
-          return;
-        }
+        final result = check(step.last);
+        if (result == .incomplete) throw StateError('Account changed before all files were sent');
+        if (result == .done) return;
         error = null;
       } catch (e) {
         // The helper's own words: "Instagram files can't be sent from here yet".
@@ -850,7 +864,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   /// reads the timeline and replies displayed there without a parent.
   Future<void> markWorkspaceRead(String team) => read(unreadInWorkspace(team).toList(), .whole);
 
-  Future<void> markSlackChatRead(String chat) => read([if (id == 'slack') chat], .whole);
+  Future<void> markSlackChatRead(String chat) => read([if (service._plan.timeline) chat], .whole);
 
   /// A reply whose parent isn't loaded is shown directly in the channel.
   Future<void> markSlackTimelineRead(String chat) => read([chat], .line);
@@ -859,7 +873,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     if (isUp) await core.linkedReadThread(network: there!, chat: chat, root: root, upto: upto);
   }
 
-  bool slackTimelineNeedsRead(String chat) => id == 'slack' && (rows[chat]?.waits ?? false);
+  bool slackTimelineNeedsRead(String chat) => service._plan.timeline && rows[chat]?.waits == true;
 
   Iterable<String> unreadInWorkspace(String team) => linkedUnreadIn(
     network: there, team: team, active: _workspaces.containsKey(team) && synced(team), lost: _lost.toList(),
@@ -884,66 +898,59 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   bool offers(WorkspaceFeature f) => service.workspaceFeatures.contains(f);
 
   @override
-  List<InboxWorkspace> get workspaces => [for (final w in everyWorkspace) if (synced(w.id)) w];
+  List<InboxWorkspace> get workspaces => [for (final id in _scope.visible) _workspaces[id]!];
 
   @override
-  List<InboxWorkspace> get everyWorkspace => state == InboxState.ready ? List.unmodifiable(_workspaces.values) : const [];
+  List<InboxWorkspace> get everyWorkspace => List.unmodifiable(_scope.all.map((id) => _workspaces[id]!));
 
-  /// The choice the workspaces switched off are kept under, with the app's choices: their ids, by commas. A workspace
-  /// not in it is on, so a new one is.
-  String get _offKey => '${id}_workspaces_off';
-
-  /// The workspaces switched off.
-  Set<String> get _off => _chosen(_offKey);
-
-  /// The workspaces kept under [key].
-  Set<String> _chosen(String key) {
-    if (!offers(WorkspaceFeature.chooseSynced)) return const {};
-    final kept = app?.choice(key, '') ?? '';
-    return linkedWorkspacesIn(kept).toSet();
+  // The core projects the current workspace choices. The account replaces
+  // the workspace map on each listing, so identity also invalidates this view.
+  Object? _scopeKey;
+  late HelperScope _projection;
+  HelperScope get _scope {
+    final off = app?.choice(service._plan.off, '') ?? '';
+    final hidden = app?.choice(service._plan.hidden, '') ?? '';
+    final key = (_workspaces, state, off, hidden);
+    if (_scopeKey != key) {
+      _projection = linkedHelperScope(
+        choose: offers(WorkspaceFeature.chooseSynced), ready: state == .ready, teams: _workspaces.keys.toList(), off: off, hidden: hidden,
+      );
+      _scopeKey = key;
+    }
+    return _projection;
   }
 
-  /// Keeps whether [workspace] is among those under [key], and has the core go by it. False where it was so already.
-  bool _choose(String key, String workspace, bool on) {
+  void _choose(HelperSetting setting, String key, String workspace, bool on) {
     final app = this.app;
-    if (app == null || !offers(WorkspaceFeature.chooseSynced)) return false;
-    final next = linkedWorkspaceSet(kept: app.choice(key, ''), id: workspace, on: on);
-    if (next == null) return false;
-    app.set(key, next);
-    if (isUp) LinkedAccount.tell(core.linkedChosen(network: there!, off: [..._off], hidden: [..._chosen(_hiddenKey)]));
-    return true;
-  }
-
-  @override
-  bool synced(String workspace) => !_off.contains(workspace);
-
-  @override
-  void setSynced(String workspace, bool on) {
-    if (!_choose(_offKey, workspace, !on)) return;
-    if (!on) {
-      _accessEpoch++;
+    if (app == null) return;
+    final change = linkedHelperSave(choose: offers(WorkspaceFeature.chooseSynced), setting: setting, kept: app.choice(key, ''), team: workspace, on: on);
+    if (change == null) return;
+    app.set(key, change.value);
+    if (isUp) LinkedAccount.tell(core.linkedChosen(network: there!, off: _scope.off, hidden: _scope.hidden));
+    if (change.disable) {
+      _update(.disable);
       sources.purge(team: workspace);
     }
     notifyListeners();
   }
 
-  /// The choice the workspaces hidden from the rail are kept under, as [_offKey]'s are. Apart from those switched off,
-  /// as hiding one stops nothing of it: the helper is not told, and its chats are still loaded and notified (GMFB-171).
-  String get _hiddenKey => '${id}_workspaces_hidden';
+  @override
+  bool synced(String workspace) => !_scope.off.contains(workspace);
 
   @override
-  bool hidden(String workspace) => _chosen(_hiddenKey).contains(workspace);
+  void setSynced(String workspace, bool on) => _choose(.synced, service._plan.off, workspace, on);
 
   @override
-  void setHidden(String workspace, bool hide) {
-    if (_choose(_hiddenKey, workspace, hide)) notifyListeners();
-  }
+  bool hidden(String workspace) => _scope.hidden.contains(workspace);
+
+  @override
+  void setHidden(String workspace, bool hide) => _choose(.hidden, service._plan.hidden, workspace, hide);
 
   @override
   InboxWorkspace? workspaceOf(String chatId) => _workspaces[_teamOf(chatId)];
 
   @override
-  bool personalCheckTarget(String chatId) => service.workspaces ? rows[chatId]?.personal ?? false : super.personalCheckTarget(chatId);
+  bool personalCheckTarget(String chatId) => linkedHelperPersonal(workspaces: service.workspaces, personal: rows[chatId]?.personal, usual: super.personalCheckTarget(chatId));
 
   @override
   WorkspaceChatKind? kindOf(String chatId) => switch (rows[chatId]?.kind) {
@@ -962,7 +969,10 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   Future<List<WorkspaceChannel>> channels(String workspace, {bool all = false}) async {
     if (!synced(workspace)) return const [];
     went(await does((core, on, number) => core.linkedChannels(network: on, number: number, workspace: workspace, all: all)));
-    return [for (final c in _listed[workspace]?.values ?? const <WorkspaceChannel>[]) if (all || c.member) c];
+    final rows = _listed[workspace];
+    if (rows == null) return const [];
+    final ids = linkedHelperChannels(channels: rows.keys.toList(), members: rows.values.map((c) => c.member).toList(), all: all);
+    return [for (final id in ids) rows[id]!];
   }
 
   Future<List<WorkspaceMember>> _membersFor(Future<void> Function(Core core, LinkedService network, int number) what) async =>
@@ -978,7 +988,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   Future<List<WorkspaceMember>> members(String workspace, {String query = ''}) async {
     final epoch = accessEpoch;
     final all = await _membersFor((core, on, number) => core.linkedMembers(network: on, number: number, workspace: workspace, letters: query));
-    return isDisposed || epoch != accessEpoch || !synced(workspace) ? const [] : all;
+    return _current(epoch: epoch, allowed: synced(workspace)) ? all : const [];
   }
 
   @override
@@ -1040,21 +1050,21 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   Future<List<WorkspaceFound>> search(String workspace, String query) async {
-    if (query.trim().isEmpty) return const [];
+    if (!linkedHelperSearch(query)) return const [];
     final end = went(await does((core, on, number) => core.linkedSearch(network: on, number: number, workspace: workspace, words: query)));
     return [for (final one in end.found) (chatId: one.chat, message: messageOf(one.chat, one.message))];
   }
 
   @override
   Future<List<WorkspaceEmoji>> emoji(String workspace) async =>
-      linkedWorkspaceIcons(await askLine('emoji', jsonEncode({'team': workspace})));
+      linkedWorkspaceIcons(await _query(.emoji, workspace));
 
   @override
   Future<bool> addWorkspace(String pasted) => signIn(pasted);
 
   @override
   Future<void> removeWorkspace(String workspace) async {
-    if (_workspaces.length <= 1) return signOut();
+    if (_scope.last) return signOut();
     went(await does((core, on, number) => core.linkedSignOutOf(network: on, number: number, workspace: workspace)));
     // The account keeps one sign-in of the service: one still signed in, in place of what may be the one let go.
     final held = await heldSignIn();
@@ -1065,21 +1075,25 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     network: there, mentions: conversationV2, synced: synced(team), hidden: hidden(team), ready: state == InboxState.ready,
   );
 
+  Future<String> _query(HelperRequest kind, String team) {
+    final plan = linkedHelperRequest(kind, team);
+    return askLine(plan.op, plan.args);
+  }
+
   Future<Map<String, String>> mentionGroups(String team) async {
     if (!_queries(team).roles) return const {};
     final epoch = accessEpoch;
-    final r = await ask('mention_roles', {'team': team});
-    return isDisposed || epoch != accessEpoch || r is! Map ? const {} : r.cast<String, String>();
+    final result = await _query(.roles, team);
+    if (!_current(epoch: epoch, allowed: _queries(team).roles)) return const {};
+    return {for (final role in linkedHelperRoles(result)) role.id: role.name};
   }
-
-  // --- Discord's threads --------------------------------------------------------------------------------------------
 
   Future<List<Map<String, Object?>>> threadDirectory(String team) async {
     if (!_queries(team).threads) return const [];
     final epoch = accessEpoch;
-    final r = await ask('thread_directory', {'team': team});
-    if (isDisposed || epoch != accessEpoch) return const [];
-    return [for (final row in linkedThreadDirectory(jsonEncode(r))) jsonDecode(row) as Map<String, Object?>];
+    final result = await _query(.threads, team);
+    if (!_current(epoch: epoch, allowed: _queries(team).threads)) return const [];
+    return [for (final row in linkedThreadDirectory(result)) jsonDecode(row) as Map<String, Object?>];
   }
 
   bool canStartThread(String chat, {bool private = false}) {
@@ -1112,15 +1126,10 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     bool private = false,
   }) async {
     final ws = _threadWorkspace(parent, epoch);
-    final page = await ask('archived_threads', {
-      'team': ws.id,
-      'actor': ws.me,
-      'to': parent,
-      'private': private,
-      if (cursor.isNotEmpty) 'cursor': cursor,
-    });
+    final plan = linkedHelperArchive(team: ws.id, actor: ws.me, parent: parent, private: private, cursor: cursor);
+    final page = await askLine(plan.op, plan.args);
     _threadWorkspace(parent, epoch);
-    final result = linkedArchivePage(page: jsonEncode(page), team: ws.id, parent: parent, private: private, cursor: cursor);
+    final result = linkedArchivePage(page: page, team: ws.id, parent: parent, private: private, cursor: cursor);
     return switch (result.fault) {
       ArchiveFault.invalid => throw StateError('Discord did not return the archive.'),
       ArchiveFault.repeated => throw StateError('Discord returned the same archive page.'),
@@ -1167,14 +1176,14 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   };
 
   String? childThread(String chat, String message) {
-    final child = 'guild:${_teamOf(chat)}:$message';
+    final child = linkedHelperChild(_teamOf(chat), message);
     return threadOrigin(child) == (chat, message) ? child : null;
   }
 
   // --- Discord's voice channels (lib/inbox/discord_voice.dart) --------------------------------------------------------
 
   /// Whether this service's servers have voice channels the person can be in from here.
-  bool get hasVoiceChannels => id == 'discord';
+  bool get hasVoiceChannels => service._plan.voice;
 
   Future<String> _snapshotReply(SnapshotPlan plan) {
     final query = linkedSnapshotQuery(plan);
@@ -1204,36 +1213,30 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     return _voiceReading[workspace] ??= () async {
       final session = _session;
       try {
-        final r = await ask('voice_channels', {'team': workspace});
-        if (isDisposed || session != _session || !_queries(workspace).voice) return;
-        final channels = [for (final c in (r is List ? r : const [])) if (c is Map) DiscordVoiceChannel.fromJson(c.cast<String, Object?>())];
-        _voiceList[workspace] = channels;
+        final r = await _query(.voice, workspace);
+        if (!_current(session: session, allowed: _queries(workspace).voice)) return;
+        final listing = linkedHelperVoice(r);
+        _voiceList[workspace] = listing.channels.map(DiscordVoiceChannel.fromCore).toList();
         final before = stamp;
-        await core.linkedMeet(there!, [for (final p in channels.expand((c) => c.people)) (id: p.id, name: '', handle: '', picture: p.avatar ?? '', phone: '', contact: false)]);
+        await core.linkedMeet(there!, listing.faces);
         // Told already where someone's picture was new.
         if (stamp == before) tellAside(notifyListeners);
       } catch (e) {
         debugPrint('$id voice_channels: $e');
       } finally {
         _voiceReading.remove(workspace);
-        if (_voiceChanged.remove(workspace)) unawaited(readVoiceChannels(workspace));
+        _voiceRefresh(workspace, .finish);
       }
     }();
   }
 
   // Someone came, went or changed in one of [team]'s voice channels: read again where that server was read before.
-  void _voiceStatesChanged(String team) {
-    if (_voiceReading.containsKey(team)) {
-      _voiceChanged.add(team);
-    } else if (_voiceList.containsKey(team)) {
-      unawaited(readVoiceChannels(team));
-    }
+  void _voiceRefresh(String team, VoiceRefresh event) {
+    final plan = linkedVoiceRefresh(event: event, reading: _voiceReading.containsKey(team), listed: _voiceList.containsKey(team), changed: _voiceChanged.remove(team));
+    if (plan.again) _voiceChanged.add(team);
+    if (plan.read) unawaited(readVoiceChannels(team));
   }
 
-  // --- the Discord cloner (lib/discord_clone/cloner.dart) -------------------------------------------------------------
-
-  /// Asks the helper for [op] (`clone_layout`, `clone_messages`, `download`; native/bridges/discord/PROTOCOL.md, The
-  /// Discord cloner) and waits for its answer, as [_ask] does.
   Future<Object?> askForClone(String op, [Map<String, Object?> args = const {}]) {
     _cloned = DateTime.now();
     return ask(op, args);

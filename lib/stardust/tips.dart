@@ -69,18 +69,19 @@ class TipBook extends ChangeNotifier {
   /// tells one person's ids (in a chat by username, '' is you, named [me]).
   TipTally tally(List<TipSaid> said, {required String author, required String Function(String tip) hashOf, String? me, bool Function(String a, String b)? same}) {
     // A migrated install may have two ids. Ask the account for aliases before matching the receipt.
+    final self = me ?? '';
     core.TipClaim claim(TipSaid s) {
       final p = _paid[s.id];
-      var by = s.by.isEmpty ? (me ?? '') : s.by;
+      var by = s.by;
       core.Paid? paid = p;
       if (p != null && same != null) {
-        if (same(p.from, by)) by = p.from;
+        if (same(p.from, by.isEmpty ? self : by)) by = p.from;
         if (same(p.to, author)) paid = (id: p.id, from: p.from, to: author, of: p.of, count: p.count);
       }
       return (id: s.id, by: by, of: hashOf(s.id), paid: paid);
     }
 
-    final total = core.tipTotal(claims: said.map(claim).toList(), author: author, me: me ?? '');
+    final total = core.tipTotal(claims: said.map(claim).toList(), author: author, me: self);
     if (total.ask.isNotEmpty) _ask(total.ask);
     return TipTally(total.count, total.by.length);
   }

@@ -17,7 +17,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show helperAndroid, HelperTask, HelperFault, Turns;
+import 'package:uplink_core/uplink_core.dart' show helperAndroid, HelperTask, HelperFault, Turns, HelperLocal, helperLocal, helperPick, helperDevice, helperPermissions, helperFetchProgress, helperRetire;
 
 import '../app_core.dart';
 import '../ai/qwen.dart' show fetchFileInto;
@@ -80,13 +80,7 @@ class HelperStore extends ChangeNotifier {
   final _errors = <String, String>{};
 
   /// What kind of device this is, as a pin's key names it; null on an iPhone or in a browser, where nothing is fetched.
-  static String? get here {
-    if (kIsWeb) return null;
-    final os = PlatformInfo.isMacOS ? 'mac' : (PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isLinux ? 'linux' : (PlatformInfo.isAndroid ? 'android' : null)));
-    if (os == null) return null;
-    // The Dart runtime says what it was built for ('... on "macos_arm64"'): the processor this copy of the app runs as.
-    return '$os-${PlatformInfo.runtimeVersion.contains('arm64') ? 'arm64' : 'x64'}';
-  }
+  static final String? here = helperDevice(PlatformInfo.operatingSystem, PlatformInfo.runtimeVersion).platform;
 
   String? get _here => _platform ?? here;
 
@@ -114,15 +108,19 @@ class HelperStore extends ChangeNotifier {
   }
 
   /// [name]'s file where it is here whole, by its size (its SHA-256 is checked before every start: [ensure]).
+  HelperLocal _local(String name, String? path) {
+    if (path == null) return helperLocal(null, null);
+    final file = File(path);
+    return helperLocal(pin(name)?.bytes, file.existsSync() ? file.lengthSync() : null);
+  }
+
   String? kept(String name) {
-    final path = _pathOf(name), p = pin(name);
-    if (path == null || p == null) return null;
-    final f = File(path);
-    return f.existsSync() && f.lengthSync() == p.bytes ? path : null;
+    final path = _pathOf(name);
+    return _local(name, path).kept ? path : null;
   }
 
   /// [name] is offered and not here yet: switching its network on fetches it first.
-  bool wanting(String name) => offers(name) && kept(name) == null;
+  bool wanting(String name) => _local(name, _pathOf(name)).wanting;
 
   /// The part of [name] in hand while it is being fetched, 0 to 1; null where it is not.
   double? progress(String name) => _going.containsKey(name) ? (_part[name] ?? 0) : null;
@@ -173,9 +171,10 @@ class HelperStore extends ChangeNotifier {
                 notifyListeners();
                 var told = DateTime.fromMillisecondsSinceEpoch(0);
                 await _fetch('$_base/${step.place}', path, most: step.bytes, stop: () => _cancelled.contains(name), got: (got, _) {
-                  _part[name] = (got / step.bytes).clamp(0, 1).toDouble();
                   final now = DateTime.now();
-                  if (now.difference(told) > const Duration(milliseconds: 200)) {
+                  final progress = helperFetchProgress(got: got, bytes: step.bytes, elapsed: now.difference(told).inMicroseconds);
+                  _part[name] = progress.part;
+                  if (progress.tell) {
                     told = now;
                     notifyListeners();
                   }
@@ -184,7 +183,7 @@ class HelperStore extends ChangeNotifier {
               case HelperTask.checkPart:
                 final target = step.task == HelperTask.check ? file : part;
                 size = await target.length();
-                if (size == step.bytes) sha = await shaOfFile(target.path);
+                if (helperLocal(step.bytes, size).kept) sha = await shaOfFile(target.path);
               case HelperTask.place:
                 await _mayRun(part.path);
                 await part.rename(path);
@@ -225,12 +224,9 @@ class HelperStore extends ChangeNotifier {
 
   /// Lets the file at [path] be run, where it can't be yet. Windows asks nothing of a file for that.
   static Future<void> _mayRun(String path) async {
-    if (PlatformInfo.isWindows || (await FileStat.stat(path)).mode & 0x49 == 0x49) return;
-    // By its whole path: the bare name is looked for wherever PATH says. Android is moving to load only libraries no
-    // one can write to, so there it is read-only as well.
-    final r = PlatformInfo.isAndroid
-        ? await Process.run('/system/bin/chmod', ['555', path])
-        : await Process.run('/bin/chmod', ['755', path]);
+    final permissions = helperPermissions(PlatformInfo.operatingSystem, (await FileStat.stat(path)).mode);
+    if (permissions == null) return;
+    final r = await Process.run(permissions.command, [permissions.mode, path]);
     if (r.exitCode != 0) throw FileSystemException('Could not be made to run', path);
   }
 
@@ -239,7 +235,7 @@ class HelperStore extends ChangeNotifier {
     try {
       final dir = Directory('${root.path}${PlatformInfo.pathSeparator}$name');
       await for (final e in dir.list()) {
-        if (e is Directory && !e.path.endsWith(keep)) await e.delete(recursive: true);
+        if (e is Directory && helperRetire(e.path, keep)) await e.delete(recursive: true);
       }
     } catch (_) {}
   }
@@ -263,13 +259,13 @@ class HelperStore extends ChangeNotifier {
   /// Null where it is nowhere and cannot be fetched.
   Future<String?> locate(String name, {required List<String> beside, bool fetch = true}) async {
     if (_cancelled.contains(name)) return null;
-    if (kReleaseMode && name != 'gm') return offers(name) && (fetch || kept(name) != null) ? ensure(name) : null;
-    for (final c in beside) {
-      if (c.isNotEmpty && File(c).existsSync()) return c;
-    }
-    if (!offers(name) || (!fetch && kept(name) == null)) return null;
-    // Here already, it is still read against its pin before it is run.
-    return ensure(name);
+    final local = beside.where((path) => path.isNotEmpty && File(path).existsSync()).firstOrNull;
+    final plan = helperPick(name: name, release: kReleaseMode, beside: local, offered: offers(name), fetch: fetch, kept: !fetch && kept(name) != null);
+    return switch (plan.place) {
+      .beside => plan.binary,
+      .pin => await ensure(name),
+      .none => null,
+    };
   }
 }
 

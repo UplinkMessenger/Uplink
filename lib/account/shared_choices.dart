@@ -69,14 +69,14 @@ class SharedChoices implements RecordParts {
     final it = _running = SharedChoices(app, parts)..start();
     Me.instance
       ..onSharedChoices = it.soon
-      ..readShared = (() async => app.choice('acct_address', '').isEmpty || await it.sync() == null)
+      ..readShared = (() async => !core.partNeedsRead(it.account) || await it.sync() == null)
       ..onListsKey = it.touched;
     final quiet = {
       for (final list in parts.values)
         for (final part in list) ...part.keptUnder,
-    };
+    }.toList();
     AppState.kept = (key) {
-      if (quiet.any(key.startsWith)) it.touched();
+      if (core.partWatched(key, quiet)) it.touched();
     };
     for (final t in told) {
       t.addListener(it.touched);
@@ -202,7 +202,10 @@ class SharedValues extends SharedPart {
   Iterable<String> get covers => keys.keys;
 
   @override
-  Map<String, Object?> read() => _custom(_app, {for (final k in keys.keys) k: _app.choice(k, '\u0000')}, const [], (k, v) => keys[k]?.call(v) ?? false, read: true);
+  Map<String, Object?> read() {
+    final missing = core.partMissing(const []);
+    return _custom(_app, {for (final k in keys.keys) k: _app.choice(k, missing)}, const [], (k, v) => keys[k]?.call(v) ?? false, read: true);
+  }
 
   @override
   void apply(Map<String, Object?> lines) {
@@ -216,8 +219,9 @@ class SharedValues extends SharedPart {
 
 /// The validator belongs to the caller. The core checks the old value too before replacing the caller's store.
 Map<String, String> _custom(AppState app, Map<String, Object?> values, List<String> prefixes, bool Function(String, String) valid, {bool read = false}) {
+  final missing = core.partMissing(prefixes);
   core.PartCandidate candidate(String key, String value) {
-    final own = app.choice(key, prefixes.isEmpty ? '\u0000' : '');
+    final own = app.choice(key, missing);
     return (key: key, value: value, valid: valid(key, value), own: own, ownValid: valid(key, own));
   }
 

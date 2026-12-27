@@ -4,7 +4,6 @@ import 'package:uplink_core/uplink_core.dart';
 
 import 'helped_account.dart';
 import 'inbox_network.dart';
-import 'linked_account.dart';
 import 'linked_people.dart';
 
 export 'helped_account.dart' show HelperLink;
@@ -21,11 +20,13 @@ abstract class PhoneAccount extends HelpedAccount with LinkedPeople {
   @override
   bool get isSealed => false;
 
+  PhoneLink linking(LinkedNews? it) => phoneLink(state: state.name, signing: it?.signing, failed: it?.why != null);
+
   @override
-  InboxStep get step => state == .signedOut || state == .signingIn ? .code : .none;
+  InboxStep get step => linking(news).prompt ? .code : .none;
 
   /// The text to draw as a QR code, while linking.
-  String? get qr => orNull(news?.signing?.link ?? '');
+  String? get qr => linking(news).link;
 
   /// Asks the helper for a QR code to link this device with ([qr]).
   Future<void> begin() async {

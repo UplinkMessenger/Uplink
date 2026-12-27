@@ -44,11 +44,11 @@ class Introductions {
   String get myName => _b._remote ? _mine : _b._port.username ?? '';
 
   /// Whether there can be any now.
-  bool get available => _open && _mine == myName;
+  bool get available => core.buddyIntrosOpen(open: _open, mine: _mine, current: myName);
 
   /// Those that are still open, the newest first.
   List<Introduction> get items => available ? _items : const [];
-  int get waiting => items.where((i) => i.needsAnswer).length;
+  int get waiting => core.buddyWaiting(0, items);
 
   /// Whom something can be asked of, or who can be offered.
   List<Buddy> get choices {
@@ -69,30 +69,36 @@ class Introductions {
 
   /// Whom [id] led to, where a message can be written to them now.
   Buddy? chatPeer(String id) {
-    final it = items.where((i) => i.id == id).firstOrNull;
-    final peer = it == null || it.peer.isEmpty ? null : _b.standingFor(it.username);
-    return peer?.id == it?.peer ? peer : null;
+    final peer = core.buddyIntroPeer(
+      id: id,
+      items: items,
+      standing: [
+        for (final entry in _b._index.names)
+          if (entry.standing case final i?) (name: entry.username, value: _b.all[i].id),
+      ],
+    );
+    return peer == null ? null : _b.byId(peer);
   }
 
   Future<void> ask(String question, Iterable<String> friends) async {
-    final to = friends.toSet().toList();
+    final to = friends.toList();
     _b._remote
-        ? await _phone('ask', {'q': question.trim(), 'ids': to})
+        ? await _phone(.ask, question: question, friends: to)
         : await _b._doOr((it, number) => it.introductionAsk(number: number, question: question, friends: to));
   }
 
   Future<void> offer(String id, String candidate, String note) async {
     _b._remote
-        ? await _phone('offer', {'id': id, 'candidate': candidate, 'note': note})
+        ? await _phone(.offer, id: id, candidate: candidate, note: note)
         : await _b._doOr((it, number) => it.introductionOffer(number: number, id: id, candidate: candidate, note: note));
   }
 
   Future<void> accept(String id) async {
-    _b._remote ? await _phone('accept', {'id': id}) : await _b._doOr((it, number) => it.introductionAccept(number, id));
+    _b._remote ? await _phone(.accept, id: id) : await _b._doOr((it, number) => it.introductionAccept(number, id));
   }
 
   Future<void> close(String id) async {
-    _b._remote ? await _phone('close', {'id': id}) : await (await _b._up()).introductionClose(id);
+    _b._remote ? await _phone(.close, id: id) : await (await _b._up()).introductionClose(id);
   }
 
   void _dispose() {
@@ -104,33 +110,31 @@ class Introductions {
 
   String? _owner;
 
-  Future<void> _phone(String action, Map<String, Object> data) =>
-      _b._ask({'op': 'introductions', 'action': action, 'owner': _owner, 'mine': myName, ...data});
+  Future<void> _phone(core.BuddyIntroAction action, {String id = '', String candidate = '', String note = '', String question = '', List<String> friends = const []}) =>
+      _b._ask(.introductions, extra: core.buddyIntroRequest(
+        owner: _owner, mine: myName,
+        command: (action: action, id: id, question: question, friends: friends, candidate: candidate, note: note),
+      ));
 
   Map<String, Object>? _forComputer() => available
       ? (jsonDecode(core.buddyIntroductions(owner: _b.me!.id, mine: myName, items: items)) as Map).cast<String, Object>()
       : null;
 
-  void _fromPhone(Object? said) {
-    final snapshot = core.buddyIntroductionsRead(jsonEncode(said));
+  void _fromPhone(String said) {
+    final snapshot = core.buddyIntroductionsRead(said);
     _owner = snapshot?.owner;
     _mine = snapshot?.mine ?? _mine;
     _show((open: snapshot != null, items: snapshot?.items ?? const []));
   }
 
-  Future<void> _onPhone(Map<String, Object?> what) async {
-    if (available && what['owner'] == _b.me?.id && what['mine'] == myName) {
-      switch (what) {
-        case {'action': 'ask', 'q': final String question, 'ids': final List ids}:
-          return ask(question, ids.whereType());
-        case {'action': 'offer', 'id': final String id, 'candidate': final String candidate, 'note': final String note}:
-          return offer(id, candidate, note);
-        case {'action': 'accept', 'id': final String id}:
-          return accept(id);
-        case {'action': 'close', 'id': final String id}:
-          return close(id);
-      }
-    }
-    throw MeError(Buddies._why(.gone));
+  Future<void> _onPhone(String text) async {
+    final command = core.buddyIntroCommand(request: text, owner: _b.me?.id, mine: myName, available: available);
+    if (command == null) throw MeError(Buddies._why(.gone));
+    return switch (command.action) {
+      .ask => ask(command.question, command.friends),
+      .offer => offer(command.id, command.candidate, command.note),
+      .accept => accept(command.id),
+      .close => close(command.id),
+    };
   }
 }

@@ -78,14 +78,9 @@ class LanCarrier extends _Nearby implements LiveLinks {
       LanState.noBroadcast => 'Nothing can be said on the local network now: this device is on none, or its system settings keep Uplink off the local network.',
       _ => null,
     };
-    state.value = switch (now.state) {
-      LanState.off => CarrierState.off,
-      LanState.connecting => CarrierState.connecting,
-      LanState.up => CarrierState.up,
-      _ => CarrierState.down,
-    };
+    state.value = CarrierState.values.byName(now.phase.name);
     changed.value++;
-    if (now.changed != 0 && now.changed != before) reached();
+    if (lanReached(before, now.changed)) reached();
   }
 
   int get seen => _last?.seen ?? 0;
@@ -93,7 +88,7 @@ class LanCarrier extends _Nearby implements LiveLinks {
   @override
   bool reaches(Peer peer) => _last?.reachable.contains(peer.id) ?? false;
   @override
-  bool linked(Peer peer) => links.any((link) => link.peer == peer.id);
+  bool linked(Peer peer) => _last?.linked.contains(peer.id) ?? false;
   @override
   bool get linkedToSomeone => _last?.others ?? false;
   @override
@@ -103,7 +98,7 @@ class LanCarrier extends _Nearby implements LiveLinks {
 
   bool _away = false, _invisible = false;
   void setMode(String mode) {
-    _invisible = mode == 'invisible';
+    _invisible = linkModeNamed(mode) == LinkMode.invisible;
     if (_wanted) unawaited(_tell());
   }
 
@@ -177,7 +172,7 @@ class LanCarrier extends _Nearby implements LiveLinks {
       // at the boundary for the core's stream reader.
       await for (final frame in wire.frames) {
         if (_wires[line] != wire) return;
-        await core.lanBytes(session: session, line: line, bytes: LanFramer.wrap(frame));
+        await core.lanFrame(session: session, line: line, frame: frame);
       }
     } catch (_) {
       // A socket error is the end of this connection too.
@@ -229,10 +224,11 @@ class LoraCarrier extends _Nearby {
   @override
   String get about =>
       'By radio, through a Meshtastic board on your network. Needs no internet or phone signal and reaches a few kilometres, further where other boards pass it on. Slow, so only small things go this way.';
+  static final _limits = radioLimits();
   @override
-  CarrierTraits get traits => const CarrierTraits(maxPacket: 200, maxParts: 6, live: false);
+  CarrierTraits get traits => CarrierTraits(maxPacket: _limits.packet, maxParts: _limits.parts, live: _limits.live);
   @override
-  bool reaches(Peer peer) => state.value == CarrierState.up && peer.key != null;
+  bool reaches(Peer peer) => radioReaches(state.value == CarrierState.up, peer.key != null);
 
   late final StreamSubscription<RadioNow> _watch;
   final heard = ValueNotifier<int>(0);
@@ -250,12 +246,7 @@ class LoraCarrier extends _Nearby {
       RadioState.writeFailed => 'The LoRa board at ${_link.label} could not be written to',
       _ => null,
     };
-    state.value = switch (now.state) {
-      RadioState.off => CarrierState.off,
-      RadioState.connecting => CarrierState.connecting,
-      RadioState.up => CarrierState.up,
-      _ => CarrierState.down,
-    };
+    state.value = CarrierState.values.byName(now.phase.name);
     heard.value++;
   }
 

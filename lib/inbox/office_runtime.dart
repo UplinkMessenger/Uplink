@@ -55,15 +55,11 @@ class OfficePorts {
           _http.connectionTimeout = Duration(milliseconds: task['connect']);
           final timeout = Duration(seconds: task['seconds']);
           final request = await _http.openUrl(task['method'], Uri.parse(task['url'])).timeout(timeout);
-          request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-          if (task['token'] case final String token) request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-          if (task['proxy'] case final String proxy) request.headers.set('atproto-proxy', proxy);
-          if (task['form'] case final String form) {
-            request.headers.contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
-            request.add(utf8.encode(form));
-          } else if (task['body'] != null) {
-            request.headers.contentType = ContentType.json;
-            request.add(utf8.encode(jsonEncode(task['body'])));
+          for (final header in (task['headers'] as Map).entries) {
+            request.headers.set(header.key, header.value);
+          }
+          if (task['content'] case final String content) {
+            request.add(utf8.encode(content));
           } else if (task['empty'] == true) {
             request.headers.contentLength = 0;
           }

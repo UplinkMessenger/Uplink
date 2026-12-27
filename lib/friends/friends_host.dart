@@ -93,7 +93,7 @@ mixin FriendsHost implements Host {
   final _keeping = <String, Future<Object?>>{};
 
   Future<Object?> _once(String id, Future<Object?> Function() keep) async {
-    if (_keeping.length > 1000) _keeping.remove(_keeping.keys.first);
+    if (friendsDropWrite(_keeping.length)) _keeping.remove(_keeping.keys.first);
     try {
       return await (_keeping[id] ??= keep());
     } catch (_) {

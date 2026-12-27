@@ -8,7 +8,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_core/uplink_core.dart' show MoneyNo, StardustOn;
+import 'package:uplink_core/uplink_core.dart' show StardustOn;
 
 import '../app_core.dart';
 import '../l10n/words.dart';
@@ -137,18 +137,18 @@ class StardustV2 extends ChangeNotifier {
 
   /// Tells the core what the relay says of the account's Stardust.
   void _say({bool again = false}) {
-    final it = chain, said = it == null ? '' : core.stardustKept(it);
-    if (said == _said && !again) return;
-    _said = said;
+    final next = core.stardustAnnouncement(chain: chain, previous: _said, again: again);
+    if (next == null) return;
+    _said = next.said;
     _signIn();
-    unawaited(seat.running.stardustSaid(said));
-    if (it != null && it.wallet == null) unawaited(wallet.load());
+    unawaited(seat.running.stardustSaid(next.said));
+    if (next.loadWallet) unawaited(wallet.load());
     notifyListeners();
   }
 
   void _signIn() {
     final id = api.me;
-    if (id.isNotEmpty && id != _signedIn) {
+    if (core.stardustAccountChanged(id, _signedIn)) {
       unawaited(seat.running.signedIn(_signedIn = id));
       unawaited(seat.running.shopAccount(id));
     }
@@ -181,7 +181,7 @@ class StardustV2 extends ChangeNotifier {
     try {
       return await seat.money(what);
     } on MoneyFault catch (it) {
-      throw StardustSpendError.of(it.no == MoneyNo.stardust ? it.said : 'unreachable');
+      throw StardustSpendError.of(core.walletRelayFault(it.no) ? it.said : 'unreachable');
     }
   }
 
@@ -215,16 +215,7 @@ class StardustV2 extends ChangeNotifier {
     await this.wallet.load();
     _signIn();
     final what = (on: on, id: id, to: to, wallet: wallet, of: of, gigabytes: gigabytes);
-    try {
-      return StardustSpent(done: true, tx: await seat.money((it, number) => it.stardustSpend(number: number, what: what, count: count)));
-    } on MoneyFault catch (it) {
-      return switch (it.no) {
-        MoneyNo.owned => const StardustSpent(done: true, owned: true),
-        MoneyNo.underway => StardustSpent(done: false, tx: it.said),
-        MoneyNo.stardust => throw StardustSpendError.of(it.said),
-        _ => throw StardustSpendError.of('unreachable'),
-      };
-    }
+    return _receipt(() => seat.money((it, number) => it.stardustSpend(number: number, what: what, count: count)), shop: false);
   }
 
   /// On what terms the relay takes tips and paid first messages; null where it takes none, and until it is asked.
@@ -273,16 +264,23 @@ Future<StardustSpent> buyWithStardust(String item, int price, {StardustV2? v2, S
   s.watch();
   await s.wallet.load();
   s._signIn();
+  return _receipt(
+    () => s.seat.money((it, n) => it.shopBuy(number: n, item: item, price: price, owner: review.owner, own: review.wallet, chain: review.chain)),
+    shop: true,
+  );
+}
+
+Future<StardustSpent> _receipt(Future<String> Function() send, {required bool shop}) async {
+  core.MoneyNo? fault;
+  String said;
   try {
-    final tx = await s.seat.money<String>((it, n) => it.shopBuy(number: n, item: item, price: price, owner: review.owner, own: review.wallet, chain: review.chain));
-    return StardustSpent(done: true, tx: tx);
+    said = await send();
   } on MoneyFault catch (e) {
-    return switch (e.no) {
-      MoneyNo.owned => const StardustSpent(done: true, owned: true),
-      MoneyNo.underway => StardustSpent(done: false, tx: e.said),
-      MoneyNo.stardust => throw StardustSpendError.of(e.said == 'chain' ? 'moving' : e.said),
-      MoneyNo.changed => throw StardustSpendError('changed', 'The wallet or transfer changed. Review it again.'.t),
-      _ => throw StardustSpendError.of('unreachable'),
-    };
+    fault = e.no;
+    said = e.said;
   }
+  final result = core.stardustReceipt(shop: shop, fault: fault, said: said);
+  if (result.changed) throw StardustSpendError('changed', 'The wallet or transfer changed. Review it again.'.t);
+  if (result.error case final code?) throw StardustSpendError.of(code);
+  return StardustSpent(done: result.done, owned: result.owned, tx: result.tx);
 }

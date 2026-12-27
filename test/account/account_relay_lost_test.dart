@@ -49,7 +49,7 @@ class _RefusingHub extends Fake implements HubCarrier {
   @override
   Stream<Map<String, dynamic>> get handles => replies.stream;
   @override
-  Future<bool> alive({Duration within = const Duration(seconds: 5), bool rooms = false}) async => true;
+  Future<bool> alive({Duration? within, bool rooms = false}) async => true;
   @override
   bool sayHandles(Map<String, Object?> what) {
     expect(replies.hasListener, isTrue);

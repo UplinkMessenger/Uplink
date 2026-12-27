@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:uplink_core/uplink_core.dart';
-import 'package:uplink_crypto/crypto.dart' show NetCrypto;
 
 import 'helped_account.dart';
 import 'inbox_network.dart';
@@ -27,7 +26,7 @@ class Matrix extends HelpedAccount with LinkedPeople {
   LinkedService get there => .matrix;
 
   @override
-  InboxStep get step => state == .signedOut || state == .signingIn ? .credentials : .none;
+  InboxStep get step => matrixCredentials(state.name) ? .credentials : .none;
 
   /// This account's user id (@me:server), once signed in.
   String? get userId => myServiceId;
@@ -76,14 +75,13 @@ class Matrix extends HelpedAccount with LinkedPeople {
     } catch (e) {
       return _leave('This device wouldn\'t let Uplink listen for the browser: $e');
     }
-    final secret = NetCrypto.hex(NetCrypto.randomBytes(16)), token = _tokenAt(server, secret);
+    final plan = matrixRedirect(server.port), token = _tokenAt(server, plan.path);
     try {
-      final redirect = 'http://127.0.0.1:${server.port}/$secret';
-      await core.linkedSignInByBrowser(server: homeserver, redirect: redirect, plain: plain).catchError((_) {});
-      await until((it) => it.signing?.link.isNotEmpty ?? true);
+      await core.linkedSignInByBrowser(server: homeserver, redirect: plan.url, plain: plain).catchError((_) {});
+      await until((it) => matrixWaitDone(it.signing?.link));
       if (news?.signing?.link case final url?) {
         await open(url);
-        final got = await token.timeout(const Duration(minutes: 10), onTimeout: () => null);
+        final got = await token.timeout(Duration(milliseconds: plan.waitMs), onTimeout: () => null);
         if (got == null) {
           if (state == .signingIn) await _leave('Signing in with the browser didn\'t finish. Try again.');
           return;
@@ -101,17 +99,18 @@ class Matrix extends HelpedAccount with LinkedPeople {
   /// The login token that the browser brings to [server], where it comes to the [secret]; none once that is closed.
   static Future<String?> _tokenAt(HttpServer server, String secret) async {
     await for (final asked in server) {
-      final answer = asked.response, got = asked.uri.queryParameters['loginToken'] ?? '';
-      if (asked.uri.path != '/$secret') {
-        answer.statusCode = HttpStatus.notFound;
+      final answer = asked.response;
+      final result = matrixCallback(expected: secret, path: asked.uri.path, token: asked.uri.queryParameters['loginToken']);
+      answer.statusCode = result.status;
+      if (result.status == HttpStatus.notFound) {
         await answer.close();
         continue;
       }
-      final words = got.isEmpty ? 'Waiting for Matrix to sign you in…' : 'Signed in to Matrix. You can close this page and go back to Uplink.';
+      final words = result.token == null ? 'Waiting for Matrix to sign you in…' : 'Signed in to Matrix. You can close this page and go back to Uplink.';
       answer.headers.contentType = ContentType.html;
       answer.write('<!doctype html><meta charset="utf-8"><title>Uplink</title><p style="font:16px system-ui;margin:3em">$words</p>');
       await answer.close();
-      if (got.isNotEmpty) return got;
+      if (result.token case final token?) return token;
     }
     return null;
   }
@@ -157,10 +156,10 @@ class Matrix extends HelpedAccount with LinkedPeople {
 
   // Which kind of thing a room's newest message has is not told.
   @override
-  String snippetOf(LinkedChat c) => !c.invite && c.kind == .file ? 'Attachment' : super.snippetOf(c);
+  String snippetOf(LinkedChat c) => matrixAttachment(c.invite, c.kind == .file) ? 'Attachment' : super.snippetOf(c);
 
   @override
-  String senderOf(LinkedMessage m) => m.name.isEmpty ? m.from : m.name;
+  String senderOf(LinkedMessage m) => matrixSender(m.name, m.from);
 
   /// Matrix keeps threads (m.thread) in any room, beside its replies: a reply quotes in the room, a thread is apart.
   @override
@@ -197,9 +196,15 @@ class Matrix extends HelpedAccount with LinkedPeople {
 
   @override
   Future<String?> chatWith(InboxContact contact) async {
-    if (contact.id.startsWith('@')) return super.chatWith(contact);
     final chat = chatById(contact.id);
-    if (chat == null || state != .ready || chat.group || chat.stranger || hiddenFromDirectory.contains(chat.id)) return null;
-    return directContact(chat)?.key == contact.key ? chat.id : null;
+    final destination = matrixDestination((
+      id: contact.id, ready: state == .ready, room: chat?.group == true, stranger: chat?.stranger == true,
+      hidden: hiddenFromDirectory.contains(contact.id), same: chat != null && directContact(chat)?.key == contact.key,
+    ));
+    return switch (destination) {
+      .start => await super.chatWith(contact),
+      .open => chat!.id,
+      .refuse => null,
+    };
   }
 }

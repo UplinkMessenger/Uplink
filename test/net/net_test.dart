@@ -269,6 +269,11 @@ void main() {
       await expectLater(sms.send(const Peer(id: 'x', address: '@maya'), Uint8List(10)), throwsA(isA<CarrierError>()));
       await sms.send(const Peer(id: 'x', address: '+15550002222'), Uint8List(10));
       expect(bridge.to, ['+15550002222']);
+      expect((sms.traits.maxPacket, sms.traits.maxParts, sms.traits.metered, sms.traits.live, sms.traits.wakes), (133, 6, true, false, true));
+      const phone = Peer(id: 'x', address: '+15550002222');
+      await sms.send(phone, Uint8List(133));
+      await expectLater(sms.send(phone, Uint8List(134)), throwsA(isA<CarrierError>()));
+      expect(bridge.to, ['+15550002222', '+15550002222'], reason: 'oversized packets do not reach the phone');
       await sms.stop();
     });
   });

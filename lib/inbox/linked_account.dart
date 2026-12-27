@@ -311,8 +311,9 @@ abstract class LinkedAccount extends InboxNetwork {
   @protected
   Future<bool> untilSignedIn() async {
     await until((it) => it.signing == null);
-    if (_state == .signingIn) _state = .signedOut;
-    return _state == .ready && news?.why == null;
+    final result = linkedLoginEnd(_state, news?.why != null);
+    _state = result.view;
+    return result.accepted;
   }
 
   Completer<void>? _next;
@@ -353,7 +354,7 @@ abstract class LinkedAccount extends InboxNetwork {
   Future<void> signOut() async {
     signOutWaits = true;
     await letGo();
-    _state = isThere ? InboxState.signedOut : InboxState.unavailable;
+    _state = linkedAfterLogout(isThere);
     _error = null;
     notifyListeners();
   }
@@ -366,14 +367,21 @@ abstract class LinkedAccount extends InboxNetwork {
   /// next one is.
   @protected
   Future<void> letGo() async {
-    _files.clear();
     final app = _app ?? listStore, wasUp = isUp;
     if (app != null) await takeUp(app);
     if (isUp) {
-      final end = await does((core, on, number) {
-        Future<void> out() => core.linkedSignOut(on, number);
-        // The core that failed has begun again, and is told again.
-        return out().onError((_, _) => out());
+      final end = await does((core, on, number) async {
+        var attempts = 0;
+        while (true) {
+          attempts++;
+          try {
+            await core.linkedSignOut(on, number);
+            return;
+          } catch (_) {
+            // Only a failed turn can be retried, and only on the same account.
+            if (!linkedResubmitSignOut(inCore(core) == on && identical(_seat?._accounts[on], this), attempts)) rethrow;
+          }
+        }
       });
       if (end.refusal == null) signOutWaits = false;
       if (!wasUp) await putDown();
@@ -403,18 +411,17 @@ abstract class LinkedAccount extends InboxNetwork {
   void _show(LinkedNews it) {
     final had = news, was = _state;
     news = it;
-    if ((had?.leaving ?? false) && !it.leaving) signOutWaits = false;
-    _state = switch (it.standing) {
-      .ready => .ready,
-      .signedOut => it.signing == null ? .signedOut : .signingIn,
-      // What it was signed in to still shows, until it is known better.
-      .away => unsaid,
-    };
+    final transition = linkedTransition(
+      change: (network: there!, previous: was, standing: it.standing, signing: it.signing != null, connected: _helper != null),
+      wasLeaving: had?.leaving ?? false, leaving: it.leaving,
+    );
+    if (transition.clearMarker) signOutWaits = false;
+    _state = transition.view;
     final wrong = (it.why, it.trouble), isNews = wrong != _wrong;
     _wrong = wrong;
     if (isNews) _error = wordsOf(it.why, it.trouble);
     if (_state != was) {
-      if (_state == .ready) _error = null;
+      if (transition.clearError) _error = null;
       // Whether a chat can be written in goes by it.
       touch();
     }
@@ -441,9 +448,6 @@ abstract class LinkedAccount extends InboxNetwork {
   });
 
   /// How it stands while its helper has not said.
-  @protected
-  InboxState get unsaid => _state == .signingIn ? .signedOut : _state;
-
   /// Why it is not signed in, or what went wrong last, in the helper's own [words] where it had any.
   @protected
   String? wordsOf(LinkedTrouble? why, String? words) => switch (why) {
@@ -708,17 +712,17 @@ abstract class LinkedAccount extends InboxNetwork {
   /// Sends text: its bubble is shown at once as "sending", then takes the service's id and time, or is marked failed.
   @protected
   Future<void> post(String chatId, LinkedWords words) async {
-    if (words.text.trim().isEmpty || _state != .ready) return sendFailed();
+    if (!linkedCanPost(_state, words.text)) return sendFailed();
     final end = await does((core, on, number) => core.linkedSend(network: on, number: number, chat: chatId, words: words));
-    switch (end.refusal) {
-      case null:
+    switch (linkedPostResult(end.refusal)) {
+      case .sent:
         return;
-      case .chatGone || .messageGone || .unknown:
+      case .reject:
         went(end);
-      case .away || .late:
+      case .report:
         _error = end.refusal == .late ? tooLate : notThere;
         notifyListeners();
-      case _:
+      case .failed:
     }
     sendFailed();
   }
@@ -727,7 +731,7 @@ abstract class LinkedAccount extends InboxNetwork {
   bool get canSendFiles => true;
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
-    if (_state != .ready) return sendFailed();
+    if (!linkedCanPost(_state, null)) return sendFailed();
     for (final step in transfers(paths, wordsWith(caption), voice: voice)) {
       try {
         went(await sendFile(chatId, step, sticker: sticker));
@@ -754,7 +758,7 @@ abstract class LinkedAccount extends InboxNetwork {
     if (copying == null) return end;
     if (end.chat case final chat?) {
       // Whoever sends a file may delete it afterwards.
-      if (!await copying) _showItself(file, chat);
+      if (!await copying && !_isDisposed && isUp) tell(core.linkedCopyFailed(network: there!, chat: chat, file: file));
     } else {
       // The service says it back by itself, or it did not go.
       copying.then((_) => File(file.kept).delete()).ignore();
@@ -773,14 +777,6 @@ abstract class LinkedAccount extends InboxNetwork {
   }
 
   /// The bubble of a [file] sent in [chat] has the file itself, as no copy could be made.
-  void _showItself(LinkedFile file, String chat) {
-    if (_isDisposed) return;
-    for (final it in messagesOf(chat).expand((m) => m.media)) {
-      if (it.path == file.kept) tell(core.linkedFileHere(network: there!, file: it.fileId, path: file.path));
-    }
-  }
-
-  /// An error as the person is shown it: the helper's own words where it gave them.
   @protected
   static String saidBy(Object e) => switch (e) { StateError(:final message) => message, UnsupportedError(message: final message?) => message, _ => '$e' };
 
@@ -799,7 +795,7 @@ abstract class LinkedAccount extends InboxNetwork {
   /// Says why nothing came of it, where the core has not said so itself.
   @protected
   void didOrSay(LinkedEnd end) {
-    if (end.refusal != .away && end.refusal != .late) return;
+    if (linkedPostResult(end.refusal) != .report) return;
     _error = end.refusal == .late ? tooLate : notThere;
     notifyListeners();
   }
@@ -811,27 +807,19 @@ abstract class LinkedAccount extends InboxNetwork {
   @override
   Future<String?>? bring(int fileId) => fileOf(fileId);
 
-  final _files = <int, String>{};
-
-  /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn,
-  /// lib/ui/inbox/inbox_ui.dart), the one download is waited for.
   final _fetching = <int, Future<String?>>{};
 
   @override
-  Future<String?> fileOf(int fileId) async {
-    // A block, not an arrow: remove's value is this very future, which whenComplete would wait for, forever.
-    return _files[fileId] ?? await (_fetching[fileId] ??= _fetch(fileId).whenComplete(() {
-      _fetching.remove(fileId);
-    }));
-  }
+  Future<String?> fileOf(int fileId) =>
+      _fetching[fileId] ??= _fetch(fileId).whenComplete(() { _fetching.remove(fileId); });
 
-  /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     if (!isUp) return null;
     final place = await core.linkedFile(there!, fileId);
     if (place == null) return null;
     if (place.local case final local? when File(local).existsSync()) return isHere(fileId, local);
-    final path = '$dir/files/${place.name}', here = File(path);
+    final files = linkedDestinationFiles(network: there!, dir: dir, name: place.name);
+    final path = files.path, here = File(path);
     final plan = linkedDownload(network: there!, size: place.size, present: here.existsSync() ? here.lengthSync() : null);
     if (plan.found) {
       await markFoundFile(path);
@@ -839,7 +827,7 @@ abstract class LinkedAccount extends InboxNetwork {
     }
     if (plan.discard) await here.delete().catchError((_) => here);
     await here.parent.create(recursive: true);
-    final came = plan.partial ? File('$path.part') : here;
+    final came = File(files.incoming);
     final end = await does((core, on, number) => core.linkedBring(network: on, number: number, file: fileId, path: came.path));
     if (end.refusal == null) return brought(fileId, came, path);
     if (plan.partial) came.delete().ignore();
@@ -852,8 +840,10 @@ abstract class LinkedAccount extends InboxNetwork {
       _ => _error,
     };
     _wrong = (_wrong.$1, orNull(end.words));
-    for (final MapEntry(key: chat, value: all) in _messages.entries) {
-      if (all.any((m) => m.media.any((a) => a.fileId == fileId))) touch(chat);
+    if (isUp) {
+      for (final chat in await core.linkedFileChats(there!, fileId)) {
+        touch(chat);
+      }
     }
     return null;
   }
@@ -868,7 +858,6 @@ abstract class LinkedAccount extends InboxNetwork {
 
   @protected
   Future<String> isHere(int fileId, String path) async {
-    _files[fileId] = path;
     if (isUp) await core.linkedFileHere(network: there!, file: fileId, path: path);
     return path;
   }

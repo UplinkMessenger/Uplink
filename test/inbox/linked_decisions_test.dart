@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -18,14 +19,20 @@ class _Archive extends AccountHelper {
   @override
   WorkspaceChannel channelOf(String chatId) =>
       WorkspaceChannel(chatId: chatId, name: chatId, member: true, canStartThread: true, canStartPrivateThread: true, announce: chatId == 'news', archived: chatId == 'old');
+  final requests = <Object?>[];
+
   @override
-  Future<Object?> ask(String op, [Map<String, Object?> args = const {}]) async => {
-    'threads': [
-      for (final (id, parent, hidden) in [('2', '3', false), ('12x', '3', false), ('4', '3', true), ('5', '6', false)])
-        {'id': id, 'parent': parent, 'private': hidden, 'archived': true, 'kind': 'thread'},
-    ],
-    'next': '2',
-  };
+  Future<String> askLine(String op, String args) async {
+    expect(op, 'archived_threads');
+    requests.add(jsonDecode(args));
+    return jsonEncode({
+      'threads': [
+        for (final (id, parent, hidden) in [('2', '3', false), ('12x', '3', false), ('4', '3', true), ('5', '6', false)])
+          {'id': id, 'parent': parent, 'private': hidden, 'archived': true, 'kind': 'thread'},
+      ],
+      'next': '2',
+    });
+  }
 }
 
 void main() {
@@ -44,6 +51,12 @@ void main() {
     final hidden = await n.archivedThreads('guild:1:3', epoch: 0, private: true);
     expect((public.threads.single['id'], hidden.threads.single['id'], public.next), ('2', '4', '2'));
     await expectLater(n.archivedThreads('guild:1:3', epoch: 0, cursor: '2'), throwsStateError);
+    const scope = {'team': '1', 'actor': '7', 'to': 'guild:1:3'};
+    expect(n.requests, [
+      {...scope, 'private': false},
+      {...scope, 'private': true},
+      {...scope, 'private': false, 'cursor': '2'},
+    ]);
   });
 
   test('a roster keeps the last match, excludes bots and never becomes the address book', () async {
