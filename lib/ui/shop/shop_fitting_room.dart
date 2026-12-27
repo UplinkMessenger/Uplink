@@ -4,13 +4,8 @@ part of 'shop_page.dart';
 
 Color _onAccent(Color color) => color.computeLuminance() > .18 ? const Color(0xff101117) : const Color(0xffffffff);
 
-int _total(List<Cosmetic> items) {
-  final held = Me.instance.held;
-  return items.fold(0, (cost, c) => cost + (c.openTo(held) ? 0 : c.price!));
-}
-
-// The app bar abbreviates large balances. Show every digit at checkout.
-String _exactCount(int n) => n < 10000 ? soulsCount(n) : '${_exactCount(n ~/ 1000)},${(n % 1000).toString().padLeft(3, '0')}';
+int _total(List<Cosmetic> items) => _page(selection: items).total;
+String _exactCount(int n) => core.moneyGrouped(value: '$n', places: 0, most: 0);
 
 class _Price extends StatelessWidget {
   const _Price(this.amount, {this.textKey, this.ink});
@@ -45,14 +40,18 @@ class _Price extends StatelessWidget {
 
 /// Show what the initial price buys. The detail view still showcases the
 /// fully upgraded piece and explains each additional level.
-Cosmetics _preview(List<Cosmetic> items) {
+Cosmetics _preview(List<Cosmetic> items) => _lookOf(items, preview: true);
+Cosmetics _lookOf(List<Cosmetic> items, {required bool preview, bool remove = false}) {
   final me = Me.instance;
-  var preview = me.cosmetics;
-  for (final c in items) {
-    final id = c.openTo(me.held) ? me.wornIdOf(c) : c.wornId(picked: [for (final ch in c.choices) ch.options.first.$1]);
-    preview = preview.withKind(c.kind, id);
-  }
-  return preview;
+  final text = core.shopLook(
+    worn: jsonEncode(me.cosmetics.toJson()),
+    choices: me.choicesText,
+    held: me.held,
+    items: [for (final c in items) c.shopId],
+    preview: preview,
+    remove: remove,
+  );
+  return text == null ? me.cosmetics : Cosmetics.fromJson(jsonDecode(text)) ?? me.cosmetics;
 }
 
 class _TryOn extends StatelessWidget {

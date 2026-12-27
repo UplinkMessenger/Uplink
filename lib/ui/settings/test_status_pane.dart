@@ -12,6 +12,7 @@ library;
 
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -33,9 +34,13 @@ String testStatusSummary(SettingsModel m) {
   final status = TestStatusStore.instance.status;
   if (status == null) return ['End-to-end tests'.t, 'Unit tests'.t].join(' · ');
   final suites = [?status.e2e, ?status.unit];
-  if (suites.isEmpty) return 'Not run yet'.t;
-  final failed = suites.fold(0, (n, s) => n + s.tally.failed), passed = suites.fold(0, (n, s) => n + s.tally.passed);
-  return [if (failed > 0) '{n} failed'.tf({'n': failed}), '{n} passed'.tf({'n': passed})].join(' · ');
+  final summary = core.diagnosticsTests([for (final s in suites) s.tally.passed], [for (final s in suites) s.tally.failed]);
+  if (!summary.ran) return 'Not run yet'.t;
+  final failed = summary.failed, passed = summary.passed;
+  return [
+    if (failed > 0) '{n} failed'.tf({'n': failed}),
+    '{n} passed'.tf({'n': passed}),
+  ].join(' · ');
 }
 
 /// The page's cards: the last runs, then the end-to-end suite's areas and the unit tests'. Each is drawn again once the
@@ -130,9 +135,12 @@ Widget _suiteCard(TestSuite? suite, String title) {
 
 /// How long something took: minutes, seconds, or milliseconds under a second.
 String testTook(int ms) {
-  if (ms >= 60000) return '{n} min'.tf({'n': (ms / 60000).round()});
-  if (ms >= 1000) return '{n} seconds'.tf({'n': ms >= 10000 ? (ms / 1000).round() : (ms / 1000).toStringAsFixed(1)});
-  return '{ms} ms'.tf({'ms': ms});
+  final time = core.diagnosticsTime(ms);
+  return switch (time.units) {
+    core.TestTimeUnit.minutes => '{n} min'.tf({'n': time.value}),
+    core.TestTimeUnit.seconds => '{n} seconds'.tf({'n': time.value}),
+    core.TestTimeUnit.milliseconds => '{ms} ms'.tf({'ms': time.value}),
+  };
 }
 
 /// [tally]'s three counts in words, for a screen reader: what a bar says.
@@ -486,4 +494,3 @@ class _TestRow extends StatelessWidget implements PaneRow {
     );
   }
 }
-

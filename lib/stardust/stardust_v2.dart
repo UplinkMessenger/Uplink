@@ -148,7 +148,10 @@ class StardustV2 extends ChangeNotifier {
 
   void _signIn() {
     final id = api.me;
-    if (id.isNotEmpty && id != _signedIn) unawaited(seat.running.signedIn(_signedIn = id));
+    if (id.isNotEmpty && id != _signedIn) {
+      unawaited(seat.running.signedIn(_signedIn = id));
+      unawaited(seat.running.shopAccount(id));
+    }
   }
 
   @override
@@ -260,20 +263,26 @@ class StardustV2 extends ChangeNotifier {
   }
 }
 
-/// Buys [item] with Stardust for [price]: by signature where the chain is the only ledger, else the relay's own way
-/// (Me.buy). Throws a [MeError] or a [StardustSpendError] saying why where it didn't go.
-Future<StardustSpent> buyWithStardust(String item, int price, {StardustV2? v2}) async {
+/// The account and wallet shown with the price. The core checks all three again when buying.
+typedef ShopReview = ({String owner, String? wallet, bool chain});
+ShopReview shopReview(StardustV2 s) => (owner: s.api.me, wallet: s.wallet.own?.address, chain: s.on);
+
+Future<StardustSpent> buyWithStardust(String item, int price, {StardustV2? v2, ShopReview? shown}) async {
   final s = v2 ?? StardustV2.instance;
-  if (s.on) return s.buy(item, price);
+  final review = shown ?? shopReview(s);
+  s.watch();
+  await s.wallet.load();
+  s._signIn();
   try {
-    await s.me.buy(item);
-    return const StardustSpent(done: true);
-  } on MeError catch (e) {
-    // The relay went over to the chain before its souls message said so: asked for it, and tried again once it comes.
-    if (e.code == 'chain') {
-      s.me.askSouls();
-      throw StardustSpendError.of('moving');
-    }
-    rethrow;
+    final tx = await s.seat.money<String>((it, n) => it.shopBuy(number: n, item: item, price: price, owner: review.owner, own: review.wallet, chain: review.chain));
+    return StardustSpent(done: true, tx: tx);
+  } on MoneyFault catch (e) {
+    return switch (e.no) {
+      MoneyNo.owned => const StardustSpent(done: true, owned: true),
+      MoneyNo.underway => StardustSpent(done: false, tx: e.said),
+      MoneyNo.stardust => throw StardustSpendError.of(e.said == 'chain' ? 'moving' : e.said),
+      MoneyNo.changed => throw StardustSpendError('changed', 'The wallet or transfer changed. Review it again.'.t),
+      _ => throw StardustSpendError.of('unreachable'),
+    };
   }
 }

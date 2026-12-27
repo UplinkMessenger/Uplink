@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -193,14 +194,7 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
 }
 
 /// 1234 as "1,234", 12 500 as "12.5k".
-String soulsCount(int n) {
-  if (n >= 10000) {
-    final k = n / 1000;
-    return '${k >= 100 ? k.round() : (k * 10).round() / 10}k'.replaceAll('.0k', 'k');
-  }
-  final s = '$n';
-  return s.length > 3 ? '${s.substring(0, s.length - 3)},${s.substring(s.length - 3)}' : s;
-}
+String soulsCount(int n) => core.stardustCount(n);
 
 /// The count of souls with its flame, round like the top bar's other buttons, beside Share feedback. A press says
 /// what souls are. Souls given while the app is open are said as they come.

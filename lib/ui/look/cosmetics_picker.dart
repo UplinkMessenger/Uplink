@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -25,6 +26,11 @@ import '../../store_build.dart';
 
 /// Profile › Look (GMFB-34): what your profile wears, each kind a row opening its pieces, with how you look now at the
 /// top: your face dressed, your name in its effect, over your banner.
+List<Cosmetic> _listed(CosmeticKind kind,Me me) {
+  final catalog={for(final p in CosmeticCatalog.all)p.shopId:p};
+  return [for(final item in core.shopPicker(kind:kind.wire,held:me.held,store:StoreBuild.on)) ?catalog[item]];
+}
+
 class CosmeticsSection extends StatelessWidget {
   const CosmeticsSection({super.key});
 
@@ -204,7 +210,7 @@ class CosmeticPickerScreen extends StatelessWidget implements UsagePage {
           // Every piece anyone may wear and those of the packs this person has been given, the packs' first; then the
           // pieces of packs they haven't, locked.
           // In the App Store build only what is yours or a pack's: nothing in the shop it hasn't (lib/store_build.dart).
-          final pieces = [for (final p in CosmeticCatalog.listed(kind, me.held)) if (!StoreBuild.on || p.openTo(me.held) || p.price == null) p];
+          final pieces = _listed(kind,me);
           final wide = kind == CosmeticKind.banner || kind == CosmeticKind.name || kind == CosmeticKind.nameplate;
           // A banner can be a picture of your own (GMFB-34), its tile after None; not in a browser, which can't choose
           // a picture yet. While one is worn no ready-made banner is ringed: pressing one takes its place.
@@ -357,7 +363,7 @@ class _LookAsideState extends State<LookAside> {
                 final sections = <Widget>[];
                 for (final kind in LookAside.order) {
                   if (!CosmeticKind.worn.contains(kind)) continue;
-                  final listed = CosmeticCatalog.listed(kind, me.held);
+                  final listed = _listed(kind,me);
                   final pieces = [for (final p in listed) if (p.openTo(me.held)) p];
                   if (pieces.length < listed.length) more = true;
                   final own = kind == CosmeticKind.banner && !Sms.browser;
@@ -558,13 +564,15 @@ class LevelPanel extends StatelessWidget {
     final t = context.tokens;
     final me = Me.instance;
     final p = piece;
-    final level = p.levelIn(me.held);
-    final price = p.priceOfLevel(level);
-    final picked = me.choicesFor(p);
+    final plan = me.shopLevel(p);
+    if (plan == null) return const SizedBox.shrink();
+    final level = plan.level, price = plan.nextPrice, picked = plan.picked;
     final adds = levelAdds(p, level + 1);
     Future<void> choose(int i, String option) async {
-      await me.setChoicesFor(p, [for (var j = 0; j < picked.length; j++) j == i ? option : picked[j]]);
-      if (p.isWorn(me.cosmetics.of(p.kind))) await wear(me.cosmetics.withKind(p.kind, me.wornIdOf(p)));
+      final next = me.shopLevel(p, key: p.choices[i].key, value: option);
+      if (next == null) return;
+      await me.setChoicesFor(p, next.picked);
+      if (next.worn) await wear(me.cosmetics.withKind(p.kind, next.wearAs));
     }
 
     return Container(
@@ -592,7 +600,7 @@ class LevelPanel extends StatelessWidget {
         for (var i = 0; i < p.choices.length; i++)
           Unfold(
             from: Alignment.topCenter,
-            child: level < p.choices[i].from ? null : Padding(
+            child: !plan.options[i] ? null : Padding(
               padding: EdgeInsets.only(top: t.space(3)),
               child: Row(children: [
                 SizedBox(width: t.lenOf('4rem'), child: Text(_choiceLabel(p.choices[i]), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-2')))),

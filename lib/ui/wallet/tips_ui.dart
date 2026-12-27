@@ -140,13 +140,15 @@ class _TipScreenState extends State<TipScreen> {
 
   String? get _why {
     final h = _v2.hold;
-    if (h == null) return _asked ? 'Tips aren\'t taken on this relay yet.'.t : 'Asking the relay…'.t;
-    final n = _n;
-    if (_have < 1) return 'You have no stardust to tip yet.'.t;
-    if (n == null || n < h.leastTip) return 'Say how much stardust to tip.'.t;
-    if (n > h.mostTip) return 'Up to {n} stardust a tip.'.tf({'n': '${h.mostTip}'});
-    if (n > _have) return 'You have {n} stardust.'.tf({'n': soulsCount(_have)});
-    return null;
+    return switch (core.tipProblem(hold: h, asked: _asked, have: _have, count: _n ?? 0)) {
+      core.SpendProblem.off => "Tips aren't taken on this relay yet.".t,
+      core.SpendProblem.asking => 'Asking the relay…'.t,
+      core.SpendProblem.empty => 'You have no stardust to tip yet.'.t,
+      core.SpendProblem.amount => 'Say how much stardust to tip.'.t,
+      core.SpendProblem.tooMany => 'Up to {n} stardust a tip.'.tf({'n': '${h!.mostTip}'}),
+      core.SpendProblem.tooMuch => 'You have {n} stardust.'.tf({'n': soulsCount(_have)}),
+      _ => null,
+    };
   }
 
   Future<void> _tip() async {

@@ -2,6 +2,7 @@
 /// JSON, alone or in a zip with their pictures and files, as the person chooses, and saved where they say.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -31,7 +32,7 @@ Future<void> exportTexts(BuildContext context, int thread, String title, List<Pe
   }
   final kept = [for (final m in all) if (m.notice == null) m];
   // A picture or file with no name of its own goes by its kind: "attachment 12.jpeg".
-  String nameOf(Attachment a) => a.name ?? 'attachment ${a.id}.${a.type.split('/').last.split(';').first}';
+  String nameOf(Attachment a) => core.exportAttachment(name: a.name, id: a.id, mime: a.type);
   final lines = <ExportLine>[
     for (final m in kept)
       (
@@ -67,15 +68,16 @@ Future<void> exportSpace(BuildContext context, HangoutRoom room) {
 /// JSON, and where any message has [files] and this is not a browser, either with them in a zip. Says so instead
 /// where there is nothing to export or the device can't save files.
 Future<void> _choose(BuildContext context, String title, List<ExportLine> lines, List<ExportFile> files, {String? where}) async {
-  if (lines.isEmpty) {
+  final plan = core.exportPlan(messages: lines.length, files: files.length, web: kIsWeb, saves: FilePlatform.canSave);
+  if (plan.empty) {
     toast(context, 'There\'s nothing to export yet');
     return;
   }
-  if (!FilePlatform.canSave) {
+  if (!plan.canSave) {
     toast(context, 'This device can\'t save files yet');
     return;
   }
-  final withFiles = files.isNotEmpty && !kIsWeb;
+  final withFiles = plan.withFiles;
   final count = files.length == 1 ? '1 picture or file' : '${files.length} pictures and files';
   await showChoices(context, title: 'Export $title', choices: [
     Choice('Markdown', Lucide.fileText, () => _save(context, title, lines, where: where), hint: 'One file of plain text any app opens.'),

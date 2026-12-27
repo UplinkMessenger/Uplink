@@ -4,7 +4,7 @@ import 'dart:io';
 import '../platform_info.dart';
 import 'dart:typed_data';
 
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../net/hub_carrier.dart' show NetSigner;
 import '../web/http.dart' show pageHttp;
 
@@ -92,7 +92,7 @@ class FeedbackError implements Exception {
 
 /// Whether a relay's answer says it takes no feedback at all: none set up there (503, services/relay/lib/feedback.dart), or a
 /// relay from before it took any (404).
-bool feedbackNotTaken(FeedbackError e) => e.status == 503 || e.status == 404;
+bool feedbackNotTaken(FeedbackError e) => core.feedbackAnswer(e.status, Uint8List(0)).retry;
 
 /// Sends feedback by [send] to the relay in use ([hubUrl]) and, where that is a relay of someone's own that takes none
 /// ([feedbackNotTaken]), to Uplink's ([ours]) instead: the feedback is about the app, and on a relay with no
@@ -103,19 +103,14 @@ Future<String> sendFeedbackOrOurs({required String hubUrl, required String ours,
   try {
     return await send(hubUrl);
   } on FeedbackError catch (e) {
-    if (!mayLeave || hubUrl == ours || !feedbackNotTaken(e)) rethrow;
+    if (!core.feedbackRetry(status: e.status, hub: hubUrl, ours: ours, mayLeave: mayLeave)) rethrow;
     return send(ours);
   }
 }
 
 /// Where feedback goes on the relay at [hubUrl]: the same server, `/feedback` in place of `/hub` (as FilesApi.baseFor
 /// finds `/files`).
-Uri feedbackUrlFor(String hubUrl) {
-  final u = Uri.parse(hubUrl.trim());
-  final segments = [...u.pathSegments.where((s) => s.isNotEmpty)];
-  if (segments.isNotEmpty && segments.last == 'hub') segments.removeLast();
-  return u.replace(scheme: u.scheme == 'ws' ? 'http' : (u.scheme == 'wss' ? 'https' : u.scheme), pathSegments: [...segments, 'feedback'], query: null, fragment: null);
-}
+Uri feedbackUrlFor(String hubUrl) => Uri.parse(core.feedbackUrl(hubUrl) ?? (throw FeedbackError('Check the relay address.')));
 
 /// How feedback reaches the relay in a browser: the page's own fetch (lib/web/http.dart), or a test's.
 typedef FeedbackTransport = Future<({int status, Map<String, String> headers, Uint8List body})> Function(String method, Uri url, Map<String, String> headers, List<int> body, {required int most});
@@ -124,44 +119,44 @@ typedef FeedbackTransport = Future<({int status, Map<String, String> headers, Ui
 /// the ticket's id the relay answers ("GMFB-12"). Throws a [FeedbackError] with the relay's words otherwise. With
 /// dart:io's HttpClient ([client]), or in a browser, which hasn't got it, with the page's own fetch ([transport]).
 Future<String> sendFeedback(FeedbackReport r, {required NetSigner signer, required String hubUrl, HttpClient? client, FeedbackTransport? transport}) async {
-  final shots = r.shots;
-  if (shots.length > FeedbackReport.mostShots) throw FeedbackError('Up to ${FeedbackReport.mostShots} screenshots go with feedback.');
-  if (shots.any((s) => s.bytes.length > FeedbackReport.shotMost)) throw FeedbackError('A screenshot is larger than 3 MB.');
-  final text = r.text.trim();
-  if (text.isEmpty) throw FeedbackError('Say what happened first.');
-  if (text.length > FeedbackReport.textMost) throw FeedbackError('That\'s more than ${FeedbackReport.textMost} characters.');
-  final body = utf8.encode(jsonEncode(r.toJson()));
-  if (body.length > FeedbackReport.bodyMost) throw FeedbackError('The screenshots are too large together.');
-  final url = feedbackUrlFor(hubUrl);
+  final time = DateTime.now().millisecondsSinceEpoch;
+  final request = await core.feedbackRequest(
+    hub: hubUrl,
+    time: time,
+    form: (
+      kind: r.type.wire,
+      title: r.title,
+      text: r.text,
+      username: r.username,
+      platform: r.platform,
+      version: r.version,
+      shots: [for (final shot in r.shots) (name: shot.name, mime: shot.mime, bytes: shot.bytes)],
+    ),
+  );
+  if (request.problem case final problem?) {
+    throw FeedbackError(switch (problem) {
+      core.FeedbackProblem.tooManyShots => 'Up to ${FeedbackReport.mostShots} screenshots go with feedback.',
+      core.FeedbackProblem.shotTooLarge => 'A screenshot is larger than 3 MB.',
+      core.FeedbackProblem.empty => 'Say what happened first.',
+      core.FeedbackProblem.tooLong => "That's more than ${FeedbackReport.textMost} characters.",
+      core.FeedbackProblem.tooLarge => 'The screenshots are too large together.',
+      core.FeedbackProblem.noRelay => 'Check the relay address.',
+    });
+  }
+  final url = Uri.parse(request.url), body = request.body;
+  final signature = Uint8List.fromList(await signer.sign(request.words));
+  final headers = (jsonDecode(core.feedbackHeaders(key: signer.publicKey, time: time, signature: signature)) as Map).cast<String, String>();
   final page = transport ?? (client == null && PlatformInfo.isWeb ? pageHttp : null);
-  if (page != null) return _sendFromPage(page, url, body, signer);
+  if (page != null) return _sendFromPage(page, url, body, headers);
   final http = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 15));
   try {
     final req = await http.postUrl(url);
-    // Signed over what the relay sees: the method, the path, the time and the body's hash.
-    final time = DateTime.now().millisecondsSinceEpoch;
-    final sha = NetCrypto.hex(NetCrypto.sha256(body));
-    final sig = await signer.sign(utf8.encode('ghost-feedback v1\nPOST\n${url.path}\n$time\n$sha'));
-    req.headers
-      ..contentType = ContentType.json
-      ..set('x-ghost-key', base64Encode(signer.publicKey))
-      ..set('x-ghost-time', '$time')
-      ..set('x-ghost-sig', base64Encode(sig));
+    headers.forEach(req.headers.set);
     req.contentLength = body.length;
     req.add(body);
     final res = await req.close().timeout(const Duration(seconds: 60));
-    final words = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 30));
-    Map<String, dynamic> m;
-    try {
-      m = (jsonDecode(words) as Map).cast<String, dynamic>();
-    } catch (_) {
-      m = {};
-    }
-    if (res.statusCode >= 300 || m['ok'] != true) {
-      final said = m['error'];
-      throw FeedbackError(said is String && said.trim().isNotEmpty ? said : 'The server said ${res.statusCode}.', status: res.statusCode);
-    }
-    return '${m['id'] ?? ''}';
+    final bytes = await res.fold(BytesBuilder(copy: false), (b, piece) => b..add(piece)).timeout(const Duration(seconds: 30));
+    return _answer(res.statusCode, bytes.takeBytes());
   } on FeedbackError {
     rethrow;
   } on SocketException {
@@ -180,33 +175,19 @@ Future<String> sendFeedback(FeedbackReport r, {required NetSigner signer, requir
 /// [body] to [url] from a page, signed as [sendFeedback] signs it: the ticket's id, or the relay's words as a
 /// [FeedbackError]. No answer, or one the browser won't let the page read (the relay not letting this page's address,
 /// GHOST_APP_ORIGIN), is "couldn't reach".
-Future<String> _sendFromPage(FeedbackTransport send, Uri url, List<int> body, NetSigner signer) async {
-  final time = DateTime.now().millisecondsSinceEpoch;
-  final sha = NetCrypto.hex(NetCrypto.sha256(body));
-  final sig = await signer.sign(utf8.encode('ghost-feedback v1\nPOST\n${url.path}\n$time\n$sha'));
+Future<String> _sendFromPage(FeedbackTransport send, Uri url, List<int> body, Map<String, String> headers) async {
   final ({int status, Map<String, String> headers, Uint8List body}) res;
   try {
-    res = await send(
-      'POST',
-      url,
-      {'content-type': 'application/json; charset=utf-8', 'x-ghost-key': base64Encode(signer.publicKey), 'x-ghost-time': '$time', 'x-ghost-sig': base64Encode(sig)},
-      body,
-      most: 64 * 1024,
-    ).timeout(const Duration(seconds: 90));
+    res = await send('POST', url, headers, body, most: 64 * 1024).timeout(const Duration(seconds: 90));
   } on TimeoutException {
-    throw FeedbackError('The server didn\'t answer. Try again in a moment.');
+    throw FeedbackError("The server didn't answer. Try again in a moment.");
   } catch (_) {
-    throw FeedbackError('Couldn\'t reach the server. Check your connection and try again.');
+    throw FeedbackError("Couldn't reach the server. Check your connection and try again.");
   }
-  Map<String, dynamic> m;
-  try {
-    m = (jsonDecode(utf8.decode(res.body)) as Map).cast<String, dynamic>();
-  } catch (_) {
-    m = {};
-  }
-  if (res.status >= 300 || m['ok'] != true) {
-    final said = m['error'];
-    throw FeedbackError(said is String && said.trim().isNotEmpty ? said : 'The server said ${res.status}.', status: res.status);
-  }
-  return '${m['id'] ?? ''}';
+  return _answer(res.status, res.body);
+}
+
+String _answer(int status, Uint8List bytes) {
+  final response = core.feedbackAnswer(status, bytes);
+  return response.id ?? (throw FeedbackError(response.message ?? 'The server said $status.', status: status));
 }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -157,14 +158,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   bool _sending = false;
   bool _picking = false;
 
-  /// Each screenshot at most this large, so three of them in base64 stay under the relay's 10 MB.
-  static const _shotTarget = 2400 * 1024;
-
-  /// The username the feedback can go with, without its @; null where there is none.
-  String? get _username {
-    final u = (widget.username ?? Me.instance.username)?.trim().replaceFirst(RegExp(r'^@'), '');
-    return u == null || u.isEmpty ? null : u;
-  }
+  core.FeedbackPage get _plan => core.feedbackPage(username: widget.username ?? Me.instance.username, text: _text.text, sending: _sending, picking: _picking, shots: _shots.length);
+  String? get _username => _plan.username;
 
   @override
   void initState() {
@@ -182,7 +177,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     super.dispose();
   }
 
-  bool get _ready => !_sending && !_picking && _text.text.trim().isNotEmpty;
+  bool get _ready => _plan.send;
 
   static LucideIcon _iconOf(FeedbackType type) => switch (type) {
         FeedbackType.bug => LucideMore.bug,
@@ -205,7 +200,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   /// Adds the pictures picked as screenshots, up to the most a report takes; one that can't be used, and any left
   /// over, are said.
   Future<void> _addShot() async {
-    if (_picking || _shots.length >= FeedbackReport.mostShots) return;
+    if (!_plan.add) return;
     setState(() => _picking = true);
     try {
       final picked = await (widget.pickPictures ?? _pickFromDevice)();
@@ -240,7 +235,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   /// smaller as a PNG until it fits. Null where it isn't a picture.
   static Future<FeedbackShot?> _shotOf(String name, Uint8List bytes) async {
     final mime = FileKind.mimeOf(name.toLowerCase());
-    if (FeedbackShot.mimes.contains(mime) && bytes.length <= _shotTarget) return FeedbackShot(name: name, mime: mime, bytes: bytes);
+    final plan = core.feedbackShot(name: name, mime: mime, size: bytes.length);
+    if (plan.keep) return FeedbackShot(name: name, mime: mime, bytes: bytes);
     ui.Image? image;
     try {
       final codec = await ui.instantiateImageCodec(bytes);
@@ -250,8 +246,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         codec.dispose();
       }
       final long = math.max(image.width, image.height);
-      final base = name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
-      for (final most in const [2400, 1800, 1400, 1080, 800]) {
+      for (final most in plan.resize) {
         final k = math.min(1.0, most / long);
         final w = math.max(1, (image.width * k).round()), h = math.max(1, (image.height * k).round());
         final recorder = ui.PictureRecorder();
@@ -270,7 +265,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         }
         if (png == null) continue;
         final out = png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
-        if (out.length <= _shotTarget) return FeedbackShot(name: '$base.png', mime: 'image/png', bytes: out);
+        if (out.length <= plan.most) return FeedbackShot(name: plan.name, mime: 'image/png', bytes: out);
       }
       return null;
     } catch (_) {

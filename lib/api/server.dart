@@ -16,7 +16,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../agents/agents.dart' show AgentsManager, LocalAgentRecord;
 import '../app_state.dart';
@@ -41,34 +41,29 @@ class ApiServer {
 
   // The person's choices: served at all (`api_local`), agent gateway (`agents_gateway`), on the network too (`api_lan`), and on which port.
   /// Never in the App Store build (lib/store_build.dart), whatever was chosen before.
-  static bool on(AppState app) => !StoreBuild.on && app.flag('api_local', fallback: false);
-  static bool agentsOn(AppState app) => !StoreBuild.on && app.flag('agents_gateway', fallback: false);
-  static bool lan(AppState app) => app.flag('api_lan', fallback: false);
-  static int port(AppState app) => int.tryParse(app.choice('api_port', '')) ?? defaultPort;
+  static core.ApiServing serving(AppState app) => core.apiServing(
+    store: StoreBuild.on,
+    local: app.flag('api_local', fallback: false),
+    agents: app.flag('agents_gateway', fallback: false),
+    lan: app.flag('api_lan', fallback: false),
+    remote: app.flag('api_remote', fallback: false),
+    port: app.choice('api_port', ''),
+  );
+  static bool on(AppState app) => serving(app).local;
+  static bool agentsOn(AppState app) => serving(app).agents;
+  static bool lan(AppState app) => serving(app).lan;
+  static int port(AppState app) => serving(app).port;
 
-  /// The token requests carry, made the first time it is asked for.
   static String token(AppState app) {
-    final t = app.choice('api_token', '');
-    if (t.length >= 32) return t;
-    final made = NetCrypto.hex(NetCrypto.randomBytes(24));
-    app.set('api_token', made);
-    return made;
+    final kept = app.choice('api_token', '');
+    final value = core.apiToken(kept);
+    if (kept != value) app.set('api_token', value);
+    return value;
   }
 
-  /// Whether [a] is [b], taking as long wherever they first differ: how long a wrong token took to refuse says nothing
-  /// of how much of it was right (it matters with "Allow from Wi-Fi" on, where anyone on the network may try).
   @visibleForTesting
-  static bool sameText(String a, String b) {
-    final x = utf8.encode(a), y = utf8.encode(b);
-    var differs = x.length ^ y.length;
-    for (var i = 0; i < y.length; i++) {
-      differs |= (i < x.length ? x[i] : 0) ^ y[i];
-    }
-    return differs == 0;
-  }
-
-  /// A new token; whoever had the old one is shut out.
-  static void newToken(AppState app) => app.set('api_token', NetCrypto.hex(NetCrypto.randomBytes(24)));
+  static bool sameText(String a, String b) => core.apiSame(a, b);
+  static void newToken(AppState app) => app.set('api_token', core.apiToken(''));
 
   /// Serving as the person's choices say: started, stopped, or started again where the port or Wi-Fi changed.
   Future<void> apply(AppState app) async {
@@ -133,66 +128,32 @@ class ApiServer {
         return;
       }
       final auth = r.headers.value(HttpHeaders.authorizationHeader) ?? '';
-      final isMaster = on(app) && sameText(auth, 'Bearer ${token(app)}');
-      LocalAgentRecord? agent;
-      if (!isMaster && agentsOn(app) && auth.startsWith('Bearer ')) {
-        final remoteAddr = r.connectionInfo?.remoteAddress;
-        if (remoteAddr == null || !remoteAddr.isLoopback) {
-          await send(403, {'ok': false, 'error': const ApiError('unauthorized', 'Agent tokens are only accepted over local loopback (127.0.0.1).').toJson()});
-          return;
-        }
-        agent = await AgentsManager.instance.byToken(auth.substring(7).trim());
-      }
-      if (!isMaster && agent == null) {
-        await send(401, {'ok': false, 'error': const ApiError('unauthorized', 'A valid API token (Settings › API) or delegated agent token (Settings › Agents) is needed.').toJson()});
+      final settings = serving(app);
+      final permission = core.apiAccess(
+        auth: auth,
+        token: settings.local ? token(app) : '',
+        local: settings.local,
+        agents: settings.agents,
+        loopback: r.connectionInfo?.remoteAddress.isLoopback ?? false,
+      );
+      if (permission == core.ApiAccess.localOnly) {
+        await send(403, {'ok': false, 'error': const ApiError('unauthorized', 'Agent tokens are only accepted over local loopback (127.0.0.1).').toJson()});
         return;
       }
-      if (!path.startsWith('/api')) {
-        await send(404, {'ok': false, 'error': const ApiError('not_found', 'Everything is under /api.').toJson()});
+      final LocalAgentRecord? agent = permission == core.ApiAccess.agent ? await AgentsManager.instance.byToken(auth.substring(7).trim()) : null;
+      if (permission != core.ApiAccess.master && agent == null) {
+        await send(401, {
+          'ok': false,
+          'error': const ApiError('unauthorized', 'A valid API token (Settings › API) or delegated agent token (Settings › Agents) is needed.').toJson(),
+        });
         return;
       }
-      final name = path == '/api' || path == '/api/' ? null : Uri.decodeComponent(path.substring(5));
-      if (r.method == 'GET') {
-        if (name == null) {
-          await send(200, {'ok': true, 'result': Api.instance.describe(agentOnly: agent != null)});
-          return;
-        }
-        if (agent != null && !Api.agentAllowedMethods.contains(name)) {
-          await send(403, {'ok': false, 'error': const ApiError('unauthorized', 'Agent tokens can only inspect agent.* methods.').toJson()});
-          return;
-        }
-        final m = Api.instance.method(name);
-        await send(m == null ? 404 : 200, m == null ? {'ok': false, 'error': ApiError('not_found', 'No method called "$name".').toJson()} : {'ok': true, 'result': m.toJson()});
-        return;
-      }
-      if (r.method != 'POST') {
-        await send(405, {'ok': false, 'error': const ApiError('bad_params', 'GET to read the documentation, POST to call.').toJson()});
-        return;
-      }
-      final text = await utf8.decoder.bind(r).join();
-      Object? body;
-      try {
-        body = text.trim().isEmpty ? const <String, Object?>{} : jsonDecode(text);
-      } catch (_) {
-        await send(400, {'ok': false, 'error': const ApiError('bad_params', 'The body is not JSON.').toJson()});
-        return;
-      }
-      if (body is! Map) {
-        await send(400, {'ok': false, 'error': const ApiError('bad_params', 'The body should be a JSON object.').toJson()});
-        return;
-      }
-      final request = name == null ? body.cast<String, Object?>() : {'method': name, 'params': body};
-      final answer = await Api.instance.answer(request, via: agent != null ? 'agent-http' : 'http', agent: agent);
-      final error = answer['error'] as Map?;
-      final status = answer['ok'] == true
-          ? 200
-          : switch (error?['code']) {
-              'unauthorized' => 403,
-              'not_found' => 404,
-              'bad_params' => 400,
-              _ => 500,
-            };
-      await send(status, answer);
+      final text = r.method == 'POST' ? await utf8.decoder.bind(r).join() : '';
+      final result = await Api.instance.route(r.method, Uri.decodeComponent(path), text, via: agent == null ? 'http' : 'agent-http', agent: agent);
+      res.statusCode = result.status;
+      res.headers.contentType = ContentType.json;
+      res.write(result.answer!);
+      await res.close();
     } catch (e) {
       try {
         await send(500, {'ok': false, 'error': ApiError('failed', '$e').toJson()});

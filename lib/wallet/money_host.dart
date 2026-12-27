@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:typed_data';
+import '../me/me.dart';
 
 import 'package:uplink_core/uplink_core.dart';
 
@@ -105,6 +106,14 @@ mixin MoneyHost on BoardHost, CirclesHost {
   void walletSay(int line, String words) => wallet?.line.say(line, words);
   @override
   void walletHangUp(int line) => wallet?.line.hangUp(line);
+
+  // The account's directory connection, including replies to the shop.
+  Me? directory;
+  @override
+  Future<String> moneyDirectory(String frame, String reply) => (directory ?? Me.instance).moneyDirectory(frame, reply);
+
+  @override
+  void moneySay(String frame) => (directory ?? Me.instance).moneySay(frame);
 
   // The relay that keeps Stardust.
 

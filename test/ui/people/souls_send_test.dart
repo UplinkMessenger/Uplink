@@ -16,6 +16,7 @@ import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/people/souls_send.dart';
+import '../../support/gift_doubles.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 
 import '../../support/card_says.dart';
@@ -355,7 +356,7 @@ void main() {
       final h = await SpaceHarness.load(t);
       await h.shoot(
         t,
-        SendSoulsScreen(
+        testGiftScreen(
           to: maya.id,
           name: 'Maya',
           stardust: chain,
@@ -403,7 +404,7 @@ void main() {
           await loadSheet(t),
           ValueListenableBuilder(
             valueListenable: to,
-            builder: (_, id, _) => SendSoulsScreen(
+            builder: (_, id, _) => testGiftScreen(
               to: id,
               name: id == maya.id ? 'Maya' : 'Theo',
               wallet: () => 'fixture',
@@ -458,7 +459,7 @@ void main() {
       await pumpScreen(
         t,
         await loadSheet(t),
-        SendSoulsScreen(
+        testGiftScreen(
           to: maya.id,
           name: 'Maya',
           stardust: _Chain()..on = false,
@@ -540,7 +541,7 @@ void main() {
       await pumpScreen(
         t,
         await loadSheet(t),
-        SendSoulsScreen(
+        testGiftScreen(
           to: maya.id,
           name: 'Maya',
           api: api,
@@ -647,7 +648,7 @@ void main() {
     final receipts = SoulsReceipts(app: AppState());
     await h.shoot(
       tester,
-      SendSoulsScreen(
+      testGiftScreen(
         to: maya.id,
         name: 'Maya',
         api: SoulsApi(hubUrl: hub, signer: me, transport: relay.call),
@@ -697,7 +698,7 @@ void main() {
     final written = <String>[];
     await h.shoot(
       tester,
-      SendSoulsScreen(
+      testGiftScreen(
         to: maya.id,
         name: 'Maya',
         api: SoulsApi(hubUrl: hub, signer: me, transport: relay.call),

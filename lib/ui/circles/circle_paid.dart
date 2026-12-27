@@ -133,30 +133,34 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     super.dispose();
   }
 
-  /// The terms the fields say, for this owner's wallet; null with a reason in [_said] where they don't add up.
+  core.PassDraft get _draft => core.passDraft(
+    access: switch (_access) {
+      _Access.none => core.AccessPrice.free,
+      _Access.once => core.AccessPrice.once,
+      _Access.period => core.AccessPrice.period,
+    },
+    price: _price.text.trim(),
+    days: _days.text,
+    post: _post.text.trim(),
+  );
+
   CirclePay? _terms(String wallet) {
-    final price = _access == _Access.none ? BigInt.zero : parseCoins(_price.text.trim(), places: 18);
-    final days = _access == _Access.period ? int.tryParse(_days.text.trim()) : 0;
-    final post = _post.text.trim().isEmpty ? BigInt.zero : parseCoins(_post.text.trim(), places: 18);
-    if (price == null || (_access != _Access.none && price <= BigInt.zero)) {
-      _said = 'Say a price in Stardust.'.t;
+    final draft = _draft;
+    _said = switch (draft.no) {
+      core.PassProblem.price => 'Say a price in Stardust.'.t,
+      core.PassProblem.days => 'Say how many days a payment buys, 1 to 3650.'.t,
+      core.PassProblem.post => 'Say what a post costs, or leave it empty.'.t,
+      core.PassProblem.free => 'Choose a price for access or for posts, or make it free.'.t,
+      core.PassProblem.owner => 'Check the wallet address.'.t,
+      null => null,
+    };
+    if (_said != null) return null;
+    final terms = core.passMake(owner: wallet, previous: _was?.text, price: draft.price, days: draft.days, post: draft.post);
+    if (terms == null) {
+      _said = 'Check the price and duration.'.t;
       return null;
     }
-    if (days == null || (_access == _Access.period && (days < 1 || days > 3650))) {
-      _said = 'Say how many days a payment buys, 1 to 3650.'.t;
-      return null;
-    }
-    if (post == null) {
-      _said = 'Say what a post costs, or leave it empty.'.t;
-      return null;
-    }
-    if (price == BigInt.zero && post == BigInt.zero) {
-      _said = 'Choose a price for access or for posts, or make it free.'.t;
-      return null;
-    }
-    final was = _was;
-    // The same tag where the same wallet set it before: time bought stays bought.
-    return CirclePay.make(owner: wallet, tag: was != null && sameAddress(was.owner, wallet) ? was.tag : null, price: price, days: days, postPrice: post);
+    return CirclePay.read(terms);
   }
 
   /// Keep the same preview on a narrow phone and beside the form on desktop.
@@ -164,15 +168,9 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     listenable: Listenable.merge([_price, _post, _days]),
     builder: (context, _) {
       final t = context.tokens;
-      final price = _access == _Access.none ? BigInt.zero : parseCoins(_price.text.trim(), places: 18);
-      final days = _access == _Access.period ? int.tryParse(_days.text.trim()) : 0;
-      final post = _post.text.trim().isEmpty ? BigInt.zero : parseCoins(_post.text.trim(), places: 18);
-      final valid =
-          price != null &&
-          (_access == _Access.none || price > BigInt.zero) &&
-          days != null &&
-          (_access != _Access.period || (days > 0 && days <= 3650)) &&
-          post != null;
+      final draft = _draft;
+      final price = BigInt.parse(draft.price), days = draft.days, post = BigInt.parse(draft.post);
+      final valid = draft.no == null || draft.no == core.PassProblem.free;
       final reading = !valid
           ? 'Check the price and duration.'.t
           : switch (_access) {
@@ -570,7 +568,9 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     Future<bool> approve(OwnSendQuote quote) => _approveCircleCall(mounted ? context : null, quote, name, current);
     void sent() => say('Payment submitted. Waiting for confirmation…'.t);
     try {
-      final there = widget.reading ? await cs.paid.deposit(seed, n, approve, sent) : await cs.paid.buy(seed, n, approve, sent);
+      final there = widget.reading
+          ? await cs.paid.deposit(seed, n, approve, sent, shown: pay, wallet: own.address)
+          : await cs.paid.buy(seed, n, approve, sent, shown: pay, wallet: own.address);
       say(there ? 'Access updated.'.t : 'Still waiting for confirmation. Check your wallet before paying again.'.t);
     } on WalletError catch (e) {
       say(e.message);

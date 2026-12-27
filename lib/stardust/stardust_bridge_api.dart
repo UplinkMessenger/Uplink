@@ -36,7 +36,7 @@ class StardustBridgeApi {
       Uri.parse(url),
       {for (final it in headers) it.name: it.value},
       utf8.encode(body ?? ''),
-      most: 64 * 1024,
+      most: RegExp(r'/souls/(send|receipt)$').hasMatch(Uri.parse(url).path) ? 16 * 1024 : 64 * 1024,
     ).timeout(const Duration(seconds: 20));
     return (status: said.status, body: said.body, passed: null);
   }

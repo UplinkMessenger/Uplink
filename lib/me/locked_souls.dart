@@ -4,6 +4,9 @@
 /// waits for, and the days the account and its number were first held, for the days left.
 library;
 
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
+
 class LockedSouls {
   const LockedSouls({required this.n, required this.parts, this.since, this.phoneSince, this.age = 30});
 
@@ -41,8 +44,9 @@ class LockedSouls {
   };
 
   /// What waits for this account to be grown (the welcome gift), and what waits for friends.
-  int get grownN => parts.where((p) => p.friend == null).fold(0, (s, p) => s + p.n);
-  int get friendsN => parts.where((p) => p.friend != null).fold(0, (s, p) => s + p.n);
+  core.LockTotals get _totals => core.stardustLocked(jsonEncode(toJson()));
+  int get grownN => _totals.grown;
+  int get friendsN => _totals.friends;
 
   /// Days until the account is [age] days old; 0 once it is, null where the relay hasn't said.
   int? accountDaysLeft(DateTime now) => since == null ? null : _left(since!, now);
@@ -50,10 +54,7 @@ class LockedSouls {
   /// Days until the number is [age] days old; null with no number verified.
   int? phoneDaysLeft(DateTime now) => phoneSince == null ? null : _left(phoneSince!, now);
 
-  int _left(DateTime from, DateTime now) {
-    final d = age - now.toUtc().difference(from).inDays;
-    return d < 0 ? 0 : d;
-  }
+  int _left(DateTime from, DateTime now) => core.stardustDaysLeft(since: from.millisecondsSinceEpoch, now: now.millisecondsSinceEpoch, age: age);
 }
 
 class LockedPart {

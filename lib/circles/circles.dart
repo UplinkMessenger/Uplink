@@ -750,25 +750,32 @@ class Circles extends ChangeNotifier {
 
   // Circles that cost something.
 
-  /// Whether [id] pays nothing: an admin, or someone the owner let in.
-  bool paidExempt(CircleManifest m, String id) => {id, sameAs(id)}.any((id) => m.canSign(id) || m.comped.contains(id));
-
-  /// Whether they may be in it by what was paid for them, as far as is known.
-  bool paidMay(CircleManifest m, String id) {
-    final pay = m.pay;
-    if (paidExempt(m, id)) return true;
-    if (m.payBroken) return false;
-    return pay == null || !pay.sellsAccess || {id, sameAs(id)}.any((id) => paid.reads(pay, id));
+  core.PassGate _gate(CircleManifest m, String id, {VoiceChannel? channel, bool balances = false}) {
+    final ids = {id, sameAs(id)}.toList();
+    final pay = m.pay, space = channel == null ? null : _spaceOf(channel);
+    return core.passGate(
+      record: m.said,
+      ids: ids,
+      until: [
+        if (balances && pay != null && pay.sellsAccess)
+          for (final it in ids) paid.until(pay, it),
+      ],
+      now: paid.now,
+      space: space != null,
+      blend: channel?.blend ?? false,
+      readOnly: space?.readOnly ?? false,
+    );
   }
 
-  /// What a post of theirs in a space is paid by; null where it is free.
+  bool paidExempt(CircleManifest m, String id) => _gate(m, id).exempt;
+  bool paidMay(CircleManifest m, String id) => _gate(m, id, balances: true).reads;
   CirclePay? billsIn(VoiceChannel space, String id) {
-    final m = circleOf(space)?.manifest, s = _spaceOf(space), pay = m?.pay;
-    return s == null || pay == null || !pay.billsPosts || space.blend || s.readOnly || paidExempt(m!, id) ? null : pay;
+    final m = circleOf(space)?.manifest;
+    return m != null && _gate(m, id, channel: space).bills ? m.pay : null;
   }
 
   void wirePaidPosts(HangoutRoom room) {
-    String post(String id) => '${room.channel.chatRoom}/$id';
+    String post(String id) => core.passPostId(room.channel.chatRoom, id);
     room.stamp = (id) => billsIn(room.channel, room.me) == null ? const {} : paid.stamp(circleOf(room.channel)!.seed, post(id));
     room.pays = (m) async => billsIn(room.channel, m.from) == null || await paid.pays(circleOf(room.channel)!.seed, m.from, post(m.id), m.paid);
   }

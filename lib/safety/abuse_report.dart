@@ -18,6 +18,7 @@ library;
 
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
@@ -167,19 +168,11 @@ String _cut(String s, int most) => s.length > most ? s.substring(0, most) : s;
 /// [all] as a report hands them over: the one at [index] marked reported, with up to [AbuseReport.contextEachSide]
 /// before and after it, each cut to [AbuseReport.textMost].
 List<ReportedMessage> withContext(List<ReportedMessage> all, int index) {
-  if (index < 0 || index >= all.length) return const [];
-  final from = (index - AbuseReport.contextEachSide).clamp(0, all.length);
-  final to = (index + AbuseReport.contextEachSide + 1).clamp(0, all.length);
-  return [
-    for (var i = from; i < to; i++)
-      ReportedMessage(from: all[i].from, name: all[i].name, at: all[i].at, text: _cut(all[i].text, AbuseReport.textMost), reported: i == index, mine: all[i].mine),
-  ];
+  final lines = <core.ReportLine>[for (final m in all) (from: m.from, name: m.name, at: m.at, text: m.text, reported: m.reported, mine: m.mine)];
+  return [for (final m in core.reportContext(lines, index)) ReportedMessage(from: m.from, name: m.name, at: m.at, text: m.text, reported: m.reported, mine: m.mine)];
 }
 
-/// What a reporter's key signs: these words and the SHA-256 of the report's bytes.
-String reportSignedWords(List<int> reportBytes) => 'ghost-abuse-report v1\n${NetCrypto.hex(NetCrypto.sha256(reportBytes))}';
-
-const _wrapLabel = 'abuse report wrap';
+String reportSignedWords(List<int> reportBytes) => utf8.decode(core.reportWords(Uint8List.fromList(reportBytes)));
 
 /// The most of a report's JSON bytes that is sealed: its envelope's base64 then stays under the relay's most
 /// (Market.abuseSealedMost, 48,000 characters). [fitReport] drops what was said round the message to fit.
@@ -188,59 +181,21 @@ const reportBytesMost = 34000;
 /// [report], made to fit [reportBytesMost]: the messages said furthest from the one reported dropped first, then the
 /// note cut, then the reported message's own words.
 AbuseReport fitReport(AbuseReport report) {
-  int size(AbuseReport r) => utf8.encode(jsonEncode(r.toJson())).length;
-  var r = report;
-  while (size(r) > reportBytesMost && r.messages.length > 1) {
-    final at = r.messages.indexWhere((m) => m.reported);
-    final msgs = [...r.messages];
-    // The end further from the reported one; with none reported, the oldest.
-    if (at < 0 || at >= msgs.length - 1 - at) {
-      msgs.removeAt(0);
-    } else {
-      msgs.removeLast();
-    }
-    r = r.copyWith(messages: msgs);
-  }
-  while (size(r) > reportBytesMost && r.note.length > 100) {
-    r = r.copyWith(note: r.note.substring(0, r.note.length ~/ 2));
-  }
-  while (size(r) > reportBytesMost && r.messages.isNotEmpty && r.messages.first.text.length > 100) {
-    final m = r.messages.first;
-    r = r.copyWith(messages: [ReportedMessage(from: m.from, name: m.name, at: m.at, text: m.text.substring(0, m.text.length ~/ 2), reported: m.reported, mine: m.mine)]);
-  }
-  return r;
+  final text = core.reportText(jsonEncode(report.toJson()), true);
+  if (text == null) throw StateError('The report is too large.');
+  return AbuseReport.fromJson(jsonDecode(text))!;
 }
 
-/// [report], fitted ([fitReport]), signed by [signer] and sealed to each of [reviewKeys] (base64 of 33-byte compressed
-/// P-256 keys): base64 of the envelope, as the relay keeps it. [ephemeral] is a test's; a fresh pair otherwise.
-///
-/// The envelope's bytes: 1 (its version), the fresh public key (33), how many review keys (1), and for each its key
-/// (33) and the report's own key wrapped for it (60: nonce, 32 bytes, tag); then the sealed body. The body opens to
-/// the reporter's signature (64), their key (33), then the report's JSON.
-Future<String> sealReport(AbuseReport report, {required NetSigner signer, required List<String> reviewKeys, NetKeys? ephemeral}) async {
-  final bytes = utf8.encode(jsonEncode(fitReport(report).toJson()));
-  final sig = await signer.sign(utf8.encode(reportSignedWords(bytes)));
-  if (sig.length != 64 || signer.publicKey.length != 33) throw StateError('This device\'s key can\'t sign a report.');
-  final e = ephemeral ?? NetKeys.generate();
-  final cek = NetCrypto.randomBytes(32);
-  final to = <List<int>>[];
-  for (final k in reviewKeys.toSet()) {
-    final Uint8List pub;
-    try {
-      pub = base64Decode(k);
-    } catch (_) {
-      continue;
-    }
-    final shared = NetCrypto.conversationKey(e, pub);
-    if (shared == null) continue;
-    to.add([...pub, ...NetCrypto.seal(NetCrypto.derive(shared, _wrapLabel), cek)]);
-  }
-  if (to.isEmpty) throw StateError('No review key to seal the report to.');
-  final body = NetCrypto.seal(cek, [...sig, ...signer.publicKey, ...bytes]);
-  return base64Encode([1, ...e.public, to.length, for (final t in to) ...t, ...body]);
+/// The key stays with the device. The core packages the exact words that were approved.
+Future<String> sealReport(AbuseReport report, {required NetSigner signer, required List<String> reviewKeys}) async {
+  final text = core.reportText(jsonEncode(report.toJson()), true);
+  if (text == null) throw StateError('The report is too large.');
+  final sig = await signer.sign(core.reportWords(utf8.encode(text)));
+  final result = await core.reportSeal(text: text, key: signer.publicKey, signature: Uint8List.fromList(sig), reviewers: reviewKeys);
+  if (result == null) throw StateError('The report could not be sealed.');
+  return result;
 }
 
-/// A report opened by a reviewer: what it says, the reporter's key and id, and whether their signature holds.
 class OpenedReport {
   const OpenedReport({required this.report, required this.reporterKey, required this.verified});
   final AbuseReport report;
@@ -254,49 +209,12 @@ class OpenedReport {
 /// [sealed] (as [sealReport] made it) opened with [mine], a review key's pair; null where it isn't sealed to that key,
 /// was changed on the way, or doesn't read as a report.
 OpenedReport? openReport(String sealed, NetKeys mine) {
-  try {
-    final env = base64Decode(sealed);
-    if (env.length < 1 + 33 + 1 || env[0] != 1) return null;
-    final epub = env.sublist(1, 34);
-    final n = env[34];
-    const each = 33 + 60;
-    final bodyAt = 35 + n * each;
-    if (n == 0 || env.length < bodyAt + 28) return null;
-    List<int>? wrapped;
-    for (var i = 0; i < n; i++) {
-      final at = 35 + i * each;
-      if (_same(env.sublist(at, at + 33), mine.public)) wrapped = env.sublist(at + 33, at + each);
-    }
-    if (wrapped == null) return null;
-    final shared = NetCrypto.conversationKey(mine, epub);
-    if (shared == null) return null;
-    final cek = NetCrypto.open(NetCrypto.derive(shared, _wrapLabel), wrapped);
-    if (cek == null || cek.length != 32) return null;
-    final inner = NetCrypto.open(cek, env.sublist(bodyAt));
-    if (inner == null || inner.length < 64 + 33 + 2) return null;
-    final sig = inner.sublist(0, 64);
-    final key = Uint8List.fromList(inner.sublist(64, 97));
-    final bytes = inner.sublist(97);
-    final report = AbuseReport.fromJson(jsonDecode(utf8.decode(bytes)));
-    if (report == null) return null;
-    final verified = NetCrypto.verify(key, utf8.encode(reportSignedWords(bytes)), sig);
-    return OpenedReport(report: report, reporterKey: key, verified: verified);
-  } catch (_) {
-    return null;
-  }
+  final value = core.reportOpen(sealed, mine.scalar);
+  if (value == null) return null;
+  final report = AbuseReport.fromJson(jsonDecode(value.text));
+  return report == null ? null : OpenedReport(report: report, reporterKey: value.key, verified: value.verified);
 }
 
-/// Whether [a] and [b] are the same bytes.
-bool _same(List<int> a, List<int> b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
-}
-
-/// A report this device made, as Settings › Privacy › Reports you've made lists it: kept on the device alone, with no
-/// messages in it, only who, why and when.
 class MadeReport {
   const MadeReport({required this.id, required this.kind, required this.reason, required this.who, required this.where, required this.at, this.blocked = false});
   final String id;
@@ -321,15 +239,10 @@ class MadeReport {
 
   /// The list as kept (newest first), and kept again with [added] at the top; at most [most].
   static const most = 100;
-  static List<MadeReport> readAll(String raw) {
-    try {
-      final j = jsonDecode(raw);
-      if (j is! List) return const [];
-      return [for (final x in j) ?fromJson(x)];
-    } catch (_) {
-      return const [];
-    }
-  }
+  static List<MadeReport> readAll(String raw) => [
+    for (final it in core.reportsMade(raw)) MadeReport(id: it.id, kind: it.kind, reason: ReportReason.of(it.reason)!, who: it.who, where: it.place, at: it.at, blocked: it.blocked),
+  ];
 
-  static String withAdded(String raw, MadeReport added) => jsonEncode([added.toJson(), for (final x in readAll(raw).take(most - 1)) x.toJson()]);
+  static String withAdded(String raw, MadeReport added) =>
+      core.reportAdd(raw, (id: added.id, kind: added.kind, reason: added.reason.wire, who: added.who, place: added.where, at: added.at, blocked: added.blocked));
 }

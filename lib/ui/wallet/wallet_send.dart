@@ -110,23 +110,43 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
     return paying != null ? WalletAddress(address: paying.to, chains: [paying.asset.chain.id]) : _book.of(widget.friend)?.card;
   }
 
-  /// The chains coins can go on: where the friend's address is good and this wallet has an account.
+  core.WalletPage get _page => core.walletPage(
+    chains: [for (final chain in wallet.chains) chain.id],
+    theirs: _theirs?.chains ?? const [],
+    coins: [for (final coin in _available) coin.id],
+    chosen: _chosen?.id,
+    requested: widget.paying?.asset.id,
+    own: wallet.usingOwn,
+    loaded: true,
+    onChain: false,
+    spends: false,
+  );
+  Iterable<WalletAsset> get _available => wallet.chains.expand(wallet.assetsOn);
   List<WalletChain> get _chains {
-    final theirs = _theirs;
-    return theirs == null ? const [] : [for (final c in wallet.chains) if (theirs.goodOn(c)) c];
+    final page = _page;
+    return wallet.chains.where((it) => page.chains.contains(it.id)).toList();
   }
 
-  /// What can be sent: each chain's own coin and USDC on it, for the chains above.
   List<WalletAsset> get _assets {
-    final paying = widget.paying;
-    if (paying != null) return _chains.contains(paying.asset.chain) && wallet.assetsOn(paying.asset.chain).contains(paying.asset) ? [paying.asset] : const [];
-    return [for (final c in _chains) ...wallet.assetsOn(c)];
+    final page = _page;
+    return _available.where((it) => page.coins.contains(it.id)).toList();
   }
 
   WalletAsset? get _asset {
-    final all = _assets;
-    return all.contains(_chosen) ? _chosen : all.firstOrNull;
+    final chosen = _page.chosen;
+    return _available.where((it) => it.id == chosen).firstOrNull;
   }
+
+  core.PayReview _review(WalletAsset asset, String to, BigInt value) => (
+    coin: asset.id,
+    amount: '$value',
+    from: wallet.addressOn(asset.chain) ?? '',
+    to: to,
+    friend: widget.friend,
+    chat: widget.address,
+    request: widget.paying?.id,
+    note: _note.text,
+  );
 
   /// What is typed, as the amount that goes, or why it can't.
   core.Typed? get _typed => switch (_asset) {
@@ -157,23 +177,35 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
       return;
     }
     final other = asset.native ? null : _alike(asset).firstOrNull;
-    final source = wallet, session = wallet.session, from = wallet.addressOn(asset.chain);
-    final payment = (widget.friend, widget.address, widget.paying?.id, _note.text);
+    final source = wallet, session = wallet.session;
     final to = theirs.addressOn(asset.chain)!;
+    final payment = _review(asset, to, v);
     // Asked once more, with the amount and its network, the name and the whole address: coins sent are the friend's
     // from then on, and USDC sent on one network does not arrive on the other.
-    showChoices(context, title: 'Send ${asset.amount(v)} to ${widget.name}? It goes to ${theirs.addressOn(asset.chain)} on ${asset.chain.name}${other == null ? '' : ', as ${asset.label}, not ${other.label}'}, and can\'t be taken back.', choices: [
-      Choice('Send ${asset.amount(v)}', Lucide.send, () {
-        if (!mounted || sending) return;
-        if (!identical(wallet, source) || !wallet.ready || wallet.usingOwn || wallet.session != session || wallet.addressOn(asset.chain) != from ||
-            payment != (widget.friend, widget.address, widget.paying?.id, _note.text) || _theirs?.addressOn(asset.chain) != to ||
-            _asset != asset || _value != v || _why != null) {
-          toast(context, 'The wallet or transfer changed. Review it again.'.t);
-          return;
-        }
-        unawaited(_send(asset, v, to));
-      }),
-    ]);
+    showChoices(
+      context,
+      title:
+          'Send ${asset.amount(v)} to ${widget.name}? It goes to ${theirs.addressOn(asset.chain)} on ${asset.chain.name}${other == null ? '' : ', as ${asset.label}, not ${other.label}'}, and can\'t be taken back.',
+      choices: [
+        Choice('Send ${asset.amount(v)}', Lucide.send, () {
+          if (!mounted || sending) return;
+          final current = _asset;
+          if (current == null ||
+              !core.payCheck(
+                shown: payment,
+                current: _review(current, _theirs?.addressOn(current.chain) ?? '', _value ?? BigInt.zero),
+                sameSession: identical(wallet, source) && session == wallet.session,
+                ready: wallet.ready,
+                own: wallet.usingOwn,
+                valid: _why == null,
+              )) {
+            toast(context, 'The wallet or transfer changed. Review it again.'.t);
+            return;
+          }
+          unawaited(_send(asset, v, to));
+        }),
+      ],
+    );
   }
 
   Future<void> _send(WalletAsset asset, BigInt value, String to) {

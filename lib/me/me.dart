@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../l10n/words.dart';
 import '../platform_info.dart';
 export '../friends/names.dart';
 import 'dart:convert';
@@ -11,10 +10,13 @@ import 'own_links.dart';
 import 'picture_make.dart';
 
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_core/uplink_core.dart' show stardustKept, stardustOnChain;
 import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
 import '../app_core.dart';
 import '../app_state.dart';
+import '../stardust/stardust_here.dart';
+import '../store_build.dart';
+import '../voice/channels.dart' show Voice;
+import '../wallet/money_host.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
 import '../invites/text_invites.dart';
 import '../inbox/curl_sync.dart';
@@ -294,6 +296,7 @@ class Me extends ChangeNotifier {
     if (core == null && _seat != null) _seat!.keepAccount(app, of: this);
     _hubNow = hub;
     _needHub = needHub;
+    _startShop(app);
     _routes = routes..addListener(_attach);
     final current = _profile = _ProfileCore(this, seat.running);
     _attach();
@@ -401,8 +404,7 @@ class Me extends ChangeNotifier {
           onPortableSync?.call();
           onSharedChoices?.call();
         }
-
-        _takeSouls(m);
+        _shopFrame(m);
         final syncing =
             Future.wait<void>([
               KeptLists.instance.syncLinks(),
@@ -416,33 +418,11 @@ class Me extends ChangeNotifier {
               },
             );
         if (!_firstSync.isCompleted) _firstSync.complete(syncing);
-
-        // On another of Uplink's relays: the account's Stardust is the box's, asked of it.
-        if (soulsElsewhere) unawaited(soulsFromBox());
-      case 'souls' when soulsElsewhere:
-        // This relay's own count, not the account's: the box's is asked for instead (soulsFromBox).
-        _waiting.remove('souls:')?.complete(m);
-        unawaited(soulsFromBox());
-      case 'souls-gifts' when soulsElsewhere:
-        break;
       case 'souls':
-        _takeLocked(m['locked']);
-        _takeChain(m['chain']);
-        _takeSouls(m);
-        final got = m['got'];
-        final id = m['gift'] is String ? m['gift'] as String : null;
-        if (got is int && got != 0) _gave([SoulsGift(got, '${m['why'] ?? ''}'.trim(), id: id)]);
-        final badge = m['badge'];
-        if (badge is String && badge.isNotEmpty) _gave([SoulsGift(0, '', badge: badge, id: id)]);
+        _shopFrame(m);
         _waiting.remove('souls:')?.complete(m);
       case 'souls-gifts':
-        // Given while this app was away (or shown nowhere yet): said at every hello until shown (services/relay/lib/handles.dart).
-        _takeSouls(m);
-        _gave([
-          for (final g in (m['list'] as List? ?? const []))
-            if (g is Map && g['g'] is String && (g['souls'] is int && g['souls'] != 0 || g['badge'] is String))
-              SoulsGift(g['souls'] is int ? g['souls'] as int : 0, '${g['why'] ?? ''}'.trim(), badge: g['badge'] as String?, id: g['g'] as String, away: true),
-        ]);
+        _shopFrame(m);
       case 'shop-buy':
         _waiting.remove('shop-buy:')?.complete(m);
       case 'stardust-spent':
@@ -840,6 +820,23 @@ class Me extends ChangeNotifier {
   Future<void> setChoicesFor(Cosmetic piece, List<String> picked) => _mine.engine.profilePick(kind: piece.kind.wire, id: piece.id, picked: picked);
   Future<void> setCosmetics(Cosmetics c) => _mine.engine.profileSetWorn(jsonEncode(c.toJson()));
 
+  Map<String, String> get _choicesKept => {
+        for (final piece in CosmeticCatalog.all)
+          if (piece.choices.isNotEmpty && (_app?.choice('me_choice_${piece.id}', '') ?? '').isNotEmpty) piece.id: _app!.choice('me_choice_${piece.id}', ''),
+      };
+
+  String get choicesText => jsonEncode(_choicesKept);
+  core.ShopLevel? shopLevel(Cosmetic piece, {String? key, String? value}) => core.shopLevel(
+    item: piece.shopId,
+    held: held,
+    worn: jsonEncode(cosmetics.toJson()),
+    choices: choicesText,
+    store: StoreBuild.on,
+    spends: StardustHere.spends,
+    key: key,
+    value: value,
+  );
+
   // --- this person's profile kept the same on each of the account's devices ------------------------------------------
 
   // The
@@ -1004,38 +1001,94 @@ class Me extends ChangeNotifier {
 
   // --- souls
 
-  /// This person's souls, and the special badges given them, as the relay last said (kept, so they show at once).
-  int get souls => _soulsHeard ?? int.tryParse(_app?.choice('me_souls', '0') ?? '0') ?? 0;
-  List<String> get special => _profile?.held?.special ?? const [];
-  List<String> get packs => _profile?.held?.packs ?? const [];
-  List<String> get owned => _profile?.held?.owned ?? const [];
-  List<String> get held => _profile?.held?.held ?? const [];
+  static const _keys = ['me_souls', 'me_special', 'me_showcase', 'me_owned', 'me_locked', 'me_chain', 'me_packs'];
+  AppCore? _shop;
+  core.CorePart? _shopPart;
+  StreamSubscription<core.ShopBalance>? _shopStream;
+  core.ShopBalance? _balance;
+  core.ShopBalance get balance => _balance ??= core.shopSaved(jsonEncode({for (final k in _keys) k: _app?.choice(k, '') ?? ''}));
+  int get souls => balance.count;
+  List<String> get special => _profile?.held?.special ?? balance.special;
+  List<String> get packs => _profile?.held?.packs ?? balance.packs;
+  List<String> get owned => _profile?.held?.owned ?? balance.owned;
+  List<String> get held => _profile?.held?.held ?? balance.held;
+  ChainStardust? get chain => balance.chain;
+  LockedSouls? get locked {
+    if (balance.locked.isEmpty) return null;
+    try {
+      return LockedSouls.from(jsonDecode(balance.locked));
+    } on FormatException {
+      return null;
+    }
+  }
 
-  /// Buys [item] (`<kind>:<id>`) with Stardust: the relay takes its own price and says what is now theirs. Throws a
-  /// [MeError] saying why where it couldn't (not enough Stardust, not sold, the relay away).
+  String get shopHub => _hub?.url ?? Net.instance.hubUrl;
+
+  /// The shop belongs to this account's running core, including its receipts and sends awaiting an answer.
+  void _startShop(MeStore app) {
+    unawaited(_shopStream?.cancel());
+    if (_shopPart case final previous?) _shop?.running.remove(previous);
+    _balance = null;
+    _shop = null;
+    if (app is! AppMeStore) return;
+    final seat = this.seat..directory = this;
+    _shop = seat;
+    seat.core.add(
+      _shopPart = core.CorePart(
+        kept: {
+          for (final key in [..._keys, 'souls_receipts', 'souls_pending']) key: app.choice(key, ''),
+        },
+        keep: app.keep,
+        begin: (it) => unawaited(it.shopBegin(store: StoreBuild.on, spends: StardustHere.spends, hub: shopHub)),
+      ),
+    );
+    _shopStream = seat.running.shopBalance().listen(_takeShop);
+  }
+
+  void _takeShop(core.ShopBalance next) {
+    final old = balance;
+    _balance = next;
+    final newer = core.shopNewLevels(worn: jsonEncode(cosmetics.toJson()), choices: jsonEncode(_choicesKept), before: old.held, held: next.held);
+    if (newer != null) {
+      final look = Cosmetics.fromJson(jsonDecode(newer));
+      if (look != null) {
+        unawaited(setCosmetics(look).then((_) => Voice.instance.sayMeEverywhere()));
+      }
+    }
+    if (next.gifts.isNotEmpty || gifts.value.isNotEmpty) {
+      gifts.value = [for (final it in next.gifts) SoulsGift(it.count, it.why, badge: it.badge, id: it.id, away: it.away)];
+    }
+    notifyListeners();
+  }
+
+  void _shopFrame(Map<String, dynamic> frame) {
+    final it = _shop?.core;
+    if (it == null) {
+      _takeShop(core.shopUpdated(balance, jsonEncode(frame)));
+      return;
+    }
+    final owner = Net.instance.id;
+    if (owner != null) unawaited(it.shopAccount(owner));
+    unawaited(it.shopHeard(shopHub, jsonEncode(frame)));
+  }
+
+  Future<String> moneyDirectory(String frame, String reply) async => jsonEncode(await _ask(jsonDecode(frame) as Map<String, dynamic>, reply, key: '$reply:'));
+  void moneySay(String frame) => _hub?.sayHandles(jsonDecode(frame) as Map<String, dynamic>);
+
+  /// A test running with only an in-memory directory.
+  @visibleForTesting
   Future<void> buy(String item) async {
     final got = await _ask({'dir': 'shop-buy', 'item': item}, 'shop-buy', key: 'shop-buy:');
-    if (got['ok'] != true) {
-      _takeSouls({'n': got['n']});
-      final err = got['err'];
-      throw MeError(switch (err) {
-        'not_enough' => 'You don\'t have enough Stardust for that yet.'.t,
-        'item' => 'That isn\'t sold in the shop.'.t,
-        'needs' => 'Level it up one level at a time.'.t,
-        _ => 'The shop couldn\'t sell that just now.'.t,
-      }, code: err is String ? err : null);
-    }
-    _takeSouls(got);
+    _shopFrame(got);
+    if (got['ok'] != true) throw MeError(stardustSpendWords('${got['err']}'), code: got['err'] as String?);
     await _mine.engine.profileHoldings(jsonEncode(got));
   }
 
-  /// Forgets what was bought, for a test.
   @visibleForTesting
   Future<void> forgetOwned() async {
     await _profile?.engine.profileHoldings('{"owned":[]}');
   }
 
-  /// Forgets the packs the relay gave, for a test.
   @visibleForTesting
   Future<void> forgetPacks() async {
     final profile = _profile;
@@ -1044,8 +1097,6 @@ class Me extends ChangeNotifier {
     await profile.engine.changed(profile._part, 'me_packs', '');
     await profile.engine.profileHoldings('{}');
   }
-
-  int? _soulsHeard;
 
   /// Told the special badges that came with a verified-number answer: who was asked of, and who has which by id and by
   /// username (set by lib/ui/people/special_badges.dart's store, which this file can't name).
@@ -1062,105 +1113,32 @@ class Me extends ChangeNotifier {
   /// The badge this person shows beside their name, as the relay last said; null for none (their highest is shown).
   String? get showcase => _profile?.held?.showcase;
 
-  /// Shows [badge] beside this person's name everywhere (one of [special]; '' for their highest), told to the relay.
   Future<void> setShowcase(String badge) async {
-    await _mine.request('showcase', handle: badge);
+    final seat = _shop;
+    if (seat == null) {
+      await _mine.request('showcase', handle: badge);
+      return;
+    }
+    try {
+      await seat.money<String>((it, n) => it.shopShowcase(n, badge));
+    } on MoneyFault catch (error) {
+      throw MeError(stardustSpendWords(error.said), code: error.said);
+    }
   }
 
-  /// Souls or badges given and not yet shown, oldest first, for the app to say so (lib/ui/people/souls.dart), which takes them
-  /// ([takeGifts]) and so tells the relay they were shown.
   final gifts = ValueNotifier<List<SoulsGift>>(const []);
-
-  /// Adds [more] to [gifts], passing over one that is there already by its id.
-  void _gave(List<SoulsGift> more) {
-    final have = {for (final g in gifts.value) ?g.id};
-    final fresh = [
-      for (final g in more)
-        if (g.id == null || !have.contains(g.id)) g,
-    ];
-    if (fresh.isEmpty) return;
-    gifts.value = [...gifts.value, ...fresh];
-  }
-
-  /// The gifts not yet shown, taken to be shown: the relay keeps them no longer.
   List<SoulsGift> takeGifts() {
     final all = gifts.value;
-    if (all.isEmpty) return const [];
     gifts.value = const [];
-    final ids = [for (final g in all) ?g.id];
-    if (ids.isNotEmpty) _hub?.sayHandles({'dir': 'souls-seen', 'ids': ids});
+    unawaited(_shop?.running.shopTakeGifts());
     return all;
   }
 
-  /// The balance is shown here. The profile feed delivers changes of badges and packs.
-  void _takeSouls(Map<String, dynamic> m) {
-    final n = m['n'] ?? m['souls'];
-    if (n is int && n != souls) {
-      _soulsHeard = n;
-      _app?.set('me_souls', '$n');
-      notifyListeners();
-    }
-  }
-
-  /// This person's souls as the relay just answered with, on sending some to a friend (lib/souls/souls_send.dart;
-  /// GMFB-39): shown at once, before the relay's own word of it comes down the hub.
-  void soulsNow(int n) => _takeSouls({'n': n});
-
-  /// Stardust shown but not usable yet (lib/me/locked_souls.dart): the welcome gift until the account and its number
-  /// are a month old, and what friends brought until they verify their number. Null where there is none.
-  LockedSouls? get locked => _lockedSaid ? _lockedHeard : LockedSouls.from(_lockedKept());
-  LockedSouls? _lockedHeard;
-  bool _lockedSaid = false;
-
-  Object? _lockedKept() {
-    final s = _app?.choice('me_locked', '') ?? '';
-    if (s.isEmpty) return null;
-    try {
-      return jsonDecode(s);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// The relay's word on what is locked, with every count it says: none said is none.
-  void _takeLocked(Object? j) {
-    final next = LockedSouls.from(j);
-    final was = locked;
-    if (next == null && was == null) return;
-    _lockedHeard = next;
-    _lockedSaid = true;
-    _app?.set('me_locked', next == null ? '' : jsonEncode(next.toJson()));
-    notifyListeners();
-  }
-
-  /// For a test: what the relay says is locked.
   @visibleForTesting
-  void seedLocked(Map<String, Object?>? j) => _takeLocked(j);
-
-  /// Stardust on chain, where the chain is the only ledger (Stardust v2, lib/me/chain_stardust.dart): the wallet
-  /// linked, what it holds, what is on its way and what is kept until a wallet links. Null where the relay says
-  /// nothing of it: v2 is off there, and Stardust is the relay's to count as before.
-  ChainStardust? get chain {
-    final kept = _chainHeard ?? _app?.choice('me_chain', '') ?? '';
-    return kept == _chainOf ? _chain : _chain = stardustOnChain(_chainOf = kept);
-  }
-
-  /// What was heard of it since the app began, as it is kept, and what was last read.
-  String? _chainHeard, _chainOf;
-  ChainStardust? _chain;
-
-  /// The relay's word on Stardust on chain: none said is v2 off.
-  void _takeChain(Object? j) {
-    final was = chain, next = j == null ? null : stardustOnChain(jsonEncode(j));
-    final kept = _chainHeard = next == null ? '' : stardustKept(next);
-    if (kept == (was == null ? '' : stardustKept(was))) return;
-    _app?.set('me_chain', kept);
-    notifyListeners();
-  }
-
-  /// For a test: what the relay says of Stardust on chain.
+  void seedLocked(Map<String, Object?>? j) =>
+      _takeShop(core.shopUpdated(balance, jsonEncode({'locked': j, 'chain': chain == null ? null : jsonDecode(core.stardustKept(chain!))})));
   @visibleForTesting
-  void seedChain(Map<String, Object?>? j) => _takeChain(j);
+  void seedChain(Map<String, Object?>? j) => _takeShop(core.shopUpdated(balance, jsonEncode({'chain': j, 'locked': locked?.toJson()})));
 
   /// Spends and sends by signature as the relay says they ended (`{"dir":"stardust-spent", "ask", "state", …}`).
   final stardustSpent = StreamController<Map<String, dynamic>>.broadcast();
@@ -1171,58 +1149,29 @@ class Me extends ChangeNotifier {
   Future<Map<String, dynamic>> referral() => _mine.ask('referral?');
   Future<Map<String, dynamic>> claimReferral(String code) => _mine.ask('referral-claim', code: code);
 
-  void askSouls() {
-    if (soulsElsewhere) {
-      unawaited(soulsFromBox(now: true));
-      return;
-    }
-    _hub?.sayHandles({'dir': 'souls?'});
+  /// A VPN that runs on its own reports the balance here. The shared core updates the shop directly.
+  void soulsNow(int n) {
+    if (n != souls) _takeShop(core.shopUpdated(balance, jsonEncode({'dir': 'hello', 'n': n})));
   }
 
-  /// Whether the app is on one of Uplink's relays other than the box (the nearest, since 0.13.26), where its Stardust,
-  /// badges and what it owns are the box's to say, not this relay's (lib/net/official_relays.dart soulsKeptElsewhere).
-  bool get soulsElsewhere {
-    final hub = _hub;
-    return hub != null && soulsKeptElsewhere(hub.url);
-  }
+  void askSouls() => unawaited(_shop?.core.shopRefresh(shopHub));
+  bool get soulsElsewhere => soulsKeptElsewhere(shopHub);
 
-  /// How the box is asked for this account's souls message (`POST /stardust/souls`); a test's own otherwise.
   @visibleForTesting
   Future<Map<String, dynamic>> Function()? soulsAsk;
-
-  DateTime? _soulsAskedAt;
-  Future<void>? _soulsAsking;
-
-  /// Takes what the box says of this account's Stardust, badges and what it owns, as its souls message would: asked at
-  /// each hello, when the relay the app is on says its own count changed, and when [askSouls] is called ([now]: not
-  /// held back by the minute between askings otherwise).
-  Future<void> soulsFromBox({bool now = false}) {
-    final busy = _soulsAsking;
-    if (busy != null) return busy;
-    final at = DateTime.now(), last = _soulsAskedAt;
-    if (!now && last != null && at.difference(last) < const Duration(minutes: 1)) return Future.value();
-    _soulsAskedAt = at;
-    Future<void> ask() async {
-      try {
-        final m = await (soulsAsk ?? StardustV2.instance.account)();
-        _takeLocked(m['locked']);
-        _takeChain(m['chain']);
-        _takeSouls(m);
-        await _mine.engine.profileHoldings(jsonEncode(m));
-      } catch (_) {
-        // Unreachable now: what was kept shows until the next asking.
-      } finally {
-        _soulsAsking = null;
-      }
+  Future<void> soulsFromBox({bool now = false}) async {
+    final ask = soulsAsk;
+    if (ask != null) {
+      _takeShop(core.shopUpdated(balance, jsonEncode(await ask())));
+    } else {
+      await _shop?.core.shopRefresh(shopHub);
     }
-
-    return _soulsAsking = ask();
   }
 
   /// For a test: what the relay says of this person's souls.
   @visibleForTesting
   Future<void> seedSouls(int n, [List<String> special = const []]) async {
-    _takeSouls({'n': n});
+    _takeShop(core.shopUpdated(balance, jsonEncode({'dir': 'hello', 'n': n, 'special': special})));
     if (_profile != null || special.isNotEmpty) await _mine.engine.profileHoldings(jsonEncode({'special': special}));
   }
 

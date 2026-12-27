@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import '../../analytics/analytics.dart' show Analytics, UsageEvent;
@@ -33,18 +34,14 @@ class FeedbackNudge extends ChangeNotifier {
   AppState? _app;
   void attach(AppState app) => _app = app;
 
-  int get count => int.tryParse(_app?.choice(_countKey, '0') ?? '0') ?? 0;
-
-  /// Whether the strip is shown: enough messages sent, and never put away.
-  bool get due => _app != null && _app!.choice(_doneKey, '') != 'on' && count >= after;
-
-  /// A message was sent.
+  core.FeedbackNudge _next({bool sent = false}) =>
+      core.feedbackNudge(kept: _app?.choice(_countKey, '0') ?? '0', done: _app == null || _app!.choice(_doneKey, '') == 'on', sent: sent);
+  int get count => _next().count;
+  bool get due => _next().due;
   void sent() {
-    final app = _app;
-    if (app == null || app.choice(_doneKey, '') == 'on') return;
-    final n = count + 1;
-    app.keep(_countKey, '$n');
-    if (n == after) notifyListeners();
+    final next = _next(sent: true);
+    if (next.keep) _app?.keep(_countKey, '${next.count}');
+    if (next.changed) notifyListeners();
   }
 
   /// Put away, by its cross or by Share feedback: not shown again.

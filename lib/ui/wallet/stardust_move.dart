@@ -146,18 +146,13 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
   Future<void> _withdraw() => _move(() => _stardust.withdraw(_n!, _approve), _claimed);
   Future<void> _deposit() => _move(() => _stardust.deposit(_n!, _approve), (_) => 'Sent. Your Stardust in Uplink goes up once Monad has made it final, in a minute or so.'.t);
 
-  String? _why() {
-    final n = _n;
-    if (n == null) return 'Say how many, in whole Stardust.'.t;
-    if (widget.deposit) {
-      final tooMany = core.paymentAmount(coin: _asset.id, typed: '$n', held: _tokens?.toString()).no == core.MoneyNo.tooMuch;
-      return tooMany ? 'Your wallet holds {n} Stardust.'.tf({'n': coinsAbout(_tokens!, most: 0)}) : null;
-    }
-    if (!_stardust.linkedHere) return 'Link your Uplink wallet first.'.t;
-    final free = _standing?.free;
-    if (free != null && n > free) return '{n} of your Stardust can be withdrawn now.'.tf({'n': '$free'});
-    return null;
-  }
+  String? _why() => switch (core.stardustMoveProblem(count: _n ?? 0, deposit: widget.deposit, linked: _stardust.linkedHere, free: _standing?.free, tokens: _tokens?.toString())) {
+    core.SpendProblem.amount => 'Say how many, in whole Stardust.'.t,
+    core.SpendProblem.link => 'Link your Uplink wallet first.'.t,
+    core.SpendProblem.tooMuch when widget.deposit => 'Your wallet holds {n} Stardust.'.tf({'n': coinsAbout(_tokens!, most: 0)}),
+    core.SpendProblem.tooMuch => '{n} of your Stardust can be withdrawn now.'.tf({'n': '${_standing?.free}'}),
+    _ => null,
+  };
 
   List<Widget> _body(Tokens t) {
     final gap = SizedBox(height: t.space(5));

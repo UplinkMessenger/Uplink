@@ -13,6 +13,7 @@
 library;
 
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -104,9 +105,10 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
 
 /// A matching card lets the reader check the transfer without offering to pay twice.
 /// Confirmation is reported by the payment card after its independent lookup.
+core.MoneyLine _moneyLine(Message m) => (words: m.body, mine: m.outgoing, plain: m.notice == null && m.attachments.isEmpty);
 bool hasWalletPaymentCard(WalletRequest request, Message original, Iterable<Message> newer) {
-  return newer.any((reply) =>
-      reply.outgoing != original.outgoing && reply.notice == null && reply.attachments.isEmpty && walletCardLike(reply.body) && request.isPaidBy(reply.body));
+  final lines = [for (final message in newer) _moneyLine(message), (words: request.words, mine: original.outgoing, plain: true)];
+  return core.moneyCards(lines).any((mark) => mark.index == lines.length - 1 && mark.paid);
 }
 
 /// [m] as one of the wallet's cards, drawn; null for every other message. [msgs] is the conversation newest first and
@@ -125,7 +127,7 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
       mine: m.outgoing,
       name: friend.name,
       checks: on && Sms.ownNetwork,
-      repeat: msgs.skip(i + 1).any((o) => o.body.contains('"tx":"${card.tx}"')),
+      repeat: core.moneyCards([for (final m in msgs.skip(i)) _moneyLine(m)]).any((mark) => mark.index == 0 && mark.repeated),
       maxWidth: maxWidth,
       onLongPress: onLongPress,
       line: line,

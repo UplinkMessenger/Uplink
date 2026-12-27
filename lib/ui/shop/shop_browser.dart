@@ -2,22 +2,33 @@ part of 'shop_page.dart';
 
 // Sets are shortcuts into the catalog, never products of their own.
 typedef _Collection = ({String label, String scene, List<String> ids});
-const _collections = <_Collection>[
-  (label: 'Orbit', scene: 'orbit', ids: ['d:orbit', 'np:orbit']),
-  (label: 'Sakura', scene: 'sakura', ids: ['d:lotus', 'ne:sakura']),
-  (label: 'Aurora', scene: 'aurora', ids: ['d:aurora-ring', 'pe:aurora']),
-  (label: 'Crystal Valley', scene: 'crystal-valley', ids: ['d:crystal-valley', 'np:crystal-valley', 'fr:crystal-valley']),
-];
-
-List<Cosmetic> _sold() {
-  final held = Me.instance.held;
-  return [
-    for (final c in CosmeticCatalog.forSale)
-      if (c.pack == null || c.pack!.heldBy(held)) c,
-  ];
+final _pieces = {for (final c in CosmeticCatalog.all) c.shopId: c};
+List<Cosmetic> _show(Iterable<String> ids) => [for (final id in ids) ?_pieces[id]];
+core.ShopPage _page({String filter = 'all', String scene = '', bool sorted = false, Iterable<String> saved = const [], Iterable<Cosmetic> selection = const []}) {
+  final me = Me.instance;
+  return core.shopPage((
+    held: me.held,
+    worn: jsonEncode(me.cosmetics.toJson()),
+    store: StoreBuild.on,
+    spends: StardustHere.spends,
+    filter: filter,
+    scene: scene,
+    sorted: sorted,
+    saved: saved.toList(),
+    selection: [for (final p in selection) p.shopId],
+  ));
 }
 
-bool _canBuy(Cosmetic c) => !StoreBuild.on && StardustHere.spends && !c.openTo(Me.instance.held) && _sold().contains(c);
+// A tile reads the same catalogue as its neighbours.
+({String key, Map<String, core.ShopItem> items})? _cache;
+core.ShopItem? _item(Cosmetic c) {
+  final me = Me.instance;
+  final key = jsonEncode([me.held, me.cosmetics.toJson(), StoreBuild.on, StardustHere.spends]);
+  if (_cache?.key != key) _cache = (key: key, items: {for (final item in _page().sold) item.id: item});
+  return _cache!.items[c.shopId];
+}
+
+bool _canBuy(Cosmetic c) => _item(c)?.button == core.ShopButton.buy;
 
 class _ShopBrowser extends StatefulWidget {
   const _ShopBrowser({super.key, required this.wideBar});
@@ -65,7 +76,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
 
   void _trySet(_Collection set, List<Cosmetic> sold) {
     setState(() {
-      if (_set == set) {
+      if (_set?.scene == set.scene) {
         final prior = _previous!;
         _look
           ..clear()
@@ -136,20 +147,16 @@ class _ShopBrowserState extends State<_ShopBrowser> {
   }
 
   Future<void> _review(List<Cosmetic> items) async {
-    final me = Me.instance;
-    final owed = items.where((c) => !c.openTo(me.held)).toList();
-    if (items.isEmpty || !items.every(_sold().contains)) return;
+    final page = _page(selection: items);
+    if (page.selection.length != items.length || items.isEmpty) return;
+    final owed = _show(page.owed);
     if (owed.isEmpty) {
-      final remove = items.every((c) => c.isWorn(me.cosmetics.of(c.kind)));
-      var look = me.cosmetics;
-      for (final c in items) {
-        look = look.withKind(c.kind, remove ? '' : me.wornIdOf(c));
-      }
-      wear(look);
-      if (remove) setState(() => _look.clear());
+      wear(_lookOf(items, preview: false, remove: page.remove));
+      if (page.remove) setState(() => _look.clear());
       return;
     }
-    if (!owed.every(_canBuy)) return;
+    if (!page.canBuy) return;
+    final review = shopReview(StardustV2.instance);
     // One spend authorizes exactly one shopId. Confirm each explicitly.
     Cosmetic? chosen;
     await showChoices(
@@ -167,7 +174,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
         Choice('Not now'.t, Lucide.x, () {}),
       ],
     );
-    if (mounted && chosen != null && _canBuy(chosen!)) await _buy(context, chosen!, ask: false);
+    if (mounted && chosen != null && _canBuy(chosen!)) await _buy(context, chosen!, ask: false, shown: review);
   }
 
   @override
@@ -175,15 +182,6 @@ class _ShopBrowserState extends State<_ShopBrowser> {
     final app = AppState.of(context);
     final me = Me.instance;
     final saved = app.choice(_savedKey, '').split(',').where((s) => s.isNotEmpty).toSet();
-    final sold = _sold();
-    final sets = _collections.where((set) => set.ids.every((id) => sold.any((c) => c.shopId == id))).toList();
-    final featured = sets.isEmpty ? null : sets[_slide % sets.length];
-    if (!sets.contains(_set)) {
-      _set = null;
-      _previous = null;
-    }
-    _look.removeWhere((_, c) => !sold.contains(c));
-    final selection = _look.values.toList();
     final kind = switch (_filter) {
       _Filter.names => CosmeticKind.name,
       _Filter.decorations => CosmeticKind.decoration,
@@ -192,20 +190,17 @@ class _ShopBrowserState extends State<_ShopBrowser> {
       _Filter.frames => CosmeticKind.frame,
       _ => null,
     };
-    final items = sold.where((c) {
-      if (_set != null) return _set!.ids.contains(c.shopId);
-      if (_filter == _Filter.saved) return saved.contains(c.shopId);
-      if (_filter == _Filter.yours) return c.openTo(me.held);
-      return kind == null || c.kind == kind;
-    }).toList();
-    if (_sorted) {
-      items.sort((a, b) => a.price == b.price ? a.label.compareTo(b.label) : a.price!.compareTo(b.price!));
-    } else if ((_filter == _Filter.all || _filter == _Filter.decorations) && _set == null) {
-      const lead = ['d:orbit', 'd:lotus', 'ne:prism', 'd:saturn', 'd:aurora-ring', 'np:galaxy'];
-      final byId = {for (final c in items) c.shopId: c};
-      items.removeWhere((c) => lead.contains(c.shopId));
-      items.insertAll(0, [for (final id in lead) ?byId[id]]);
+    final page = _page(filter: kind?.wire ?? _filter.name, scene: _set?.scene ?? '', sorted: _sorted, saved: saved, selection: _look.values);
+    final sold = _show(page.sold.map((p) => p.id));
+    final sets = <_Collection>[for (final set in page.sets) (label: set.name, scene: set.scene, ids: set.items)];
+    final featured = sets.isEmpty ? null : sets[_slide % sets.length];
+    if (!sets.any((it) => it.scene == _set?.scene)) {
+      _set = null;
+      _previous = null;
     }
+    _look.removeWhere((_, c) => !sold.contains(c));
+    final selection = _show(page.selection);
+    final items = _show(page.shown);
     final scene = _set?.scene ?? featured?.scene ?? 'orbit';
     final balance = soulsCount(me.souls);
     final t = context.tokens;
@@ -280,7 +275,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
                   set: featured,
                   index: _slide % sets.length,
                   count: sets.length,
-                  undo: _set == featured,
+                  undo: _set?.scene == featured.scene,
                   height: wide ? (box.maxHeight * .25).clamp(136.0, 210.0) : 146,
                   onStep: (step) => setState(() => _slide = (_slide + step) % sets.length),
                   onTry: () => _trySet(featured, sold),

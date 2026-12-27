@@ -17,6 +17,8 @@
 library;
 
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../app_core.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -47,39 +49,14 @@ class SoulsCard {
   final String note;
   final String id;
 
-  /// Read as "souls" too: the words cards were sent as before stardust (2026-11-30).
-  static final _words = RegExp(r'^I sent you (\d{1,3}) (?:souls?|stardust)\.\n(?:([^\n]{1,' '$soulsNoteMost' r'})\n)?(?:Souls|Stardust) receipt: ([0-9a-f]{32})$');
-
-  /// A note as it is sent: one line, its ends trimmed, [soulsNoteMost] characters at most.
-  static String tidyNote(String note) {
-    final one = note.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return one.length > soulsNoteMost ? one.substring(0, soulsNoteMost).trim() : one;
-  }
-
-  /// The message a card is sent as. A build from before cards shows these words as they are.
-  String get words => 'I sent you ${soulsWords(souls)}.\n${note.isEmpty ? '' : '${tidyNote(note)}\n'}Stardust receipt: $id';
-
-  /// The card [body] is, where a message is one whole: null for any other words, and for a number no sending has.
-  static SoulsCard? of(String body) {
-    final m = _words.firstMatch(body.trim());
-    if (m == null) return null;
-    final n = int.parse(m.group(1)!);
-    if (n < 1 || n > soulsAtOnce) return null;
-    return SoulsCard(souls: n, note: m.group(2) ?? '', id: m.group(3)!);
-  }
-
-  static final _receiptLine = RegExp(r'\s*(?:Souls|Stardust) receipt: [0-9a-f]{0,32}\s*$');
-
-  /// [text] as a list's preview shows it: a card's words without its receipt line, which is for the app and not for
-  /// reading (GMFB-39). Any other words come back as they are.
-  static String preview(String text) => text.startsWith('I sent you ') ? text.replaceFirst(_receiptLine, '') : text;
-
-  /// A name for a new sending: 32 hex digits, made up afresh. The relay moves souls once for each name, so a sending
-  /// asked again under its name (its answer lost on the way) is never sent twice.
-  static String newId([math.Random? random]) {
-    final r = random ?? math.Random.secure();
-    return NetCrypto.hex([for (var i = 0; i < 16; i++) r.nextInt(256)]);
-  }
+  static String tidyNote(String note) => core.giftNote(note);
+  String get words => core.giftWords((count: souls, id: id, note: note)) ?? '';
+  static SoulsCard? of(String body) => switch (core.giftRead(body)) {
+    final card? => SoulsCard(souls: card.count, id: card.id, note: card.note),
+    _ => null,
+  };
+  static String preview(String text) => core.giftPreview(text);
+  static String newId() => core.tipId();
 }
 
 /// The relay's receipt for a sending: its name, when, from whom, to whom (Uplink ids), and how many.
@@ -232,44 +209,9 @@ class SoulsApi {
   }
 }
 
-/// Sends [souls] to the friend whose Uplink id is [to], then writes the card into the conversation with [write] (true
-/// where the message went). The souls first: a card is only ever written for a receipt the relay gave. Where the
-/// relay's answer is lost on the way it is asked once more under the same [id], which can't send twice.
-///
-/// Throws a [SoulsSendError] where no souls were sent (or, unreachable twice over, where that can't be known: asking
-/// again with the same [id] is safe). `written` is false where the souls went and the card's message didn't.
-Future<({SoulsCard card, SoulsReceipt receipt, int n, bool written})> sendSoulsCard({
-  required SoulsApi api,
-  required String to,
-  required int souls,
-  required String id,
-  String note = '',
-  required Future<bool> Function(String words) write,
-  SoulsReceipts? receipts,
-}) async {
-  ({SoulsReceipt receipt, int n}) sent;
-  try {
-    sent = await api.send(to: to, souls: souls, id: id);
-  } on SoulsSendError catch (e) {
-    if (e.code != 'unreachable') rethrow;
-    sent = await api.send(to: to, souls: souls, id: id);
-  }
-  // The relay already confirmed the transfer. A local cache write must
-  // not turn it into a failed payment. The card can fetch its receipt.
-  try {
-    (receipts ?? SoulsReceipts.instance).keep(sent.receipt);
-  } catch (_) {}
-  final card = SoulsCard(souls: souls, id: id, note: SoulsCard.tidyNote(note));
-  var written = false;
-  try {
-    written = await write(card.words);
-  } catch (_) {}
-  return (card: card, receipt: sent.receipt, n: sent.n, written: written);
-}
-
 /// Where a card stands: [confirmed] (the relay's receipt agrees with it), [refused] (the relay has no such receipt
 /// for these two people, or it says something else), or [unknown] (not asked yet, or the relay couldn't be asked).
-enum SoulsCardState { confirmed, refused, unknown }
+typedef SoulsCardState = core.GiftState;
 
 /// Which cards are true ([SoulsReceipt.agrees]). Receipts that agreed are kept with the app's choices, so a card is
 /// asked about once on each device; a refusal is kept until the app closes; a relay that couldn't be asked is asked
@@ -289,7 +231,12 @@ class SoulsReceipts extends ChangeNotifier {
     if (identical(_app, app)) return;
     _app = app;
     _kept = null;
+    _checked.clear();
+    _running = AppCore.of(app);
   }
+
+  AppCore? _running;
+  final _checked = <(String, int, String, String), core.GiftState>{};
 
   static const askAgain = Duration(minutes: 1);
   static const mostKept = 400;
@@ -331,6 +278,9 @@ class SoulsReceipts extends ChangeNotifier {
 
   /// Where [card] stands as one from [from] to [to] (Uplink ids).
   SoulsCardState stateOf(SoulsCard card, {required String from, required String to}) {
+    if (_running != null) {
+      return _checked[(card.id, card.souls, from, to)] ?? core.giftSaved(kept: _app?.choice('souls_receipts', '') ?? '', id: card.id, count: card.souls, from: from, to: to);
+    }
     final line = _line(from, to, card.souls);
     final kept = _all[card.id];
     if (kept != null) return kept == line && from.isNotEmpty && to.isNotEmpty ? SoulsCardState.confirmed : SoulsCardState.refused;
@@ -341,6 +291,18 @@ class SoulsReceipts extends ChangeNotifier {
   /// Asks the relay about [card] where that isn't known yet: true once it is confirmed. One asking at a time for a
   /// card, and not again within [askAgain] of one that couldn't be asked.
   Future<bool> check(SoulsCard card, {required String from, required String to, SoulsApi? api}) async {
+    final seat = _running;
+    if (seat != null && api == null) {
+      final it = seat.core;
+      await it.giftCheck(id: card.id, count: card.souls, from: from, to: to);
+      final result = await it.giftStatus(id: card.id, count: card.souls, from: from, to: to).firstWhere((value) => !value.asking);
+      if (_running != seat) return false;
+      if (result.state != core.GiftState.unknown) {
+        _checked[(card.id, card.souls, from, to)] = result.state;
+        notifyListeners();
+      }
+      return result.state == core.GiftState.confirmed;
+    }
     final state = stateOf(card, from: from, to: to);
     if (state != SoulsCardState.unknown) return state == SoulsCardState.confirmed;
     final claim = '${card.id}|${_line(from, to, card.souls)}';

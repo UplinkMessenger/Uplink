@@ -13,7 +13,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 
 import 'stardust_v2.dart';
 
@@ -27,10 +26,10 @@ class TipSaid {
 }
 
 /// The amounts offered first in the tip sheet.
-const tipChoices = [5, 25, 100, 500];
+final tipChoices = core.tipChoices();
 
 /// A new tip's name: 32 hex, as the relay takes them.
-String newTipId() => NetCrypto.hex(NetCrypto.randomBytes(16));
+String newTipId() => core.tipId();
 
 /// The hash the relay keeps a tip's receipt under, which names no words: a space's message by its room and id; and in a
 /// chat of two, who hold no shared id for a message, by the tip's own.
@@ -70,18 +69,22 @@ class TipBook extends ChangeNotifier {
   /// [hashOf] says each tip must have been paid for: a tip paid for another message or chat adds nothing here. [same]
   /// tells one person's ids (in a chat by username, '' is you, named [me]).
   TipTally tally(List<TipSaid> said, {required String author, required String Function(String tip) hashOf, String? me, bool Function(String a, String b)? same}) {
-    bool isSame(String a, String b) => same?.call(a, b) ?? a == b;
-    var n = 0;
-    final people = <String>{};
-    for (final s in said) {
+    // A migrated install may have two ids. Ask the account for aliases before matching the receipt.
+    core.TipClaim claim(TipSaid s) {
       final p = _paid[s.id];
-      if (p == null || !isSame(p.from, s.by.isEmpty ? (me ?? '') : s.by) || !isSame(p.to, author) || p.of != hashOf(s.id)) continue;
-      n += p.count;
-      people.add(p.from);
+      var by = s.by.isEmpty ? (me ?? '') : s.by;
+      core.Paid? paid = p;
+      if (p != null && same != null) {
+        if (same(p.from, by)) by = p.from;
+        if (same(p.to, author)) paid = (id: p.id, from: p.from, to: author, of: p.of, count: p.count);
+      }
+      return (id: s.id, by: by, of: hashOf(s.id), paid: paid);
     }
-    final ask = [for (final s in said) if (!_paid.containsKey(s.id) && _shown.add(s.id)) s.id];
+
+    final total = core.tipTotal(claims: said.map(claim).toList(), author: author, me: me ?? '');
+    final ask = total.ask.where(_shown.add).toList();
     if (ask.isNotEmpty) _ask(ask);
-    return said.isEmpty ? TipTally.none : TipTally(n, people.length);
+    return TipTally(total.count, total.by.length);
   }
 
   void _ask(List<String> ids) {

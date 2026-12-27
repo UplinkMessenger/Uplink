@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -51,11 +52,7 @@ String referralShareWords(String code) {
   return 'Join me on Uplink and we can both earn Stardust! Open my invite and choose a username. My invite code is {code}.\n{link}'.tf({'code': code, 'link': link});
 }
 
-int _referralTotal(Map standing) {
-  final a = standing['amounts'] is Map ? standing['amounts'] as Map : const {};
-  int amount(String field, int fallback) => a[field] is int ? a[field] as int : fallback;
-  return amount('join', 50) + amount('phone', 500) + amount('active', 200);
-}
+int _referralTotal(Map standing) => referralInfo(jsonEncode(standing)).total;
 
 /// What the relay said last, for the next time a pass is shown: it stands at once and is brought up to date.
 abstract final class _Said {
@@ -208,9 +205,10 @@ class _ReferralPageState extends State<ReferralPage> {
       ];
     }
     final amounts = s['amounts'] is Map ? s['amounts'] as Map : const {};
-    final join = amounts['join'] ?? 50, active = amounts['active'] ?? 200, phone = amounts['phone'] ?? 500, days = amounts['days'] ?? 15;
+    final info = referralInfo(jsonEncode(s));
+    final join = info.join, active = info.active, phone = info.phone, days = info.days;
     final friends = [for (final f in (s['friends'] as List? ?? const [])) if (f is Map) f];
-    final by = s['by'], canClaim = s['canClaim'] == true;
+    final by = info.by, canClaim = info.canClaim;
     final claim = <Widget>[
       if (canClaim || by is String) ...[
         Unfold(
@@ -272,7 +270,7 @@ class _ReferralPageState extends State<ReferralPage> {
             ])),
         ]),
         SizedBox(height: t.space(3)),
-        Text('Rewards unlock when your friend verifies a new number within {days} days. Sending a message counts as an active day. Use these rewards in Uplink.'.tf({'days': '${amounts['within'] ?? 90}'}), style: style),
+        Text('Rewards unlock when your friend verifies a new number within {days} days. Sending a message counts as an active day. Use these rewards in Uplink.'.tf({'days': '${info.within}'}), style: style),
         if (claim.isNotEmpty && widget.initialCode == null) ...[gap, ...claim],
         gap,
         PaneSection(
@@ -283,13 +281,13 @@ class _ReferralPageState extends State<ReferralPage> {
               key: const ValueKey('referral-earned'),
               icon: const StardustIcon(),
               label: 'Stardust from friends',
-              value: Text('${s['earned'] ?? 0}', style: style),
+              value: Text('${info.earned}', style: style),
             ),
             SettingRow(
               key: const ValueKey('referral-locked'),
               icon: AppIcon(Lucide.lock, size: 18),
               label: 'Locked until they verify their number',
-              value: Text('${s['locked'] ?? 0}', style: style),
+              value: Text('${info.locked}', style: style),
             ),
             for (final (i, f) in friends.indexed)
               SettingRow(
@@ -399,8 +397,9 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
     if (username == null || _s?['off'] == true || (_s == null && _failed)) return const SizedBox.shrink();
     final waiting = _s == null;
     final s = _s ?? _ReferralPageState._standIn;
+    final info = referralInfo(jsonEncode(s));
     if (widget.onOpenPass case final open?) {
-      final label = 'Invite friends and earn up to {total} Stardust'.tf({'total': '${_referralTotal(s)}'});
+      final label = 'Invite friends and earn up to {total} Stardust'.tf({'total': '${info.total}'});
       final pass = GlacierPressable(
         onPressed: open,
         semanticLabel: label,
@@ -420,7 +419,7 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
           key: const ValueKey('invite-card-open'),
           icon: AppIcon(Lucide.userPlus, size: 18),
           label: 'Friends you’ve invited'.t,
-          hint: Text('{earned} earned · {locked} locked'.tf({'earned': '${s['earned'] ?? 0}', 'locked': '${s['locked'] ?? 0}'})),
+          hint: Text('{earned} earned · {locked} locked'.tf({'earned': '${info.earned}', 'locked': '${info.locked}'})),
           onPress: () => unawaited(push<void>(context, (_) => const ReferralPage())),
         ),
       ]),

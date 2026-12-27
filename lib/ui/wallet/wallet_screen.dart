@@ -17,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart';
@@ -29,7 +30,6 @@ import '../../desktop/ui/qr.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
-import '../../platform_info.dart';
 import '../../me/me.dart' show Me;
 import '../../sms.dart' show Sms;
 import '../../stardust/stardust_here.dart';
@@ -258,7 +258,8 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     final stardust = WalletAsset.stardust;
     final v2 = Me.instance.chain;
     final chain = OwnChain.chain, mon = WalletAsset.nativeOf(chain);
-    final test = chain == WalletChain.monadTestnet;
+    final page = core.walletPage(chains: [chain.id], coins: [mon.id, stardust.id], own: true, loaded: wallet.loaded, onChain: v2 != null, spends: StardustHere.spends);
+    final test = page.test;
     final held = balanceFor(mon);
     // This wallet's Stardust on the explorer, where Stardust is on the chain: off an iPhone (StardustHere), as the
     // explorer's rows always were.
@@ -318,7 +319,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
             ),
             // Not on an iPhone at first: Stardust moved in and out as a token is kept off it for the App Store's rules on
             // in-app currency (docs/payments/stardust-token.md).
-            if (!PlatformInfo.isIOS) ...[
+            if (page.moves) ...[
               SettingRow(
                 key: const ValueKey('wallet-own-withdraw'),
                 icon: AppIcon(Lucide.arrowDownToLine, size: 18),

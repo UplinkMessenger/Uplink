@@ -7,7 +7,8 @@
 /// (lib/api/remote.dart), sealed end to end with a key the relay never has. tool/ghost-api.mjs is a client for both.
 library;
 
-import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../app_core.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -66,6 +67,25 @@ class ApiMethod {
       };
 }
 
+final _known = {for (final item in (jsonDecode(core.apiMethods(false)) as List).cast<Map<String, dynamic>>()) item['name'] as String: item};
+
+/// The device supplies only its operation. The parameter list and examples belong to the public API in Rust.
+ApiMethod apiMethod(String name, {required Future<Object?> Function(Map<String, Object?>) run}) {
+  final spec = _known[name]!;
+  return ApiMethod(
+    name: name,
+    summary: spec['summary'] as String,
+    returns: spec['returns'] as String,
+    danger: spec['danger'] as bool,
+    example: spec['example'] as Map<String, Object?>?,
+    params: [
+      for (final p in (spec['params'] as List).cast<Map<String, dynamic>>())
+        ApiParam(p['name'] as String, p['type'] as String, p['doc'] as String, required: p['required'] as bool, example: p['example']),
+    ],
+    run: run,
+  );
+}
+
 /// A call refused: the method does not exist, a parameter is missing or of the wrong kind, or what it asked failed.
 class ApiError implements Exception {
   const ApiError(this.code, this.message);
@@ -97,10 +117,16 @@ class ApiCall {
 /// The registry: every method by its name, a call made with its parameters checked, and the log of the last calls.
 class Api {
   Api._() {
-    // Its own two, always there, whatever else is registered.
-    register(ApiMethod(name: 'api.ping', summary: 'Answers at once: whether the API is there and which version it speaks.', returns: '{"pong": true, "version": int}', run: (_) async => {'pong': true, 'version': version}));
-    register(ApiMethod(name: 'api.describe', summary: 'Every method, its parameters, what it answers and an example: this documentation as JSON.', returns: '{"api", "version", "methods": [...]}', run: (_) async => describe()));
+    for (final name in const ['api.ping', 'api.describe']) {
+      register(apiMethod(name, run: (p) => call(name, p)));
+    }
   }
+  late final _local = AppCore().running
+    ..apiLog().listen((items) {
+      calls.value = [for (final it in items) ApiCall(method: it.method, via: it.via, at: DateTime.fromMillisecondsSinceEpoch(it.at), ok: it.ok, ms: it.ms, error: it.error)];
+    });
+  String? _registered;
+  String get _registry => _registered ??= jsonEncode([for (final m in methods) m.toJson()]);
   static final Api instance = Api._();
 
   /// The format of what the API says, raised when a method's answer changes shape.
@@ -115,6 +141,7 @@ class Api {
   void register(ApiMethod m) {
     assert(!_methods.containsKey(m.name), 'two methods called ${m.name}');
     _methods[m.name] = m;
+    _registered = null;
   }
 
   void registerAll(Iterable<ApiMethod> ms) => ms.forEach(register);
@@ -127,101 +154,42 @@ class Api {
   List<String> get groups => {for (final m in _methods.values) m.group}.toList();
 
   /// Methods an agent-scoped bearer token (`agt_…`) is permitted to call.
-  static const agentAllowedMethods = {
-    'api.ping',
-    'agent.me',
-    'agent.spaces.list',
-    'agent.spaces.messages',
-    'agent.spaces.poll',
-    'agent.spaces.send',
-  };
+  static final agentAllowedMethods = core.apiAllowed().toSet();
 
   /// Reserved internal parameter key carrying an authenticated [LocalAgentRecord].
   /// Always stripped from untrusted client params before dispatch.
   static const authenticatedAgentParam = '__uplink_authenticated_agent__';
 
-  /// Everything the API says of itself: what tool/ghost-api.mjs prints and `GET /api` answers.
-  Map<String, Object?> describe({bool agentOnly = false}) => {
-        'api': 'ghost-messaging',
-        'version': version,
-        'methods': [
-          for (final m in methods)
-            if (!agentOnly || agentAllowedMethods.contains(m.name)) m.toJson(),
-        ],
-      };
+  Map<String, Object?> describe({bool agentOnly = false}) => jsonDecodeObject(core.apiDescribe(_registry, agentOnly));
 
-  /// Calls [name] with [params]: checked against what the method takes, run, and logged. Throws [ApiError].
   Future<Object?> call(String name, Map<String, Object?> params, {String via = 'here', LocalAgentRecord? agent}) async {
-    final m = _methods[name];
-    final started = DateTime.now();
-    void log(bool ok, [String? error]) {
-      final list = [ApiCall(method: name, via: via, at: started, ok: ok, ms: DateTime.now().difference(started).inMilliseconds, error: error), ...calls.value];
-      calls.value = list.length > 50 ? list.sublist(0, 50) : list;
-    }
-
-    if (agent != null && !agentAllowedMethods.contains(name)) {
-      log(false, 'unauthorized for agent token');
-      throw ApiError('unauthorized', 'Agent tokens can only call ${agentAllowedMethods.join(', ')}.');
-    }
-    if (m == null) {
-      log(false, 'no such method');
-      throw ApiError('not_found', 'There is no method called "$name". GET /api lists them.');
-    }
-    final clean = <String, Object?>{
-      for (final e in params.entries)
-        if (e.key != authenticatedAgentParam) e.key: e.value,
-      authenticatedAgentParam: ?agent,
-    };
-    for (final p in m.params) {
-      final v = clean[p.name];
-      if (v == null) {
-        if (p.required) {
-          log(false, 'missing ${p.name}');
-          throw ApiError('bad_params', '"${p.name}" is needed: ${p.doc}');
-        }
-        continue;
-      }
-      final fits = switch (p.type) {
-        'string' => v is String,
-        'int' => v is int || (v is num && v == v.roundToDouble()),
-        'bool' => v is bool,
-        'list' => v is List,
-        'object' => v is Map,
-        _ => true,
-      };
-      if (!fits) {
-        log(false, '${p.name} is not a ${p.type}');
-        throw ApiError('bad_params', '"${p.name}" should be a ${p.type}, not ${v.runtimeType}.');
-      }
-    }
-    try {
-      final result = await m.run(clean);
-      log(true);
-      return result;
-    } on ApiError catch (e) {
-      log(false, e.message);
-      rethrow;
-    } catch (e) {
-      final said = '$e'.replaceFirst(RegExp(r'^(Bad state|Exception|StateError|PlatformException)[:(]\s*'), '');
-      log(false, said);
-      throw ApiError('failed', said);
-    }
+    final result = await answer({'method': name, 'params': params}, via: via, agent: agent);
+    if (result['error'] case final Map error) throw ApiError(error['code'] as String, error['message'] as String);
+    return result['result'];
   }
 
-  /// A call as a request and its answer, both JSON: what the HTTP server and the relay link pass along.
-  /// `{"method": "...", "params": {...}, "id": ...}` → `{"id": ..., "ok": true, "result": ...}` or
-  /// `{"id": ..., "ok": false, "error": {"code", "message"}}`.
   Future<Map<String, Object?>> answer(Map<String, Object?> request, {required String via, LocalAgentRecord? agent}) async {
-    final id = request['id'];
-    final name = request['method'];
-    if (name is! String) return {'id': ?id, 'ok': false, 'error': const ApiError('bad_params', '"method" is needed').toJson()};
-    final params = request['params'];
+    final result = await route('POST', '/api', jsonEncode(jsonSafe(request)), via: via, agent: agent);
+    return jsonDecodeObject(result.answer!);
+  }
+
+  /// A common entry for Settings, HTTP and an authenticated socket. Only a checked call can reach the host.
+  Future<core.ApiRoute> route(String verb, String path, String body, {required String via, LocalAgentRecord? agent}) async {
+    final job = await _local.apiStart(verb: verb, path: path, body: body, registry: _registry, agent: agent != null, via: via);
+    final request = job.request;
+    if (request.answer != null) return request;
+    String raw;
     try {
-      final result = await call(name, params is Map ? params.cast<String, Object?>() : const {}, via: via, agent: agent);
-      return {'id': ?id, 'ok': true, 'result': jsonSafe(result)};
+      final args = jsonDecodeObject(request.params);
+      if (agent != null) args[authenticatedAgentParam] = agent;
+      final value = await _methods[request.method]!.run(args);
+      raw = jsonEncode(jsonSafe(value));
     } on ApiError catch (e) {
-      return {'id': ?id, 'ok': false, 'error': e.toJson()};
+      return _local.apiFinish(number: job.number, raw: '', code: e.code, message: e.message);
+    } catch (e) {
+      return _local.apiFinish(number: job.number, raw: '', code: 'failed', message: core.apiHostError('$e'));
     }
+    return _local.apiFinish(number: job.number, raw: raw, message: '');
   }
 }
 

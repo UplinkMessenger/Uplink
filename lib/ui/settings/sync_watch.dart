@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FrameTiming;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -19,11 +20,18 @@ void chooseSync(BuildContext context) {
   final circles = Circles.instance;
   final voice = Voice.instance;
   final shell = AppShell.maybeOf(context);
-  if (shell == null || voice.route == null) {
+  final need = core.diagnosticsSync(
+    online: shell != null && voice.route != null,
+    circles: circles.all.isNotEmpty,
+    spaces: voice.channels.any((c) => c.hangout),
+    ready: false,
+    chosen: false,
+  );
+  if (shell == null || need == core.SyncNeed.connection) {
     toast(context, 'Connect to the relay server first.');
     return;
   }
-  if (circles.all.isEmpty && !voice.channels.any((c) => c.hangout)) {
+  if (need == core.SyncNeed.spaces) {
     toast(context, 'Join a circle or space first.');
     return;
   }
@@ -40,7 +48,8 @@ void chooseSync(BuildContext context) {
         if (c.hangout) voice.heldHangout(c),
     ];
     final route = voice.route;
-    if (route == null || (targets.isEmpty && rooms.every((r) => r == null))) {
+    if (route == null ||
+        core.diagnosticsSync(online: true, circles: targets.isNotEmpty, spaces: rooms.isNotEmpty, ready: rooms.any((r) => r != null), chosen: true) != core.SyncNeed.ready) {
       toast(context, 'Wait for the spaces to connect.');
       return;
     }

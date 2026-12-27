@@ -2,8 +2,7 @@
 /// and revoke delegated agents that act on your behalf in Circle spaces.
 library;
 
-import 'dart:convert';
-
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -128,19 +127,7 @@ String _scopeSummary(LocalAgentRecord rec) {
 
 /// Builds a ready-to-paste MCP server JSON snippet for [rec].
 String agentMcpConfigJson(LocalAgentRecord rec, AppState app) {
-  final port = ApiServer.port(app);
-  return const JsonEncoder.withIndent('  ').convert({
-    'mcpServers': {
-      'uplink-${rec.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '')}': {
-        'command': 'node',
-        'args': ['tool/uplink-agent-mcp.mjs'],
-        'env': {
-          'UPLINK_AGENT_URL': 'http://127.0.0.1:$port',
-          'UPLINK_AGENT_TOKEN': rec.token,
-        },
-      },
-    },
-  });
+  return core.apiAgentConfig(name: rec.name, token: rec.token, port: ApiServer.port(app));
 }
 
 /// Screen to create a new delegated agent.
@@ -153,11 +140,16 @@ class NewAgentScreen extends StatefulWidget {
 }
 
 class _NewAgentScreenState extends State<NewAgentScreen> {
-  static const _expirations = <({String label, Duration? ttl})>[
-    (label: 'Never (until revoked)', ttl: null),
-    (label: '24 hours', ttl: Duration(hours: 24)),
-    (label: '7 days', ttl: Duration(days: 7)),
-    (label: '30 days', ttl: Duration(days: 30)),
+  static final _expirations = [
+    for (final hours in core.apiAgentHours())
+      (
+        label: switch (hours) {
+          null => 'Never (until revoked)',
+          24 => '24 hours',
+          _ => '${hours ~/ 24} days',
+        },
+        ttl: hours == null ? null : Duration(hours: hours),
+      ),
   ];
 
   final _name = TextEditingController();
@@ -175,8 +167,8 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
 
   Future<void> _create() async {
     if (_creating) return;
-    final name = _name.text.trim();
-    if (name.isEmpty) {
+    final name = core.apiAgentName(_name.text);
+    if (name == null) {
       toast(context, 'Enter a name for this agent.');
       return;
     }

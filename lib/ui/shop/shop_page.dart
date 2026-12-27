@@ -3,6 +3,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -213,13 +215,20 @@ class _Look extends StatelessWidget {
 /// iPhone nothing is bought with Stardust (lib/stardust/stardust_here.dart): no Buy, no Level up, and [label] is ''
 /// for a piece that isn't theirs.
 ({String label, bool worn, bool mine, int level, int? next}) _stateOf(Cosmetic c) {
-  final me = Me.instance;
-  final mine = c.openTo(me.held);
-  final worn = c.isWorn(me.cosmetics.of(c.kind));
-  final level = c.levelIn(me.held);
-  final buys = !StoreBuild.on && StardustHere.spends;
-  final next = buys && mine && c.levels.isNotEmpty && level < c.topLevel ? level + 1 : null;
-  return (label: worn ? (next != null ? 'Level up'.t : 'Worn'.t) : (mine ? 'Put on'.t : (buys ? 'Buy'.t : '')), worn: worn, mine: mine, level: level, next: next);
+  final item = _item(c);
+  return (
+    label: switch (item?.button) {
+      core.ShopButton.buy => 'Buy'.t,
+      core.ShopButton.putOn => 'Put on'.t,
+      core.ShopButton.levelUp => 'Level up'.t,
+      core.ShopButton.worn => 'Worn'.t,
+      _ => '',
+    },
+    worn: item?.worn ?? false,
+    mine: (item?.level ?? 0) > 0,
+    level: item?.level ?? 0,
+    next: item?.next,
+  );
 }
 
 /// Says how a buying went wrong: the relay's words, or the shop's own.
@@ -288,11 +297,13 @@ bool _hasBalance(BuildContext context, int price) {
 
 /// Takes [c], which is theirs, up a level (asked first where [ask]): the relay takes that level's price and keeps it as
 /// theirs. Worn, it is worn at the new level at once. Says how it went.
-Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async {
+Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true, ShopReview? shown}) async {
+  final review = shown ?? shopReview(StardustV2.instance);
   final me = Me.instance;
-  final level = c.levelIn(me.held);
-  final price = c.priceOfLevel(level);
-  if (level < 1 || price == null || StoreBuild.on || !StardustHere.spends) return;
+  final plan = me.shopLevel(c);
+  if (plan == null) return;
+  final level = plan.level, price = plan.nextPrice, item = plan.purchase;
+  if (price == null || item == null) return;
   if (!context.mounted || !_hasBalance(context, price)) return;
   if (ask) {
     var sure = false;
@@ -307,13 +318,11 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
     if (!sure || !context.mounted || !_hasBalance(context, price)) return;
   }
   try {
-    if (c.levelIn(me.held) != level || StoreBuild.on || !StardustHere.spends) return;
-    final done = await buyWithStardust(c.levelItem(level + 1), price);
+    final done = await buyWithStardust(item, price, shown: review);
     if (!done.done) {
       if (context.mounted) toast(context, 'Signed and on its way. It\'s yours once Monad makes it final, in a few seconds.'.t);
       return;
     }
-    if (c.isWorn(me.cosmetics.of(c.kind))) wear(me.cosmetics.withKind(c.kind, me.wornIdOf(c)));
     if (context.mounted) _paid(context, c);
     if (context.mounted) toast(context, '{name} is level {n} now.'.tf({'name': c.label, 'n': '${level + 1}'}));
   } catch (e) {
@@ -325,8 +334,9 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
 void _paid(BuildContext context, Cosmetic c) => sendOver(context, from: Places.purse, to: Places.piece(c.shopId), color: stardustLight, child: const StardustIcon(size: 28));
 
 /// Buys [c] (asked first where [ask]): the relay takes its price and keeps it as theirs. Says how it went.
-Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
-  final price = c.price;
+Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true, ShopReview? shown}) async {
+  final review = shown ?? shopReview(StardustV2.instance);
+  final price = _item(c)?.price;
   if (price == null || !_canBuy(c) || !context.mounted || !_hasBalance(context, price)) return;
   if (ask) {
     var sure = false;
@@ -342,7 +352,7 @@ Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
   }
   try {
     if (!_canBuy(c)) return;
-    final done = await buyWithStardust(c.shopId, price);
+    final done = await buyWithStardust(c.shopId, price, shown: review);
     if (context.mounted && done.done) _paid(context, c);
     if (context.mounted) toast(context, done.done ? 'It\'s yours: put it on here or in Profile › Look.'.t : 'Signed and on its way. It\'s yours once Monad makes it final, in a few seconds.'.t);
   } catch (e) {
@@ -354,6 +364,7 @@ Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
 Future<void> _open(BuildContext context, Cosmetic c) async {
   final t = context.tokens;
   final s = _stateOf(c);
+  final review = shopReview(StardustV2.instance);
   final kind = _kinds.firstWhere((k) => k.$1 == c.kind);
   Future<void>? pending;
   await showChoices(
@@ -378,7 +389,13 @@ Future<void> _open(BuildContext context, Cosmetic c) async {
       ]),
     ),
     choices: [
-      if (_canBuy(c)) Choice('Buy for {price} Stardust'.tf({'price': soulsCount(c.price!)}), Lucide.sparkles, () => pending = _buy(context, c, ask: false), mark: const SoulFlame(size: 19)),
+      if (_canBuy(c))
+        Choice(
+          'Buy for {price} Stardust'.tf({'price': soulsCount(c.price!)}),
+          Lucide.sparkles,
+          () => pending = _buy(context, c, ask: false, shown: review),
+          mark: const SoulFlame(size: 19),
+        ),
       if (s.mine && !s.worn)
         Choice('Put on'.t, Lucide.check, () {
           final me = Me.instance;
@@ -386,7 +403,7 @@ Future<void> _open(BuildContext context, Cosmetic c) async {
         }),
       if (s.next case final n?)
         Choice('Level up to {n} for {price} Stardust'.tf({'n': '$n', 'price': soulsCount(c.priceOfLevel(s.level) ?? 0)}), Lucide.chevronsUp, () {
-          if (s.level == c.levelIn(Me.instance.held)) pending = levelUp(context, c, ask: false);
+          if (s.level == c.levelIn(Me.instance.held)) pending = levelUp(context, c, ask: false, shown: review);
         }),
       Choice(s.worn ? 'Close'.t : 'Not now'.t, Lucide.x, () {}),
     ],

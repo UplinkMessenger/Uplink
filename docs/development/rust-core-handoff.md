@@ -140,6 +140,8 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 47 | The phone link, and the phone's texts on a computer | `lib/desktop/link`, Kotlin | `chats`, `list`, `pair` | Core 5 | 10 | **In the branch** |
 | 48 | Google Messages | `lib/gm`, Kotlin | `linked`, `helpers/google` | Core 5 | 47 | **In the branch** |
 | 49 | The phone's own texts | `lib/sms.dart`, Kotlin | `chats`, `texts` | Core 5 | 19, 48 | **In the branch** |
+| 28 | Money on screen, gifts and the shop | `lib/ui/wallet`, `lib/ui/shop`, `lib/souls` | `money/{pages,gifts,shop}` | Core 4 | 6, 24 | **In the branch** |
+| 32 | Reports, feedback, export and the local API | `lib/api`, `lib/safety`, `lib/feedback` | `agents`, `api` | Core 4 | 24, 25, 26, 36 | **In the branch** |
 
 **The update's fixes** are in the branch. They cover a full disk, data kept by an older version and the way back to 0.16.6.
 
@@ -153,8 +155,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 
 | | Part | In the app | In the core | After |
 | ---: | --- | --- | --- | --- |
-| 32 | Reports, feedback, export and the local API | `lib/api`, `lib/safety`, `lib/feedback` | `agents`, new `api` | 24, 25, 26, 36 |
-| 28 | Money on screen, gifts and the shop | `lib/ui/wallet`, `lib/ui/shop`, `lib/souls` | `money`, new `money/{gifts,shop}` | 6, 24 |
 | 37 | The call on screen, recordings, open spaces **In the branch** | `lib/ui/calls`, `lib/ui/space_designs`, `lib/voice` | `talk` | 3, 6, 8, 17 |
 | 44 | Signing in to the networks, on screen **In the branch** | `lib/ui/inbox` | `sign_ins` | 15 |
 | 43 | Hosting and managing a relay **In the branch** | `lib/relay_host`, `lib/ui/network` | new `hosting` | 42 |

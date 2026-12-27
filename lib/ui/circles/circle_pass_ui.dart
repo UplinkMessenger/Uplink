@@ -95,40 +95,36 @@ class _TermsBox extends StatelessWidget {
 /// answer stays unknown. Only confirmed zeroes are shown as zero.
 class _MemberPass {
   _MemberPass(this.circle, this.circles, this.me, {VoiceChannel? channel}) {
-    final p = pay;
-    if (p == null || exempt) return;
+    final p = pay, wallet = Wallet.instance.own?.address;
     final paid = circles.paid;
-    if (p.sellsAccess) {
-      final other = circles.sameAs(me);
-      final ids = [me, if (other != me) other];
-      var missing = false;
-      for (final id in ids) {
-        final end = paid.until(p, id);
-        if (end == null) {
-          missing = true;
-        } else if (end == -1 || end > (until ?? 0)) {
-          until = end;
+    final until = <int?>[];
+    core.PassAccount? account;
+    String? price;
+    final bills = p != null && !exempt && p.billsPosts && (channel == null || circles.billsIn(channel, me) != null);
+    if (p != null && !exempt) {
+      if (p.sellsAccess) {
+        for (final id in {me, circles.sameAs(me)}) {
+          until.add(paid.until(p, id));
         }
-        if (until == -1) break;
       }
-      checking = missing && !active;
-    }
-    if (p.billsPosts && (channel == null || circles.billsIn(channel, me) != null)) {
-      billed = true;
-      final own = Wallet.instance.own;
-      if (own == null || !paidCirclesHere) return;
-      final a = paid.account(p, me, own.address);
-      if (a == null) return;
-      leaving = a.leavingAt != 0;
-      refund = paid.takeBack(a);
-      left = BigInt.parse(a.left);
-      if (channel != null) {
-        final confirmed = paid.termsOf(p, me, own.address);
-        checkingPrice = confirmed == null;
-        priceChanged = confirmed != null && confirmed.postPrice != '${p.postPrice}';
-        canPost = paid.mayPost(p, me, own.address);
+      if (bills && wallet != null && paidCirclesHere) {
+        account = paid.account(p, me, wallet);
+        if (channel != null) price = paid.termsOf(p, me, wallet)?.postPrice;
       }
     }
+    state = core.memberAccess((
+      pay: p?.text,
+      exempt: exempt,
+      until: until,
+      bills: bills,
+      here: paidCirclesHere,
+      wallet: wallet != null,
+      account: account,
+      channel: channel != null,
+      confirmed: price,
+      now: paid.now * 1000,
+    ));
+    left = account == null ? null : BigInt.parse(account.left);
   }
 
   final Circle circle;
@@ -136,24 +132,22 @@ class _MemberPass {
   final String me;
   late final pay = circle.manifest.pay;
   late final exempt = circles.paidExempt(circle.manifest, me);
-  late final now = circles.paid.now;
-  int? until;
-  BigInt? left;
-  core.PassBack? refund;
-  bool checkingPrice = false, priceChanged = false;
-  bool checking = false, billed = false, leaving = false, canPost = false;
-
-  bool get active => until == -1 || (until ?? 0) > now;
-  bool get reads => exempt || (pay != null && (!pay!.sellsAccess || active));
-  int get days => (((until ?? 0) - now) / 86400).ceil();
-  bool get expiring => active && until != -1 && days <= 7;
-  BigInt? get posts => billed
-      ? left == null
-            ? null
-            : left! ~/ pay!.postPrice
-      : null;
-  bool get needsAttention =>
-      !reads || expiring || (refund?.ready ?? false) || (billed && !leaving && (Wallet.instance.own == null || (posts != null && posts! < BigInt.from(3))));
+  late final core.MemberAccess state;
+  late final BigInt? left;
+  int? get until => state.until;
+  core.PassBack? get refund => state.refund;
+  bool get checkingPrice => state.checkingPrice;
+  bool get priceChanged => state.priceChanged;
+  bool get checking => state.checking;
+  bool get billed => state.billed;
+  bool get leaving => state.leaving;
+  bool get canPost => state.canPost;
+  bool get active => state.active;
+  bool get reads => state.reads;
+  int get days => state.days;
+  bool get expiring => state.expiring;
+  BigInt? get posts => state.posts == null ? null : BigInt.parse(state.posts!);
+  bool get needsAttention => state.attention;
 
   String get reading {
     if (exempt) return 'Free access'.t;

@@ -7,11 +7,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 
 import '../app_core.dart';
 import '../app_state.dart';
-import '../wallet/chains.dart';
 import '../wallet/money_host.dart';
 import '../wallet/wallet.dart';
 
@@ -24,12 +22,8 @@ class CirclePay {
   static CirclePay? read(String text) => switch (core.passTerms(text)) { final it? => CirclePay._(text, it), _ => null };
 
   /// New terms, paid to [owner]'s wallet. Under the same [tag] as before, time that was bought stays bought.
-  static CirclePay make({required String owner, String? tag, required BigInt price, required int days, required BigInt postPrice}) => read(
-    jsonEncode({
-      'o': owner, 't': tag ?? '0x${NetCrypto.hex(NetCrypto.randomBytes(32))}', 'c': OwnChain.chain.id, 'a': core.moneyContracts().passes, //
-      'p': '$price', 'd': days, 'pp': '$postPrice',
-    }),
-  )!;
+  static CirclePay make({required String owner, String? tag, required BigInt price, required int days, required BigInt postPrice}) =>
+      read(core.passMake(owner: owner, given: tag, price: '$price', days: days, post: '$postPrice')!)!;
 
   final String text;
   final core.PassTerms _it;
@@ -137,7 +131,7 @@ class PaidAccess extends ChangeNotifier {
   /// Whether what [id] paid for covers now, as far as is known.
   bool reads(CirclePay pay, String id) {
     final until = pay.sellsAccess ? this.until(pay, id) : -1;
-    return until != null && (until == -1 || until > now);
+    return core.passReads(pay: pay.text, until: until, now: now);
   }
 
   /// What [id] put in for posts from [wallet], and what the circle asks by the chain's word; null where it isn't known
@@ -155,7 +149,7 @@ class PaidAccess extends ChangeNotifier {
   /// Whether one more post is paid for, at a price that is the chain's too.
   bool mayPost(CirclePay pay, String id, String wallet) {
     final has = account(pay, id, wallet);
-    return has != null && _terms[pay._pass]?.postPrice == '${pay.postPrice}' && BigInt.parse(has.left) >= pay.postPrice;
+    return core.passPost(pay: pay.text, account: has, confirmed: _terms[pay._pass]?.postPrice);
   }
 
   /// What of it can be had back, and when.
@@ -176,10 +170,10 @@ class PaidAccess extends ChangeNotifier {
 
   /// Buys so many times the time that the circle [seed] sells, or puts in for so many posts there. Told by [sent] once the
   /// payment went; whether the chain has it comes a while later.
-  Future<bool> buy(String seed, int times, Approve approve, void Function() sent) =>
-      _payAndLook((it, number) => it.passBuy(number: number, seed: seed, times: times), approve, sent);
-  Future<bool> deposit(String seed, int posts, Approve approve, void Function() sent) =>
-      _payAndLook((it, number) => it.passDeposit(number: number, seed: seed, posts: posts), approve, sent);
+  Future<bool> buy(String seed, int times, Approve approve, void Function() sent, {required CirclePay shown, required String wallet}) =>
+      _payAndLook((it, number) => it.passBuy(number: number, seed: seed, times: times, shown: shown.text, wallet: wallet), approve, sent);
+  Future<bool> deposit(String seed, int posts, Approve approve, void Function() sent, {required CirclePay shown, required String wallet}) =>
+      _payAndLook((it, number) => it.passDeposit(number: number, seed: seed, posts: posts, shown: shown.text, wallet: wallet), approve, sent);
 
   /// Asks for what is left there; or [take], once it may be had, takes it.
   Future<bool> takeOut(String seed, Approve approve, void Function() sent, {required bool take}) =>

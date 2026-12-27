@@ -14,7 +14,7 @@ import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show push;
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
-import 'package:ghost_messaging/ui/people/souls_send.dart';
+import '../support/gift_doubles.dart';
 import 'package:ghost_messaging/ui/calls/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
@@ -184,7 +184,7 @@ void main() {
     await f.open();
     await f.tester.tap(find.text(names[0]).first);
     await f.rest();
-    unawaited(push<void>(f.tester.element(find.byKey(const ValueKey('call-friend'))), (_) => SendSoulsScreen(
+    unawaited(push<void>(f.tester.element(find.byKey(const ValueKey('call-friend'))), (_) => testGiftScreen(
       to: 'maya',
       name: names[0],
       api: _Souls(),

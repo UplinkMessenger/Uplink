@@ -4,44 +4,20 @@
 /// every request and answer is sealed with (so the relay passes bytes it cannot read).
 library;
 
-import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-import '../desktop/link/crypto.dart' show DeskCrypto;
-import 'package:uplink_crypto/crypto.dart';
-
-/// What one secret makes: the channel, its token and the key, with sealing and opening under that key.
 class ApiSeal {
-  ApiSeal(List<int> secret)
-      : channel = NetCrypto.hex(DeskCrypto.hkdf(_salt, secret, 'relay channel').sublist(0, 16)),
-        token = NetCrypto.hex(DeskCrypto.hkdf(_salt, secret, 'relay token')),
-        key = DeskCrypto.hkdf(_salt, secret, 'seal key');
-
-  // HKDF's salt, what every sealed frame is bound to, and how a connection string starts.
-  static final List<int> _salt = utf8.encode('ghost-api v1');
-  static final Uint8List _bound = utf8.encode('ghost-api-v1');
+  ApiSeal(List<int> secret) : _secret = Uint8List.fromList(secret);
+  final Uint8List _secret;
   static const prefix = 'ghostapi1:';
-
-  /// The relay channel (32 hex digits) and its token (64), and the sealing key.
-  final String channel;
-  final String token;
-  final Uint8List key;
-
-  /// A new secret, as its connection string.
-  static String newSecret() => '$prefix${NetCrypto.hex(NetCrypto.randomBytes(32))}';
-
-  /// The secret in a connection string; null where it is not one.
-  static Uint8List? secretOf(String connection) {
-    final s = connection.trim();
-    if (!s.startsWith(prefix)) return null;
-    final h = s.substring(prefix.length);
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(h)) return null;
-    return NetCrypto.unhex(h);
-  }
-
-  /// [clear] sealed: a 12-byte nonce, then the cipher text with GCM's 16-byte tag at its end.
-  Uint8List seal(List<int> clear) => NetCrypto.sealBound(key, _bound, clear);
-
-  /// [sealed] opened; null where it is not one sealed with this key.
-  Uint8List? open(List<int> sealed) => NetCrypto.openBound(key, _bound, sealed);
+  String get channel => core.apiChannel(_secret);
+  /// The v1 interoperability fixture also records the derived key itself.
+  Uint8List get key => core.hkdf(secret: _secret, salt: utf8.encode('ghost-api v1'), info: utf8.encode('seal key'), length: 32);
+  String get token => core.apiRelayToken(_secret);
+  static String newSecret() => core.apiNewSecret();
+  static Uint8List? secretOf(String connection) => core.apiSecret(connection);
+  Uint8List seal(List<int> clear) => core.apiSeal(_secret, Uint8List.fromList(clear));
+  Uint8List? open(List<int> sealed) => core.apiOpen(_secret, Uint8List.fromList(sealed));
 }
