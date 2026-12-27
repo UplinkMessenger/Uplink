@@ -61,9 +61,6 @@ class OpenWorld {
   /// edge ([edge]).
   static double gain(double distance, {bool together = false, bool edge = false}) =>
       core.floorGain(distance: distance, together: together, edge: edge);
-
-  static double clampX(double x) => x.clamp(0.0, width);
-  static double clampY(double y) => y.clamp(0.0, height);
 }
 
 /// A point on the floor (dart:ui's Offset, without the UI: this file is used with no screen).

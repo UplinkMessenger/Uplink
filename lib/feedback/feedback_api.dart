@@ -30,9 +30,6 @@ class FeedbackShot {
   final String name;
   final String mime;
   final Uint8List bytes;
-
-  /// The kinds of picture the relay takes.
-  static const mimes = {'image/png', 'image/jpeg', 'image/webp', 'image/gif'};
 }
 
 /// One piece of feedback: its kind, an optional title, the words, the username to be known by (for a bug bounty;
@@ -90,15 +87,7 @@ class FeedbackError implements Exception {
   String toString() => message;
 }
 
-/// Whether a relay's answer says it takes no feedback at all: none set up there (503, services/relay/lib/feedback.dart), or a
-/// relay from before it took any (404).
-bool feedbackNotTaken(FeedbackError e) => core.feedbackAnswer(e.status, Uint8List(0)).retry;
-
-/// Sends feedback by [send] to the relay in use ([hubUrl]) and, where that is a relay of someone's own that takes none
-/// ([feedbackNotTaken]), to Uplink's ([ours]) instead: the feedback is about the app, and on a relay with no
-/// board of its own it was answered "Feedback isn't set up on this server yet" and lost (GMFB-25: "features that only
-/// exist on satellite.im ... fall back cleanly"). The ticket's id. Never from a page in a browser ([mayLeave] false), which
-/// may speak only to the relay it came from. Any other failure is the relay's own to say.
+/// Sends feedback to [hubUrl]. When [mayLeave] permits it, a relay without feedback support falls back to [ours].
 Future<String> sendFeedbackOrOurs({required String hubUrl, required String ours, required bool mayLeave, required Future<String> Function(String hubUrl) send}) async {
   try {
     return await send(hubUrl);

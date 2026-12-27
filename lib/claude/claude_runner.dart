@@ -62,11 +62,11 @@ class ClaudeDeskSetup {
 
   /// Claude's short model name or the full OpenAI model ID for Codex.
   final String model;
-  static List<String> get models => Assistant.claudeModels;
+  static List<String> get models => Assistant.claude.models;
 
   /// How hard it thinks: the API's effort, low to max (each of the four models takes all five).
   final String effort;
-  static List<String> get efforts => Assistant.claudeEfforts;
+  static List<String> get efforts => Assistant.claude.efforts;
 
   /// The most one turn of a task may spend, in US dollars, counted from Anthropic's usage ([ClaudeAgent.costOf]).
   final double budget;

@@ -42,8 +42,6 @@ String? marketWordsProblem(String words, int most) => switch (core.marketProblem
   _ => null,
 };
 
-String marketCut(String words, int most) => core.marketCut(words, most);
-
 /// What the Marketplace is (route 1): its version, the format it takes, whether it is open, its limits and words.
 class MarketInfo {
   const MarketInfo({this.market = 1, this.format = '', this.formats = const [], this.open = false, this.limits = const {}, this.labels = const [], this.shelves = const [], this.hues = const [], this.permissions = const []});

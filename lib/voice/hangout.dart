@@ -8,6 +8,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../agents/agents.dart' show AgentAttribution, AgentRevocation, AgentsManager;
 import '../analytics/analytics.dart';
+import '../app/change_signal.dart';
 import '../app_core.dart';
 import '../chat/mentions.dart';
 import '../chat/typing.dart';
@@ -668,11 +669,11 @@ class HangoutRoom extends ChangeNotifier {
   /// several a second; but told too where a message changes who is known to write here. Whatever draws the words listens to
   /// the room itself, which tells both.
   Listenable get shape => _shape;
-  final _shape = _Told();
+  final _shape = ChangeSignal();
 
   /// Told where a message of this person's own came or went: slow mode's wait goes by the newest of them.
   Listenable get ownSaid => _ownSaid;
-  final _ownSaid = _Told();
+  final _ownSaid = ChangeSignal();
 
   /// How many times the room has told what any message in it may be drawn with (the roles, the rules, what someone goes by
   /// or wears): what is the same for a chat's rows while this is, but for the messages that are new or other than they
@@ -1268,8 +1269,4 @@ class HangoutRoom extends ChangeNotifier {
     }
     _tell();
   }
-}
-
-class _Told extends ChangeNotifier {
-  void say() => notifyListeners();
 }

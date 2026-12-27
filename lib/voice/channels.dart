@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' show Core, Turns;
 import '../app_core.dart';
 
+import '../app/change_signal.dart';
 import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
@@ -90,16 +91,16 @@ class Voice extends ChangeNotifier {
   /// cards and the circles' wiring among them (docs/reports/performance-audit-2.md, finding 2). Whatever shows a room's words
   /// or people listens to the room, or to Voice itself, which says both as it always has.
   Listenable get shape => _shape;
-  final _Said _shape = _Said();
+  final _shape = ChangeSignal();
 
   /// [shape], and each room's own (HangoutRoom.shape): who is in the spaces and what they say of themselves, and not a
   /// word of what is written in them or that it was read. For what lists people.
   Listenable get people => _people;
-  final _Said _people = _Said();
+  final _people = ChangeSignal();
 
   /// Text changes and read marks, without presence and typing updates.
   Listenable get messageChanges => _messageChanges;
-  final _Said _messageChanges = _Said();
+  final _messageChanges = ChangeSignal();
 
   @override
   void notifyListeners() {
@@ -1736,8 +1737,3 @@ class SpaceThreadEntry {
 /// What of a space's messages, [length] of them read up to [since] by [me], is unread and from others: how many, and
 /// those that mention anyone ([Voice.unreadIn], [Voice.mentionsIn]).
 typedef _Unread = ({int length, int since, String me, int count, List<HangoutMessage> naming});
-
-/// [Voice.shape]'s teller, and [Voice.people]'s.
-class _Said extends ChangeNotifier {
-  void say() => notifyListeners();
-}

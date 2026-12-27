@@ -74,7 +74,6 @@ class LosslessEar {
 
   static final _limits = core.musicThresholds();
   static final start = _limits.start, most = _limits.most, proving = _limits.proving;
-  static final gapMost = _limits.gap, driftMost = _limits.driftMost, driftNear = _limits.driftNear;
   static final low = _limits.low, strikes = _limits.strikes, strikeWindow = Duration(microseconds: _limits.window);
 
   core.MusicBuffer _buffer = core.musicBuffer();
@@ -345,19 +344,6 @@ class LosslessDesk {
 
   /// How many it begins with, and never more.
   static const begins = 6;
-
-  /// This many chunks dropped within [dropWindow], and the listener has the Opus for a while: [rests], and longer each time.
-  static const dropsMost = 10, dropWindow = Duration(seconds: 10);
-  static const rests = [Duration(minutes: 1), Duration(minutes: 2), Duration(minutes: 4), Duration(minutes: 8)];
-
-  /// Kept up with for this long and the next rest is a short one again.
-  static const wellAfter = Duration(minutes: 10);
-
-  /// With no such trouble for this long, one more may have it than the last left.
-  static const growsEvery = Duration(minutes: 5);
-
-  /// A connection often begins through the relay and goes on directly a moment later: said only past this.
-  static const relayedFor = Duration(seconds: 10);
 
   core.MusicDistribution? _state;
   bool get isEmpty => _state?.listeners.isEmpty ?? true;

@@ -28,7 +28,6 @@ class PollSpec {
 
   static const gatheringOptions = ['Count me in', 'Can’t make it'];
   static const maxGroup = 12;
-  static const maxWait = Duration(hours: 4);
 
   /// Where it calls people together.
   final Gathering? gathering;

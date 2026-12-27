@@ -121,14 +121,6 @@ class RelayOffers {
     return address == null ? null : GhostRelayAddress(relay: address.relay, via: address.via);
   }
 
-  /// What [host] offers the circle [room]: its share of the disk (the host's weights, evenly by default, everyone on
-  /// Uplink counted where it is shared with them), and its speeds.
-  static CircleRelayLimits limitsFor(ManagedRelay host, String room) {
-    final l = host.limits!;
-    final disk = core.circleOfferShares(limits: l.record, chosen: host.circlesChosen.toList(), rooms: [room]).single.disk;
-    return CircleRelayLimits(disk: disk, up: l.up, down: l.down, directWhenDown: l.directWhenDown);
-  }
-
   static final _timing = core.circleRelayTiming();
   Timer? _every;
   Timer? _soon;

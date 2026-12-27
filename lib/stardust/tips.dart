@@ -28,9 +28,6 @@ class TipSaid {
 /// The amounts offered first in the tip sheet.
 final tipChoices = core.tipChoices();
 
-/// A new tip's name: 32 hex, as the relay takes them.
-String newTipId() => core.tipId();
-
 /// The hash the relay keeps a tip's receipt under, which names no words: a space's message by its room and id; and in a
 /// chat of two, who hold no shared id for a message, by the tip's own.
 String tipHashInSpace(String room, String message) => core.tipInSpace(room, message);

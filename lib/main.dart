@@ -634,9 +634,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // Texts may be passed by: the app opens without them, and asks Android for none (Sms.textsOff).
     final app = AppState.of(context);
     if (Sms.calls case final OverlayCalls calls when !calls.chats.isOpen) unawaited(_openChats(calls));
-    // The page that asked to be the phone's texting app is no longer shown as the app starts, and there is no
-    // walkthrough since 2026-12-12: a phone that can't send texts has
-    // passed them by, and goes on to its username (lib/app/first_start.dart).
+    // A phone without texts can open to the username page.
     final allowed = appOpens(app, usable: s.usable);
     Sms.textsOff = !s.usable;
     setState(() => _isDefault = allowed);
@@ -771,8 +769,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // default for texts.
     if (Sms.standalone && Account.instance.ended) return const RestartScreen();
     if (Sms.standalone && Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
-    // A new Android install (lib/app/first_start.dart startedFresh): the username next. Once _check has run, since the
-    // relay server is dialled only once the app has started.
+    // Wait for startup before requesting the username on a new Android install.
     final app = AppState.of(context);
     if (usernameDue(app, named: Me.instance.username != null)) {
       return StandaloneWelcome(onDone: () {

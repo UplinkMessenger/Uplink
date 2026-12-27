@@ -36,11 +36,6 @@ class NotionReader extends WorkReader {
       };
 
   static WorkTone toneOfColour(Object? colour) => WorkTone.values.byName(core.workNotionColour(colour is String ? colour : ''));
-  static WorkTone toneOfPriority(String name) => WorkTone.values.byName(core.workPriority(name));
-  static bool isPriority(String field) => core.workFieldIs(field, 'priority');
-  static bool saysPriority(String value) => core.workFieldIs(value, 'rank');
-  static bool isStage(String field) => core.workFieldIs(field, 'stage');
-  static bool isOwner(String field) => core.workFieldIs(field, 'owner');
 
   static WorkState _choice(core.WorkChoice c) =>
       WorkState.theirs(c.name, WorkTone.values.byName(c.tone), id: c.id, tint: c.colour.isEmpty ? null : hueOf(c.colour));

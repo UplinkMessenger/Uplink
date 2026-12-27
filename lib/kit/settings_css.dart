@@ -101,9 +101,7 @@ final List<TokenRule> _settingsRules = TokenSheet.parse(settingsCss).rules;
 /// The sheets the rules have been laid over already.
 final Expando<bool> _installed = Expando<bool>('settings.css');
 
-/// Lays [settingsCss] over [sheet], after every rule it already has, as the page loads settings.css after the app's
-/// own stylesheets. Once for a sheet; asked again, it does nothing. Call it before the theme that reads the sheet is
-/// first built (lib/app/ghost_app.dart does).
+/// Appends [settingsCss] to each [sheet] once. Call before the first theme reads the sheet.
 ///
 /// A workaround, and the only place the settings reach into the kit's own state: it appends to [TokenSheet.rules].
 /// It goes the day `GlacierTheme` or `GlacierScope` can take a stylesheet or inline properties of an app's own.

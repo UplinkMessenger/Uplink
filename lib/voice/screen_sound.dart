@@ -89,11 +89,9 @@ class ScreenSound extends ChangeNotifier {
     return m == null ? (servers: RtcMedia.defaultIce, relay: false) : (servers: m.iceServers, relay: m.hasRelay);
   }
 
-  /// How often one viewer may ask for a connection, the most viewers sent a share's sound, the most shares listened
-  /// to at once, and the longest description and way to connect taken from the room.
   static final _limits = core.shareLimits();
-  static final linkEvery = Duration(microseconds: _limits.interval);
-  static final viewersMost = _limits.viewers, sharesMost = _limits.shares, sdpMost = _limits.sdp, candidateMost = _limits.candidate;
+  @visibleForTesting
+  static final sharesMost = _limits.shares, sdpMost = _limits.sdp;
 
   // --- the call ----------------------------------------------------------------------------------------------------------
 

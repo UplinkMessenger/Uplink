@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_core/uplink_core.dart' as core;
+import '../app/change_signal.dart';
 import '../app_core.dart';
 import 'files_api.dart';
 import 'files_model.dart';
@@ -100,7 +101,7 @@ class FileStream implements StreamedMedia {
   String get dataPath => _paths.data;
   String get indexPath => _paths.index;
 
-  final _changes = _Changes();
+  final _changes = ChangeSignal();
   @override
   Listenable get changes => _changes;
 
@@ -508,7 +509,7 @@ class FileStream implements StreamedMedia {
       _cacheRun(first, last, plain);
     });
     if (run.cancelled || _stopped) return;
-    _changes.tell();
+    _changes.say();
     if (_progress?.complete ?? false) unawaited(_assemble().catchError((_) {}));
   }
 
@@ -527,7 +528,7 @@ class FileStream implements StreamedMedia {
   void _fail(String why) {
     if (_failure != null) return;
     _failure = why;
-    _changes.tell();
+    _changes.say();
   }
 
   // --- the whole of it -----------------------------------------------------------------------------------------------
@@ -577,7 +578,7 @@ class FileStream implements StreamedMedia {
           rethrow;
         }
         onWhole?.call(assembledPath);
-        _changes.tell();
+        _changes.say();
       });
 
   @override
@@ -793,9 +794,4 @@ class _InFlightRun {
     _wait = null;
     if (wait != null && !wait.isCompleted) wait.complete();
   }
-}
-
-/// A notifier the stream can tell from outside it (notifyListeners is for a notifier's own class).
-class _Changes extends ChangeNotifier {
-  void tell() => notifyListeners();
 }

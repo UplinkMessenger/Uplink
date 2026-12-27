@@ -49,7 +49,7 @@ import 'username_friends.dart' show acceptRequest;
 import 'identity_ui.dart' show theirDidWords, didWords;
 import 'name_on_monad.dart' show NameOnMonadPill;
 import 'own_links_ui.dart';
-import '../chat/picture_overlay.dart' show pictureEnding, pictureFileEnding, showPictureOverlay;
+import '../chat/picture_overlay.dart' show pictureEnding, showPictureOverlay;
 import 'vouches_ui.dart';
 import 'verified_badge.dart';
 import 'name_watch_words.dart';
@@ -486,7 +486,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     if (!_mayEnlarge || (kept == null && !hasFile)) return face;
     void open() {
       // Let the overlay open on this tap and decode from the file directly.
-      final ending = kept != null ? pictureEnding(kept) : pictureFileEnding(file);
+      final ending = kept != null ? pictureEnding(kept) : core.chatImageSuffix(file);
       unawaited(showPictureOverlay(context, bytes: kept, path: kept == null ? file : null, title: name,
         name: '${username.isEmpty ? 'Picture' : username}.$ending', least: context.tokens.lenOf('22rem')));
     }

@@ -153,9 +153,6 @@ class Api {
   /// The groups, in the order their first method was registered.
   List<String> get groups => core.apiIndex(_methods.keys.toList()).groups;
 
-  /// Methods an agent-scoped bearer token (`agt_…`) is permitted to call.
-  static final agentAllowedMethods = core.apiAllowed().toSet();
-
   /// Reserved internal parameter key carrying an authenticated [LocalAgentRecord].
   /// Always stripped from untrusted client params before dispatch.
   static const authenticatedAgentParam = '__uplink_authenticated_agent__';

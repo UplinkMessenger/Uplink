@@ -4,10 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 
-/// Groups of spaces in the Spaces tab, named by the person: each a heading the spaces under it can be folded away
-/// beneath. Spaces in no group stand at the top, as before. A linked Discord server is a group of its own
-/// (lib/voice/discord.dart),
-/// not one of these.
+/// A named, collapsible group in the Spaces tab. Ungrouped spaces come first.
+/// A linked Discord server forms its own group.
 ///
 /// Kept with the device's choices (`space_groups`): the groups in order, which space is in which (by its seed), and which
 /// are folded. The account's devices have the same groups with the same spaces in them (lib/account/shared_parts.dart);

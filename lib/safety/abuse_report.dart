@@ -157,8 +157,6 @@ List<ReportedMessage> withContext(List<ReportedMessage> all, int index) {
   return [for (final m in core.reportContext(lines, index)) ReportedMessage(from: m.from, name: m.name, at: m.at, text: m.text, reported: m.reported, mine: m.mine)];
 }
 
-String reportSignedWords(List<int> reportBytes) => utf8.decode(core.reportWords(Uint8List.fromList(reportBytes)));
-
 /// The most of a report's JSON bytes that is sealed: its envelope's base64 then stays under the relay's most
 /// (Market.abuseSealedMost, 48,000 characters). [fitReport] drops what was said round the message to fit.
 const reportBytesMost = 34000;

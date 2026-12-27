@@ -27,8 +27,6 @@ core.LinkedCard _card(InboxCard c) => (
   buttons: c.buttons,
 );
 
-WorkTone workToneOf(String stage) => WorkTone.values.byName(core.workTone(stage));
-
 WorkLink? workLinkOf(InboxCard c) {
   final link = core.workSubject(_card(c));
   return link == null ? null : WorkLink.fromCore(link);

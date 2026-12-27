@@ -60,9 +60,6 @@ class PhoneContact {
   final bool friend;
 }
 
-/// What two ways of writing the same number agree on. Empty for what is no number.
-String numberKey(String? number) => core.searchNumber(number ?? '');
-
 /// The people of the [phone]'s contacts and the networks' [contacts], once each: friends on Uplink first, by name, then those
 /// of the phone in its order and the rest by name. [friends] are those by username, added where nobody listed has theirs.
 ///

@@ -149,9 +149,8 @@ class Qwen extends ChangeNotifier {
   };
 
   static Future<bool> hasOllamaModel() => files.hasOllamaModel();
-  ValueListenable<QwenModel?> get summarySelection => _summarySelection;
   // All consumers must discard an old answer when either input changes.
-  late final Listenable summaryChanges = Listenable.merge([summarySelection, SummaryLanguage.changes]);
+  late final Listenable summaryChanges = Listenable.merge([_summarySelection, SummaryLanguage.changes]);
   QwenModel? get summaryModel => _summarySelection.value;
   bool get summaryReady => debugAsk != null || summaryModel != null;
 

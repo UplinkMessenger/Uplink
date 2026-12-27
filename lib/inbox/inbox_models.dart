@@ -1,5 +1,5 @@
 import 'package:meta/meta.dart';
-import 'package:uplink_core/uplink_core.dart' show linkedMediaKind, LinkedView, linkedLookupNumber, linkedMatches;
+import 'package:uplink_core/uplink_core.dart' show linkedMediaKind, LinkedView, linkedMatches;
 
 /// Where a network stands.
 typedef InboxState = LinkedView;
@@ -408,9 +408,6 @@ class LookupPermission implements Exception {
   final String message;
 }
 
-/// One complete international number, never a prefix or a list.
-String? lookupNumber(String query) => linkedLookupNumber(query);
-
 /// Whether [c] answers [query]: by name, by handle (with its '@' or without), or by three or more digits of a number.
 /// Nobody answers nothing.
 bool contactAnswers(InboxContact c, String query) => linkedMatches(name: c.name, handle: c.handle, number: c.number, query: query);
@@ -421,26 +418,6 @@ class TeamsCode {
   final String user;
   final String page;
   final DateTime until;
-}
-
-bool sameInboxChats(List<InboxChat> a, List<InboxChat> b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    final x = a[i], y = b[i];
-    if (x.id != y.id ||
-        x.title != y.title ||
-        x.snippet != y.snippet ||
-        x.unread != y.unread ||
-        x.date != y.date ||
-        x.avatar != y.avatar ||
-        x.lastFromMe != y.lastFromMe ||
-        x.group != y.group ||
-        x.pinned != y.pinned ||
-        x.muted != y.muted) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /// Whether [a] and [b] say the same in every field, drawn or not: most networks make a chat's messages anew at each

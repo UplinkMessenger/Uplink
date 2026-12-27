@@ -15,7 +15,6 @@ class ApiSeal {
   /// The v1 interoperability fixture also records the derived key itself.
   Uint8List get key => core.apiKey(_secret);
   String get token => core.apiRelayToken(_secret);
-  static String newSecret() => core.apiNewSecret();
   static Uint8List? secretOf(String connection) => core.apiSecret(connection);
   Uint8List seal(List<int> clear) => core.apiSeal(_secret, Uint8List.fromList(clear));
   Uint8List? open(List<int> sealed) => core.apiOpen(_secret, Uint8List.fromList(sealed));

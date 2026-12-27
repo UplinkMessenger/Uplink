@@ -1,8 +1,4 @@
-import 'package:uplink_core/uplink_core.dart' show reactionBare, reactionLine;
-
-/// [emoji] without the mark that says "draw me in colour" (U+FE0F). With it or without, it is the same reaction, and
-/// networks differ on it: Slack's 👍 comes with one, the picker's has none.
-String bareEmoji(String emoji) => reactionBare(emoji);
+import 'package:uplink_core/uplink_core.dart' show reactionLine;
 
 /// The emoji offered on a long press, the six every phone knows first.
 const reactionChoices = ['❤️', '👍', '👎', '😂', '‼️', '❓', '😮', '😢', '🙏', '🎉', '🔥'];

@@ -20,7 +20,6 @@ import '../app_state.dart';
 import '../net/net.dart';
 import '../net/socket_within.dart';
 import 'api.dart';
-import 'seal.dart';
 
 /// The phone's end of the link: one connection to the relay, kept up and made again while the choice is on.
 class ApiRemote {
@@ -52,7 +51,7 @@ class ApiRemote {
   }
 
   /// A new secret: the old connection string stops working at once.
-  static void newConnection(AppState app) => app.set('api_secret', ApiSeal.newSecret());
+  static void newConnection(AppState app) => app.set('api_secret', core.apiNewSecret());
 
   /// Another relay to use, for a test.
   @visibleForTesting

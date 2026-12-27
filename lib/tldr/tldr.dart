@@ -331,7 +331,6 @@ class TldrDay extends ChangeNotifier {
   static final span = Duration(milliseconds: _limits.day);
   static final mostTexts = _limits.chats;
   static final mostMessages = _limits.messages;
-  static final mostUnread = _limits.missed;
   static final most = _limits.cards;
   static final settle = Duration(milliseconds: _limits.settle);
   static final every = Duration(milliseconds: _limits.tick);

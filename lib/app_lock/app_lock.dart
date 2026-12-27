@@ -87,7 +87,6 @@ class AppLock extends ChangeNotifier {
   Duration get wait => Duration(
     milliseconds: core.lockWait(fails: fails, until: _state?.until ?? 0, now: _now().millisecondsSinceEpoch),
   );
-  static final afterChoices = core.lockChoices();
   static Duration waitAfter(int fails) => Duration(
     milliseconds: core.lockWait(fails: fails, until: 0x10000000000, now: 0),
   );
@@ -204,7 +203,7 @@ class AppLock extends ChangeNotifier {
   }
 
   Future<void> setPin(String pin) async {
-    if (!PinHash.valid(pin)) throw ArgumentError('A PIN is 4 to 8 digits.');
+    if (!core.lockValid(pin)) throw ArgumentError('A PIN is 4 to 8 digits.');
     if (!loaded) await load();
     if (!await _pin(pin, set: true)) throw StateError('Could not set PIN');
     unawaited(platform.secure(true));
@@ -308,10 +307,6 @@ class AppLock extends ChangeNotifier {
 }
 
 typedef LockKey = core.LockKey;
-
-class PinHash {
-  static bool valid(String pin) => core.lockValid(pin);
-}
 
 /// Where the lock's record is kept. [write] with nothing forgets it.
 abstract class AppLockStore {

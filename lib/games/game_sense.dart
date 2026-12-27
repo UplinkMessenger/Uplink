@@ -86,8 +86,6 @@ class GameSense {
 
   static String? gameOf(String path, {Set<String> also = const {}}) => core.gameProgram(path, also.toList());
 
-  static String? bundleOf(String path) => core.gameBundle(path);
-
   /// What the app at [bundle] says of itself in its Info.plist.
   Future<AppFacts> _factsOf(String bundle) async {
     final plist = '$bundle/Contents/Info.plist';

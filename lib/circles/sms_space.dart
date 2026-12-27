@@ -68,9 +68,6 @@ class TextedPerson {
   }
 }
 
-/// The mark a message brought in from a text starts with: never texted back out.
-const textedMark = '📱 ';
-
 /// Whether [space] is an SMS space, and whose phone texts for it.
 String? smsTexterOf(CircleSpace space) => space.said.texter;
 

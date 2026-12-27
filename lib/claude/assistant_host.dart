@@ -7,7 +7,6 @@ import 'claude_dm.dart';
 
 /// Delivery is the device's. The chat chooses what goes and what needs another try.
 mixin AssistantHost implements Host {
-  Core get running;
   Future<void> Function(TaskJob)? separateTask;
   final assistants = <Assistant, ClaudeDm>{};
 
@@ -23,6 +22,4 @@ mixin AssistantHost implements Host {
 
   @override
   void assistantJob(Assistant who, TaskJob job) => unawaited((separateTask ?? assistants[who]?.onJob)?.call(job));
-
-  Future<void> keepOldAssistants() => running.assistantsKeep();
 }

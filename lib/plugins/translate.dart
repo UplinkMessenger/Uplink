@@ -42,7 +42,6 @@ class TranslatePlugin extends UplinkPlugin {
   /// How long the app waits before asking again while a language's model is coming.
   static final _waits = core.translationWaits();
   static final fetchingAgain = Duration(milliseconds: _waits.fetching);
-  static final wifiAgain = Duration(milliseconds: _waits.wifi);
 
   /// How long before a text the device could not translate just now is asked about again: the phone out of reach, a
   /// computer that has not heard what its phone can do, a translation that failed (a translator let go mid-way).

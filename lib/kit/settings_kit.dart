@@ -1226,8 +1226,7 @@ class SettingsFootnote extends StatelessWidget {
 /// (`font: inherit`) at the medium weight, muted until pressed, a thumb high. The settings kit's words are this with
 /// a colour, a weight or a height of their own.
 ///
-/// lib/app/widgets.dart has an `AppWord` that sets the kit's `md` text and its leading; this one takes the size and
-/// the line of where it is put, as the stylesheet does, which the head of Settings and a word in a sentence need.
+/// Inherit the surrounding font size and line height for words in headings and sentences.
 class SettingsWord extends StatelessWidget {
   const SettingsWord({
     super.key,

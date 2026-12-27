@@ -57,9 +57,6 @@ class GameActivity {
   /// The most characters of a name that are kept of what someone else says.
   static const most = 60;
 
-  /// The longest a song is believed to be: anything longer is no song's length.
-  static const longestSong = Duration(hours: 3);
-
   Map<String, Object> toJson() => (jsonDecode(core.gameWrite(_value)) as Map).cast<String, Object>();
 
   core.GamePlaying get _value => (

@@ -59,7 +59,7 @@ class DownloadHost {
         handle: handle,
         file: file.encoded(includeThumb: false),
         length: length,
-        ways: store.browser ? 1 : downloadWays(),
+        ways: store.browser ? 1 : core.fileReaders(Voice.instance.session != null, PlatformInfo.numberOfProcessors),
       );
       if (!started) await _finish(error: FilesError(-2, 'Invalid file.'));
     } catch (e) {

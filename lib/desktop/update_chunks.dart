@@ -45,8 +45,6 @@ class ChunkMapRef {
 }
 
 abstract final class UpdateChunkMap {
-  static const maxMapBytes = 4 << 20;
-
   static core.UpdateMapInfo parse(Uint8List raw, {int? expectedSize, String? expectedSha256}) =>
       core.updateMapInfo(raw: raw, expectedSize: expectedSize, expectedSha256: expectedSha256) ??
       (throw const FormatException('Invalid update chunk map'));

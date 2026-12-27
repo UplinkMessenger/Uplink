@@ -583,9 +583,6 @@ String? blendLinkLabel(String address) {
   return inv == null ? null : 'Invite into {blend}'.tf({'blend': inv.name});
 }
 
-/// The blend's invite link in [address], where it is one (BlendInvite.linkIn).
-String? blendLinkIn(String address) => BlendInvite.linkIn(address);
-
 /// A blend's invite in a message, under its words: the blend's mark, its name and who hosts it, and a button that raises
 /// the sheet to bring a circle in ([openBlendInvite]), in place of the link's long line of letters.
 class BlendLinkCard extends StatelessWidget {

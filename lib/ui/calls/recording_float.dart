@@ -904,7 +904,7 @@ class _TimelinePainter extends CustomPainter {
     }
     // The ruler: a tick each second, longer ones with the time where they are far enough apart to be read.
     canvas.drawRect(Rect.fromLTWH(0, 0, size.width, rulerH), Paint()..color = _Studio.bar);
-    final every = _labelEvery(perSecond);
+    final every = core.studioTick(perSecond);
     final tick = Paint()..color = _Studio.tick;
     final small = perSecond >= 6 ? 1 : (perSecond >= 2 ? 5 : 10);
     for (var s = (start ~/ small) * small; s <= start + size.width / perSecond + 1; s += small) {
@@ -1036,9 +1036,6 @@ int _stepsOf(Map<String, List<double>> levels) => levels.values.fold<int>(0, (n,
 
 /// A level as it is drawn: speech sits low on a straight scale, so it is lifted (a square root) as editors draw it.
 double _shape(double level) => math.sqrt(level.clamp(0.0, 1.0));
-
-/// Seconds between the ruler's numbered ticks, so the numbers stand at least 56 points apart.
-int _labelEvery(double perSecond) => core.studioTick(perSecond);
 
 String _rulerTime(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 

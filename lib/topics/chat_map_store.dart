@@ -72,8 +72,4 @@ abstract final class ChatMapStore {
   };
 
   static Map<String, List<String>> foldsFor(AppState app, String chat) => folds(app.choice(foldKey(chat), ''));
-
-  static void saveFolds(AppState app, String chat, Map<String, List<String>> saved) {
-    app.keep(foldKey(chat), core.recapFolded(saved.values.toList()));
-  }
 }

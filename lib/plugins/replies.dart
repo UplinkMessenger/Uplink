@@ -52,15 +52,11 @@ List<String> repliesFor(String text) => switch (core.messageOffers(text, pluginW
   core.SuggestedReplies.other => const ['👍', 'Sounds good', 'Haha'],
 };
 
-/// What a lot that came in at once says, for the model to sum up: the texts since the person last wrote, where there
-/// are [catchUpFewest] or more of them, or the one text where it is [catchUpLong] characters or longer, as the model
-/// reads them (`<name>: <words>` a line, or the message alone); null where there is little enough to read. Only the
-/// newest lines are read.
+/// Returns the recent unanswered messages for a summary, or null if they are short enough to read.
 ({String text, bool message, int count})? catchUpOf(List<AiLine> recent) => core.replySummary([
   for (final line in recent) (mine: line.mine, who: line.who, text: line.text),
 ]);
 
-const catchUpFewest = 4;
 const catchUpLong = 400;
 
 /// When a text of the person's own promises something ("I'll send it tonight", "will call you tomorrow"), and the

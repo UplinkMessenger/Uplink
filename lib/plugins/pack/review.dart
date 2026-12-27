@@ -19,5 +19,3 @@ bool verifyMarketApproval(
   required List<String> keys,
   Set<String> retired = const {},
 }) => core.packApproved(approval: jsonEncode(a.toJson()), id: plugin, version: version, sha256: sha256, keys: keys, retired: retired.toList());
-
-bool verifyMarketRevocation(PackRevocation r, {required List<String> keys}) => core.packWithdrawn(jsonEncode(r.toJson()), keys);

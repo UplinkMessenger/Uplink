@@ -292,8 +292,6 @@ class ListPlugins {
     return core.pluginVisible(column: column == null ? null : _column(column), selected: section, searching: searching, others: others);
   }
 
-  bool showsChat(String key, String? section, {required bool searching}) => _visible(key, section, searching, othersShown());
-
   bool hidesChat(String key, {required bool searching}) => !_visible(key, null, searching, true);
 
   static const hiddenView = '*hidden';

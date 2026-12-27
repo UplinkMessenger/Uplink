@@ -141,14 +141,6 @@ class ClaudeFixer extends ChangeNotifier {
   /// The circle's Anthropic key on this computer; a test's own, or what ClaudeHost holds.
   Future<String?> Function(String seed)? keyOf;
 
-  /// Whether Claude Code couldn't sign in: not signed in at all, or its sign-in refused (an expired or revoked Claude
-  /// Code sign-in, "OAuth access token is invalid"; a key the API turned down). Matt, 2026-12-01, of a fix that stopped
-  /// on a stale sign-in although the circle's key was set: "I have the anthropic key set and plenty of credits".
-  static bool notSignedIn(ClaudeRunResult r) {
-    final said = '${r.out}\n${r.err}';
-    return core.circleSignInFailed(said);
-  }
-
   /// How long one fix may run before it is stopped.
   static final most = Duration(milliseconds: core.circleTools(false).limitMs);
 
@@ -478,24 +470,11 @@ class ClaudeFixer extends ChangeNotifier {
     }
   }
 
-  /// How long a release may run before it is stopped: the suite, four builds and the uploads.
-  static final releaseMost = Duration(milliseconds: core.circleTools(true).limitMs);
-
-  /// The least a release may spend, in US dollars, whatever a fix may.
-  static double get releaseBudget => ClaudeFixSetup.budgets.last;
-
   /// The version after [pubspec]'s: its last number one up. Null where it names none.
   static String? nextVersion(String pubspec) => core.circleNextVersion(pubspec);
 
   static core.FixReport releaseReportFor({required String version, required String dir, required ClaudeRunResult result, required bool stopped}) =>
       core.circleReleaseReport(version: version, dir: dir, result: result, stopped: stopped);
-
-  /// What Claude Code may do for a release: what a fix may, git and flutter in full, the release scripts and GitHub's
-  /// runs. Not the deploy scripts on their own, and not a push from the checkout (origin is the public snapshot).
-  static final releaseAllowed = List<String>.unmodifiable(core.circleTools(true).allowed);
-
-  /// What a release may never do.
-  static final releaseDenied = List<String>.unmodifiable(core.circleTools(true).denied);
 
   static const releaseSystem =
       'You are releasing Uplink, asked for in Uplink\'s own chat by the circle\'s owner. '

@@ -29,7 +29,6 @@ class Teams extends OfficeLocal {
   static const adminNeeded =
       'Your organisation needs its IT admin to approve Uplink before you can sign in. Ask them to allow it in Microsoft Entra, then try again.';
   static String get scopes => core.officeScopes(false).join(' ');
-  static String plainOf(String html) => core.officePlain(html);
   String get name => 'Microsoft Teams';
   String get lookupHint => 'Work name or email address';
   DateTime get waitingUntil => view.paused ?? DateTime.fromMillisecondsSinceEpoch(0);

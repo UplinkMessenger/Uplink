@@ -27,11 +27,7 @@ abstract final class StoreBuild {
   @visibleForTesting
   static void testAs(bool? on) => _on = on;
 
-  static final _sections = core.settingsOmitted(false).toSet();
   static final _plugins = core.settingsOmitted(true).toSet();
-
-  /// Whether the App Store build leaves out the Settings section [id] (lib/ui/settings/settings_panes.dart).
-  static bool leavesOutSection(String id) => on && _sections.contains(id);
 
   /// Whether the App Store build leaves out the built-in plugin [id] (lib/plugins/registry.dart, `shippedPlugins`).
   static bool leavesOutPlugin(String id) => on && (_plugins.contains(id) || id.startsWith(networkPluginPrefix));

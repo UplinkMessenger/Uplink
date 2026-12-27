@@ -208,16 +208,6 @@ class CircleBlends {
     return ok;
   }
 
-  /// Invites nobody took up in [blendInviteLasts] are taken back from the blends this device may manage, and a new key
-  /// made for each blend that had one: whoever holds a lapsed invite could have read the blend with it.
-  ///
-  /// [only]: the one blend to look at. A blend's room has to have been heard first (a circle saying it came in, kept by
-  /// the hub, makes its invite no longer one), so the sweep that follows a room opening is of that room's blend alone.
-  Future<void> sweepLapsed({String? only}) async {
-    await _c._core.blendsSweep(only);
-    await _c.settled;
-  }
-
   // --- invites offered to this device ----------------------------------------------------------------------------------
 
   /// The newest offer that came since the app started and wasn't answered: the banner over everything says it.

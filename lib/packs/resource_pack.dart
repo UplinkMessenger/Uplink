@@ -84,7 +84,6 @@ class ResourcePack {
   static final _limits = core.resourceLimits();
   static List<String> get wanted => _limits.wanted;
   static int get mostArchive => _limits.archive;
-  static int get mostPicture => _limits.picture;
   static int get mostSide => _limits.side;
 
   /// Reads [zip], a pack's archive as the hub serves one (every file under one folder named for the commit).

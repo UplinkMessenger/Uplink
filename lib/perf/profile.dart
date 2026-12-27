@@ -91,7 +91,6 @@ class ProfileSession {
   final DateTime Function() _now;
   final DateTime _start;
   final String Function() _screen;
-  int get limitSeconds => core.meterLimit(benchmark);
   static final beat = Duration(milliseconds: core.meterPolicy().beat);
   static final trials = core.meterPolicy().trials;
 

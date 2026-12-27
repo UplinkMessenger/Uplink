@@ -42,7 +42,6 @@ class LiveChat {
   final int now;
   VoiceChannel get channel => room.channel;
   static final recent = Duration(milliseconds: rust.liveLimits().recent);
-  static final inviteLimit = rust.liveLimits().guests;
 
   /// How many spaces were read (test/ui/circles/perf_audit6_circleside_test.dart).
   @visibleForTesting

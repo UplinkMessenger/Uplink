@@ -18,8 +18,6 @@ Uint8List canonicalBytes(Object? json) {
   return checked.canonical ?? (throw ArgumentError('No canonical bytes for this package'));
 }
 
-String canonicalJson(Object? json) => utf8.decode(canonicalBytes(json));
-
 PackParse parsePack(List<int> bytes, {required String appVersion, bool submission = false, bool checkMinApp = true}) {
   final source = _bytes(bytes);
   final checked = core.authorCheck(bytes: source, app: checkMinApp ? appVersion : '', submission: submission);

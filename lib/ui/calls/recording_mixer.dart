@@ -12,18 +12,12 @@ part of 'recording_float.dart';
 /// The lowest a meter or a fader's scale shows, in decibels under the top of what a file holds.
 const _floorDb = -54.0;
 
-/// A level (0 to 1 of full scale) in decibels, no lower than the scale's floor.
-double _db(double level) => core.studioDb(level);
-
 /// Where a level stands on a meter, 0 at the floor to 1 at full scale.
-double _onScale(double level) => (1 - _db(level) / _floorDb).clamp(0.0, 1.0);
+double _onScale(double level) => (1 - core.studioDb(level) / _floorDb).clamp(0.0, 1.0);
 
 /// A fader's place (0 at its foot to 1 at its head) as a gain, and back. Three quarters of the way up is as recorded
 /// (0 dB); above it up to +6 dB, below it down to -42 dB and then nothing at the very foot.
 const _unityAt = 0.75;
-
-double _gainAt(double place) => core.studioGain(place);
-double _placeOf(double gain) => core.studioPlace(gain);
 
 /// A gain as a desk writes it: "0.0", "+3.5", "-12", or "off".
 String _gainWords(double gain) {
@@ -271,15 +265,15 @@ class MixFader extends StatelessWidget {
     return LayoutBuilder(builder: (context, box) {
       const capH = 22.0;
       final travel = math.max(1.0, box.maxHeight - capH);
-      final place = _placeOf(gain);
+      final place = core.studioPlace(gain);
       void to(double dy) {
         var p = (1 - (dy - capH / 2) / travel).clamp(0.0, 1.0);
         // Held at as-recorded when near it.
         if ((p - _unityAt).abs() < 0.025) p = _unityAt;
-        onChanged(p == _unityAt ? 1 : _gainAt(p));
+        onChanged(p == _unityAt ? 1 : core.studioGain(p));
       }
 
-      double nudged(double by) => _gainAt((_placeOf(gain) + by).clamp(0.0, 1.0));
+      double nudged(double by) => core.studioGain((core.studioPlace(gain) + by).clamp(0.0, 1.0));
       String said(double g) => '${_gainWords(g)}${g > 0 ? ' decibels' : ''}';
       return Semantics(
         label: label,
@@ -405,7 +399,7 @@ class _Strip extends StatelessWidget {
     final out = !isMix && mix.gain(key) == 0;
     String peak() {
       final n = _mixNow(rec);
-      return n.peak <= 0 ? '-∞' : _db(n.peak).toStringAsFixed(0);
+      return n.peak <= 0 ? '-∞' : core.studioDb(n.peak).toStringAsFixed(0);
     }
 
     return Container(

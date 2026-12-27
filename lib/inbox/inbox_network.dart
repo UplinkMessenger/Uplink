@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' show linkedListIndices, linkedBlockWrites, inboxListKey, LinkedGroupChange, linkedNoChange, linkedPersonal, linkedLocalDirectory, LocalConversation, linkedContactAllowed, linkedExistingDirect,
-    linkedWantsHelper, linkedEnabled, linkedCanConnect, linkedSwitch, HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory, linkedUnreadCount,
+    linkedWantsHelper, linkedEnabled, linkedCanConnect, linkedSwitch, HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedUnreadCount,
     linkedDisappearingTimers, linkedPresenceAge, linkedDirectoryHidden, linkedDirectoryMatches, linkedQueryAllowed, linkedIsPinned;
 
 import '../app_state.dart';
@@ -383,11 +383,6 @@ abstract class InboxNetwork extends ChangeNotifier {
     return _archivedList = kept.isEmpty ? const [] : _rows(chats, kept.toList(), (c) => c.id, only: true);
   }
 
-  /// Whether two lists of chats would draw the same rows: a network that asks its service every so often tells its
-  /// listeners only when the answer differs from the last, where every asking drew the whole list of conversations
-  /// again for nothing (docs/reports/performance-audit.md, finding 8).
-  static bool sameChats(List<InboxChat> a, List<InboxChat> b) => sameInboxChats(a, b);
-
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.
   int stamp = 0;
 
@@ -593,15 +588,6 @@ abstract class InboxNetwork extends ChangeNotifier {
   Map<String, String> get lookupScopes => const {};
   bool acceptsLookup(String query) => linkedAcceptsLookup(query);
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async => const [];
-
-  /// The external directory must not override a local block or a held chat.
-  /// Helpers return transient identities, never trusted contacts.
-  List<InboxContact> lookupResults(Object? rows, {String? self}) {
-    final found = linkedDirectory(rows: jsonEncode(rows), me: self, hidden: hiddenFromDirectory.toList());
-    return [
-      for (final p in found) InboxContact(network: id, id: p.id, fromLookup: true, name: p.name, handle: p.handle, number: p.number),
-    ];
-  }
 
   /// Whether files can be sent here: pictures, videos, voice messages and other files.
   bool get canSendFiles => false;

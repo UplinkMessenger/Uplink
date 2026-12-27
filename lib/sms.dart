@@ -45,8 +45,6 @@ class Person {
       );
 }
 
-bool isGmPlaceholder(String address) => core.gmPlaceholder(address);
-
 /// A group notice can name just its latest writer. Never treat that writer as the recipient.
 String? gmGroupOf(List<Person> people) {
   return core.smsGoogleGroup([for (final p in people) (address: p.address, group: p.gmGroup)]);

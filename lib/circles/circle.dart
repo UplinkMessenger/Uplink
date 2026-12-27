@@ -89,9 +89,6 @@ enum CirclePerm {
     core.circleRightsMenu(core.SpaceKind.values.byName(kind.name)).map((p) => values[p.index]),
   );
   static final _menus = <SpaceKind, List<CirclePerm>>{};
-
-  /// Letters for [perms], in the enum's order: how roles and overrides write a set.
-  static String lettersOf(Set<CirclePerm> perms) => core.circleLetters(bitsOf(perms));
 }
 
 /// One of a space's three answers for a permission, for one role (Discord's channel overrides): taken away, as the
@@ -434,7 +431,6 @@ class CircleManifest {
 
   /// What the owner and their admins set of each plugin, and whether it is on.
   late final Map<String, Map<String, Object?>> plugins = Map.unmodifiable({for (final p in _record.plugins) p.id: Map<String, Object?>.unmodifiable(_map(p.choices)!)});
-  Map<String, Object?>? pluginOf(String id) => plugins[id];
   late final _pluginState = {for (final p in _record.plugins.reversed) p.id: p.on};
   bool? pluginOn(String id) => _pluginState[id];
 

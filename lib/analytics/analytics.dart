@@ -41,21 +41,10 @@ typedef UsagePageRequest = Future<({int status, Map<String, String> headers, Uin
 /// writes, a file, a contact, a number or anyone else's username. PostHog is told not to look the address up for a
 /// place (`$geoip_disable`).
 ///
-/// **Reworked 2026-12-02**. What the audit found,
-/// and what answers each:
-/// - Unsent events wait in a local queue across launches. Older versions could include account names,
-///   so only pseudonymous events from the current schema can be restored.
-/// - A batch PostHog refused was sent again for ever, with everything after it stuck behind. Now a refusal that
-///   sending again can't mend isolates malformed events ([_Refused]). Transient failures are retried later, each wait longer than the
-///   last ([_retryIn]).
-/// - Nothing said an install was new: there is [UsageEvent.appInstalled] once for each, and
-///   [UsageEvent.appUpdated] with the version left.
-/// - A page was named by its widget's class, so every section of Settings was one page, and in a browser the names
-///   were the compiler's short ones. A page names itself ([UsagePage]: `settings/privacy`, `conversation/friend`).
-/// - Once a menu or a sheet closed, every press was counted on the frame, not the page under it. The three
-///   Navigators are layers now ([UsageLayer]), and a sheet is its own event ([UsageEvent.sheetOpened]), the page
-///   under it still the page.
-/// - No sessions: each event carries `$session_id`, a new one after half an hour with nothing pressed.
+/// Only pseudonymous events from the current schema can be restored across launches.
+/// Malformed events are isolated. Transient failures use [retryIn].
+/// Each [UsagePage] supplies its name. A sheet has its own event and preserves the page below it.
+/// Half an hour without a press starts a new session.
 class Analytics {
   Analytics._();
   static final Analytics instance = Analytics._();
@@ -89,7 +78,7 @@ class Analytics {
   /// What waits to be sent, kept so an app closed (or offline until it closed) sends it at its next launch.
   static const _queueKey = 'analytics_queue';
 
-  /// The version this install last ran, for [UsageEvent.appInstalled] and [UsageEvent.appUpdated].
+  /// The last version run on this installation.
   static const _versionKey = 'analytics_version';
 
   static final _soon = Duration(milliseconds: _options.soon);
@@ -314,8 +303,7 @@ class Analytics {
   /// The heartbeat started, once: every [activeEvery] it [beat]s.
   void _beatStart() => _activeTimer ??= Timer.periodic(activeEvery, (_) => beat());
 
-  /// Says the app is still in use ([UsageEvent.appActive]): in front, or in a call (in front or not). Nothing from an
-  /// app in the background and not in a call, or started with no screen and not opened since ([capture]).
+  /// Sends a heartbeat while the app is visible or in a call, after the first opening.
   @visibleForTesting
   void beat() {
     _emit(_observe(core.UsageSignal.heartbeat, call: inCall()).event);
@@ -950,8 +938,6 @@ abstract final class UsageEvent {
   static const callAnswered = 'call_answered';
   static const callPeerConnected = 'call_peer_connected';
   static const externalOpened = 'external_opened';
-  static const appInstalled = 'app_installed';
-  static const appUpdated = 'app_updated';
   static const appOpened = 'app_opened';
   static const appBackgrounded = 'app_backgrounded';
   static const appForegrounded = 'app_foregrounded';
@@ -998,11 +984,6 @@ abstract final class UsageEvent {
   static const updateRestarted = 'update_restarted';
   static const devicePaired = 'device_paired';
 
-  // Added 2026-12-11 (0.13.60), where data fell off.
-  /// The app still in use, every [Analytics.activeEvery]: in front, or in a call ([Analytics.beat]). What tells who
-  /// is online, with `in_call` for who is in a call.
-  static const appActive = 'app_active';
-
   /// A message that did not go: {chat, kind}. message_sent means accepted locally or by the network.
   static const messageFailed = 'message_failed';
 
@@ -1034,8 +1015,7 @@ abstract final class UsageEvent {
 /// Tells [Analytics] what is on top of one Navigator, once it has been built. One on each: the app's own
 /// ([AnalyticsWatch.new]), and the frame's pane and list (lib/ui/shell/shell.dart).
 ///
-/// On the app's own Navigator a route that does not cover the page (a menu, a sheet, a dialog) is a sheet over the
-/// page, not a page: every press after one closed used to be counted on the frame.
+/// A menu, sheet or dialog leaves its underlying page active.
 class AnalyticsWatch extends NavigatorObserver {
   AnalyticsWatch({this.layer = UsageLayer.app});
   final UsageLayer layer;

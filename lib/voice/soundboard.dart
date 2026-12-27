@@ -10,8 +10,8 @@
 ///   circle (`pl.soundboard.snd`). So only what whoever may change the circle put there can be played at anyone: a
 ///   device plays a sound it finds in its own list and nothing else, and never a file someone names in the call.
 /// - Each device rules what it hears: a loudness of the soundboard's own, and a switch to hear none of it (the pads
-///   still work, and it still shows who played what). Deafened, it plays nothing. Nobody is played more than
-///   [boardBurst] sounds from one person in [boardWindow], and a sound stops at [boardPlayMost].
+///   still work, and it still shows who played what). Deafened, it plays nothing. The rate limit is per sender.
+///   Each sound stops at [boardPlayMost].
 library;
 
 import 'dart:async';
@@ -37,9 +37,8 @@ final boardClipMost = _board.clip;
 final boardPlayMost = Duration(seconds: _board.play);
 final boardCircleMost = _board.pads;
 
-/// How many sounds one person may play in how long; more are not said (this device's) or not played (another's).
+/// How many sounds one person can play in a burst.
 final boardBurst = _board.burst;
-final boardWindow = Duration(microseconds: _board.window);
 
 /// One pad.
 @immutable
@@ -248,7 +247,7 @@ class Soundboard extends ChangeNotifier {
     unawaited(_play(s, sess.channel, by: from));
   }
 
-  /// Whether [who] may play another now: no more than [boardBurst] in [boardWindow].
+  /// Whether [who] may play another sound now.
   bool _allowed(String who) {
     final recent = core.boardPermit(_recent[who] ?? const [], DateTime.now().microsecondsSinceEpoch);
     if (recent == null) return false;

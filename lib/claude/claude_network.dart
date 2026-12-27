@@ -51,7 +51,6 @@ class AppClaudeDmPort implements ClaudeDmPort {
   final AppState? app;
   String get _key => assistant.keys.messages;
   String get kind => assistant.keys.kind;
-  String get liveKind => assistant.keys.live;
 
   @override
   String read() => app?.choice(_key, '') ?? '';

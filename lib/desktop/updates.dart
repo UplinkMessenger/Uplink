@@ -757,14 +757,6 @@ class LinuxUpdateHost implements UpdateHost {
   /// Unpacks the .tar.gz at [archive] into [into]: null, or why it couldn't.
   final Future<String?> Function(String archive, String into) unpack;
 
-  /// Where the .deb installs the app.
-  static const debFolder = '/opt/ghost-messaging';
-
-  /// The folder the archive holds the app in (the workflow's `--transform 's,^bundle,ghost-messaging,'`), and its
-  /// program.
-  static const archiveFolder = 'ghost-messaging';
-  static const program = 'ghost-messaging';
-
   /// The file of linux.json this copy takes: the folder's archive, or the .deb at the top.
   late final String? part = core.updateDesktopTarget(kind.name).part;
 
@@ -802,8 +794,7 @@ class LinuxUpdateHost implements UpdateHost {
   /// The folder this copy runs from.
   String get _folder => File(_exe).parent.path;
 
-  /// How the copy at [exe] was installed: the .deb's where it runs from [debFolder]; else a folder, the person's own
-  /// where a file can be made beside it.
+  /// Checks the install layout and whether a folder install can be replaced here.
   static LinuxInstall _kindOf(String exe) {
     if (core.updateLinuxLayout(exe, null) == core.DeskLayout.deb) return LinuxInstall.deb;
     final folder = File(exe).parent;

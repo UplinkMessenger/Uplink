@@ -82,7 +82,7 @@ import '../common/boned.dart';
 import 'chat_rail.dart';
 import 'chat_rows.dart';
 import 'chat_settings.dart';
-import '../circles/blend_invite.dart' show BlendLinkCard, blendLinkIn, blendLinkLabel, openBlendInvite;
+import '../circles/blend_invite.dart' show BlendLinkCard, blendLinkLabel, openBlendInvite;
 import '../command_palette/command_palette.dart' show ChatSearch;
 import '../common/common.dart';
 import 'composer_box.dart';
@@ -3372,7 +3372,7 @@ class _Bubble extends StatelessWidget {
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
     final jumbo = emojis >= 1 && emojis <= 3;
     final photos = _phonePhotos(m);
-    final loud = unopened ? 0.0 : loudness(sent.bubble);
+    final loud = unopened ? 0.0 : core.windowLoudness(sent.bubble);
 
     final content = <Widget>[
       for (final a in m.attachments)
@@ -3983,7 +3983,7 @@ class _LinkedTextState extends State<LinkedText> {
   Future<void> _open(String address) async {
     // A blend's invite: which circle to bring in is asked here, in the app (lib/ui/circles/blend_invite.dart), where
     // the system would have taken the link to a browser.
-    if (blendLinkIn(address) != null && openBlendInvite(context, address)) return;
+    if (core.blendLinkIn(address) != null && openBlendInvite(context, address)) return;
     var opened = false;
     try {
       opened = await Sms.instance.openLink(address);

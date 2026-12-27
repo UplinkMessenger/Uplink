@@ -45,10 +45,6 @@ extension MemberAccess on Circles {
   Future<bool> changeMemberRoles(Circle c, Set<String> members, RoleAction action, String role) async =>
       _change((it, work) => it.circleReviewedRoles(work: work, seed: c.seed, record: c.manifest.said, ids: [...members], step: action, role: role));
 
-  /// The chat composer requires Write for attachments and assistant mentions.
-  /// A files space has a separate list that can accept uploads without chat.
-  bool requiresPost(CircleSpace space, CirclePerm n) => core.circleRequiresPost(Circles._kindOf(space.kind), core.CircleRight.values[n.index]);
-
   /// What [member] can be allowed by name in each space, and what can be taken back.
   Map<String, ({Set<CirclePerm> give, Set<CirclePerm> take})> spaceSteps(Circle c, String member) => !canQuickEdit(c, member)
       ? const {}

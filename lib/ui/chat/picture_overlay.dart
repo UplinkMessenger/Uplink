@@ -194,7 +194,7 @@ class _PictureOverlayState extends State<PictureOverlay> {
   String get _name {
     final given = widget.name ?? widget.title;
     if (given != null && given.contains('.')) return given;
-    final ending = widget.bytes != null ? pictureEnding(widget.bytes!) : pictureFileEnding(_path);
+    final ending = widget.bytes != null ? pictureEnding(widget.bytes!) : core.chatImageSuffix(_path);
     return 'Picture.$ending';
   }
 
@@ -313,6 +313,3 @@ class _PictureOverlayState extends State<PictureOverlay> {
 String pictureEnding(Uint8List bytes) => core.chatImageHeader(
   Uint8List.sublistView(bytes, 0, bytes.length < 12 ? bytes.length : 12),
 );
-
-/// A cache filename may have no extension at all.
-String pictureFileEnding(String? path) => core.chatImageSuffix(path);

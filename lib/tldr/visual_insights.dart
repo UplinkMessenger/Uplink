@@ -9,7 +9,6 @@ import '../voice/scribe.dart' show SaidLine;
 import 'tldr.dart';
 import 'tldr_insights.dart';
 
-String visualRoom(DashboardMessage m) => m.event.space?.room ?? m.card.key;
 String visualSource(DashboardMessage m) => m.event.space?.room ?? m.card.sourceId;
 String visualTitle(DashboardMessage m) => m.event.space?.name ?? m.card.title;
 bool isPing(DashboardMessage m) => core.recapPing(recapItem(m));

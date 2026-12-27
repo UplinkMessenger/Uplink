@@ -13,6 +13,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
+import '../app/change_signal.dart';
 import '../desktop/profile.dart' show DeskProfile;
 import '../inbox/kept_writer.dart';
 import '../me/me.dart';
@@ -605,7 +606,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Told of everything the store's own listeners are but how far a transfer has got ([_moved]: up to eight times a
   /// second for as long as one goes): for a page that draws much besides.
   Listenable get changes => _changes;
-  final _Changes _changes = _Changes();
+  final _changes = ChangeSignal();
 
   /// Something else changed and nobody was told: what the relay says of a space, its list begun again, or an upload's id
   /// there ([unfinished] goes by it). The next [_moved] tells [changes] of it too.
@@ -616,7 +617,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     _seen.clear();
     _untold = false;
     super.notifyListeners();
-    _changes.tell();
+    _changes.say();
   }
 
   void _changed() => notifyListeners();
@@ -720,7 +721,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Whether this device may make, move and remove folders in [c].
   bool canFolder(VoiceChannel c) {
     final me = _meOf(c);
-    return core.filesEdit(me, me == null ? null : _rulesOf(c).mayFolder(me));
+    return core.filesEdit(me, me == null ? null : _rulesOf(c).mayAdd(me));
   }
 
   // --- the log -----------------------------------------------------------------------------------------------------
@@ -1273,19 +1274,6 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     } catch (_) {}
     return null;
   }
-}
-
-// The heavy work on an isolate of its own, from functions at the top so that what crosses is the one argument and
-// nothing of the store around it (a closure made inside a method carries that method's whole context with it).
-
-/// How many lots a download reads and opens at once: as uploads seal, two in a call and four at most otherwise, and
-/// never more than the cores spare. Two at least, so reading goes on while a lot is opened.
-@visibleForTesting
-int downloadWays() => core.fileReaders(Voice.instance.session != null, PlatformInfo.numberOfProcessors);
-
-/// What [FilesStore.changes] tells through.
-class _Changes extends ChangeNotifier {
-  void tell() => notifyListeners();
 }
 
 /// One space's files on this device.

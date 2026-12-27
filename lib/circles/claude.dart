@@ -208,7 +208,7 @@ class AssistantCircle {
   PluginChatNote answerNote(core.CirclePiece part) =>
       PluginChatNote(pluginId, 'answer', Map<String, String>.from(jsonDecode(part.note) as Map));
 
-  Map<String, Object?> _of(Circle c) => c.manifest.pluginOf(pluginId) ?? const {};
+  Map<String, Object?> _of(Circle c) => c.manifest.plugins[pluginId] ?? const {};
 
   /// Whether [c] has Claude on.
   bool on(Circle c) => c.manifest.pluginOn(pluginId) == true;

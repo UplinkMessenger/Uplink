@@ -39,8 +39,7 @@ const alphaInviteKey = 'alpha_invite';
 const alphaInviteDue = 'due';
 const alphaInviteDone = 'done';
 
-/// Marks [app]'s install as new, to be asked into the alpha circle: said at a phone's first start
-/// (lib/app/first_start.dart startedFresh). One already asked, or already decided, stays as it is.
+/// Offer the alpha circle on the phone's first start. Keep any prior decision.
 void alphaInviteForNewInstall(AppState app) {
   _decide(app, true);
 }

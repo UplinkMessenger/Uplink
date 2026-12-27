@@ -27,10 +27,6 @@ class DeskVoice {
   /// How long a voice message that goes as a file may run.
   static final fileSeconds = _config.fileSeconds;
 
-  /// What the Mac's recorder writes in a second (AAC at 24 kbit/s, DeskSound.swift): turns [fileSeconds] into the size
-  /// it stops itself at. Windows records at 96 kbit/s and says its own seconds back.
-  static final macBytesPerSecond = _config.encoded;
-
   /// The size a file's recording stops at: [fileSeconds] at the Mac's rate, with room for the file's header.
   static int get fileBytes => _config.fileBytes;
 

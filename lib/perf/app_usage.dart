@@ -63,18 +63,8 @@ class AppUsage extends ChangeNotifier {
   static final awayEvery = Duration(microseconds: _policy.away);
   static final _period = {true: every, false: awayEvery};
 
-  /// How often the log is given a line of what the time since the last came to.
-  static final summaryEvery = Duration(microseconds: _policy.summary);
-
   /// The processor's share of one core at which a reading is a spike.
   static final spikeAt = _policy.spike;
-
-  /// A frame this long is a spike, and so is the app's thread held up this long past a reading's time.
-  static final slowFrame = Duration(microseconds: _policy.slow);
-  static final stallAt = Duration(microseconds: _policy.stall);
-
-  /// A reading this late was not the app being busy: the device was asleep.
-  static final asleepAt = Duration(microseconds: _policy.asleep);
 
   /// How many readings are kept for the row's little graph, and how many lines the log holds.
   static final historyMost = _policy.history;

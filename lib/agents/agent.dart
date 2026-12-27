@@ -160,8 +160,6 @@ class AgentDelegation {
     return _handles[of] = core.agentHandle(seed, circle);
   }
 
-  static bool isHandle(String v) => core.agentIsHandle(v);
-
   static Future<AgentDelegation> issue({
     required NetSigner signer,
     required Uint8List agentPublicKey,

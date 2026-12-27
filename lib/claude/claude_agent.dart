@@ -86,7 +86,6 @@ class ClaudeAgent {
   static final toolsWithoutBrowser = _tools(false, false);
   static final bashTool = legacyTools.first;
   static final editorTool = legacyTools.last;
-  static final browserTool = tools.firstWhere((it) => it['type'] == 'browser_toolset_20260801');
   static final sendFilesTool = tools.last;
   static const notExecuted = 'Not executed: an earlier action in this turn failed.';
   static const carryOn = 'Carry on where you left off.';

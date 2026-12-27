@@ -118,9 +118,6 @@ class Embed {
   final String? author;
   final String? image;
 
-  /// There is a title or a picture: without either a card would say nothing the link doesn't.
-  bool get worthShowing => core.embedWorthShowing(title, image);
-
   /// Where it goes, in words: the service's name, the site's own, or its host.
   String get source => service?.name ?? site ?? _link(url).source;
 }
@@ -219,9 +216,6 @@ abstract final class Embeds {
       image: link.expectImage ? 'coming' : null,
     );
   }
-
-  /// What a page says of itself: its Open Graph (or Twitter card) title, picture and site, else its `<title>`.
-  static Embed fromPage(String url, String html, {EmbedService? service}) => _card(url, service, core.embedPage(html, service?.id));
 
   /// The app's own fetch: [url] asked of the relay ([through]), which follows its redirects; twenty seconds in all.
   /// Nothing where there is no relay to ask.

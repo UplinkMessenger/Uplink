@@ -418,7 +418,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// The note as the Marketplace takes it, or null where it can't be sent, said in a toast: the relay answers a slip
   /// with "Something in that isn't right." alone (review, 2026-11-20).
   String? _noteFor(int most) {
-    final note = marketCut(marketWords(_note.text), most);
+    final note = core.marketCut(marketWords(_note.text), most);
     final problem = note.isEmpty ? null : marketWordsProblem(note, most);
     if (problem == null) return note;
     toast(context, 'The note: $problem', tone: GlacierToastTone.danger);

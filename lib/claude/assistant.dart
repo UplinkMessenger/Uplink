@@ -26,8 +26,6 @@ enum Assistant {
   static final _options = <Assistant, core.AssistantOptions>{};
   core.AssistantOptions get options => _options.putIfAbsent(this,
       () => core.assistantOptions(who: who, settings: '{}', enabled: false, desktop: false));
-  static List<String> get claudeModels => claude.options.models;
-  static List<String> get claudeEfforts => claude.options.efforts;
 
   // Keep the default independent of display order so an upgrade never changes
   // the model used by an existing desk or circle without an explicit choice.

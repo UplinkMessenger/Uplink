@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:uplink_core/uplink_core.dart';
 
-import 'inbox_network.dart';
 import 'phone_account.dart';
 
 /// What the person is told before linking WhatsApp, and in WhatsApp's settings.
@@ -53,5 +52,5 @@ class WhatsApp extends PhoneAccount {
   @override
   String get lookupHint => 'Full phone number with +country code';
   @override
-  bool acceptsLookup(String query) => lookupNumber(query) != null;
+  bool acceptsLookup(String query) => linkedLookupNumber(query) != null;
 }

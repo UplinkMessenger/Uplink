@@ -75,7 +75,7 @@ class AppCore
     final visible = AppSeen.now.value;
     device.running.chatsVisible(visible).ignore();
     if (!visible) {
-      device.keepOldAssistants().ignore();
+      device.running.assistantsKeep().ignore();
       device.keepOldSpaces().ignore();
     }
   }

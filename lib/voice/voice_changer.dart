@@ -47,13 +47,10 @@ class ChangerVoice {
   Map<String, Object?> toJson() => {'id': id, 'n': name, 'a': about, 'p': ?preview};
 
   factory ChangerVoice._of(core.ChangerOption v) => ChangerVoice(id: v.id, name: v.name, about: v.about, preview: v.preview);
-  static ChangerVoice? _read(Object? j, bool api) {
-    final voice = core.changerOption(jsonEncode(j), api);
+  static ChangerVoice? fromJson(Object? j) {
+    final voice = core.changerOption(jsonEncode(j), false);
     return voice == null ? null : ChangerVoice._of(voice);
   }
-
-  static ChangerVoice? fromJson(Object? j) => _read(j, false);
-  static ChangerVoice? fromApi(Object? j) => _read(j, true);
 
   @override
   bool operator ==(Object other) => other is ChangerVoice && other.id == id && other.name == name;

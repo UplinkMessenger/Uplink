@@ -15,7 +15,6 @@ import '../../sms.dart';
 import '../../stardust/pay_to_dm.dart';
 import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart';
-import '../../stardust/tips.dart' show newTipId;
 import '../../store_build.dart';
 import '../common/common.dart';
 import 'profile.dart' show chainWarning;
@@ -190,7 +189,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   Future<void> _payAndAsk(String name) async {
     if (_busy || name != _looked) return;
     final buddies = _buddies;
-    final payment = core.friendPayment(choice: _choice(name), name: name, looked: _looked, id: buddies.foundIdOf(name), receipt: newTipId());
+    final payment = core.friendPayment(choice: _choice(name), name: name, looked: _looked, id: buddies.foundIdOf(name), receipt: core.tipId());
     if (payment == null) return;
     setState(() {
       _busy = true;

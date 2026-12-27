@@ -33,10 +33,8 @@ abstract final class ManageOp {
   static final all = Set<String>.unmodifiable({pair, getLimits, setLimits, stats, pause, resume, setGrants});
 }
 
-/// How old (or how far ahead) a request may be, and how many nonces are remembered against a replay.
+/// The limits and operations of a relay managed from this device.
 final _relayRules = core.hostingRelayRules();
-final manageWindow = Duration(milliseconds: _relayRules.window);
-final manageNonces = _relayRules.nonces;
 
 /// The contracts' canonical JSON as bytes: keys sorted at every depth, no spaces (as packages/uplink_plugin_kit/lib/canonical.dart
 /// makes it, which brings in the app; this half must not).
@@ -64,8 +62,7 @@ class ManageRequest {
     return _signed(m, await sign(m.words));
   }
 
-  /// Null where [m] is a request to [relay], signed by the key it names whose name is `by`, made within [manageWindow]
-  /// of [now]; else why not.
+  /// Null for a valid request to [relay] at [now], otherwise the reason it was refused.
   static String? check(Map<String, Object?> m, {required String relay, required DateTime now}) {
     return core.hostingCheck(text: jsonEncode(m), relay: relay, now: now.millisecondsSinceEpoch);
   }

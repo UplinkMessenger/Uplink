@@ -20,14 +20,6 @@ import '../../kit/settings_type.dart' show bigText;
 import '../../l10n/words.dart';
 import '../motion/motion.dart';
 
-/// How loud each is, of 1; nothing for the ones that are not about loudness.
-double loudness(BubbleEffect? e) => core.windowLoudness(e);
-
-/// What is sent for words held to [v]. A press held a moment too long is still only a press.
-BubbleEffect? loudAs(double v) => core.windowEffect(v);
-
-String loudWords(String words, BubbleEffect? e) => core.windowEffectWords(words, e);
-
 /// How many times larger than written [words] are at [v]: a few of them a great deal, a paragraph hardly at all.
 double loudScale(String words, double v) => 1 + 1.9 * v / (1 + math.max(0, words.length - 18) / 28);
 
@@ -75,7 +67,7 @@ class _LoudSendState extends State<LoudSend> with SingleTickerProviderStateMixin
   }
 
   void _step() {
-    final at = loudAs(_hold.value);
+    final at = core.windowEffect(_hold.value);
     if (at == _at) return;
     _at = at;
     if (at != null) unawaited(HapticFeedback.selectionClick());
@@ -112,7 +104,7 @@ class _LoudSendState extends State<LoudSend> with SingleTickerProviderStateMixin
 
   void _end({required bool sent}) {
     if (!_page.isShowing) return;
-    final over = _over.value, loud = loudAs(_hold.value);
+    final over = _over.value, loud = core.windowEffect(_hold.value);
     _hold.stop();
     _page.hide();
     if (!sent || over == _Over.away) return;
@@ -153,7 +145,7 @@ class _LoudSendState extends State<LoudSend> with SingleTickerProviderStateMixin
             animation: Listenable.merge([_hold, _over]),
             builder: (context, _) {
               // Where nothing is to move it goes by its three steps.
-              final v = still ? loudness(loudAs(_hold.value)) : Curves.easeOutSine.transform(_hold.value);
+              final v = still ? core.windowLoudness(core.windowEffect(_hold.value)) : Curves.easeOutSine.transform(_hold.value);
               return Opacity(
                 opacity: still ? 1 : (_hold.value / .08).clamp(0, 1),
                 child: DecoratedBox(

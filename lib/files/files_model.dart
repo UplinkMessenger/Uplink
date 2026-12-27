@@ -371,7 +371,6 @@ sealed class FilesRules {
 
   bool mayAdd(String by) => core.filesPermits(id: ownerId, roster: encoded, by: by);
   bool mayChange(String by, SpaceFile file) => core.filesPermits(id: ownerId, roster: encoded, by: by, adder: file.by);
-  bool mayFolder(String by) => mayAdd(by);
 }
 
 class OwnerRules extends FilesRules {
