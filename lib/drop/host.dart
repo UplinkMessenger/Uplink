@@ -1,6 +1,8 @@
 // Connects the Drop and Share Location plugins to the account, friends and network, and keeps what has arrived.
 // What arrives is kept in memory for 15 minutes and never written down. The exchange itself is lib/drop/wire.dart.
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
@@ -39,12 +41,13 @@ PackPlugin? transferPlugin(AppState app, {bool location = false}) {
 }
 
 class Parcel {
-  Parcel(this.peer, this.data, this.location, this.allowed);
+  Parcel(this.peer, this.data, this.location, this.allowed, {this.item});
+  final core.DropItem? item;
   final String peer;
   final Json data;
   final bool location;
   final Permit allowed;
-  final int until = clock() + 900000;
+  late final int until = item?.until ?? clock() + 900000;
   bool get active => until > clock() && allowed();
   String get from => peer == Net.instance.id
       ? 'My devices'
@@ -53,6 +56,9 @@ class Parcel {
 
 class Transfers extends ChangeNotifier {
   Transfers._(this.app, this.alert) {
+    for (final pin in [true, false]) {
+      _watches.add(_core.dropInbox(pin).listen((items) => _arrivals(pin, items)));
+    }
     Net.instance.listen(_receive);
     AppLock.instance.addListener(_clean);
     PluginRegistry.instance.addListener(_clean);
@@ -71,16 +77,55 @@ class Transfers extends ChangeNotifier {
   final AppState app;
   final ValueChanged<String> alert;
   late final Timer _timer;
+  late final _core = AppCore.of(app).running;
+  final _watches = <StreamSubscription<List<core.DropItem>>>[];
   final _items = <Parcel>[];
+  // Retain the original, revocable grant. Re-enabling a plugin never revives its old deliveries.
+  final _grants = <(String, bool), Permit>{};
+  void _arrivals(bool pin, List<core.DropItem> items) {
+    if (!identical(_live, this)) return;
+    final old = _items.where((p) => p.location == pin).toList();
+    _items.removeWhere((p) => p.location == pin);
+    for (final item in items) {
+      final permit = _grants[(item.peer, pin)];
+      if (permit == null || !permit()) continue;
+      final i = old.indexWhere((p) => p.item == item);
+      _items.add(i < 0 ? Parcel(item.peer, jsonDecode(item.body) as Json, pin, permit, item: item) : old.removeAt(i));
+    }
+    notifyListeners();
+  }
+
   Iterable<Parcel> inbox(bool pin) =>
       _items.where((p) => p.location == pin && p.active);
   void forget(Parcel item) {
     _items.remove(item);
+    if (item.item case final found?) unawaited(_core.dropForget(item.location, found));
     notifyListeners();
   }
 
   final _wires = <bool, TransferWire>{};
-  Future<String?> Function()? armed;
+  Future<String?> Function()? _armed;
+  Future<int?>? _token;
+  Future<String?> Function()? get armed => _armed;
+  set armed(Future<String?> Function()? callback) {
+    _armed = callback;
+    _token = _core.dropArm(callback != null);
+  }
+  Future<String?> _clipboard(Permit permit) async {
+    final one = _armed, token = _token;
+    _armed = null;
+    if (one == null || token == null || !permit()) return null;
+    final grant = await token;
+    if (grant == null) return null;
+    Future<bool> check(bool done) => _core.dropArmed(
+      token: grant, visible: permit() && identical(token, _token),
+      resumed: WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      done: done,
+    );
+    if (!await check(false) || !permit() || !identical(token, _token)) return null;
+    final value = await one();
+    return await check(true) && permit() && identical(token, _token) ? value : null;
+  }
   int _epoch = 0;
   int _checking = 0;
   String? get me => Net.instance.id;
@@ -110,9 +155,13 @@ class Transfers extends ChangeNotifier {
         identical(plugin, transferPlugin(app, location: pin));
   }
 
-  bool allowed(String peer, bool pin) => peer == me
-      ? !pin && Account.instance.signedIn
-      : verifiedBuddy(app, peer) && Net.instance.byId(peer)?.key != null;
+  bool allowed(String peer, bool pin) => core.dropAllowed(
+    own: peer == me,
+    location: pin,
+    signedIn: Account.instance.signedIn,
+    verified: peer != me && verifiedBuddy(app, peer),
+    hasKey: peer != me && Net.instance.byId(peer)?.key != null,
+  );
 
   TransferWire? _wire(bool pin) {
     final old = _wires[pin];
@@ -144,20 +193,11 @@ class Transfers extends ChangeNotifier {
         if (target == null || target.key == null) return false;
         return (await Net.instance.send(target, e)).sent;
       },
-      clipboard: () async {
-        final one = armed;
-        armed = null;
-        if (one == null || !permit()) return null;
-        return one();
-      },
+      clipboard: () => _clipboard(permit),
       accept: (peer, data, pulled) {
         if (!permit() || !allowed(peer, pin)) return;
-        _items.insert(
-          0,
-          Parcel(peer, data, pin, () => permit() && allowed(peer, pin)),
-        );
-        if (_items.length > 32) _items.removeLast();
-        notifyListeners();
+        _grants[(peer, pin)] = () => permit() && allowed(peer, pin);
+        unawaited(_core.dropArrived(peer: peer, body: jsonEncode(data), location: pin));
         if (!pulled) {
           alert(
             pin
@@ -223,6 +263,12 @@ class Transfers extends ChangeNotifier {
     for (final w in _wires.values) {
       w.prune();
     }
+    _grants.removeWhere((key, permit) => !permit());
+    unawaited(_core.dropClean(
+      peers: [for (final k in _grants.keys) if (!k.$2) k.$1],
+      pins: [for (final k in _grants.keys) if (k.$2) k.$1],
+      locked: AppLock.instance.locked,
+    ));
     final before = _items.length;
     _items.removeWhere((p) => !p.active);
     if (before != _items.length || AppLock.instance.locked) notifyListeners();
@@ -242,6 +288,11 @@ class Transfers extends ChangeNotifier {
     for (final w in _wires.values) {
       w.close();
     }
+    for (final watch in _watches) {
+      unawaited(watch.cancel());
+    }
+    _grants.clear();
+    unawaited(_core.dropClean(peers: const [], pins: const [], locked: true));
     _items.clear();
     armed = null;
     super.dispose();

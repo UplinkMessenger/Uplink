@@ -208,6 +208,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   // Handles for spaces, transfers and downloads all belong to this one core.
   // Tests can lend the store their own circles or let it own a private core.
   AppCore? _seat, _alone;
+  core.Core get folderCore => _fileSeat.running;
   AppCore get _fileSeat => _seat ??= _circleKeys?.seat ?? (_alone = AppCore());
 
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
@@ -1400,6 +1401,45 @@ class FilesSpace {
     if (_replayed == revision) return;
     _list = FilesList.read(_log, rules, owner: channel.owner, strictAfter: _strictAfter);
     _replayed = revision;
+  }
+
+  /// A read-only copy for the intervals before the signer or the live book is available.
+  core.FilesHeld get _offline {
+    final rules = _store._rulesOf(channel);
+    return (
+      entries: [for (final entry in _log) jsonEncode(entry.toJson())],
+      owner: channel.owner,
+      id: rules.ownerId,
+      roster: rules.encoded,
+      strict: _strictAfter,
+      me: _store._meOf(channel) ?? '',
+      own: Drive.isDrive(channel),
+    );
+  }
+
+  Object get pageRevision => (_revision(_store._rulesOf(channel)), _store._meOf(channel), _deferred);
+
+  Future<core.FilesPage?> page(core.FilesLook look) async {
+    if (_seat != null && !_deferred && !_gone) {
+      try {
+        final page = await (await _ready()).filesPage(_handle, look);
+        if (page != null) return page;
+      } on FilesError {
+        // The kept log still has a page.
+      }
+    }
+    return core.filesOfflinePage(_offline, look);
+  }
+
+  Future<core.FilesMenu?> menu(String target, {required bool folder, required core.FilesDevice device}) async {
+    if (_seat != null && !_deferred && !_gone) {
+      try {
+        return await (await _ready()).filesMenu(space: _handle, target: target, isFolder: folder, device: device);
+      } on FilesError {
+        // A file on disk can still be opened.
+      }
+    }
+    return core.filesOfflineMenu(held: _offline, target: target, isFolder: folder, device: device);
   }
 
   AppCore? _seat;

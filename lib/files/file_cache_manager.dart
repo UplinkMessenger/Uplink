@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 
 import 'disk_cache.dart';
@@ -15,9 +15,7 @@ const fileCacheExpiryChoices = <int?>[null, 7, 14, 30, 90];
 /// Whether changing from [current] to [next] enables or tightens eviction,
 /// which may remove cached files immediately when applied.
 bool cachePolicyTightens(CacheLimits current, CacheLimits next) {
-  final tighterLimit = next.limitMiB != null && (current.limitMiB == null || next.limitMiB! < current.limitMiB!);
-  final tighterDays = next.days != null && (current.days == null || next.days! < current.days!);
-  return tighterLimit || tighterDays;
+  return core.filesCacheTighter(current._value, next._value);
 }
 
 /// Per-profile limits for files that can be downloaded again. Both are opt-in
@@ -31,7 +29,7 @@ class CacheLimits {
   int? get _bytes => limitMiB == null ? null : limitMiB! << 20;
   Duration? get _age => days == null ? null : Duration(days: days!);
 
-  bool get _valid => fileCacheSizeChoices.contains(limitMiB) && fileCacheExpiryChoices.contains(days);
+  core.FilesLimits get _value => (mib: limitMiB, days: days);
 }
 
 /// Owns maintenance for one FilesStore. Never point this at the whole profile
@@ -74,12 +72,9 @@ class FileCacheManager {
     final type = await FileSystemEntity.type(file.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return _limits = const CacheLimits();
     if (type != FileSystemEntityType.file) throw const FormatException();
-    final json = jsonDecode(await file.readAsString());
-    if (json case {'version': 1, 'limitMiB': final int? limit, 'days': final int? days}) {
-      final limits = CacheLimits(limitMiB: limit, days: days);
-      if (limits._valid) return _limits = limits;
-    }
-    throw const FormatException();
+    final found = core.filesCacheRead(await file.readAsString());
+    if (found == null) throw const FormatException();
+    return _limits = CacheLimits(limitMiB: found.mib, days: found.days);
   }
 
   Future<DiskUsage> inspect() => _queue(() => _scan());
@@ -87,14 +82,15 @@ class FileCacheManager {
 
   Future<DiskUsage> configure(CacheLimits limits) => _queue(() async {
     if (_browser) return const DiskUsage();
-    if (!limits._valid) throw ArgumentError.value(limits);
+    final policy = core.filesCacheWrite(limits._value);
+    if (policy == null) throw ArgumentError.value(limits);
     final file = _file;
     await file.parent.create(recursive: true);
     final tmp = File('${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.new');
     // Keep an interrupted write separate from the last working policy.
     await tmp.create(exclusive: true);
     try {
-      await tmp.writeAsString(jsonEncode({'version': 1, 'limitMiB': limits.limitMiB, 'days': limits.days}), flush: true);
+      await tmp.writeAsString(policy, flush: true);
       await tmp.rename(file.path);
     } catch (_) {
       if (await tmp.exists()) await tmp.delete();

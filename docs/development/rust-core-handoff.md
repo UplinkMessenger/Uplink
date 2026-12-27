@@ -113,6 +113,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 29 | Direct connections, and how the network starts | `lib/net`, `lib/net/p2p` | `net/{direct,ledger,start}` | Core 4 | 5, 7 | **In the branch** |
 | 30 | Ways out, the VPN and the network page | `lib/net/tunnel`, `lib/vpn`, `lib/ui/network` | `net/ways`, `money/vpn` | Core 4 | 6, 29 | **In the branch** |
 | 31 | Nearby devices and radio | `lib/net/nearby.dart`, `packages/uplink_routes` | `net/{lan,lora}` | Core 4 | 29 | **In the branch** |
+| 33 | Files on screen | `lib/files/ui`, `lib/drop` | `shared_files` | Core 5 | 2, 16 | **In the branch** |
 | 34 | Plugins and the marketplace on screen | `lib/plugins`, `lib/ui/plugins_page`, `lib/ui/market` | `packs/{shelf,browse}` | Core 5 | 1, 7, 9 | **In the branch** |
 | 35 | Submitting and reviewing plugins, and the authors' kit | `lib/ui/market`, `packages/uplink_plugin_sdk` | `packs/{author,compare,moderation,command}` | Core 5 | 34 | **In the branch** |
 | 47 | The phone link, and the phone's texts on a computer | `lib/desktop/link`, Kotlin | `chats`, `list`, `pair` | Core 5 | 10 | **In the branch** |
@@ -148,7 +149,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 36 | What plugins make of a message | `lib/plugins` | `strangers`, `list`, new `text/offers` | 10, 34 |
 | 40 | The TL;DR page, widgets, followed topics | `lib/ui/tldr`, Kotlin | `recaps` | 10, 11 |
 | 48 | Google Messages | `lib/gm`, Kotlin | `linked`, new `helpers/google` | 47 |
-| 33 | Files on screen | `lib/files/ui`, `lib/drop` | `shared_files` | 2, 16 |
 | 41 | Work links and the Discord copy on screen | `lib/ui/work`, `lib/ui/inbox` | `work`, `clone`, `sign_ins` | 12, 13 |
 | 43 | Hosting and managing a relay **In the branch** | `lib/relay_host`, `lib/ui/network` | new `hosting` | 42 |
 | 42 | App updates **In the branch** | `lib/desktop`, Kotlin, Swift | `update` | 1 |

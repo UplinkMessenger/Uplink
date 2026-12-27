@@ -15,6 +15,7 @@
 /// Not a conversation by text, whose pictures go as the phone's picture messages do, nor another network's.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io' show File;
 
@@ -44,17 +45,13 @@ import '../../l10n/words.dart';
 /// device's circle roles let it write and send files in; its own first, then each circle's by the circle's name.
 List<VoiceChannel> chatsForFiles({Iterable<VoiceChannel>? from, Circles? circles}) {
   final cs = circles ?? Circles.instance;
-  final spaces = [
-    for (final c in from ?? Voice.instance.channels)
-      if (c.hangout && cs.allows(c, CirclePerm.write) && cs.allows(c, CirclePerm.files)) c,
-  ];
-  String key(VoiceChannel c) => c.circle == null ? '' : '1${(cs.circleOf(c)?.name ?? '').toLowerCase()}\u0000${c.circle}';
-  final order = {for (final (i, c) in spaces.indexed) c.seed: i};
-  spaces.sort((a, b) {
-    final k = key(a).compareTo(key(b));
-    return k != 0 ? k : order[a.seed]!.compareTo(order[b.seed]!);
-  });
-  return spaces;
+  final spaces = {for (final c in from ?? Voice.instance.channels) c.seed: c};
+  final order = core.filesTargets([
+    for (final c in spaces.values)
+      (id: c.seed, circle: c.circle, name: cs.circleOf(c)?.name ?? '', remote: false,
+       allowed: c.hangout && cs.allows(c, CirclePerm.write) && cs.allows(c, CirclePerm.files)),
+  ], false);
+  return [for (final id in order) spaces[id]!];
 }
 
 /// Sends the file at [path] into [room]'s chat, sealed up through [uploads]: null once the message has gone, else why
@@ -90,13 +87,12 @@ Future<String?> sendPathToRoom(HangoutRoom room, String path, ChatUploads upload
 List<Buddy> friendsForFiles({Iterable<Buddy>? from, bool Function(Buddy)? elsewhere, bool? ownNetwork}) {
   if (!(ownNetwork ?? Sms.ownNetwork)) return const [];
   final away = elsewhere ?? Buddies.instance.elsewhere;
-  final friends = [for (final b in Buddies.onePerUsername([...(from ?? Buddies.instance.friends)])) if (b.state == 'yes' && !away(b)) b];
-  final order = {for (final (i, b) in friends.indexed) b.username: i};
-  friends.sort((a, b) {
-    final k = a.shown.toLowerCase().compareTo(b.shown.toLowerCase());
-    return k != 0 ? k : order[a.username]!.compareTo(order[b.username]!);
-  });
-  return friends;
+  final friends = {for (final b in Buddies.onePerUsername([...(from ?? Buddies.instance.friends)])) b.username: b};
+  final order = core.filesTargets([
+    for (final b in friends.values)
+      (id: b.username, circle: null, name: b.shown, remote: b.state == 'yes' && away(b), allowed: b.state == 'yes'),
+  ], true);
+  return [for (final id in order) friends[id]!];
 }
 
 const _destinationChanged = 'The destination changed. Choose a chat again.';

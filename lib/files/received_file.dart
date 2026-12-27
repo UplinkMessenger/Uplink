@@ -32,11 +32,9 @@ String? programEndingOf(String path, [String? name]) {
 bool programInside(String path) {
   try {
     final real = File(path).resolveSymbolicLinksSync();
-    final name = real.split(RegExp(r'[/\\]')).last;
-    final known = core.knownEnding(name);
     final file = File(real).openSync();
     try {
-      return startsAsProgram(file.readSync(4096), known: known);
+      return core.filesRuns(path: path, name: null, real: real, head: file.readSync(4096));
     } finally {
       file.closeSync();
     }
@@ -74,11 +72,8 @@ Future<void> markFromInternet(String path) async {
 /// The stream Windows keeps that mark in, beside the file's own.
 String zoneOf(String path) => '$path:Zone.Identifier';
 
-/// Endings that are only ever drawn or played here.
-const _drawn = {'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'bmp', 'mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp', 'ogg', 'oga', 'opus', 'mp3', 'm4a', 'aac', 'wav'};
-
 /// Whether a file is a picture, a video or a sound, which the app draws or plays itself.
-bool isDrawnHere(String path) => _drawn.contains(path.split('.').last.toLowerCase());
+bool isDrawnHere(String path) => core.filesDrawn(path);
 
 /// A network's file just brought down to [path]: marked before it is told of, so it can't be opened first. A picture, a
 /// video or a sound is drawn or played here, and doesn't wait for its mark.

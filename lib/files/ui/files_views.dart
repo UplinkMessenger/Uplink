@@ -60,29 +60,9 @@ class _ViewSwitcher extends StatelessWidget {
   );
 }
 
-bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
-
 // Consecutive uploads by the same person in the same folder share an event header. Limit the number of
 // cards per event so one large upload doesn't build thousands of children in a single list item.
 typedef _UploadGroup = ({SpaceFile first, SpaceFile? second, bool startsDay});
-
-List<_UploadGroup> _groupUploads(List<SpaceFile> files) {
-  final groups = <_UploadGroup>[];
-  for (var i = 0; i < files.length; i++) {
-    final first = files[i];
-    final startsDay = i == 0 || !_sameDay(files[i - 1].when, first.when);
-    SpaceFile? second;
-    if (i + 1 < files.length) {
-      final next = files[i + 1];
-      if (first.by == next.by && first.folder == next.folder && _sameDay(first.when, next.when)) {
-        second = next;
-        i++;
-      }
-    }
-    groups.add((first: first, second: second, startsDay: startsDay));
-  }
-  return groups;
-}
 
 extension _FileViews on _FilesSpaceScreenState {
   // The top-level folders serve as filters in the gallery and in place of Activity's rail on phones.

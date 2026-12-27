@@ -1,5 +1,6 @@
 // The panels of Drop (text and files to your other devices or a verified friend) and Share Location (one place, once).
 // Opened from a chat, the shell and the Marketplace. What it sends goes through lib/drop/host.dart.
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 
@@ -387,25 +388,21 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   Future<Json?> _files(Permit allowed) async {
     // Validate the whole selection before uploading. An invalid later
     // attachment should never leave earlier files on the relay.
-    final pending = <OutgoingFile>[];
-    for (final pick in picks.toList()) {
+    final paths = [for (final pick in picks) pick.path];
+    final sizes = <int>[];
+    for (final path in paths) {
       if (!allowed()) return null;
-      final path = pick.path;
-      final name = _filename(path);
-      final size = await File(path).length();
-      if (name.isEmpty || size > 512 * 1024 * 1024) {
-        status = 'Choose files up to 512 MB each.';
-        return null;
-      }
-      pending.add(
-        OutgoingFile(
-          path: path,
-          name: name,
-          size: size,
-          mime: FileKind.mimeOf(name),
-        ),
-      );
+      sizes.add(await File(path).length());
     }
+    final ready = core.filesPicks(paths: paths, sizes: sizes, windows: PlatformInfo.isWindows, assistant: false, drop: true);
+    if (ready.problem != null) {
+      status = ready.problem == 'many' ? 'Choose up to five files.' : 'Choose files up to 512 MB each.';
+      return null;
+    }
+    final pending = [
+      for (final (i, pick) in ready.picks.indexed)
+        OutgoingFile(path: pick.path, name: pick.name, size: sizes[i], mime: pick.mime),
+    ];
     final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
     final channel = FileCard.channelOf(seed);
     final files = <SpaceFile>[];
@@ -416,7 +413,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
           channel,
           file,
           byName: '',
-          thumbMost: 1024,
+          thumbMost: ready.thumb,
           moved: () {},
         ),
       );

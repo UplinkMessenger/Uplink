@@ -248,22 +248,21 @@ class FolderSyncEngine {
   /// Why the folder at [path] (as [resolve] gave it) can't be synced, in words; null where it can. [home] is the
   /// person's home folder and [own] the app's own folders.
   static String? whyNot(String path, {String? home, List<String> own = const []}) {
-    final parent = Directory(path).parent.path;
-    if (parent == path || RegExp(r'^[A-Za-z]:[\\/]?$').hasMatch(path) || path == '/' || RegExp(r'^[\\/]{2}[^\\/]+[\\/][^\\/]+[\\/]?$').hasMatch(path)) {
-      return 'A whole disk can\'t be synced. Choose a folder in it.';
-    }
-    // A Mac's other disks, and Linux's: /Volumes/Name, /media/me/Name, /mnt/name.
-    if (RegExp(r'^/(Volumes|mnt|media)(/[^/]+)?$').hasMatch(path) || RegExp(r'^/media/[^/]+/[^/]+$').hasMatch(path)) {
-      return 'A whole disk can\'t be synced. Choose a folder in it.';
-    }
-    final h = home == null ? null : (resolve(home) ?? home);
-    if (h != null && _within(h, path)) return 'Your home folder can\'t be synced. Choose a folder in it.';
-    for (final o in own) {
-      final r = resolve(o) ?? o;
-      if (_within(path, r) || _within(r, path)) return 'That is where Uplink keeps its own files. Choose another folder.';
-    }
-    if (hidden(path.split(RegExp(r'[\\/]')).last)) return 'A hidden folder can\'t be synced.';
-    return null;
+    final why = core.filesFolderProblem(
+      path: path,
+      home: home == null ? null : resolve(home) ?? home,
+      own: [for (final entry in own) resolve(entry) ?? entry],
+      others: const [],
+      folds: PlatformInfo.isWindows || PlatformInfo.isMacOS,
+    );
+    return switch (why) {
+      null => null,
+      'WholeDisk' => "A whole disk can't be synced. Choose a folder in it.",
+      'Home' => "Your home folder can't be synced. Choose a folder in it.",
+      'Own' => 'That is where Uplink keeps its own files. Choose another folder.',
+      'Hidden' => "A hidden folder can't be synced.",
+      _ => "This folder can't be synced.",
+    };
   }
 
   /// What a pass reads before it plans, on another isolate, since a folder of thousands of files or one on a slow disk
@@ -986,33 +985,37 @@ class FolderSync extends ChangeNotifier {
   List<String> get heldThere => _heldThere;
   List<String> _heldHere = const [], _heldThere = const [];
 
-  /// What the person said, for the next pass: paths to remove however many, and paths to keep (sent or brought again).
-  final Set<String> _allow = {}, _forget = {};
+  // A handle belongs to one account, one space and one root. A late answer
+  // to an old dialog cannot free another folder's pending removals.
+  static int _nextReview = 0;
+  int? _review;
+  String? _record;
+  core.Core? _reviewCore;
 
   void _clearHeld() {
     _heldHere = const [];
     _heldThere = const [];
-    _allow.clear();
-    _forget.clear();
+    if (_review case final handle?) _reviewCore?.filesSyncLeave(handle).ignore();
+    _review = null;
+    _record = null;
+    _reviewCore = null;
   }
 
-  /// Yes to the removals held: each is removed on the other side too (a local file into the hidden ".ghost-deleted").
-  Future<void> removeHeld() {
-    _allow.addAll([..._heldHere, ..._heldThere]);
+  Future<void> _answer(bool remove) async {
+    final handle = _review;
+    if (handle == null || _running) return;
+    final accepted = await _reviewCore!.filesSyncDecide(
+      handle: handle, here: _heldHere, there: _heldThere, remove: remove,
+    );
+    if (!accepted || handle != _review) return;
     _heldHere = const [];
     _heldThere = const [];
     notifyListeners();
-    return pass();
+    await pass();
   }
 
-  /// No to the removals held: each is put back from the other side, as if never synced.
-  Future<void> keepHeld() {
-    _forget.addAll([..._heldHere, ..._heldThere]);
-    _heldHere = const [];
-    _heldThere = const [];
-    notifyListeners();
-    return pass();
-  }
+  Future<void> removeHeld() => _answer(true);
+  Future<void> keepHeld() => _answer(false);
 
   void load() {
     if (_loaded) return;
@@ -1078,6 +1081,7 @@ class FolderSync extends ChangeNotifier {
   /// until an account is signed in to again.
   void driveGone() {
     _gen++;
+    _clearHeld();
     _left++;
     _stopWatch();
   }
@@ -1125,29 +1129,47 @@ class FolderSync extends ChangeNotifier {
       }
       if (drive == null) return _say(space == null ? 'Stopped: sign in to your Uplink account on this computer.' : 'Stopped: this space isn\'t on this computer any more.');
       final key = core.folderRecord(drive.id, root);
-      // What the person said is for this pass alone; anything gone since is asked again.
-      final allow = {..._allow}, forget = {..._forget};
+      if (gen != _gen) return;
+      final running = FilesStore.instance.folderCore;
+      if (_record != key || !identical(_reviewCore, running)) _clearHeld();
+      _record = key;
+      _reviewCore = running;
+      final handle = _review ??= ++_nextReview;
+      final decision = await running.filesSyncStart(handle);
+      if (decision == null || gen != _gen || handle != _review) return;
+      // The exact paths just confirmed apply to this pass alone.
       final engine = FolderSyncEngine(
         root: root,
         drive: drive,
         state: SyncState(File('${_data().path}${PlatformInfo.pathSeparator}$key.json')),
         quiet: quiet,
         driveName: driveName,
-        allow: allow,
-        forget: forget,
+        allow: decision.allow.toSet(),
+        forget: decision.keep.toSet(),
         stopped: () => _gen != gen,
         progress: (left) {
           if (_gen == gen && left > 0) _say('Syncing $left ${left == 1 ? 'file' : 'files'}');
         },
       );
-      final r = await engine.run();
+      final SyncReport r;
+      try {
+        r = await engine.run();
+      } catch (_) {
+        if (handle == _review) _clearHeld();
+        rethrow;
+      }
       last = r;
-      if (_gen == gen) {
-        _allow.removeAll(allow);
-        _forget.removeAll(forget);
-        if (r.stopped == null) {
-          _heldHere = List.unmodifiable(r.heldHere);
-          _heldThere = List.unmodifiable(r.heldThere);
+      if (_gen == gen && handle == _review) {
+        await running.filesSyncOver(handle: handle, here: r.heldHere, there: r.heldThere, stopped: r.stopped != null);
+        if (gen != _gen || handle != _review) return;
+        if (r.stopped == null && (r.heldHere.isNotEmpty || r.heldThere.isNotEmpty)) {
+          final report = await running.filesSyncReview(handle).first;
+          if (gen != _gen || handle != _review) return;
+          _heldHere = List.unmodifiable(report?.here ?? const <String>[]);
+          _heldThere = List.unmodifiable(report?.there ?? const <String>[]);
+        } else {
+          // The host owns the periodic and manual triggers for the next pass.
+          _clearHeld();
         }
         _say(r.line);
       }
@@ -1163,6 +1185,8 @@ class FolderSync extends ChangeNotifier {
 
   @override
   void dispose() {
+    _gen++;
+    _clearHeld();
     _timer?.cancel();
     _stopWatch();
     super.dispose();

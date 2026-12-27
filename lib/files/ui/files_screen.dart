@@ -24,6 +24,7 @@ import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
 import '../../circles/circles.dart' show Circles;
 import '../browser_files.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../drive.dart';
 import '../file_platform.dart';
 import '../files_store.dart';
@@ -334,16 +335,20 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   }
 
   /// A folder's menu: open it, a folder in it, and rename, move and delete it, for whoever may.
-  void _folderMenu(String path) {
+  void _folderMenu(String path) async {
     final space = _store.of(_c);
-    final may = _store.canFolder(_c);
+    final menu = await space.menu(path, folder: true, device: (
+      open: _folder != path, browser: _store.browser, watch: false, save: false, reveal: false, share: false,
+    ));
+    if (!mounted || menu == null) return;
+    final actions = menu.actions;
     final name = SpaceFile.folderName(path);
     showChoices(context, title: '$name\n${_holds(space, path)}', choices: [
-      if (_folder != path) Choice('Open', Lucide.folderOpen, () => _go(path)),
+      if (actions.contains('open')) Choice('Open', Lucide.folderOpen, () => _go(path)),
       // Every file in it and in the folders under it, as one link (lib/files/ui/deal_room.dart).
-      Choice('Share as a link', Lucide.link, () => shareAsLink(context, _c, [for (final f in space.files.values) if (f.folder == path || (f.folder ?? '').startsWith('$path/')) f], store: _store, title: name)),
-      if (may && SpaceFile.folderNames(path).length < SpaceFile.maxDepth) Choice('New folder in it', Lucide.folderPlus, () => _newFolder(path)),
-      if (may)
+      Choice('Share as a link', Lucide.link, () => shareAsLink(context, _c, [for (final id in menu.share) ?space.files[id]], store: _store, title: name)),
+      if (actions.contains('create')) Choice('New folder in it', Lucide.folderPlus, () => _newFolder(path)),
+      if (actions.contains('rename'))
         Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename folder', save: 'Rename', initial: name, then: (n) async {
               final to = SpaceFile.joinFolder(SpaceFile.folderParent(path), n);
               if (to == null || to == path) return;
@@ -351,8 +356,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
               if (why != null) return _say(why);
               if (await _store.renameFolder(_c, path, n) && mounted) _follow(path, to);
             })),
-      if (may) Choice('Move to folder', Lucide.folderInput, () => _moveFolder(path)),
-      if (may) Choice('Delete', Lucide.trash2, () => _deleteFolder(path), danger: true),
+      if (actions.contains('move')) Choice('Move to folder', Lucide.folderInput, () => _moveFolder(path, menu)),
+      if (actions.contains('delete')) Choice('Delete', Lucide.trash2, () => _deleteFolder(path, menu), danger: true),
     ]);
   }
 
@@ -372,18 +377,13 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
 
   /// After [from] moved to [to]: the folder shown follows it, where it was in it.
   void _follow(String from, String? to) {
-    final f = _folder;
-    if (f == null || !SpaceFile.inFolder(f, from)) return;
-    final rest = f == from ? '' : f.substring(from.length + 1);
-    _go(rest.isEmpty ? to : (to == null ? rest : '$to/$rest'));
+    final next = core.filesFollow(here: _folder, from: from, to: to);
+    if (next != _folder) _go(next);
   }
 
   /// Where [path] may go: the top, and every folder not in it (nor the one it is in already).
-  void _moveFolder(String path) {
-    final space = _store.of(_c);
-    final parent = SpaceFile.folderParent(path);
+  void _moveFolder(String path, core.FilesMenu menu) {
     final name = SpaceFile.folderName(path);
-    final places = [for (final d in space.folders) if (d != parent && !SpaceFile.inFolder(d, path)) d]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     Future<void> to(String? into) async {
       final dest = SpaceFile.joinFolder(into, name);
       final why = dest == null ? 'Couldn\'t move it there.' : _store.whyNotMoveFolder(_c, path, dest);
@@ -392,14 +392,14 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     }
 
     showChoices(context, title: 'Move $name to', choices: [
-      if (parent != null) Choice('The top of the space', Lucide.layoutGrid, () => to(null)),
-      for (final d in places) Choice(SpaceFile.folderName(d), Lucide.folder, () => to(d), hint: folderWhere(d)),
+      if (menu.top) Choice('The top of the space', Lucide.layoutGrid, () => to(null)),
+      for (final d in menu.destinations) Choice(SpaceFile.folderName(d), Lucide.folder, () => to(d), hint: folderWhere(d)),
     ]);
   }
 
   /// Deleting a folder: one with nothing in it goes at once; one with files or folders in it asks whether what it holds
   /// moves up a level or goes for everyone.
-  void _deleteFolder(String path) {
+  void _deleteFolder(String path, core.FilesMenu menu) {
     final space = _store.of(_c);
     final name = SpaceFile.folderName(path);
     final parent = SpaceFile.folderParent(path);
@@ -415,7 +415,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       showChoices(context, title: 'Delete the folder $name? It holds nothing.', choices: [Choice('Delete folder', Lucide.trash2, () => remove(), danger: true)]);
       return;
     }
-    final mayAll = inside.every((f) => _store.canChange(_c, f));
+    final mayAll = menu.contents;
     final up = parent == null ? 'the top of the space' : SpaceFile.folderName(parent);
     showChoices(
       context,
@@ -532,6 +532,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   }
 
   Object? _contentsKey;
+  late Future<core.FilesPage?> _page;
   late List<String> _subfolders;
   late List<SpaceFile> _sorted;
   late List<String> _neighbors;
@@ -541,126 +542,127 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final d = isBevelChrome(t) ? DialupColors.of(t) : null;
     final sort = view == _FilesView.activity ? FilesSort.newest : _sort(app);
     final q = _query.trim().toLowerCase();
-    final all = space.files.values;
-    // The folder shown, where it is still there (someone else may have moved or deleted it): else the nearest one it
-    // was in that is.
-    var here = _folder;
-    while (here != null && !space.hasFolder(here)) {
-      here = SpaceFile.folderParent(here);
-    }
-    _folder = here;
-    // The grid's top level is a gallery of everything. Activity and search include descendants at any depth.
-    // Rebuild the indices when the snapshot or filter changes, never on every transfer tick.
-    final searching = q.isNotEmpty;
     final kind = _kind;
-    final key = (space.files, here, kind, q, sort, view);
-    if (_contentsKey != key) {
-      final recursive = _driveRoot || kind != null || searching || view == _FilesView.activity || (view == _FilesView.grid && here == null);
-      final source = !recursive ? space.filesIn(here) : here == null ? all : space.filesUnder(here);
-      _sorted = sort.apply(source.where((f) => (kind == null || f.kind == kind) &&
-          (!searching || f.name.toLowerCase().contains(q) || f.byName.toLowerCase().contains(q))));
-      if (kind != null) {
-        _subfolders = const [];
-      } else if (searching) {
-        final folders = here == null ? space.folders : space.foldersUnder(here);
-        _subfolders = folders.where((d) => SpaceFile.folderName(d).toLowerCase().contains(q)).toList()
-          ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-      } else {
-        _subfolders = space.subfolders(here);
-      }
-      _neighbors = searching || here == null ? _subfolders : space.subfolders(SpaceFile.folderParent(here));
-      _activity = view == _FilesView.activity ? _groupUploads(_sorted) : const [];
-      _contentsKey = key;
-    }
+    final searching = q.isNotEmpty;
     final going = [for (final x in _store.transfers) if (x.space.seed == _c.seed && x.up && !x.chat) x];
-    if (_foundIn != _c.seed) {
-      _foundIn = _c.seed;
-      _found
-        ..clear()
-        ..addAll([for (final x in going) x.id]);
-    }
-    // Uploads the relay holds part of that nothing here is sending (FilesStore.unfinished): shown at the top of the space
-    // wherever its list is, each holding its room until removed.
     final parts = _store.unfinished(_c);
     final canFolder = _store.canFolder(_c);
-    final canUpload = _store.canUpload(_c);
-
-    _publishSidebar(space, canFolder);
-    final empty = kind == null && all.isEmpty && going.isEmpty && parts.isEmpty && !space.hasFolders && !_unread(space);
-    final toolbar = _toolbar(t, app, view, sort, width, headerSearch, empty, canUpload, canFolder && SpaceFile.folderNames(here).length < SpaceFile.maxDepth);
-
-    final err = space.error;
-    final bottom = MediaQuery.paddingOf(context).bottom + t.space(2);
-    Widget content;
-    if (_unread(space)) {
-      content = FilesBones(store: _store, grid: view == _FilesView.grid);
-    } else if (empty) {
-      content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
-    } else {
-      final transfers = [
-        for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: !_found.contains(x.id), from: Alignment.topCenter, child: _TransferRow(store: _store, transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
-        for (final p in parts) _PartRow(key: ValueKey('part-${p.id}'), part: p, by: _store.unfinishedBy(_c, p), onRemove: _store.canRemoveUnfinished(_c, p) ? () => _removePart(p) : null),
-      ];
-      final body = switch (view) {
-        _FilesView.columns => _columns(t, space, searching, bottom),
-        _FilesView.grid => _grid(t, space, searching, bottom),
-        _FilesView.activity => _feed(t, space, searching, bottom),
-      };
-      // Restore each folder's scroll position when switching back. Search results always start at the top.
-      // A folder inside this one comes from the end, and the way back from the start. The columns move by themselves,
-      // and a search is typed: those stand.
-      final browser = Passage(
-        place: view == _FilesView.columns ? view : (view, searching, here, kind),
-        at: searching ? 0 : SpaceFile.folderNames(here).length + (kind == null ? 0 : .5),
-        child: KeyedSubtree(
-          key: searching ? ValueKey((view, here, kind, q)) : PageStorageKey((view, here, kind)),
-          child: body,
-        ),
-      );
-      // In columns the lists scroll independently. Keep upload controls across the full width in every view.
-      content = transfers.isEmpty ? browser : LayoutBuilder(builder: (context, box) => Column(children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: box.maxHeight * .48),
-          child: ListView(primary: false, shrinkWrap: true, padding: EdgeInsets.zero, children: transfers),
-        ),
-        Expanded(child: browser),
-      ]));
+    final allowed = _store.canUpload(_c);
+    final transfers = going.isNotEmpty || parts.isNotEmpty;
+    final key = (space.pageRevision, space.files, _folder, kind, q, sort, view, allowed, transfers);
+    if (_contentsKey != key) {
+      _contentsKey = key;
+      final offsets = <int, int>{};
+      if (view == _FilesView.activity) {
+        for (final file in space.files.values) {
+          offsets[file.at] = file.when.timeZoneOffset.inMilliseconds;
+        }
+      }
+      _page = space.page((
+        folder: _folder, kind: kind?.index, words: q, sort: sort.name, view: view.name,
+        allowed: allowed, transfers: transfers,
+        calendar: [for (final at in offsets.keys.toList()..sort()) (from: at, by: offsets[at]!)],
+      ));
     }
-    if (!_unread(space)) {
-      content = MenuTarget(
-        open: () => showChoices(context, title: here ?? _c.name, choices: [
-          if (canFolder && SpaceFile.folderNames(here).length < SpaceFile.maxDepth)
-            Choice('New folder', Lucide.folderPlus, _newFolder),
-          if (canUpload && FilePlatform.canPick) Choice('Upload files', Lucide.hardDriveUpload, _pick),
-          if (!empty && view != _FilesView.activity && app != null)
-            Choice('Sort by', Lucide.listFilter, () => _chooseSort(app, sort)),
-          Choice('View', Lucide.layoutGrid, () => showChoices(context, title: 'View', choices: [
-            for (final v in _FilesView.values)
-              Choice(v.label, v == view ? Lucide.check : v.icon, () => _setView(app, v)),
-          ])),
-        ]),
-        child: content,
-      );
-    }
-    content = Arrived(waiting: _unread(space), child: content);
-    if (d != null) content = ColoredBox(color: d.paper, child: content);
+    return FutureBuilder<core.FilesPage?>(
+      future: _page,
+      builder: (context, result) {
+        final page = result.data;
+        if (page == null) return FilesBones(store: _store, grid: view == _FilesView.grid);
+        final here = page.here;
+        if (result.connectionState == ConnectionState.done && _contentsKey == key) _folder = here;
+        _sorted = [for (final id in page.order) ?space.files[id]];
+        _subfolders = [for (final folder in page.folders) folder.path];
+        _neighbors = page.neighbors;
+        _activity = [
+          for (final event in page.activity)
+            if (space.files[event.first] case final first?)
+              (first: first, second: space.files[event.second], startsDay: event.day),
+        ];
+        if (_foundIn != _c.seed) {
+          _foundIn = _c.seed;
+          _found
+            ..clear()
+            ..addAll([for (final x in going) x.id]);
+        }
+        final canUpload = page.add && allowed;
+        _publishSidebar(space, canFolder);
+        final empty = page.empty && !_unread(space);
+        final toolbar = _toolbar(t, app, view, sort, width, headerSearch, empty, canUpload, page.create);
 
-    final quota = space.info;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
-      if (_folderSync(canUpload) case final sync?) FolderSyncEntry(sync: sync),
-      if (err != null)
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(2)),
-          child: SettingsCallout(
-            icon: AppIcon(err.offline ? Lucide.wifiOff : Lucide.circleAlert, size: 18),
-            action: IconTap(icon: Lucide.refreshCw, label: 'Try again', size: 18, onPressed: () => unawaited(space.refresh())),
-            child: Text(err.offline ? '${space.ready ? 'Showing what this device has. ' : ''}${err.message}' : err.message),
-          ),
-        ),
-      Expanded(child: content),
-      if (!_hasSidebar && quota != null && quota.quota > 0) _QuotaLine(used: quota.used, quota: quota.quota, bottom: MediaQuery.paddingOf(context).bottom),
-    ]);
+        final err = space.error;
+        final bottom = MediaQuery.paddingOf(context).bottom + t.space(2);
+        Widget content;
+        if (_unread(space)) {
+          content = FilesBones(store: _store, grid: view == _FilesView.grid);
+        } else if (empty) {
+          content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
+        } else {
+          final transfers = [
+            for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: !_found.contains(x.id), from: Alignment.topCenter, child: _TransferRow(store: _store, transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
+            for (final p in parts) _PartRow(key: ValueKey('part-${p.id}'), part: p, by: _store.unfinishedBy(_c, p), onRemove: _store.canRemoveUnfinished(_c, p) ? () => _removePart(p) : null),
+          ];
+          final body = switch (view) {
+            _FilesView.columns => _columns(t, space, searching, bottom),
+            _FilesView.grid => _grid(t, space, searching, bottom),
+            _FilesView.activity => _feed(t, space, searching, bottom),
+          };
+          // Restore each folder's scroll position when switching back. Search results always start at the top.
+          // A folder inside this one comes from the end, and the way back from the start. The columns move by themselves,
+          // and a search is typed: those stand.
+          final browser = Passage(
+            place: view == _FilesView.columns ? view : (view, searching, here, kind),
+            at: searching ? 0 : SpaceFile.folderNames(here).length + (kind == null ? 0 : .5),
+            child: KeyedSubtree(
+              key: searching ? ValueKey((view, here, kind, q)) : PageStorageKey((view, here, kind)),
+              child: body,
+            ),
+          );
+          // In columns the lists scroll independently. Keep upload controls across the full width in every view.
+          content = transfers.isEmpty ? browser : LayoutBuilder(builder: (context, box) => Column(children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight * .48),
+              child: ListView(primary: false, shrinkWrap: true, padding: EdgeInsets.zero, children: transfers),
+            ),
+            Expanded(child: browser),
+          ]));
+        }
+        if (!_unread(space)) {
+          content = MenuTarget(
+            open: () => showChoices(context, title: here ?? _c.name, choices: [
+              if (page.create)
+                Choice('New folder', Lucide.folderPlus, _newFolder),
+              if (canUpload && FilePlatform.canPick) Choice('Upload files', Lucide.hardDriveUpload, _pick),
+              if (!empty && view != _FilesView.activity && app != null)
+                Choice('Sort by', Lucide.listFilter, () => _chooseSort(app, sort)),
+              Choice('View', Lucide.layoutGrid, () => showChoices(context, title: 'View', choices: [
+                for (final v in _FilesView.values)
+                  Choice(v.label, v == view ? Lucide.check : v.icon, () => _setView(app, v)),
+              ])),
+            ]),
+            child: content,
+          );
+        }
+        content = Arrived(waiting: _unread(space), child: content);
+        if (d != null) content = ColoredBox(color: d.paper, child: content);
+
+        final quota = space.info;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
+          if (_folderSync(canUpload) case final sync?) FolderSyncEntry(sync: sync),
+          if (err != null)
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(2)),
+              child: SettingsCallout(
+                icon: AppIcon(err.offline ? Lucide.wifiOff : Lucide.circleAlert, size: 18),
+                action: IconTap(icon: Lucide.refreshCw, label: 'Try again', size: 18, onPressed: () => unawaited(space.refresh())),
+                child: Text(err.offline ? '${space.ready ? 'Showing what this device has. ' : ''}${err.message}' : err.message),
+              ),
+            ),
+          Expanded(child: content),
+          if (!_hasSidebar && quota != null && quota.quota > 0) _QuotaLine(used: quota.used, quota: quota.quota, bottom: MediaQuery.paddingOf(context).bottom),
+        ]);
+    });
   }
 
   void _chooseSort(AppState? app, FilesSort sort) => showChoices(context, title: 'Sort files by', choices: [

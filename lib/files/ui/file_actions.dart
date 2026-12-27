@@ -20,6 +20,7 @@ import '../../ui/dialup/retro_button.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
 import '../../voice/watch_together.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../drive.dart';
 import '../file_platform.dart';
 import '../files_store.dart';
@@ -39,30 +40,34 @@ String folderWhere(String path) => SpaceFile.folderNames(path).join(' › ');
 
 /// [f]'s menu: open, save, share; and rename, move and delete where this device may. [here] is the folder the screen
 /// shows (where Move's new folder is made).
-void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required FilesStore store, VoidCallback? onOpen, String? here}) {
-  final may = store.canChange(c, f);
-  final mine = Drive.isDrive(c);
+void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required FilesStore store, VoidCallback? onOpen, String? here}) async {
+  final menu = await store.of(c).menu(f.id, folder: false, device: (
+    open: onOpen != null, browser: store.browser, watch: WatchTogetherPlugin.onInCall(),
+    reveal: FilePlatform.canReveal, save: FilePlatform.canSave, share: FilePlatform.canShare,
+  ));
+  if (!context.mounted || menu == null) return;
+  final actions = menu.actions;
   showChoices(context, title: '${f.name}\n${fileSize(f.size)} · ${fileWho(f)} · ${listWhen(f.when)}', choices: [
     if (onOpen != null) Choice('Open', Lucide.eye, onOpen),
     // From an account's own drive into a chat (GMFB-37): the file is sent there as any file picked on this device is.
     // Not in a browser, where a file that came down is held in the tab and is no path to send from.
-    if (mine && !store.browser) Choice('Send to a chat', Lucide.send, () => sendFileToChat(context, c, f, store: store)),
+    if (actions.contains('send')) Choice('Send to a chat', Lucide.send, () => sendFileToChat(context, c, f, store: store)),
     // In a call with Watch together on: the file played on everyone's device, in step (lib/plugins/watch_together.dart).
-    if ((f.kind == FileKind.video || f.kind == FileKind.audio) && WatchTogetherPlugin.onInCall())
+    if (actions.contains('watch'))
       Choice('Watch together in the call', Lucide.film, () {
         WatchTogether.instance.start(f, c);
         watchNow(context);
       }),
     // A link anyone can open in a browser, which runs out or is turned off (lib/files/ui/deal_room.dart).
     Choice('Share as a link', Lucide.link, () => shareAsLink(context, c, [f], store: store, title: f.name)),
-    if (FilePlatform.canReveal) if (store.cached(f) case final String path) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(path)),
-    if (FilePlatform.canSave) Choice(saveFileLabel, LucideMore.download, () => fileAction(context, c, f, store, (path) => FilePlatform.save(path, f.name, f.mime), doneWords: true)),
-    if (FilePlatform.canShare) Choice('Share', Lucide.share2, () => fileAction(context, c, f, store, (path) => FilePlatform.share(path, f.name, f.mime))),
-    if (may) Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename', save: 'Rename', initial: f.name, then: (n) => store.rename(c, f, n))),
-    if (may) Choice('Move to folder', Lucide.folderInput, () => _moveTo(context, c, f, store, here: here)),
-    if (may)
+    if (actions.contains('reveal')) if (store.cached(f) case final String path) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(path)),
+    if (actions.contains('save')) Choice(saveFileLabel, LucideMore.download, () => fileAction(context, c, f, store, (path) => FilePlatform.save(path, f.name, f.mime), doneWords: true)),
+    if (actions.contains('share')) Choice('Share', Lucide.share2, () => fileAction(context, c, f, store, (path) => FilePlatform.share(path, f.name, f.mime))),
+    if (actions.contains('rename')) Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename', save: 'Rename', initial: f.name, then: (n) => store.rename(c, f, n))),
+    if (actions.contains('move')) Choice('Move to folder', Lucide.folderInput, () => _moveTo(context, c, f, store, menu, here: here)),
+    if (actions.contains('delete'))
       Choice('Delete', Lucide.trash2, () {
-        showChoices(context, title: mine ? 'Delete ${f.name}? It goes from every device of your account.' : 'Delete ${f.name}? It goes for everyone in the space.', choices: [
+        showChoices(context, title: Drive.isDrive(c) ? 'Delete ${f.name}? It goes from every device of your account.' : 'Delete ${f.name}? It goes for everyone in the space.', choices: [
           Choice('Delete', Lucide.trash2, () async {
             final ok = await store.delete(c, f);
             if (!ok && context.mounted) toast(context, 'Couldn\'t delete it.', tone: GlacierToastTone.danger);
@@ -76,8 +81,7 @@ String get saveFileLabel => FilePlatform.canShare ? 'Save' : 'Download';
 
 /// Where [f] may go: the top, or any folder at any depth (each by its name, with where it is under it), or a new one in
 /// the folder shown.
-void _moveTo(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store, {String? here}) {
-  final folders = store.of(c).folders.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+void _moveTo(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store, core.FilesMenu menu, {String? here}) {
   final into = here != null && SpaceFile.folderNames(here).length < SpaceFile.maxDepth ? here : null;
   Future<void> move(String? destination) async {
     final current = store.of(c).files[f.id];
@@ -87,9 +91,8 @@ void _moveTo(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store
   }
 
   showChoices(context, title: 'Move ${f.name} to', choices: [
-    if (f.folder != null) Choice('The top of the space', Lucide.layoutGrid, () => move(null)),
-    for (final d in folders)
-      if (d != f.folder) Choice(SpaceFile.folderName(d), Lucide.folder, () => move(d), hint: SpaceFile.folderParent(d) == null ? null : folderWhere(SpaceFile.folderParent(d)!)),
+    if (menu.top) Choice('The top of the space', Lucide.layoutGrid, () => move(null)),
+    for (final d in menu.destinations) Choice(SpaceFile.folderName(d), Lucide.folder, () => move(d), hint: SpaceFile.folderParent(d) == null ? null : folderWhere(SpaceFile.folderParent(d)!)),
     Choice('New folder', Lucide.folderPlus, () => askFileWords(context, title: 'New folder', save: 'Create'.t, hint: into == null ? 'At the top of the space.' : 'In ${SpaceFile.folderName(into)}.', then: (name) async {
           final d = SpaceFile.joinFolder(into, name);
           if (d == null || !await store.newFolder(c, name, parent: into)) {

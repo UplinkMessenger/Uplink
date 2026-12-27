@@ -5,6 +5,8 @@
 /// the rest.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -45,12 +47,7 @@ bool get playsVideo => true;
 /// comes down in the tab, and Safari holds that in memory): a picture of 8 MB at most (the app's own bound for one read
 /// whole), words of 16 MB at most (the first 256 KB shown), a sound or a video of 512 MB at most. Anything else is
 /// downloaded only when the person asks (the review of web-files, F2).
-bool browserShowsHere(SpaceFile f) => switch (f.kind) {
-      FileKind.image => f.size <= 8 << 20,
-      FileKind.text || FileKind.code => f.size <= 16 << 20,
-      FileKind.audio || FileKind.video => f.size <= 512 << 20,
-      _ => false,
-    };
+bool browserShowsHere(SpaceFile f) => core.filesPreview(name: f.name, mime: f.mime, size: f.size);
 
 /// The column browser's selected picture. Use the original, preserving its aspect ratio and decoding
 /// only the pixels the inspector can display. A thumbnail stands in while the original is on its way.

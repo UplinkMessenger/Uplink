@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 
 import 'package:uplink_crypto/aside.dart';
@@ -26,8 +27,6 @@ class DiskUsage {
   String toString() => 'DiskUsage(downloads: $downloads, streams: $streams, removed: $removed, errors: $errors)';
 }
 
-final _name = RegExp(r'^([0-9a-f]{32})(?:\.(stream|chunks))?$');
-
 typedef _Part = ({String path, int bytes, DateTime modified});
 
 /// A completed download is one file in a directory. A stream is a pair of
@@ -40,19 +39,9 @@ class _Entry {
   final List<_Part> parts;
 
   int get bytes => parts.fold(0, (total, part) => total + part.bytes);
-  bool get orphan => parts.length < (group == DiskGroup.downloads ? 1 : 2);
-  DateTime get modified =>
-      parts.length == 2 && parts.last.modified.isAfter(parts.first.modified) ? parts.last.modified : parts.first.modified;
-
-  static int oldestFirst(_Entry a, _Entry b) {
-    if (a.orphan != b.orphan) return a.orphan ? -1 : 1;
-    if (!a.orphan) {
-      final order = a.modified.compareTo(b.modified);
-      if (order != 0) return order;
-    }
-    final order = a.id.compareTo(b.id);
-    return order == 0 ? a.group.index.compareTo(b.group.index) : order;
-  }
+  int get modified => parts.isEmpty ? 0 :
+      (parts.length == 2 && parts.last.modified.isAfter(parts.first.modified) ? parts.last.modified : parts.first.modified).microsecondsSinceEpoch;
+  core.FilesCacheEntry snapshot(bool busy) => (id: id, stream: group == DiskGroup.streams, parts: parts.length, modified: modified, busy: busy);
 }
 
 FileSystemEntityType _type(String path) => FileSystemEntity.typeSync(path, followLinks: false);
@@ -112,16 +101,14 @@ class _Inventory {
 Future<_Inventory> _inventory(String path, bool streamsOnly, bool sweep) => runAside(() {
   final root = Directory(path);
   final result = _Inventory();
-  final seen = <String>{};
   if (!_safeRoot(root)) return result;
-  for (final entity in root.listSync(followLinks: false)) {
+  final names = root.listSync(followLinks: false).map((entity) {
     final segments = entity.uri.pathSegments;
-    final name = segments.last.isEmpty ? segments[segments.length - 2] : segments.last;
-    final match = _name.firstMatch(name);
-    if (match == null) continue;
-    final id = match[1]!;
-    final group = match[2] == null ? DiskGroup.downloads : DiskGroup.streams;
-    if (group == DiskGroup.downloads ? streamsOnly : !seen.add(id)) continue;
+    return segments.last.isEmpty ? segments[segments.length - 2] : segments.last;
+  }).toList();
+  for (final name in core.filesCacheNames(names, streamsOnly)) {
+    final id = name.split('.').first;
+    final group = id == name ? DiskGroup.downloads : DiskGroup.streams;
     try {
       final entry = _inspect(root, id, group);
       if (entry == null) continue;
@@ -131,7 +118,6 @@ Future<_Inventory> _inventory(String path, bool streamsOnly, bool sweep) => runA
       result.errors++;
     }
   }
-  if (sweep) result.entries.sort(_Entry.oldestFirst);
   return result;
 });
 
@@ -163,12 +149,17 @@ Future<DiskUsage> sweepDiskCache(
   if (!sweep) return inventory.usage;
 
   final cutoff = maxAge == null ? null : (now ?? DateTime.now()).subtract(maxAge);
-  final candidates = inventory.entries.where((e) => (clear == null || clear == e.group) && !busy(e.id)).toList();
+  final streams = clear == null ? null : clear == DiskGroup.streams;
+  final entries = [for (final entry in inventory.entries) entry.snapshot(busy(entry.id))];
+  final candidates = await core.filesCacheOrder(entries, streams);
   var batch = 0;
-  for (final entry in candidates) {
+  for (final index in candidates) {
+    final entry = inventory.entries[index];
     final group = entry.group;
-    final over = limitBytes != null && inventory.downloads + inventory.streams > limitBytes;
-    if (clear == null && !entry.orphan && !over && (cutoff == null || !entry.modified.isBefore(cutoff))) break;
+    if (!core.filesCacheRemove(stream: entries[index].stream, parts: entries[index].parts, modified: entries[index].modified,
+        clear: streams, cutoff: cutoff?.microsecondsSinceEpoch, limit: limitBytes, total: inventory.downloads + inventory.streams)) {
+      break;
+    }
     if (++batch % 16 == 0) await Future<void>.delayed(Duration.zero);
     // No await from here until this entry is complete. A transfer on this
     // isolate cannot start between the final check and deleting its files.

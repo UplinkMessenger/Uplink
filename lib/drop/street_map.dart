@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -45,13 +45,18 @@ class StreetClient extends http.BaseClient {
   bool _closed = false;
   static const retention = Duration(days: 7);
   static DateTime? _lastSweep;
+  static bool _due(String action, DateTime now, [DateTime? modified]) =>
+      jsonDecode(core.dropTileDue(
+        now: now.millisecondsSinceEpoch,
+        modified: modified?.millisecondsSinceEpoch,
+        lastSweep: _lastSweep?.millisecondsSinceEpoch,
+      ))[action] == true;
   static Future<Directory> _cache() async {
     final dir = await Directory(
       '${(await getApplicationCacheDirectory()).path}/street-tiles',
     ).create(recursive: true);
     final now = DateTime.now();
-    if (_lastSweep == null ||
-        now.difference(_lastSweep!) > const Duration(hours: 12)) {
+    if (_due('sweep', now)) {
       _lastSweep = now;
       unawaited(_sweep(dir, now));
     }
@@ -63,7 +68,7 @@ class StreetClient extends http.BaseClient {
       await for (final f in dir.list(followLinks: false)) {
         if (f is! File) continue;
         try {
-          if (now.difference(await f.lastModified()) > retention) {
+          if (_due('remove', now, await f.lastModified())) {
             await f.delete();
           }
         } on FileSystemException {
@@ -79,12 +84,12 @@ class StreetClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (_closed ||
-        !allowed() ||
-        request.method != 'GET' ||
-        !RegExp(
-          r'^https://tile\.openstreetmap\.org/[0-9]{1,2}/[0-9]+/[0-9]+\.png$',
-        ).hasMatch(request.url.toString())) {
+    final key = core.dropTile(
+      url: request.url.toString(),
+      method: request.method,
+      allowed: !_closed && allowed(),
+    );
+    if (key == null) {
       throw http.ClientException('Map closed');
     }
     http.StreamedResponse png(List<int> data) {
@@ -101,10 +106,10 @@ class StreetClient extends http.BaseClient {
     try {
       final dir = await _cache();
       file = File(
-        '${dir.path}/${sha256.convert(utf8.encode(request.url.toString()))}',
+        '${dir.path}/$key',
       );
       if (await file.exists() &&
-          DateTime.now().difference(await file.lastModified()) < retention) {
+          _due('read', DateTime.now(), await file.lastModified())) {
         final data = await file.readAsBytes();
         if (data.isNotEmpty) return png(data);
       }
