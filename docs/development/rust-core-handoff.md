@@ -116,6 +116,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | [core](https://github.com/UplinkMessenger/core/tree/codex/media), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-media) |
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | **In the branch** |
 | 22 | Me, profiles and linked numbers | `lib/me`, `lib/ui/people`, `lib/ui/common` | `account/profile`, `me` | Core 3 | 7 | **In the branch** |
+| 23 | Friends, adding, inviting and blocking | `lib/friends`, `lib/invites`, `lib/ui/people` | `friends`, `people`, `account/invites` | Core 3 | 5, 22 | **In the branch** |
 | 26 | Circles on screen | `lib/circles`, `lib/ui/circles` | `circles/{pages,sharing}` | Core 4 | 2, 3, 6 | **In the branch** |
 | 27 | A person's spaces, live chats, polls | `lib/voice`, `lib/automod`, `lib/ui/spaces` | `spaces`, `automod` | Core 4 | 26 | **In the branch** |
 | 29 | Direct connections, and how the network starts | `lib/net`, `lib/net/p2p` | `net/{direct,ledger,start}` | Core 4 | 5, 7 | **In the branch** |
@@ -149,7 +150,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 24 | One open chat, of any kind | `lib/chat`, `lib/ui/chat`, `lib/ui/inbox` | `open_chat`, new `text/format` | 2, 8, 9 |
 | 19 | Settings and kept choices | `lib/ui/settings`, `lib/standalone`, the files straight in `lib` | new `settings` | 7, 18 |
 | 20 | Account and lock on screen | `lib/ui/account`, `lib/vault` | `account/entry`, `locks` | 18 |
-| 23 | Friends: adding, inviting, blocking | `lib/friends`, `lib/invites`, `lib/ui/people` | `friends`, `people`, `account/invites` | 5, 22 |
 | 25 | Notices, and what the list and search still decide | `lib/inbox`, `lib/standalone`, Kotlin | `linked`, `list`, new `notices` | 4, 10, 24 |
 | 32 | Reports, feedback, export and the local API | `lib/api`, `lib/safety`, `lib/feedback` | `agents`, new `api` | 24, 25, 26, 36 |
 | 28 | Money on screen, gifts and the shop | `lib/ui/wallet`, `lib/ui/shop`, `lib/souls` | `money`, new `money/{gifts,shop}` | 6, 24 |

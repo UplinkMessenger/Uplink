@@ -15,10 +15,10 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
-import '../../app/finding.dart' show filterInbox, foundBy;
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../desktop/ui/qr.dart';
@@ -28,7 +28,6 @@ import '../../inbox/inbox.dart';
 import '../../inbox/people.dart';
 import '../../invites/invite_seal.dart';
 import '../../invites/text_invites.dart';
-import '../../kit/fold.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
@@ -295,62 +294,48 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     return _buddies.friends.where((f) => f.id == id).firstOrNull;
   }
 
-  /// Those who answer what is typed: by their name, their number or what they go by on a network.
-  static Set<Someone> _answering(List<Someone> all, String query) {
-    final typed = fold(query.trim());
-    return filterInbox(all, typed, (s) {
-      final said = [if (s.number?.startsWith('@') ?? false) s.number, for (final r in s.reaches) ...[r.contact?.name, '@${r.contact?.handle ?? ''}']];
-      final numbers = [s.number, for (final r in s.reaches) r.contact?.number];
-      return foundBy(fold(s.name), about: fold(said.nonNulls.join('\n')), title: [for (final n in numbers.nonNulls) _digits(n)].join(' '));
-    }, digits: _digits(typed)).toSet();
+  /// The core searches both the phone entry and its network names, handles and numbers.
+  core.InviteContact _contact(Someone person) {
+    final number = person.reaches.firstWhere((r) => r.address != null).address!;
+    return (
+      name: person.name,
+      number: number,
+      friend: person.friend,
+      id: person.friend ? _buddyOf(number)?.id : null,
+      contacts: [
+        for (final r in person.reaches)
+          if (r.contact case final c?) (name: c.name, number: c.number, handle: c.handle),
+      ],
+    );
   }
 
-  static String _digits(String text) => text.replaceAll(RegExp(r'\D'), '');
+  List<core.InviteCandidate> _offers(String search) => core.inviteCandidates(
+    friends: [for (final f in _buddies.shownFriends) (id: f.id, name: f.shown, username: f.username, beyond: _buddies.beyond(f))],
+    phone: [for (final s in _contacts ?? const <Someone>[]) _contact(s)],
+    typed: search,
+  );
 
-  /// Everyone offered, friends on Uplink first and by name, then the contacts in the phone's order; each
-  /// narrowed by the search. A whole number typed that nobody has is offered too, to text.
-  List<InviteCandidate> _candidates([String? search]) {
-    final query = search ?? _query;
-    final q = query.trim().toLowerCase();
-    final ghost = <InviteCandidate>[];
-    for (final f in _buddies.roomFriends) {
-      if (q.isNotEmpty && !f.shown.toLowerCase().contains(q) && !f.username.toLowerCase().contains(q.replaceAll('@', ''))) continue;
-      ghost.add(InviteCandidate(key: 'b:${f.id}', name: f.shown, friend: f, ghost: true));
-    }
-    final rest = <InviteCandidate>[];
-    final numbers = <String>{};
-    final listedFriends = {for (final f in _buddies.friends) f.id};
-    final contacts = _contacts ?? const <Someone>[], found = _answering(contacts, query);
-    for (final s in contacts) {
-      final number = s.reaches.firstWhere((r) => r.address != null).address!;
-      final k = numberKey(number);
-      if (k.isNotEmpty && !numbers.add(k)) continue;
-      // A friend by number who is also a username friend is listed once, as that friend, and sent it in the app:
-      // listed twice, choosing both sent an invite in the app and a text.
-      if (s.friend) {
-        final buddy = _buddyOf(number);
-        if (buddy != null && listedFriends.contains(buddy.id)) continue;
-      }
-      if (!found.contains(s)) continue;
-      final c = InviteCandidate(key: 'n:${k.isEmpty ? number : k}', name: s.name, number: number, photo: s.photo, ghost: s.friend);
-      (s.friend ? ghost : rest).add(c);
-    }
-    ghost.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final digits = _digits(query);
-    if (digits.length >= 7 && !numbers.contains(numberKey(query)) && RegExp(r'^[\d\s()+.\-]+$').hasMatch(query.trim())) {
-      rest.insert(0, InviteCandidate(key: 'n:${numberKey(query)}', name: query.trim(), number: query.trim(), typed: true));
-    }
-    return [...ghost, ...rest];
-  }
+  InviteCandidate _offer(core.InviteCandidate item) => InviteCandidate(
+    key: item.key,
+    name: item.name,
+    friend: item.id == null ? null : _buddies.byId(item.id!),
+    number: item.number,
+    photo: item.contact == null ? null : _contacts?[item.contact!].photo,
+    ghost: item.onApp,
+    typed: item.number != null && item.contact == null,
+  );
+
+  List<InviteCandidate> _candidates() => _offers(_query).map(_offer).toList();
 
   void _toggle(InviteCandidate c) => setState(() => _chosen.contains(c.key) ? _chosen.remove(c.key) : _chosen.add(c.key));
 
-  /// Who is chosen, as they are offered now (a choice hidden by the search stays chosen).
-  List<InviteCandidate> _picked() {
-    final all = {for (final c in _candidates('')) c.key: c};
-    // A number typed and chosen, then the search changed: still the number it was.
-    return [for (final k in _chosen) all[k] ?? (k.startsWith('n:') && _typedNumbers.containsKey(k) ? _typedNumbers[k]! : null)].whereType<InviteCandidate>().toList();
-  }
+  List<core.InviteCandidate> _chosenOffers() => core.invitePicked(
+    all: _offers(''),
+    typed: [for (final c in _typedNumbers.values) (key: c.key, name: c.name, id: null, number: c.number, contact: null, onApp: c.ghost)],
+    chosen: _chosen.toList(),
+  );
+
+  List<InviteCandidate> _picked() => _chosenOffers().map(_offer).toList();
 
   final Map<String, InviteCandidate> _typedNumbers = {};
 
@@ -358,11 +343,13 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
   /// share sheet opens where this device has no texts. Says who was reached and who was not, and closes if anyone was.
   Future<void> _go() async {
     if (_sending || _went) return;
-    final picked = _picked();
-    final friends = [for (final c in picked) if (c.friend != null && !_inside.contains(c.friend!.id)) c.friend!];
-    final byText = [for (final c in picked) if (c.byText) c];
-    if (friends.isEmpty && byText.isEmpty) return;
-    if (byText.isNotEmpty && !_asking) return setState(() => _asking = true);
+    final chosen = _chosenOffers();
+    final delivery = core.inviteDelivery(chosen: chosen, inside: _inside.toList(), confirmed: _asking, canText: _canText);
+    if (delivery.action == 'none') return;
+    if (delivery.action == 'ask') return setState(() => _asking = true);
+    final picked = chosen.map(_offer).toList();
+    final friends = [for (final id in delivery.friends) ?_buddies.byId(id)];
+    final byText = delivery.texts.map(_offer).toList();
     _went = true;
     // How many were invited and how, to what kind of thing: never who.
     Analytics.instance.capture(UsageEvent.inviteMade, {'to': widget.target.kind, 'friends': friends.length, 'by_text': byText.length});
@@ -380,7 +367,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
       }
       if (byText.isNotEmpty) {
         final invite = WaitingInvite(kind: widget.target.kind, link: widget.target.link, name: widget.target.name, by: _me);
-        if (_canText) {
+        if (delivery.action == 'send') {
           final texts = widget.texts ?? TextInvites();
           final failed = await texts.send([for (final c in byText) TextInvitee(c.name, c.number!, onGhost: c.ghost)], invite, words);
           reached += byText.length - failed.length;

@@ -39,7 +39,7 @@ const vouchHint = 'Say this account is really them, for a year. Their friends re
 /// The choices on [b]'s card (a friend's): Vouch for them, or take it back.
 List<Choice> vouchChoices(BuildContext context, Buddy b, {Buddies? buddies}) {
   final all = buddies ?? Buddies.instance;
-  if (!all.vouchesHere || b.state != 'yes') return const [];
+  if (!all.canVouch(b)) return const [];
   final name = '@${b.username}';
   Future<void> go(bool on) async {
     try {

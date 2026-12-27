@@ -36,11 +36,11 @@ class TextInvites {
     NetSigner? Function()? signer,
     Future<String?> Function()? ownNumber,
     Future<int> Function(List<String> numbers, WaitingInvite invite)? viaPhone,
-  })  : _sendText = sendText ?? ((to, words) => Sms.instance.send(to, words)),
-        _ask = ask ?? askAnyHub,
-        _signer = signer ?? (() => Net.instance.hub?.signer),
-        _ownNumber = ownNumber ?? _appOwnNumber,
-        _viaPhone = viaPhone ?? (ask == null ? _phoneLeaves : null);
+  }) : _sendText = sendText ?? ((to, words) => Sms.instance.send(to, words)),
+       _ask = ask ?? askAnyHub,
+       _signer = signer ?? (() => Net.instance.hub?.signer),
+       _ownNumber = ownNumber ?? _appOwnNumber,
+       _viaPhone = viaPhone ?? (ask == null ? _phoneLeaves : null);
 
   final Future<int> Function(List<String> to, String words) _sendText;
   final InviteAsk _ask;
@@ -81,11 +81,13 @@ class TextInvites {
       }
     }
     left = leave(reached, invite);
-    unawaited(left!.catchError((Object e) {
-      // Nothing to tell the person: their text went, with the link in it.
-      Sms.instance.devLog('invites', 'not left on the relay: $e');
-      return 0;
-    }));
+    unawaited(
+      left!.catchError((Object e) {
+        // Nothing to tell the person: their text went, with the link in it.
+        Sms.instance.devLog('invites', 'not left on the relay: $e');
+        return 0;
+      }),
+    );
     return failed;
   }
 
@@ -95,27 +97,34 @@ class TextInvites {
   /// Leaves a sealed copy of [invite] for each of [who] whose number's country is known ([copyNumber]), each signed
   /// by this install; gives back how many the relay kept.
   Future<int> leave(List<TextInvitee> who, WaitingInvite invite) async {
-    final wanted = [for (final w in who) if (!w.onGhost) w.number];
-    if (wanted.isEmpty) return 0;
     final phone = _viaPhone;
-    if (phone != null && Sms.paired) return phone(wanted, invite);
-    final own = await _ownNumber();
+    final paired = phone != null && Sms.paired;
+    final text = jsonEncode(invite.toJson());
+    final plan = core.invitePlan(
+      reached: [for (final w in who) (number: w.number, onApp: w.onGhost)],
+      text: text,
+      own: paired ? null : await _ownNumber(),
+      paired: paired,
+    );
+    if (plan == null) return 0;
+    if (plan.phone case final request?) {
+      final numbers = ((jsonDecode(request) as Map)['who'] as List).cast<String>();
+      return phone!(numbers, invite);
+    }
     final signer = _signer();
     final to = <core.InviteTo>[];
-    for (final n in core.inviteNumbers(wanted, own)) {
-      Uint8List? sig;
-      if (signer != null) {
-        try {
-          sig = await signer.sign(inviteSigned(n, invite));
-        } catch (_) {
-          // Unsigned, it still opens; it is only never shown as a friend's.
-        }
+    for (final ask in plan.sign) {
+      Uint8List? signature;
+      try {
+        signature = await signer?.sign(ask.words);
+      } catch (_) {
+        // It still opens unsigned, without attributing it to a friend.
       }
-      to.add((number: n, key: sig == null ? null : signer!.publicKey, signature: sig));
+      to.add((number: ask.number, key: signature == null ? null : signer?.publicKey, signature: signature));
     }
     var kept = 0;
-    for (final ask in await core.invitesLeave(jsonEncode(invite.toJson()), to)) {
-      final got = await _ask((jsonDecode(ask) as Map).cast());
+    for (final question in await core.invitesLeave(text, to)) {
+      final got = await _ask((jsonDecode(question) as Map).cast<String, Object?>());
       kept += (got['left'] as num?)?.toInt() ?? 0;
     }
     return kept;

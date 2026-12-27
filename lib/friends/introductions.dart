@@ -14,7 +14,7 @@ extension IntroductionShown on Introduction {
   bool get offered => note.isNotEmpty;
 
   /// Whether this person is to say something.
-  bool get needsAnswer => !connected && (role == .mutual ? !offered : offered && !approved);
+  bool get needsAnswer => core.introductionWaits(role: role, offered: offered, approved: approved, connected: connected);
 }
 
 /// A question to friends for somebody who can help, and those who are asked whether they would. What is asked, and what
@@ -24,8 +24,9 @@ class Introductions {
   final Buddies _b;
 
   static const kind = 'intro-v1';
-  static const lifetime = Duration(days: 7);
-  static const maxQuestion = 200, maxNote = 120, maxFriends = 8;
+  static final _limits = core.introductionLimits();
+  static final lifetime = Duration(milliseconds: _limits.lifetime);
+  static final maxQuestion = _limits.question, maxNote = _limits.note, maxFriends = _limits.friends;
 
   bool _open = false;
 

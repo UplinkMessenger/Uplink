@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -40,13 +41,15 @@ class BlockTarget {
   String get where => network?.name ?? 'Texts';
 
   /// What blocking them does, in a sentence.
-  String get does => switch (network?.id) {
-        null => '${Sms.remote ? 'Your phone' : 'Android'} will stop their texts and calls before they reach you.',
-        'telegram' => 'Telegram will stop their messages and calls, on all your devices.',
-        'signal' => 'Signal will stop their messages and calls, on your phone too.',
-        'matrix' => 'Uplink will hide them here; Matrix itself is not told.',
-        _ => 'Their messages won\'t show here.',
-      };
+  core.PersonBlock plan(bool on) => core.friendBlockChoice(network: network?.id, remote: Sms.remote, on: on, thread: thread != null);
+  String get does => switch (plan(true).effect) {
+    'phone' => 'Your phone will stop their texts and calls before they reach you.',
+    'android' => 'Android will stop their texts and calls before they reach you.',
+    'telegram' => 'Telegram will stop their messages and calls, on all your devices.',
+    'signal' => 'Signal will stop their messages and calls, on your phone too.',
+    'matrix' => 'Uplink will hide them here; Matrix itself is not told.',
+    _ => 'Their messages won\'t show here.',
+  };
 
   /// Whether they are blocked now, where that is known without asking (a network's; a number's from its conversation).
   bool get blocked => network?.isBlocked(id) ?? false;
@@ -104,13 +107,13 @@ void confirmUnblock(BuildContext context, BlockTarget who, {VoidCallback? done})
 /// Blocks or unblocks [who] where they live, and says so. A block archives the chat with them, for every kind.
 Future<void> setBlock(BuildContext context, BlockTarget who, bool on, {VoidCallback? done}) async {
   try {
-    final n = who.network;
+    final n = who.network, plan = who.plan(on);
     if (n == null) {
       await Sms.instance.setBlocked(who.id, on);
-      if (on && who.thread != null) await Sms.instance.archive(who.thread!, true);
+      if (plan.archive) await Sms.instance.archive(who.thread!, true);
     } else {
       await n.block(who.id, name: who.name, on: on);
-      if (on) await n.archive(who.id, true);
+      if (plan.archive) await n.archive(who.id, true);
     }
     if (context.mounted) toast(context, on ? 'Blocked and archived' : 'Unblocked');
   } catch (e) {

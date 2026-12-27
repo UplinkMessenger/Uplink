@@ -5,6 +5,7 @@
 /// the other networks that say so (Telegram; lib/inbox/inbox.dart). Online anywhere wins.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import 'buddies.dart';
@@ -59,16 +60,8 @@ class Presence {
   static InboxPresence? of(String address) {
     final id = ghostIdOf(address);
     final ghost = id == null ? null : ofId(id);
-    // Busy or away on Uplink is how they chose to be shown: it wins over being online elsewhere.
-    if (ghost != null && (ghost.online || ghost.busy || ghost.away)) return ghost;
     final other = Inbox.instance.presenceOfAddress(address);
-    if (other != null && other.online) return other;
-    if (ghost == null) return other;
-    if (other == null) return ghost;
-    // Neither on: whichever saw them last.
-    final a = ghost.lastSeen, b = other.lastSeen;
-    if (a == null) return other;
-    if (b == null) return ghost;
-    return a.isAfter(b) ? ghost : other;
+    core.PersonPresence? asSeen(InboxPresence? p) => p == null ? null : (online: p.online, busy: p.busy, away: p.away, seen: p.lastSeen?.microsecondsSinceEpoch);
+    return core.friendPresence(own: asSeen(ghost), other: asSeen(other), apart: false) ? ghost : other;
   }
 }

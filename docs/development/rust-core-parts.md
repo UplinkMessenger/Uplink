@@ -178,6 +178,10 @@ Proving a number or account, being found, badges, what may be done with a person
 
 ## 23. Friends, adding, inviting and blocking (1,860 lines)
 
+**Switched in Core 3.** The friends feed supplies the kept rows. The core chooses how to reach someone, when to ask for payment, which introductions may be sent, who can be invited and how to deliver an invite. The app supplies the address book, confirmation sheets, texts, sharing and network access.
+
+**To test.** Reopen the 0.16.6 friends list and check mixed-version devices. Exercise a paid request, refusal, failure and retry. Try one identity on several networks, a number linked to a username, blocking, and a pending invite at first verification and after a restart. Run `test/friends`, `test/invites`, the people pages and the friends, people and account invites vectors.
+
 Finding someone, the price to reach a stranger, who can be invited and how, what blocking does on each network, vouching and introductions.
 
 - **To switch the app, after:** Sending from friends to the network; Me, profiles and linked numbers

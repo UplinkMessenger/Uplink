@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -47,8 +48,10 @@ class _NewGroupState extends State<NewGroupScreen> {
 
   void _changed() {
     if (!mounted) return;
-    final current = {for (final f in Friends.instance.friends) f.address: f.id};
-    setState(() => _chosen.removeWhere((address, id) => !current.containsKey(address) || current[address] != id));
+    final keep = core
+        .friendGroupChosen([for (final e in _chosen.entries) (address: e.key, id: e.value)], [for (final f in Friends.instance.friends) (address: f.address, id: f.id)])
+        .toSet();
+    setState(() => _chosen.removeWhere((address, _) => !keep.contains(address)));
   }
 
   /// Makes the group of the friends chosen and opens its conversation.

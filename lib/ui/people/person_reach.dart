@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 
 import '../../art/app_icon.dart';
@@ -33,18 +34,23 @@ Future<List<Reach>> otherReaches(BlockTarget who) async {
     phone.add(PhoneContact(address: number, name: who.name));
   } else if (!Sms.remote || Sms.can('searchContacts')) {
     try {
-      final found = [for (final c in await Sms.instance.searchContacts(who.name)) if ((c['name'] ?? '').trim().toLowerCase() == who.name.trim().toLowerCase()) c];
-      if (found.length == 1 && (found.single['address'] ?? '').isNotEmpty) phone.add(PhoneContact(address: found.single['address']!, name: who.name));
+      final found = await Sms.instance.searchContacts(who.name);
+      final number = core.contactNumber(who.name, [for (final c in found) (name: c['name'] ?? '', address: c['address'] ?? '')]);
+      if (number != null) phone.add(PhoneContact(address: number, name: who.name));
     } catch (_) {}
   }
   final people = gather(phone, contacts);
-  bool isHere(Reach r) => network == null ? r.contact == null && numberKey(r.address) == numberKey(who.id) : r.contact?.network == network.id && r.contact?.id == who.id;
-  // The row this conversation's person is: by this way of reaching them, or by their name for a chat whose contact the
-  // network has not listed.
-  final them = people.where((s) => s.reaches.any(isHere)).firstOrNull ??
-      (here == null ? people.where((s) => s.name.trim().toLowerCase() == who.name.trim().toLowerCase()).firstOrNull : null);
-  if (them == null) return const [];
-  return [for (final r in them.reaches) if (!isHere(r) && !(network != null && r.contact?.network == network.id)) r];
+  final other = core.contactOthers(
+    network: network?.id,
+    id: who.id,
+    name: who.name,
+    listed: here != null,
+    all: [
+      for (final s in people) (name: s.name, reaches: [for (final r in s.reaches) (network: r.contact?.network, id: r.contact?.id ?? r.address!)]),
+    ],
+  );
+  if (other == null) return const [];
+  return [for (final i in other.reaches) people[other.person].reaches[i]];
 }
 
 /// The menu's lines for [reaches]: one a way, each opening a chat with them there.

@@ -222,6 +222,7 @@ class Buddies extends ChangeNotifier {
   @visibleForTesting
   set all(List<Buddy> list) {
     _all = list;
+    _snapshot = null;
     _rows = {};
     _given = true;
   }
@@ -361,10 +362,7 @@ class Buddies extends ChangeNotifier {
   String? unreachedWhy(Buddy b) => _across?.refusedWhy(b.id);
 
   /// A username as it can be added: `maya`, or `maya@relay.example` (with or without an `@` in front).
-  static bool goodAddress(String typed) {
-    final (:name, :relay) = core.usernameSplit(typed);
-    return Me.goodUsername(name) && (relay == null || core.relayIsHost(relay));
-  }
+  static bool goodAddress(String typed) => core.friendQuery(typed) != null;
 
   // --- who was taken off the list, on every device of the account ------------------------------------------------------
 
@@ -391,18 +389,11 @@ class Buddies extends ChangeNotifier {
 
   /// Whether [b], as another copy of the list has them, is someone taken off it since; or a key someone here moved on from,
   /// which whoever copied it holds too.
-  bool outdated(Buddy b) => (gone[b.id] ?? -1) >= b.at || Moves.instance.retired(b.id) || _all.any((o) => o.was.contains(b.id));
+  bool outdated(Buddy b) => core.friendObsolete(at: b.at, gone: gone[b.id], retired: Moves.instance.retired(b.id), formerly: _all.any((o) => o.was.contains(b.id)));
 
   /// The whole list as it is kept.
-  String get json {
-    final out = StringBuffer('[');
-    for (final (i, b) in _all.indexed) {
-      if (i > 0) out.write(',');
-      final row = _rows[b.id];
-      row == null ? out.write(jsonEncode(b.toJson())) : row.write(out);
-    }
-    return (out..write(']')).toString();
-  }
+  String get json => _snapshot ?? jsonEncode(_all);
+  String? _snapshot;
 
   /// Joins [list], as another device or a copy of the account has it, to the one here, and [gone], whom it let go of and
   /// when. Nothing is said to any of them. How many friends are new.
@@ -457,6 +448,7 @@ class Buddies extends ChangeNotifier {
     final seat = _seat ??= AppCore();
     seat.people = this;
     // Before it begins, so that nothing that happens to the list as it does goes untold.
+    _subs.add(seat.running.friendsKept().listen((text) => _snapshot = text));
     _subs.add(seat.running.friendList().listen(_show));
     _moveIn(seat.running);
     await seat.running.settled;
@@ -495,26 +487,36 @@ class Buddies extends ChangeNotifier {
     final me = Me.instance;
     final port = _port;
     final (:index, :of) = port is _AppBuddiesPort ? port.device : (index: 0, of: 1);
-    final pictures = (picture: me.picture, sharp: me.pictureSharp, banner: me.banner);
-    final mine = (
-      username: _port.username ?? '',
-      name: _port.displayName,
-      bio: _port.bio,
-      status: me.status,
-      pictures: pictures == _pictures ? null : pictures,
-      links: jsonEncode(me.shareLinks ? me.links : const {}),
-      cosmetics: jsonEncode(me.cosmetics.toJson()),
-      own: jsonEncode([for (final l in me.ownLinks) l.toJson()]),
-      parts: [for (final part in Me.ownParts) (part: part, at: me.ownAt(part))],
-      device: index,
-      devices: of,
-    );
-    final said = [mine.username, mine.name, mine.bio, mine.status, mine.links, mine.cosmetics, mine.own, mine.parts, index, of].join('\n');
-    if (said != _said || mine.pictures != null) {
-      _said = said;
-      _pictures = pictures;
-      introductions._mine = mine.username;
-      it.peopleMine(mine).ignore();
+    if (me.started && identical(it, me.seat.running)) {
+      introductions._mine = me.username ?? '';
+      final device = '$index/$of';
+      if (_said != device) {
+        _said = device;
+        it.profileDevices(index, of).ignore();
+      }
+    } else {
+      // A separate account supplied by the host, for a device without its own profile engine.
+      final pictures = (picture: me.picture, sharp: me.pictureSharp, banner: me.banner);
+      final mine = (
+        username: _port.username ?? '',
+        name: _port.displayName,
+        bio: _port.bio,
+        status: me.status,
+        pictures: pictures == _pictures ? null : pictures,
+        links: jsonEncode(me.shareLinks ? me.links : const {}),
+        cosmetics: jsonEncode(me.cosmetics.toJson()),
+        own: jsonEncode([for (final l in me.ownLinks) l.toJson()]),
+        parts: [for (final part in Me.ownParts) (part: part, at: me.ownAt(part))],
+        device: index,
+        devices: of,
+      );
+      final said = [mine.username, mine.name, mine.bio, mine.status, mine.links, mine.cosmetics, mine.own, mine.parts, index, of].join('\n');
+      if (said != _said || mine.pictures != null) {
+        _said = said;
+        _pictures = pictures;
+        introductions._mine = mine.username;
+        it.peopleMine(mine).ignore();
+      }
     }
   }
 
@@ -760,7 +762,9 @@ class Buddies extends ChangeNotifier {
   // them counts only those who are their friends too.
 
   /// Whether vouching is done here: not on a computer that speaks through its phone, where the phone's friends are.
-  bool get vouchesHere => !_remote && _port is BuddiesSigner;
+  bool get _canSign => _port is _AppBuddiesPort || _port is BuddiesSigner;
+  bool get vouchesHere => !_remote && _canSign;
+  bool canVouch(Buddy friend) => core.friendCanVouch(paired: _remote, signs: _canSign, state: friend.state);
 
   /// Whether friends are not told who vouches for this account; null until that is read.
   bool? get vouchesHidden => _vouchesHidden;
@@ -870,6 +874,7 @@ class Buddies extends ChangeNotifier {
       final said = jsonEncode(list);
       final same = said == _lastSaid;
       _lastSaid = said;
+      _snapshot = said;
       _all = [for (final j in list) ?Buddy.fromJson(j)];
       if (!same) notifyListeners();
     }
@@ -997,14 +1002,6 @@ class _Row {
   /// Whether anything that is kept of them is new.
   bool get isNews => at.line != null || at.picture != null || at.banner != null;
 
-  /// Writes the line with their pictures in it, which are base64.
-  void write(StringBuffer out) {
-    out.write(line.substring(0, line.length - 1));
-    for (final (name, it) in [('p', picture), ('bp', banner)]) {
-      if (it.isNotEmpty) out.writeAll([',"', name, '":"', it, '"']);
-    }
-    out.write('}');
-  }
 
   Buddy? get buddy => Buddy.fromJson({...jsonDecode(line) as Map, 'p': picture, 'bp': banner});
 }

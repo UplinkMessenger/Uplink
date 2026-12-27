@@ -14,10 +14,10 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
-import 'package:flutter/foundation.dart';
-
+import '../app_core.dart';
 import '../circles/circles.dart';
 import '../friends/buddies.dart';
 import '../me/me.dart';
@@ -41,8 +41,7 @@ abstract class InviteOffers {
 String inviteFrom(WaitingInvite invite, {Buddies? buddies}) {
   final id = invite.signer;
   final friend = id == null ? null : (buddies ?? Buddies.instance).byId(id);
-  if (friend != null && friend.state == 'yes') return friend.shown;
-  return 'Someone (not a friend)';
+  return core.inviteSender(signer: id, id: friend?.id, state: friend?.state, name: friend?.shown) ?? 'Someone (not a friend)';
 }
 
 /// The app's: a circle as an invite to Join or put off (Circles.offerLink), a space as an offer on the ring (Voice
@@ -65,11 +64,11 @@ class AppInviteOffers implements InviteOffers {
 
 class PendingInvites {
   PendingInvites({Me? me, InviteAsk? ask, InviteOffers? offers, DateTime Function()? now, Listenable? waitFor})
-      : _me = me,
-        _askOverride = ask,
-        _offers = offers ?? const AppInviteOffers(),
-        _now = now ?? DateTime.now,
-        _waitFor = waitFor;
+    : _me = me,
+      _askOverride = ask,
+      _offers = offers ?? const AppInviteOffers(),
+      _now = now ?? DateTime.now,
+      _waitFor = waitFor;
 
   /// The app's: nothing is offered before the circles have started (their first change, Circles.start, which comes
   /// after the spaces'), since an invite offered before would be written over as they read what was kept.
@@ -92,13 +91,9 @@ class PendingInvites {
     return askHub(hub, what);
   }
 
-  /// How often the relay is asked again while the app runs with a number verified.
-  static const again = Duration(hours: 1);
-
   bool _started = false;
-  bool _busy = false;
-  String? _askedFor;
-  DateTime? _askedAt;
+  core.Core? _engine;
+  StreamSubscription<core.InviteJob>? _jobs;
 
   /// Listens for the number's verification, and for the relay being met with one verified. Once, as the app opens.
   void start() {
@@ -118,42 +113,54 @@ class PendingInvites {
 
   void _check() {
     if (_waitFor != null) return;
-    // On a paired computer the number is the phone's, and the phone takes its invites.
-    if (Sms.paired) return;
-    final number = me.links['phone'];
-    if (number == null || !me.ready || _busy) return;
-    final now = _now();
-    final ask = core.invitesAsk(proved: number, last: _askedFor, at: _askedAt?.millisecondsSinceEpoch ?? 0, now: now.millisecondsSinceEpoch);
-    if (ask == null) return;
-    _busy = true;
-    _askedFor = number;
-    _askedAt = now;
-    unawaited(_take(number, ask).catchError((Object e) {
-      if (kDebugMode) debugPrint('invites: not taken: $e');
-      return 0;
-    }).whenComplete(() => _busy = false));
+    final engine = _engine ??= (me.started ? me.seat : AppCore(now: _now)).running;
+    _jobs ??= engine.inviteJobs().listen(
+      (job) => unawaited(
+        _handle(engine, job).catchError((Object e) {
+          if (kDebugMode) debugPrint('invites: not taken: $e');
+        }),
+      ),
+    );
+    unawaited(engine.invitesCheck(verified: me.number, ready: me.ready, paired: Sms.paired));
   }
 
-  /// Fetches what waits for [number], offers each, and drops those now held here from the relay. How many were
-  /// offered.
-  Future<int> take(String number) async {
-    final ask = core.invitesAsk(proved: number, last: null, at: 0, now: _now().millisecondsSinceEpoch);
-    return ask == null ? 0 : _take(number, ask);
-  }
-
-  Future<int> _take(String number, String ask) async {
-    final got = await _ask((jsonDecode(ask) as Map).cast());
-    final opened = await core.invitesOpen(number, jsonEncode(got));
-    final drop = [...opened.drop];
-    var offered = 0;
-    for (final it in opened.offer) {
-      if (await _offers.offer(WaitingInvite.opened(it))) {
-        drop.add(it.id);
-        offered++;
+  Future<void> _handle(core.Core engine, core.InviteJob job, {void Function(int)? offered}) async {
+    if (job.ask case final text?) {
+      final reply = await _ask((jsonDecode(text) as Map).cast<String, Object?>());
+      await engine.invitesHeard(job.ticket, jsonEncode(reply));
+    } else if (job.number case final number?) {
+      final opened = await core.inviteOpen(number, job.copies);
+      await engine.invitesOpened(job.ticket, opened);
+    } else {
+      final held = <String>[];
+      for (final one in job.offers) {
+        final at = one.at == null ? null : DateTime.fromMillisecondsSinceEpoch(one.at!);
+        final invite = WaitingInvite.fromJson(jsonDecode(one.invite), at: at, signer: one.signer)!;
+        if (await _offers.offer(invite)) held.add(one.id);
       }
+      offered?.call(held.length);
+      await engine.invitesConfirmed(job.ticket, held);
     }
-    final done = core.invitesHeld(number, drop);
-    if (done != null) await _ask((jsonDecode(done) as Map).cast());
-    return offered;
+  }
+
+  /// Runs one fetch in isolation, without affecting the phone's hourly check.
+  @visibleForTesting
+  Future<int> take(String number) async {
+    final engine = AppCore(now: _now).running;
+    core.InviteJob? pending;
+    final jobs = engine.inviteJobs().listen((job) => pending = job);
+    var offered = 0;
+    try {
+      await engine.invitesCheck(verified: number, ready: true, paired: false);
+      while (pending != null) {
+        final job = pending!;
+        pending = null;
+        await _handle(engine, job, offered: (count) => offered = count);
+      }
+      return offered;
+    } finally {
+      await jobs.cancel();
+      await engine.end();
+    }
   }
 }
