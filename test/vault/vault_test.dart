@@ -648,6 +648,24 @@ void main() {
     await waitForCleanup(tester, VaultHost.waitForClose(account));
   }
 
+  test('vault peer refresh checks a repeated peer once per turn', () async {
+    final v = await Vault.unlock(owner, _RemoteStore());
+    try {
+      final checks = <String>[];
+      final client = VaultExchange(v, (id) {
+        checks.add(id);
+        return id == bob;
+      }, (_, _) async {});
+      await client.friends([bob, bob]);
+      expect(checks, [bob]);
+      checks.clear();
+      await client.friends([bob, bob]);
+      expect(checks, [bob]);
+    } finally {
+      await v.close();
+    }
+  });
+
   test('vault peer refresh failures leave the next request available', () async {
     final v = await Vault.unlock(owner, _RemoteStore());
     try {

@@ -42,7 +42,7 @@ class VaultExchange {
   bool _closed = false;
 
   Future<void> friends(Iterable<String> peers) {
-    final candidates = [..._peers, ...peers];
+    final candidates = core.vaultPeerCandidates([..._peers, ...peers]);
     _peers = core.vaultPeers(candidates, candidates.map(verified).toList());
     return vault.running.vaultFriends(_peers);
   }
