@@ -1,0 +1,188 @@
+// Version adapter for the two-process Friends and account rounds.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
+import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/file_card.dart';
+import 'package:ghost_messaging/friends/friends.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/hub_link.dart';
+import 'package:ghost_messaging/net/own_room.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:ghost_messaging/chat/dm_reply.dart';
+import 'package:ghost_messaging/chat/edits.dart';
+import 'package:ghost_messaging/chat/reactions.dart';
+import 'package:ghost_messaging/sms.dart' show E2eState, Message;
+import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/seen.dart';
+
+import 'peer.dart' as harness;
+
+part 'friends_hub.dart';
+part 'friends_case.dart';
+
+class FriendInstall extends _Phone {
+  FriendInstall(super.p, {required super.name, super.keys, super.device, super.mine, super.devices});
+
+  final _plain = MemoryFsStore();
+  late final _fs = ForwardSecrecy(device: device, secrets: secrets, plain: _plain, now: clock);
+  late final _seen = SeenEnvelopes(store: _plain, now: clock);
+
+  Future<void> start({bool claim = true}) async {
+    buddies = Buddies(_Contacts(this));
+    contact = Friends(_Port(this));
+    chats = UsernameChats(save: () {}, buddies: () => buddies.all, onRead: contact.noteRead);
+    if (history != null) chats.load(jsonDecode(utf8.decode(history!)) as Map);
+    buddies.addListener(chats.directoryChanged);
+    Buddies.instance = buddies;
+    Friends.instance = contact;
+    hub = HubCarrier(url: p.url, signer: KeysSigner(keys), dial: dial);
+    // The routing stores share the phone's choices but don't own other
+    // services' writes since startup.
+    _plain.kept.addEntries(choices.entries.where((e) => e.key.startsWith('fs_') || e.key.startsWith('seen_env')));
+    await _fs.tryLoad();
+    await _seen.load();
+    board = Switchboard(me: id, peers: this, carriers: [hub], now: clock, fs: _fs, seen: _seen);
+    if (mine != null) {
+      final room = own = OwnRoom(
+        hub: hub,
+        key: mine!,
+        device: device,
+        read: (k) => choices[k] ?? '',
+        write: prefs.keep,
+        handled: () => board.handled,
+      );
+      board
+        ..add(room.kept)
+        ..add(room.live);
+      room.start();
+    }
+    await buddies.start();
+    await contact.start(prefs);
+    await connect(claim: claim);
+    if (own != null) {
+      await sendToOwn(
+        board,
+        byId(id)!,
+        Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false),
+        hubOnly: true,
+        room: 'kept',
+        own: own,
+        relay: false,
+      );
+    }
+    await contact.look();
+  }
+
+  Future<List<Map<String, Object?>>> rows(String address) async => chats.messages(chats.threadWith(address).id, 0).reversed.toList();
+
+  Future<void> read(String address) async => chats.markRead(chats.threadWith(address).id);
+  int readAt(String address) => chats.threadWith(address).readAt;
+  Future<void> seed(String address, String words, int at, String id) async {
+    chats.textIn(address, words, at, mid: id);
+  }
+
+  Future<void> remove(int id) async => chats.deleteRow(id);
+
+  @override
+  Future<Uint8List> exportHistory() async {
+    await _fs.flush();
+    await _seen.flush();
+    choices.addAll(_plain.kept);
+    return utf8.encode(jsonEncode(chats.toJson()));
+  }
+
+  Future<void> stop() async {
+    await hub.stop();
+    await contact.shutdown();
+    await save();
+    buddies.dispose();
+    await own?.dispose();
+    await board.dispose();
+    await _fs.close();
+    await _seen.close();
+    Buddies.instance = null;
+    Friends.instance = null;
+    HubCarrier.device = previousDevice;
+  }
+}
+
+class _Contacts extends _Directory implements BuddiesPort {
+  _Contacts(super.phone);
+
+  @override
+  Stream<({String from, Envelope envelope})> get received => phone.board.received.map((r) => (from: r.peer.id, envelope: r.envelope));
+  @override
+  Stream<({String from, Envelope envelope})> get greetings => phone.board.strangers.map((s) => (from: s.from, envelope: s.envelope));
+  @override
+  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => (await phone.board.send(
+    phone.byId(id) ?? Peer(id: id),
+    envelope,
+    sealed: sealed,
+    only: const {'hub'},
+  )).sent;
+}
+
+class _Port extends _Device implements FriendsPort {
+  _Port(super.phone);
+  @override
+  Peer? peer(String id) => phone.byId(id);
+  @override
+  bool knows(String id) => phone.buddies.byId(id) != null;
+  @override
+  Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool sealed = true, Set<String>? only}) =>
+      phone.board.send(peer, envelope, metered: metered, sealed: sealed, only: only);
+  @override
+  Stream<Received> get received => phone.board.received;
+  @override
+  Stream<String> get acked => phone.board.acked;
+  @override
+  bool isMine(Peer peer) => peer.id == phone.id;
+  @override
+  bool waitingAtRelay(String id) => phone.hub.waitingFor.contains(id);
+  @override
+  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
+    if (phone.mine == null) return Delivery(envelope.id);
+    return sendToOwn(phone.board, phone.byId(phone.id)!, envelope, hubOnly: hubOnly, room: room, own: phone.own, relay: relay);
+  }
+
+  @override
+  Future<List<E2eState>> states() async => phone.chats.states().map(E2eState.from).toList();
+  @override
+  Future<int> storeOut(String address, String words, {int? at, String? id, String? state}) async =>
+      phone.chats.textOut(address, words, at: at, mid: id, state: state);
+  @override
+  Future<void> rowState(int id, String state) async => phone.chats.textState(id, state);
+  @override
+  Future<void> dropRow(int id) async => phone.chats.dropRow(id);
+  @override
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async =>
+      phone.chats.textIn(address, words, at, fresh: fresh, mid: id).at;
+  @override
+  Future<List<Held>> history({int? keptSince, int? keptBefore}) async =>
+      Friends.heldIn(phone.chats.historyAnswer(keptSince: keptSince, keptBefore: keptBefore));
+  @override
+  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) async {
+    final j = Friends.rowsOf(rows, ids);
+    return phone.chats.keepHistory(address, UsernameChats.pastRows(j), readAt: readAt, ids: UsernameChats.pastIds(j));
+  }
+
+  @override
+  Future<Map<String, int>?> readMarks() async => phone.chats.readMarks();
+  @override
+  Future<bool> keepRead(String address, int at) async => phone.chats.readUpTo(address, at);
+}
+
+String _answer(String to, String words) => dmReplyBody(to, words);
+String _correction(String words) => correctionText(words);
+String _reaction(Map<String, Object?> to, bool remove) => reactionText('👍', Message.from(to), removed: remove);

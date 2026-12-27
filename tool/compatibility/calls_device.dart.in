@@ -1,0 +1,50 @@
+import 'dart:convert';
+
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/friend_calls.dart';
+import 'package:uplink_crypto/packet.dart';
+
+import 'calls_peer.dart';
+
+// This release's BuddiesPort also supplied the address book's own transports.
+// Friend calls have a separate port connected to the switchboard on both builds.
+class _Contacts implements BuddiesPort {
+  _Contacts(this.friend, this.username, this.id);
+  final Buddy friend;
+  @override
+  final String username;
+  final String id;
+  @override
+  Future<({String id, String key})> me() async => (id: id, key: 'k');
+  @override
+  String get displayName => username;
+  @override
+  String get bio => '';
+  @override
+  Future<({String id, String key})?> whois(String name) async => null;
+  @override
+  Future<void> keep(String json) async {}
+  @override
+  Future<String> kept() async => jsonEncode([friend.toJson()]);
+  @override
+  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
+  @override
+  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
+  @override
+  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
+}
+
+Buddies contactList(Buddy friend, String name, String me) => Buddies(_Contacts(friend, name, me));
+
+Future<void> joinRinging(FriendCalls client, VoiceRing ring) async {
+  client.answered(ring);
+  Voice.instance.clearRing(ring);
+}
+
+Future<void> stopCalls(FriendCalls client) async {}
+
+Future<void> closePhone(SignalPhone phone) async {
+  await phone.hub.stop();
+  await phone.board.dispose();
+}

@@ -2,6 +2,8 @@
 
 What Uplink knows and does is moving out of Dart into one Rust library, so that Flutter only draws and animates. This page says where that library is and how far the move has come. [The plan](rust-core-plan.md) says where it is going and in what order, [the audit](../reports/rust-core-audit/README.md) what was found in the code before it began, and [Taking a part](rust-core-handoff.md) who has what is left and how a part is moved.
 
+Before a release, run `python3 tool/compatibility/run.py` from a clone with the `v0.16.6` tag to compare headless devices against a pair running that release on a temporary loopback relay.
+
 ## Why
 
 - **Speed.** Work that holds up the screen, or keeps a computer's processor busy, leaves Dart.
