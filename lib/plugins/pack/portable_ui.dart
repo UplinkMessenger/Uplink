@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_plugin_kit/manifest.dart';
+import 'checked.dart';
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';

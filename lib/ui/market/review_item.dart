@@ -9,6 +9,7 @@
 /// SHA-256 worked out here: never over anything the relay said, so a relay can't have a different package approved.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import '../common/boned.dart';
@@ -51,156 +52,9 @@ import '../../l10n/words.dart';
 /// [json] (a pack's decoded file) as the reviewer reads it: two spaces, keys sorted, the icon as `<icon: N bytes>`, and
 /// inside a phrase every character outside U+0020 to U+007E as `\u{…}`, so a look-alike letter or an invisible one
 /// shows for what it is.
-String prettyPack(Object? json) {
-  final out = StringBuffer();
-  void write(Object? v, String indent, {bool phrase = false, String key = '', bool top = false}) {
-    if (v is Map) {
-      if (v.isEmpty) return out.write('{}');
-      final keys = [for (final k in v.keys) '$k']..sort();
-      out.writeln('{');
-      for (final (i, k) in keys.indexed) {
-        out.write('$indent  ${jsonEncode(k)}: ');
-        if (top && k == 'icon' && v[k] is String) {
-          out.write('<icon: ${_iconBytes(v[k] as String)} bytes>');
-        } else {
-          write(v[k], '$indent  ', key: k, phrase: phrase);
-        }
-        out.writeln(i == keys.length - 1 ? '' : ',');
-      }
-      out.write('$indent}');
-    } else if (v is List) {
-      if (v.isEmpty) return out.write('[]');
-      // A tag rule's any, all and none are its phrases.
-      final phrases = phrase || key == 'any' || key == 'all' || key == 'none';
-      out.writeln('[');
-      for (final (i, x) in v.indexed) {
-        out.write('$indent  ');
-        write(x, '$indent  ', phrase: phrases);
-        out.writeln(i == v.length - 1 ? '' : ',');
-      }
-      out.write('$indent]');
-    } else if (v is String) {
-      final quoted = jsonEncode(v);
-      if (!phrase) return out.write(quoted);
-      for (final r in quoted.runes) {
-        r >= 0x20 && r <= 0x7E ? out.writeCharCode(r) : out.write('\\u{${r.toRadixString(16).toUpperCase().padLeft(4, '0')}}');
-      }
-    } else {
-      out.write(jsonEncode(v));
-    }
-  }
-
-  write(json, '', top: true);
-  return out.toString();
-}
-
-int _iconBytes(String b64) {
-  try {
-    return base64Decode(b64).length;
-  } catch (_) {
-    return b64.length;
-  }
-}
-
-/// The line diff of [a] to [b] by Myers' O((N+M)·D) algorithm: each line of the result is "  ", "- " or "+ " and the
-/// line; null where more than [most] lines differ ("Too different to compare here"), so a pack rewritten whole costs
-/// a bounded time and memory. Run in an isolate (Isolate.run): a pack is up to a few thousand lines.
-List<String>? lineDiff(List<String> a, List<String> b, {int most = 2000}) {
-  // Shared ends first: the diff is of what lies between.
-  var start = 0;
-  while (start < a.length && start < b.length && a[start] == b[start]) {
-    start++;
-  }
-  var endA = a.length, endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] == b[endB - 1]) {
-    endA--;
-    endB--;
-  }
-  final x0 = a.sublist(start, endA), y0 = b.sublist(start, endB);
-  final n = x0.length, m = y0.length;
-  final middle = <String>[];
-  if (n > 0 || m > 0) {
-    // V by diagonal k, offset so k = -(d+1) .. d+1 fit; each step's V kept for the way back.
-    final width = 2 * (most + 2) + 1;
-    final off = most + 2;
-    final v = Int32List(width);
-    final trace = <Int32List>[];
-    var found = -1;
-    for (var d = 0; d <= most; d++) {
-      trace.add(Int32List.fromList(v.sublist(off - d - 1, off + d + 2)));
-      for (var k = -d; k <= d; k += 2) {
-        int x;
-        if (k == -d || (k != d && v[off + k - 1] < v[off + k + 1])) {
-          x = v[off + k + 1];
-        } else {
-          x = v[off + k - 1] + 1;
-        }
-        var y = x - k;
-        while (x < n && y < m && x0[x] == y0[y]) {
-          x++;
-          y++;
-        }
-        v[off + k] = x;
-        if (x >= n && y >= m) {
-          found = d;
-          break;
-        }
-      }
-      if (found >= 0) break;
-    }
-    if (found < 0) return null;
-    // The way back, from the end to the start, each step's snake then its one edit.
-    var x = n, y = m;
-    final back = <String>[];
-    for (var d = found; d >= 0; d--) {
-      final row = trace[d];
-      int at(int k) => row[k + d + 1];
-      final k = x - y;
-      final prevK = (k == -d || (k != d && at(k - 1) < at(k + 1))) ? k + 1 : k - 1;
-      final prevX = d == 0 ? 0 : at(prevK);
-      final prevY = prevX - prevK;
-      while (x > prevX && y > prevY) {
-        back.add('  ${x0[x - 1]}');
-        x--;
-        y--;
-      }
-      if (d > 0) {
-        if (x == prevX) {
-          back.add('+ ${y0[y - 1]}');
-        } else {
-          back.add('- ${x0[x - 1]}');
-        }
-      }
-      x = prevX;
-      y = prevY;
-    }
-    middle.addAll(back.reversed);
-  }
-  return [for (final l in a.sublist(0, start)) '  $l', ...middle, for (final l in a.sublist(endA)) '  $l'];
-}
-
-/// Only the changed lines of a [diff], with [context] lines round each, the rest as "…".
-List<String> diffShown(List<String> diff, {int context = 2}) {
-  final keep = List<bool>.filled(diff.length, false);
-  for (var i = 0; i < diff.length; i++) {
-    if (diff[i].startsWith('  ')) continue;
-    for (var j = math.max(0, i - context); j <= math.min(diff.length - 1, i + context); j++) {
-      keep[j] = true;
-    }
-  }
-  final out = <String>[];
-  var skipped = false;
-  for (var i = 0; i < diff.length; i++) {
-    if (keep[i]) {
-      if (skipped && out.isNotEmpty) out.add('…');
-      out.add(diff[i]);
-      skipped = false;
-    } else {
-      skipped = true;
-    }
-  }
-  return out;
-}
+String prettyPack(Object? json) => core.reviewPretty(utf8.encode(jsonEncode(json))) ?? '';
+List<String>? lineDiff(List<String> a, List<String> b, {int most = 2000}) => core.reviewDiff(before: a, after: b, most: most);
+List<String> diffShown(List<String> diff, {int context = 2}) => core.reviewShown(diff, context);
 
 // --- what to look at closely ------------------------------------------------------------------------------------------
 
@@ -295,6 +149,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// The package as sent and what this device makes of it.
   Uint8List _bytes = Uint8List(0);
   String _sha = '';
+  core.ReviewAudit? _audit;
   bool _canonical = false;
   PackParse? _parse;
   PluginPack? _previous;
@@ -386,7 +241,12 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final previous = item.previous;
     final previousBytes = previous == null ? null : _decode(previous.package);
     final previousPack = _parsed(previous?.package);
-    final sha = sha256Hex(bytes);
+    final view = item.submission.view;
+    final audit = core.reviewAudit(
+      bytes: bytes, app: appVersion, previous: previousBytes, advertised: previous?.sha256,
+      row: (plugin: view.plugin, version: view.version, sha256: view.sha256, developer: view.developer, shots: view.shots, status: view.status),
+    );
+    final sha = audit.sha256;
     setState(() {
       if (_item != null && (sha != _sha || !listEquals(_shotShas, parse.pack?.shots ?? item.submission.view.shots))) {
         // Images, review decisions and notes belong to one revision only.
@@ -403,13 +263,13 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       _bytes = bytes;
       _sha = sha;
       _parse = parse;
-      _canonical = parse.canonical != null && listEquals(parse.canonical, bytes);
+      _audit = audit;
+      _canonical = audit.canonical;
       _previous = previousPack;
       // Nothing of the relay's is signed as it says: the hash of the bytes it sent, where that is the hash it named and
       // the package is this plugin's. A relay broken into could otherwise have the reviewer withdraw another plugin
       // altogether with one switch (review, 2026-11-20).
-      final previousSha = previousBytes == null || previousBytes.isEmpty ? null : sha256Hex(previousBytes);
-      _previousSha = previousSha != null && previousSha == previous!.sha256 && previousPack != null && previousPack.id == parse.pack?.id ? previousSha : null;
+      _previousSha = audit.previousSha;
       if (_previousSha == null) _revokePrevious = false;
       _pretty = _prettyOf(bytes);
     });
@@ -439,25 +299,9 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
 
   /// The plugin's id as the package itself says, where it parses; else as its JSON says, for a package this app no
   /// longer reads but which was approved once.
-  String? _idInPackage() {
-    final pack = _pack;
-    if (pack != null) return pack.id;
-    try {
-      final json = jsonDecode(utf8.decode(_bytes));
-      final id = json is Map ? json['id'] : null;
-      return id is String && packIdPattern.hasMatch(id) ? id : null;
-    } catch (_) {
-      return null;
-    }
-  }
+  String? _idInPackage() => core.packId(_bytes);
 
-  static String? _prettyOf(List<int> bytes) {
-    try {
-      return prettyPack(jsonDecode(utf8.decode(bytes)));
-    } catch (_) {
-      return null;
-    }
-  }
+  static String? _prettyOf(List<int> bytes) => core.reviewPretty(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
 
   /// The file's changes since the version listed and since the reviewer asked, worked out on an isolate.
   Future<void> _diffs(ReviewItem item) async {
@@ -539,31 +383,32 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// draw the package's own (D.4), under "Reviewed by Uplink"; a relay that is wrong or broken into could show
   /// the reviewer other pictures and another "By @" (review, 2026-11-20).
   String? get _listingWrong {
-    final row = _row, pack = _pack;
-    if (row == null || pack == null) return null;
-    if (!listEquals(row.view.shots, pack.shots) || pack.developer != row.developer || _shotsWrong.isNotEmpty) return 'The store\'s listing isn\'t the one this package names. Don\'t approve it.';
-    return null;
+    if (_pack == null) return null;
+    return _audit?.mismatch == true || _shotsWrong.isNotEmpty ? "The store's listing isn't the one this package names. Don't approve it." : null;
   }
 
-  // --- deciding ---------------------------------------------------------------------------------------------------
-
-  /// Why Approve can't be pressed, or null where it can.
   String? get _approveWhy {
-    final row = _row;
     final signer = _api.signer;
-    if (signer == null) return 'This device has no Uplink identity of its own: review from your phone.';
     final here = InstalledPlugins.instance;
-    if (_api.reviewer == null && !isReviewKey(signer.publicKey, keys: here.reviewKeys, retired: here.retiredKeys)) return 'This build doesn\'t trust this device\'s key for reviews: its approvals wouldn\'t install.';
-    final pack = _pack;
-    if (row == null || pack == null || (_parse?.errors.isNotEmpty ?? true) || _sha != row.view.sha256 || !_canonical || pack.id != row.plugin || pack.version != row.version) return 'The plugin has problems.';
-    if (row.status != 'submitted' && row.status != 'in_review') return 'It isn\'t waiting for a decision.';
-    final listing = _listingWrong;
-    if (listing != null) return listing;
-    // Every picture its page will show is seen here first.
-    if (_shotsFailed.isNotEmpty) return 'A screenshot couldn\'t be loaded. Refresh to try again.';
-    if (pack.shots.indexed.any((e) => !_shots.containsKey(e.$1))) return 'Its screenshots are still loading.';
-    if (pack.shots.indexed.any((e) => _shots[e.$1] == null)) return 'A screenshot can\'t be shown on this device, so it can\'t be checked: ask for changes.';
-    return null;
+    final audit = _audit;
+    if (audit == null || _pack == null) return 'The plugin has problems.';
+    final reason = core.reviewBlocked(audit, (
+      identity: signer != null,
+      trusted: _api.reviewer != null || (signer != null && isReviewKey(signer.publicKey, keys: here.reviewKeys, retired: here.retiredKeys)),
+      wrong: _shotsWrong.isNotEmpty, failed: _shotsFailed.isNotEmpty,
+      received: _shots.length, unreadable: _shots.values.any((image) => image == null),
+    ));
+    return switch (reason) {
+      null => null,
+      'identity' => 'This device has no Uplink identity of its own: review from your phone.',
+      'trust' => "This build doesn't trust this device's key for reviews: its approvals wouldn't install.",
+      'closed' => "It isn't waiting for a decision.",
+      'listing' => _listingWrong,
+      'failed' => "A screenshot couldn't be loaded. Refresh to try again.",
+      'loading' => 'Its screenshots are still loading.',
+      'picture' => "A screenshot can't be shown on this device, so it can't be checked: ask for changes.",
+      _ => 'The plugin has problems.',
+    };
   }
 
   /// The note as the Marketplace takes it, or null where it can't be sent, said in a toast: the relay answers a slip
@@ -858,7 +703,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final closely = pack == null ? const <String>[] : lookClosely(pack);
     final closelyBefore = previous == null ? null : lookClosely(previous).toSet();
     final approveWhy = _approveWhy;
-    final open = row.status == 'submitted' || row.status == 'in_review';
+    final open = _audit?.open ?? false;
     final current = row.view.listing != null ? row.view : item.history.where((h) => h.listing != null).firstOrNull;
     final developerNote = row.view.notes.where((n) => n.by == 'developer').firstOrNull;
     final side = math.max(t.space(4), (MediaQuery.sizeOf(context).width - 760) / 2);

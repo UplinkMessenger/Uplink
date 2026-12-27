@@ -19,7 +19,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:uplink_plugin_kit/media.dart';
+import 'package:uplink_plugin_sdk/plugin_manifest.dart';
 
 import '../app_state.dart';
 import '../circles/circles.dart';

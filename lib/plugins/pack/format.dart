@@ -4,8 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_plugin_kit/canonical.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
+import 'checked.dart';
 
 import '../../art/app_icon.dart';
 import '../../platform_info.dart';
@@ -13,7 +12,7 @@ import '../../sms.dart';
 import '../../store_build.dart' show appStoreBuild;
 import '../plugin.dart';
 
-export 'package:uplink_plugin_kit/format.dart';
+export 'checked.dart';
 
 /// An App Store build (`--dart-define=GHOST_STORE=appstore`, lib/store_build.dart): no plugins in development and no API to load them, since a
 /// storefront of other developers' features reads against the App Store's rules however its packs are made.

@@ -5,10 +5,8 @@ library;
 import '../plugin.dart';
 import '../registry.dart';
 import 'format.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
 import 'pack_plugin.dart';
 
-export 'package:uplink_plugin_kit/lint.dart' show lintPack;
 
 /// What [tryPack] found for one text.
 class PackTrial {

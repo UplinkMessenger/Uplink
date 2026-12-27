@@ -9,6 +9,7 @@
 /// whether it would take the plugin at all (route 8's check: the id, the username, the quotas).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -55,15 +56,6 @@ bool get _canPickFile => SubmitPluginScreen.debugPlatform == null ? canPickPlugi
 bool get _canChoosePicture => _platform != 'windows';
 bool get _computer => SubmitPluginScreen.debugPlatform == null ? Sms.computer : (_platform == 'macos' || _platform == 'windows' || _platform == 'linux');
 
-/// The fields a check's issue belongs under, by the first part of its path; anything else is the plugin's own (its id,
-/// rules, permissions, settings), under "The plugin".
-const Map<String, String> _sectionOf = {
-  'name': 'listed', 'tagline': 'listed', 'description': 'listed', 'icon': 'listed', 'symbol': 'listed', 'hue': 'listed', 'shelf': 'listed', 'labels': 'listed',
-  'version': 'version', 'whatsNew': 'version', 'support': 'version', 'minApp': 'version',
-  'shots': 'shots',
-  'developer': 'send',
-};
-
 /// The form's name for the field at [path], for the list of problems.
 String _fieldName(String path) {
   final top = path.split(RegExp(r'[.\[]')).first;
@@ -103,21 +95,12 @@ String packSummary(PluginPack p) {
 }
 
 /// Leave malformed input for the form to explain instead of overwriting it.
-bool needsVersionBump(String version, String current) =>
-    packVersionPattern.hasMatch(version) &&
-    packVersionPattern.hasMatch(current) &&
-    compareVersions(version, current) <= 0;
+bool needsVersionBump(String version, String current) => core.authorVersion(value: version, current: current, approved: false).bump;
+String nextVersion(String version) => core.authorVersion(value: version, approved: false).next;
 
-/// [version] with its last part one higher (1.2.3 → 1.2.4), or as it is where it isn't a version.
-String nextVersion(String version) {
-  final m = packVersionPattern.firstMatch(version);
-  if (m == null) return version;
-  final patch = int.parse(m.group(3)!);
-  // A patch component is limited to five digits. Leave the choice of a
-  // new minor or major version to the author when that range is exhausted.
-  if (patch == 99999) return version;
-  return '${m.group(1)}.${m.group(2)}.${patch + 1}';
-}
+core.AuthorEarlier _earlier(SubmissionView s) => (
+  plugin: s.plugin, shots: s.shots, listed: s.listing != null, approved: s.status == 'approved',
+);
 
 /// One of the form's screenshots: new bytes the app made (a plain PNG), or one kept from an earlier submission of the
 /// plugin by its SHA-256, its thumbnail fetched once (route 12).
@@ -187,7 +170,8 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   /// The pack as loaded from its file, and its JSON, which every send starts from a deep copy of.
   PluginPack? _pack;
-  Map<String, Object?> _base = const {};
+  String _base = '';
+  core.AuthorForm? _authorForm;
 
   /// What was wrong with a file that didn't load at all.
   List<PackIssue> _fileIssues = const [];
@@ -302,41 +286,34 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   /// The form filled from [pack]: each field from the draft kept for its id where the person changed it there, else
   /// from the file; the notes, the listing switch, the agreement and the screenshots from the draft where there is one.
   void _apply(PluginPack pack, {String? startVersion}) {
-    final d = _market.draftOf(pack.id);
-    bool mine(String field) => d != null && d.changed.contains(field);
+    final saved = _market.draftOf(pack.id);
+    _base = jsonEncode(pack.json);
+    final opened = core.authorOpen(
+      base: _base, draft: saved == null ? null : jsonEncode(saved.toJson()), current: _market.currentVersionOf(pack.id),
+      start: startVersion, from: widget.from == null ? null : _earlier(widget.from!),
+      earlier: [for (final s in _market.mine?.submissions ?? const <SubmissionView>[]) _earlier(s)],
+    )!;
+    final d = SubmitDraft.fromJson(jsonDecode(opened.fields) as Map);
     _pack = pack;
     _market.submitting = pack;
     _fileIssues = const [];
-    _base = (jsonDecode(jsonEncode(pack.json)) as Map).cast<String, Object?>();
-    _changed = {...?d?.changed};
-    _name.text = mine('name') ? d!.name ?? pack.name : pack.name;
-    _tagline.text = mine('tagline') ? d!.tagline ?? pack.tagline : pack.tagline;
-    _description.text = mine('description') ? d!.description ?? pack.description : pack.description;
-    _icon = mine('icon') ? d!.icon : (pack.json['icon'] is String ? pack.json['icon'] as String : null);
-    _hue = mine('hue') ? d!.hue ?? pack.hue : pack.hue;
-    _shelf = mine('shelf') ? d!.shelf ?? pack.shelf : pack.shelf;
-    _labels = mine('labels') ? [...?d!.labels] : [...pack.labels];
-    final current = _market.currentVersionOf(pack.id);
-    _version.text = mine('version') ? d!.version ?? pack.version : (startVersion ?? (current != null && needsVersionBump(pack.version, current) ? nextVersion(current) : pack.version));
-    _whatsNew.text = mine('whatsNew') ? d!.whatsNew ?? '' : (pack.whatsNew ?? '');
-    _support.text = mine('support') ? d!.support ?? '' : (pack.support ?? '');
-    _notes.text = d?.notes ?? '';
-    _list = d?.list ?? true;
-    _agree = d?.agree ?? false;
-    if (mine('shots')) {
-      _shots = [for (final s in d!.shots) if (s.keep != null) _Shot.kept(s.keep!) else if (s.bytes != null) _Shot.fresh(s.bytes!)];
-    } else {
-      // A new version of a plugin starts with the screenshots it has, kept by their SHA-256 so an update never empties
-      // "How it looks": those its package names that an earlier submission of it holds (a submission's own package
-      // names exactly its screenshots), else those of the submission "Submit a new version" was pressed on, or of its
-      // current version. A hash no earlier submission holds can't be kept, and is left out.
-      final holders = [?widget.from, ...?_market.mine?.submissions.where((s) => s.plugin == pack.id)];
-      final known = {for (final h in holders) ...h.shots};
-      final named = [for (final sha in pack.shots) if (known.contains(sha)) sha];
-      final earlier = widget.from ?? holders.where((s) => s.shots.isNotEmpty && (s.listing != null || s.status == 'approved')).firstOrNull;
-      final kept = named.isNotEmpty ? named : (earlier?.plugin == pack.id ? earlier!.shots : const <String>[]);
-      _shots = [for (final sha in kept.take(PackLimits.shots)) _Shot.kept(sha)];
-    }
+    _changed = {...d.changed};
+    _name.text = d.name ?? '';
+    _tagline.text = d.tagline ?? '';
+    _description.text = d.description ?? '';
+    _icon = d.icon;
+    _hue = d.hue ?? pack.hue;
+    _shelf = d.shelf ?? pack.shelf;
+    _labels = [...?d.labels];
+    _version.text = d.version ?? pack.version;
+    _whatsNew.text = d.whatsNew ?? '';
+    _support.text = d.support ?? '';
+    _notes.text = d.notes;
+    _list = d.list;
+    _agree = d.agree;
+    _shots = opened.ownShots ? [
+      for (final shot in saved!.shots) if (shot.keep != null) _Shot.kept(shot.keep!) else if (shot.bytes != null) _Shot.fresh(shot.bytes!),
+    ] : [for (final sha in opened.keep) _Shot.kept(sha)];
     _check = null;
     _checked = false;
     _checkedVersion = null;
@@ -373,6 +350,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         _fileIssues = parse.errors.isEmpty ? parse.issues : parse.errors.toList();
         _pack = null;
         _parse = null;
+        _authorForm = null;
       });
       return;
     }
@@ -441,37 +419,13 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     return u == null ? null : tidyHandle(u);
   }
 
-  /// The loaded pack's JSON, a deep copy, with the form's fields set: what is sent.
-  Map<String, Object?> _merged() {
-    final m = (jsonDecode(jsonEncode(_base)) as Map).cast<String, Object?>();
-    m['name'] = _name.text.trim();
-    m['tagline'] = _tagline.text.trim();
-    // Line ends one kind: a description pasted from Windows held \r, which the format refuses, unseen (review, 2026-11-20).
-    m['description'] = marketWords(_description.text);
-    if (_icon == null) {
-      m.remove('icon');
-    } else {
-      m['icon'] = _icon;
-    }
-    m['hue'] = _hue;
-    m['shelf'] = _shelf;
-    m['labels'] = [..._labels];
-    m['version'] = _version.text.trim();
-    final news = marketWords(_whatsNew.text);
-    if (news.isEmpty) {
-      m.remove('whatsNew');
-    } else {
-      m['whatsNew'] = news;
-    }
-    m['support'] = _support.text.trim();
-    final who = _username;
-    if (who != null) m['developer'] = who;
-    m['shots'] = [for (final s in _shots) s.sha];
-    return m;
-  }
-
   void _reparse() {
-    _parse = _pack == null ? null : parsePackJson(_merged(), appVersion: appVersion, submission: true);
+    final form = _authorForm = _pack == null ? null : core.authorForm(
+      base: _base, fields: jsonEncode(_draft().toJson()), user: _username,
+      shots: [for (final shot in _shots) shot.sha], app: appVersion, current: _current,
+      available: _api.signer != null && !_serverOther,
+    );
+    _parse = form == null ? null : checkedPack(form.check, utf8.encode(form.merged));
   }
 
   /// The version the Marketplace holds as current for the loaded plugin, where it has one.
@@ -482,14 +436,13 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   List<String> get _formProblems {
     final out = <String>[];
     final current = _current;
-    final version = _version.text.trim();
-    if (current != null && needsVersionBump(version, current)) out.add('Version: higher than $current, the version listed.');
-    if (current != null && _whatsNew.text.trim().isEmpty) out.add('What\'s new: say what\'s new in this version.');
+    if (_authorForm?.versionNeeded == true) out.add('Version: higher than $current, the version listed.');
+    if (_authorForm?.newsNeeded == true) out.add('What\'s new: say what\'s new in this version.');
     final check = _check;
     if (check != null) out.add(check.message);
     // The notes are held to a plugin's own rule for words by the relay, which answers a slip with "Something in that
     // isn't right." alone: said here, under its name (review, 2026-11-20).
-    final notes = marketWordsProblem(marketWords(_notes.text), MarketMost.notes);
+    final notes = _authorForm?.notesProblem == null ? null : marketWordsProblem(marketWords(_notes.text), MarketMost.notes);
     if (notes != null) out.add('Notes: $notes');
     return out;
   }
@@ -498,7 +451,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   bool get _serverOther => marketHubIsOther(widget.hub);
 
-  bool get _ready => _pack != null && !_sending && !_sent && _agree && !_serverOther && _errors.isEmpty && _formProblems.isEmpty && _parse?.canonical != null && _api.signer != null && _username != null;
+  bool get _ready => _authorForm?.ready == true && !_sending && !_sent && _check == null && _parse?.ok == true && !_serverOther && _api.signer != null;
 
   /// A field the person changed: kept as theirs, the form checked again, and the Marketplace asked again where it was
   /// the version.
@@ -709,8 +662,9 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   Future<void> _send() async {
     if (!_ready) return;
     final pack = _pack!;
-    final parse = parsePackJson(_merged(), appVersion: appVersion, submission: true);
-    if (parse.errors.isNotEmpty || parse.canonical == null) return setState(() => _parse = parse);
+    _reparse();
+    if (!_ready) return setState(() {});
+    final parse = _parse!;
     setState(() {
       _sending = true;
       _refused = null;
@@ -818,7 +772,8 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   List<Widget> _form(BuildContext context, Tokens t, Widget gap) {
     final pack = _pack;
     final errors = _errors;
-    List<PackIssue> under(String section) => [for (final e in errors) if ((_sectionOf[e.path.split(RegExp(r'[.\[]')).first] ?? 'plugin') == section) e];
+    final sections = {for (final i in _authorForm?.check.issues ?? const <core.AuthorIssue>[]) i.path: i.section};
+    List<PackIssue> under(String section) => [for (final e in errors) if ((sections[e.path] ?? 'plugin') == section) e];
     final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-2'));
     final mono = TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: t.fontSize('xs'), height: 1.45, color: t.color('app-ink-2'));
     final devs = InstalledPlugins.instance.dev;
@@ -994,7 +949,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                 readOnly: _sending,
                 // Checked as they change, and a refusal of what was sent is no longer what the form holds.
                 onChanged: (_) {
-                  setState(() => _refused = null);
+                  setState(() { _refused = null; _reparse(); });
                   _keep();
                 },
               ),
@@ -1009,6 +964,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                 ariaLabel: 'I made this plugin, and it follows the Marketplace guidelines',
                 onCheckedChange: (on) => setState(() {
                   _agree = on;
+                  _reparse();
                   _keep();
                 }),
               ),

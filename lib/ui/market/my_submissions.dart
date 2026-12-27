@@ -7,6 +7,7 @@
 /// toasts from mine.json).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -42,10 +43,8 @@ String listingWords(PluginState? p) => switch (p?.listing) {
 
 /// The version "Submit a new version" starts at, from [s]: one higher in its last part where it was approved, the same
 /// where changes were asked for (or it wasn't taken), and in any case higher than [current], the version listed.
-String resubmitVersion(SubmissionView s, {String? current}) {
-  final v = s.status == 'approved' ? nextVersion(s.version) : s.version;
-  return current != null && needsVersionBump(v, current) ? nextVersion(current) : v;
-}
+String resubmitVersion(SubmissionView s, {String? current}) =>
+    core.authorVersion(value: s.version, current: current, approved: s.status == 'approved').suggested;
 
 /// Marketplace › My submissions: a section for each plugin sent, with its listing and a row for each version.
 class MySubmissionsScreen extends StatefulWidget {

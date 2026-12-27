@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_plugin_kit/manifest.dart';
+import 'package:uplink_plugin_sdk/plugin_manifest.dart';
 
 /// Derived only from a checked module. The package supplies public values.
 /// Changes to the service identity require a fresh connection, including

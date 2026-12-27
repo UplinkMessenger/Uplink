@@ -14,7 +14,6 @@ import '../../voice/voice.dart';
 import '../plugin.dart';
 import '../registry.dart';
 import 'format.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
 import 'pack_plugin.dart';
 
 class CallMediaRuntime extends ChangeNotifier {

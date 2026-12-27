@@ -7,6 +7,7 @@
 /// delegates one visit to this device and signs each publication separately.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 
@@ -116,8 +117,10 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     if (still?.code == 'not_admin') throw MeError(still!.message);
   }
 
-  String? _currentOf(ReviewQueue q, String plugin) =>
-      [...q.recent, ...q.open].where((r) => r.plugin == plugin && r.status == 'approved' && r.view.listing != null && r.view.revokedAt == null).firstOrNull?.version ?? MarketState.instance.catalog?.plugins.where((e) => e.id == plugin).firstOrNull?.version;
+  core.ReviewEntry _entry(ReviewRow row) => (
+    sid: row.sid, name: row.name, plugin: row.plugin, developer: row.developer,
+    version: row.version, status: row.status, current: row.view.listing != null && row.view.revokedAt == null,
+  );
 
   /// This device's review key in words: whether this build trusts its approvals.
   String _keyHint(NetSigner signer) {
@@ -194,13 +197,20 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     } else if (q == null) {
       children.add(PaneSection(title: 'Waiting', children: BonedRow.many(4, face: t.lenOf('1.85rem'), label: 26, hint: 34, value: 8, press: true)));
     } else {
+      final result = core.reviewList(open: q.open.map(_entry).toList(), recent: q.recent.map(_entry).toList(), query: _query);
+      final versions = {
+        if (MarketState.instance.catalog case final catalog?) for (final item in catalog.plugins) item.id: item.version,
+        for (final item in result.versions) item.plugin: item.version,
+      };
+      final byId = {for (final item in [...q.recent, ...q.open]) item.sid: item};
+      List<ReviewRow> rows(List<String> ids) => [for (final id in ids) byId[id]!];
       Widget row(ReviewRow r, {bool decided = false}) {
         final name = r.name.ifEmpty(r.plugin);
         final author = '@${r.developer ?? '?'}';
         final hints = [
           if (team) author,
           if (decided) submissionStatusWords(r.view),
-          reviewRowHint(r, current: _currentOf(q, r.plugin)),
+          reviewRowHint(r, current: versions[r.plugin]),
         ];
         return SettingRow(
           key: ValueKey('market-review-${r.sid}'),
@@ -233,16 +243,14 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           gap,
         ]);
       }
-      final query = _query.trim().toLowerCase();
-      bool matches(ReviewRow r) => '${r.name} ${r.plugin} @${r.developer} ${r.version}'.toLowerCase().contains(query);
-      final open = q.open.where(matches).toList();
-      final recent = q.recent.where(matches).toList();
+      final query = _query.trim();
+      final recent = rows(result.recent);
       final groups = [
-        ('Waiting', [for (final r in open) if (r.status == 'submitted') r]),
-        ('In review', [for (final r in open) if (r.status == 'in_review') r]),
-        (team ? 'Changes requested' : 'Changes asked for', [for (final r in open) if (r.status == 'changes_requested') r]),
+        ('Waiting', rows(result.waiting)),
+        ('In review', rows(result.reviewing)),
+        (team ? 'Changes requested' : 'Changes asked for', rows(result.requested)),
       ];
-      if (team && _view != 'reports' && (_view == 'open' ? open : recent).isEmpty) {
+      if (team && _view != 'reports' && (_view == 'open' ? groups.every((g) => g.$2.isEmpty) : recent.isEmpty)) {
         children.addAll([MarketBlock(key: const ValueKey('market-review-empty'),
           words: query.isNotEmpty ? 'No matching submissions.' : _view == 'open' ? 'All caught up. New submissions will appear here.' : 'No recent decisions.',
           icon: query.isEmpty ? Lucide.circleCheck : Lucide.search), gap]);

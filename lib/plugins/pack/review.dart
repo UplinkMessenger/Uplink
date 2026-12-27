@@ -5,9 +5,9 @@ library;
 import 'dart:convert';
 
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_plugin_kit/review.dart';
+import 'package:uplink_plugin_sdk/plugin_reviews.dart';
 
-export 'package:uplink_plugin_kit/review.dart';
+export 'package:uplink_plugin_sdk/plugin_reviews.dart';
 
 bool walletSigned(String key, String words, String signature) => core.packSigned(key: key, words: words, signature: signature);
 

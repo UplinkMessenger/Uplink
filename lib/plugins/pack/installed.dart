@@ -11,8 +11,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/aside.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
-import 'package:uplink_plugin_kit/review_keys.dart';
+import 'package:uplink_plugin_sdk/plugin_reviews.dart';
 
 import '../../analytics/analytics.dart';
 import '../../app_core.dart';

@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_plugin_kit/manifest.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 
 import '../../art/app_icon.dart';
