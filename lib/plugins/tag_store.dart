@@ -77,7 +77,7 @@ class TagStore extends ChangeNotifier {
 
   /// Conversations that have just been read, the newest first.
   void take(Iterable<Conversation> fresh) {
-    final rows = fresh.map(SmsFacts.conversation).toList(growable: false);
+    final rows = SmsFacts.conversations(fresh);
     // Only send comparisons for entries with a cached value. On the first
     // page there can be thousands of conversations and nothing to compare.
     final reuse = core.pluginTagReuse([

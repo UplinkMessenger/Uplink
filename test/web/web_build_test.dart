@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/feedback/feedback_api.dart' show feedbackUrlFor;
 import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/market/market_api.dart' show marketUrlFor;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// The app's build for a browser (lib/web/main.dart, web/): what the page in web/ says,
 /// what is copied into the build beside it, and what the app's address tells the browser at app.satellite.im
@@ -130,7 +131,11 @@ void main() {
     expect(script, contains("-H 'Sec-Fetch-Site: same-origin' --resolve"));
     expect(script, contains("for from in '' 'Sec-Fetch-Site: cross-site'; do"));
     expect(block.indexOf('handle @clear'), lessThan(block.indexOf('handle @hashed')));
-    expect(File('lib/web/browser_web.dart').readAsStringSync(), contains("fetch('clear-site-data'.toJS"));
+    final clear = core.pageClear();
+    expect((clear.path, clear.method, clear.cache, clear.credentials), ('clear-site-data', 'GET', 'no-store', 'same-origin'));
+    final browser = File('lib/web/browser_web.dart').readAsStringSync();
+    expect(browser, contains('final waits = core.pageClear()'));
+    expect(browser, contains('fetch(waits.path.toJS, web.RequestInit(method: waits.method, cache: waits.cache, credentials: waits.credentials)'));
     expect(File('services/relay/lib/web_app.dart').readAsStringSync(), contains("static const clearPath = 'clear-site-data';"));
     expect(script, contains("const CLEAR_PATH = 'clear-site-data';"));
     expect(script, contains('const CLEAR_WANTED = \'Clear-Site-Data: "storage"\';'));

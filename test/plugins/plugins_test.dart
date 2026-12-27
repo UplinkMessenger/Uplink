@@ -241,6 +241,19 @@ void main() {
       expect(known.toJson().keys, containsAll(['thread', 'senders', 'text', 'contact', 'group', 'date', 'unread', 'muted', 'outgoing']));
     });
 
+    test('the header batch preserves contact, group and last incoming words in source order', () {
+      final room = Conversation(
+        id: 7, date: DateTime(2026), people: const [Person(address: 'a'), Person(address: 'b', name: 'Bea')],
+        snippet: 'my reply', heard: '', unread: true, error: false, archived: false,
+      );
+      final single = _c(2, 'latest');
+      final rows = SmsFacts.conversations([room, single].map((c) => c));
+      expect(rows.map((r) => r.thread), [7, 2]);
+      expect(rows.first.senders, ['a', 'b']);
+      expect((rows.first.text, rows.first.outgoing, rows.first.contact, rows.first.group), ('', false, true, room.group));
+      expect((rows.last.text, rows.last.outgoing, rows.last.contact, rows.last.group), ('latest', null, false, single.group));
+    });
+
     test('a message: who sent it, and whether they are a contact', () {
       const people = [Person(address: '+15550001111', name: 'Maya'), Person(address: '+15550002222')];
       Message message(String address, {bool outgoing = false}) => Message(id: 1, kind: 'sms', address: address, body: 'ticket 9', date: DateTime(2026), outgoing: outgoing, state: 'received');

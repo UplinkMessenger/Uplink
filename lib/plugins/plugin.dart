@@ -60,24 +60,31 @@ abstract final class SmsFacts {
     for (final person in people) (address: person.address, name: person.name, group: person.gmGroup),
   ];
 
-  /// A conversation as the list holds it. "Heard" may be older than the
-  /// snippet when someone has already answered a pitch.
-  static MessageFacts conversation(Conversation c) {
-    final audience = core.pluginPeople(_people(c.people));
-    final header = core.registryHeader(c.heard, c.snippet);
-    return MessageFacts(
-      thread: c.id,
-      senders: audience.senders,
-      text: header.text,
-      contact: audience.contact,
-      group: c.group,
-      date: c.date,
-      unread: c.unread,
-      muted: c.muted,
-      outgoing: header.outgoing,
-      encrypted: c.encrypted,
-      contactByName: true,
-    );
+  static MessageFacts conversation(Conversation c) => conversations([c]).single;
+
+  /// Ask once for all headers before the first screen is drawn. Keep the
+  /// preview strings and SDK objects here, including the actual sender order.
+  static List<MessageFacts> conversations(Iterable<Conversation> fresh) {
+    final rows = fresh is List<Conversation> ? fresh : fresh.toList(growable: false);
+    final headers = core.registryHeaders([
+      for (final c in rows) (people: _people(c.people), grouped: c.groupId != null, heard: c.heard != null),
+    ]);
+    return List.generate(rows.length, (i) {
+      final c = rows[i], header = headers[i];
+      return MessageFacts(
+        thread: c.id,
+        senders: [for (final p in c.people) p.address],
+        text: header.useHeard ? c.heard! : c.snippet,
+        contact: header.contact,
+        group: header.group,
+        date: c.date,
+        unread: c.unread,
+        muted: c.muted,
+        outgoing: header.outgoing,
+        encrypted: c.encrypted,
+        contactByName: true,
+      );
+    }, growable: false);
   }
 
   /// One message of the conversation [thread], whose other people are [people].

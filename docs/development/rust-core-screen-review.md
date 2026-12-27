@@ -610,7 +610,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/plugins/pack/review.dart` | 0 | Adapts the SDK's approval and revocation records to the existing Rust verification calls. |
 | `lib/plugins/pack/trial.dart` | 22 | Runs a disposable SDK registry against sample text, times callbacks and renders the core's chosen labels and tags. |
 | `lib/plugins/performance.dart` | 3 | SDK metadata and device performance settings. |
-| `lib/plugins/plugin.dart` | 10 | Dart converts SMS, conversation and person objects to core records and returns the resulting facts through the public plugin SDK. |
+| `lib/plugins/plugin.dart` | 13 | Dart converts SMS, conversation and person objects to core records and returns the resulting facts through the public plugin SDK. |
 | `lib/plugins/plugin_sync.dart` | 39 | Dart subscribes to account and switch events, tracks callbacks in flight, reports the device clock and performs network switches and marketplace installation requests chosen by Rust. |
 | `lib/plugins/portable_sync.dart` | 65 | The adapter watches account changes, cancels obsolete subscriptions and passes workspace, timer and setting snapshots to Rust. It maps returned writes to the current device handles and awaits storage. |
 | `lib/plugins/quiet.dart` | 3 | Localized settings and the incoming-rule SDK callback. Rust supplies the quiet categories and determines whether to mute. |
