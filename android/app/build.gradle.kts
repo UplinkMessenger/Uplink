@@ -104,6 +104,9 @@ val coreForTests = tasks.register<Exec>("coreForTests") {
 tasks.withType<Test>().configureEach {
     dependsOn(coreForTests)
     val built = file("../../native/core/target/quick").path
+    // A new Rust library can change test results even when the Kotlin classes are identical.
+    inputs.file(file(built).resolve(System.mapLibraryName("uplink_core")))
+    inputs.property("testHub", providers.environmentVariable("GHOST_TEST_HUB").orElse(""))
     systemProperty("java.library.path", built)
     systemProperty("uplink.core", built)
 }
