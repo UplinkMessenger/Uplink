@@ -485,11 +485,11 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     final bytes = parse?.canonical;
     if (bytes == null) return;
     final sha = _authorForm!.check.sha256!;
-    final plan = core.authorProbe(
+    final plan = core.authorProbe((
       loaded: _pack != null, identity: _api.signer != null, other: _serverOther,
       value: _version.text, previous: _checkedVersion, hash: sha, checkedHash: _checkedSha,
       refusal: _check?.code, incomplete: _checkWasIncomplete, clean: parse!.errors.isEmpty, force: force,
-    );
+    ));
     if (plan == null) return;
     _checkedVersion = plan.version;
     _checkedSha = sha;

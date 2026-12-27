@@ -280,11 +280,11 @@ class _TldrGridState extends State<_TldrGrid> {
 
   void _options(TldrSlot slot) {
     final layout = widget.layout;
-    final controls = core.tileControls(
+    final controls = core.tileControls((
       stacked: _stacked, rtl: _rtl, index: layout.slots.indexOf(slot), count: layout.slots.length,
       x: slot.x, y: slot.y, width: slot.w, height: slot.h, minWidth: _minWidth,
       minHeight: slot.id.minimum, maxHeight: TldrLayout.maxHeight,
-    );
+    ));
     void apply(TldrLayout next) {
       if (mounted && widget.layout == layout) widget.onChanged?.call(next);
     }

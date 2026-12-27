@@ -194,11 +194,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// The address shown first: the wallet's on its first network.
   String? get _firstAddress => wallet.chains.isEmpty ? null : wallet.addressOn(wallet.chains.first);
 
-  core.WalletDisplay get _display => core.walletDisplay(
+  core.WalletDisplay get _display => core.walletDisplay((
     chains: [for (final chain in wallet.chains) chain.id], deposit: _depositOn?.id,
     own: wallet.usingOwn, loaded: wallet.loaded, onChain: Me.instance.chain != null, spends: StardustHere.spends,
     locked: Me.instance.locked?.n ?? 0, waiting: Me.instance.chain?.locked ?? 0,
-  );
+  ));
 
   bool get _test => _display.test;
 

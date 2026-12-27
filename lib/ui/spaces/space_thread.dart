@@ -176,11 +176,11 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
     final replies = widget.room.threadOf(widget.root.id);
     final going = _going.length;
     final editing = _composer.currentState?.editing;
-    final plan = core.pageThread(
+    final plan = core.pageThread((
       previous: _had, going: going, replies: replies.length, last: replies.lastOrNull?.from, me: widget.room.me,
       editing: editing?.id, ids: [if (editing != null) for (final m in replies) m.id],
       foot: _scroll.hasClients && ThreadList.atFoot(_scroll),
-    );
+    ));
     _had = plan.count;
     if (plan.stopEditing) _composer.currentState?.stopEditing();
     if (plan.follow && _scroll.hasClients) ThreadList.follow(_scroll, this);

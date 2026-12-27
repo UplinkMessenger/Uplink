@@ -3859,7 +3859,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       return (id: message.from, name: message.name, at: message.at);
     }
 
-    final people = core.gatheringMentions(
+    final people = core.gatheringMentions((
       me: room.me, username: room.username, members: spacePeopleByRole(room).values.expand((l) => l).toList(),
       writers: room.messages.map(writer).toList(), circle: spaceCircleMembers(room, seen: seen).toList(),
       banned: room.roster.banned.toList(),
@@ -3868,7 +3868,7 @@ class SpaceComposerState extends State<SpaceComposer> {
         for (final e in room.present.entries) (id: e.key, username: e.value.username, here: true),
       ],
       assistants: Assistant.hosted.map(assistant).toList(),
-    );
+    ));
     return [
       for (final person in people)
         if (person.assistant case final i?)
@@ -4199,11 +4199,11 @@ class SpaceComposerState extends State<SpaceComposer> {
     final canPick = offers(core.ChatButton.attach) && FilePlatform.canPickPictures;
     final polls = offers(core.ChatButton.poll);
     final add = _editing == null ? _plusAction(canPick, polls: polls) : null;
-    final actions = core.pageComposer(
+    final actions = core.pageComposer((
       text: _text.text, editing: _editing != null, files: _editing?.files.isNotEmpty ?? false, picked: _picked.isNotEmpty,
       waiting: waiting, command: _command, later: offers(core.ChatButton.later), polls: polls, pick: canPick,
       images: canPick && mcpImagesEnabled(context),
-    );
+    ));
     final buttons = composerButtons(
       t,
       onVault: offers(core.ChatButton.vault) ? () {

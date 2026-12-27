@@ -242,13 +242,13 @@ _Ghost _ghostOf(ProfileSubject who) {
   final buddy = (who.id.isNotEmpty ? buddies.byId(who.id) : null) ?? byName();
   final here = who.id.isNotEmpty ? who.room?.present[who.id] : null;
   final mine = Me.instance;
-  final profile = core.screenCard(
+  final profile = core.screenCard((
     id: who.id, user: user, name: who.name, owner: Net.instance.id, roomOwner: who.room?.me,
     mine: (id: '', name: mine.shownName, username: mine.username, status: mine.status, dressed: false),
     buddy: buddy == null ? null : (id: buddy.id, name: buddy.shown, username: buddy.username, status: buddy.status, dressed: !buddy.cosmetics.isEmpty),
     present: here == null ? null : (id: here.id, name: here.name, username: here.username, status: here.status, dressed: false),
     previous: who.room?.usernames[who.id],
-  );
+  ));
   return _Ghost(
     buttons: core.screenCardButtons(
       me: profile.me, state: buddy?.state, user: profile.username.isNotEmpty, named: mine.username != null,

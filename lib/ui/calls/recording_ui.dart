@@ -395,10 +395,10 @@ class RecordingsScreen extends StatelessWidget implements UsagePage {
     final index = core.pageItem([for (final c in channels) c.seed], r.seed);
     final space = index == null ? null : channels[index];
     final room = space == null ? null : Voice.instance.hangoutFor(space);
-    final actions = core.controlsRecording(
+    final actions = core.controlsRecording((
       space: r.space, iso: r.at.toIso8601String(), video: r.video, people: r.people.length, words: CallScribe.instance.of(r) != null,
       scribe: ScribePlugin.onFor(r), working: CallScribe.instance.working.containsKey(r.id), writable: room?.mayWrite ?? false,
-    );
+    ));
     final name = actions.file;
     showChoices(context, title: r.space.isEmpty ? 'Recording' : r.space, choices: [
       // Every voice a track of the timeline and a strip of the mixer, to play and mix again (lib/voice/recording_playback.dart).
@@ -450,10 +450,10 @@ class TranscriptScreen extends StatelessWidget implements UsagePage {
     final index = core.pageItem([for (final c in channels) c.seed], r.seed);
     final space = index == null ? null : channels[index];
     final room = space == null ? null : Voice.instance.hangoutFor(space);
-    final actions = core.controlsRecording(
+    final actions = core.controlsRecording((
       space: r.space, iso: r.at.toIso8601String(), video: r.video, people: r.people.length, words: words != null,
       scribe: false, working: false, writable: room?.mayWrite ?? false,
-    );
+    ));
     return GhostPage(
       title: 'Words',
       actions: [

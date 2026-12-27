@@ -96,10 +96,10 @@ class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
     final here = core.circleMayAnswer(
       config: AssistantCircle(assistant).reader(c), me: me, device: ClaudeHost.of(assistant).deviceNow, agents: true, key: key != null,
     );
-    final access = core.screenAssistantAccess(
+    final access = core.screenAssistantAccess((
       read: _read, answerer: answerer, me: me, edit: edit, web: PlatformInfo.isWeb,
       here: here, computer: ClaudeFixer.canHere, owner: c.manifest.ownerId,
-    );
+    ));
     final where = AssistantCircle(assistant).hostNameOf(c);
     final model = AssistantCircle(assistant).modelOf(c);
     final everyone = c.manifest.everyone.contains(AssistantCircle(assistant).permission);

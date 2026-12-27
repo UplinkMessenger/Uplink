@@ -303,7 +303,9 @@ void main() {
 
     testWidgets('whoever mutes, deafens or leaves the call this device is in is marked so', (tester) async {
       final circle = _circle('6', 'Night Owls', [_space('6', 0, 'Lounge', kind: SpaceKind.voice)]);
-      final route = await _device(FakeHub(), [circle]);
+      // Use a settled empty room on the same core as the circle. While
+      // history is pending the drawer deliberately shows placeholders.
+      final route = await _device(FakeHub(), [circle], sharedRooms: true);
       final channel = circle.channels.single;
       final me = Voice.instance.me!;
       Circles.instance.noteSeen(circle, {'sam': 'Sam'});

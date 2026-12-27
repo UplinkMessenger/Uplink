@@ -1593,13 +1593,13 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                     final m = session.members[id];
                     final friend = _callFriend(m?.username);
                     final room = v.hangoutFor(session.channel);
-                    final actions = core.controlsPerson(
+                    final actions = core.controlsPerson((
                       me: me, present: m != null, username: m?.username != null, state: friend?.state,
                       pinnable: CallPin.canPin(session, id), pinned: CallPin.inCall(session) == id,
                       stage: room?.stage ?? false, manage: room?.canManage ?? false, outranks: room?.roster.outranks(room.me, id) ?? false,
                       muted: room?.mutedForAll(id) ?? false, mayMute: room?.canMuteForAll(id) ?? false,
                       video: session.video, screen: session.screen, camera: RtcMedia.choosesCamera,
-                    );
+                    ));
                     final gone = actions.gone;
                     return Padding(
                       padding: EdgeInsets.all(t.space(4)),

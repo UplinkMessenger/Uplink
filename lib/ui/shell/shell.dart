@@ -909,11 +909,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final returning = core.pageReturning(Account.instance.signedIn, AppState.of(context).choice(changelogSeenKey, '').isNotEmpty);
       await showWhatsNewIfUpdated(context);
       if (!mounted) return;
-      final intro = core.pageIntro(
+      final intro = core.pageIntro((
         returning: returning, started: Me.instance.started, ended: Account.instance.ended, phone: Sms.followsPhone,
         locked: AppLock.instance.locked, calling: Voice.instance.session != null, current: ModalRoute.of(context)?.isCurrent == true,
         resumed: WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-      );
+      ));
       if (intro == core.PageIntro.stop) return;
       if (intro == core.PageIntro.show) {
         await showYourCallsign(Navigator.of(context, rootNavigator: true), once: true);
