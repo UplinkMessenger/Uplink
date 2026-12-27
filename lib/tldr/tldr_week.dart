@@ -375,7 +375,7 @@ class _WeekSources {
       for (final v in voice.channels) (v, null),
     ];
     for (final i in core.recapWeekRooms([
-      for (final (v, c) in rooms) (seed: v.seed, reachable: c != null || v.circle == null, state: RecapAccess.spaceState(v)),
+      for (final (v, c) in rooms) (seed: v.seed, resolved: c != null, grouped: v.circle != null, state: RecapAccess.spaceState(v)),
     ])) {
       space(rooms[i].$1, rooms[i].$2);
     }

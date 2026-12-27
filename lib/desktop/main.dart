@@ -225,17 +225,20 @@ Future<void> _startDesktop({
   // username of its own takes the phone's identity once, as it always did.
   final paired = await store.load() != null;
   final ownDir = Directory('${store.dir.path}/own');
-  final adopted = paired && DeskOwnCalls.adoptedIn(ownDir);
+  final core.DeskProfileOrigin origin = (
+    adoption: paired ? DeskOwnCalls.adoptedIn(ownDir) : null,
+    review: const bool.fromEnvironment('UPLINK_REVIEW'),
+    mac: PlatformInfo.isMacOS,
+    vault: store.keychain,
+    defaultDir: store.dir.path == DeskStore.defaultDir().path,
+  );
+  var opening = core.deskOpening(origin, null);
   ReviewSync? review;
-  if (core.deskReviewAllowed(
-    review: const bool.fromEnvironment('UPLINK_REVIEW'), mac: PlatformInfo.isMacOS,
-    adopted: adopted, vault: store.keychain, defaultDir: store.dir.path == DeskStore.defaultDir().path,
-  )) {
+  if (opening.prepareReview) {
     review = ReviewSync(store.dir);
     await review.prepare(() => keptDir('spaces'));
   }
-  var alone = false;
-  if (!adopted) {
+  if (opening.source == core.DeskProfileSource.inspect) {
     final mine = StandaloneCalls(Directory('${store.dir.path}/standalone'), keychain: store.keychain, updates: calls);
     try {
       await mine.loadAgain();
@@ -247,12 +250,12 @@ Future<void> _startDesktop({
     }
     // A worker makes a long record ([StandaloneCalls]), and a quit asked for meanwhile would leave it unwritten.
     MacQuit.also(mine.flushed);
-    final named = '${(await mine.invokeMethod<Map>('prefs'))?['me_username'] ?? ''}'.isNotEmpty;
-    if (core.computerAlone(linked: paired, adopted: adopted, named: named)) {
-      alone = true;
-      Sms.calls = paired ? DeskTexts(mine, calls) : mine;
+    final username = '${(await mine.invokeMethod<Map>('prefs'))?['me_username'] ?? ''}';
+    opening = core.deskOpening(origin, username);
+    if (opening.source == core.DeskProfileSource.local) {
+      Sms.calls = opening.phoneTexts ? DeskTexts(mine, calls) : mine;
       Sms.standalone = true;
-      Sms.phoneTexts = paired;
+      Sms.phoneTexts = opening.phoneTexts;
     }
   }
   // Where a voice message the Mac is playing has got to, told to the screens as the phone tells its own.
@@ -260,11 +263,12 @@ Future<void> _startDesktop({
   // Paired, and the phone has handed over its identity (lib/desktop/own_calls.dart):
   // friends by username and the routes are this computer's own, texts the phone's.
   DeskOwnCalls? own;
-  if (adopted) {
+  if (opening.source == core.DeskProfileSource.adopted) {
     own = DeskOwnCalls(calls, ownDir, keychain: store.keychain);
     if (!await own.load()) return runApp(StoreUnreadableNotice.of(own.shut, device: 'computer'));
     MacQuit.also(own.chats.settled);
   }
+  final alone = opening.source == core.DeskProfileSource.local;
   if (!alone) Sms.calls = own ?? calls;
   // The look, for the launch splash (lib/desktop/ui/launch_splash.dart): it shows while the app looks for an update
   // and loads, in the window the Mac's and Windows' halves have
@@ -372,7 +376,9 @@ Future<VoidCallback> startDesktopServices(
         Keys.instance.start(state);
       case core.DeskBoot.lists:
         ChatLinks.instance.app = state;
-        KeptLists.instance.shares = (key) => key == ChatLinks.key || state.choice('acct_address', '').isNotEmpty;
+        KeptLists.instance.shares = (key) => core.deskShareList(
+          key: key, links: ChatLinks.key, account: state.choice('acct_address', ''),
+        );
         KeptLists.instance.app = state;
     }
   }
@@ -516,18 +522,27 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       if (own == null) {
         say('asking');
         final h = await Sms.instance.handover(const {});
-        if (!core.deskHandoverReady('${h['scalar'] ?? ''}')) {
+        final acceptance = core.deskAcceptIdentity('${h['scalar'] ?? ''}');
+        if (acceptance == null) {
           say('failed', 'Your phone didn\'t hand over who you are.');
           return;
         }
-        await DeskOwnCalls.adopt(ownDir, h, keychain: keychain);
-        // Who this is goes with the identity: the same username, name and line as the phone.
-        _takeMe(state, h['me']);
-        state.set(Account.desktopSyncKey, 'account');
-        say('done');
-        // Written before the app closes: they were lost with it, and this computer came back with no username.
-        await Sms.instance.prefsWritten();
-        await restartApp(relaunch: relaunch);
+        for (final action in acceptance.steps) {
+          switch (action) {
+            case core.DeskHandoverAction.identity:
+              await DeskOwnCalls.adopt(ownDir, h, keychain: keychain);
+            case core.DeskHandoverAction.profile:
+              _takeMe(state, h['me']);
+            case core.DeskHandoverAction.sync:
+              state.set(acceptance.sync.name, acceptance.sync.value);
+            case core.DeskHandoverAction.done:
+              say('done');
+            case core.DeskHandoverAction.flush:
+              await Sms.instance.prefsWritten();
+            case core.DeskHandoverAction.restart:
+              await restartApp(relaunch: relaunch);
+          }
+        }
         return;
       }
       // What this computer stood at before: the friends it knew, and whether it held the account's key for copies.

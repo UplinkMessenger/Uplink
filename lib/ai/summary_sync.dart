@@ -68,7 +68,7 @@ class SummarySync extends ChangeNotifier {
   @visibleForTesting
   static int debugKeys = 0;
 
-  static final _kind = core.recapLocalSettings().batch;
+  static final _kind = SummaryKind.settings.batch;
   static final desktopGrace = Duration(milliseconds: core.recapLimits().grace);
   final bool desktop;
   late final _preferences = core.recapPreferences(desktop);
@@ -233,6 +233,20 @@ class SummarySync extends ChangeNotifier {
     });
   }
 
+  /// The unread list can use either source. Keep the text on this side and
+  /// supply the core only the facts it needs to decide whether to display it.
+  ({core.RecapUnreadPlan plan, String? answer}) unread(String? id, core.RecapUnreadInput input) {
+    final row = id == null ? null : _rows[id];
+    final plan = core.recapUnreadView(
+      input: input, digest: id != null,
+      cache: row == null ? null : (
+        current: _current, model: _sameModel, receiving: _mailbox?.receiving == true,
+        kind: row.kind, received: row.received, answered: row.answer != null,
+      ),
+    );
+    return (plan: plan, answer: plan.display ? row?.answer : null);
+  }
+
   String? _answer(SummaryKind kind, String id, {required bool remote}) {
     final row = _rows[id];
     if (row == null) return null;
@@ -288,10 +302,10 @@ class SummarySync extends ChangeNotifier {
     if (wanted?.call() == false) return null;
     _refresh();
     final id = ++_next, session = _session;
-    final language = SummaryLanguage.code;
+    final language = kind.outputCode;
     // A change of producer invalidates the answer, but the original ticket
     // still has to be settled so callers can advance to the new producer.
-    bool current() => _sameModel && core.recapCompatible(kind == SummaryKind.actions, SummaryLanguage.code == language) && (wanted?.call() ?? true);
+    bool current() => _sameModel && kind.outputCode == language && (wanted?.call() ?? true);
     final request = _Waiting(key(kind, text), task, generate, current);
     _requests[id] = request;
     try {

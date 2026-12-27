@@ -38,7 +38,7 @@ class Summaries extends ChangeNotifier {
   /// The most messages of a chat a summary reads, its newest: older ones are never sent to be summed up, here, on
   /// TL;DR or by Summarize.
   static final most = _settings.most;
-  static final _settings = core.recapLocalSettings();
+  static final _settings = SummaryKind.settings;
 
   /// The person's choice, on unless they turned it off.
   static bool chosen(AppState app) => app.flag('summaries', fallback: true);
@@ -46,8 +46,12 @@ class Summaries extends ChangeNotifier {
   /// [c] is never summed up unasked, in the list or on TL;DR: muted, or with someone blocked (GMFB-173, Matt,
   /// 2026-12-12: "it should ignore ignored messages"). Summarize pressed in the conversation itself still works.
   static bool ignored(Conversation c) => core.recapIgnore(
-    muted: c.muted, blocked: c.blocked, people: [if (c.people.length == 1) Buddies.instance.isBlockedAddress(c.people.first.address)],
+    muted: c.muted, blocked: c.blocked, people: _people(c),
   );
+
+  static List<bool> _people(Conversation c) => [
+    if (c.people.length == 1) Buddies.instance.isBlockedAddress(c.people.first.address),
+  ];
 
   /// Check the local model on startup and prepare Android's model if needed.
   Future<void> start(AppState app) async {
@@ -98,15 +102,11 @@ class Summaries extends ChangeNotifier {
 
   ({core.RecapUnreadPlan plan, String? answer}) _plan(Conversation c, AppState app) {
     final input = _inputs[c.id];
-    final key = input?.key;
-    final sync = SummarySync.instance;
-    final saved = key == null ? null : sync.byKey(SummaryKind.conversation, key) ?? sync.cached(SummaryKind.conversation, key);
-    final plan = core.recapUnreadPlan((
-      unread: c.unread, ignored: ignored(c), enabled: chosen(app), front: SummaryPacer.instance.mayRunAutomatic,
+    return SummarySync.instance.unread(input?.key, (
+      unread: c.unread, muted: c.muted, blocked: c.blocked, people: _people(c),
+      enabled: chosen(app), front: SummaryPacer.instance.mayRunAutomatic, status: status,
       newest: c.date.millisecondsSinceEpoch, held: input?.at, reading: _reading[c.id]?.date == c.date,
-      digest: key != null, saved: saved != null, available: status == 'available',
     ));
-    return (plan: plan, answer: plan.display ? saved : null);
   }
 
   /// Map summaries are on by default. Both the general switch and the

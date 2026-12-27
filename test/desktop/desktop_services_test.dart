@@ -237,6 +237,15 @@ void _session(_Profile profile) {
     ]);
     expect(KeptLists.instance.shares(ChatLinks.key), isTrue);
     expect(KeptLists.instance.shares('inbox_slack_pinned'), app.choice('acct_address', '').isNotEmpty);
+    final shares = KeptLists.instance.shares;
+    final previousAccount = app.choice('acct_address', '');
+    app.keep('acct_address', 'local-fixture');
+    expect(shares('inbox_slack_pinned'), isTrue);
+    app.keep('acct_address', '');
+    expect(shares('inbox_slack_pinned'), isFalse);
+    expect(shares(ChatLinks.key), isTrue);
+    expect(shares('${ChatLinks.key} '), isFalse);
+    app.keep('acct_address', previousAccount);
     expect(AppCore.of(app).signIns, same(CurlSync.instance));
     expect(HumanCheck.instance, isNotNull);
     expect(InboxNetwork.holding, HumanCheck.instance!.held);

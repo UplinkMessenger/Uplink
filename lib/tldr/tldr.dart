@@ -58,12 +58,12 @@ class TldrScope {
   }
 
   String? get name => circle?.name ?? workspace?.name;
-  late final _keys = core.recapSources(community: key, raw: '', changes: const []);
+  late final _keys = core.recapSources(community: key, raw: '', edits: null);
   bool enabled(AppState app) => app.flag(_keys.enabled, fallback: false);
   void setEnabled(AppState app, bool on) => app.setFlag(_keys.enabled, on);
 
-  core.RecapSources _read(AppState app, [List<core.RecapVisibility> changes = const []]) =>
-      core.recapSources(community: key, raw: app.choice(_keys.hidden, '[]'), changes: changes);
+  core.RecapSources _read(AppState app, [core.RecapEdits? edits]) =>
+      core.recapSources(community: key, raw: app.choice(_keys.hidden, '[]'), edits: edits);
 }
 
 /// A choice in the Sources drawer, including conversations quiet today.
@@ -360,14 +360,13 @@ class TldrDay extends ChangeNotifier {
   void setSources(Map<String, bool> changes) {
     final community = scope;
     if (_gone || community == null) return;
-    // Keep exclusions for temporarily muted or unavailable sources.
-    final update = community._read(app, [
-      for (final s in sources)
-        if (changes[s.id] case final selected?) (id: s.id, shown: selected),
-    ]);
-    final next = update.ids.toSet();
-    if (setEquals(next, _hidden)) return;
-    _hidden = next;
+    final update = community._read(app, (
+      known: [for (final s in sources) s.id],
+      previous: _hidden.toList(),
+      choices: [for (final e in changes.entries) (id: e.key, shown: e.value)],
+    ));
+    if (!update.changed) return;
+    _hidden = update.ids.toSet();
     app.keep(update.hidden, update.raw);
     _count(force: true);
   }
@@ -1104,18 +1103,19 @@ class TldrDay extends ChangeNotifier {
     return out;
   }
 
-  static bool _allowedSpace(VoiceChannel s) => RecapAccess.space(s);
-
   /// The cards of the circles, each with every space of it that was written in.
   List<TldrCard> _circleCards(DateTime from) {
     final out = <TldrCard>[];
     final circles = Circles.instance.all.toList();
     final events = <TldrEvent>[];
+    final channels = [for (final circle in circles) circle.channels.toList(growable: false)];
+    final readable = core.recapCircleRooms([
+      for (final list in channels) list.map(RecapAccess.spaceState).toList(),
+    ]);
     final rooms = [
-      for (final circle in circles) [
-        for (final v in circle.channels)
-          if (_allowedSpace(v))
-            if (_space(v, from) case final said when said.last != null && said.lines.isNotEmpty) (v, said),
+      for (final (i, picks) in readable.indexed) [
+        for (final v in picks.map((index) => channels[i][index]))
+          if (_space(v, from) case final said when said.last != null && said.lines.isNotEmpty) (v, said),
       ],
     ];
     final groups = core.recapGroups([

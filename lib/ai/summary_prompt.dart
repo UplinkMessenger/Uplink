@@ -10,7 +10,12 @@ enum SummaryKind {
   chatMap,
   actions;
 
-  bool get isRecap => this == tldr || this == chatMap || this == actions;
+  static final settings = core.recapLocalSettings();
+  static final _policies = {for (final policy in settings.kinds) policy.name: policy};
+  bool get isRecap => _policies[name]!.recap;
+
+  /// Only changes which affect this kind of answer retire an in-flight request.
+  String get outputCode => _policies[name]!.localized ? SummaryLanguage.code : '';
 
   static String get _language => Words.languages[SummaryLanguage.code] ?? '';
   static String get briefDashboard => core.recapShortPrompt(SummaryLanguage.code, _language);

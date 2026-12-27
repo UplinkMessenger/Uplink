@@ -100,12 +100,18 @@ class PairingAttempt {
   bool theirs = false;
   String? error;
 
-  bool _advance(core.PairGesture action) {
-    final next = core.pairPrompt(phase: phase, mine: mine, theirs: theirs, action: action);
-    if (next == null) return false;
+  core.PairPrompt get _prompt => (phase: phase, mine: mine, theirs: theirs);
+
+  void _show(core.PairPrompt next) {
     phase = next.phase;
     mine = next.mine;
     theirs = next.theirs;
+  }
+
+  bool _advance(core.PairGesture action) {
+    final next = core.pairPrompt(phase: phase, mine: mine, theirs: theirs, action: action);
+    if (next == null) return false;
+    _show(next);
     return true;
   }
 
@@ -301,19 +307,26 @@ class PhoneLink extends ChangeNotifier {
 
   bool _current(int gen, PairedPhone target) => !_disposed && !_isUnpairing && gen == _pairingGen && identical(phone, target);
 
-  core.PairLook _plan() {
-    final remembered = phone?.host != null && phone?.port != null ? Peer(phone!.host!, phone!.port!) : null;
+  ({Uint8List? key, core.PairRoute route}) get _target {
     final offer = _pairing ? attempt!.offer : null;
-    return core.pairLook(
-      previous: _backoff, now: DateTime.now().microsecondsSinceEpoch,
-      interval: lookEvery.inMicroseconds, upgrade: upgradeEvery.inMicroseconds,
+    return (
       key: offer?.secret ?? phone?.key,
       route: (
         how: offer?.mode ?? phone?.mode ?? 'both',
         relay: offer?.relay ?? phone?.relay ?? '', refused: offer == null && refused,
         live: _session?.live == true ? _session!.transport.via : '',
-        held: _relay?.url, closed: _relay?.closed == true,
+        held: _relay?.url, closed: _relay?.closed == true, joined: _relay?.joined == true, peer: _relay?.peer == true,
       ),
+    );
+  }
+
+  core.PairLook _plan() {
+    final remembered = phone?.host != null && phone?.port != null ? Peer(phone!.host!, phone!.port!) : null;
+    final target = _target;
+    return core.pairLook(
+      previous: _backoff, now: DateTime.now().microsecondsSinceEpoch,
+      interval: lookEvery.inMicroseconds, upgrade: upgradeEvery.inMicroseconds,
+      key: target.key, route: target.route,
       hosts: (
         given: given.map((p) => p.toString()).toList(), remembered: remembered?.toString(),
         found: [for (final p in finder?.current ?? const <Peer>[]) p.toString()],
@@ -339,10 +352,18 @@ class PhoneLink extends ChangeNotifier {
       _backoff = plan.next;
       _holdRelay(plan);
       if (plan.local.isNotEmpty && await _tryLocal(plan.local)) return;
-      if (!plan.tryRelay || _disposed || _isUnpairing) return;
-      // The pairing or mode can change while waiting for a local socket.
-      final fallback = plan.local.isEmpty ? plan : _plan();
-      if (fallback.tryRelay && fallback.url == _relay?.url) await _tryRelay();
+      if (_disposed || _isUnpairing) return;
+      switch (plan.fallback) {
+        case core.PairFallback.skip:
+          return;
+        case core.PairFallback.recheck:
+          // The pairing or mode may have changed while the TCP socket opened.
+          final target = _target;
+          if (!core.pairLinkFallback(target.key, target.route)) return;
+        case core.PairFallback.open:
+          break;
+      }
+      if (_relay case final relay?) await _tryRelay(relay);
     } finally {
       _looking = false;
       if (_lookAgain) {
@@ -410,14 +431,14 @@ class PhoneLink extends ChangeNotifier {
   Future<bool> _tryLocal(List<core.PairPeer> candidates) async {
     final started = Stopwatch()..start();
     for (final peer in candidates) {
+      final client = _client;
       final budget = core.pairTimeout(
-        pairing: _pairing, live: _session?.live == true, joined: _relay?.joined == true, peer: _relay?.peer == true,
+        pairing: client.pairing, live: _session?.live == true, joined: _relay?.joined == true, peer: _relay?.peer == true,
         elapsed: started.elapsedMicroseconds, connect: connectTimeout.inMicroseconds, hello: helloTimeout.inMicroseconds,
       );
-      if (budget == null) return false;
-      if (_disposed || !_client.dial) return false;
+      if (budget == null || _disposed || !client.dial) return false;
       final gen = _pairingGen;
-      final wasPairing = _pairing;
+      final wasPairing = client.pairing;
       final expectedPhone = phone;
       try {
         final transport = await TcpTransport.connect(peer.host, peer.port, timeout: Duration(microseconds: budget.connect));
@@ -440,9 +461,7 @@ class PhoneLink extends ChangeNotifier {
   }
 
   /// Opens a session through the relay, once this side has joined the channel and the phone is on it too.
-  Future<bool> _tryRelay() async {
-    final relay = _relay;
-    if (relay == null || !relay.joined || !relay.peer) return false;
+  Future<void> _tryRelay(RelaySocket relay) async {
     final gen = _pairingGen;
     final wasPairing = _pairing;
     final expectedPhone = phone;
@@ -450,20 +469,16 @@ class PhoneLink extends ChangeNotifier {
       final session = await _open(relay.transport());
       if (!_admission(gen, wasPairing, expectedPhone).adopt) {
         await session.close();
-        return false;
+        return;
       }
       _adopt(session, null);
-      return true;
     } on LinkRefused catch (e) {
       // Only the phone holds the channel's token with this Mac: it is the phone saying the pairing is gone.
       if (_admission(gen, wasPairing, expectedPhone, refusal: e.why).refused) {
         refused = true;
         _changed();
       }
-      return false;
-    } catch (_) {
-      return false;
-    }
+    } catch (_) {}
   }
 
   /// Makes [session] the connection in use, in place of any before it (which is told goodbye). In a pairing it
@@ -478,40 +493,14 @@ class PhoneLink extends ChangeNotifier {
     refused = false;
     session.events.listen((e) => _onEvent(session, e.name, e.args));
     session.done.then((_) => _ended(session));
-    final pairing = _pairing;
-    final ready = core.pairWelcome(ready: session.readyJson, pairing: pairing, dirty: _modeDirty);
-    if (pairing) {
-      final a = attempt!;
-      a._advance(core.PairGesture.digits);
-      a.code = session.code;
-      a.phoneName = ready.name!;
-      if (ready.mode case final mode?) a.mode = mode;
-    } else {
-      final p = phone!;
-      if (ready.name case final name?) p.name = name;
-      if (peer != null) {
-        p.host = peer.host;
-        p.port = peer.port;
-      }
-      if (ready.announce) {
-        session.event('mode', {'mode': p.mode});
-        _modeDirty = false;
-      }
-      if (ready.mode case final mode?) p.mode = mode;
-      unawaited(_savePairing(p, _pairingGen));
-      connected.add(null);
-    }
-    _changed();
+    _applyLink(core.pairLinkReady(ready: session.readyJson, prompt: attempt?._prompt, dirty: _modeDirty), session, peer: peer);
   }
 
-  /// The connection in use closed: the phone is looked for again in a moment. One already replaced is ignored.
+  /// The connection in use closed. A session already replaced is ignored.
   void _ended(LinkSession session) {
     if (!identical(_session, session)) return;
     _session = null;
-    final a = attempt;
-    if (a != null && a._advance(core.PairGesture.lost)) a.code = null;
-    _changed();
-    if (!_disposed) Timer(Duration(milliseconds: pairTimers.retry), look);
+    _applyLink(core.pairLinkLost(attempt?._prompt), session);
   }
 
   Future<void> _ping() async {
@@ -529,37 +518,77 @@ class PhoneLink extends ChangeNotifier {
   /// Otherwise: unpaired and a change of mode are dealt with here, and anything else goes out on [events].
   void _onEvent(LinkSession session, String name, Map<String, dynamic> args) {
     if (!identical(_session, session)) return;
-    final a = attempt;
     final mode = args['mode'];
-    final action = core.pairNotice(
-      comparing: _client.comparing, event: name, how: mode is String ? mode : null, phone: phone != null, unpairing: _isUnpairing,
+    final update = core.pairLinkNotice(
+      prompt: attempt?._prompt, event: name, how: mode is String ? mode : null, phone: phone != null, unpairing: _isUnpairing,
     );
-    switch (action) {
-      case core.PairNotice.prompt:
-        _changed();
-      case core.PairNotice.offerMode:
-        a!.mode = mode as String;
-        _changed();
-      case core.PairNotice.confirmed:
-        a!._advance(core.PairGesture.confirmed);
-        _changed();
-      case core.PairNotice.cancel:
-        a!._advance(core.PairGesture.failed);
-        a.error = 'Pairing was cancelled on the phone.';
-        session.close();
-        _changed();
-      case core.PairNotice.forget:
-        unawaited(_remove(phone!, peer: true));
-      case core.PairNotice.changeMode:
-        final p = phone!;
-        p.mode = mode as String;
-        unawaited(_savePairing(p, _pairingGen));
-        _changed();
-        look();
-      case core.PairNotice.pass:
-        if (!events.isClosed) events.add((name: name, args: args));
-      case core.PairNotice.ignore:
-        return;
+    _applyLink(update, session, event: name, args: args);
+  }
+
+  /// The session that produced an effect can be replaced by a listener.
+  /// Capture the handles here and recheck their generation after any timer.
+  void _applyLink(core.PairLinkUpdate update, LinkSession? session, {Peer? peer, String? event, Map<String, dynamic>? args}) {
+    final target = phone;
+    final wizard = attempt;
+    if (update.prompt case final next?) wizard!._show(next);
+    for (final effect in update.effects) {
+      switch (effect) {
+        case core.PairLinkOp.digits:
+          final a = wizard!;
+          a.code = session!.code;
+          a.phoneName = update.name!;
+          if (update.mode case final mode?) a.mode = mode;
+        case core.PairLinkOp.remember:
+          final p = target!;
+          if (update.name case final name?) p.name = name;
+          if (peer != null) {
+            p.host = peer.host;
+            p.port = peer.port;
+          }
+          if (update.mode case final mode?) p.mode = mode;
+        case core.PairLinkOp.announce:
+          unawaited(session!.event('mode', {'mode': update.mode ?? target!.mode}));
+        case core.PairLinkOp.clean:
+          _modeDirty = false;
+        case core.PairLinkOp.deferMode:
+          _modeDirty = true;
+        case core.PairLinkOp.persist:
+          unawaited(_savePairing(target!, _pairingGen));
+        case core.PairLinkOp.connected:
+          connected.add(null);
+        case core.PairLinkOp.notify:
+          _changed();
+        case core.PairLinkOp.offer:
+          wizard!.mode = update.mode!;
+        case core.PairLinkOp.cancelled:
+          wizard!.error = 'Pairing was cancelled on the phone.';
+        case core.PairLinkOp.close:
+          unawaited(session!.close());
+        case core.PairLinkOp.forget:
+          unawaited(_remove(target!, peer: true));
+        case core.PairLinkOp.forward:
+          if (!events.isClosed) events.add((name: event!, args: args!));
+        case core.PairLinkOp.look:
+          unawaited(look());
+        case core.PairLinkOp.clearCode:
+          wizard!.code = null;
+        case core.PairLinkOp.retry:
+          if (!_disposed) Timer(Duration(milliseconds: pairTimers.retry), look);
+        case core.PairLinkOp.committed:
+          refused = false;
+          _modeDirty = false;
+          _unpairing = null;
+        case core.PairLinkOp.track:
+          Analytics.instance.capture(UsageEvent.devicePaired, {'mode': target!.mode, 'via': session!.transport.via});
+        case core.PairLinkOp.switchChannel:
+          final gen = _pairingGen;
+          final previous = session!;
+          _session = null;
+          Timer(Duration(milliseconds: pairTimers.switchOver), () async {
+            await previous.close();
+            if (!_disposed && gen == _pairingGen) look();
+          });
+      }
     }
   }
 
@@ -597,16 +626,10 @@ class PhoneLink extends ChangeNotifier {
   }
 
   /// Gives the pairing up from here: the phone is told where it is already showing the digits.
-  Future<void> cancelPairing() async {
+  Future<void> cancelPairing() {
     final a = attempt;
-    if (a == null) return;
-    final session = _session;
-    if (_client.comparing) await session?.event('cancel');
-    await _running?.pairCancel();
-    attempt = null;
-    await session?.close();
-    _changed();
-    look();
+    if (a == null) return Future.value();
+    return _release(core.pairCancelOrder(a.phase), _session);
   }
 
   /// The wizard has shown how the pairing ended.
@@ -634,27 +657,7 @@ class PhoneLink extends ChangeNotifier {
       return false;
     }
     if (_disposed || savedAt != _pairingGen || !identical(phone, p) || !identical(attempt, a)) return false;
-    refused = false;
-    _modeDirty = false;
-    _unpairing = null;
-    a._advance(core.PairGesture.saved);
-    _changed();
-    Analytics.instance.capture(UsageEvent.devicePaired, {'mode': p.mode, 'via': session.transport.via});
-    if (core.pairResume(session.transport.via, p.mode)) {
-      // Made over the local network: the connection goes on as the paired phone's, as the phone takes it to.
-      connected.add(null);
-      look();
-      return true;
-    }
-    // Made through the relay, on a channel that lasts ten minutes (or made locally for a pairing that is to use
-    // the relay alone): the connection is let go, a moment after "They match" has gone out on it, and the phone is
-    // connected to again as the paired phone it now is, on the pairing's own channel.
-    final gen = _pairingGen;
-    _session = null;
-    Timer(Duration(milliseconds: pairTimers.switchOver), () async {
-      await session.close();
-      if (!_disposed && gen == _pairingGen) look();
-    });
+    _applyLink(core.pairLinkPaired(prompt: a._prompt, via: session.transport.via, how: p.mode), session);
     return true;
   }
 
@@ -669,15 +672,7 @@ class PhoneLink extends ChangeNotifier {
     await _savePairing(p, gen, core.PairStoreReason.mode);
     if (!_current(gen, p)) return;
     final session = _session;
-    if (session != null && session.live) {
-      session.event('mode', {'mode': mode});
-      // A connection the new choice does not allow is let go.
-      if (core.pairMode(how: mode, via: session.transport.via).disconnect) session.close();
-    } else {
-      _modeDirty = true;
-    }
-    _changed();
-    look();
+    _applyLink(core.pairLinkMode(mode, session != null && session.live ? session.transport.via : null), session);
   }
 
   /// Unpairs from this side: the phone is told if it is reachable, the relay is told to forget the channel, and the
@@ -739,7 +734,7 @@ class PhoneLink extends ChangeNotifier {
       case core.PairRemoval.sayGoodbye:
         final (session, relay) = _detach();
         _discardPairing();
-        await _goodbye(p, session, relay);
+        await _release(order.goodbye, session, paired: p, relay: relay);
     }
   }
 
@@ -751,25 +746,39 @@ class PhoneLink extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> _goodbye(PairedPhone p, LinkSession? session, RelaySocket? relay) async {
-    // Tell the phone first so an over-relay goodbye is queued ahead of the relay's channel delete.
-    if (session != null && session.live) await session.event('unpaired');
+  /// Await control messages in order. Whether a specific transport is
+  /// still live must be rechecked after the preceding write.
+  Future<void> _release(List<core.PairReleaseOp> steps, LinkSession? session, {PairedPhone? paired, RelaySocket? relay}) async {
     final closing = <Future<void>>[];
-    if (relay != null) {
-      if (core.pairForgetChannel(key: p.key, how: p.mode, relay: p.relay, url: relay.url, temporary: relay.temp, closed: relay.closed)) {
-        closing.add(relay.forgetAndClose(timeout: helloTimeout));
-      } else {
-        closing.add(relay.close());
+    for (final step in steps) {
+      switch (step) {
+        case core.PairReleaseOp.cancel:
+          await session?.event('cancel');
+        case core.PairReleaseOp.dropOffer:
+          await _running?.pairCancel();
+          attempt = null;
+        case core.PairReleaseOp.close:
+          await session?.close();
+        case core.PairReleaseOp.notify:
+          _changed();
+        case core.PairReleaseOp.look:
+          unawaited(look());
+        case core.PairReleaseOp.tellPhone:
+          if (session != null && session.live) await session.event('unpaired');
+        case core.PairReleaseOp.releaseRelay:
+          if (relay == null) break;
+          final p = paired!;
+          final forget = core.pairForgetChannel(key: p.key, how: p.mode, relay: p.relay, url: relay.url, temporary: relay.temp, closed: relay.closed);
+          closing.add(forget ? relay.forgetAndClose(timeout: helloTimeout) : relay.close());
+        case core.PairReleaseOp.drainSession:
+          if (session != null) closing.add(_drain(session));
       }
     }
-    if (session != null) {
-      closing.add(() async {
-        if (session.live) {
-          await session.done.timeout(Duration(milliseconds: pairTimers.forget), onTimeout: () {});
-        }
-        await session.close();
-      }());
-    }
-    await Future.wait(closing);
+    if (closing.isNotEmpty) await Future.wait(closing);
+  }
+
+  Future<void> _drain(LinkSession session) async {
+    if (session.live) await session.done.timeout(Duration(milliseconds: pairTimers.forget), onTimeout: () {});
+    await session.close();
   }
 }

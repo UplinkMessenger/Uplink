@@ -19,12 +19,12 @@ abstract final class RecapAccess {
     deleted: false, hidden: false, held: false, scam: false, service: false, away: false,
   );
 
-  static bool space(VoiceChannel v) => core.recapOpenChat(spaceState(v));
+  static bool space(VoiceChannel v) => core.recapOpenRoom(spaceState(v));
 
-  static core.RecapChatState spaceState(VoiceChannel v) => (
-    muted: false, blocked: false, archived: Voice.instance.archived(v), snoozed: Snoozed.instance.hides(Snoozed.space(v.room)),
-    deleted: false, hidden: !v.hangout || v.blend && Circles.instance.blends.outOf(v.seed),
-    held: false, scam: false, service: false, away: false,
+  static core.RecapRoomAccess spaceState(VoiceChannel v) => (
+    hangout: v.hangout, archived: Voice.instance.archived(v),
+    snoozed: Snoozed.instance.hides(Snoozed.space(v.room)),
+    outside: v.blend ? Circles.instance.blends.outOf(v.seed) : null,
   );
 
   static bool linked(InboxNetwork n, InboxChat c, {bool hidden = false}) => core.recapOpenLinked(linkedState(n, c, hidden: hidden));
