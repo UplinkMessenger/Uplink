@@ -554,8 +554,9 @@ void main() {
   timedTest('sent again later and later: twenty seconds, then twice as long, five minutes at most', () async {
     await two(annIs: 'yes', benIs: 'yes');
     a.lost = true;
-    final start = clock.now();
     expect(await annsPhone.sendText(ben, 'are you there'), isTrue);
+    // From when a route took it, not from when it was written.
+    final start = clock.now();
     final times = <Duration>[];
     var had = 1;
     while (times.length < 6) {
