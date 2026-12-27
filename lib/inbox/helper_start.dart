@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show helperSealed;
 import 'package:uplink_crypto/crypto.dart';
 
 import '../platform_info.dart';
@@ -118,7 +119,10 @@ class HelperSeal {
       if (kept != null) return kept;
       for (final file in const ['session.json', 'sessions.json']) {
         final f = File('$dir/$file');
-        if (await f.exists() && isSealed(await f.readAsBytes())) return null;
+        if (await f.exists()) {
+          final head = await f.openRead(0, mark.length).expand((bytes) => bytes).toList();
+          if (isSealed(head)) return null;
+        }
       }
       final made = NetCrypto.randomBytes(32);
       await Sms.instance.secretKeep(_name(network), base64Encode(made));
@@ -144,10 +148,7 @@ class HelperSeal {
   /// The line that hands the helper its key.
   static String line(Uint8List key) => jsonEncode({'op': 'seal_key', 'key': base64Encode(key)});
 
-  static bool isSealed(List<int> data) {
-    final m = utf8.encode(mark);
-    return data.length >= m.length && listEquals(data.sublist(0, m.length), m);
-  }
+  static bool isSealed(List<int> data) => helperSealed(Uint8List.fromList(data.take(mark.length).toList()));
 
   /// Runs the helper at [binary] with its session in [dir], handing it [key] where there is one.
   static Future<Process> start(String binary, String dir, {Uint8List? key}) async {

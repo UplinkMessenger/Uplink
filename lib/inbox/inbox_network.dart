@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory;
 
 import '../app_state.dart';
 import '../chat/kept_lists.dart';
@@ -304,7 +305,7 @@ abstract class InboxNetwork extends ChangeNotifier {
     final held = heldIds;
     final key = '$stamp|${_raw('archived')}|${_raw('deleted')}|${_raw('blocked')}|${identityHashCode(held)}';
     if (key == _shownKey && _shown != null) return _shown!;
-    final gone = {...localList('archived'), ...localList('deleted'), ...localList('blocked'), ...held};
+    final gone = linkedExcluded(archived: _raw('archived'), deleted: _raw('deleted'), blocked: _raw('blocked'), held: held.toList()).toSet();
     _shownKey = key;
     return _shown = gone.isEmpty ? chats : [for (final c in chats) if (!gone.contains(c.id)) c];
   }
@@ -437,18 +438,21 @@ abstract class InboxNetwork extends ChangeNotifier {
   bool isBlocked(String chatId) => localList('blocked').contains(chatId);
 
   /// Everyone blocked, as Uplink knows them: [chatId] of the chat with them, and their name as it was.
-  List<({String id, String name})> get blockedPeople {
-    final names = _blockedNames;
-    return [for (final id in localList('blocked')) (id: id, name: names[id] ?? id)]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  }
+  List<({String id, String name})> get blockedPeople => [
+    for (final person in linkedBlockedPeople(_blocks)) (id: person.chat, name: person.name),
+  ];
 
-  /// The name each blocked person had when blocked, by chat id: kept apart, since a blocked chat is no longer listed.
-  Map<String, String> get _blockedNames {
-    try {
-      return (jsonDecode(listStore?.choice('inbox_${id}_blocked_names', '{}') ?? '{}') as Map).map((k, v) => MapEntry('$k', '$v'));
-    } catch (_) {
-      return {};
+  LinkedBlocks get _blocks => (who: _raw('blocked'), names: _raw('blocked_names'), seen: _raw('blocked_seen'));
+
+  void _saveBlocks(LinkedBlocks next, {bool fromNetwork = false}) {
+    final store = listStore;
+    if (store == null) return;
+    if (next.names != _raw('blocked_names')) store.set('inbox_${id}_blocked_names', next.names);
+    if (next.who != _raw('blocked')) {
+      store.set('inbox_${id}_blocked', next.who);
+      KeptLists.instance.changed();
     }
+    if (fromNetwork) store.keep('inbox_${id}_blocked_seen', next.seen);
   }
 
   /// Blocks the person [chatId] is with, or unblocks them ([on] false): on the network where it can, then in Uplink's
@@ -460,11 +464,7 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// Uplink's list alone: [chatId] in it or out, with the name to show.
   void keepBlocked(String chatId, {String? name, bool on = true}) {
-    final names = _blockedNames;
-    if (on && name != null && name.isNotEmpty) names[chatId] = name;
-    if (!on) names.remove(chatId);
-    listStore?.set('inbox_${id}_blocked_names', jsonEncode(names));
-    setLocal('blocked', chatId, on);
+    _saveBlocks(linkedKeepBlock(kept: _blocks, person: (chat: chatId, name: name ?? ''), on: on));
   }
 
   /// Makes Uplink's list the network's own as it is now, [there]: each blocked person with their name. [whole]: whether
@@ -475,15 +475,9 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// everyone out of Uplink's list; that list is the account's, and they were unblocked on its other devices too.
   @protected
   void takeBlocked(Map<String, String> there, {bool whole = true}) {
-    final key = 'inbox_${id}_blocked_seen';
-    final seen = {for (final s in (listStore?.choice(key, '') ?? '').split('\u001f')) if (s.isNotEmpty) s};
-    if (whole) {
-      for (final id in localList('blocked')) {
-        if (!there.containsKey(id) && seen.contains(id)) keepBlocked(id, on: false);
-      }
-    }
-    there.forEach((id, name) => keepBlocked(id, name: name));
-    listStore?.keep(key, (whole ? there.keys : {...seen, ...there.keys}).join('\u001f'));
+    _saveBlocks(linkedTakeBlocks(
+      kept: _blocks, people: [for (final e in there.entries) (chat: e.key, name: e.value)], whole: whole,
+    ), fromNetwork: true);
     notifyListeners();
   }
 
@@ -539,29 +533,16 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// A non-empty list asks the user to choose a particular server.
   Map<String, String> get lookupScopes => const {};
-  bool acceptsLookup(String query) => query.trim().length >= 2 && query.trim().length <= 100;
+  bool acceptsLookup(String query) => linkedAcceptsLookup(query);
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async => const [];
 
   /// The external directory must not override a local block or a held chat.
   /// Helpers return transient identities, never trusted contacts.
   List<InboxContact> lookupResults(Object? rows, {String? self}) {
-    final hidden = hiddenFromDirectory;
-    final found = <String, InboxContact>{};
-    for (final p in (rows as List? ?? const [])) {
-      if (p is! Map || p['bot'] == true) continue;
-      final who = (p['id'] ?? '').toString().trim();
-      if (who.isEmpty || who == self || hidden.contains(who)) continue;
-      final name = (p['name'] ?? '').toString().trim();
-      final handle = (p['handle'] ?? '').toString().trim().replaceFirst(RegExp(r'^@'), '');
-      final number = (p['number'] ?? '').toString().trim();
-      found[who] = InboxContact(
-        network: id, id: who, fromLookup: true,
-        name: name.isNotEmpty ? name : handle.isNotEmpty ? '@$handle' : number.isNotEmpty ? number : who,
-        handle: handle.isEmpty ? null : '@$handle', number: number.isEmpty ? null : number,
-      );
-      if (found.length >= 50) break;
-    }
-    return found.values.toList();
+    final found = linkedDirectory(rows: jsonEncode(rows), me: self, hidden: hiddenFromDirectory.toList());
+    return [
+      for (final p in found) InboxContact(network: id, id: p.id, fromLookup: true, name: p.name, handle: p.handle, number: p.number),
+    ];
   }
 
   /// Whether files can be sent here: pictures, videos, voice messages and other files.
@@ -637,7 +618,7 @@ abstract class InboxNetwork extends ChangeNotifier {
     final raw = _raw(what);
     final had = _lists[what];
     if (had != null && had.$1 == raw) return had.$2;
-    final set = Set<String>.unmodifiable(raw.split('\u001f').where((x) => x.isNotEmpty));
+    final set = Set<String>.unmodifiable(linkedList(raw));
     _lists[what] = (raw, set);
     return set;
   }
@@ -651,9 +632,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Puts [item] in the list [what], or takes it out, and saves. The items are kept as one string, joined by the unit
   /// separator (U+001F), which no id holds.
   void setLocal(String what, String item, bool on) {
-    final s = {...localList(what)};
-    on ? s.add(item) : s.remove(item);
-    listStore?.set('inbox_${id}_$what', s.join('\u001f'));
+    listStore?.set('inbox_${id}_$what', linkedListSet(kept: _raw(what), item: item, on: on));
     KeptLists.instance.changed();
   }
 

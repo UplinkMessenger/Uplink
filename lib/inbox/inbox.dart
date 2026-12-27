@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show LinkedAdapter, linkedAdapters, LinkedLaunch, linkedLaunch, linkedStartAfter, linkedStartDue, linkedSwitch, linkedSettled, linkedRetired;
 
 import '../app_state.dart';
 import '../claude/claude_network.dart';
@@ -43,19 +44,22 @@ class Inbox {
   // website or app does, which those networks forbid, and the rest need a helper program or a library the iPhone
   // build doesn't carry. Uplink's own chats, groups, circles and calls are the App Store app.
   static Inbox get instance => _instance ??= Inbox._(kIsWeb || StoreBuild.on ? const [] : [
-        Telegram(),
-        Bluesky(soon: true),
-        Mastodon(soon: true),
-        Signal(),
-        WhatsApp(),
-        Matrix(),
-        TeamsBridge(),
-        GoogleChatBridge(),
-        AccountHelper(messengerService),
-        AccountHelper(instagramService),
-        AccountHelper(discordService),
-        AccountHelper(xService),
-        AccountHelper(slackService),
+        for (final adapter in linkedAdapters())
+          switch (adapter) {
+            LinkedAdapter.telegram => Telegram(),
+            LinkedAdapter.bluesky => Bluesky(soon: true),
+            LinkedAdapter.mastodon => Mastodon(soon: true),
+            LinkedAdapter.signal => Signal(),
+            LinkedAdapter.whatsApp => WhatsApp(),
+            LinkedAdapter.matrix => Matrix(),
+            LinkedAdapter.teams => TeamsBridge(),
+            LinkedAdapter.googleChat => GoogleChatBridge(),
+            LinkedAdapter.messenger => AccountHelper(messengerService),
+            LinkedAdapter.instagram => AccountHelper(instagramService),
+            LinkedAdapter.discord => AccountHelper(discordService),
+            LinkedAdapter.twitter => AccountHelper(xService),
+            LinkedAdapter.slack => AccountHelper(slackService),
+          },
       ]);
 
   /// Stand-ins for a test of a screen; null puts the app's own back.
@@ -135,13 +139,13 @@ class Inbox {
       if (!n.soon) n.listStore = app;
     }
     // LinkedIn is no longer a network here: what it kept on this device (the sign-in, its chats) goes.
-    if (identical(this, _instance) && app.choice('inbox_on_linkedin', '').isNotEmpty) {
+    if (identical(this, _instance) && linkedRetired(linkedInService.id, app.choice('inbox_on_linkedin', ''))) {
       app.set('inbox_on_linkedin', '');
       unawaited(AccountHelper.forget(linkedInService));
     }
     // Only enabled networks take a slot. No adapter waits for another to connect.
     var slot = 0;
-    Duration stagger() => launchDelay + launchSpacing * (slot++).clamp(0, 4);
+    Duration stagger() => Duration(microseconds: linkedStartAfter(slot: slot++, delay: launchDelay.inMicroseconds, spacing: launchSpacing.inMicroseconds));
     await Future.wait([for (final n in networks) if (!n.soon) _startOne(n, app, stagger)]);
   }
 
@@ -150,26 +154,42 @@ class Inbox {
     await n.clearLeft(app);
     final key = 'inbox_on_${n.id}';
     final unset = !n.official && app.choice(key, '').isEmpty;
-    if (!n.official && app.choice(key, '') == 'off') return;
-    // A stored session predates connection switches. Never probe or launch
-    // an adapter to discover one. Re-read the switch after async disk I/O.
-    if (unset && n.helperName != null) {
+    LinkedLaunch decide([bool? kept]) => linkedLaunch(choice: app.choice(key, ''), official: n.official, helper: n.helperName != null, kept: kept);
+    if (n.listStore != app || _stops.containsKey(n)) return;
+    var next = decide();
+    if (next == LinkedLaunch.inspect) {
       final kept = await n.keptHere(app);
-      if (app.choice(key, '').isNotEmpty) return;
-      if (!kept) {
+      if (n.listStore != app || _stops.containsKey(n)) return;
+      next = decide(kept);
+    }
+    switch (next) {
+      case LinkedLaunch.skip:
+      case LinkedLaunch.inspect:
+        return;
+      case LinkedLaunch.keepOff:
         app.set(key, 'off');
         return;
-      }
-      app.set(key, 'on');
+      case LinkedLaunch.keepOn:
+        app.set(key, 'on');
+      case LinkedLaunch.start:
+        break;
     }
     final delay = stagger();
     if (delay > Duration.zero) {
       await Future<void>.delayed(delay);
-      if (n.listStore != app || _stops.containsKey(n) || (!n.official && app.choice(key, '') == 'off')) return;
-      if (n.state == InboxState.ready || n.state == InboxState.signingIn) return;
+      if (n.listStore != app || !linkedStartDue(
+        official: n.official, choice: app.choice(key, ''), stopping: _stops.containsKey(n),
+        started: n.state == InboxState.ready || n.state == InboxState.signingIn,
+      )) {
+        return;
+      }
     }
     await _launch(n, app);
-    if (unset && app.choice(key, '').isEmpty) app.set(key, (n.state == InboxState.ready || n.state == InboxState.signingIn) ? 'on' : 'off');
+    final settled = linkedSettled(
+      unset: unset, same: n.listStore == app, stopping: _stops.containsKey(n), choice: app.choice(key, ''),
+      started: n.state == InboxState.ready || n.state == InboxState.signingIn,
+    );
+    if (settled != null) app.set(key, settled);
   }
 
   final _launches = <InboxNetwork, Future<void>>{};
@@ -189,15 +209,17 @@ class Inbox {
   /// Where it is kept that the person switched network [id] off ([disable]), apart from the switch itself: the switch
   /// is also settled off by the app, at a device's first start, for every network it finds no session of ([_startOne]),
   /// and a sign-in synced from another device must not take that for the person's choice (lib/inbox/curl_sync.dart).
-  static String offByHandKey(String id) => 'inbox_off_$id';
+  static String offByHandKey(String id) => linkedSwitch(id, false).offKey;
 
   /// Switches a plugin network on and starts it, so it can be signed in to.
   Future<void> enable(InboxNetwork n) async {
     final store = n.listStore;
     if (n.soon || store == null) return;
     if (_stops.containsKey(n)) await _stops[n];
-    store.set('inbox_on_${n.id}', 'on');
-    store.set(offByHandKey(n.id), '');
+    if (store != n.listStore) return;
+    final choice = linkedSwitch(n.id, true);
+    store.set(choice.key, choice.on);
+    store.set(choice.offKey, choice.hand);
     await _launch(n, store);
     notifyChange();
   }
@@ -221,8 +243,11 @@ class Inbox {
       if (store!=null && await n.keptHere(store)) await n.signOut();
       n.disconnect();
     }
-    n.listStore?.set('inbox_on_${n.id}', 'off');
-    n.listStore?.set(offByHandKey(n.id), 'hand');
+    final choice = linkedSwitch(n.id, false);
+    if (store == n.listStore) {
+      store?.set(choice.key, choice.on);
+      store?.set(choice.offKey, choice.hand);
+    }
     try {
       await n.releaseRuntime();
     } finally {

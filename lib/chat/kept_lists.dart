@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:uplink_core/uplink_core.dart' show chatLinksJoined;
+import 'package:uplink_core/uplink_core.dart' show chatLinksJoined, linkedShared, linkedJoinList, linkedRecoverList;
 
 import '../app_state.dart';
 import '../inbox/chat_links.dart';
@@ -124,17 +124,13 @@ class KeptLists {
     return run;
   }
 
-  /// What parts the items of a list kept as one choice: the unit separator, which no id has in it.
-  static const _sep = '\u001f';
-
   /// Which of the `inbox_` lists this device keeps on the account and reads back: all of them, but on a computer that
   /// is in no account of its own only one person's linked chats ([ChatLinks.key]; GMFB-176, Matt, 2026-12-15). Every
   /// computer kept its others to itself: a chat pinned, archived or blocked on the phone was none of it on the computer.
   bool Function(String key) shares = (_) => true;
 
-  static final _list = RegExp(r'^inbox_[a-z0-9]+_(archived|deleted|blocked|pinned|muted|notspam|deleted_msg_.+)$');
-  bool _shared(String key) => shares(key) && (key == ChatLinks.key || _list.hasMatch(key));
-  Set<String> _items(Object? raw) => raw is String ? raw.split(_sep).where((e) => e.isNotEmpty).toSet() : <String>{};
+  bool _shared(String key) => shares(key) && (key == ChatLinks.key || linkedShared(key));
+  static String _text(Object? value) => value is String ? value : '';
 
   /// Import missing set members without resurrecting observed removals.
   /// A newer explicit home addition beats a stale satellite deletion.
@@ -150,12 +146,10 @@ class KeptLists {
     final gone = Map<String, Object?>.from(edge['removed'] as Map? ?? const {});
     var changed = false;
     for (final k in {...old.keys, ...gone.keys}.where(_shared)) {
-      final live = _items(inbox[k]);
-      final dead = _items(removed[k])..addAll(_items(gone[k]).difference(live));
-      live.addAll(_items(old[k]).difference(dead));
-      if ((inbox[k] ?? '') != live.join(_sep) || (removed[k] ?? '') != dead.join(_sep)) {
-        inbox[k] = live.join(_sep);
-        removed[k] = dead.join(_sep);
+      final next = linkedRecoverList(home: _text(inbox[k]), removed: _text(removed[k]), edge: _text(old[k]), gone: _text(gone[k]));
+      if ((inbox[k] ?? '') != next.live || (removed[k] ?? '') != next.dead) {
+        inbox[k] = next.live;
+        removed[k] = next.dead;
         changed = true;
       }
     }
@@ -170,7 +164,7 @@ class KeptLists {
     final state = app;
     if (state == null) return;
     state.keep('kept_base_$account', '{}');
-    state.keep(_heldKey(account), jsonEncode({for (final e in state.withPrefix('inbox_').entries) if (e.key != ChatLinks.key && _list.hasMatch(e.key) && e.value.isNotEmpty) e.key: e.value}));
+    state.keep(_heldKey(account), jsonEncode({for (final e in state.withPrefix('inbox_').entries) if (linkedShared(e.key) && e.value.isNotEmpty) e.key: e.value}));
   }
 
   // Three-way merge against the last observed server state. Local removals
@@ -195,26 +189,14 @@ class KeptLists {
     final held = (jsonDecode(state.choice(_heldKey(account), '{}')) as Map).cast<String, Object?>(), holding = <String, String>{};
     for (final k in {...before.keys, ...local.keys, ...base.keys}) {
       if (!_shared(k)) continue;
-      final there = _items(inbox[k]), all = _items(local[k]);
-      // Another account's from before ([holdBack]), until this one has it too or it is taken off the list here.
-      final kept = _items(held[k]).intersection(all).difference(there);
-      if (kept.isNotEmpty) holding[k] = kept.join(_sep);
-      final old = _items(base[k]), here = all.difference(kept);
-      final removed = _items((remote?['removed'] as Map?)?[k]);
-      final added = here.difference(old);
-      final merged = k == ChatLinks.key
-          ? {...here, ...there}
-          : (there.union(added)..removeAll(old.difference(here)));
-      if (k != ChatLinks.key) {
-        if (!base.containsKey(k)) merged.removeAll(removed);
-        removed.addAll(old.difference(here));
-        removed.removeAll(merged);
-      }
-      final raw = k == ChatLinks.key ? chatLinksJoined(local[k] ?? '', inbox[k] as String? ?? '') : merged.join(_sep);
-      final mine = kept.isEmpty ? raw : {...merged, ...kept}.join(_sep);
-      if (mine != (local[k] ?? '')) changes[k] = mine;
-      inbox[k] = raw;
-      if (removed.isNotEmpty || removals.containsKey(k)) removals[k] = removed.join(_sep);
+      final next = linkedJoinList(
+        key: k, local: local[k] ?? '', remote: _text(inbox[k]), base: base.containsKey(k) ? _text(base[k]) : null,
+        held: _text(held[k]), removed: _text(removals[k]),
+      );
+      if (next.held.isNotEmpty) holding[k] = next.held;
+      if (next.here != (local[k] ?? '')) changes[k] = next.here;
+      inbox[k] = next.there;
+      if (next.removed.isNotEmpty || removals.containsKey(k)) removals[k] = next.removed;
     }
     if (writing) {
       final hidden = await Sms.instance.hiddenLists();

@@ -100,6 +100,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 8 | Other apps' chats | `lib/inbox` | `linked`, `helpers` | Core 2 | | **In the branch** |
 | 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Core 2 | | **In the branch** |
 | 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Core 2 | 8, 9 | **In the branch** |
+| 21 | Linked accounts and helper programs | `lib/inbox` | `linked`, `helpers`, `sign_ins` | Core 2 | 8, 10 | **In the branch** |
 | 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | [core](https://github.com/UplinkMessenger/core/tree/codex/recaps), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-recaps) |
 | 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/work), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-work) |
 | 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/clone), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-clone) |
@@ -126,7 +127,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 20 | Account and lock on screen | `lib/ui/account`, `lib/vault` | `account/entry`, `locks` | 18 |
 | 22 | Me, profiles and linked numbers | `lib/me`, `lib/ui/people`, `lib/ui/common` | `account/profile`, new `people/handles` | 7 |
 | 23 | Friends: adding, inviting, blocking | `lib/friends`, `lib/invites`, `lib/ui/people` | `friends`, `people`, `account/invites` | 5, 22 |
-| 21 | What linked accounts still decide | `lib/inbox` | `linked`, `helpers`, `sign_ins` | 8, 10 |
 | 25 | Notices, and what the list and search still decide | `lib/inbox`, `lib/standalone`, Kotlin | `linked`, `list`, new `notices` | 4, 10, 24 |
 | 32 | Reports, feedback, export and the local API | `lib/api`, `lib/safety`, `lib/feedback` | `agents`, new `api` | 24, 25, 26, 36 |
 | 28 | Money on screen, gifts and the shop | `lib/ui/wallet`, `lib/ui/shop`, `lib/souls` | `money`, new `money/{gifts,shop}` | 6, 24 |

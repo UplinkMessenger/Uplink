@@ -7,6 +7,8 @@ import 'dart:io' show Process;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'package:uplink_core/uplink_core.dart' show helperRestart, helperWait;
+
 import '../app_state.dart';
 import '../l10n/words.dart';
 import 'inbox_network.dart';
@@ -37,15 +39,13 @@ mixin HelperWatch on InboxNetwork {
   int _ends = 0, _run = 0;
   DateTime? _up;
 
-  /// How many ends in a row before it is said, and how long one runs for the count to begin again.
-  static const sayAfter = 3;
-  static const stands = Duration(minutes: 5);
+  bool _troubled = false;
 
   /// The wait after the [ends]th end in a row; a test's own.
   @visibleForTesting
   static Duration Function(int ends) wait = defaultWait;
   @visibleForTesting
-  static Duration defaultWait(int ends) => ends > 10 ? const Duration(minutes: 10) : Duration(seconds: (1 << (ends - 1).clamp(0, 6)).clamp(1, 60));
+  static Duration defaultWait(int ends) => Duration(milliseconds: helperWait(ends));
 
   static Duration waitAfter(int ends) => wait(ends);
 
@@ -53,12 +53,13 @@ mixin HelperWatch on InboxNetwork {
   String get keepsStopping => '{name} keeps stopping on this device. Uplink will keep trying to start it.'.tf({'name': name});
 
   @override
-  bool get troubled => _ends >= sayAfter;
+  bool get troubled => _troubled;
 
   /// Starts a new run, cancelling any retry. A helper found later may only attach while this run is wanted.
   bool Function() helperAsked() {
     helperDone();
     _ends = 0;
+    _troubled = false;
     final run = _run;
     return () => run == _run;
   }
@@ -84,11 +85,12 @@ mixin HelperWatch on InboxNetwork {
   void helperEnded(Future<void> Function(bool Function() wanted) start) {
     final up = _up;
     _up = null;
-    if (up != null && DateTime.now().difference(up) >= stands) _ends = 0;
+    final retry = helperRestart(ends: _ends, ran: up == null ? null : DateTime.now().difference(up).inMilliseconds, on: !_switchedOff);
+    _ends = retry.ends;
+    _troubled = retry.troubled;
     _again?.cancel();
     _again = null;
-    if (_switchedOff) return;
-    _ends++;
+    if (retry.waitMs == null) return;
     final run = ++_run;
     bool wanted() => run == _run && !_switchedOff;
     _again = Timer(waitAfter(_ends), () async {

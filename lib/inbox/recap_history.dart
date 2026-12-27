@@ -28,7 +28,9 @@ extension RecapHistory on AccountHelper {
       if (!current() || r is! Map) throw StateError('History unavailable');
       yield r;
       cursor = '${r['next'] ?? ''}';
-      if (r['more'] == true && cursor.isEmpty) throw StateError('Incomplete history');
+      if (!linkedMore(next: cursor, more: r['more'] == true, repeated: cursor.isNotEmpty && seen.contains(cursor))) {
+        throw StateError(cursor.isNotEmpty ? 'History unavailable' : 'Incomplete history');
+      }
     } while (cursor.isNotEmpty);
   }
 
@@ -97,7 +99,9 @@ extension RecapHistory on AccountHelper {
       }
       if (page['more'] != true || oldest?.isBefore(from) == true) break;
       before = '${page['before'] ?? cursor ?? ''}';
-      if (before.isEmpty) throw StateError('Incomplete history');
+      if (!linkedMore(next: before, more: true, repeated: cursors.contains(before))) {
+        throw StateError(before.isEmpty ? 'Incomplete history' : 'Repeated history page');
+      }
     }
     if (id != 'slack') return;
     for (final root in roots) {

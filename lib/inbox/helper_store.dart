@@ -17,7 +17,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show helperAndroid, HelperTask, HelperFault, Turns;
 
+import '../app_core.dart';
 import '../ai/qwen.dart' show fetchFileInto;
 import '../desktop/profile.dart' show DeskProfile;
 import '../files/file_digest.dart';
@@ -44,10 +46,9 @@ class HelperPin {
 /// The helpers built with this Android release, as tool/release/release.mjs names them to the build:
 /// `<name>:<file>:<version>:<sha256>:<bytes>`, one after another with commas. Anything else in it is left out.
 Map<String, HelperPin> androidPins([String words = const String.fromEnvironment('UPLINK_ANDROID_HELPERS')]) {
-  final one = RegExp(r'^([a-z]+):(lib[a-z]+\.so):([0-9a-f]{12}):([0-9a-f]{64}):([1-9][0-9]*)$');
   return {
-    for (final w in words.split(','))
-      if (one.firstMatch(w) case final m?) 'android-arm64/${m[1]}': HelperPin(file: m[2]!, version: m[3]!, sha256: m[4]!, bytes: int.parse(m[5]!)),
+    for (final it in helperAndroid(words))
+      'android-arm64/${it.name}': HelperPin(file: it.pin.file, version: it.pin.version, sha256: it.pin.sha, bytes: it.pin.bytes),
   };
 }
 
@@ -140,7 +141,6 @@ class HelperStore extends ChangeNotifier {
         _part.remove(name);
         notifyListeners();
       });
-
   }
 
   void cancel(String name) {
@@ -152,48 +152,75 @@ class HelperStore extends ChangeNotifier {
     final p = pin(name), path = _pathOf(name);
     if (p == null || path == null) return null;
     _errors.remove(name);
-    try {
-      if (kept(name) == null) {
-        _part[name] = 0;
-        notifyListeners();
-        var told = DateTime.fromMillisecondsSinceEpoch(0);
-        await _fetch('$_base/$name/${p.sha256}/${p.file}', path, most: p.bytes, stop: () => _cancelled.contains(name), got: (got, _) {
-          _part[name] = p.bytes == 0 ? 0 : (got / p.bytes).clamp(0, 1).toDouble();
-          // Told a few times a second: the bar has no more to draw.
-          final now = DateTime.now();
-          if (now.difference(told) > const Duration(milliseconds: 200)) {
-            told = now;
-            notifyListeners();
+    return AppCore.use((device) async {
+      final core = device.running;
+      var active = false;
+      try {
+        final file = File(path), part = File('$path.part');
+        var work = await core.helperWant(
+          name: name, pin: (file: p.file, version: p.version, bytes: p.bytes, sha: p.sha256),
+          size: await file.exists() ? await file.length() : null,
+        );
+        active = work.steps.isNotEmpty;
+        while (!_cancelled.contains(name)) {
+          var advanced = false;
+          for (final step in work.steps) {
+            if (_cancelled.contains(name)) return null;
+            var size = 0, sha = '';
+            switch (step.task) {
+              case HelperTask.fetch:
+                _part[name] = 0;
+                notifyListeners();
+                var told = DateTime.fromMillisecondsSinceEpoch(0);
+                await _fetch('$_base/${step.place}', path, most: step.bytes, stop: () => _cancelled.contains(name), got: (got, _) {
+                  _part[name] = (got / step.bytes).clamp(0, 1).toDouble();
+                  final now = DateTime.now();
+                  if (now.difference(told) > const Duration(milliseconds: 200)) {
+                    told = now;
+                    notifyListeners();
+                  }
+                });
+              case HelperTask.check:
+              case HelperTask.checkPart:
+                final target = step.task == HelperTask.check ? file : part;
+                size = await target.length();
+                if (size == step.bytes) sha = await shaOfFile(target.path);
+              case HelperTask.place:
+                await _mayRun(part.path);
+                await part.rename(path);
+              case HelperTask.drop:
+                await file.delete();
+                continue;
+              case HelperTask.dropPart:
+                await part.delete();
+                continue;
+              case HelperTask.dropOthers:
+                unawaited(_prune(name, keep: p.sha256));
+                continue;
+              case HelperTask.clear:
+                return null;
+            }
+            advanced = true;
+            work = await core.helperDid(name: name, task: step.task, size: size, sha: sha);
           }
-        });
-        if (_cancelled.contains(name)) return null;
-        final part = File('$path.part');
-        // Held to the pin before it is given its name: what is not the file is thrown away, so the next try starts
-        // again rather than going on from it.
-        if (await part.length() != p.bytes || await shaOfFile(part.path) != p.sha256) {
-          await part.delete();
-          throw const FormatException('What came was not the file this version of Uplink asks for');
+          if (advanced) continue;
+          if (work.ready != null) {
+            await _mayRun(path);
+            return _cancelled.contains(name) ? null : path;
+          }
+          if (work.fault == HelperFault.wrongFile) throw const FormatException('What came was not the file this version of Uplink asks for');
+          throw const FileSystemException();
         }
-        // Made to run before it has its name: one named first and not yet made so, as the app was quit, could never be
-        // started, and passed every later check.
-        await _mayRun(part.path);
-        await part.rename(path);
-        unawaited(_prune(name, keep: p.sha256));
-      } else {
-        // Here already: read whole before every start, since the folder is one any program of this person's may write
-        // to. Changed, it goes, and is fetched again.
-        if (await shaOfFile(path) != p.sha256) {
-          await File(path).delete();
-          return await _ensure(name);
+        return null;
+      } catch (e) {
+        if (!_cancelled.contains(name)) {
+          _errors[name] = e is FormatException ? e.message : "Couldn't download it. Check the connection and try again.";
         }
-        await _mayRun(path);
+        return null;
+      } finally {
+        if (active) await core.helperCancel(name);
       }
-      return _cancelled.contains(name) ? null : path;
-    } catch (e) {
-      if (_cancelled.contains(name)) return null;
-      _errors[name] = e is FormatException ? e.message : 'Couldn\'t download it. Check the connection and try again.';
-      return null;
-    }
+    });
   }
 
   /// Lets the file at [path] be run, where it can't be yet. Windows asks nothing of a file for that.

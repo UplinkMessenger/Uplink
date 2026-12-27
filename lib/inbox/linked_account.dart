@@ -329,10 +329,16 @@ abstract class LinkedAccount extends InboxNetwork {
   /// Signed out of while the helper was not there to hear it: its session is still on this device, and the next start
   /// would sign in with it again. Kept until a helper has taken the sign-out.
   @protected
-  bool get signOutWaits => app?.choice('inbox_signout_$id', '') == 'waits';
+  bool get signOutWaits {
+    final marker = linkedSignOutMarker(id, true);
+    return app?.choice(marker.key, '') == marker.value;
+  }
+
   set signOutWaits(bool waits) {
     if (waits) ConnectionCheck.instance.forget(this);
-    if (waits != signOutWaits) app?.set('inbox_signout_$id', waits ? 'waits' : '');
+    if (waits == signOutWaits) return;
+    final marker = linkedSignOutMarker(id, waits);
+    app?.set(marker.key, marker.value);
   }
 
   /// Said of a sign-in not begun, the helper still having the session signed out of.

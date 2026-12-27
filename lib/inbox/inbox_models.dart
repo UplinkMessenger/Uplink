@@ -1,4 +1,5 @@
 import 'package:meta/meta.dart';
+import 'package:uplink_core/uplink_core.dart' show linkedLookupNumber, linkedMatches;
 
 /// Where a network stands.
 enum InboxState {
@@ -421,23 +422,11 @@ class LookupPermission implements Exception {
 }
 
 /// One complete international number, never a prefix or a list.
-String? lookupNumber(String query) {
-  final phone = query.trim().replaceAll(RegExp(r'[\s().-]'), '');
-  return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(phone) ? phone : null;
-}
+String? lookupNumber(String query) => linkedLookupNumber(query);
 
 /// Whether [c] answers [query]: by name, by handle (with its '@' or without), or by three or more digits of a number.
 /// Nobody answers nothing.
-bool contactAnswers(InboxContact c, String query) {
-  final q = query.trim().toLowerCase();
-  if (q.isEmpty) return false;
-  if (c.name.toLowerCase().contains(q)) return true;
-  final h = c.handle?.toLowerCase();
-  final bare = q.startsWith('@') ? q.substring(1) : q;
-  if (h != null && bare.isNotEmpty && h.contains(bare)) return true;
-  final digits = q.replaceAll(RegExp(r'\D'), '');
-  return digits.length >= 3 && (c.number ?? '').replaceAll(RegExp(r'\D'), '').contains(digits);
-}
+bool contactAnswers(InboxContact c, String query) => linkedMatches(name: c.name, handle: c.handle, number: c.number, query: query);
 
 /// A code to type on Microsoft's page ([page]) to sign in, good until [until].
 class TeamsCode {

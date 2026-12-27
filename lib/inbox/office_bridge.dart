@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' show helperRestart;
 import 'dart:convert';
 import 'dart:io';
 
@@ -363,10 +364,11 @@ abstract class OfficeBridge extends InboxNetwork {
   void _startLater() {
     final up = _up, store = _store;
     _up = null;
-    if (up != null && DateTime.now().difference(up) >= HelperWatch.stands) _ends = 0;
     bool wanted() => !_disposed && store != null && store.choice('inbox_on_$id', '') == 'on' && store.choice(_key, '').isNotEmpty;
-    if (!wanted()) return;
-    _again = Timer(HelperWatch.waitAfter(++_ends), () {
+    final retry = helperRestart(ends: _ends, ran: up == null ? null : DateTime.now().difference(up).inMilliseconds, on: wanted());
+    _ends = retry.ends;
+    if (retry.waitMs == null) return;
+    _again = Timer(HelperWatch.waitAfter(_ends), () {
       if (wanted()) unawaited(start(store!));
     });
   }

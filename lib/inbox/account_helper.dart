@@ -24,32 +24,25 @@ part 'recap_history.dart';
 @immutable
 class HelperService {
   const HelperService({
-    required this.id,
+    required this.network,
     required this.name,
-    required this.helper,
     required this.library,
-    required this.signInUrl,
     required this.cookieSite,
-    required this.needed,
-    this.optional = const [],
-    this.onlyNeeded = false,
     required this.copyFrom,
     this.also = '',
-    this.passcode = false,
-    this.people = false,
-    this.threads = false,
-    this.workspaces = false,
-    this.workspaceFeatures = WorkspaceFeature.values,
-    this.sharesPresence = false,
-    this.byCode = false,
     this.androidApp,
     this.page,
   });
 
+  // LinkedIn is kept only for removing what older builds left on this device.
+  final LinkedService? network;
+  static final _offers = <LinkedService, LinkedOffer>{};
+  LinkedOffer? get _offer => network == null ? null : _offers.putIfAbsent(network!, () => linkedOffer(network!)!);
+
   /// Signs in with a code its phone app scans, as its own login page does (native/bridges/discord/PROTOCOL.md): Discord's.
   /// The helper makes the session for itself, so it stays on this device ([AccountHelper.heldSignIn]). A browser's sign-in
   /// is still taken, as another way.
-  final bool byCode;
+  bool get byCode => _offer?.byCode ?? false;
 
   /// The service's own app on Android, which opens the code's link straight to its approval: how a phone signs in with a
   /// code, having no second screen to scan it from.
@@ -61,56 +54,49 @@ class HelperService {
 
   /// What its workspaces offer beyond their channels (lib/inbox/workspaces.dart): Slack's everything; Discord's servers
   /// their channels alone for now (native/bridges/discord/PROTOCOL.md, Servers).
-  final List<WorkspaceFeature> workspaceFeatures;
+  List<WorkspaceFeature> get workspaceFeatures => [
+    for (final name in _offer?.features ?? const <String>[]) WorkspaceFeature.values.byName(name),
+  ];
 
   /// Its helper can show the person online in the service while they are online in Uplink ([onlineInUplink];
   /// native/bridges/slack `active`): Slack's.
-  final bool sharesPresence;
+  bool get sharesPresence => _offer?.presence ?? false;
 
   /// Its helper keeps several workspaces at once, and says each chat's (native/bridges/slack/PROTOCOL.md, Workspaces): Slack's.
   /// Each is a face on the navigation rail, opened as a circle is (lib/inbox/workspaces.dart).
-  final bool workspaces;
+  bool get workspaces => _offer?.workspaces ?? false;
 
   /// The service keeps threads, and its helper says a reply in one as a message that quotes the thread's first message
   /// and nothing else as a quote (Slack's: native/bridges/slack/README.md, Threads). So here a message's quote is the thread
   /// it is in ([InboxMessage.thread]), and a reply that quotes a message goes into that message's thread.
-  final bool threads;
+  bool get threads => _offer?.threads ?? false;
 
   /// Slack and Discord can search local rosters as the user types. Other
   /// directories are searched only in response to an explicit request.
-  final bool people;
+  bool get people => _offer?.workspaces ?? false;
 
   /// Its sign-in asks for a passcode beside the cookies: X's, which opens the keys of its encrypted chats (X Chat;
   /// native/bridges/twitter/README.md). Never kept: the helper keeps the keys it opens.
-  final bool passcode;
+  bool get passcode => _offer?.passcode ?? false;
 
   /// The network's id in the app ("messenger"), and its name as people know it.
-  final String id;
+  String get id => _offer?.id ?? 'linkedin';
   final String name;
 
   /// The helper's name: `<helper>-sidecar` beside the app on a computer, `lib<helper>sidecar.so` on the phone.
-  final String helper;
+  String get helper => id;
 
   /// The open-source library the helper is built on, for the warning.
   final String library;
 
   /// Where the person signs in, in a private window, and the site whose cookies are copied.
-  final String signInUrl;
+  String get signInUrl => _offer?.url ?? 'https://www.linkedin.com/messaging/';
   final String cookieSite;
 
   /// The cookies the helper cannot do without, and those it takes too where they are there.
-  final List<String> needed;
-  final List<String> optional;
-
-  /// The helper uses none of the site's cookies but the [needed] ones (Discord's, whose sign-in is its token alone:
-  /// native/bridges/discord/session.go), so no other is taken though [optional] names none.
-  final bool onlyNeeded;
-
-  /// The names of the cookies taken from a sign-in, pasted or held, and so shared with the account's devices: the
-  /// needed and the optional ones; null for every cookie of the site, where the service names no optional ones and
-  /// its helper is given the whole site's (LinkedIn's). The browser extension's audit of 2026-12-11 (L5): what a
-  /// sign-in does not need is not synced.
-  Set<String>? get taken => optional.isEmpty && !onlyNeeded ? null : {...needed, ...optional};
+  List<String> get needed => _offer?.needed ?? const ['li_at', 'JSESSIONID'];
+  List<String> get optional => _offer?.optional ?? const [];
+  Set<String>? get taken => network == null ? null : {...needed, ...optional};
 
   /// Which of the needed ones [cookies] hasn't got.
   List<String> missing(Map<String, String> cookies) => [for (final it in needed) if (!cookies.containsKey(it)) it];
@@ -133,41 +119,27 @@ class HelperService {
 
 /// Facebook Messenger, Instagram and LinkedIn.
 const messengerService = HelperService(
-  id: 'messenger',
+  network: LinkedService.messenger,
   name: 'Messenger',
-  helper: 'messenger',
   library: 'mautrix-meta',
-  signInUrl: 'https://www.messenger.com/',
   cookieSite: 'messenger.com or facebook.com',
-  needed: ['xs', 'c_user', 'datr'],
-  optional: ['sb', 'fr', 'wd', 'presence', 'oo', 'dpr'],
   page: messengerPage,
   copyFrom: 'any request to www.messenger.com (or www.facebook.com)',
-  // native/bridges/messenger: encrypted chats need a device of their own on the account (README, "End-to-end encrypted chats").
   also: 'To read end-to-end encrypted chats Uplink is added to your account as another device, which Messenger lists among your devices; encrypted messages from before you sign in stay in Messenger.',
 );
 const instagramService = HelperService(
-  id: 'instagram',
+  network: LinkedService.instagram,
   name: 'Instagram',
-  helper: 'instagram',
   library: 'mautrix-meta',
-  signInUrl: 'https://www.instagram.com/direct/inbox/',
   cookieSite: 'instagram.com',
-  needed: ['sessionid', 'csrftoken', 'ds_user_id'],
-  optional: ['mid', 'ig_did', 'rur', 'shbid', 'shbts', 'datr', 'dpr'],
   page: instagramPage,
   copyFrom: 'any request to www.instagram.com',
 );
 const linkedInService = HelperService(
-  id: 'linkedin',
+  network: null,
   name: 'LinkedIn',
-  helper: 'linkedin',
   library: 'mautrix-linkedin',
-  signInUrl: 'https://www.linkedin.com/messaging/',
   cookieSite: 'linkedin.com',
-  needed: ['li_at', 'JSESSIONID'],
-  // The helper takes every cookie of the site it is given: LinkedIn checks more than the two that sign it in.
-  optional: [],
   copyFrom: 'any request to www.linkedin.com/voyager',
 );
 
@@ -176,67 +148,31 @@ const linkedInService = HelperService(
 /// native/bridges/slack). Discord's and Slack's sign-in is a token, not only cookies: it rides in the cookies as `token`, read
 /// from a pasted request by [tokenIn] (Discord's authorization header, Slack's xoxc- token) or synced by the extension.
 const discordService = HelperService(
-  id: 'discord',
+  network: LinkedService.discord,
   name: 'Discord',
-  helper: 'discord',
   library: 'mautrix-discord (discordgo)',
-  signInUrl: 'https://discord.com/channels/@me',
   cookieSite: 'discord.com',
-  needed: ['token'],
-  // The helper takes the token and uses no cookie (native/bridges/discord/session.go).
-  onlyNeeded: true,
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
-  byCode: true,
   androidApp: 'com.discord',
-  // Each server the account is in is a workspace on the rail, its text channels under their categories. Its direct
-  // messages are the account's, so they stay among the conversations. The rest of what a Slack
-  // workspace offers is there (native/bridges/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
-  // and signing in to each server on its own (one token is every server).
-  people: true,
-  workspaces: true,
-  // Which servers are in Uplink is chosen on its settings page.
-  workspaceFeatures: [WorkspaceFeature.search, WorkspaceFeature.people, WorkspaceFeature.newChannel, WorkspaceFeature.topic, WorkspaceFeature.pins, WorkspaceFeature.emoji, WorkspaceFeature.chooseSynced],
 );
 const xService = HelperService(
-  id: 'twitter',
+  network: LinkedService.twitter,
   name: 'X',
-  helper: 'twitter',
   library: 'mautrix-twitter',
-  signInUrl: 'https://x.com/messages',
   cookieSite: 'x.com',
-  needed: ['auth_token', 'ct0'],
-  // What the helper names (native/bridges/twitter/session.go): twid names the account, wanted but not needed. Not tried
-  // against x.com with the rest of the site's cookies left out (the extension's audit, 2026-12-11, L5).
-  optional: ['twid'],
   page: xPage,
   copyFrom: 'any request to x.com/i/api',
-  passcode: true,
   also: 'X\'s messages are end-to-end encrypted (X Chat): Uplink asks for your 4-digit X Chat passcode once, to open their keys. X locks X Chat after a few wrong passcodes.',
 );
 const slackService = HelperService(
-  id: 'slack',
+  network: LinkedService.slack,
   name: 'Slack',
-  helper: 'slack',
   library: 'mautrix-slack',
-  signInUrl: 'https://app.slack.com/client',
   cookieSite: 'slack.com',
-  needed: ['d', 'token'],
-  // What the helper names beside them (native/bridges/slack/session.go). Not tried against slack.com with the rest of the
-  // site's cookies left out (the extension's audit, 2026-12-11, L5).
-  optional: ['d-s', 'b'],
   page: slackPage,
   copyFrom: 'any request to your workspace\'s slack.com/api (one with a token in it)',
   also: 'Each workspace is signed in with its own token, and its admins may sign the session out.',
-  people: true,
-  threads: true,
-  workspaces: true,
-  // Everything a workspace offers but choosing which are in Uplink: a Slack workspace is signed in to, or out of, alone.
-  workspaceFeatures: [
-    WorkspaceFeature.search, WorkspaceFeature.people, WorkspaceFeature.browse, WorkspaceFeature.newChannel, WorkspaceFeature.topic, WorkspaceFeature.purpose, //
-    WorkspaceFeature.pins, WorkspaceFeature.emoji, WorkspaceFeature.dms, WorkspaceFeature.signInEach,
-  ],
-  sharesPresence: true,
 );
 
 /// A sign-in with a code, as it stands ([AccountHelper.codeSignIn]): what its screen shows (lib/ui/inbox/inbox_signin_code.dart).
@@ -277,7 +213,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   @override
   String get helperName => service.helper;
   @override
-  late final there = LinkedService.values.asNameMap()[id];
+  LinkedService? get there => service.network;
 
   @override
   InboxStep get step => state == InboxState.signedOut || state == InboxState.signingIn ? InboxStep.credentials : InboxStep.none;
@@ -444,7 +380,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   /// What the person is told of a sign-in that can't be made with [cookies] and [passcode].
   String? _lackedBy(Map<String, String> cookies, String passcode) {
-    if (service.passcode && !RegExp(r'^[0-9]{4}$').hasMatch(passcode)) {
+    if (service.passcode && !linkedCodeValid(passcode)) {
       return 'Enter your 4-digit ${service.name} Chat passcode, the one ${service.name} asks for on its messages page.';
     }
     final missing = service.missing(cookies);
@@ -782,19 +718,17 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   // other hand, belong to the account even if several servers know a member.
   // Keep unavailable routes as null so a roster cannot reintroduce them.
   Map<(String?, String), String?> get _direct {
-    final hidden = hiddenFromDirectory;
-    final out = <(String?, String), String?>{};
-    for (final LinkedRow(chat: LinkedChat(:id), :who, :workspace) in rows.values) {
-      final team = this.id == 'slack' && _workspaces.isNotEmpty ? workspace : null;
-      if (who == null || (team != null && !_workspaces.containsKey(team)) || who == _workspaces[team]?.me || who == myServiceId) continue;
-      final key = (team, who);
-      if (hidden.contains(id) || hidden.contains(who)) {
-        out[key] = null;
-      } else {
-        out.putIfAbsent(key, () => id);
-      }
-    }
-    return out;
+    final routes = linkedDirects(
+      slack: service.network == LinkedService.slack,
+      teams: [for (final w in _workspaces.values) (id: w.id, me: w.me)],
+      chats: [
+        for (final LinkedRow(chat: LinkedChat(:id), :who, :workspace) in rows.values)
+          if (who != null) (team: workspace, who: who, chat: id),
+      ],
+      hidden: hiddenFromDirectory.toList(),
+      me: myServiceId,
+    );
+    return {for (final r in routes) (r.team, r.who): r.chat};
   }
 
   @override
@@ -855,15 +789,17 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   Future<List<InboxContact>> findPeople(String query) async {
     final q = query.trim();
     if (q.isEmpty || state != InboxState.ready) return const [];
-    if (!service.people || q == '@') return super.findPeople(q);
+    final requests = linkedRosters(network: service.network, teams: [for (final w in workspaces) w.id], query: q);
+    if (requests.isEmpty) return super.findPeople(q);
     final session = _session;
-    final teams = workspaces;
-    final discord = id == 'discord';
-    Future<List<InboxContact>> lookup(String? team) async {
+    Future<List<InboxContact>> lookup(RosterAsk request) async {
+      final team = request.team;
       try {
-        final result = discord
-            ? await ask('contacts', {'query': q, 'teams': [for (final w in teams) w.id]})
-            : await ask('people', {'query': q, 'team': ?team});
+        final result = await ask(request.op, {
+          'query': q,
+          if (request.op == 'contacts') 'teams': request.teams,
+          'team': ?team,
+        });
         final found = <InboxContact>[];
         for (final p in result as List? ?? const []) {
           if (p is! Map || p['bot'] == true) continue;
@@ -885,8 +821,9 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     }
 
     final lists = await Future.wait([
-      if (discord || teams.isEmpty) lookup(null)
-      else for (final w in teams) lookup(w.id).timeout(const Duration(seconds: 6), onTimeout: () => const []),
+      for (final request in requests)
+        if (request.wait case final ms?) lookup(request).timeout(Duration(milliseconds: ms), onTimeout: () => const [])
+        else lookup(request),
     ]);
     if (isDisposed || state != InboxState.ready || session != _session) return const [];
     final routes = _direct;
@@ -935,23 +872,24 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   void checkDestination(String chat, [String? target]) {
     // While its helper is started again the account shows as it was, and what is sent fails in its bubble.
     final isAway = news?.standing != LinkedStanding.ready;
-    if (isDisposed || state != InboxState.ready || accessRevoked(chat) || (!isAway && rows[chat]?.writes == false)) {
-      throw StateError('The original conversation is unavailable');
-    }
-    if (target != null && (target.isEmpty || target.startsWith('local-') || target.startsWith('in-') || messageDeleted(chat, target))) {
-      throw StateError('The original message is unavailable');
-    }
+    final refusal = linkedDestination(
+      available: !isDisposed && state == InboxState.ready && !accessRevoked(chat),
+      writable: isAway || rows[chat]?.writes != false,
+      target: target, deleted: target != null && messageDeleted(chat, target),
+    );
+    if (refusal == LinkedRefusal.chatGone) throw StateError('The original conversation is unavailable');
+    if (refusal != null) throw StateError('The original message is unavailable');
   }
 
   /// Take a Slack child's root at selection time, even in a linked conversation.
   String replyTarget(String chat, String message) =>
-      (service.threads ? heldIn(chat).where((m) => m.id == message).firstOrNull?.thread : null) ?? message;
+      linkedReplyTarget(threads: service.threads, message: message, root: heldIn(chat).where((m) => m.id == message).firstOrNull?.thread);
 
   bool messageDeleted(String chat, String message) => rows[chat]?.deleted.contains(message) ?? false;
   bool accessRevoked(String chat) => _lost.contains(chat) || _lost.contains(_teamOf(chat));
 
   @override
-  bool get canSendFilesInThreads => id == 'slack';
+  bool get canSendFilesInThreads => service.threads;
 
   @override
   Future<void> sendFilesInThread(String chatId, String rootId, List<String> paths, {String caption = ''}) async {
@@ -968,7 +906,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     bool broadcast = false,
   }) async {
     checkDestination(chat, target);
-    if (broadcast && (id != 'slack' || target == null || channelOf(chat) == null)) throw StateError('This thread cannot be shared to a channel');
+    if (broadcast && (!service.threads || target == null || channelOf(chat) == null)) throw StateError('This thread cannot be shared to a channel');
     await post(chat, LinkedAccount.wordsWith(text, target: target, mentions: entities, notify: notify, broadcast: broadcast));
   }
 
@@ -1015,7 +953,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   }
 
   @override
-  bool canEdit(String chatId, InboxMessage m) => service.workspaces && m.mine && !m.id.startsWith('local-') && !m.id.startsWith('in-');
+  bool canEdit(String chatId, InboxMessage m) => linkedCanEdit(workspaces: service.workspaces, mine: m.mine, id: m.id);
 
   @override
   Future<void> editMessage(String chatId, String messageId, String text, {List<Map<String, Object>> entities = const []}) async {
@@ -1113,15 +1051,16 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   Set<String> _chosen(String key) {
     if (!offers(WorkspaceFeature.chooseSynced)) return const {};
     final kept = app?.choice(key, '') ?? '';
-    return {for (final w in kept.split(',')) if (w.trim().isNotEmpty) w.trim()};
+    return linkedWorkspacesIn(kept).toSet();
   }
 
   /// Keeps whether [workspace] is among those under [key], and has the core go by it. False where it was so already.
   bool _choose(String key, String workspace, bool on) {
-    final app = this.app, chosen = _chosen(key);
-    if (app == null || !offers(WorkspaceFeature.chooseSynced) || chosen.contains(workspace) == on) return false;
-    on ? chosen.add(workspace) : chosen.remove(workspace);
-    app.set(key, (chosen.toList()..sort()).join(','));
+    final app = this.app;
+    if (app == null || !offers(WorkspaceFeature.chooseSynced)) return false;
+    final next = linkedWorkspaceSet(kept: app.choice(key, ''), id: workspace, on: on);
+    if (next == null) return false;
+    app.set(key, next);
     if (isUp) LinkedAccount.tell(core.linkedChosen(network: there!, off: [..._off], hidden: [..._chosen(_hiddenKey)]));
     return true;
   }
