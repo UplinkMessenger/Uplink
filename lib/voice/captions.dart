@@ -11,6 +11,7 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'channels.dart';
 import 'voice.dart';
@@ -54,17 +55,17 @@ class CallCaptions extends ChangeNotifier {
   VoiceSession? _session;
   bool _writing = false;
 
-  /// The lines now: the newest few finished ones, and each person's line still being said.
-  final List<CaptionLine> lines = [];
-  final Map<String, CaptionLine> _going = {};
+  core.CaptionBook _book = (next: 0, lines: const [], translate: null);
 
-  /// What to show: finished lines from the last half minute, then lines still being said, the newest last.
+  CaptionLine _line(core.CaptionWords line) => CaptionLine(
+    from: line.who, words: line.words, done: line.done, at: DateTime.fromMillisecondsSinceEpoch(line.at), shown: line.shown,
+  );
+
+  List<CaptionLine> get lines => _book.lines.where((line) => line.done).map(_line).toList();
+
   List<CaptionLine> get shown {
-    final now = DateTime.now();
-    return [
-      for (final l in lines) if (now.difference(l.at) < const Duration(seconds: 30)) l,
-      ..._going.values,
-    ].reversed.take(4).toList().reversed.toList();
+    final ids = core.captionShown(_book, DateTime.now().millisecondsSinceEpoch);
+    return [for (final line in _book.lines) if (ids.contains(line.id)) _line(line)];
   }
 
   /// Follows the call [Voice] is in: writes this device's voice out while anyone wants captions.
@@ -74,8 +75,7 @@ class CallCaptions extends ChangeNotifier {
       _session?.removeListener(_check);
       _session?.onCaption = null;
       _session = s;
-      lines.clear();
-      _going.clear();
+      _book = core.captionLeave(_book);
       s?.addListener(_check);
       s?.onCaption = _heard;
     }
@@ -113,24 +113,16 @@ class CallCaptions extends ChangeNotifier {
   /// Takes a line from [from]: an unfinished one replaces that person's line in progress; a finished one joins
   /// [lines] (the newest 20 are kept) and, where it is someone else's, is translated in place once [translate] answers.
   void _put(String from, String words, bool done, {bool mine = false}) {
-    final line = CaptionLine(from: from, words: words, done: done, at: DateTime.now());
-    if (done) {
-      _going.remove(from);
-      lines.add(line);
-      if (lines.length > 20) lines.removeAt(0);
-      final t = translate;
-      if (!mine && t != null) {
-        unawaited(t(words).then((to) {
-          if (to == null || to == words) return;
-          final i = lines.indexOf(line);
-          if (i >= 0) {
-            lines[i] = line.translated(to);
-            notifyListeners();
-          }
-        }));
-      }
-    } else {
-      _going[from] = line;
+    _book = core.captionPut(book: _book, who: from, words: words, done: done, mine: mine, now: DateTime.now().millisecondsSinceEpoch);
+    final id = _book.translate, translator = translate;
+    if (id != null && translator != null) {
+      unawaited(translator(words).then((to) {
+        if (to == null) return;
+        final next = core.captionTranslate(book: _book, id: id, words: to);
+        if (next == null) return;
+        _book = next;
+        notifyListeners();
+      }));
     }
     notifyListeners();
   }

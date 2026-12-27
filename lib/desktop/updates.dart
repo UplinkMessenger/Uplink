@@ -7,7 +7,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../net/required_version.dart';
 import '../net/tunnel/tunnel.dart' show directClient;
 import 'linux_voice.dart' show findProgram;
@@ -102,36 +102,31 @@ class MacRelease {
   /// and one for Intel; the top of mac.json stays the last release that ran on both, which a copy from before the two
   /// takes first, and which then takes its own.
   static MacRelease? parse(String text, Uri feed, {String? part, String? own}) {
-    final Object? said;
-    try {
-      said = jsonDecode(text);
-    } catch (_) {
-      return null;
-    }
-    if (said is! Map) return null;
-    final mine = own == null ? null : said[own];
-    final top = mine is Map ? mine : said;
-    final file = part == null ? top : top[part];
-    if (file is! Map) return null;
-    final version = top['version'], build = top['versionCode'], sha256 = file['sha256'], bytes = file['bytes'], url = file['url'], sig = file['sig'];
-    if (version is! String || !RegExp(r'^\d+(\.\d+){1,3}$').hasMatch(version)) return null;
-    if (build is! int || build <= 0) return null;
-    if (sha256 is! String || !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256)) return null;
-    if (bytes is! int || bytes < smallest || bytes > largest) return null;
-    if (url is! String || url.isEmpty) return null;
-    final Uri at;
-    try {
-      at = feed.resolve(url);
-    } catch (_) {
-      return null;
-    }
-    // The zip is beside its description: the same server, spoken to the same way.
-    if (at.scheme != feed.scheme || at.host != feed.host || at.port != feed.port) return null;
-    final signature = sig is String && RegExp(r'^[0-9a-fA-F]{128}$').hasMatch(sig) ? sig.toLowerCase() : null;
-    final min = said['minVersion'];
-    final chunks = ChunkMapRef.tryParse(file['chunks'], feed);
-    return MacRelease(version: version, build: build, sha256: sha256.toLowerCase(), bytes: bytes, url: at, signature: signature, minVersion: min is String && RegExp(r'^\d+\.\d+\.\d+$').hasMatch(min) ? min : null, chunks: chunks);
+    final release = core.updateDescription(text: text, own: own, part: part, android: false);
+    if (release == null) return null;
+    final file = release.file;
+    final resolved = updateUrl(feed, file.url);
+    if (resolved == null) return null;
+    return MacRelease(
+      version: release.version,
+      build: release.build,
+      sha256: file.sha256,
+      bytes: file.bytes,
+      url: resolved,
+      signature: release.signature,
+      minVersion: release.minimum,
+      chunks: ChunkMapRef.fromCore(release.chunks, feed),
+    );
   }
+
+  core.UpdateRelease get _item => (
+        version: version,
+        build: build,
+        minimum: minVersion,
+        file: (url: url.toString(), bytes: bytes, sha256: sha256),
+        signature: signature,
+        chunks: chunks?.item,
+      );
 }
 
 /// The release key's signature on a Windows or Linux update (the Stage 1 security baseline, 2026-12-01: Windows and
@@ -148,18 +143,11 @@ class UpdateSignature {
   /// What is signed for [release] as the file [what]: its version and build, and the SHA-256 and size the download is
   /// held to, a line each (tool/lib/update_sign.mjs makes the same bytes). A build above this copy's is all that is
   /// taken, so an older release signed in its day is never put back.
-  static List<int> statement(String what, MacRelease release) => utf8.encode('uplink-update v1\n$what\n${release.version}\n${release.build}\n${release.sha256}\n${release.bytes}\n');
+  static List<int> statement(String what, MacRelease release) => core.updateStatement(what, release._item);
 
   /// Whether [release] carries a signature on [what] by one of [keys].
-  static bool holds(String what, MacRelease release, {List<String> keys = updateKeys}) {
-    final sig = release.signature;
-    if (sig == null) return false;
-    final message = statement(what, release), signature = NetCrypto.unhex(sig);
-    for (final key in keys) {
-      if (NetCrypto.verify(NetCrypto.unhex(key), message, signature)) return true;
-    }
-    return false;
-  }
+  static bool holds(String what, MacRelease release, {List<String> keys = updateKeys}) =>
+      core.updateTrusted(kind: what, item: release._item, keys: keys);
 }
 
 /// The app as it is installed (UpdatesChannel.swift `installed`).
@@ -408,68 +396,72 @@ class MacUpdates extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Looks for a newer version and, where there is one, brings it down and has it put in place.
+  core.UpdateStatus get _status => (
+        phase: _phase.name,
+        installed: _installed?.build ?? -1,
+        busy: _busy,
+        stopped: _standing,
+        required: floor.behind,
+        restart: restartWhenReady,
+        password: _host is LinuxUpdateHost && _host.asksPassword,
+      );
+
+  /// Looks for a newer version and carries out the action chosen after reading the feed.
   Future<void> check() async {
+    final start = core.updateCheck(_status);
     final here = _installed;
-    if (here == null || _busy || _standing) return;
-    // One in place is not looked past, and one this copy cannot take is not fetched again each time.
-    if (_phase == MacUpdatePhase.restarting) return;
-    if (_phase == MacUpdatePhase.ready || _phase == MacUpdatePhase.manual) {
-      // Still read for the least version let on: one asked for after the update came down restarts into it.
-      _busy = true;
-      try {
-        final found = await _read();
-        floor.heard(found?.minVersion, offers: found?.version);
-        if (_phase == MacUpdatePhase.ready && floor.behind && !asksPassword) unawaited(restart());
-      } catch (_) {
-        // Offline, or the site not there: asked again at the next look.
-      } finally {
-        _busy = false;
-      }
-      return;
-    }
+    if (start == core.UpdateAction.wait || here == null) return;
+    final minimumOnly = start == core.UpdateAction.readMinimum;
     _busy = true;
-    _set(MacUpdatePhase.checking);
+    if (!minimumOnly) _set(MacUpdatePhase.checking);
     try {
       final found = await _read();
-      _checked = DateTime.now();
+      if (!minimumOnly) _checked = DateTime.now();
       floor.heard(found?.minVersion, offers: found?.version);
-      if (found == null || found.build <= here.build) {
-        _release = null;
-        _set(MacUpdatePhase.idle);
+      final action = core.updateOffer(state: _status, item: found?._item, kind: _signedAs, keys: keys);
+      if (minimumOnly) {
+        if (action == core.UpdateAction.restart) unawaited(restart());
         return;
       }
-      _release = found;
-      // Not signed with the release key (or not for this file): nothing is brought down, and the site is pointed to.
-      final what = _signedAs;
-      if (what != null && !UpdateSignature.holds(what, found, keys: keys)) {
-        _set(MacUpdatePhase.manual, problem: 'Its release isn\'t signed with Uplink\'s key, so download it from ${feed.host}.');
-        return;
-      }
-      _progress = 0;
-      _set(MacUpdatePhase.downloading);
-      final zip = await _fetch(found, here);
-      final answer = await _host.install(zip.path, sha256: found.sha256, bytes: found.bytes);
-      // Both outcomes follow platform verification. Keep the file a manual
-      // install command points to, and retain the old base on rejection.
-      if (answer == 'ready' || answer.startsWith('manual: ')) {
-        _pruneOtherFiles(Directory(here.dir), keepPath: zip.path);
-      }
-      if (answer == 'ready') {
-        _set(MacUpdatePhase.ready);
-        // Never where that asks for a password, which only a press may bring up.
-        // Nor while a call or anything else is under way unless this copy is too old to go on (RequiredVersion), when
-        // its gate already covers the app.
-        if ((restartWhenReady || floor.behind) && !asksPassword) unawaited(restart());
-      } else if (answer.startsWith('manual: ')) {
-        _set(MacUpdatePhase.manual, problem: answer.substring('manual: '.length));
-      } else {
-        _set(MacUpdatePhase.failed, problem: answer);
+      switch (action) {
+        case core.UpdateAction.current:
+          _release = null;
+          _set(MacUpdatePhase.idle);
+        case core.UpdateAction.manual:
+          _release = found;
+          _set(MacUpdatePhase.manual, problem: "Its release isn't signed with Uplink's key, so download it from ${feed.host}.");
+        case core.UpdateAction.download:
+          final item = _release = found!;
+          _progress = 0;
+          _set(MacUpdatePhase.downloading);
+          final zip = await _fetch(item, here);
+          final answer = await _host.install(zip.path, sha256: item.sha256, bytes: item.bytes);
+          final decision = core.updateInstalled(state: _status, answer: answer, afterRestart: false);
+          if (decision.prune) _pruneOtherFiles(Directory(here.dir), keepPath: zip.path);
+          _showDecision(decision);
+        default:
+          return;
       }
     } catch (e) {
-      _set(MacUpdatePhase.failed, problem: e is UpdateProblem ? e.words : 'The update could not be reached ($e)');
+      // A failed background read of the minimum leaves the verified installer in place.
+      if (!minimumOnly) _set(MacUpdatePhase.failed, problem: e is UpdateProblem ? e.words : 'The update could not be reached ($e)');
     } finally {
       _busy = false;
+    }
+  }
+
+  void _showDecision(core.UpdateDecision decision) {
+    switch (decision.action) {
+      case core.UpdateAction.restart:
+      case core.UpdateAction.ready:
+        _set(MacUpdatePhase.ready);
+        if (decision.action == core.UpdateAction.restart) unawaited(restart());
+      case core.UpdateAction.manual:
+        _set(MacUpdatePhase.manual, problem: decision.problem);
+      case core.UpdateAction.failed:
+        _set(MacUpdatePhase.failed, problem: decision.problem);
+      default:
+        break;
     }
   }
 
@@ -477,16 +469,9 @@ class MacUpdates extends ChangeNotifier {
   Future<void> restart() async {
     if (_phase != MacUpdatePhase.ready) return;
     _set(MacUpdatePhase.restarting);
-    // Kept at once: the app is about to close, and the next launch sends it with what it was updated to.
     Analytics.instance.capture(UsageEvent.updateRestarted);
     final answer = await _host.restart();
-    if (answer == 'restarting') return;
-    // Linux from the .deb, where the password wasn't given or there was nothing to ask for it: the command instead.
-    if (answer.startsWith('manual: ')) {
-      _set(MacUpdatePhase.manual, problem: answer.substring('manual: '.length));
-    } else {
-      _set(MacUpdatePhase.failed, problem: answer);
-    }
+    _showDecision(core.updateInstalled(state: _status, answer: answer, afterRestart: true));
   }
 
   /// The release's description; null where nothing has been published there (the server has no such file).

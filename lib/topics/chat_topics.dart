@@ -5,11 +5,9 @@ library;
 
 import 'dart:async';
 import 'dart:collection';
-import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../ai/qwen.dart';
 import '../ai/summary_sync.dart';
@@ -20,6 +18,14 @@ import '../perf/profile.dart';
 import '../ai/summaries.dart';
 import '../ui/chat/chat_rail.dart' show RailMark;
 import 'chat_map_store.dart';
+
+String _id(Object id) => id is String ? id : 'local:${identityHashCode(id)}';
+
+core.RecapMark _mark(RailMark mark) {
+  final date = DateTime.fromMillisecondsSinceEpoch(mark.at);
+  return (id: _id(mark.identity), at: mark.at, day: date.year * 10000 + date.month * 100 + date.day,
+    who: mark.who, name: mark.name, mine: mark.mine, text: mark.text, event: mark.quiet, hidden: !mark.summarize);
+}
 
 /// Inclusive mark indices, newest first. A section starts on an actual
 /// message. Intervening system events occupy space but don't count as speech.
@@ -32,67 +38,25 @@ class ChatSection {
   /// Assigned from the messages, before any summaries are available.
   final int group;
 
-  // Prefer the actual subject and the most recent update to "hey" / "thanks".
-  // A short answer such as "No" or "5:30" still matters.
-  static final _smallTalk = RegExp(r'^(?:hi|hey|hello|thanks|thank you|lol+|lmao|(?:ha){2,})[\s!.]*$', caseSensitive: false);
-  static final _ack = RegExp(r'^(?:ok(?:ay)?|got it|great|nice|cool|perfect|sounds good)[\s!.]*$', caseSensitive: false);
-  static final _content = RegExp(r'[\p{L}\p{N}]', unicode: true);
-  static final _update = RegExp(r'\p{N}|\b(?:actually|instead|correction|change of plan|cancelled|canceled|rescheduled)\b', caseSensitive: false, unicode: true);
-  static final _condition = RegExp(r'\b(?:until|unless|only if)\s+', caseSensitive: false);
+  core.RecapExcerpt _excerpt(List<RailMark> marks) =>
+      core.recapExcerpt([for (var i = oldest; i >= newest; i--) _mark(marks[i])]);
 
-  static bool _substantive(String text) => _content.hasMatch(text) && !_smallTalk.hasMatch(text);
-
-  /// Verbatim alternatives for a fold, including short exchanges, older
-  /// history and chats with no model. Don't quote someone we filtered out.
   ({RailMark? first, RailMark? last}) excerpts(List<RailMark> marks) {
-    RailMark? fallback, first, last, ack, answer;
-    var asked = false;
-    for (var i = oldest; i >= newest; i--) {
-      final m = marks[i];
-      if (m.quiet || !m.summarize) continue;
-      fallback ??= m;
-      final text = m.text.trim();
-      if (!_substantive(text)) continue;
-      if (_ack.hasMatch(text)) {
-        if (first != null) ack = m;
-      } else if (first == null) {
-        first = m;
-        asked = SummaryKind.endsWithQuestion(text);
-      } else if (m.text != first.text || m.who != first.who) {
-        last = m;
-        // Keep a direct answer over closing pleasantries. Later corrections
-        // and new questions take precedence, even from the original author.
-        if (SummaryKind.endsWithQuestion(text)) {
-          asked = true;
-          answer = m;
-        } else if (asked || _update.hasMatch(text) || _condition.hasMatch(text)) {
-          answer = m;
-          asked = false;
-        }
-      }
-    }
-    return (first: first ?? fallback, last: answer ?? last ?? ack);
+    final excerpt = _excerpt(marks);
+    RailMark? at(int? i) => i == null ? null : marks[oldest - i];
+    return (first: at(excerpt.first), last: at(excerpt.last));
   }
 
-  /// Prefer a substantive reply to the opening message. A brief acknowledgement
-  /// or a continuation from the same sender is still useful if that's all we have.
   RailMark? reply(List<RailMark> marks) {
-    final opening = marks[oldest];
-    RailMark? fallback;
-    for (var i = oldest - 1; i >= newest; i--) {
-      final m = marks[i];
-      if (m.quiet || !m.summarize || m.text.trim().isEmpty || m.text == opening.text) continue;
-      if (m.who != opening.who && m.text.trim().length >= 12) return m;
-      if (fallback == null || (fallback.who == opening.who && m.who != opening.who)) fallback = m;
-    }
-    return fallback;
+    final i = _excerpt(marks).reply;
+    return i == null ? null : marks[oldest - i];
   }
 }
 
 /// The words of a section as read by the model, oldest first.
 @immutable
 class TopicChunk {
-  const TopicChunk({required this.section, required this.said, required this.lines});
+  const TopicChunk({required this.section, required this.said, required this.lines, required this.worthSummarizing});
 
   final ChatSection section;
   final List<int> said;
@@ -103,8 +67,7 @@ class TopicChunk {
   String get key => lines;
   int get size => said.length;
 
-  // A long answer can merit a recap even when there are only two turns.
-  bool get worthSummarizing => size >= ChatTopics.fewest || (size >= 2 && lines.length >= 300);
+  final bool worthSummarizing;
 }
 
 /// One stretch of a chat about one thing, as the map draws it.
@@ -147,6 +110,7 @@ class ChatTopics extends ChangeNotifier {
   /// Short exchanges already fit in the preview. Keep longer ones within
   /// the input budget of one on-device summary.
   static const int fewest = 4, most = 18;
+  static const briefMost = 220;
   static const int pause = 20 * 60 * 1000;
 
   /// The model only reads whole sections within the newest [reach] messages.
@@ -186,245 +150,41 @@ class ChatTopics extends ChangeNotifier {
   /// any events before the next opening. A new prompt in an assistant chat
   /// starts its own turn, even when the exchange is only two messages long.
   static List<ChatSection> sectionsOf(List<RailMark> marks, {bool turns = false, Set<String> bookmarks = const {}, Map<Object, List<Object>> collapsed = const {}}) {
-    final messages = [for (var i = marks.length - 1; i >= 0; i--) if (!marks[i].quiet) i];
-    if (messages.isEmpty) return const [];
-    // Before a chat is gone through and never during, which would let go of what is about to be asked for. The words of
-    // five chats' newest are kept ([reach]), and this one's questions with those of others.
-    if (_terms.length > 5 * reach) _terms.clear();
-    if (_questions.length > 8000 + messages.length) _questions.clear();
-    RailMark at(int j) => marks[messages[j]];
-    final sections = <ChatSection>[];
-    var start = 0;
-    // A fold covers exactly the messages the reader saw when they closed it.
-    // Pin both ends through paging and new replies. An insertion, removal or
-    // reordering inside the fold invalidates it instead of hiding new speech.
-    final pinned = <int, int>{};
-    if (collapsed.isNotEmpty) {
-      for (var j = 0; j < messages.length; j++) {
-        final ids = collapsed[at(j).identity];
-        if (ids == null || ids.isEmpty || j + ids.length > messages.length) continue;
-        var k = 0;
-        while (k < ids.length && at(j + k).identity == ids[k]) {
-          k++;
-        }
-        if (k == ids.length) pinned[j] = j + k;
-      }
-    }
-    int midnight(int ms) {
-      final day = DateTime.fromMillisecondsSinceEpoch(ms);
-      return DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
-    }
-
-    final n = messages.length;
-    var tomorrow = midnight(at(0).at);
-    final said = <core.TopicMark>[];
-    for (var j = 0; j < n; j++) {
-      final m = at(j), day = m.at >= tomorrow;
-      if (day) tomorrow = midnight(m.at);
-      said.add((
-        at: m.at,
-        turn: j > 0 && m.who != at(j - 1).who,
-        mine: m.mine,
-        asks: !turns && m.summarize && _question(m.text),
-        day: day,
-        bookmark: bookmarks.contains(m.id),
-        fold: pinned[j] ?? 0,
-      ));
-    }
-    // Equal words have equal numbers, for this one time. The first of the recent is held against the five before it.
-    final ids = <String, int>{};
-    final words = [
-      for (var j = math.max(0, n - reach - 5); j < n; j++)
-        [if (at(j).summarize) for (final word in _termsOf(at(j).text)) ids[word] ??= ids.length],
+    final ranges = core.recapRanges(
+      marks: marks.reversed.map(_mark).toList(),
+      turns: turns,
+      bookmarks: bookmarks.toList(),
+      folds: [for (final group in collapsed.values) group.map(_id).toList()],
+    );
+    return [for (final r in ranges)
+      ChatSection(oldest: marks.length - 1 - r.first, newest: marks.length - r.end, count: r.count, group: r.group),
     ];
-    for (final (:end, :group) in core.topicSections(rules: (fewest: fewest, most: most, reach: reach, turns: turns), marks: said, words: words)) {
-      sections.add(ChatSection(oldest: messages[start], newest: end == n ? 0 : messages[end] + 1, count: end - start, group: group));
-      start = end;
-    }
-    return sections;
   }
 
-  // A trailing question mark may be followed by punctuation or emoji. Stop
-  // on the first ASCII letter or digit. Defer Unicode categories to the very
-  // same cached predicate used for the rest of the app's summaries.
-  static bool _question(String text) {
-    final limit = math.max(0, text.length - 16);
-    for (var i = text.length - 1; i >= limit; i--) {
-      final c = text.codeUnitAt(i);
-      if (c == 0x3f || c == 0xff1f || c == 0x61f) return true;
-      if (c > 127) {
-        // Avoid a Unicode regex and a retained cache key for a short line
-        // containing no question mark anywhere (e.g. a CJK sentence).
-        if (text.length <= 256 && !text.contains('?') && !text.contains('？') && !text.contains('؟')) return false;
-        return _asks(text);
-      }
-      if ((c >= 48 && c <= 57) || ((c | 32) >= 97 && (c | 32) <= 122)) return false;
-    }
-    // Long punctuation tails also benefit from the shared answer cache.
-    return limit != 0 && _asks(text);
-  }
-
-  // What [sectionsOf] has found in messages, by what they say. It goes through the whole chat at each message that
-  // comes or is edited, and all the others say what they said.
-  static final _terms = <String, Set<String>>{};
-  static final _questions = <String, bool>{};
-
-  /// The words of a message's first 256 letters, for [sectionsOf]: to look at, never to change.
-  static Set<String> _termsOf(String text) => _terms[text] ??= () {
-    debugWordPasses++;
-    return wordsOf(text.length > 256 ? text.substring(0, 256) : text);
-  }();
-
-  /// Whether a message ends on a question, for [sectionsOf].
-  static bool _asks(String text) => _questions[text] ??= () {
-    debugQuestionPasses++;
-    return SummaryKind.endsWithQuestion(text);
-  }();
-
-  /// How many messages' words [sectionsOf] has gone through, and how many it has looked for a question at the end of,
-  /// for a test to count.
   @visibleForTesting
   static int debugWordPasses = 0, debugQuestionPasses = 0;
 
-  static final _word = RegExp(r"[\p{L}\p{N}']+", unicode: true);
-  static final _possessive = RegExp(r"'s$");
-
-  /// Prepare only whole recent sections. Attachments and system events have
-  /// a place on the map but are never passed off as words someone wrote.
   static List<TopicChunk> chunksOf(List<RailMark> marks, {List<ChatSection>? sections}) {
-    final chunks = <TopicChunk>[];
-    var count = 0;
-    for (final section in (sections ?? sectionsOf(marks)).reversed) {
-      count += section.count;
-      if (count > reach) break;
-      final said = <int>[];
-      for (var i = section.oldest; i >= section.newest; i--) {
-        final m = marks[i];
-        if (m.quiet || !m.summarize || m.text.trim().isEmpty) continue;
-        said.add(i);
-      }
-      if (said.isEmpty) continue;
-      // Share a bounded budget between messages. The UI excerpt used to
-      // cut off corrections at the end of long messages after 200 characters.
-      final limit = math.min(900, 3200 ~/ said.length);
-      final lines = <String>[];
-      for (final i in said) {
-        final m = marks[i];
-        final name = m.name.length > 48 ? m.name.characters.take(48).toString() : m.name;
-        final text = m.text.trim();
-        final body = text.length <= limit || text.characters.skip(limit).isEmpty ? text
-            : '${text.characters.take(limit ~/ 2)} … ${text.characters.takeLast(limit ~/ 2)}';
-        lines.add(SummaryKind.line(mine: m.mine, who: name, text: body));
-      }
-      chunks.add(TopicChunk(section: section, said: said, lines: lines.join('\n')));
-    }
-    return chunks.reversed.toList();
+    final groups = sections ?? sectionsOf(marks);
+    final chunks = core.recapChunks(marks.reversed.map(_mark).toList(), [
+      for (final s in groups)
+        (first: marks.length - 1 - s.oldest, end: marks.length - s.newest, count: s.count, group: s.group),
+    ]);
+    List<int> said(ChatSection s) => [
+      for (var i = s.oldest; i >= s.newest; i--)
+        if (!marks[i].quiet && marks[i].summarize && marks[i].text.trim().isNotEmpty) i,
+    ];
+    return [for (final c in chunks)
+      TopicChunk(section: groups[c.section], said: said(groups[c.section]), lines: c.text, worthSummarizing: c.worth),
+    ];
   }
 
-  static const _stop = {
-    'the', 'and', 'for', 'are', 'but', 'not', 'you', 'your', 'all', 'any', 'can', 'had', 'her', 'was', 'one', 'our',
-    'out', 'has', 'his', 'how', 'its', 'let', 'who', 'did', 'yes', 'yeah', 'yep', 'nope', 'too', 'use', 'that',
-    'with', 'have', 'this', 'will', 'from', 'they', 'them', 'been', 'were', 'what', 'when', 'where', 'which', 'just',
-    'like', 'about', 'into', 'than', 'then', 'there', 'their', 'some', 'would', 'could', 'should', 'also', 'very',
-    'really', 'much', 'more', 'most', 'okay', 'lol', 'lmao', 'haha', 'omg', 'got', 'get', 'gets', 'going', 'gonna',
-    'want', 'know', 'think', 'thing', 'things', 'still', 'even', 'well', 'here', 'only', 'over', 'back', 'time',
-    'today', 'now', 'new', 'say', 'said', 'says', 'tell', 'told', 'make', 'made', 'see', 'look', 'way', 'good',
-    'great', 'nice', 'cool', 'sure', 'right', 'thanks', 'thank', 'please', 'hey', 'hello', 'sorry', 'maybe',
-    'probably', 'actually', 'chat', 'talk', 'talking', 'discussion', 'discuss', 'discussing', 'topic', 'conversation',
-    'someone', 'everyone', 'asks', 'asked', 'mentions', 'mentioned', 'shares', 'shared', 'replies', 'replied',
-    'agrees', 'wants', 'doesn', 'don', 'didn', 'isn', 'wasn', 'can\'t', 'don\'t', 'it\'s', 'i\'m', 'that\'s', 'mine',
-    'hers',
-  };
+  static Set<String> wordsOf(String text) => core.recapWords(text).toSet();
 
-  /// The words of [text] that say something: lower case, three letters or more, not the commonest, a plural's
-  /// trailing s left off.
-  static Set<String> wordsOf(String text) {
-    final out = <String>{};
-    for (final m in _word.allMatches(text.toLowerCase())) {
-      var w = m[0]!.replaceAll(_possessive, '');
-      if (w.length < 3 || _stop.contains(w)) continue;
-      w = w.replaceAll("'", '');
-      if (w.length < 3) continue;
-      if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) w = w.substring(0, w.length - 1);
-      out.add(w);
-    }
-    return out;
-  }
+  static String? recap(String? answer, String transcript) =>
+      answer == null ? null : core.recapChecked(answer, transcript);
 
-  /// Leave room for a short second sentence. The card does the final
-  /// truncation at its actual width and text scale.
-  static const briefMost = 220;
-  static final _detail = RegExp(
-    r'\p{N}+(?:[.:,/-]\p{N}+)*(?:\s*[ap]\.?m\b)?|'
-    r'\b(?:today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b',
-    unicode: true, caseSensitive: false,
-  );
-  static Iterable<String> _details(String text) => _detail.allMatches(text).map((m) => m[0]!.toLowerCase().replaceAll(' ', '').replaceAll('.m', 'm'));
-  static final _sentenceEnd = RegExp(r'[.!?。！？](?:\s+|$)');
-  static final _preamble = RegExp(
-    r"^(?:as an ai\b|i (?:cannot|can't) (?:summarize|provide)|the conversation is in \w+[.]|"
-    r"(?:the )?(?:chat|conversation) (?:covers|discusses) various topics\b)",
-    caseSensitive: false,
-  );
-  static final _asker = RegExp(r'^(.{1,48}?) ask(?:s|ed)?\b', caseSensitive: false);
-
-  /// Apply the same checks to all three local backends, including the
-  /// system summarizer that cannot take custom instructions. Reject new
-  /// numbers as a whole (e.g. 5:30 cannot be assembled from 5 and 30).
-  static String? recap(String? answer, String transcript) {
-    if (answer == null) return null;
-    var text = answer.trim();
-    if (_preamble.hasMatch(text) || !ChatSection._content.hasMatch(text)) return null;
-    // Don't pass model prose off as a direct quotation from a participant.
-    final lines = transcript.split('\n');
-    final colon = text.indexOf(': ');
-    if (colon > 0 && colon <= 48 && lines.any((line) => line.startsWith(text.substring(0, colon + 2)))) return null;
-    // Small models sometimes continue with several minor details or
-    // start replaying the chat. Prefer two complete sentences to a cutoff.
-    if (text.length > 150) {
-      final second = _sentenceEnd.allMatches(text).skip(1).firstOrNull;
-      if (second != null) text = text.substring(0, second.end).trimRight();
-    }
-    final bodies = lines.map(SummaryKind.bodyOf).toList();
-    if (_detail.hasMatch(text)) {
-      final stated = bodies.expand(_details).toSet();
-      if (_details(text).any((d) => !stated.contains(d))) return null;
-    }
-    // Omitting a final condition can turn a hold into permission. If no
-    // part of the condition survived, show the original exchange instead.
-    final last = bodies.reversed.where((s) => ChatSection._substantive(s) && !ChatSection._ack.hasMatch(s)).firstOrNull;
-    final condition = last == null ? null : ChatSection._condition.firstMatch(last);
-    if (condition != null) {
-      final clause = last!.substring(condition.end);
-      final terms = {...wordsOf(clause), ..._details(clause)};
-      final kept = {...wordsOf(text), ..._details(text)};
-      if (terms.isNotEmpty && !terms.any(kept.contains)) return null;
-    }
-    // A small model can swap the asker and addressee. When it explicitly
-    // attributes the final question, check that name against the speaker.
-    final asker = _asker.firstMatch(text)?[1];
-    if (asker != null) {
-      final question = SummaryKind.openQuestion(transcript);
-      if (question != null) {
-        final speaker = question.split(': ').first.toLowerCase();
-        if (speaker != asker.toLowerCase() && !speaker.startsWith('${asker.toLowerCase()} ')) return null;
-      }
-    }
-    return brief(text);
-  }
-
-  static String? brief(String? said) {
-    if (said == null) return null;
-    var s = said.trim().replaceFirst(RegExp(r'^(?:(?:summary|tl;?dr)\s*:\s*|the latest (?:news|update) is that\s+)', caseSensitive: false), '');
-    s = s.replaceAll(RegExp(r'^[“”"*_\s]+|[“”"*_\s]+$'), '').replaceAll(RegExp(r'\s+'), ' ');
-    if (s.isEmpty) return null;
-    if (s.length > briefMost) {
-      final head = s.characters.take(briefMost - 1).toString();
-      final cut = head.lastIndexOf(' ');
-      s = '${cut > briefMost ~/ 2 ? head.substring(0, cut) : head}…';
-    }
-    return s[0].toUpperCase() + s.substring(1);
-  }
+  static String? brief(String? said) => said == null ? null : core.recapLabel(said);
 
   /// Each result fills in its own label. A missing answer cannot affect
   /// the subjects, positions or colours of the other sections.
@@ -575,8 +335,6 @@ class ChatTopics extends ChangeNotifier {
     _soon = null;
     _chats.clear();
     _working = false;
-    _terms.clear();
-    _questions.clear();
   }
 }
 

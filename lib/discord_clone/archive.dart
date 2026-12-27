@@ -5,7 +5,7 @@
 ///   the stores a hub name may make: [archiveStoreOf], from a seed of its own kept in the circle's signed page among
 ///   the cloner's choices (`pl.discordcloner.s`). Every member holds the manifest, so every member can open it. The
 ///   relay keeps a store until it goes ninety days unopened; each look at the archive opens it again.
-/// - **What.** Each channel's messages as JSON in chunks of [archiveChunk], oldest first, each chunk a file of the
+/// - **What.** Each channel's messages as JSON in chunks, oldest first, each chunk a file of the
 ///   store (sealed as every file there is: its own key, held in the index), and one index naming each space's chunks,
 ///   its count and its topic, and everyone who wrote ([ArchiveIndex]). The index's own entry is in the manifest
 ///   (`pl.discordcloner.ix`): no message is.
@@ -16,6 +16,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../circles/circle.dart';
 import '../files/files_model.dart';
 import '../voice/hangout.dart' show HangoutMessage, automodTextOf;
@@ -24,9 +26,6 @@ import '../voice/voice.dart';
 /// The plugin's id, and the manifest's choices for it.
 const discordClonerId = 'discordcloner';
 
-/// How many messages a chunk holds.
-const archiveChunk = 500;
-
 /// The store an archive is kept in: a files space under [seed], the circle's owner's.
 VoiceChannel archiveStoreOf(Circle c, String seed) => VoiceChannel(seed: seed, name: c.name, kind: SpaceKind.files, owner: c.owner, circle: c.seed);
 
@@ -34,7 +33,7 @@ VoiceChannel archiveStoreOf(Circle c, String seed) => VoiceChannel(seed: seed, n
 ({String seed, SpaceFile index})? archiveOf(Circle c) {
   final p = c.manifest.plugins[discordClonerId];
   final seed = p?['s'];
-  if (seed is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(seed)) return null;
+  if (seed is! String || !core.cloneArchiveSeed(seed)) return null;
   final ix = SpaceFile.fromJson(p?['ix'], by: c.manifest.ownerId);
   return ix == null ? null : (seed: seed, index: ix);
 }
@@ -63,11 +62,8 @@ class ArchivedFile {
 
   bool get picture => mime.startsWith('image/');
 
-  Map<String, Object?> toJson() => {'n': name, if (size > 0) 'z': size, if (mime.isNotEmpty) 'm': mime, if (width > 0) 'w': width, if (height > 0) 'h': height, if (file != null) 'f': file!.toJson()};
-
-  static ArchivedFile? fromJson(Object? j, {required String by}) {
-    if (j is! Map || j['n'] is! String) return null;
-    return ArchivedFile(name: j['n'] as String, size: _n(j['z']), mime: j['m'] is String ? j['m'] as String : '', width: _n(j['w']), height: _n(j['h']), file: SpaceFile.fromJson(j['f'], by: by));
+  factory ArchivedFile._read(Map j, {required String by}) {
+    return ArchivedFile(name: j['n'] as String, size: _n(j['z']), mime: j['m'] as String? ?? '', width: _n(j['w']), height: _n(j['h']), file: SpaceFile.fromJson(j['f'], by: by));
   }
 }
 
@@ -76,10 +72,7 @@ class ArchivedReply {
   const ArchivedReply({required this.id, this.from = '', this.name = '', this.text = ''});
   final String id, from, name, text;
 
-  Map<String, Object?> toJson() => {'i': id, if (from.isNotEmpty) 'u': from, if (name.isNotEmpty) 'n': name, if (text.isNotEmpty) 'x': text};
-
-  static ArchivedReply? fromJson(Object? j) {
-    if (j is! Map || j['i'] is! String) return null;
+  factory ArchivedReply._read(Map j) {
     return ArchivedReply(id: j['i'] as String, from: '${j['u'] ?? ''}', name: '${j['n'] ?? ''}', text: '${j['x'] ?? ''}');
   }
 }
@@ -106,35 +99,23 @@ class ArchivedMessage {
   /// The thread it was said in, by the thread's name; null for the channel itself.
   final String? thread;
 
-  Map<String, Object?> toJson() => {
-        'i': id,
-        't': at,
-        'u': from,
-        if (text.isNotEmpty) 'x': text,
-        'e': ?edited,
-        if (reply != null) 'r': reply!.toJson(),
-        if (files.isNotEmpty) 'f': [for (final f in files) f.toJson()],
-        if (reactions.isNotEmpty) 're': [for (final r in reactions) [r.emoji, r.count]],
-        if (pinned) 'p': 1,
-        'th': ?thread,
-      };
-
   static ArchivedMessage? fromJson(Object? j, {required String by}) {
-    if (j is! Map || j['i'] is! String || j['t'] is! num || j['u'] is! String) return null;
+    final body = core.cloneMessage(jsonEncode(j));
+    return body == null ? null : ArchivedMessage._read(jsonDecode(body) as Map, by: by);
+  }
+
+  factory ArchivedMessage._read(Map j, {required String by}) {
     return ArchivedMessage(
       id: j['i'] as String,
-      at: (j['t'] as num).toInt(),
+      at: j['t'] as int,
       from: j['u'] as String,
-      text: j['x'] is String ? j['x'] as String : '',
-      edited: j['e'] is num ? (j['e'] as num).toInt() : null,
-      reply: ArchivedReply.fromJson(j['r']),
-      files: [for (final f in (j['f'] is List ? j['f'] as List : const [])) ?ArchivedFile.fromJson(f, by: by)],
-      reactions: [
-        for (final r in (j['re'] is List ? j['re'] as List : const []))
-          if (r is List && r.length == 2 && r[0] is String && r[1] is num) (emoji: r[0] as String, count: (r[1] as num).toInt()),
-      ],
+      text: j['x'] as String? ?? '',
+      edited: j['e'] as int?,
+      reply: j['r'] == null ? null : ArchivedReply._read(j['r'] as Map),
+      files: [for (final f in j['f'] as List? ?? const []) ArchivedFile._read(f as Map, by: by)],
+      reactions: [for (final r in (j['re'] as List? ?? const []).cast<List>()) (emoji: r[0] as String, count: r[1] as int)],
       pinned: j['p'] == 1,
-      thread: j['th'] is String ? j['th'] as String : null,
+      thread: j['th'] as String?,
     );
   }
 
@@ -150,10 +131,7 @@ class ArchivedPerson {
   final bool bot;
   final SpaceFile? face;
 
-  Map<String, Object?> toJson() => {'n': name, if (handle.isNotEmpty) 'h': handle, if (bot) 'b': 1, if (face != null) 'f': face!.toJson()};
-
-  static ArchivedPerson? fromJson(String id, Object? j, {required String by}) {
-    if (j is! Map || j['n'] is! String) return null;
+  factory ArchivedPerson._read(String id, Map j, {required String by}) {
     return ArchivedPerson(id: id, name: j['n'] as String, handle: '${j['h'] ?? ''}', bot: j['b'] == 1, face: SpaceFile.fromJson(j['f'], by: by));
   }
 }
@@ -167,11 +145,8 @@ class ArchiveSpace {
   final List<SpaceFile> chunks;
   String topic;
 
-  Map<String, Object?> toJson() => {'ch': channel, 'n': count, 'c': [for (final f in chunks) f.toJson()], if (topic.isNotEmpty) 'tp': topic};
-
-  static ArchiveSpace? fromJson(Object? j, {required String by}) {
-    if (j is! Map) return null;
-    return ArchiveSpace(channel: '${j['ch'] ?? ''}', count: _n(j['n']), chunks: [for (final f in (j['c'] is List ? j['c'] as List : const [])) ?SpaceFile.fromJson(f, by: by)], topic: '${j['tp'] ?? ''}');
+  factory ArchiveSpace._read(Map j, {required String by}) {
+    return ArchiveSpace(channel: '${j['ch'] ?? ''}', count: _n(j['n']), chunks: [for (final f in j['c'] as List) ?SpaceFile.fromJson(f, by: by)], topic: '${j['tp'] ?? ''}');
   }
 }
 
@@ -189,90 +164,24 @@ class ArchiveIndex {
 
   int get count => spaces.values.fold(0, (n, s) => n + s.count);
 
-  Map<String, Object?> toJson() => {
-        'v': 1,
-        'g': server,
-        'fr': ?from,
-        'to': ?to,
-        'at': at,
-        'sp': {for (final e in spaces.entries) e.key: e.value.toJson()},
-        'pp': {for (final e in people.entries) e.key: e.value.toJson()},
-      };
+  static ArchiveIndex? fromJson(Object? j, {required String by}) => _read(jsonEncode(j), by: by);
 
-  static ArchiveIndex? fromJson(Object? j, {required String by}) {
-    if (j is! Map || j['v'] != 1) return null;
-    final sp = j['sp'] is Map ? j['sp'] as Map : const {};
-    final pp = j['pp'] is Map ? j['pp'] as Map : const {};
+  static ArchiveIndex? _read(String source, {required String by}) {
+    final body = core.cloneIndex(source);
+    if (body == null) return null;
+    final j = jsonDecode(body) as Map;
     return ArchiveIndex(
-      server: '${j['g'] ?? ''}',
-      from: j['fr'] is num ? (j['fr'] as num).toInt() : null,
-      to: j['to'] is num ? (j['to'] as num).toInt() : null,
-      at: _n(j['at']),
-      spaces: {for (final e in sp.entries) '${e.key}': ?ArchiveSpace.fromJson(e.value, by: by)},
-      people: {for (final e in pp.entries) '${e.key}': ?ArchivedPerson.fromJson('${e.key}', e.value, by: by)},
+      server: j['g'] as String,
+      from: j['fr'] as int?,
+      to: j['to'] as int?,
+      at: j['at'] as int,
+      spaces: {for (final e in (j['sp'] as Map).entries) e.key as String: ArchiveSpace._read(e.value as Map, by: by)},
+      people: {for (final e in (j['pp'] as Map).entries) e.key as String: ArchivedPerson._read(e.key as String, e.value as Map, by: by)},
     );
   }
 }
 
 int _n(Object? v) => v is num ? v.toInt() : 0;
-
-// --- writing ------------------------------------------------------------------------------------------------------
-
-/// Writes an archive as a clone goes: each space's messages kept until a chunk is full, then sealed into the store;
-/// [finish] seals what is left and the index.
-class ArchiveWriter {
-  ArchiveWriter({required this.files, required this.store, required this.index, required this.byName});
-  final ArchiveFiles files;
-  final VoiceChannel store;
-  final ArchiveIndex index;
-  final String byName;
-  final Map<String, List<ArchivedMessage>> _waiting = {};
-
-  /// How many files this archive has put in the store: the relay holds at most 10,000 a store.
-  int filesPut = 0;
-
-  /// [m], in [seed]'s space (whose Discord channel is [channel]). A chunk is sorted by time as it is sealed.
-  Future<void> add(String seed, String channel, ArchivedMessage m) async {
-    final s = index.spaces.putIfAbsent(seed, () => ArchiveSpace(channel: channel));
-    s.count++;
-    final w = _waiting.putIfAbsent(seed, () => []);
-    w.add(m);
-    if (w.length >= archiveChunk) await _flush(seed);
-  }
-
-  Future<void> _flush(String seed) async {
-    final w = _waiting[seed];
-    if (w == null || w.isEmpty) return;
-    w.sort((a, b) => a.at.compareTo(b.at));
-    final s = index.spaces[seed]!;
-    final body = utf8.encode(jsonEncode({'v': 1, 'm': [for (final m in w) m.toJson()]}));
-    final f = await files.put(store, 'discord-${s.chunks.length}.json', 'application/json', Uint8List.fromList(body), byName: byName);
-    filesPut++;
-    s.chunks.add(f);
-    _starts[f.id] = w.first.at;
-    w.clear();
-  }
-
-  /// When each chunk's first message was sent, by the chunk's file: a channel is read newest first, and its threads
-  /// after it, so the chunks are put in order once all have come.
-  final Map<String, int> _starts = {};
-
-  /// What is left of [seed]'s space, sealed now (a channel done).
-  Future<void> flush(String seed) => _flush(seed);
-
-  /// Every space's last chunk, then the index: the index's entry, for the manifest.
-  Future<SpaceFile> finish() async {
-    for (final seed in [..._waiting.keys]) {
-      await _flush(seed);
-    }
-    for (final s in index.spaces.values) {
-      s.chunks.sort((a, b) => (_starts[a.id] ?? 0).compareTo(_starts[b.id] ?? 0));
-    }
-    final body = utf8.encode(jsonEncode(index.toJson()));
-    filesPut++;
-    return files.put(store, 'discord-index.json', 'application/json', Uint8List.fromList(body), byName: byName);
-  }
-}
 
 // --- reading ------------------------------------------------------------------------------------------------------
 
@@ -293,7 +202,7 @@ class ArchiveReader {
   /// The index, read once.
   Future<ArchiveIndex?> index() => _loading ??= () async {
         final bytes = await files.get(store, indexFile);
-        return _index = ArchiveIndex.fromJson(jsonDecode(utf8.decode(bytes)), by: by);
+        return _index = ArchiveIndex._read(utf8.decode(bytes), by: by);
       }();
 
   ArchiveIndex? get loaded => _index;
@@ -306,12 +215,16 @@ class ArchiveReader {
   Future<List<ArchivedMessage>> page(String seed, int page) async {
     final ix = await index();
     final s = ix?.spaces[seed];
-    if (s == null || page < 0 || page >= s.chunks.length) return const [];
-    final f = s.chunks[s.chunks.length - 1 - page];
+    if (s == null) return const [];
+    final indexAt = core.clonePage(s.chunks.length, page);
+    if (indexAt == null) return const [];
+    final f = s.chunks[indexAt];
     final have = _chunks[f.id];
     if (have != null) return have;
-    final j = jsonDecode(utf8.decode(await files.get(store, f)));
-    final list = [for (final m in (j is Map && j['m'] is List ? j['m'] as List : const [])) ?ArchivedMessage.fromJson(m, by: by)]..sort((a, b) => a.at.compareTo(b.at));
+    final body = await core.cloneChunk(await files.get(store, f));
+    if (body == null) throw const FormatException('Unreadable archive chunk');
+    final rows = (jsonDecode(body) as Map)['m'] as List;
+    final list = [for (final row in rows) ArchivedMessage._read(row as Map, by: by)];
     return _chunks[f.id] = list;
   }
 }

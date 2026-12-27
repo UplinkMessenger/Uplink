@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 
 import '../desktop/private_file_writer.dart';
@@ -17,9 +17,7 @@ class RelayPassPolicy {
     if (dir == null) return null;
     try {
       if (await FileSystemEntity.isLink(_file.path)) throw const FormatException();
-      final j = jsonDecode(await _file.readAsString());
-      if (j is Map && j['v'] == 1 && j['required'] is bool) return j['required'] as bool;
-      throw const FormatException();
+      return core.hostingPolicy(await _file.readAsString()) ?? (throw const FormatException());
     } on PathNotFoundException {
       // Before the policy file, a log of successful pass checks was evidence
       // that this relay required a phrase.
@@ -30,7 +28,7 @@ class RelayPassPolicy {
 
   Future<void> _mark(bool required) async {
     if (dir == null) return;
-    await const PrivateFileWriter().writePrivateFile(_file, jsonEncode({'v': 1, 'required': required}));
+    await const PrivateFileWriter().writePrivateFile(_file, core.hostingMark(required));
   }
 
   Future<String?> load(Future<String?> Function() read) async {
@@ -38,9 +36,16 @@ class RelayPassPolicy {
       final required = await _required();
       final pass = await read();
       final present = pass != null && pass.isNotEmpty;
-      if (required == true && !present) throw StateError(unavailable);
-      // Adopt legacy credentials on the first successful read.
-      if (required != present) await _mark(present);
+      switch (core.hostingCredential(required, present)) {
+        case core.HostPass.unavailable:
+          throw StateError(unavailable);
+        case core.HostPass.require:
+          await _mark(true);
+        case core.HostPass.clear:
+          await _mark(false);
+        case core.HostPass.unchanged:
+          break;
+      }
       return present ? pass : null;
     } catch (_) {
       throw StateError(unavailable);

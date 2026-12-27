@@ -15,7 +15,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import '../friends/buddies.dart' show Buddies;
 import '../inbox/account_helper.dart';
 import '../inbox/inbox.dart';
-import '../inbox/scams.dart' show scamOf;
+import '../ai/recap_access.dart';
 import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceChatKind, WorkspaceFeature, workspacesOf;
 import '../l10n/words.dart';
 import '../ai/local_ai.dart';
@@ -269,7 +269,7 @@ class TldrCard {
   String transcript({int most = Summaries.most}) {
     if (most > Summaries.most) most = Summaries.most;
     final shown = lines.length > most ? lines.sublist(lines.length - most) : lines;
-    return [for (final l in shown) SummaryKind.line(mine: l.mine, who: l.who, text: l.text)].join('\n');
+    return core.recapTranscript([for (final l in shown) (who: l.who, mine: l.mine, text: l.text)]);
   }
 
   /// Its newest lines as the device's model reads them for replies (lib/ai/local_ai.dart), the oldest first.
@@ -278,13 +278,32 @@ class TldrCard {
     return [for (final l in shown) (mine: l.mine, who: l.who, text: l.text, at: l.at.millisecondsSinceEpoch)];
   }
 
-  /// The missed first, those that mention the person first among them; then the rest. The newest first within each.
-  static List<TldrCard> order(Iterable<TldrCard> cards) => cards.toList()
-    ..sort((a, b) {
-      if (a.missed != b.missed) return a.missed ? -1 : 1;
-      if (a.missed && a.mentioned != b.mentioned) return a.mentioned ? -1 : 1;
-      return b.last.compareTo(a.last);
-    });
+  core.RecapCard inCore({String? summary, bool details = true}) {
+    final chat = opens;
+    return (
+      source: sourceId, network: networkId, kind: kind.name, title: title, place: where ?? '',
+      known: chat is! InboxChat || !chat.stranger, pinned: switch (chat) {
+        Conversation() => chat.pinned, InboxChat() => network?.isPinned(chat) ?? chat.pinned, _ => false,
+      },
+      photo: chat is Conversation && people.length == 1 ? people.first.photo : null,
+      at: last.millisecondsSinceEpoch, snippet: chat is InboxChat ? chat.snippet : '', unread: unread,
+      mentioned: mentioned, count: count, opens: key, summary: summary,
+      lines: [if (details) for (final e in messages) (
+        id: e.id, at: e.line.at.millisecondsSinceEpoch, mine: e.line.mine, who: e.line.who, text: e.line.text,
+        bare: e.assets.isNotEmpty && e.assets.any((it) => it.label == e.line.text),
+        tagged: e.tagged || e.line == mention, reply: e.replyTo, thread: e.thread,
+        files: [for (final asset in e.assets) (kind: asset.kind, name: asset.label, drawn: asset.shows)],
+        room: e.space?.room, space: e.space?.name ?? '',
+      )],
+    );
+  }
+
+  static List<TldrCard> order(Iterable<TldrCard> cards, {Iterable<String> sources = const [], DateTime? now}) {
+    final indexed = {for (final c in cards) c.key: c};
+    final keys = core.recapDay(rows: [for (final c in indexed.values) c.inCore(details: false)],
+        sources: sources.toList(), now: (now ?? DateTime.now()).millisecondsSinceEpoch);
+    return [for (final key in keys) indexed[key]!];
+  }
 }
 
 /// The last day of messages, read into the TL;DR dashboard's cards.
@@ -334,7 +353,7 @@ class TldrDay extends ChangeNotifier {
   static const settle = Duration(milliseconds: 600);
 
   /// A busy room must still advance the visible queue while messages keep arriving.
-  static const _burstLimit = Duration(seconds: 2);
+
 
   /// How often the day moves on by itself, so what grows older than it goes.
   static const every = Duration(minutes: 1);
@@ -362,15 +381,15 @@ class TldrDay extends ChangeNotifier {
     final community = scope;
     if (_gone || community == null) return;
     // Keep exclusions for temporarily muted or unavailable sources.
-    final next = {..._hidden};
+    var raw = jsonEncode(_hidden.toList());
     for (final s in sources) {
       final selected = changes[s.id];
-      if (selected == true) next.remove(s.id);
-      if (selected == false) next.add(s.id);
+      if (selected != null) raw = core.recapHide(raw: raw, chat: s.id, hide: !selected);
     }
+    final next = (jsonDecode(raw) as List).cast<String>().toSet();
     if (setEquals(next, _hidden)) return;
     _hidden = next;
-    app.keep(community._hiddenKey, jsonEncode(next.toList()..sort()));
+    app.keep(community._hiddenKey, raw);
     _count(force: true);
   }
 
@@ -553,7 +572,8 @@ class TldrDay extends ChangeNotifier {
   Listenable? _inbox;
   Buddies? _buddies;
   String _blocked = '';
-  Timer? _soonTimer, _burstDeadline, _textTimer, _tick;
+  Timer? _soonTimer, _tick;
+  core.RecapClock? _pending;
   Future<void> _textWork = Future.value();
   String? _sign;
   bool? _model;
@@ -636,7 +656,6 @@ class TldrDay extends ChangeNotifier {
       c.close();
     }
     _cancelRecount();
-    _textTimer?.cancel();
     _tick?.cancel();
     super.dispose();
   }
@@ -684,19 +703,30 @@ class TldrDay extends ChangeNotifier {
     }).catchError((Object _) {});
   }
 
-  /// A burst of messages should produce a single recap of the latest state.
-  /// Reset the quiet period on each arrival, keeping the first deadline.
-  void _soon() {
+  // A network without per-chat notifications touches every visible source.
+  void _soon() => _touch([if (_cards.isEmpty) 'all', for (final c in _cards) c.sourceId]);
+
+  void _touch(List<String> changed, [int? deadline]) {
     if (_gone) return;
+    final now = deadline ?? _clock().millisecondsSinceEpoch;
+    final next = core.recapClock(previous: _pending, changed: changed, now: now);
     _soonTimer?.cancel();
-    _soonTimer = Timer(settle, _count);
-    _burstDeadline ??= Timer(_burstLimit, _count);
+    _pending = next;
+    if (next.wake case final at?) {
+      _soonTimer = Timer(Duration(milliseconds: at - now), () => _touch([], at));
+    }
+    if (next.due.isEmpty) return;
+    if (_changed.isNotEmpty) {
+      unawaited(_queue(_readChanged));
+    } else {
+      _count();
+    }
   }
 
   void _cancelRecount() {
     _soonTimer?.cancel();
-    _burstDeadline?.cancel();
-    _soonTimer = _burstDeadline = null;
+    _soonTimer = null;
+    _pending = null;
   }
 
   String _blockedNow() => [for (final b in _buddies?.blocked ?? const []) b.id].join(',');
@@ -715,8 +745,7 @@ class TldrDay extends ChangeNotifier {
   void _textChanged(int thread) {
     if (_gone) return;
     _changed.add(thread);
-    _textTimer?.cancel();
-    _textTimer = Timer(settle, () => _queue(_readChanged));
+    _touch(['text:$thread']);
   }
 
   /// The conversations of texts in the day: the newest first, a lot at a time until a lot reaches back past the day.
@@ -794,7 +823,7 @@ class TldrDay extends ChangeNotifier {
     _count(reread: true);
   }
 
-  static bool _visible(Conversation c) => !c.archived && !Summaries.ignored(c) && !Snoozed.instance.hides(Snoozed.text(c.id));
+  static bool _visible(Conversation c) => RecapAccess.text(c);
 
   /// Whether [c] has a card: something in the day, or something missed however old, and not put away.
   static bool _wanted(Conversation c, DateTime from) =>
@@ -875,12 +904,12 @@ class TldrDay extends ChangeNotifier {
     for (final n in network != null ? [network] : Inbox.instance.ready) {
       final workspaces = workspacesOf(n);
       for (final c in n.shownChats) {
-        if (c.service || c.muted) continue;
+        if (!RecapAccess.linked(n, c)) continue;
         final recent = c.unread > 0 || !c.date.isBefore(from);
         if (community == null && !recent && !destinations) continue;
         if (community != null && workspaces?.workspaceOf(c.id)?.key != community.key) continue;
         final channel = workspaces?.channelOf(c.id);
-        if (channel?.muted == true || scamOf(c) != null) continue;
+
         var direct = !c.group;
         if (community != null) {
           if (channel != null && (!channel.member || channel.archived)) continue;
@@ -1089,8 +1118,7 @@ class TldrDay extends ChangeNotifier {
     return out;
   }
 
-  static bool _allowedSpace(VoiceChannel s) => s.hangout && !Voice.instance.archived(s) &&
-      !Snoozed.instance.hides(Snoozed.space(s.room)) && !(s.blend && Circles.instance.blends.outOf(s.seed));
+  static bool _allowedSpace(VoiceChannel s) => RecapAccess.space(s);
 
   /// The cards of the circles, each with every space of it that was written in.
   List<TldrCard> _circleCards(DateTime from) {
@@ -1259,7 +1287,7 @@ class TldrDay extends ChangeNotifier {
   void _count({bool force = false, bool reread = false}) {
     if (_gone) return;
     // A read, source change or periodic refresh also consumes queued updates.
-    _cancelRecount();
+    if (_changed.isEmpty) _cancelRecount();
     _destinations = null;
     final refresh = ProfileSession.begin(ProfileTask.dashboardRefresh);
     final from = _clock().subtract(span);
@@ -1286,7 +1314,7 @@ class TldrDay extends ChangeNotifier {
       if (scope?.isCircle != true) ..._linkedCards(from),
       if (scope?.network == null) ..._spaceCards(from),
       if (scope == null) ..._circleCards(from),
-    ]).take(most).toList();
+    ], sources: _cards.map((c) => c.sourceId), now: now);
     final sign = [
       ?scope?.name,
       for (final c in cards)

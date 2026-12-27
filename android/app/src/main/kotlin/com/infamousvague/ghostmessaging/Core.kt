@@ -2,6 +2,7 @@ package com.infamousvague.ghostmessaging
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -20,6 +21,7 @@ object Core {
     /** What is written of a call's request, one after the other. */
     private class Request {
         val written = ByteArrayOutputStream()
+        fun u8(v: Int) = written.write(v)
         fun flag(v: Boolean) = written.write(if (v) 1 else 0)
         fun u32(v: Int) = written.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array())
         fun i64(v: Long) = written.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v).array())
@@ -28,6 +30,10 @@ object Core {
             written.write(v)
         }
         fun text(v: String) = bytes(v.toByteArray())
+        fun optionalText(value: String?) {
+            flag(value != null)
+            if (value != null) text(value)
+        }
         fun texts(v: List<String>) {
             u32(v.size)
             v.forEach(::text)
@@ -55,6 +61,116 @@ object Core {
         text(out.absolutePath)
         texts(bases.map { it.absolutePath })
     }.bytes()
+
+    private fun ByteBuffer.text() = String(bytes(), Charsets.UTF_8)
+    private fun ByteBuffer.optionalText() = if (flag()) text() else null
+
+    // Match the named values in update/plan.rs. The wire represents each by its position in the list.
+    enum class UpdateLook { Background, Page, Focus, Manual }
+    enum class UpdateAction { Wait, Read, ReadMinimum, Current, Download, Manual, Ready, Restart, Restarting, Failed, Permission, Install }
+    private enum class UpdateResponse { Accept, UseResponse, RetryTail, StartOver, Fail }
+
+    fun updateDue(look: UpdateLook, now: Long, last: Long, debug: Boolean, busy: Boolean) = ask("update_due") {
+        u8(look.ordinal)
+        i64(now)
+        i64(last)
+        flag(debug)
+        flag(busy)
+    }.flag()
+
+    fun updateNewer(build: Long, installed: Long) = ask("update_newer") {
+        i64(build)
+        i64(installed)
+    }.flag()
+
+    fun updateAndroid(silentOnly: Boolean, silent: Boolean, permission: Boolean) = ask("update_android") {
+        flag(silentOnly)
+        flag(silent)
+        flag(permission)
+    }.run { UpdateAction.values()[get().toInt()] }
+
+    fun versionRequired(least: String, offered: String) = ask("version_required") {
+        text(least)
+        text(offered)
+    }.optionalText()
+
+    private fun sameOrigin(feed: URL, resolved: URL) = ask("update_same_origin") {
+        for (url in listOf(feed, resolved)) {
+            text(url.protocol)
+            text(url.host)
+            i64(url.port.toLong())
+        }
+    }.flag()
+
+    private fun ByteBuffer.updateFile() = UpdateChunks.ChunkMapRef(text(), long, text())
+
+    /** The platform parses URLs. Only a chunk map at the same origin as the feed is used. */
+    fun updateDescription(raw: String, base: String): Updater.Release? = ask("update_description") {
+        text(raw)
+        optionalText(null)
+        optionalText(null)
+        flag(true)
+    }.run {
+        if (!flag()) return@run null
+        val version = text()
+        val build = long
+        val minimum = optionalText()
+        val file = updateFile()
+        optionalText() // A desktop release's signature. Android verifies the APK itself.
+        val chunks = if (flag()) updateFile().takeIf {
+            runCatching { sameOrigin(URL(base), URL(URL("$base/"), it.url)) }.getOrDefault(false)
+        } else null
+        Updater.Release(version, build, file.sha256, file.bytes, file.url, minimum, chunks)
+    }
+
+    fun updateMapInfo(raw: ByteArray, size: Long?, sha256: String?): UpdateChunks.ChunkMap = ask("update_map_info") {
+        bytes(raw)
+        flag(size != null)
+        if (size != null) i64(size)
+        optionalText(sha256)
+    }.run {
+        require(flag()) { "Invalid update chunk map" }
+        val bytes = long
+        val hash = text()
+        val chunks = List(int) { UpdateChunks.ChunkEntry(long, int) }
+        UpdateChunks.ChunkMap(bytes, hash, chunks)
+    }
+
+    data class UpdatePlan(val ranges: List<UpdateChunks.ByteRange>, val reused: Long, val incremental: Boolean)
+
+    fun prepareUpdate(map: ByteArray, out: File, bases: List<File>, size: Long, sha256: String, gap: Long, least: Double): UpdatePlan =
+        ask("prepare_update") {
+            bytes(map)
+            text(out.absolutePath)
+            texts(bases.map { it.absolutePath })
+            i64(size)
+            text(sha256)
+            i64(gap)
+            i64(least.toRawBits())
+        }.run {
+            val ranges = List(int) { UpdateChunks.ByteRange(long, long) }
+            val reused = long
+            int // Desktop worker count. Android uses one connection at a time.
+            UpdatePlan(ranges, reused, flag())
+        }
+
+    fun acceptsRange(status: Int, content: String?, offset: Long, end: Long, size: Long, first: Boolean) = ask("update_response") {
+        i64(status.toLong())
+        optionalText(content)
+        i64(offset)
+        i64(end)
+        i64(size)
+        flag(first)
+        flag(true)
+    }.run { get().toInt() == UpdateResponse.Accept.ordinal }
+
+    fun retryRange(offset: Long, end: Long, attempt: Int) = ask("update_interrupted") {
+        i64(offset)
+        i64(end)
+        u32(attempt)
+        flag(true)
+        flag(false)
+    }.run { get().toInt() == UpdateResponse.RetryTail.ordinal }
 
     /** The sign-in code in [text], its digits alone; null where it has none. */
     fun signInCode(text: String): String? = ask("sign_in_code") { text(text) }.run { if (flag()) String(bytes()) else null }

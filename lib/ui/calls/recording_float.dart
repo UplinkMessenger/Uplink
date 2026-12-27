@@ -21,6 +21,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
@@ -416,14 +417,17 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
       _mixLevels.clear();
       _mixRevision = rec.mix.revision;
     }
-    for (var i = _mixLevels.length; i < n; i++) {
-      var sum = 0.0;
-      for (final e in levels.entries) {
-        // Played again, the mix is the faders as they stand now over the whole recording (what Save mix makes);
-        // while recording, each step as the faders stood then.
-        if (i < e.value.length) sum += e.value[i] * (rec is RecordingPlayback ? rec.mix.gain(e.key) : rec.mix.gainAt(e.key, i * RecordingMeter.step));
-      }
-      _mixLevels.add(math.min(1.0, sum));
+    final first = _mixLevels.length;
+    if (first < n) {
+      final playback = rec is RecordingPlayback;
+      _mixLevels.addAll(core.studioWave(start: first * RecordingMeter.step, step: RecordingMeter.step, rows: [
+        for (final e in levels.entries)
+          if (e.value.length > first) (
+            levels: e.value.sublist(first),
+            points: playback ? const <GainPoint>[] : rec.mix.points(e.key),
+            fixed: playback ? rec.mix.gain(e.key) : null,
+          ),
+      ]));
     }
     return _mixLevels;
   }
@@ -1034,12 +1038,7 @@ int _stepsOf(Map<String, List<double>> levels) => levels.values.fold<int>(0, (n,
 double _shape(double level) => math.sqrt(level.clamp(0.0, 1.0));
 
 /// Seconds between the ruler's numbered ticks, so the numbers stand at least 56 points apart.
-int _labelEvery(double perSecond) {
-  for (final s in const [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]) {
-    if (s * perSecond >= 56) return s;
-  }
-  return 1200;
-}
+int _labelEvery(double perSecond) => core.studioTick(perSecond);
 
 String _rulerTime(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 

@@ -1,12 +1,16 @@
 // Whether each network signed in to still answers, and keeping it so (lib/inbox/connection_check.dart).
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/app_seen.dart';
+import 'package:ghost_messaging/inbox/code_on_computer.dart';
 import 'package:ghost_messaging/inbox/connection_check.dart';
 import 'package:ghost_messaging/inbox/inbox_network.dart';
+import 'package:ghost_messaging/inbox/telegram_approval.dart';
 
 import 'inbox_screens_test.dart' show FakeNetwork;
 
@@ -73,6 +77,29 @@ void main() {
       await checks.look();
     }
   }
+
+  test('the sign-in helpers and connection checks keep their deadlines', () async {
+    final times = jsonDecode(File('native/core/vectors/signin_timing_v1.json').readAsStringSync()) as Map;
+    expect(CodeForComputer.patience.inMilliseconds, times['codeWait']);
+    expect(CodeOnComputer.forgottenAfter.inMilliseconds, times['codeForget']);
+    expect(TelegramApproval.retry.inMilliseconds, times['approvalRetry']);
+    expect(TelegramApproval.tries, times['approvalTries']);
+    expect(TelegramApproval.patience.inMilliseconds, times['approvalWait']);
+    expect(ConnectionCheck.longer.inMilliseconds, times['slow']);
+    expect(ConnectionCheck.every.inMilliseconds, times['visible']);
+    expect(ConnectionCheck.everyAway.inMilliseconds, times['away']);
+    for (final row in (times['again'] as List).cast<List>()) {
+      expect(ConnectionCheck.beginAfter(row[0] as int).inMilliseconds, row[1]);
+    }
+    await checks.look();
+    final n = nets.single, start = now;
+    for (final row in (times['manual'] as List).cast<List>()) {
+      now = start.add(Duration(milliseconds: row[0] as int));
+      n.pings.clear();
+      await checks.check(n, byHand: true);
+      expect(n.pings, row[1] == true ? [true] : <bool>[], reason: row.toString());
+    }
+  });
 
   test('each is asked at first and every five minutes, and every fifteen with the app put away', () async {
     final n = nets.single;

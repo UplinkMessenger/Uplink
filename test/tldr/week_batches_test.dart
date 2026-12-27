@@ -14,6 +14,16 @@ void main() {
     who: ['   ', 'Me', 'You', ' 😀\t Jo  ', '👋' * 100][i % 5],
     text: text, at: date.add(Duration(seconds: i)),
   );
+  test('split requests keep original source offsets and isolate a final file label', () {
+    final long = '🎨   a\n' * 850;
+    final batches = WeekBatch.split([row(long, 0), row('Picture', 1)]);
+    expect(batches.length, greaterThan(2));
+    expect(batches.take(batches.length - 1).map((b) => b.lines.single.text).join(), long);
+    expect(batches.last.lines.single.text, 'Picture');
+    expect(batches.last.worthSummarizing, isFalse);
+    expect(batches.last.first, 1);
+    expect(batches.last.last, 1);
+  });
   test('a week is cut where it always was, or the summaries already made would not be found', () {
     final random = Random(59), all = StringBuffer();
     final parts = ['@you ', 'a', ' ', '🇨🇦', '🐈', '字', '\r\n', '\u00a0', '\t', '\u2007', '\ufeff', '\u2028', '\u200b', '\u3000'];

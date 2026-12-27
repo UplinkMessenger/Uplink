@@ -1,0 +1,41 @@
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../chat/snooze.dart';
+import '../inbox/inbox.dart';
+import '../inbox/scams.dart' show scamOf;
+import '../inbox/workspaces.dart' show workspacesOf;
+import '../sms.dart';
+import '../voice/channels.dart' show Voice;
+import '../voice/voice.dart' show VoiceChannel;
+import '../circles/circles.dart' show Circles;
+import 'summaries.dart';
+
+/// Resolve eligibility from the current provider before asking it for local history.
+abstract final class RecapAccess {
+  static bool text(Conversation c) => core.recapOpenChat(
+    muted: c.muted, blocked: Summaries.ignored(c), archived: c.archived, snoozed: Snoozed.instance.hides(Snoozed.text(c.id)),
+    deleted: false, hidden: false, held: false, scam: false, service: false, away: false,
+  );
+
+  static bool space(VoiceChannel v) => core.recapOpenChat(
+    muted: false, blocked: false, archived: Voice.instance.archived(v), snoozed: Snoozed.instance.hides(Snoozed.space(v.room)),
+    deleted: false, hidden: !v.hangout || v.blend && Circles.instance.blends.outOf(v.seed),
+    held: false, scam: false, service: false, away: false,
+  );
+
+  static bool linked(InboxNetwork n, InboxChat c, {bool hidden = false}) {
+    final provider = workspacesOf(n);
+    final team = provider?.workspaceOf(c.id);
+    final channel = provider?.channelOf(c.id);
+    return core.recapOpenChat(
+      muted: c.muted || team?.mutedNow == true || channel?.muted == true,
+      blocked: n.isBlocked(c.id),
+      archived: n.localList('archived').contains(c.id) || channel?.archived == true,
+      snoozed: Snoozed.instance.hides('inbox:${n.id}:${c.id}'),
+      deleted: n.localList('deleted').contains(c.id),
+      hidden: hidden || channel?.member == false || team != null && provider!.hidden(team.id),
+      held: n.heldIds.contains(c.id), scam: scamOf(c) != null, service: c.service,
+      away: n.state != InboxState.ready || team != null && (!team.connected || !provider!.synced(team.id)),
+    );
+  }
+}

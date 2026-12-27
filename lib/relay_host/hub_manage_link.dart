@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart';
@@ -85,21 +86,18 @@ class HubManageLink implements RelayManageLink {
     try {
       final req = await ManageRequest.makeSigned(signer.sign, id: signer.id, publicKey: signer.publicKey, relay: relay, op: op, body: body);
       final n = req['n'] as String;
-      final done = Completer<Map<String, dynamic>>();
+      final done = Completer<String>();
       sub = hub.handles.listen((m) {
-        if (done.isCompleted || m['dir'] != 'relay-manage' || m['relay'] != relay) return;
-        final a = m['a'];
-        // Its answer to this request, or the official relay saying it can't pass it (not linked there, or no answer).
-        if ((a is Map && a['n'] == n) || (a == null && m['ok'] == false)) done.complete(m);
+        if (done.isCompleted || m['dir'] != 'relay-manage') return;
+        final text = jsonEncode(m);
+        if (hostingMatched(text: text, relay: relay, nonce: n)) done.complete(text);
       });
-      if (!hub.sayHandles({'dir': 'relay-manage', 'relay': relay, 'm': req})) throw const RelayManageError(RemoteRelay.unreached);
-      final m = await done.future.timeout(wait, onTimeout: () => throw const RelayManageError(RemoteRelay.unreached));
-      final a = m['a'];
-      if (a is! Map) throw const RelayManageError(RemoteRelay.unreached);
-      final answer = a.cast<String, Object?>();
-      if (ManageAnswer.check(answer, relay: relay, nonce: n) != null) throw const RelayManageError(RemoteRelay.unreached);
-      final b = answer['body'];
-      return (ok: answer['ok'] == true, body: b is Map ? b.cast<String, Object?>() : <String, Object?>{}, err: answer['err'] is String ? answer['err'] as String : RemoteRelay.unreached);
+      final frame = hostingEnvelope(relay, jsonEncode(req))!;
+      if (!hub.sayHandles(jsonDecode(frame) as Map<String, dynamic>)) throw const RelayManageError(RemoteRelay.unreached);
+      final text = await done.future.timeout(wait, onTimeout: () => throw const RelayManageError(RemoteRelay.unreached));
+      final response = hostingResponse(text: text, relay: relay, nonce: n);
+      if (response == null) throw const RelayManageError(RemoteRelay.unreached);
+      return (ok: response.ok, body: jsonDecode(response.body) as Map<String, Object?>, err: response.error ?? RemoteRelay.unreached);
     } finally {
       await sub?.cancel();
       if (otherKey != null) _releaseOther(otherKey);
@@ -109,8 +107,8 @@ class HubManageLink implements RelayManageLink {
   /// The connection to ask through: the app's own where [via] is its relay or none was named; else one of its own.
   Future<({HubCarrier? hub, String? otherKey})> _hubFor(String via, NetSigner signer) async {
     final own = _own();
-    final key = relayCanonical(via) ?? via;
-    if (via.isEmpty || (own != null && (relayCanonical(own.url) ?? own.url) == key)) {
+    final key = hostingOtherHub(via, own?.url);
+    if (key == null) {
       return (hub: own, otherKey: null);
     }
     _idle.remove(key)?.cancel();

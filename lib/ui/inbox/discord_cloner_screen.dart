@@ -295,7 +295,7 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
           icon: AppIcon(Lucide.copy, size: 18),
           copies: false,
           label: 'Clone {server}'.tf({'server': servers.where((s) => s.id == _server).firstOrNull?.name ?? l.name}),
-          hint: Text('{n} spaces, {r} roles'.tf({'n': _picked.length, 'r': mapLayout(l, picked: _picked).roles.length})),
+          hint: Text('{n} spaces, {r} roles'.tf({'n': _picked.length, 'r': l.roleCount})),
           disabled: !_canStart,
           onPress: () => unawaited(_start()),
         ),

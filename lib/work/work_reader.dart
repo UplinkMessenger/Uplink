@@ -1,6 +1,11 @@
 /// What each app's reader does (lib/work/readers): say who a token is, read what a link names, and change it.
 library;
 
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../l10n/words.dart';
 import 'work_item.dart';
 import 'work_link.dart';
 import 'work_net.dart';
@@ -33,16 +38,19 @@ class WorkAccount {
       };
 
   static WorkAccount? of(Object? v) {
-    if (v is! Map) return null;
-    final service = WorkService.named('${v['service']}');
-    final id = v['id'], name = v['name'], token = v['token'];
-    if (service == null || id is! String || name is! String || token is! String || token.isEmpty) return null;
-    return WorkAccount(
-      service: service, id: id, name: name, token: token,
-      who: v['who'] is String ? v['who'] as String : '', whoId: v['whoId'] is String ? v['whoId'] as String : '',
-      places: {for (final e in workMap(v['places']).entries) if (e.value is String) e.key: e.value as String},
-    );
+    final body = core.workAccount(jsonEncode(v));
+    return body == null ? null : WorkAccount.fromVault(jsonDecode(body) as Map);
   }
+
+  factory WorkAccount.fromVault(Map v) => WorkAccount(
+    service: WorkService.values.byName(v['service'] as String),
+    id: v['id'] as String,
+    name: v['name'] as String,
+    token: v['token'] as String,
+    who: v['who'] as String? ?? '',
+    whoId: v['whoId'] as String? ?? '',
+    places: (v['places'] as Map? ?? const {}).cast<String, String>(),
+  );
 }
 
 abstract class WorkReader {
@@ -63,6 +71,16 @@ abstract class WorkReader {
 
   /// Whose [token] is. Throws a [WorkError] where the app doesn't take it.
   Future<WorkAccount> who(WorkAsk ask, String token);
+
+  WorkAccount identity(String token, Object? person, {Object? places, WorkTrouble unavailable = WorkTrouble.odd}) {
+    final account = core.workIdentity(service: service.name, person: jsonEncode(person), places: jsonEncode(places));
+    if (account == null) throw WorkError(unavailable);
+    return WorkAccount(
+      service: service, id: account.id, token: token, who: account.who, whoId: account.whoId,
+      name: account.more == 0 ? account.name : '{name} and {n} more'.tf({'name': account.name, 'n': account.more}),
+      places: (jsonDecode(account.places) as Map).cast<String, String>(),
+    );
+  }
 
   /// What [link] names, as [account] sees it.
   Future<WorkItem> read(WorkAsk ask, WorkAccount account, WorkLink link);

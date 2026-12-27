@@ -14,6 +14,7 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../ai/local_ai.dart';
 import 'recorder.dart';
@@ -25,6 +26,10 @@ class SaidLine {
   final String who;
   final Duration start, end;
   final String text;
+
+  core.SpokenLine get wire => (who: who, start: start.inMilliseconds, end: end.inMilliseconds, text: text);
+  factory SaidLine.fromCore(core.SpokenLine line) => SaidLine(who: line.who, start: Duration(milliseconds: line.start),
+      end: Duration(milliseconds: line.end), text: line.text);
 
   Map<String, Object> toJson() => {'who': who, 'start': start.inMilliseconds, 'end': end.inMilliseconds, 'text': text};
 
@@ -50,39 +55,15 @@ class Transcript {
     return Transcript(lines: [for (final l in j['lines'] as List) ?SaidLine.fromJson(l)], summary: j['summary'] as String?);
   }
 
-  /// As plain words: a line each, the time and who, then what they said.
-  String get text => [if (summary != null) '$summary\n', for (final l in lines) '[${clock(l.start)}] ${l.who}: ${l.text}'].join('\n');
-
-  /// As subtitles: each line its own, named.
-  String get srt {
-    String t(Duration d) {
-      String two(int n) => n.toString().padLeft(2, '0');
-      return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)},${(d.inMilliseconds % 1000).toString().padLeft(3, '0')}';
-    }
-
-    return [for (final (i, l) in lines.indexed) '${i + 1}\n${t(l.start)} --> ${t(l.end)}\n${l.who}: ${l.text}\n'].join('\n');
-  }
-
-  /// A time into the recording as m:ss, or h:mm:ss from an hour on.
-  static String clock(Duration d) {
-    final m = d.inMinutes, s = d.inSeconds % 60;
-    return m >= 60 ? '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}' : '$m:${s.toString().padLeft(2, '0')}';
-  }
+  String get text => core.spokenText(lines: lines.map((l) => l.wire).toList(), summary: summary, subtitles: false);
+  String get srt => core.spokenText(lines: lines.map((l) => l.wire).toList(), subtitles: true);
+  static String clock(Duration d) => core.spokenTime(d.inMilliseconds);
 }
 
-/// Lines from each track, in order of time; lines that start together keep the tracks' order.
-List<SaidLine> mergeLines(List<List<SaidLine>> perTrack) {
-  final all = [
-    for (final (t, lines) in perTrack.indexed)
-      for (final (i, l) in lines.indexed) (l, t, i),
-  ]..sort((a, b) {
-      final c = a.$1.start.compareTo(b.$1.start);
-      if (c != 0) return c;
-      final d = a.$2.compareTo(b.$2);
-      return d != 0 ? d : a.$3.compareTo(b.$3);
-    });
-  return [for (final x in all) x.$1];
-}
+/// Tracks are supplied in file order. Rust preserves that order for ties.
+List<SaidLine> mergeLines(List<List<SaidLine>> perTrack) => core.spokenOrder([
+  for (final track in perTrack) [for (final line in track) line.wire],
+]).map(SaidLine.fromCore).toList();
 
 /// Writes recordings out through the platform's speech recognition (channel 'ghost/scribe') and keeps the result in
 /// files beside each recording.

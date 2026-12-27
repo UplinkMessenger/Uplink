@@ -12,6 +12,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'recording_controls.dart';
 import '../platform_info.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
@@ -111,7 +112,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   final RecordingMeter meter = RecordingMeter();
 
   @override
-  final RecordingMix mix = RecordingMix();
+  final RecordingMix mix = RecordingControls();
 
   /// Each voice's key: `v1`, `v2`… in the file's order after the mix.
   late final List<String> keys = [for (var i = 1; i <= recording.people.length; i++) 'v$i'];
@@ -504,17 +505,7 @@ class _AvVoice implements VoicePlayer {
   if (from >= length) return (peak: 0, rms: 0);
   file.setPositionSync(from);
   final bytes = file.readSync(math.min(window * 2, length - from));
-  final d = ByteData.sublistView(bytes);
-  final n = bytes.length ~/ 2;
-  if (n == 0) return (peak: 0, rms: 0);
-  var peak = 0;
-  var sum = 0.0;
-  for (var i = 0; i < n; i++) {
-    final v = d.getInt16(i * 2, Endian.little);
-    if (v.abs() > peak) peak = v.abs();
-    sum += v * v;
-  }
-  return (peak: peak / 32768, rms: math.sqrt(sum / n) / 32768);
+  return core.studioLevel(bytes);
 }
 
 /// The bytes before the samples in a voice's WAV.

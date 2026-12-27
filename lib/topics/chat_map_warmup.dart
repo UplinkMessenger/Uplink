@@ -16,7 +16,7 @@ import '../chat/open_chat.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
-import '../inbox/scams.dart' show scamOf;
+import '../ai/recap_access.dart';
 import '../inbox/threads.dart';
 import '../inbox/workspaces.dart';
 import '../perf/profile.dart';
@@ -283,7 +283,7 @@ class ChatMapWarmup {
     _readSpaces.removeWhere((key, _) => !spaces.take(8).any((e) => key == e.$1.room));
     for (final (v, _) in spaces.take(8)) {
       final key = 'space:${v.room}';
-      bool allowed() => current() && !voice.archived(v) && !Snoozed.instance.hides(Snoozed.space(v.room));
+      bool allowed() => current() && RecapAccess.space(v);
       if (!allowed()) continue;
       // One with no room yet is read from its file at each asking, other objects each time: that is left to its turn.
       final held = voice.heldHangout(v);
@@ -312,8 +312,7 @@ class ChatMapWarmup {
     _readTexts.removeWhere((id, _) => !_texts.any((c) => c.id == id));
     for (final c in _texts.take(_phone ? 4 : 12)) {
       final key = 'sms:${c.id}';
-      bool allowed() => current() && _texts.any((x) => x.id == c.id && !Summaries.ignored(x) && !x.archived) &&
-          !Snoozed.instance.hides(Snoozed.text(c.id));
+      bool allowed() => current() && _texts.any((x) => x.id == c.id && RecapAccess.text(x));
       final stamp = (c.date, c.snippet, app.foldReactions);
       if (_readTexts[c.id] == stamp || !allowed()) continue;
       _pending[key] = () async {
@@ -361,23 +360,14 @@ class ChatMapWarmup {
   }
 
   bool _canRead(InboxNetwork n, InboxChat c) {
-    if (n.state != InboxState.ready || c.muted || c.service || scamOf(c) != null ||
-        n.localList('archived').contains(c.id) || n.hiddenFromDirectory.contains(c.id)) {
-      return false;
-    }
+    if (!RecapAccess.linked(n, c, hidden: n.hiddenFromDirectory.contains(c.id))) return false;
     if (n is MergedChats) {
       final members = n.membersOf(c.id);
       return members.length > 1 && members.every((m) => m.text != null
-          ? !m.text!.archived && !Summaries.ignored(m.text!) && !Snoozed.instance.hides(Snoozed.text(m.text!.id))
+          ? RecapAccess.text(m.text!)
           : _canRead(m.network!, m.chat!));
     }
-    final w = workspacesOf(n);
-    final workspace = w?.workspaceOf(c.id);
-    if (workspace != null && (!workspace.connected || workspace.mutedNow || !w!.synced(workspace.id) || w.hidden(workspace.id))) {
-      return false;
-    }
-    final channel = w?.channelOf(c.id);
-    return channel == null || (channel.member && !channel.archived && !channel.muted);
+    return true;
   }
 
   void _prepareInbox(InboxNetwork n, InboxChat c, List<InboxMessage> all, bool Function() allowed) {

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// Stable names in the saved preference. Counts, message IDs and drafts never
 /// enter the layout. Heights are in grid rows, widths in twelfths of the pane.
 enum TldrWidget {
@@ -182,164 +184,47 @@ class TldrLayout {
     ]),
   );
 
-  const TldrLayout._(this.slots);
+  const TldrLayout._(this.slots, [this._raw]);
   final List<TldrSlot> slots;
 
   bool has(TldrWidget id) => slots.any((s) => s.id == id);
   int get rows => _bottom(slots);
   static int _bottom(List<TldrSlot> slots) => slots.fold(0, (n, s) => math.max(n, s.bottom));
-  static int _order(TldrSlot a, TldrSlot b) => a.y == b.y ? a.x.compareTo(b.x) : a.y.compareTo(b.y);
+  static const maxFeeds = 12;
+  final String? _raw;
 
-  // Collapse completely empty rows, e.g. after removing the last widget on a shelf.
-  static TldrLayout _arrange(List<TldrSlot> list) {
-    list.sort(_order);
-    var end = 0, gap = 0;
-    for (var i = 0; i < list.length; i++) {
-      final s = list[i];
-      gap += math.max(0, s.y - end);
-      end = math.max(end, s.bottom);
-      list[i] = s.at(s.x, s.y - gap);
-    }
-    return TldrLayout._(List.unmodifiable(list));
-  }
-
-  // Original five-field entries still round-trip without a migration.
-  String encode() => jsonEncode([
+  String encode() => _raw ?? jsonEncode([
     for (final s in slots) [s.key, s.x, s.y, s.w, s.h, if (s.options.toJson().isNotEmpty) s.options],
   ]);
 
-  TldrLayout configure(String key, TldrOptions options) => TldrLayout._(
-    List.unmodifiable([
-      for (final s in slots)
-        if (s.key == key) s.configured(options) else s,
-    ]),
-  );
-
-  TldrLayout removeSlot(String key) => _arrange(slots.where((s) => s.key != key).toList());
-  static const maxFeeds = 12;
-  bool canAdd(TldrWidget id) => id == TldrWidget.feed ? slots.where((s) => s.id == id).length < maxFeeds : !has(id);
+  static TldrLayout _read(String raw) {
+    final entries = jsonDecode(raw) as List;
+    return TldrLayout._(List.unmodifiable([
+      for (final entry in entries)
+        if (entry case [String name, int x, int y, int w, int h, ...final extra])
+          TldrSlot(id: TldrWidget.values.byName(name.split('-').first), x: x, y: y, w: w, h: h,
+            instance: name.contains('-') ? int.parse(name.split('-').last) : 0,
+            options: extra.isEmpty ? const TldrOptions() : TldrOptions.fromJson(extra.first)),
+    ]), raw);
+  }
 
   static TldrLayout decode(String raw, {TldrLayout fallback = daily}) {
-    if (raw.isEmpty) return fallback;
-    try {
-      final data = jsonDecode(raw);
-      if (data is! List || data.length > TldrWidget.values.length + maxFeeds - 1) return fallback;
-      final items = <TldrSlot>[];
-      for (final entry in data) {
-        if (entry case [String name, int x, int y, int w, int h, ...final extra]) {
-          if (extra.length > 1 || extra.isNotEmpty && extra.first is! Map<String, dynamic>) return fallback;
-          final options = extra.isEmpty ? const TldrOptions() : TldrOptions.fromJson(extra.first);
-          final feed = name.startsWith('feed-');
-          final instance = feed ? int.tryParse(name.substring(5)) ?? -1 : 0;
-          if (feed && (instance < 1 || instance >= maxFeeds || name != 'feed-$instance')) return fallback;
-          final id = feed ? TldrWidget.feed : TldrWidget.values.asNameMap()[name];
-          if (id == null ||
-              x < 0 ||
-              x >= columns ||
-              y < 0 ||
-              y > maxHeight * data.length ||
-              w < 3 ||
-              w > columns - x ||
-              h < id.minimum ||
-              h > maxHeight) {
-            return fallback;
-          }
-          final s = TldrSlot(id: id, x: x, y: y, w: w, h: h, instance: instance, options: options);
-          if (items.any((b) => b.key == name || b.overlaps(s))) return fallback;
-          items.add(s);
-        } else {
-          return fallback;
-        }
-      }
-      return _arrange(items);
-    } on FormatException {
-      return fallback;
-    }
+    final page = core.recapLayout(layout: raw, action: '', key: '', x: 0, y: 0, minimum: 3, options: '');
+    return page == null ? fallback : _read(page);
   }
 
-  TldrLayout add(TldrWidget id, {bool another = false}) {
-    if (!canAdd(id) || !another && has(id)) return this;
-    var instance = 0;
-    while (slots.any((s) => s.id == id && s.instance == instance)) {
-      instance++;
-    }
-    final slot = TldrSlot(id: id, x: 0, y: 0, w: id.width, h: id.height, instance: instance);
-    return _arrange([...slots, _fit(slots, slot)]);
+  TldrLayout _edit(String action, String key, {int x = 0, int y = 0, int minimum = 3, String options = ''}) {
+    final before = encode();
+    final after = core.recapLayout(layout: before, action: action, key: key, x: x, y: y, minimum: minimum, options: options);
+    return after == null || after == before ? this : _read(after);
   }
 
-  /// First open position for an addition. Displaced widgets prefer nearby
-  /// holes (including the space just vacated) over extending the board.
-  static TldrSlot _fit(List<TldrSlot> placed, TldrSlot slot, {TldrSlot? near}) {
-    final last = _bottom(placed);
-    var best = slot.at(0, last);
-    var cost = double.infinity;
-    for (var y = 0; y <= last; y++) {
-      for (var x = 0; x <= columns - slot.w; x++) {
-        final trial = slot.at(x, y);
-        if (placed.any(trial.overlaps)) continue;
-        if (near == null) return trial;
-        final score = (x - near.x).abs() + 2 * (y - near.y).abs() + 3 * math.max(0, trial.bottom - last);
-        if (score < cost) {
-          best = trial;
-          cost = score.toDouble();
-        }
-      }
-    }
-    return best;
-  }
-
-  TldrLayout move(TldrSlot slot, int dx, int dy, {bool stacked = false}) {
-    if (stacked) {
-      if (dy == 0) return this;
-      final index = slots.indexOf(slot);
-      final dest = (index + dy).clamp(0, slots.length - 1);
-      if (index == dest) return this;
-      final next = slots.toList()
-        ..removeAt(index)
-        ..insert(dest, slot);
-      // Preserve widths and the new reading order on returning to a wide pane.
-      final packed = <TldrSlot>[];
-      var x = 0, y = 0;
-      for (final s in next) {
-        if (x + s.w > columns) {
-          x = 0;
-          y = _bottom(packed);
-        }
-        packed.add(s.at(x, y));
-        x += s.w;
-      }
-      return _arrange(packed);
-    }
-    return _place(slot, slot.at((slot.x + dx).clamp(0, columns - slot.w), (slot.y + dy).clamp(0, rows)), moving: true);
-  }
-
-  TldrLayout resize(TldrSlot slot, int dw, int dh, {int minimumWidth = 3}) {
-    final width = (slot.w + dw).clamp(minimumWidth, columns);
-    final height = (slot.h + dh).clamp(slot.id.minimum, maxHeight);
-    final next = slot.sized(width, height).at(math.min(slot.x, columns - width), slot.y);
-    return _place(slot, next, moving: false, minimumWidth: minimumWidth);
-  }
-
-  TldrLayout _place(TldrSlot old, TldrSlot next, {required bool moving, int minimumWidth = 3}) {
-    if (old == next) return this;
-    final rest = slots.where((s) => s.key != old.key);
-    final bumped = rest.where(next.overlaps).toList();
-    final placed = [next, ...rest.where((s) => !next.overlaps(s))];
-    for (final s in bumped) {
-      final swap = s.at(old.x, old.y);
-      if (moving && bumped.length == 1 && swap.end <= columns && !placed.any(swap.overlaps)) {
-        placed.add(swap);
-        continue;
-      }
-      if (!moving && old.y == s.y && old.h == s.h && next.w > old.w) {
-        final smaller = s.x > old.x ? s.at(next.end, s.y).sized(s.end - next.end, s.h) : s.sized(next.x - s.x, s.h);
-        if (smaller.w >= minimumWidth) {
-          placed.add(smaller);
-          continue;
-        }
-      }
-      placed.add(_fit(placed, s, near: moving ? old : s));
-    }
-    return _arrange(placed);
-  }
+  bool canAdd(TldrWidget id) => core.recapTakes(encode(), id.name);
+  TldrLayout add(TldrWidget id, {bool another = false}) => !another && has(id) ? this : _edit('add', id.name);
+  TldrLayout configure(String key, TldrOptions options) => _edit('configure', key, options: jsonEncode(options));
+  TldrLayout removeSlot(String key) => _edit('remove', key);
+  TldrLayout move(TldrSlot slot, int dx, int dy, {bool stacked = false}) =>
+      _edit(stacked ? 'reorder' : 'move', slot.key, x: dx, y: dy);
+  TldrLayout resize(TldrSlot slot, int dw, int dh, {int minimumWidth = 3}) =>
+      _edit('resize', slot.key, x: dw, y: dh, minimum: minimumWidth);
 }

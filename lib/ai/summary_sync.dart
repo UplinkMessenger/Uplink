@@ -6,18 +6,22 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/packet.dart';
 
+import '../app_core.dart';
 import '../app_state.dart';
+import '../l10n/words.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
-import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart' show Received;
+import '../perf/profile.dart';
 import '../platform_info.dart';
 import '../sms.dart';
 import 'qwen.dart';
 import 'summary_language.dart';
+import 'summary_pacer.dart';
 import 'summary_prompt.dart';
 
 class SummarySync extends ChangeNotifier {
@@ -36,70 +40,6 @@ class SummarySync extends ChangeNotifier {
     send: (packet) async => (await Net.instance.sendMine(packet, room: 'kept', relay: false)).sent,
   );
   static const sendKey = 'send_phone_summaries', receiveKey = 'use_desktop_summaries';
-  static const _kind = 'summary-batch', _limit = 160, _batch = 8;
-  static const _ttl = Duration(days: 7);
-  static final _digest = RegExp(r'^[0-9a-f]{64}$');
-
-  final bool desktop;
-  final String? Function() _account;
-  final Future<bool> Function(Envelope) _send;
-  AppState? _app;
-  String? _owner;
-  bool _enabled = false, _map = false, _sending = false;
-  Timer? _timer;
-  int _failures = 0;
-  final _items = <String, _Summary>{};
-  // Remember delivery across restarts without keeping another copy of
-  // the text. An updated answer or a new producer gets a new signature.
-  final _sent = <String, int>{};
-
-  bool get sending => desktop && _enabled && _owner != null && _owner == _account();
-  bool get receiving => !desktop && _enabled && _owner != null && _owner == _account();
-  bool get hasReceived => receiving && _items.isNotEmpty;
-  bool get hasMap => hasReceived && _map && _items.values.any((s) => s.kind == SummaryKind.chatMap);
-
-  // The desktop batches results for three seconds after generation. Give
-  // automatic work a head start together, never ten seconds per card.
-  static const desktopGrace = Duration(seconds: 10);
-  DateTime? _firstMiss, _lastMiss;
-
-  Future<String?> waitForDesktop(SummaryKind kind, String lines) async {
-    if (!receiving || (kind == SummaryKind.chatMap && !_map)) return null;
-    final target = SummaryLanguage.code;
-    final id = key(kind, lines);
-    final known = byKey(kind, id);
-    if (known != null) return known;
-    final now = clock.now();
-    if (_lastMiss == null || now.isBefore(_lastMiss!) || now.difference(_lastMiss!) >= const Duration(seconds: 30)) {
-      _firstMiss = now;
-    }
-    _lastMiss = now;
-    final timeLeft = desktopGrace - now.difference(_firstMiss!);
-    if (timeLeft <= Duration.zero) return null;
-    final owner = _owner;
-    final result = Completer<String?>();
-    void check() {
-      if (result.isCompleted) return;
-      if (!receiving || target != SummaryLanguage.code || owner != _owner || (kind == SummaryKind.chatMap && !_map)) {
-        result.complete(null);
-      } else if (byKey(kind, id) case final text?) {
-        result.complete(text);
-      }
-    }
-    addListener(check);
-    SummaryLanguage.changes.addListener(check);
-    final timer = Timer(timeLeft, () => result.complete(null));
-    try {
-      return await result.future;
-    } finally {
-      timer.cancel();
-      removeListener(check);
-      SummaryLanguage.changes.removeListener(check);
-    }
-  }
-
-  // Some devices use different local thread ids, even for the same texts.
-  // The kind and exact speaker-labelled input must both agree.
   static String key(SummaryKind kind, String lines) {
     final language = SummaryLanguage.code;
     if (language != _keysIn) _keys.clear();
@@ -119,23 +59,57 @@ class SummarySync extends ChangeNotifier {
 
   static String _hash(SummaryKind kind, String lines) {
     debugKeys++;
-    return sha256.convert(utf8.encode(jsonEncode([
-      'recap-v1', kind.name, lines,
-      if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
-    ]))).toString();
+    return core.recapName(kind: kind.name, text: lines, code: SummaryLanguage.code);
   }
 
   /// How many inputs have been hashed ([key]), for a test to count.
   @visibleForTesting
   static int debugKeys = 0;
 
+  static const _kind = 'summary-batch';
+  static const desktopGrace = Duration(seconds: 10);
+  final bool desktop;
+  final String? Function() _account;
+  final Future<bool> Function(Envelope) _send;
+  AppState? _app;
+  AppCore? _seat;
+  bool _own = false;
+  core.CorePart? _part;
+  StreamSubscription<core.RecapRows>? _feed;
+  String? _owner;
+  core.RecapConfig? _config;
+  int _session = 0;
+  static int _next = 0;
+  int? _active;
+  Future<bool>? _sending;
+  final _rows = <String, core.RecapRow>{};
+  final _requests = <int, _Waiting>{};
+  SummaryPacer? pacer;
+  SummaryPacer get _pace => pacer ?? SummaryPacer.instance;
+
+  bool get _current => _owner == _account();
+  bool get sending => desktop && _shared;
+  bool get receiving => !desktop && _shared;
+  bool get _shared => _current && _owner != null && _config?.shared == true && _config?.summaries == true;
+  bool get hasReceived => receiving && _rows.values.any((row) => row.received);
+  bool get hasMap => receiving && _rows.values.any((row) => row.received && row.kind == SummaryKind.chatMap.name);
+
   void start(AppState app) {
-    if (identical(_app, app) || PlatformInfo.isWeb) return;
+    if (identical(_app, app)) return;
     stop();
     _app = app;
+    SummaryLanguage.bind(app);
+    for (final prefix in ['summary_', 'tldr_summaries_', 'tldr_week_', 'map_summaries_']) {
+      for (final entry in app.withPrefix(prefix).entries) {
+        if (prefix == 'summary_' && int.tryParse(entry.key.substring(prefix.length)) == null) continue;
+        if (entry.value.isNotEmpty) app.keep(entry.key, '');
+      }
+    }
     app.addListener(_refresh);
     Net.instance.addListener(_refresh);
     Net.instance.listen(heard);
+    SummaryLanguage.changes.addListener(_refresh);
+    Qwen.instance.summaryChanges.addListener(_refresh);
     _refresh();
   }
 
@@ -143,203 +117,208 @@ class SummarySync extends ChangeNotifier {
     _app?.removeListener(_refresh);
     Net.instance.removeListener(_refresh);
     Net.instance.unlisten(heard);
+    SummaryLanguage.changes.removeListener(_refresh);
+    Qwen.instance.summaryChanges.removeListener(_refresh);
+    _detach();
     _app = null;
-    _owner = null;
-    _enabled = false;
-    _reset();
   }
 
-  void _reset() {
-    _firstMiss = _lastMiss = null;
-    _timer?.cancel();
-    _timer = null;
-    _failures = 0;
-    _items.clear();
-    _sent.clear();
-  }
-
-  String get _storage => 'summary_${desktop ? 'outbox' : 'inbox'}_$_owner';
-
-  void _restore(String saved) {
-    if (saved.isEmpty) return;
-    try {
-      final data = jsonDecode(saved);
-      if (data is! Map) return;
-      _accept(data['rows'], _limit);
-      final sent = data['sent'];
-      if (desktop && sent is Map && sent.length <= _limit * 2) {
-        for (final e in sent.entries) {
-          if (e.key is String && e.value is int && _Summary.recent(e.value) && _digest.hasMatch(e.key)) {
-            _sent[e.key] = e.value;
-          }
-        }
-      }
-    } on FormatException {
-      // A damaged cache can be rebuilt.
+  void _detach() {
+    final seat = _seat;
+    if (seat == null) return;
+    if (identical(seat.recaps, this)) {
+      seat.recaps = null;
+      unawaited(seat.running.recapClose(_session).catchError((_) {}));
     }
+    if (_part case final part?) seat.running.remove(part);
+    _part = null;
+    unawaited(_feed?.cancel());
+    _feed = null;
+    if (_own) unawaited(seat.end());
+    _seat = null;
+    _owner = null;
+    _config = null;
+    _rows.clear();
+    _cancel();
+  }
+
+  void _cancel() {
+    _active = null;
+    for (final request in _requests.values) {
+      if (!request.result.isCompleted) request.result.complete(null);
+    }
+    _requests.clear();
+    Qwen.instance.cancelUnwanted();
+  }
+
+  void reset() {
+    if (_seat == null) return;
+    _detach();
+    if (_app != null) _refresh();
+  }
+
+  void visibilityChanged() {
+    if (_seat != null) _refresh();
   }
 
   void _refresh() {
-    final app = _app;
-    if (app == null) return;
-    final owner = _account();
-    final enabled = app.flag('summaries') && (desktop ? app.flag(sendKey, fallback: false) : app.flag(receiveKey));
-    final map = app.flag('chat_map_summaries');
-    if (_owner == owner && _enabled == enabled && _map == map) return;
-    final reload = _owner != owner || _enabled != enabled;
-    _owner = owner;
-    _enabled = enabled;
-    _map = map;
-    if (reload) _reset();
-    if (owner != null) {
-      if (!enabled) {
-        if (app.choice(_storage, '').isNotEmpty) app.keep(_storage, '');
-      } else if (reload) {
-        _restore(app.choice(_storage, ''));
-      }
-      if (!map) {
-        _items.removeWhere((_, s) => s.kind == SummaryKind.chatMap);
-        _save();
-      }
-      _schedule();
+    final app = _app, owner = _account();
+    final code = SummaryLanguage.code;
+    final config = (
+      summaries: app?.flag('summaries') ?? true,
+      maps: app?.flag('chat_map_summaries') ?? true,
+      shared: app != null && (desktop ? app.flag(sendKey, fallback: false) : app.flag(receiveKey)),
+      rests: _pace.paced(),
+      code: code, language: Words.languages[code] ?? '',
+      model: Qwen.instance.summaryModel?.name ?? 'system',
+      front: _pace.mayRunAutomatic,
+    );
+    if (_seat != null && _owner == owner && config.model == _config?.model) {
+      if (config == _config) return;
+      _config = config;
+      unawaited(_seat!.running.recapChoose(_session, config));
+      return;
     }
-    notifyListeners();
-  }
-
-  String? lookup(SummaryKind kind, String lines) {
-    if (!hasReceived) return null;
-    return byKey(kind, key(kind, lines));
+    _detach();
+    _owner = owner;
+    _config = config;
+    _own = app == null || !identical(this, _instance);
+    final seat = _seat = _own ? AppCore(now: () => clock.now()) : AppCore.of(app!);
+    seat.recaps = this;
+    final old = 'summary_inbox_$owner';
+    var inbox = owner == null || desktop ? '' : app?.choice(old, '') ?? '';
+    seat.running.add(_part = core.CorePart(begin: (running) {
+      _cancel();
+      final session = _session = ++_next;
+      unawaited(running.recapOpen(session: session, owner: owner ?? '', desktop: desktop, config: _config!, inbox: inbox).then((_) {
+        if (session == _session && _current && inbox.isNotEmpty) {
+          app?.keep(old, '');
+          inbox = '';
+        }
+      }).catchError((_) {}));
+    }));
+    _feed = seat.running.recapRows().listen((update) {
+      if (update.session != _session || !_current) return;
+      if (update.reset) _rows.clear();
+      for (final row in update.rows) {
+        if (row.answer == null) {
+          _rows.remove(row.name);
+        } else {
+          _rows[row.name] = row;
+        }
+      }
+      _pace.show(_requests.values.firstOrNull?.task, update.queued, _active != null);
+      if (update.reset || update.rows.isNotEmpty) notifyListeners();
+    });
   }
 
   String? byKey(SummaryKind kind, String id) {
-    if (!receiving || (kind == SummaryKind.chatMap && !_map)) return null;
-    final row = _items[id];
-    if (row == null || row.kind != kind || !row.fresh) return null;
-    // Keep the phone's work when its selected model is larger.
-    final local = Qwen.instance.summaryModel;
-    if (local != null && row.model != null && local.index > row.model!.index) return null;
-    return row.text;
+    final row = _rows[id];
+    return receiving && row?.received == true && row!.kind == kind.name ? row.answer : null;
+  }
+
+  String? lookup(SummaryKind kind, String lines) => byKey(kind, key(kind, lines));
+
+  String? cached(SummaryKind kind, String name) {
+    final row = _rows[name];
+    return _current && row?.kind == kind.name && !row!.received ? row.answer : null;
+  }
+
+  void save(SummaryKind kind, String name, String? text) {
+    if (text == null || text.isEmpty) return;
+    _refresh();
+    if (_rows[name]?.answer == text) return;
+    unawaited(_seat!.running.recapSave(session: _session, kind: kind.name, name: name, answer: text));
   }
 
   void publish(SummaryKind kind, String lines, String? text) {
-    if (!sending || text == null || lines.isEmpty || kind == SummaryKind.message || (kind == SummaryKind.chatMap && !_map)) return;
-    final id = key(kind, lines);
-    final row = _Summary(kind, id, text, Qwen.instance.summaryModel, DateTime.now().millisecondsSinceEpoch);
-    if (!row.valid) return;
-    final sent = _sent[row.signature];
-    if ((sent != null && _Summary.recent(sent)) || _items[id]?.signature == row.signature) return;
-    _insert(row);
-    // Restoring many chat-map sections at once should only write once.
-    if (!_saveQueued) {
-      _saveQueued = true;
-      scheduleMicrotask(() {
-        _saveQueued = false;
-        _save();
-      });
-    }
-    _schedule();
-  }
-
-  void _schedule([Duration delay = const Duration(seconds: 3)]) {
-    if (!sending || _items.isEmpty || _sending) return;
-    _timer ??= Timer(delay, () => unawaited(flush()));
+    if (sending && lines.isNotEmpty) save(kind, key(kind, lines), text);
   }
 
   Future<void> flush() async {
-    _timer?.cancel();
-    _timer = null;
-    if (_sending || !sending) return;
-    _items.removeWhere((_, s) => !s.fresh);
-    final batch = _items.values.take(_batch).toList();
-    if (batch.isEmpty) return;
-    final owner = _owner;
-    _sending = true;
-    var delivered = false;
-    try {
-      delivered = await _send(
-        Envelope(
-          kind: _kind,
-          ack: false,
-          body: {
-            'v': 1,
-            'rows': [for (final s in batch) s.wire],
-          },
-        ),
-      );
-    } catch (_) {
-      // Keep this bounded batch for the next connection.
-    } finally {
-      _sending = false;
-    }
-    if (owner != _owner || !sending) return _schedule();
-    if (delivered) {
-      _failures = 0;
-      for (final s in batch) {
-        if (!identical(_items[s.id], s)) continue;
-        _items.remove(s.id);
-        _sent[s.signature] = s.at;
-        if (_sent.length > _limit * 2) _sent.remove(_sent.keys.first);
-      }
-      _save();
-      _schedule();
-    } else {
-      if (_failures < 6) _failures++;
-      _schedule(Duration(seconds: 5 << _failures));
-    }
+    if (!sending) return;
+    await _seat!.running.recapFlush(_session);
+    await _sending;
+    await _seat?.running.settled;
+  }
+
+  Future<bool> send(int session, String body) async {
+    if (session != _session || !sending) return false;
+    final packet = Envelope(kind: _kind, body: jsonDecode(body) as Map<String, Object?>, ack: false);
+    return await (_sending = _send(packet));
   }
 
   void heard(Received packet) {
-    final name = packet.envelope.kind;
-    if (!packet.sealed || (name != _kind && name != OwnRoom.helloKind) || packet.peer.id != _account()) return;
+    final kind = packet.envelope.kind;
+    if (!packet.sealed || (kind != _kind && kind != OwnRoom.helloKind) || packet.peer.id != _account()) return;
     _refresh();
-    if (sending && name == OwnRoom.helloKind) {
-      _timer?.cancel();
-      _timer = null;
-      _schedule();
-    }
-    if (!receiving || name != _kind || packet.envelope.body['v'] != 1) return;
-    if (_accept(packet.envelope.body['rows'], _batch)) {
-      _save();
-      notifyListeners();
+    unawaited(_seat!.running.recapHeard(session: _session, from: packet.peer.id, body: kind == _kind ? jsonEncode(packet.envelope.body) : null));
+  }
+
+  Future<String?> ask(String text, SummaryKind kind, ProfileTask task, Future<String?> Function(core.RecapJob, bool Function()) generate,
+      {bool refresh = false, bool Function()? wanted}) async {
+    if (wanted?.call() == false) return null;
+    _refresh();
+    final id = ++_next, session = _session;
+    final request = _Waiting(key(kind, text), task, generate, wanted);
+    _requests[id] = request;
+    try {
+      await _seat!.running.recapWant((session: session, id: id, kind: kind.name, text: text, why: task.name, refresh: refresh));
+      final answer = await request.result.future;
+      return wanted?.call() == false ? null : answer;
+    } finally {
+      _requests.remove(id);
     }
   }
 
-  bool _accept(Object? rows, int limit) {
-    if (rows is! List || rows.length > limit) return false;
-    var changed = false;
-    for (final fields in rows) {
-      if (fields case [String name, String id, String text, String source, int at]) {
-        final kind = SummaryKind.values.where((k) => k.name == name).firstOrNull;
-        if (kind == null || kind == SummaryKind.message || (!_map && kind == SummaryKind.chatMap)) continue;
-        final model = QwenModel.values.where((m) => m.name == source).firstOrNull;
-        if (model == null && source != 'system') continue;
-        final row = _Summary(kind, id, text, model, at);
-        if (!row.valid || (_items[id]?.at ?? 0) >= at) continue;
-        _insert(row);
-        changed = true;
-      }
+  void finish(int session, int id, String? answer) {
+    if (session != _session) return;
+    final request = _requests.remove(id);
+    if (request != null) request.result.complete(answer);
+  }
+
+  void interrupt(int session, int ticket) {
+    if (session != _session || ticket != _active) return;
+    _active = null;
+    Qwen.instance.cancelUnwanted();
+  }
+
+  Future<void> generate(core.RecapJob job) async {
+    if (job.session != _session || _seat == null) return;
+    final running = _seat!.running;
+    bool current() => job.session == _session && _current && _seat != null;
+    final asking = _requests.entries.where((e) => e.value.name == job.name).toList();
+    for (final entry in asking.where((e) => !e.value.live)) {
+      finish(job.session, entry.key, null);
+      await running.recapCancel(job.session, entry.key);
     }
-    return changed;
-  }
-
-  void _insert(_Summary row) {
-    _items.remove(row.id);
-    _items[row.id] = row;
-    if (_items.length > _limit) _items.remove(_items.keys.first);
-  }
-
-  bool _saveQueued = false;
-  void _save() {
-    if (!_enabled || _owner == null) return;
-    _app?.keep(
-      _storage,
-      _items.isEmpty && _sent.isEmpty
-          ? ''
-          : jsonEncode({
-              'rows': [for (final s in _items.values) s.wire],
-              if (_sent.isNotEmpty) 'sent': _sent,
-            }),
-    );
+    if (!current()) return;
+    final request = asking.map((e) => e.value).where((e) => e.live).firstOrNull;
+    if (request == null) return;
+    final delay = job.pressed ? null : _pace.cpuDelay?.call();
+    if (delay != null) {
+      _pace.show(request.task, _requests.length, false, waiting: true);
+      await running.recapAnswer(session: job.session, ticket: job.ticket, delay: delay.inMilliseconds);
+      return;
+    }
+    _active = job.ticket;
+    bool wanted() => current() && _active == job.ticket && asking.any((e) => e.value.live);
+    _pace.show(request.task, _requests.length - 1, true);
+    final span = ProfileSession.begin(request.task);
+    ProfileSession.summaryChanged(request.task);
+    String? answer;
+    try {
+      answer = await request.run(job, wanted);
+    } catch (_) {
+      answer = null;
+    } finally {
+      ProfileSession.summaryChanged(null);
+      span?.end(empty: answer == null);
+    }
+    if (_active != job.ticket || !current()) return;
+    final keep = wanted();
+    _active = null;
+    await running.recapAnswer(session: job.session, ticket: job.ticket, answer: keep ? answer : null);
   }
 
   @override
@@ -349,20 +328,12 @@ class SummarySync extends ChangeNotifier {
   }
 }
 
-class _Summary {
-  const _Summary(this.kind, this.id, this.text, this.model, this.at);
-  final SummaryKind kind;
-  final String id, text;
-  final QwenModel? model;
-  final int at;
-
-  String get signature => sha256.convert(utf8.encode('$id:${model?.name}:$text')).toString();
-  List<Object> get wire => [kind.name, id, text, model?.name ?? 'system', at];
-  bool get fresh => recent(at);
-  static bool recent(int at) {
-    final age = DateTime.now().millisecondsSinceEpoch - at;
-    return age >= -const Duration(minutes: 5).inMilliseconds && age < SummarySync._ttl.inMilliseconds;
-  }
-
-  bool get valid => SummarySync._digest.hasMatch(id) && text.length <= 600 && text.trim().isNotEmpty && fresh;
+class _Waiting {
+  _Waiting(this.name, this.task, this.run, this.wanted);
+  final String name;
+  final ProfileTask task;
+  final Future<String?> Function(core.RecapJob, bool Function()) run;
+  final bool Function()? wanted;
+  final result = Completer<String?>();
+  bool get live => !result.isCompleted && (wanted?.call() ?? true);
 }

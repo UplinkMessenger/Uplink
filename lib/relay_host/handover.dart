@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../desktop/private_file_writer.dart';
 import '../platform_info.dart';
 
@@ -174,14 +176,10 @@ class RelayHandover {
 
   /// Hands [settings] and [pass] to the other side (handover.json), replacing anything handed before that it hasn't
   /// read.
-  Future<void> give(Map<String, String> settings, String? pass) => _writeJson(handedName, {
-        'v': 1,
-        'from': side.name,
-        'to': side.other.name,
-        'at': _now().millisecondsSinceEpoch,
-        'settings': settings,
-        if (pass != null && pass.isNotEmpty) 'pass': pass,
-      });
+  Future<void> give(Map<String, String> settings, String? pass) {
+    final payload = core.hostingGive(side: side.name, at: _now().millisecondsSinceEpoch, settings: jsonEncode(settings), pass: pass)!;
+    return _writeJson(handedName, jsonDecode(payload) as Map<String, Object?>);
+  }
 
   /// Keep the transfer until the receiver has durably saved it. Invalid data
   /// must never be interpreted as an intentional absence of a pass phrase.
@@ -197,16 +195,10 @@ class RelayHandover {
     }
     late final Handed handed;
     try {
-      final j = jsonDecode(text) as Map;
-      final to = RelaySide.parse(j['to']);
-      final settings = Map<String, String>.from(j['settings'] as Map);
-      final pass = j['pass'] as String?;
-      if (j['v'] != 1 || to == null || RelaySide.parse(j['from']) != to.other ||
-          (j.containsKey('pass') && (pass == null || pass.trim().isEmpty))) {
-        throw const FormatException();
-      }
-      if (to != side) return null;
-      handed = Handed(from: side.other, settings: settings, pass: pass, at: DateTime.fromMillisecondsSinceEpoch(j['at'] as int));
+      final transfer = core.hostingReceive(text, side.name);
+      if (transfer == null) throw const FormatException();
+      if (!transfer.mine) return null;
+      handed = Handed(from: side.other, settings: Map<String, String>.from(jsonDecode(transfer.settings) as Map), pass: transfer.pass, at: DateTime.fromMillisecondsSinceEpoch(transfer.at));
     } catch (_) {
       throw StateError('Restore the damaged relay handover file and retry.');
     }

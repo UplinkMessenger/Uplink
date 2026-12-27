@@ -9,14 +9,16 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../app_core.dart';
 import '../circles/circle.dart';
-import '../files/file_kinds.dart' show FileKind;
-import '../files/files_model.dart';
-import 'package:uplink_crypto/crypto.dart';
+import '../voice/voice.dart' show VoiceChannel;
 import 'archive.dart';
 import 'mapping.dart';
 
@@ -68,18 +70,17 @@ class CloneRange {
   static const everything = CloneRange(null, null);
 
   /// The last [days] up to now.
-  static CloneRange last(int days, {DateTime? now}) => CloneRange((now ?? DateTime.now()).subtract(Duration(days: days)).millisecondsSinceEpoch, null);
+  static CloneRange last(int days, {DateTime? now}) => CloneRange(core.cloneLast((now ?? DateTime.now()).millisecondsSinceEpoch, days), null);
 
   /// From the start of [first]'s day to the end of [last]'s, on this device's clock.
   static CloneRange between(DateTime first, DateTime last) {
-    final a = DateTime(first.year, first.month, first.day), b = DateTime(last.year, last.month, last.day);
-    final (start, end) = a.isAfter(b) ? (b, a) : (a, b);
-    // Midnight to midnight can be 23 or 25 hours when the clocks change.
-    final until = DateTime(end.year, end.month, end.day + 1);
-    return CloneRange(start.millisecondsSinceEpoch, until.millisecondsSinceEpoch);
+    // Give both local midnights to the core. A day here can be 23 or 25 hours.
+    int midnight(DateTime d, int offset) => DateTime(d.year, d.month, d.day + offset).millisecondsSinceEpoch;
+    final dates = core.cloneDates(a: midnight(first, 0), aEnd: midnight(first, 1), b: midnight(last, 0), bEnd: midnight(last, 1));
+    return CloneRange(dates.after, dates.before);
   }
 
-  bool holds(int at) => (from == null || at >= from!) && (to == null || at < to!);
+  bool holds(int at) => core.cloneHolds(at: at, after: from, before: to);
 }
 
 /// What the person chose on the cloner's screen.
@@ -120,13 +121,6 @@ class ChannelProgress {
   String? error;
 }
 
-/// The relay keeps at most 10,000 files a store (services/relay/lib/files.dart maxBlobs): files stop coming before that, so
-/// the chunks and the index still have room.
-const archiveFilesMost = 9000;
-
-/// The most writers' faces brought over.
-const archiveFacesMost = 2000;
-
 class ClonerRun extends ChangeNotifier {
   ClonerRun({required this.helper, required this.circles, required this.files, required this.temp, DateTime Function()? now}) : _now = now ?? DateTime.now;
 
@@ -140,7 +134,6 @@ class ClonerRun extends ChangeNotifier {
 
   CloneStep step = CloneStep.reading;
   String? error;
-  DiscordLayout? layout;
   ClonePlan? plan;
   Circle? circle;
   final List<ChannelProgress> channels = [];
@@ -151,219 +144,160 @@ class ClonerRun extends ChangeNotifier {
   /// Topics that couldn't be made a space's description.
   int topicsMissed = 0;
 
-  bool _cancelled = false;
-  bool get cancelled => _cancelled;
+  static int _next = 0;
+  void Function()? _cancel;
+  bool _stopped = false, _over = false;
+  bool get cancelled => _stopped;
+  bool get over => _over;
+  String? _picture;
+  late VoiceChannel _store;
 
-  /// Stops after what is under way: what came is kept.
+  /// The device finishes the job in flight. The core seals what came and publishes the partial archive.
   void cancel() {
-    if (step == CloneStep.done || step == CloneStep.failed || step == CloneStep.cancelled) return;
-    _cancelled = true;
-    for (final c in channels) {
-      if (c.state == ChannelState.waiting) c.state = ChannelState.cancelled;
+    if (over || _stopped) return;
+    _stopped = true;
+    _cancel?.call();
+    notifyListeners();
+  }
+
+  void _show(core.CloneProgress state) {
+    step = CloneStep.values.byName(state.stage.name);
+    _over = state.over;
+    _stopped |= state.stopped;
+    filesTooBig = state.tooBig;
+    filesFailed = state.failed;
+    filesOverStore = state.overStore;
+    topicsMissed = state.missed;
+    error = switch (state.fault) {
+      core.CloneFault.offline => 'Sign in to Discord first.',
+      core.CloneFault.empty => "None of the server's channels can come over.",
+      core.CloneFault.make => "The circle couldn't be made.",
+      core.CloneFault.publish => "The archive was kept, but the circle couldn't be told where.",
+      null => state.error,
+    };
+    for (final (i, row) in state.channels.indexed) {
+      if (channels.length == i) channels.add(ChannelProgress(id: row.id, name: row.name, seed: row.seed));
+      channels[i]
+        ..state = ChannelState.values.byName(row.state.name)
+        ..messages = row.messages
+        ..files = row.files
+        ..waiting = row.waiting
+        ..error = row.error;
     }
     notifyListeners();
   }
 
-  /// Whether it has ended.
-  bool get over => step == CloneStep.done || step == CloneStep.failed || step == CloneStep.cancelled;
-
-  /// The whole clone: the layout, the circle, then each channel's messages, then the archive's index.
   Future<void> run(CloneChoices choices) async {
-    StreamSubscription<Map<String, Object?>>? waits;
     try {
-      if (!helper.ready) throw StateError('Sign in to Discord first.');
-      final l = layout = DiscordLayout.fromJson(await helper.layout(choices.server));
-      final p = plan = mapLayout(l, picked: choices.picked, threads: choices.threads);
-      if (p.spaces.isEmpty) throw StateError('None of the server\'s channels can come over.');
-      if (_cancelled) return _end(CloneStep.cancelled);
-      step = CloneStep.making;
-      notifyListeners();
+      await AppCore.use((app) async {
+        final id = ++_next;
+        final running = app.running;
+        final finished = Completer<void>();
+        void failed(Object e, StackTrace trace) {
+          if (!finished.isCompleted) finished.completeError(e, trace);
+        }
 
-      String? picture;
-      if (l.icon.isNotEmpty) {
+        final progress = running.cloneProgress(id).listen((state) {
+          if (state == null || finished.isCompleted) return;
+          _show(state);
+          if (state.over) finished.complete();
+        }, onError: failed);
+        final waits = helper.waits.listen((event) {
+          running.cloneWait(run: id, channel: '${event['channel'] ?? ''}', seconds: (event['seconds'] as num?)?.toDouble()).ignore();
+        });
+        app.cloneJobs[id] = (task) async {
+          String? value, reason;
+          try {
+            value = await _perform(task);
+          } catch (e) {
+            reason = _why(e);
+          }
+          try {
+            await running.cloneResult(run: id, number: task.number, value: value, error: reason, at: _now().millisecondsSinceEpoch);
+          } catch (e, trace) {
+            failed(e, trace);
+          }
+        };
         try {
-          final at = _tempPath('icon.png');
-          await helper.download({'url': l.icon}, at);
-          picture = await circles.pictureOf(await File(at).readAsBytes());
-          _forget(at);
-        } catch (_) {}
-      }
-      final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
-      final c = circle = await circles.make(
-        name: l.name.trim().isEmpty ? 'Discord' : l.name,
-        picture: picture,
-        spaces: p.spaces,
-        extra: p.extra(more: {
-          'pl': {
-            discordClonerId: {'on': true, 's': seed, 'g': l.name},
-          },
-        }),
-      );
-      if (c == null) throw StateError('The circle couldn\'t be made.');
-
-      final index = ArchiveIndex(server: l.name, from: choices.range.from, to: choices.range.to, at: _now().millisecondsSinceEpoch);
-      final writer = ArchiveWriter(files: files, store: archiveStoreOf(c, seed), index: index, byName: circles.myName);
-      for (final ch in l.spaceChannels) {
-        final s = p.spaceOf[ch.id];
-        if (s != null) channels.add(ChannelProgress(id: ch.id, name: ch.name, seed: s));
-      }
-      step = CloneStep.messages;
-      notifyListeners();
-
-      ChannelProgress? current;
-      waits = helper.waits.listen((e) {
-        final now = current;
-        if (now == null) return;
-        final on = '${e['channel'] ?? ''}';
-        if (on.isEmpty || on == now.id || l.threadsOf(now.id).any((t) => t.id == on)) {
-          now.waiting = (e['seconds'] as num?)?.toDouble();
-          notifyListeners();
+          final begin = running.cloneBegin(id, (
+            server: choices.server,
+            ready: helper.ready,
+            picked: choices.picked?.toList(),
+            files: choices.files,
+            threads: choices.threads,
+            fileMost: choices.fileMost,
+            after: choices.range.from,
+            before: choices.range.to,
+          ));
+          _cancel = () => running.cloneCancel(id).ignore();
+          if (_stopped) _cancel!();
+          await begin;
+          await finished.future;
+        } finally {
+          _cancel = null;
+          app.cloneJobs.remove(id);
+          unawaited(waits.cancel());
+          unawaited(progress.cancel());
+          await running.cloneForget(id);
         }
       });
-
-      for (final cp in channels) {
-        if (_cancelled) break;
-        current = cp;
-        cp.state = ChannelState.running;
-        notifyListeners();
-        try {
-          final ch = l.channel(cp.id)!;
-          index.spaces.putIfAbsent(cp.seed, () => ArchiveSpace(channel: ch.name, topic: ch.topic.trim()));
-          await _channel(ch.chat, cp, writer, choices, null);
-          if (choices.threads) {
-            for (final t in l.threadsOf(cp.id)) {
-              if (_cancelled || t.archived) continue;
-              await _channel(t.chat, cp, writer, choices, t.name);
-            }
-          }
-          await writer.flush(cp.seed);
-          cp.state = _cancelled ? ChannelState.cancelled : ChannelState.done;
-        } catch (e) {
-          cp.state = ChannelState.failed;
-          cp.error = _why(e);
-          try {
-            await writer.flush(cp.seed);
-          } catch (_) {}
-        }
-        cp.waiting = null;
-        notifyListeners();
-      }
-      current = null;
-
-      step = CloneStep.finishing;
-      notifyListeners();
-      for (final e in p.topics.entries) {
-        final space = p.spaces.where((s) => s.seed == e.key).firstOrNull;
-        if (space == null) continue;
-        try {
-          if (!await circles.setTopic(c, space, e.value)) topicsMissed++;
-        } catch (_) {
-          topicsMissed++;
-        }
-      }
-      final ix = await writer.finish();
-      if (!await circles.setPlugin(c, discordClonerId, on: true, choices: {'s': seed, 'g': l.name, 'ix': ix.toJson(), 'n': index.count})) {
-        throw StateError('The archive was kept, but the circle couldn\'t be told where.');
-      }
-      _end(_cancelled ? CloneStep.cancelled : CloneStep.done);
     } catch (e) {
       error = _why(e);
-      _end(CloneStep.failed);
-    } finally {
-      await waits?.cancel();
-    }
-  }
-
-  void _end(CloneStep s) {
-    step = s;
-    notifyListeners();
-  }
-
-  /// One chat's messages (a channel's, or one of its threads' as [thread]) into [cp]'s space, page by page.
-  Future<void> _channel(String chat, ChannelProgress cp, ArchiveWriter writer, CloneChoices choices, String? thread) async {
-    String? cursor;
-    while (!_cancelled) {
-      final page = await helper.page(chat, after: choices.range.from, before: choices.range.to, cursor: cursor);
-      cp.waiting = null;
-      for (final j in page.messages) {
-        if (_cancelled) break;
-        final m = await _message(j, writer, choices, thread);
-        if (m == null) continue;
-        await writer.add(cp.seed, cp.name, m);
-        cp.messages++;
-        cp.files += m.files.where((f) => f.file != null).length;
-      }
+      step = CloneStep.failed;
+      _over = true;
       notifyListeners();
-      if (!page.more || page.next.isEmpty || page.next == cursor) break;
-      cursor = page.next;
     }
   }
 
-  /// One message as the helper gave it, as the archive keeps it: its files brought over where chosen, and its writer
-  /// noted (with their face) the first time they are met.
-  Future<ArchivedMessage?> _message(Map<String, Object?> j, ArchiveWriter writer, CloneChoices choices, String? thread) async {
-    final id = j['id'], ts = j['ts'];
-    if (id is! String || ts is! num) return null;
-    final author = j['author'] is Map ? (j['author'] as Map).cast<String, Object?>() : const <String, Object?>{};
-    final from = '${author['id'] ?? ''}';
-    final people = writer.index.people;
-    if (from.isNotEmpty && !people.containsKey(from)) {
-      SpaceFile? face;
-      final pic = '${author['avatar'] ?? ''}';
-      if (choices.files && pic.isNotEmpty && people.length < archiveFacesMost && writer.filesPut < archiveFilesMost) {
-        face = await _bring({'url': pic}, 'face.png', 'image/png', writer);
-      }
-      people[from] = ArchivedPerson(id: from, name: '${author['name'] ?? author['handle'] ?? ''}', handle: '${author['handle'] ?? ''}', bot: author['bot'] == true, face: face);
-    }
-    final out = <ArchivedFile>[];
-    for (final a in (j['attachments'] is List ? j['attachments'] as List : const [])) {
-      if (a is! Map) continue;
-      final name = '${a['name'] ?? 'file'}', mime = '${a['mime'] ?? ''}';
-      final size = (a['size'] as num?)?.toInt() ?? 0;
-      SpaceFile? file;
-      if (choices.files && !_cancelled) {
-        if (size > choices.fileMost) {
-          filesTooBig++;
-        } else if (writer.filesPut >= archiveFilesMost) {
-          filesOverStore++;
-        } else if (a['pointer'] is Map) {
-          file = await _bring((a['pointer'] as Map).cast<String, Object?>(), name, mime.isEmpty ? FileKind.mimeOf(name) : mime, writer);
-          if (file == null) filesFailed++;
+  /// One request from the core. The number returned with the result distinguishes successive downloads and pages.
+  Future<String?> _perform(core.CloneTask task) async {
+    Map<String, Object?> data() => jsonDecode(task.body) as Map<String, Object?>;
+    switch (task.action) {
+      case core.CloneAction.layout:
+        return jsonEncode(await helper.layout(task.target));
+      case core.CloneAction.icon:
+        final path = _tempPath('icon.png');
+        try {
+          await helper.download({'url': task.target}, path);
+          _picture = await circles.pictureOf(await File(path).readAsBytes());
+          return 'ok';
+        } finally {
+          _forget(path);
         }
-      }
-      out.add(ArchivedFile(name: name, size: size, mime: mime, width: (a['width'] as num?)?.toInt() ?? 0, height: (a['height'] as num?)?.toInt() ?? 0, file: file));
-    }
-    final r = j['reply'] is Map ? (j['reply'] as Map).cast<String, Object?>() : null;
-    final replyTo = '${j['reply_to'] ?? ''}';
-    return ArchivedMessage(
-      id: id,
-      at: ts.toInt(),
-      from: from,
-      text: '${j['text'] ?? ''}',
-      edited: (j['edited'] as num?)?.toInt(),
-      reply: replyTo.isEmpty ? null : ArchivedReply(id: replyTo, from: '${r?['from'] ?? ''}', name: '${r?['name'] ?? ''}', text: '${r?['text'] ?? ''}'),
-      files: out,
-      reactions: [
-        for (final x in (j['reactions'] is List ? j['reactions'] as List : const []))
-          if (x is Map && x['emoji'] is String && x['count'] is num) (emoji: x['emoji'] as String, count: (x['count'] as num).toInt()),
-      ],
-      pinned: j['pinned'] == true,
-      thread: thread,
-    );
-  }
-
-  /// A file of Discord's brought down and sealed into the archive's store; null where either failed.
-  Future<SpaceFile?> _bring(Map<String, Object?> pointer, String name, String mime, ArchiveWriter writer) async {
-    final at = _tempPath(name);
-    try {
-      await helper.download(pointer, at);
-      final f = await files.putFile(writer.store, at, name, mime, byName: circles.myName);
-      writer.filesPut++;
-      return f;
-    } catch (_) {
-      return null;
-    } finally {
-      _forget(at);
+      case core.CloneAction.make:
+        final args = data();
+        final p = plan = ClonePlan.fromJson(args['plan'] as Map<String, Object?>);
+        final c = circle = await circles.make(
+          name: args['name'] as String,
+          picture: _picture,
+          spaces: p.spaces,
+          extra: p.extra(more: {'pl': args['pl']}),
+        );
+        if (c == null) return null;
+        _store = archiveStoreOf(c, task.target);
+        return 'ok';
+      case core.CloneAction.page:
+        final args = data();
+        final page = await helper.page(task.target, after: args['after'] as int?, before: args['before'] as int?, cursor: args['cursor'] as String?);
+        return jsonEncode({'messages': page.messages, 'more': page.more, 'next': page.next});
+      case core.CloneAction.download:
+        final path = _tempPath(task.target);
+        try {
+          await helper.download(data(), path);
+          final file = await files.putFile(_store, path, task.target, task.mime, byName: circles.myName);
+          return jsonEncode(file.toJson());
+        } finally {
+          _forget(path);
+        }
+      case core.CloneAction.chunk:
+      case core.CloneAction.index:
+        final file = await files.put(_store, task.target, 'application/json', utf8.encode(task.body), byName: circles.myName);
+        return jsonEncode(file.toJson());
+      case core.CloneAction.topic:
+        final space = plan!.spaces.firstWhere((s) => s.seed == task.target);
+        return await circles.setTopic(circle!, space, task.body) ? 'ok' : null;
+      case core.CloneAction.publish:
+        return await circles.setPlugin(circle!, task.target, on: true, choices: data()) ? 'ok' : null;
     }
   }
 

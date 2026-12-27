@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
@@ -90,7 +91,7 @@ class _RemoteRelayPairPageState extends State<RemoteRelayPairPage> {
       _busy = true;
       _problem = null;
     });
-    final before = {for (final p in widget.relays.all) p.relay};
+    final before = [for (final p in widget.relays.all) p.relay];
     final problem = await widget.relays.pair(_code.text);
     if (!mounted) return;
     setState(() {
@@ -98,8 +99,10 @@ class _RemoteRelayPairPageState extends State<RemoteRelayPairPage> {
       _problem = problem == null ? null : _said(problem);
     });
     if (problem != null) return;
-    final paired = widget.relays.all.where((p) => !before.contains(p.relay)).firstOrNull ?? widget.relays.all.lastOrNull;
-    if (paired == null) return;
+    final after = widget.relays.all;
+    final index = core.hostingPaired(before, [for (final p in after) p.relay]);
+    if (index == null) return;
+    final paired = after[index];
     final navigator = Navigator.of(context);
     navigator.pop();
     unawaited(pushOn<void>(navigator, context, (_) => RemoteRelayPage(relays: widget.relays, paired: paired, circles: widget.circles)));
@@ -155,14 +158,16 @@ class _RemoteRelayPageState extends State<RemoteRelayPage> {
       ListenableBuilder(
         listenable: _relay,
         builder: (context, _) {
-          if (!_relay.reached) {
+          final result = core.hostingRemote(_relay.reached, _relay.state == HostState.failed);
+          if (result != core.HostingRemote.manage) {
+            final retry = result == core.HostingRemote.retry;
             return PaneSection(children: [
               SettingRow(
                 key: const ValueKey('host-remote-reaching'),
                 icon: const AppIcon(Lucide.hardDrive, size: 18),
-                label: _relay.state == HostState.failed ? _said(_relay.problem ?? RemoteRelay.unreached) : 'Reaching it…'.t,
-                hint: _relay.state == HostState.failed ? const Tr('It answers over Uplink\'s relays while it runs.') : null,
-                onPress: _relay.state == HostState.failed ? () => unawaited(_relay.refresh()) : null,
+                label: retry ? _said(_relay.problem ?? RemoteRelay.unreached) : 'Reaching it…'.t,
+                hint: retry ? const Tr('It answers over Uplink\'s relays while it runs.') : null,
+                onPress: retry ? () => unawaited(_relay.refresh()) : null,
               ),
             ]);
           }

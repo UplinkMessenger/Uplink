@@ -10,6 +10,15 @@ What Uplink knows and does is moving out of Dart into one Rust library, so that 
 
 ## Where it is
 
+Recap prompts, lookup keys, unread conversations, map excerpts and weekly batches now come from the core. The app supplies the model, language and translated attachment names. Reading across all chats still depends on the chat list.
+Work links now have [shared address and card examples](../../test/work/work_link_test.dart) for all seven services, plus [account and request examples](../../test/work/work_reads_test.dart). The app asks the core to choose accounts, decide refreshes and retries, and shape copied posts, service status, GitHub previews and Notion boards. Dart does vault and network I/O and supplies the localized labels. The examples await replay.
+The core chooses which game or song to announce, merges notes and schedules their delivery, and handles the usage queue and custom look codes. The app provides the device readings, timers, storage, network and drawing. [Shared examples](../../test/small_rules_test.dart) and the offline queue recording await replay.
+The core schedules sign-in approval, computer codes and connection checks together. The app sets one timer for the next deadline and carries out the requested device and network actions.
+
+Connect and Settings ask the core which networks and actions to show. For sign-in, the core chooses the available methods, steps, pairing actions and embedded page settings. Flutter supplies the fields and localized words, opens the browser and other apps, and handles the platform views and HTTP requests.
+For file playback the core parses ranges, restores the partial index, schedules relay reads and decides which reads a seek cancels. [file_stream.dart](../../lib/files/file_stream.dart) serves the player on loopback, holds the open files and subscriptions, and acknowledges each write after the bytes and index are on disk.
+The recording mix, stereo clock correction and the call's recent captions have rules in the core. The app will switch after the call engine lands.
+
 The core is [a repository of its own](https://github.com/UplinkMessenger/core), pinned here at `native/core` as [the other parts](repos.md#parts-pinned-from-their-own-repositories) are. It holds the crate, the Dart package that asks it and the worker a browser runs it in. Its README says how it works and how to add to it. In the app it is one library, `uplink_core`, which Flutter builds whenever it builds the app or runs a test. There is no second implementation in Dart to fall back on.
 
 | Here | What it does |
@@ -83,5 +92,6 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | The parts reaching each other inside the core, without a word through Dart | Begun: who goes on under new keys, and where accounts live |
 | Files, folder sync and Drop | The app asks the core for the list, transfers, folder changes and nearby exchanges. Dart carries requests, reads and writes files, and draws the result. Playing a file as it comes down and the screens are separate parts. |
 | Plugin packs and the marketplace | Ready for testing. The core runs pack rules, tracks installs and checks the catalog. Dart provides files, networking and drawing. |
+| Copying a Discord server | The app uses the core for channel and role mapping, the copy, the report and the archive. Dart connects the Discord helper, circle and file store. The [layout examples](../../test/discord_clone/layout_contract_test.dart), archive examples and end-to-end tests await a run |
 | All that is left, from the account and calls to what the screens still work out | Being done, a part at a time: [who has what](rust-core-handoff.md#who-has-what) |
 | The rules of what comes after them: calls, the record an account's devices share, other apps' chats and signing in to them, the list of chats, search, the app's lock, the vault, agents, money, summaries and topics, the assistant, plugin packs, the account itself, and the programs that speak to Signal, WhatsApp, Matrix and Telegram | Done, each held to recordings of the Dart. The app doesn't ask for them yet |

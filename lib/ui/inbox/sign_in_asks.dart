@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../account/account.dart';
 import '../../art/app_icon.dart';
@@ -42,9 +43,13 @@ abstract final class SignInAsks {
   /// Raises the next sign-in not raised yet, one at a time.
   static Future<void> _raise() async {
     if (_open) return;
-    final ask = Account.instance.asks.where((a) => !_raised.contains(a.req)).firstOrNull;
     final context = _navigator?.currentContext;
-    if (ask == null || context == null || !context.mounted) return;
+    if (context == null || !context.mounted) return;
+    final asks = Account.instance.asks;
+    if (asks.isEmpty) return;
+    final index = core.loginAsk([for (final ask in asks) ask.req], _raised.toList());
+    if (index == null) return;
+    final ask = asks[index];
     _raised.add(ask.req);
     _open = true;
     try {

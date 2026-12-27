@@ -2,6 +2,10 @@
 /// https://developers.figma.com/docs/rest-api/.
 library;
 
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../../art/app_icon.dart';
 import '../../l10n/words.dart';
 import '../work_item.dart';
@@ -21,7 +25,7 @@ class FigmaReader extends WorkReader {
   @override
   String get tokenHelp => 'In Settings, open Security and make a personal access token that may read the current user, file content and file metadata.'.t;
   @override
-  bool looksLikeToken(String s) => RegExp(r'^figd_[A-Za-z0-9_-]{20,200}$').hasMatch(s);
+  bool looksLikeToken(String s) => core.workToken('figma', s);
 
   @override
   WorkAsk ask(WorkSend send, String token) => WorkAsk(send, 'api.figma.com', {'X-Figma-Token': token});
@@ -35,9 +39,7 @@ class FigmaReader extends WorkReader {
       // It says "forbidden" of a wrong token too.
       throw e.trouble == WorkTrouble.hidden ? const WorkError(WorkTrouble.signedOut) : e;
     }
-    final id = workWords(me['id']), name = workWords(me['handle'], most: 60);
-    if (id.isEmpty) throw const WorkError(WorkTrouble.odd);
-    return WorkAccount(service: service, id: id, token: token, name: name.isEmpty ? 'Figma' : name, who: name, whoId: id);
+    return identity(token, me);
   }
 
   @override
@@ -49,8 +51,7 @@ class FigmaReader extends WorkReader {
     ]);
     final f = workMap(asked[0]['file']);
     if (f.isEmpty) throw const WorkError(WorkTrouble.odd);
-    final frame = workUrl(workMap(asked[1]['images'])[link.part]), whole = workUrl(f['thumbnail_url']);
-    final picture = frame.isNotEmpty ? frame : whole;
+    final picture = core.workImage(jsonEncode(f), workUrl(workMap(asked[1]['images'])[link.part]));
     final by = workWords(workMap(f['last_touched_by'])['handle'], most: 60), folder = workWords(f['folder_name'], most: 60);
     return WorkItem(
       link: link,
@@ -58,7 +59,7 @@ class FigmaReader extends WorkReader {
       where: folder.isEmpty ? account.name : folder,
       note: by.isEmpty ? folder : 'changed by {name}'.tf({'name': by}),
       facts: [if (by.isNotEmpty) 'Changed by {name}'.tf({'name': by})],
-      pictures: [if (picture.isNotEmpty) WorkPicture(picture, own: Uri.parse(picture).host.endsWith('.amazonaws.com') || Uri.parse(picture).host.endsWith('.figma.com'))],
+      pictures: [if (picture != null) WorkPicture(picture.url, own: picture.own)],
       owner: by.isEmpty ? null : WorkPerson(by),
       at: workTime(f['last_touched_at']),
       needs: false,

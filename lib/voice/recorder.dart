@@ -25,6 +25,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'recording_controls.dart';
 import '../analytics/analytics.dart';
 import '../platform_info.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -141,7 +142,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   /// The recording's mixer: each voice's fader, mute and solo in the mix (RecordingMix).
   @override
-  final RecordingMix mix = RecordingMix();
+  final RecordingMix mix = RecordingControls();
 
   /// Where the recording is now, in samples from its start (the voices' files are kept in step by the clock).
   int get position {
@@ -180,10 +181,10 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   List<({String key, String name, bool live})> get tracks {
     final t = _now;
     if (t == null) return const [];
-    return [
-      for (final k in t.names.keys)
-        if (k == 'me' || t.tapped.contains(k) || meter.levels.containsKey(k)) (key: k, name: t.names[k]!, live: k == 'me' || t.tapped.contains(k)),
-    ];
+    return core.studioTracks([
+      for (final entry in t.names.entries)
+        (id: entry.key, name: entry.value, live: t.tapped.contains(entry.key), recorded: meter.levels.containsKey(entry.key)),
+    ]);
   }
 
   /// Each voice's key and the raw sound file the native half writes for it.

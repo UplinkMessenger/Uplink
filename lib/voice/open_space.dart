@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -54,25 +55,13 @@ class OpenWorld {
   static const int mostGroups = 24, longestName = 32;
 
   /// A group's radius with [people] in it.
-  static double radiusFor(int people) => math.min(radiusMost, radiusEmpty + radiusEach * math.sqrt(people.toDouble()));
+  static double radiusFor(int people) => core.floorRadius(people);
 
   /// How much of someone's sound is played, 0 to 1, [distance] away: whole in one's own group ([together]) wherever in
   /// it they stand; otherwise whole when near and falling away smoothly to nothing, and fainter still through a group's
   /// edge ([edge]).
-  static double gain(double distance, {bool together = false, bool edge = false}) {
-    if (together) return 1;
-    final double open;
-    if (distance <= near) {
-      open = 1;
-    } else if (distance >= far) {
-      open = 0;
-    } else {
-      final t = (far - distance) / (far - near);
-      // Squared: loudness falls away quickly at first, as it does across a room.
-      open = t * t;
-    }
-    return edge ? open * throughEdge : open;
-  }
+  static double gain(double distance, {bool together = false, bool edge = false}) =>
+      core.floorGain(distance: distance, together: together, edge: edge);
 
   static double clampX(double x) => x.clamp(0.0, width);
   static double clampY(double y) => y.clamp(0.0, height);
@@ -82,6 +71,8 @@ class OpenWorld {
 @immutable
 class Offset2 {
   const Offset2(this.x, this.y);
+  core.FloorPoint get wire => (x: x, y: y);
+  factory Offset2.fromCore(core.FloorPoint it) => Offset2(it.x, it.y);
   final double x, y;
   double to(Offset2 o) => math.sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y));
   @override
@@ -105,6 +96,8 @@ class Place {
   /// False for the middle, given to someone who has said nothing.
   final bool said;
 
+  factory Place.fromCore(core.FloorPlace it) => Place(Offset2.fromCore(it.at), facing: it.facing, walking: it.walking);
+
   static const Place unsaid = Place(OpenWorld.middle, said: false);
 }
 
@@ -126,22 +119,22 @@ class SpaceGroup {
 
   Map<String, Object?> toJson() => {'i': id, 'n': name, 'x': at.x.round(), 'y': at.y.round(), 'h': hue, 'at': changed, if (gone) 'gone': 1};
 
-  /// From what another device said, or what was kept; null for anything that is not a group.
+  core.FloorGroup get wire => (id: id, name: name, at: at.wire, hue: hue, changed: changed, gone: gone);
+
+  factory SpaceGroup.fromCore(core.FloorGroup it) => SpaceGroup(
+      id: it.id, name: it.name, at: Offset2.fromCore(it.at), hue: it.hue, changed: it.changed, gone: it.gone);
+
   static SpaceGroup? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final id = j['i'], name = j['n'], x = j['x'], y = j['y'], at = j['at'];
-    if (id is! String || id.isEmpty || id.length > 32 || name is! String || x is! num || y is! num || at is! int) return null;
-    if (!x.isFinite || !y.isFinite) return null;
-    final hue = j['h'];
-    final words = name.trim();
-    return SpaceGroup(
-      id: id,
-      name: words.length > OpenWorld.longestName ? words.substring(0, OpenWorld.longestName) : words,
-      at: Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())),
-      hue: hue is String && hues.contains(hue) ? hue : hues.first,
-      changed: at,
-      gone: j['gone'] == 1,
-    );
+    final item = core.floorGroup(_encoded(j));
+    return item == null ? null : SpaceGroup.fromCore(item);
+  }
+}
+
+String _encoded(Object? value) {
+  try {
+    return jsonEncode(value);
+  } on JsonUnsupportedObjectError {
+    return '';
   }
 }
 
@@ -241,42 +234,20 @@ class OpenSpace extends ChangeNotifier {
   /// Works out who stands in which group and how big each circle is, then how loud everyone is played. A circle grows
   /// with those in it, and growing can take in someone standing just outside, so it is counted until it settles;
   /// someone inside two circles is in the one whose middle is nearer.
+  final _hearing = <String, double>{};
+
   void _settle() {
-    final live = groups;
-    final ids = people;
-    final radius = {for (final g in live) g.id: OpenWorld.radiusEmpty};
-    final inside = <String, String>{};
-    for (var round = 0; round < 6; round++) {
-      inside.clear();
-      for (final id in ids) {
-        final at = placeOf(id).at;
-        SpaceGroup? best;
-        var bestD = double.infinity;
-        for (final g in live) {
-          final d = at.to(g.at);
-          if (d <= radius[g.id]! && d < bestD) {
-            best = g;
-            bestD = d;
-          }
-        }
-        if (best != null) inside[id] = best.id;
-      }
-      var grew = false;
-      for (final g in live) {
-        final want = OpenWorld.radiusFor(inside.values.where((x) => x == g.id).length);
-        if (want > radius[g.id]!) {
-          radius[g.id] = want;
-          grew = true;
-        }
-      }
-      if (!grew) break;
+    final room = core.floorRoom([for (final g in _groups.values) g.wire],
+        [for (final id in people) (id: id, at: placeOf(id).at.wire)]);
+    _in.clear();
+    _hearing.clear();
+    for (final guest in room.guests) {
+      if (guest.group case final group?) _in[guest.id] = group;
+      _hearing[guest.id] = guest.gain;
     }
-    _in
-      ..clear()
-      ..addAll(inside);
     _radius
       ..clear()
-      ..addAll(radius);
+      ..addEntries(room.groups.map((g) => MapEntry(g.id, g.radius)));
     _applyGains();
   }
 
@@ -286,6 +257,7 @@ class OpenSpace extends ChangeNotifier {
 
   /// How much of [id]'s sound is played here, 0 to 1.
   double gainOf(String id) {
+    if (_hearing[id] case final gain?) return gain;
     final mine = _in[meId], theirs = _in[id];
     return OpenWorld.gain(_me.at.to(placeOf(id).at), together: mine != null && mine == theirs, edge: mine != theirs);
   }
@@ -360,26 +332,9 @@ class OpenSpace extends ChangeNotifier {
     final dt = seconds ?? math.min(0.1, (now.difference(_stepped ?? now).inMicroseconds / 1e6));
     _stepped = now;
     if (dt <= 0) return;
-    var x = _me.at.x, y = _me.at.y, facing = _me.facing;
-    final reach = OpenWorld.speed * dt;
-    final t = _target;
-    if (t != null) {
-      final d = _me.at.to(t);
-      if (d <= reach) {
-        x = t.x;
-        y = t.y;
-        _target = null;
-      } else {
-        facing = math.atan2(t.y - y, t.x - x);
-        x += (t.x - x) / d * reach;
-        y += (t.y - y) / d * reach;
-      }
-    } else {
-      facing = math.atan2(_dy, _dx);
-      x += _dx * reach;
-      y += _dy * reach;
-    }
-    _me = Place(Offset2(OpenWorld.clampX(x), OpenWorld.clampY(y)), facing: facing, walking: walking);
+    final next = core.floorWalk(at: _me.at.wire, facing: _me.facing, way: (x: _dx, y: _dy), target: _target?.wire, seconds: dt);
+    if (!next.walking) _target = null;
+    _me = Place.fromCore(next);
     _settle();
     if (_saidAt == null || now.difference(_saidAt!) >= whileWalking) _sayPlace();
     notifyListeners();
@@ -403,9 +358,9 @@ class OpenSpace extends ChangeNotifier {
     if (_disposed) return;
     switch (m['t']) {
       case 'os':
-        final x = m['x'], y = m['y'], d = m['d'];
-        if (x is! num || y is! num || !x.isFinite || !y.isFinite) return;
-        final place = Place(Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())), facing: d is num && d.isFinite ? d * math.pi / 180 : 0, walking: m['w'] == 1);
+        final result = core.floorPlace(_encoded(m));
+        if (result == null) return;
+        final place = Place.fromCore(result);
         // Said again while they stand still ([beatEvery]), for whoever missed it: where they stood already is no news.
         final had = _places[from];
         if (had != null && had.at == place.at && had.facing == place.facing && had.walking == place.walking) return;
@@ -413,31 +368,20 @@ class OpenSpace extends ChangeNotifier {
         _settle();
         notifyListeners();
       case 'osg':
-        final list = m['g'];
-        if (list is! List) return;
-        var changed = false;
-        for (final j in list.take(OpenWorld.mostGroups * 4)) {
-          final g = SpaceGroup.fromJson(j);
-          if (g != null && _take(g)) changed = true;
-        }
-        if (!changed) return;
+        if (!_merge(_encoded(m['g']))) return;
         _keep();
         _settle();
         notifyListeners();
     }
   }
 
-  /// Takes [g] where it is news: a group not known, or a newer word about one that is (the same moment: the one taken
-  /// away wins, then the greater name, so every device ends the same). False where it is not, or the space is full.
-  bool _take(SpaceGroup g) {
-    final had = _groups[g.id];
-    if (had != null) {
-      if (g.changed < had.changed) return false;
-      if (g.changed == had.changed && (g.gone == had.gone ? g.name.compareTo(had.name) <= 0 : !g.gone)) return false;
-    } else if (!g.gone && groups.length >= OpenWorld.mostGroups) {
-      return false;
-    }
-    _groups[g.id] = g;
+  bool _merge(String raw, {bool restoring = false}) {
+    final groups = core.floorGroups(known: [for (final group in _groups.values) group.wire], raw: raw,
+        restoring: restoring, now: _now().millisecondsSinceEpoch);
+    if (groups == null) return false;
+    _groups
+      ..clear()
+      ..addEntries(groups.map((g) => MapEntry(g.id, SpaceGroup.fromCore(g))));
     return true;
   }
 
@@ -467,10 +411,7 @@ class OpenSpace extends ChangeNotifier {
   /// A moment for a change of this device's: never earlier than what it changes, whatever the clocks say.
   int _stamp([SpaceGroup? over]) => math.max(_now().millisecondsSinceEpoch, (over?.changed ?? 0) + 1);
 
-  static String _clean(String name) {
-    final words = name.trim().replaceAll(RegExp(r'\s+'), ' ');
-    return words.length > OpenWorld.longestName ? words.substring(0, OpenWorld.longestName) : words;
-  }
+  static String _clean(String name) => core.floorName(name);
 
   /// Makes a group called [name] round where this device stands. Null where the name is empty or the space is full.
   SpaceGroup? addGroup(String name) {
@@ -519,16 +460,7 @@ class OpenSpace extends ChangeNotifier {
 
   void _readKept() {
     final kept = store?.read(_key);
-    if (kept == null) return;
-    try {
-      final old = _now().subtract(goneKept).millisecondsSinceEpoch;
-      for (final j in jsonDecode(kept) as List) {
-        final g = SpaceGroup.fromJson(j);
-        if (g != null && !(g.gone && g.changed < old)) _groups[g.id] = g;
-      }
-    } catch (_) {
-      // What was kept can't be read: the floor starts bare, and the others say what they know.
-    }
+    if (kept != null) _merge(kept, restoring: true);
   }
 
   void _keep() => store?.write(_key, jsonEncode([for (final g in _groups.values) g.toJson()]));

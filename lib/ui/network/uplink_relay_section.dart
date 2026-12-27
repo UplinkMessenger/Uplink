@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart' show GlacierToastTone;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../desktop/platform.dart' show MacPlatform;
@@ -37,7 +38,13 @@ class UplinkRelaySection extends StatefulWidget {
   final Future<bool> Function(String url)? openLink;
 
   /// Shown at all: on a computer, for the relay on this device.
-  static bool shownFor(ManagedRelay? host) => !Sms.browser && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) && host is SharedWithUplinkRelay && (host as SharedWithUplinkRelay).mayHandOver;
+  static bool shownFor(ManagedRelay? host) => core.hostingCanTransfer(
+        browser: Sms.browser,
+        mac: PlatformInfo.isMacOS,
+        windows: PlatformInfo.isWindows,
+        linux: PlatformInfo.isLinux,
+        allowed: host is SharedWithUplinkRelay && (host as SharedWithUplinkRelay).mayHandOver,
+      );
 
   /// Uplink Relay in one of the Mac's Applications folders.
   static bool installedOnMac() {
@@ -98,20 +105,19 @@ class _UplinkRelaySectionState extends State<UplinkRelaySection> {
       builder: (context, _) {
         final shared = widget.host as SharedWithUplinkRelay;
         final mac = PlatformInfo.isMacOS;
-        final installed = mac && _installed;
-        final away = shared.handedAway;
+        final action = core.hostingTransfer(mac: mac, installed: mac && _installed, away: shared.handedAway);
         return PaneSection(
           key: const ValueKey('uplink-relay'),
           title: 'Uplink Relay',
           description: mac ? const Tr('Keeps the relay running with Uplink closed, from the menu bar. Same key, folder and choices: your circles notice nothing.') : const Tr('Uplink Relay isn\'t out for this computer yet. On a computer that stays on, run the server program instead.'),
           children: [
-            if (mac && away) ...[
+            if (action == core.HostingTransfer.away || action == core.HostingTransfer.open) ...[
               SettingRow(key: const ValueKey('uplink-relay-runs'), icon: icon(Lucide.check), label: 'Uplink Relay runs it', hint: const Tr('It keeps going with Uplink closed.')),
-              if (installed) SettingRow(key: const ValueKey('uplink-relay-open'), icon: icon(Lucide.externalLink), label: 'Open Uplink Relay', onPress: () => unawaited(_openRelay())),
+              if (action == core.HostingTransfer.open) SettingRow(key: const ValueKey('uplink-relay-open'), icon: icon(Lucide.externalLink), label: 'Open Uplink Relay', onPress: () => unawaited(_openRelay())),
               SettingRow(key: const ValueKey('uplink-relay-back'), icon: icon(Lucide.undo2), label: 'Run it in Uplink instead', hint: const Tr('Uplink takes it back at once.'), disabled: _busy, onPress: () => unawaited(_move(false))),
-            ] else if (installed)
+            ] else if (action == core.HostingTransfer.move)
               SettingRow(key: const ValueKey('uplink-relay-move'), icon: icon(Lucide.arrowRight), label: 'Run it in Uplink Relay', hint: const Tr('Uplink hands it over and Uplink Relay opens in the menu bar.'), disabled: _busy, onPress: () => unawaited(_move(true)))
-            else if (mac)
+            else if (action == core.HostingTransfer.download)
               SettingRow(key: const ValueKey('uplink-relay-download'), icon: icon(Lucide.download), label: 'Download Uplink Relay', hint: const Tr('For a Mac with Apple silicon. Drag it to Applications, then come back here to move the relay to it.'), onPress: () => unawaited(_link(uplinkRelayDownload))),
             SettingRow(key: const ValueKey('uplink-relay-server'), icon: icon(Lucide.globe), label: 'On a server', hint: const Tr('Linux or a Mac with no screen, behind a home router too: the server program, paired from here.'), onPress: () => unawaited(_link(uplinkRelayServerDocs))),
           ],

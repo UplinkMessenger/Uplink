@@ -6,7 +6,7 @@
 /// - it runs from a game library's folder, whose folder name is the game's: Steam (`steamapps/common/<Game>`), Epic,
 ///   GOG, Xbox, Riot, Ubisoft, EA;
 /// - on a Mac, its app says it is one (`LSApplicationCategoryType` a games category in its Info.plist);
-/// - it is one of a short list known by its program's name ([knownGames]), for games outside those folders;
+/// - it is one of a short list known by its program's name (in the core), for games outside those folders;
 /// - the person added it (Game activity's "Also games", a program's name a line).
 ///
 /// Never a helper, a crash reporter or a launcher. Where several run, the one that started last. Nothing is sent
@@ -19,72 +19,9 @@ import 'dart:io';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../desktop/windows_programs.dart';
-
-/// Games known by their program's name (lower case, no `.exe` or `.app`), for those outside a library's folder.
-const Map<String, String> knownGames = {
-  'runelite': 'Old School RuneScape',
-  'osclient': 'Old School RuneScape',
-  'old school runescape': 'Old School RuneScape',
-  'rs2client': 'RuneScape',
-  'minecraft': 'Minecraft',
-  'minecraft.windows': 'Minecraft',
-  'minecraftlauncher': 'Minecraft',
-  'leagueclient': 'League of Legends',
-  'league of legends': 'League of Legends',
-  'valorant-win64-shipping': 'VALORANT',
-  'fortniteclient-win64-shipping': 'Fortnite',
-  'robloxplayerbeta': 'Roblox',
-  'roblox': 'Roblox',
-  'overwatch': 'Overwatch 2',
-  'wow': 'World of Warcraft',
-  'world of warcraft': 'World of Warcraft',
-  'diablo iv': 'Diablo IV',
-  'hearthstone': 'Hearthstone',
-  'genshinimpact': 'Genshin Impact',
-  'starrail': 'Honkai: Star Rail',
-  'ffxiv_dx11': 'Final Fantasy XIV',
-  'gta5': 'Grand Theft Auto V',
-  'rocketleague': 'Rocket League',
-  'eldenring': 'Elden Ring',
-  'pathofexile': 'Path of Exile',
-  'pathofexile_x64': 'Path of Exile',
-  'osu!': 'osu!',
-  'factorio': 'Factorio',
-  'dwarf fortress': 'Dwarf Fortress',
-};
-
-/// Folders whose next folder is a game's name, lower case with forward slashes.
-const List<String> _libraries = [
-  '/steamapps/common/',
-  '/epic games/',
-  '/gog games/',
-  '/gog galaxy/games/',
-  '/xboxgames/',
-  '/riot games/',
-  '/ubisoft game launcher/games/',
-  '/ea games/',
-  '/origin games/',
-];
-
-/// Folders in a library that are not games, and programs in a game's folder that are not the game.
-const Set<String> _notGames = {'steamworks shared', 'steamvr', 'steam controller configs', 'launcher', 'epic online services', 'directxredist', 'riot client', 'proton', 'steamlinuxruntime', ..._notPlayed};
-
-/// What a library sells that runs beside a game or in place of other software, not what is played (GMFB-115, tintin,
-/// Windows 0.13.7: "remove displaying wallpaper_engine and other background apps"): wallpapers, desktop pets and idlers,
-/// frame tools, soundboards and voice changers, VR helpers, and the drawing, 3D and streaming tools sold on Steam. Each
-/// by its folder's name as the library installs it, lower case. A person who does call one a game names it under Game
-/// activity's "Also games", which is looked at first.
-const Set<String> _notPlayed = {
-  'wallpaper_engine', 'wallpaper engine', 'lively wallpaper', 'desktop mate', 'bongo cat', 'banana',
-  'lossless scaling', 'fpsmonitor', 'fps monitor', 'displayfusion', 'duet display', 'spacedesk',
-  'soundpad', 'voicemod', 'voicemeeter', 'mixitup',
-  'virtual desktop streamer', 'ovr toolkit', 'ovr advanced settings', 'fpsvr', 'xsoverlay', 'vr performance toolkit',
-  'blender', 'aseprite', 'krita', 'obs studio', 'pixel composer', 'rpg maker mv', 'rpg maker mz', 'gamemaker studio 2',
-  'source filmmaker', 'substance painter', 'mouse jiggler',
-};
-final RegExp _helper = RegExp(r'(crash|report|helper|updater|unins|install|setup|redist|easyanticheat|anticheat|battleye|launcher|webhelper|cefprocess|overlay|service)', caseSensitive: false);
 
 /// A program that is running: its whole path.
 typedef Running = String;
@@ -119,7 +56,7 @@ class GameSense {
   final Map<String, AppFacts> _apps = {};
 
   /// When each game was first seen running, to know the newest.
-  final Map<String, DateTime> _seen = {};
+  List<core.GameSeen> _seen = const [];
 
   /// The paths of the programs running now.
   Future<List<Running>> running() async {
@@ -137,73 +74,20 @@ class GameSense {
     } catch (_) {
       return null;
     }
-    final found = <String>{};
-    final bundles = <String>{};
-    for (final p in paths) {
-      final g = gameOf(p, also: also);
-      if (g != null) {
-        found.add(g);
-      } else if (!_windows) {
-        final b = bundleOf(p);
-        if (b != null) bundles.add(b);
-      }
-    }
-    // A Mac app that says it is a game.
-    for (final b in bundles) {
-      final facts = _apps[b] ??= await _factsOf(b);
+    final scan = core.gameScan(paths: paths, extra: also.toList(), mac: !_windows);
+    final found = [...scan.games];
+    for (final bundle in scan.bundles) {
+      final facts = _apps[bundle] ??= await _factsOf(bundle);
       if (facts.game && facts.name.isNotEmpty) found.add(facts.name);
     }
-    final hidden = {for (final n in never) n.toLowerCase()};
-    found.removeWhere((g) => hidden.contains(g.toLowerCase()));
-    _seen.removeWhere((g, _) => !found.contains(g));
-    final at = DateTime.now();
-    for (final g in found) {
-      _seen.putIfAbsent(g, () => at);
-    }
-    if (found.isEmpty) return null;
-    // The one that started last; by name where two were first seen together.
-    final sorted = found.toList()..sort((a, b) => _seen[b]!.compareTo(_seen[a]!) != 0 ? _seen[b]!.compareTo(_seen[a]!) : a.compareTo(b));
-    return sorted.first;
+    final games = core.gameList(seen: _seen, found: found, hidden: never.toList(), now: DateTime.now().millisecondsSinceEpoch);
+    _seen = games.seen;
+    return games.current;
   }
 
-  /// The game [path] is a program of, by where it runs from or what it is called; null for anything else.
-  static String? gameOf(String path, {Set<String> also = const {}}) {
-    final slashed = path.replaceAll('\\', '/');
-    final lower = slashed.toLowerCase();
-    final file = slashed.split('/').last;
-    final stem = file.toLowerCase().replaceFirst(RegExp(r'\.exe$'), '');
-    // The app a Mac program is in, by its name ("RuneLite" of /Applications/RuneLite.app/Contents/MacOS/RuneLite).
-    final bundle = bundleOf(slashed);
-    final app = bundle == null || bundle.contains('.app/') ? null : bundle.split('/').last.replaceFirst(RegExp(r'\.app$', caseSensitive: false), '');
-    for (final name in {...also}) {
-      final n = name.toLowerCase().replaceFirst(RegExp(r'\.(exe|app)$'), '');
-      if (n.isNotEmpty && (n == stem || n == app?.toLowerCase())) return app ?? _titled(file);
-    }
-    for (final lib in _libraries) {
-      final at = lower.indexOf(lib);
-      if (at < 0) continue;
-      final rest = slashed.substring(at + lib.length);
-      final cut = rest.indexOf('/');
-      if (cut <= 0) continue;
-      final folder = rest.substring(0, cut);
-      if (_notGames.contains(folder.toLowerCase()) || folder.toLowerCase().startsWith('proton ') || folder.toLowerCase().startsWith('steamlinuxruntime')) return null;
-      if (_helper.hasMatch(file)) return null;
-      return folder;
-    }
-    // Minecraft's own Java, wherever the launcher keeps it.
-    if ((lower.contains('/minecraft/runtime/') || lower.contains('/.minecraft/runtime/')) && stem.startsWith('java')) return 'Minecraft';
-    final known = knownGames[stem] ?? (app == null ? null : knownGames[app.toLowerCase()]);
-    return known;
-  }
+  static String? gameOf(String path, {Set<String> also = const {}}) => core.gameProgram(path, also.toList());
 
-  /// The outermost `.app` a Mac program runs from, or null: a helper inside an app is that app.
-  static String? bundleOf(String path) {
-    final at = path.indexOf('.app/');
-    if (at < 0) return null;
-    final bundle = path.substring(0, at + 4);
-    if (bundle.startsWith('/System/') || bundle.startsWith('/usr/') || bundle.startsWith('/Library/Apple/')) return null;
-    return bundle;
-  }
+  static String? bundleOf(String path) => core.gameBundle(path);
 
   /// What the app at [bundle] says of itself in its Info.plist.
   Future<AppFacts> _factsOf(String bundle) async {
@@ -230,7 +114,4 @@ class GameSense {
     final name = shown is String && shown.trim().isNotEmpty ? shown.trim() : (named is String && named.trim().isNotEmpty ? named.trim() : fallback);
     return (game: category.contains('games'), name: name);
   }
-
-  /// A program's file as a name: "my-game.exe" is "my-game".
-  static String _titled(String file) => file.replaceFirst(RegExp(r'\.(exe|app)$', caseSensitive: false), '');
 }

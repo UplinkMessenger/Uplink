@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -37,7 +38,7 @@ class _CodeSignInStepsState extends State<CodeSignInSteps> {
   String? _opened;
 
   /// The service's app on this very phone, to approve in; null on a computer.
-  late final String? _app = NativeClient.current == NativeClient.android ? widget.network.service.androidApp : null;
+  late final String? _app = core.loginDevice(NativeClient.current.name, widget.network.service.androidApp).app;
 
   /// The code is drawn here too: the app is on another phone.
   bool _drawn = false;
@@ -78,11 +79,15 @@ class _CodeSignInStepsState extends State<CodeSignInSteps> {
     final t = context.tokens;
     // As it was last, while the window goes once signed in: there is no code any more.
     final now = _now = widget.network.codeSignIn ?? _now;
+    final choice = core.loginCode(
+      error: now.error != null, again: now.again, who: now.who != null, approved: now.approved,
+      check: now.check != null, app: _app != null, drawn: _drawn,
+    );
     // Said by a screen reader as it changes: the person is looking at their phone meanwhile.
-    final step = Semantics(liveRegion: true, container: true, child: _step(t, now));
+    final step = Semantics(liveRegion: true, container: true, child: _step(t, now, choice.stage));
     // Once the phone has the code, nothing here that would end a sign-in nearly done. Nor where the service has been wary
     // and is to be left alone for a while: another way in is another try.
-    if (now.error == null ? now.who != null || now.approved || now.check != null : !now.again) return step;
+    if (!choice.other) return step;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       step,
       SizedBox(height: t.space(4)),
@@ -107,9 +112,10 @@ class _CodeSignInStepsState extends State<CodeSignInSteps> {
     ]);
   }
 
-  Widget _step(Tokens t, CodeSignIn now) {
+  Widget _step(Tokens t, CodeSignIn now, core.LoginStage stage) {
     Widget newCode() => SettingRow(key: const ValueKey('code-again'), icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: () => unawaited(widget.network.beginCode()));
-    if (now.error case final why?) {
+    if (stage == core.LoginStage.error) {
+      final why = now.error!;
       return PaneSection(
         title: 'Not signed in',
         children: [
@@ -128,7 +134,8 @@ class _CodeSignInStepsState extends State<CodeSignInSteps> {
         ],
       );
     }
-    if (now.check case final page?) {
+    if (stage == core.LoginStage.check) {
+      final page = now.check!;
       return PaneSection(
         title: '{name} wants to check that you\'re a person'.tf(_who),
         description: Text('Do {name}\'s check in your browser within five minutes. This window carries on by itself once it\'s done.'.tf(_who)),
@@ -142,13 +149,14 @@ class _CodeSignInStepsState extends State<CodeSignInSteps> {
         ],
       );
     }
-    if (now.approved) {
+    if (stage == core.LoginStage.approved) {
       return PaneSection(
         title: 'Approved',
         children: [SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Signing in…', hint: Text('{name} is making the sign-in. This takes a few seconds.'.tf(_who)), disabled: true)],
       );
     }
-    if (now.who case final who?) {
+    if (stage == core.LoginStage.who) {
+      final who = now.who!;
       return PaneSection(
         title: _app == null ? 'Approve it on your phone' : 'Approve it in {name}'.tf(_who),
         description: Text(_app == null
@@ -164,7 +172,7 @@ class _CodeSignInStepsState extends State<CodeSignInSteps> {
         ],
       );
     }
-    if (_app != null && !_drawn) {
+    if (stage == core.LoginStage.app) {
       final code = now.qr;
       return PaneSection(
         title: 'Approve it in {name}'.tf(_who),

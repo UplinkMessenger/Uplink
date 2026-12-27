@@ -18,7 +18,6 @@ import '../inbox/merged_chats.dart';
 import '../inbox/scams.dart';
 import '../inbox/workspaces.dart';
 import '../net/net.dart';
-import '../plugins/pack/format.dart' show packMayHoldCode;
 import '../plugins/workspace_access.dart';
 import '../sms.dart';
 import '../chat/snooze.dart';
@@ -133,7 +132,7 @@ class TopicSource {
   bool get canDraft =>
       mine && direct && (workspace == null || workspace!.check(network!, WorkspaceEffect.draft) == WorkspaceResult.completed);
 
-  static bool _allowed(String words) => words.trim().isNotEmpty && core.signInCode(words) == null && !packMayHoldCode(words);
+  static bool _allowed(String words) => core.recapTopicAllowed(words);
 
   static bool eligibleText(Message m) =>
       m.kind != 'pending' &&
@@ -301,7 +300,7 @@ class FollowedTopics {
     if (id == null || id.isEmpty || AppLock.instance.locked) return null;
     final address = Account.instance.address;
     if (_owned case (final i, final a, final digest) when i == id && a == address) return digest;
-    final digest = _digest([id, address]);
+    final digest = core.recapTopicKey(id, address).substring('local_topics_v1_'.length);
     _owned = (id, address, digest);
     return digest;
   }
@@ -356,33 +355,20 @@ class FollowedTopics {
 
   FollowedTopic? named(String name) => all.where((t) => t.name == name).firstOrNull;
 
-  void _save(FollowedTopic topic) {
-    if (!active) return;
-    final rest = all.where((t) => t.name != topic.name);
-    app.set(_key, jsonEncode([if (topic.refs.isNotEmpty) topic, ...rest]));
+  bool _edit(String action, String name, List<TopicRef> refs, {bool flag = false,
+      Iterable<TopicSource?> visible = const [], TopicChange? change}) {
+    if (!active) return false;
+    final next = core.recapEditTopics(raw: snapshot, action: action, name: name, refs: jsonEncode(refs),
+      visible: jsonEncode([for (final source in visible) if (source != null) source.ref]),
+      flag: flag, earlier: change?.earlier ?? '', later: change?.later ?? '');
+    if (next == null) return false;
+    if (action != 'destination' && next != snapshot) app.set(_key, next);
+    return true;
   }
 
-  void remove(String name, [TopicRef? ref]) {
-    final topic = named(name);
-    if (topic == null) return;
-    final refs = topic.refs.where((r) => ref != null && r.id != ref.id).toList();
-    final c = topic.change;
-    _save(topic.updated(refs, c != null && (c.earlier == ref?.version || c.later == ref?.version) ? null : c));
-    if (ref != null && refs.isNotEmpty) dismiss(name, ref);
-  }
-
-  void suggestions(String name, bool on) {
-    final t = named(name);
-    if (t != null) _save(FollowedTopic(name, t.refs, t.change, on, t.dismissed));
-  }
-
-  void dismiss(String name, TopicRef ref) {
-    final t = named(name);
-    if (t == null) return;
-    // Only a revision fingerprint is remembered. An edit can be relevant again.
-    final hidden = {ref.version, ...t.dismissed.take(199)};
-    _save(FollowedTopic(name, t.refs, t.change, t.suggest, hidden));
-  }
+  void remove(String name, [TopicRef? ref]) => _edit('remove', name, [?ref]);
+  void suggestions(String name, bool on) => _edit('suggest', name, [], flag: on);
+  void dismiss(String name, TopicRef ref) => _edit('dismiss', name, [ref]);
 
   /// Only look at conversations chosen by the user, and only at locally
   /// held messages. Never call load, markRead or the summarizer.
@@ -460,74 +446,23 @@ class FollowedTopics {
     }
   }
 
-  Future<bool> attach(String name, TopicRef ref, {bool suggestion = false}) async {
-    name = name.trim();
-    if (name.isEmpty || name.length > 80 || (await resolve(ref))?.ref.version != ref.version || !active) return false;
-    final topic = named(name);
-    if (suggestion && (topic == null || !topic.suggest || topic.dismissed.contains(ref.version))) return false;
-    final refs = [
-      for (final r in topic?.refs ?? <TopicRef>[])
-        if (r.id != ref.id) r,
-      ref,
-    ]..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
-    _save(topic?.updated(refs, topic.change) ?? FollowedTopic(name, refs));
-    return true;
-  }
+  Future<bool> attach(String name, TopicRef ref, {bool suggestion = false}) async =>
+      _edit('attach', name, [ref], flag: suggestion, visible: [await resolve(ref)]);
 
-  Future<bool> reviewEdit(String name, TopicRef current) async {
-    if ((await resolve(current))?.ref.version != current.version) return false;
-    final topic = named(name);
-    if (topic == null || !topic.refs.any((r) => r.id == current.id)) return false;
-    final refs = [for (final r in topic.refs) r.id == current.id ? current : r];
-    final change = topic.change;
-    final versions = refs.map((r) => r.version).toSet();
-    _save(topic.updated(refs, change != null && versions.containsAll([change.earlier, change.later]) ? change : null));
-    return true;
-  }
+  Future<bool> reviewEdit(String name, TopicRef current) async =>
+      _edit('review', name, [current], visible: [await resolve(current)]);
 
-  Future<bool> confirm(String name, TopicRef before, TopicRef after, {bool suggestion = false}) async {
-    final rows = await resolveAll([before, after]);
-    if (before.at >= after.at || rows[before.id]?.ref.version != before.version || rows[after.id]?.ref.version != after.version) {
-      return false;
-    }
-    final topic = named(name);
-    if (topic == null || !topic.refs.any((r) => r.id == before.id)) return false;
-    final add = !topic.refs.any((r) => r.id == after.id);
-    if (add && (!suggestion || !topic.suggest || topic.dismissed.contains(after.version))) return false;
-    final refs = [
-      for (final r in topic.refs)
-        if (r.id == before.id) before else if (r.id == after.id) after else r,
-      if (add) after,
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    _save(topic.updated(refs, (earlier: before.version, later: after.version)));
-    return true;
-  }
+  Future<bool> confirm(String name, TopicRef before, TopicRef after, {bool suggestion = false}) async =>
+      _edit('confirm', name, [before, after], flag: suggestion, visible: (await resolveAll([before, after])).values);
 
-  void undoChange(String name) {
-    final topic = named(name);
-    if (topic != null) _save(topic.updated(topic.refs, null));
-  }
+  void undoChange(String name) => _edit('undo', name, []);
 
-  /// Both quotes and the separately chosen outgoing message must still
-  /// exist in this topic, unchanged, under their original accounts.
   Future<TopicSource?> destination(String name, TopicChange change, {required TopicRef to}) async {
     final topic = named(name);
     if (topic == null || topic.change != change) return null;
-    final a = topic.refs.where((r) => r.version == change.earlier).firstOrNull;
-    final b = topic.refs.where((r) => r.version == change.later).firstOrNull;
-    if (a == null || b == null || a.at >= b.at || to.at >= b.at || !topic.refs.any((r) => r.version == to.version)) {
-      return null;
-    }
-    final rows = await resolveAll([a, b, if (to.version != a.version) to]);
-    final earlier = rows[a.id], later = rows[b.id], target = rows[to.id];
-    if (named(name)?.change != change ||
-        target == null ||
-        !target.canDraft ||
-        target.ref.version != to.version ||
-        earlier?.ref.version != change.earlier ||
-        later?.ref.version != change.later) {
-      return null;
-    }
-    return target;
+    final rows = await resolveAll([to, ...topic.refs.where((r) => r.version == change.earlier || r.version == change.later)]);
+    final target = rows[to.id];
+    if (target == null || !target.canDraft) return null;
+    return _edit('destination', name, [to], visible: rows.values, change: change) ? target : null;
   }
 }

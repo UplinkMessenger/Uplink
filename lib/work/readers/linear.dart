@@ -1,6 +1,10 @@
 /// Linear's issues and projects. https://linear.app/developers/graphql.
 library;
 
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../../art/app_icon.dart';
 import '../../l10n/words.dart';
 import '../work_item.dart';
@@ -20,7 +24,7 @@ class LinearReader extends WorkReader {
   @override
   String get tokenHelp => 'Make a personal API key. Each key opens one workspace, so add another for each.'.t;
   @override
-  bool looksLikeToken(String s) => RegExp(r'^lin_api_[A-Za-z0-9]{20,100}$').hasMatch(s);
+  bool looksLikeToken(String s) => core.workToken('linear', s);
 
   /// A personal key goes as it is, with no word before it.
   @override
@@ -29,29 +33,12 @@ class LinearReader extends WorkReader {
   @override
   Future<WorkAccount> who(WorkAsk ask, String token) async {
     final d = await ask.graph('/graphql', 'query { viewer { id name displayName } organization { id name urlKey } }');
-    final me = workMap(d['viewer']), org = workMap(d['organization']);
-    final id = workWords(me['id']), key = workWords(org['urlKey']).toLowerCase();
-    if (id.isEmpty || key.isEmpty) throw const WorkError(WorkTrouble.odd);
-    return WorkAccount(
-      service: service, id: '${org['id']}/$id', token: token, name: workWords(org['name'], most: 60).isEmpty ? key : workWords(org['name'], most: 60),
-      who: workWords(me['name'], most: 60), whoId: id, places: {key: ''},
-    );
+    return identity(token, d['viewer'], places: d['organization']);
   }
 
-  static const _priorities = [
-    (4, WorkState('Low', WorkTone.quiet)),
-    (3, WorkState('Medium', WorkTone.quiet)),
-    (2, WorkState('High', WorkTone.attention)),
-    (1, WorkState('Urgent', WorkTone.bad)),
-    (0, WorkState('No priority', WorkTone.quiet)),
-  ];
+  static final _priorities = [for (final p in core.workPriorities()) (int.parse(p.id), WorkState(p.name, WorkTone.values.byName(p.tone)))];
 
-  static WorkTone _tone(Object? type) => switch (type) {
-        'started' => WorkTone.going,
-        'completed' => WorkTone.good,
-        'triage' || 'paused' => WorkTone.attention,
-        _ => WorkTone.quiet,
-      };
+  static WorkTone _tone(Object? type) => WorkTone.values.byName(core.workLinearTone('${type ?? ''}'));
 
   @override
   Future<WorkItem> read(WorkAsk ask, WorkAccount account, WorkLink link) async {
@@ -65,12 +52,11 @@ query ($id: String!) { issue(id: $id) {
 } }''', {'id': link.id}))['issue']);
     if (i.isEmpty) throw const WorkError(WorkTrouble.hidden);
     final state = workMap(i['state']), team = workMap(i['team']), who = workMap(i['assignee']);
-    final states = workList(workMap(team['states'])['nodes']).map(workMap).toList()..sort((a, b) => _place(a).compareTo(_place(b)));
+    final states = core.workLinearStates(jsonEncode(workMap(team['states'])['nodes']));
     final now = state.isEmpty ? null : WorkState.theirs(workWords(state['name'], most: 60), _tone(state['type']), id: '${state['id']}');
     final n = (i['priority'] as num?)?.toInt() ?? 0;
     final priority = _priorities.where((p) => p.$1 == n).firstOrNull?.$2;
     final owner = who.isEmpty ? null : WorkPerson(workWords(who['displayName'], most: 60), id: '${who['id']}');
-    final over = state['type'] == 'completed' || state['type'] == 'canceled' || state['type'] == 'duplicate';
     final url = workUrl(i['url']), due = workWords(i['dueDate']);
     return WorkItem(
       link: url.isEmpty ? link : link.opening(url),
@@ -81,7 +67,7 @@ query ($id: String!) { issue(id: $id) {
       state: now,
       fields: [
         WorkField('Status', now?.name ?? '', state: now, key: 'state', choices: [
-          for (final s in states) WorkState.theirs(workWords(s['name'], most: 60), _tone(s['type']), id: '${s['id']}'),
+          for (final s in states) WorkState.theirs(s.name, WorkTone.values.byName(s.tone), id: s.id),
         ]),
         WorkField('Priority', priority?.name.t ?? '', state: priority, key: 'priority', choices: [for (final p in _priorities) p.$2]),
         if (owner != null) WorkField('Assigned to', owner.name),
@@ -91,18 +77,12 @@ query ($id: String!) { issue(id: $id) {
       owner: owner,
       ownable: true,
       at: workTime(i['updatedAt']),
-      needs: !over && owner == null && (n == 1 || n == 2),
+      needs: core.workLinearNeeds(state: '${state['type'] ?? ''}', owner: owner != null, priority: n),
       acts: [
         if (owner?.id != account.whoId) const WorkAct('assign', label: 'Assign to me', icon: Lucide.userPlus, done: 'Assigned to you'),
         const WorkAct('comment', label: 'Comment', icon: Lucide.messageSquare, does: WorkDoes.comment, done: 'Comment added'),
       ],
     );
-  }
-
-  /// A team's states in the order work goes through them.
-  static double _place(Map<String, Object?> s) {
-    final kind = const ['triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled', 'duplicate'].indexOf('${s['type']}');
-    return kind * 100000.0 + ((s['position'] as num?)?.toDouble() ?? 0);
   }
 
   Future<WorkItem> _project(WorkAsk ask, WorkLink link) async {
@@ -127,18 +107,20 @@ query ($id: String!) { project(id: $id) {
     );
   }
 
-  static Future<void> _update(WorkAsk ask, WorkLink link, Map<String, Object?> input) async {
-    final d = await ask.graph('/graphql', r'mutation ($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', {'id': link.id, 'input': input});
+  static Future<void> _update(WorkAsk ask, WorkLink link, String key, String id, String name) async {
+    final input = core.workLinearChange(key: key, id: id, name: name);
+    if (input == null) throw const WorkError(WorkTrouble.readOnly);
+    final d = await ask.graph('/graphql', r'mutation ($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', {'id': link.id, 'input': jsonDecode(input)});
     if (workMap(d['issueUpdate'])['success'] != true) throw const WorkError(WorkTrouble.odd);
   }
 
   @override
   Future<void> change(WorkAsk ask, WorkAccount account, WorkItem item, WorkField field, WorkState to) =>
-      _update(ask, item.link, field.key == 'priority' ? {'priority': _priorities.firstWhere((p) => p.$2 == to).$1} : {'stateId': to.id});
+      _update(ask, item.link, field.key, to.id, to.name);
 
   @override
   Future<void> act(WorkAsk ask, WorkAccount account, WorkItem item, WorkAct act, String words) async {
-    if (act.id == 'assign') return _update(ask, item.link, {'assigneeId': account.whoId});
+    if (act.id == 'assign') return _update(ask, item.link, 'assign', account.whoId, '');
     final d = await ask.graph('/graphql', r'mutation ($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', {'input': {'issueId': item.link.id, 'body': words}});
     if (workMap(d['commentCreate'])['success'] != true) throw const WorkError(WorkTrouble.odd);
   }

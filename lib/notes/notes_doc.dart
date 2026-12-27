@@ -3,8 +3,7 @@
 /// is folded into the note the first time it is opened ([NotesDoc.fold]), and the conversation is kept as it was.
 ///
 /// The note goes between the account's devices as what they tell each other of friends does: by the relay to the devices
-/// on it, and by the account's own room to those on others and those away. What goes is the uplink_notes package's
-/// (`NoteHistory`): each save as the lines it changed, kept in the room ('kept'), a merge made here the same way, and
+/// on it, and by the account's own room to those on others and those away. What goes is the account's history format: each save as the lines it changed, kept in the room ('kept'), a merge made here the same way, and
 /// the note whole only for a device that asks, live: the room's keeping is shared with the copies of messages, which a whole note at each save would push out.
 ///
 /// A save is made once typing stops for [NotesDoc.saveAfter], and when the note is left ([NotesDoc.flush]). As the app
@@ -16,7 +15,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_notes/uplink_notes.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../account/own_things.dart';
 import '../app_state.dart';
@@ -42,15 +41,11 @@ abstract class NotesPort {
 }
 
 class NotesDoc extends ChangeNotifier {
-  NotesDoc(NotesPort port) : this._kept(port, _decode(port.read()));
-
-  /// What was kept: the history and how far Notes to self was folded in ({'history', 'folded'}), or the history alone
-  /// as it was first kept.
-  NotesDoc._kept(this._port, Object? kept)
-    : _history = NoteHistory.fromJson(kept is Map && kept.containsKey('history') ? kept['history'] : kept),
-      _foldedTo = kept is Map && kept['folded'] is int ? kept['folded'] as int : null,
-      _untold = [if (kept is Map && kept['untold'] is List) for (final m in kept['untold'] as List) if (m is Map) m.cast<String, Object?>()] {
-    _untoldKept = _untold.isNotEmpty;
+  NotesDoc(this._port) {
+    final opened = core.noteOpen(_port.read());
+    _note = opened.note;
+    _foldedTo = opened.folded;
+    _outbox = opened.outbox;
   }
 
   static NotesDoc? _instance;
@@ -86,57 +81,19 @@ class NotesDoc extends ChangeNotifier {
   /// How soon an asking that could not be sent (the network not up yet, as the app starts) is tried again, and how
   /// many times.
   static const askRetry = Duration(seconds: 5);
-  static const askTries = 24;
-
-  /// How soon what could not be told is tried again, at first; twice as long each time after, to ten minutes.
-  static const tellRetry = Duration(seconds: 30);
-
-  /// The most saves waiting to be told. Past it the oldest go: a device that hears one made from a save it was never
-  /// told of asks for the note whole.
-  static const mostUntold = 60;
-
   final NotesPort _port;
-  final NoteHistory _history;
-
-  /// Saves and merges the account's other devices have yet to be told of, oldest first: made while the network was
-  /// away, they were sent once, to nobody, and a device that was only on while this one was closed never had them.
-  final List<Map<String, Object?>> _untold;
-
-  /// Whether [_untold] is among what is kept, and so is to be written again as it empties.
-  bool _untoldKept = false;
-  bool _telling = false;
-  int _tellFailed = 0;
-
-  /// The note's words, as typed or merged.
-  String get text => _typed ?? _history.text;
-
-  /// Typed and not yet saved.
-  String? _typed;
-  Timer? _saveTimer, _keepTimer, _askLater, _tellLater;
-  int _askFailed = 0;
-
-  /// The newest Notes to self message folded into the note here, in milliseconds; null where none has been looked at
-  /// on this device.
+  late core.NoteView _note;
+  late core.NoteOutbox _outbox;
   int? _foldedTo;
+  core.NoteRequests _requests = (asked: null, failed: 0, greeted: const [], waiting: false);
+  final _answered = <String, int>{};
 
-  /// When each version was last given as an answer, and when the note was last asked for.
-  final Map<String, int> _answered = {};
-  int _askedAt = -0x10000000000;
-  final _greeted = <(String, String?), int>{};
+  String get text => _typed ?? _note.text;
+  String? _typed;
+  bool get empty => _note.head == null && _typed == null;
+  bool _disposed = false;
+  Timer? _saveTimer, _keepTimer, _askLater, _tellLater;
   int? _due;
-  bool _newDeviceWaiting = false;
-
-  /// Whether nothing has ever been written in the note on this device or heard from another.
-  bool get empty => _history.head == null && _typed == null;
-
-  static Object? _decode(String json) {
-    if (json.isEmpty) return null;
-    try {
-      return jsonDecode(json);
-    } catch (_) {
-      return null;
-    }
-  }
 
   void start() {
     final port = _port;
@@ -160,10 +117,8 @@ class NotesDoc extends ChangeNotifier {
     final words = _typed;
     _typed = null;
     if (words == null) return;
-    final message = _history.save(words, at: _port.now(), id: _newId());
-    if (message != null) _tell(message);
-    // Kept now, not in a moment: this is called as the app goes to the background or the note is left, after which
-    // the app may be stopped before a timer fires.
+    _apply(core.noteWrite(history: _note.history, text: words, at: _port.now(), id: _newId()));
+    // The app may be leaving the foreground, so keep the save immediately.
     keepNow();
   }
 
@@ -176,180 +131,127 @@ class NotesDoc extends ChangeNotifier {
   /// into it) are put at the note's end the next time it is opened. Where the note was begun on another device, the
   /// conversation as it is now is taken as in it already: that device folded the same conversation.
   void fold(List<({String body, int at})> messages) {
-    final newest = messages.fold<int>(_foldedTo ?? 0, (a, m) => m.at > a ? m.at : a);
-    if (empty) {
-      _foldedTo = newest;
-      final words = foldedText([for (final m in messages) m.body]);
-      if (words.isEmpty) return keepNow();
-      final message = _history.start(words, at: 0, id: 'f${NetCrypto.hex(NetCrypto.sha256(utf8.encode(words))).substring(0, 24)}');
-      if (message != null) _tell(message);
+    final next = core.noteFold(folded: _foldedTo, text: empty ? null : text, messages: messages);
+    _foldedTo = next.folded;
+    final words = next.text;
+    if (words == null) return keepNow();
+    if (next.id case final id?) {
+      _apply(core.noteWrite(history: _note.history, text: words, at: 0, id: id));
       keepNow();
-      notifyListeners();
-      return;
+    } else {
+      edited(words);
+      flush();
     }
-    final since = _foldedTo;
-    _foldedTo = newest;
-    if (since == null) return keepNow();
-    final later = foldedText([for (final m in messages) if (m.at > since) m.body]);
-    if (later.isEmpty) return keepNow();
-    final now = text;
-    edited(now.trim().isEmpty ? later : '${now.trimRight()}\n\n$later');
-    flush();
     notifyListeners();
   }
 
-  /// [messages] as the note's words: each a paragraph, and a card of files its first line.
-  static String foldedText(List<String> messages) => [
-    for (final m in messages)
-      if (m.trim().isNotEmpty) m.trimLeft().startsWith('📎 ') ? m.trim().split('\n').first : m.trim(),
-  ].join('\n\n');
+  static String foldedText(List<String> messages) => core.noteParagraphs(messages);
 
-  /// A newly seen device may have missed the live request made at
-  /// startup. Coalesce hellos across devices, keeping a global 5s floor.
-  Future<void> hello(String device) async {
-    if (device.isEmpty) return ask();
-    final now = _port.now();
-    _greeted.removeWhere((_, at) => now - at >= answerEvery.inMilliseconds);
-    final key = (device, _history.head?.id);
-    if (_greeted.containsKey(key)) return;
-    if (_greeted.length >= 64) _greeted.remove(_greeted.keys.first);
-    _greeted[key] = now;
-    _newDeviceWaiting = true;
-    await ask();
-  }
+  Future<void> hello(String device) => _ask(device: device);
+  Future<void> ask() => _ask();
 
-  Future<void> ask() async {
+  Future<void> _ask({String device = '', bool? went}) async {
+    if (_disposed) return;
     final now = _port.now();
-    final due = _askedAt + (_newDeviceWaiting ? askRetry : answerEvery).inMilliseconds;
-    if (due > now) {
-      if (_askLater == null || (_due != null && due < _due!)) {
+    final step = core.noteAsk(requests: _requests, head: _note.head, device: device, went: went, now: now);
+    _requests = step.requests;
+    if (step.after case final delay?) {
+      final due = now + delay;
+      if (_askLater == null || due < _due!) {
         _askLater?.cancel();
         _due = due;
-        _askLater = Timer(Duration(milliseconds: due - now), _askAgain);
+        _askLater = Timer(Duration(milliseconds: delay), () {
+          _askLater = null;
+          _due = null;
+          unawaited(ask());
+        });
       }
-      return;
     }
-    _askLater?.cancel();
-    _askLater = null;
-    _due = null;
-    _newDeviceWaiting = false;
-    _askedAt = now;
-    final sent = await _port.send(NoteAskMessage(_history.head?.id).toJson(), keep: false);
-    if (sent) {
-      _askFailed = 0;
-      unawaited(_tellOn());
-      return;
+    if (step.send case final body?) {
+      _askLater?.cancel();
+      _askLater = null;
+      _due = null;
+      await _ask(went: await _send(body, keep: false));
+    } else if (went == true) {
+      _deliver();
     }
-    // Not sent: it holds back no other asking.
-    _askedAt = -0x10000000000;
-    if (++_askFailed <= askTries) _askLater ??= Timer(askRetry, _askAgain);
   }
 
-  void _askAgain() {
-    _askLater = null;
-    unawaited(ask());
-  }
-
-  /// Something another device of the account said about the note.
+  /// Save outstanding typing only for a message the core can read. Then merge against the saved head.
   void heard(Map body) {
-    final NoteMessage? message;
+    final String message;
     try {
-      message = NoteMessage.fromJson(body);
+      message = jsonEncode(body);
     } catch (_) {
       return;
     }
-    if (message == null) return;
-    // What is typed and not yet saved is saved first, so what comes is merged with it rather than over it.
-    if (_typed != null) flush();
-    final NoteHeard heard;
-    try {
-      heard = _history.hear(message);
-    } catch (_) {
-      // One that cannot be read (from a newer or broken build) is passed over.
-      return;
+    var change = core.noteReceive(_note.history, message);
+    if (change == null) return;
+    if (_typed != null) {
+      flush();
+      change = core.noteReceive(_note.history, message);
+      if (change == null) return;
     }
-    if (heard.tell != null) _tell(heard.tell!);
-    if (heard.answer != null) _answer(heard.answer!);
-    if (heard.ask) unawaited(ask());
-    if (heard.text != null) {
-      _keep();
+    final before = _note.head;
+    _apply(change);
+    if (_note.head != before) {
+      _keepTimer?.cancel();
+      _keepTimer = Timer(const Duration(seconds: 2), keepNow);
       notifyListeners();
     }
   }
 
-  void _tell(NoteMessage message) {
-    final body = message.toJson();
-    if (_untold.isNotEmpty) return _wait(body);
-    unawaited(_port.send(body, keep: true).then((sent) => sent ? null : _wait(body)));
-  }
+  Future<bool> _send(String body, {required bool keep}) => _port.send(jsonDecode(body) as Map<String, Object?>, keep: keep);
 
-  /// Puts [body] with what is waiting to be told, and tries.
-  void _wait(Map<String, Object?> body) {
-    _untold.add(body);
-    if (_untold.length > mostUntold) _untold.removeAt(0);
-    _untoldKept = true;
-    keepNow();
-    unawaited(_tellOn());
-  }
-
-  /// Tells what is waiting ([_untold]), in the order it was made, until one doesn't go.
-  Future<void> _tellOn() async {
-    if (_telling || _untold.isEmpty) return;
-    _telling = true;
-    _tellLater?.cancel();
-    _tellLater = null;
-    while (_untold.isNotEmpty) {
-      final next = _untold.first;
-      if (!await _port.send(next, keep: true)) {
-        final wait = tellRetry * (1 << _tellFailed.clamp(0, 4));
-        _tellFailed++;
-        if (!_disposed) _tellLater = Timer(wait > const Duration(minutes: 10) ? const Duration(minutes: 10) : wait, () => unawaited(_tellOn()));
-        break;
+  void _apply(core.NoteEdit edit) {
+    _note = edit.note;
+    if (edit.tell case final body?) {
+      if (_outbox.waiting.isNotEmpty) {
+        _deliver(body: body);
+      } else {
+        unawaited(_send(body, keep: true).then((sent) {
+          if (!sent) _deliver(body: body);
+        }));
       }
-      _tellFailed = 0;
-      _untold.remove(next);
     }
-    _telling = false;
-    if (_untoldKept != _untold.isNotEmpty) {
-      _untoldKept = _untold.isNotEmpty;
-      keepNow();
+    if (edit.answer case final body?) {
+      final id = core.noteAnswerKey(body);
+      final now = _port.now();
+      _answered.removeWhere((_, at) => now - at >= answerEvery.inMilliseconds);
+      if (id != null && !_answered.containsKey(id)) {
+        _answered[id] = now;
+        unawaited(_send(body, keep: false));
+      }
     }
+    if (edit.ask) unawaited(ask());
   }
 
-  bool _disposed = false;
-
-  /// An answer, live: the same version at most once in [answerEvery].
-  void _answer(NoteMessage message) {
-    final id = switch (message) {
-      NoteVersionMessage(:final version) => version.id,
-      // A hand-over (the other device to merge, its base being gone here) is not held back by a plain answer.
-      NoteWholeMessage(:final version, :final youMerge) => youMerge ? 'n${version.id}' : version.id,
-      NoteAskMessage() => '?',
-    };
-    final now = _port.now();
-    if (now - (_answered[id] ?? (-0x10000000000)) < answerEvery.inMilliseconds) return;
-    _answered[id] = now;
-    unawaited(_port.send(message.toJson(), keep: false));
-  }
-
-  /// Kept a moment after a change, so typing and merging write once.
-  void _keep() {
-    _keepTimer?.cancel();
-    _keepTimer = Timer(const Duration(seconds: 2), keepNow);
+  void _deliver({String? body, int? sent, bool went = false}) {
+    final plan = core.noteSend(outbox: _outbox, body: body, sent: sent, went: went, now: _port.now());
+    _outbox = plan.outbox;
+    if (body != null || went) keepNow();
+    if (_disposed) return;
+    if (plan.retry case final delay?) {
+      _tellLater?.cancel();
+      _tellLater = Timer(Duration(milliseconds: delay), _deliver);
+    }
+    if (plan.send case final item?) {
+      _tellLater?.cancel();
+      unawaited(_send(item.body, keep: true).then((sent) => _deliver(sent: item.number, went: sent)));
+    }
   }
 
   @visibleForTesting
   void keepNow() {
     _keepTimer?.cancel();
     _keepTimer = null;
-    _port.write(jsonEncode({'history': _history.toJson(), 'folded': ?_foldedTo, if (_untoldKept) 'untold': _untold}));
+    _port.write(core.noteKeep(history: _note.history, folded: _foldedTo, outbox: _outbox));
   }
 
-  /// A save's name: never a merge's ([NoteHistory.isMerge]) or a fold's.
   static String _newId() => 's${NetCrypto.hex(NetCrypto.randomBytes(9))}';
 
   @visibleForTesting
-  NoteHistory get history => _history;
+  ({String text, ({String id,})? head}) get history => (text: _note.text, head: _note.head == null ? null : (id: _note.head!,));
 
   @override
   void dispose() {

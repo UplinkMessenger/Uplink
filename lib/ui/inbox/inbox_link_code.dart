@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -33,18 +34,27 @@ class InboxLinkCode {
   bool get available => _room != null;
   String? get link => _room?.link;
 
+  core.LoginShare _plan({bool code = false, bool linked = false}) => core.loginShare(
+    closed: _closed,
+    code: code,
+    asking: computer?.asking ?? false,
+    sharing: _sharing,
+    open: _room?.open ?? false,
+    linked: linked,
+  );
+
   void refresh() {
     if (_closed) return;
     final code = current();
     if (code == null) return;
     computer?.refresh(code);
-    if (_room case final room? when room.open) room.showCode(code);
+    if (_plan(code: true).refresh) _room?.showCode(code);
   }
 
   /// Puts the code on the person's computer, and says so where none is there to take it.
   Future<void> onComputer(BuildContext context) async {
     final computer = this.computer, code = current();
-    if (computer == null || code == null || _closed || computer.asking) return;
+    if (computer == null || code == null || !_plan(code: true).computer) return;
     final ok = await computer.show(code);
     if (ok || _closed || !context.mounted) return;
     toast(context, 'No computer of yours answered. Open Uplink on it, signed in to your account and up to date, or show the code another way.'.t);
@@ -56,20 +66,24 @@ class InboxLinkCode {
     if (computer == null) return null;
     return ListenableBuilder(
       listenable: computer,
-      builder: (context, _) => SettingRow(
-        key: const ValueKey('link-on-computer'),
-        icon: const AppIcon(Lucide.laptop, size: 18),
-        label: current() == null ? 'Asking {name} for a code…'.tf({'name': name}) : computer.asking ? 'Asking your computer…' : 'Show it on my computer',
-        hint: const Tr('Uplink on your computer draws the code by itself, where it is open and signed in to your account.'),
-        disabled: computer.asking || current() == null,
-        onPress: computer.asking || current() == null ? null : () => unawaited(onComputer(context)),
-      ),
+      builder: (context, _) {
+        final code = current();
+        final enabled = _plan(code: code != null).computer;
+        return SettingRow(
+          key: const ValueKey('link-on-computer'),
+          icon: const AppIcon(Lucide.laptop, size: 18),
+          label: code == null ? 'Asking {name} for a code…'.tf({'name': name}) : computer.asking ? 'Asking your computer…' : 'Show it on my computer',
+          hint: const Tr('Uplink on your computer draws the code by itself, where it is open and signed in to your account.'),
+          disabled: !enabled,
+          onPress: enabled ? () => unawaited(onComputer(context)) : null,
+        );
+      },
     );
   }
 
   Future<void> share(BuildContext context, String service) async {
     final room = _room;
-    if (room == null || _sharing || _closed) return;
+    if (room == null || !_plan().share) return;
     _sharing = true;
     try {
       if (!room.open && !await room.openRoom(onCame: refresh)) {
@@ -97,12 +111,13 @@ class InboxLinkCode {
 
   void close({bool linked = false}) {
     if (_closed) return;
+    final done = _plan(linked: linked).done;
     _closed = true;
     computer?.dispose();
     computer = null;
     final room = _room;
     if (room == null) return;
-    if (linked && room.open) room.done();
+    if (done) room.done();
     room.close();
   }
 }

@@ -1,37 +1,29 @@
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// A service's own sign-in page, shown in the app's sign-in window (lib/ui/inbox/sign_in_page.dart): where it is, how to tell
 /// that the person is signed in, and what makes up the sign-in. The view itself knows none of this (on a Mac
 /// macos/Runner/SignInPage.swift): it is told.
 class SignInPage {
-  const SignInPage({required this.url, required this.site, this.hosts = const [], this.done, this.script, this.detour, this.kept = const [], this.from});
+  const SignInPage._(this._service);
+  final String _service;
 
-  /// Whether this app can show one: said as it starts (lib/desktop/main.dart). On a Mac; elsewhere the browser's sign-in
-  /// is copied, as before.
+  static final _pages = <String, core.LoginPage>{};
+  core.LoginPage get _page => _pages[_service] ??= core.loginPage(_service)!;
+
+  /// The device has an embedded sign-in view.
   static bool here = false;
 
-  /// The page opened, and the site whose cookies are the sign-in.
-  final String url;
-  final String site;
-
-  /// The sites the page may go to, with all under them. A link to anywhere else opens in the person's browser. None: any
-  /// at all, where a company's own sign-in may come between (Slack's); the address above the page always says where it is.
-  final List<String> hosts;
-
-  /// The addresses that come after signing in, where the cookies alone don't tell: some are there before the service has
-  /// finished asking things of the person. A regular expression both here and there read alike.
-  final String? done;
-
-  /// Reads what of the sign-in is no cookie, by name; null while there is none. Runs only where [done] matches.
-  final String? script;
-
-  /// An address only the service's own app opens, and where to go instead: `match`, `to`, and `take`, whose group is put at
-  /// the end of it.
-  final Map<String, String>? detour;
-
-  /// The cookies that name the browser and not the person: kept while the app runs, for the next try.
-  final List<String> kept;
-
-  /// What the helper calls the site the cookies are of, where it takes more than one (Messenger's `site`).
-  final String? from;
+  String get url => _page.url;
+  String get site => _page.site;
+  List<String> get hosts => _page.hosts;
+  String? get done => _page.done;
+  List<String> get kept => _page.kept;
+  String? get from => _page.from;
+  String? get script => _page.teams ? _readTeams : null;
+  Map<String, String>? get detour {
+    final route = _page.detour;
+    return route == null ? null : {'match': route.pattern, 'take': route.take, 'to': route.target};
+  }
 
   Map<String, Object?> asked({required List<String> needed, Set<String>? taken}) => {
     'url': url,
@@ -61,44 +53,14 @@ class PageSignIn {
   final String agent;
 }
 
-const _others = ['accounts.google.com', 'appleid.apple.com'];
+const messengerPage = SignInPage._('messenger');
+const instagramPage = SignInPage._('instagram');
+const xPage = SignInPage._('twitter');
+const googlePage = SignInPage._('google');
+const slackPage = SignInPage._('slack');
 
-const messengerPage = SignInPage(
-  url: 'https://www.facebook.com/',
-  site: 'facebook.com',
-  hosts: ['facebook.com', 'messenger.com', 'meta.com', 'fbsbx.com'],
-  // The front page or the messages: the front page looks the same signed out, but has no such cookies then.
-  done: r'^https://(www|web)\.facebook\.com/(home\.php|messages(/[^?#]*)?)?([?#].*)?$',
-  kept: ['datr'],
-  from: 'facebook',
-);
-
-const instagramPage = SignInPage(
-  url: 'https://www.instagram.com/accounts/login/',
-  site: 'instagram.com',
-  hosts: ['instagram.com', 'facebook.com', 'meta.com', 'fbsbx.com'],
-  // "Save your login info?" comes after signing in, and needs no answer.
-  done: r'^https://www\.instagram\.com/(accounts/onetap/?|direct/[^?#]*)?([?#].*)?$',
-  kept: ['mid', 'ig_did', 'datr'],
-);
-
-const xPage = SignInPage(url: 'https://x.com/i/flow/login', site: 'x.com', hosts: ['x.com', 'twitter.com', ..._others], kept: ['guest_id']);
-
-/// Google's, for Google Messages (lib/gm/google_signin.dart has the address). It may pass through the person's own country's
-/// Google, YouTube and a company's sign-in, so it is held to no site; it ends on Google Messages, which gives the last cookie.
-const googlePage = SignInPage(
-  url: 'https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config',
-  site: 'google.com',
-  done: r'^https://messages\.google\.com/',
-);
-
-/// Slack's page has every way into a workspace: a code by email, Google, Apple, or the workspace's own address and its
-/// company's sign-in. Every workspace opened in it comes with a token of its own, kept by Slack's web app beside its name.
-const slackPage = SignInPage(
-  url: 'https://slack.com/signin',
-  site: 'slack.com',
-  done: r'^https://app\.slack\.com/',
-  script: '''
+/// Read by the native view while it has the service's page open.
+const _readTeams = '''
 try {
   const teams = JSON.parse(localStorage.getItem('localConfig_v2') || '{}').teams || {};
   const found = {};
@@ -106,7 +68,4 @@ try {
   return Object.keys(found).length ? found : null;
 } catch (e) {
   return null;
-}''',
-  // Slack would rather open its desktop app.
-  detour: {'match': r'^slack:|^https://[^/?#]+/ssb/redirect', 'take': r'(?:^slack://|[?&]team=)([TE][A-Z0-9]+)', 'to': 'https://app.slack.com/client/'},
-);
+}''';

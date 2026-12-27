@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../motion/motion.dart';
 
 import '../../app/app_seen.dart';
@@ -76,19 +77,12 @@ class CallPicture {
 /// is later), and this device's own only where it is all there is. [screensOnly]: an open space's, where only a
 /// shared screen is popped out (its floor is a room of faces, not of cameras).
 CallPicture? pickPicture(List<CallPicture> all, {String? talker, Map<String, int> order = const {}, bool screensOnly = false}) {
-  final pool = [for (final p in all) if (!screensOnly || p.screen) p];
-  final others = [for (final p in pool) if (!p.me) p];
-  int latest(CallPicture a, CallPicture b) => (order[b.key] ?? 0).compareTo(order[a.key] ?? 0);
-  final screens = [for (final p in others) if (p.screen) p]..sort(latest);
-  if (screens.isNotEmpty) return screens.first;
-  final talking = talker == null ? null : others.where((p) => p.id == talker && !p.screen).firstOrNull;
-  if (talking != null) return talking;
-  final cameras = [...others]..sort(latest);
-  if (cameras.isNotEmpty) return cameras.first;
-  return pool.where((p) => p.me).firstOrNull;
+  final index = core.screenPicture(items: [
+    for (final p in all) (id: p.id, me: p.me, screen: p.screen, muted: p.muted, order: order[p.key] ?? 0, level: 0.0),
+  ], talker: talker, screensOnly: screensOnly);
+  return index == null ? null : all[index];
 }
 
-/// Runs [f] now, or after the frame where a frame is being built (a page's mark coming and going is told while it is).
 void _afterBuild(VoidCallback f) {
   final b = SchedulerBinding.instance;
   if (b.schedulerPhase == SchedulerPhase.persistentCallbacks) {
@@ -223,17 +217,12 @@ class CallPictures extends ChangeNotifier {
   /// to nobody between their words.
   void _heard() {
     final now = _levels?.value ?? const {};
-    CallPicture? best;
-    var most = RippleAvatar.talking;
-    for (final p in _all) {
-      final l = now[p.id] ?? 0;
-      if (!p.me && !p.screen && !p.muted && l > most) {
-        best = p;
-        most = l;
-      }
-    }
-    if (best == null || best.id == _talker) return;
-    _talker = best.id;
+    final index = core.screenLoudest([
+      for (final p in _all) (id: p.id, me: p.me, screen: p.screen, muted: p.me || p.screen || p.muted,
+          order: 0, level: now[p.id] ?? 0.0),
+    ], RippleAvatar.talking);
+    if (index == null || _all[index].id == _talker) return;
+    _talker = _all[index].id;
     _read();
   }
 

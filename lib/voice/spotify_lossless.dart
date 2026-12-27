@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:uplink_voice/flac.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'music_sink.dart';
 
 /// The label of the channel it goes on.
@@ -26,7 +27,7 @@ const losslessRate = 48000;
 class MusicChunk {
   const MusicChunk._(this.at, this.frames, this.flac, this.payload);
 
-  static const head = 12, now = 1, _flac = 1;
+  static const head = 12, now = 1;
 
   /// The longest there may be.
   static const most = head + Flac.most * 4 + 64;
@@ -40,13 +41,9 @@ class MusicChunk {
   static int? version(Uint8List bytes) => bytes.isEmpty ? null : bytes[0];
 
   static MusicChunk? read(Uint8List bytes) {
-    if (bytes.length <= head || bytes.length > most || bytes[0] != now) return null;
-    final d = ByteData.sublistView(bytes);
-    final flags = d.getUint8(1), frames = d.getUint16(2, Endian.little);
-    if (flags & ~_flac != 0 || frames < 16 || frames > Flac.most) return null;
-    final flac = flags & _flac != 0, length = d.getUint16(10, Endian.little);
-    if (length != bytes.length - head || (!flac && length != frames * 4)) return null;
-    return MusicChunk._(d.getUint32(4, Endian.little) + d.getUint16(8, Endian.little) * 0x100000000, frames, flac, Uint8List.sublistView(bytes, head));
+    if (bytes.length > most) return null;
+    final chunk = core.musicHeader(bytes, Flac.most);
+    return chunk == null ? null : MusicChunk._(chunk.at, chunk.frames, chunk.flac, Uint8List.sublistView(bytes, head));
   }
 
   /// Its samples, interleaved; null where they are broken.
@@ -60,40 +57,8 @@ class MusicChunk {
 /// Takes one frame out of [lr], or puts one in, where it is heard least: at the smallest step between neighbours. The
 /// DJ's clock and this device's are never quite the same, and this is all that is ever done about it.
 abstract final class Drift {
-  static int _step(Int16List x, int a, int b) => (x[a * 2] - x[b * 2]).abs() + (x[a * 2 + 1] - x[b * 2 + 1]).abs();
-
-  static Int16List fewer(Int16List x) {
-    final n = x.length ~/ 2;
-    if (n < 4) return x;
-    var best = 1, least = 1 << 30;
-    for (var i = 1; i < n - 1; i++) {
-      final s = _step(x, i - 1, i + 1);
-      if (s < least) {
-        least = s;
-        best = i;
-      }
-    }
-    return Int16List((n - 1) * 2)
-      ..setRange(0, best * 2, x)
-      ..setRange(best * 2, (n - 1) * 2, x, (best + 1) * 2);
-  }
-
-  static Int16List more(Int16List x) {
-    final n = x.length ~/ 2;
-    if (n < 4) return x;
-    var best = 0, least = 1 << 30;
-    for (var i = 0; i < n - 1; i++) {
-      final s = _step(x, i, i + 1);
-      if (s < least) {
-        least = s;
-        best = i;
-      }
-    }
-    final out = Int16List((n + 1) * 2)..setRange(0, (best + 1) * 2, x);
-    out[(best + 1) * 2] = (x[best * 2] + x[best * 2 + 2]) ~/ 2;
-    out[(best + 1) * 2 + 1] = (x[best * 2 + 1] + x[best * 2 + 3]) ~/ 2;
-    return out..setRange((best + 2) * 2, (n + 1) * 2, x, (best + 1) * 2);
-  }
+  static Int16List fewer(Int16List x) => core.musicDrift(x, false) as Int16List;
+  static Int16List more(Int16List x) => core.musicDrift(x, true) as Int16List;
 }
 
 /// The listener's side: chunks in ([take]), the player fed, and said when it may be heard in the Opus's place ([onHeard])
@@ -248,9 +213,7 @@ class LosslessEar {
   Int16List _even(Int16List lr) {
     final fill = _fill;
     if (fill == null) return lr;
-    final off = fill - start;
-    if (_evening == 0 && off.abs() > driftMost) _evening = off > 0 ? 1 : -1;
-    if (_evening != 0 && off * _evening < driftNear) _evening = 0;
+    _evening = core.musicAdjust(_evening, fill - start);
     if (_evening == 0) return lr;
     evened++;
     return _evening > 0 ? Drift.fewer(lr) : Drift.more(lr);
@@ -547,156 +510,36 @@ class LosslessDesk {
   /// A connection often begins through the relay and goes on directly a moment later: said only past this.
   static const relayedFor = Duration(seconds: 10);
 
-  final Map<String, _Desked> _all = {};
-  bool get isEmpty => _all.isEmpty;
+  core.MusicDistribution? _state;
+  bool get isEmpty => _state?.listeners.isEmpty ?? true;
+  int get cap => _state?.cap ?? begins;
+  int get having => _state?.having ?? 0;
+  double get bitsPerSecond => _state?.bits ?? 0;
 
-  /// How many may have it now: fewer once several at a time could not be kept up with, which is this device's own
-  /// connection and not theirs.
-  int cap = begins;
-  DateTime? _capAt, _lookedAt;
-
-  /// How many have it, and what it takes, in bits a second, over the last look.
-  int get having => _all.values.where((d) => d.has && d.open && d.relaySince == null).length;
-  double bitsPerSecond = 0;
-
-  /// [id] asked for the music: [wants] it without loss, or only might ([LosslessEnd] follows).
-  void asked(String id, {required bool wants}) => (_all[id] ??= _Desked()).wants = wants;
-
-  /// [id]'s connection has been made, with a channel or without one.
-  void offered(String id, {required bool channel}) {
-    final d = _all[id] ??= _Desked();
-    d
-      ..room = channel
-      ..has = channel
-      ..open = false
-      ..full = false
-      ..bytes = 0
-      ..dropped = 0
-      ..since = clock()
-      ..relaySince = null
-      ..relaySaid = false;
-    d.drops.clear();
+  void _update(String action, {String id = '', bool on = false, bool slow = false,
+      Map<String, LosslessState> reports = const {}}) {
+    _state = core.musicDistribute(state: _state, action: action, id: id, on: on, slow: slow,
+      now: clock().millisecondsSinceEpoch, reports: [
+        for (final entry in reports.entries)
+          (id: entry.key, bytes: entry.value.bytes, dropped: entry.value.dropped, open: entry.value.open, relay: entry.value.relay),
+      ]);
   }
 
-  /// [id] said it is not to be sent it, or is again; [slow] where it could not keep up.
-  void said(String id, {required bool wants, bool slow = false}) {
-    final d = _all[id];
-    if (d == null) return;
-    d.wants = wants || slow;
-    if (slow && d.has) _rest(d);
-  }
+  void asked(String id, {required bool wants}) => _update('ask', id: id, on: wants);
+  void offered(String id, {required bool channel}) => _update('offer', id: id, on: channel);
+  void said(String id, {required bool wants, bool slow = false}) => _update('say', id: id, on: wants, slow: slow);
+  void gone(String id) => _update('leave', id: id);
+  void clear() => _state = null;
 
-  void gone(String id) => _all.remove(id);
-
-  void clear() {
-    _all.clear();
-    cap = begins;
-    _capAt = _lookedAt = null;
-    bitsPerSecond = 0;
-  }
-
-  void _rest(_Desked d) {
-    final now = clock();
-    if (d.since != null && now.difference(d.since!) > wellAfter) d.rested = 0;
-    d.until = now.add(rests[math.min(d.rested, rests.length - 1)]);
-    d.rested++;
-  }
-
-  /// Looks at how it goes, [now] for each who is sent it, and says what is to be done. Once a second.
   List<LosslessDo> look(Map<String, LosslessState> now) {
-    final at = clock();
-    final out = <LosslessDo>[];
-    final passed = _lookedAt == null ? 0.0 : at.difference(_lookedAt!).inMilliseconds / 1000;
-    _lookedAt = at;
-    var bytes = 0;
-    final struggling = <String>[];
-    bool resting(_Desked d) => d.until != null && at.isBefore(d.until!);
-
-    for (final MapEntry(key: id, value: d) in _all.entries) {
-      final s = now[id];
-      d.open = s?.open ?? false;
-      if (s == null) continue;
-      bytes += math.max(0, s.bytes - d.bytes);
-      d.bytes = s.bytes;
-      if (s.dropped > d.dropped) d.drops.add((at: at, n: s.dropped - d.dropped));
-      d.dropped = s.dropped;
-      d.drops.removeWhere((x) => at.difference(x.at) >= dropWindow);
-      if (d.has && d.drops.fold(0, (sum, x) => sum + x.n) >= dropsMost) struggling.add(id);
-      if (s.relay == true) {
-        d.relaySince ??= at;
-      } else if (s.relay == false) {
-        d.relaySince = null;
-      }
-    }
-    if (passed > 0) bitsPerSecond = bytes * 8 / passed;
-
-    // Several at once: what goes out of here is too much, and the one who began last is let go of (below). One: theirs is.
-    if (struggling.length > 1) {
-      cap = math.max(1, math.min(cap, _all.values.where((d) => d.has).length) - 1);
-      _capAt = at;
-      for (final id in struggling) {
-        _all[id]!.drops.clear();
-      }
-    } else if (struggling.length == 1) {
-      _rest(_all[struggling.single]!);
-    } else if (cap < begins && at.difference(_capAt!) >= growsEvery) {
-      cap++;
-      _capAt = at;
-    }
-
-    for (final MapEntry(key: id, value: d) in _all.entries) {
-      if (!d.has) continue;
-      if (!d.wants || resting(d)) {
-        d
-          ..has = false
-          ..since = at;
-        out.add(LosslessEnd(id, d.wants ? LosslessWhy.slow : LosslessWhy.off));
-        continue;
-      }
-      final relayed = d.relaySince != null && at.difference(d.relaySince!) >= relayedFor;
-      if (relayed != d.relaySaid) {
-        d.relaySaid = relayed;
-        out.add(LosslessTell(id, relayed ? LosslessWhy.relay : null));
-      }
-    }
-    // Past the cap: the newest go. One whose connection goes through the relay is sent nothing, and takes no place.
-    final has = _all.entries.where((e) => e.value.has && e.value.relaySince == null).toList()..sort((a, b) => a.value.since!.compareTo(b.value.since!));
-    while (has.length > cap) {
-      final last = has.removeLast();
-      last.value
-        ..has = false
-        ..full = true
-        ..since = at;
-      out.add(LosslessEnd(last.key, LosslessWhy.full));
-    }
-    // And room: whoever may have it and doesn't, the one waiting longest first.
-    final waiting = _all.entries.where((e) => !e.value.has && e.value.room && e.value.wants && !resting(e.value)).toList()..sort((a, b) => a.value.since!.compareTo(b.value.since!));
-    for (final e in waiting) {
-      final d = e.value;
-      if (has.length >= cap) {
-        if (!d.full) out.add(LosslessTell(e.key, LosslessWhy.full));
-        d.full = true;
-        continue;
-      }
-      d
-        ..has = true
-        ..full = false
-        ..since = at
-        ..bytes = 0
-        ..dropped = 0;
-      d.drops.clear();
-      has.add(e);
-      out.add(LosslessBegin(e.key));
-    }
-    return out;
+    _update('look', reports: now);
+    return [
+      for (final command in _state!.instructions)
+        switch (command.action) {
+          'begin' => LosslessBegin(command.id),
+          'end' => LosslessEnd(command.id, LosslessWhy.values.byName(command.why!)),
+          _ => LosslessTell(command.id, LosslessWhy.said(command.why)),
+        },
+    ];
   }
-}
-
-class _Desked {
-  bool wants = false, room = false, has = false, open = false, full = false, relaySaid = false;
-  int bytes = 0, dropped = 0, rested = 0;
-  final List<({DateTime at, int n})> drops = [];
-
-  /// When it began, or was last ended: since when it has had it, or waited for it.
-  DateTime? since, until, relaySince;
 }

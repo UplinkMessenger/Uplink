@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -21,17 +22,14 @@ import '../../l10n/words.dart';
 /// fetch it by itself (automatic updates off, or a copy that can't replace itself). [short] leaves the app's name out,
 /// for a column too narrow for it.
 String? updateWords(UpdateState u, {bool short = false}) {
-  final version = u.available;
-  if (version == null || version.isEmpty) return null;
-  final what = short ? version : 'Uplink $version';
-  final fetchedByItself = u.auto && u.canInstall;
-  return switch (u.phase) {
-    'available' || 'downloading' when fetchedByItself => null,
-    'available' => '$what is out',
-    'ready' => '$what is ready',
-    'downloading' => 'Getting $what${u.progress == null ? '' : ' · ${(u.progress! * 100).round()}%'}',
-    'installing' => 'Installing $what…',
-    _ => null,
+  final kind = core.updateNotice(version: u.available, phase: u.phase, automatic: u.auto, canInstall: u.canInstall);
+  final what = short ? u.available : 'Uplink ${u.available}';
+  return switch (kind) {
+    core.UpdateNoticeKind.available => '$what is out',
+    core.UpdateNoticeKind.ready => '$what is ready',
+    core.UpdateNoticeKind.getting => 'Getting $what${u.progress == null ? '' : ' · ${(u.progress! * 100).round()}%'}',
+    core.UpdateNoticeKind.installing => 'Installing $what…',
+    core.UpdateNoticeKind.hidden => null,
   };
 }
 

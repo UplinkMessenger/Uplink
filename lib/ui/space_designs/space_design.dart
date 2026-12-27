@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
@@ -201,14 +202,11 @@ class SpaceCall {
   final FriendRung? rung;
 
   /// How many in [s] listen on [room]'s stage, this device among them, and how many of them have a hand raised.
-  static ({int listening, int hands}) stageCount(VoiceSession s, HangoutRoom room) => (
-        listening: [if (room.listens(room.me)) room.me, for (final id in s.members.keys) if (room.listens(id)) id].length,
-        hands: (s.hand ? 1 : 0) + s.members.values.where((m) => m.hand).length,
-      );
+  static ({int listening, int hands}) stageCount(VoiceSession s, HangoutRoom room) => core.screenStageCount([
+    (listening: room.listens(room.me), hand: s.hand),
+    for (final member in s.members.values) (listening: room.listens(member.id), hand: member.hand),
+  ]);
 
-  /// What a stage says of itself to everyone in it (GMFB-29: "some people speak, many listen, with a listener count"):
-  /// "Stage · 12 listening", and to whoever manages it how many hands are raised. Until now only the manager was told
-  /// the count, in a menu's row.
   static String stageLine(int listening, {int hands = 0}) =>
       'Stage · $listening listening${hands > 0 ? ' · $hands ${hands == 1 ? 'hand' : 'hands'} raised' : ''}';
 
@@ -431,17 +429,11 @@ class SpaceCall {
 
   /// Who is loudest now, if anyone is talking (not muted): the "active speaker".
   SpacePerson? loudest(Map<String, double> now) {
-    SpacePerson? best;
-    var most = talking;
-    for (final p in people) {
-      final l = now[p.id] ?? 0;
-      // The music is loud all the time and is nobody speaking.
-      if (!p.music && !p.muted && l > most) {
-        best = p;
-        most = l;
-      }
-    }
-    return best;
+    final index = core.screenLoudest([
+      for (final p in people)
+        (id: p.id, me: p.me, screen: p.screen, muted: p.music || p.muted, order: 0, level: now[p.id] ?? 0.0),
+    ], talking);
+    return index == null ? null : people[index];
   }
 
   /// Whether [p] counts as talking at the levels [now]: not muted and louder than [talking].
@@ -451,11 +443,7 @@ class SpaceCall {
   Widget chat({double bottom = 0}) => chatBuilder?.call(bottom: bottom) ?? const _NoChat();
 
   /// How long this device has been in the call, as a clock: 4:05, 1:02:09.
-  String clock(DateTime now) {
-    final d = now.difference(since ?? now);
-    final m = d.inMinutes, s = d.inSeconds % 60;
-    return m >= 60 ? '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}' : '$m:${s.toString().padLeft(2, '0')}';
-  }
+  String clock(DateTime now) => core.spokenTime(now.difference(since ?? now).inMilliseconds);
 }
 
 /// [child], which says that nobody else is in the call ("Waiting for others to join"), only once the call is through:

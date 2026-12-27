@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../desktop/platform.dart';
@@ -22,10 +23,11 @@ class DiscordProfileCheck extends StatefulWidget {
   final DiscordOAuth Function()? attempt;
   final Future<bool> Function(String)? openBrowser;
 
-  static bool get available =>
-      DiscordOAuth.configured &&
-      (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) &&
-      Sms.standalone;
+  static bool get available => core.profileAvailable(
+    configured: DiscordOAuth.configured,
+    desktop: PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux,
+    standalone: Sms.standalone,
+  );
 
   @override
   State<DiscordProfileCheck> createState() => _DiscordProfileCheckState();
@@ -54,7 +56,7 @@ class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
       final name = await Sms.instance.secretRead(_key);
       // A delayed read belongs to the original owner and predates any
       // verification or removal completed while the store was busy.
-      if (mounted && Net.instance.id == _owner && !_nameChanged && _attempt == null && name != null && name.startsWith('@')) {
+      if (mounted && core.profileRestore(owner: _owner, current: Net.instance.id, changed: _nameChanged, busy: _attempt != null, name: name)) {
         setState(() => _name = name);
       }
     } catch (_) {
@@ -112,7 +114,7 @@ class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
       await _remember(label);
     } on DiscordSignInProblem catch (problem) {
       if (!mounted || _attempt != attempt || Net.instance.id != _owner) return;
-      if (problem == DiscordSignInProblem.denied || problem == DiscordSignInProblem.verification) {
+      if (core.profileReturn(problem.name)) {
         unawaited(MacPlatform.returnFromSignIn());
       }
       setState(() {

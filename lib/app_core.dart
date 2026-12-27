@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart';
 
+import 'ai/recap_host.dart';
 import 'app/searches.dart' show SearchHost;
 import 'account/records_host.dart';
 import 'agents/agents.dart' show AgentsHost;
@@ -18,6 +19,7 @@ import 'circles/circles.dart' show CirclesHost;
 import 'claude/assistant_host.dart';
 import 'desktop/window_size.dart' show isUnderTest;
 import 'files/files_host.dart';
+import 'discord_clone/clone_host.dart';
 import 'friends/buddies.dart';
 import 'friends/friends_host.dart';
 import 'inbox/curl_sync.dart' show SignInsHost;
@@ -45,7 +47,7 @@ import 'voice/rooms_host.dart';
 import 'wallet/money_host.dart';
 
 class AppCore
-    with _RecapDefaults, VpnHost, NearbyHost, LinkHost, BoardHost, DirectHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost, MoneyHost, LockHost, VaultDevice, AgentsHost, LinkedHost {
+    with VpnHost, NearbyHost, LinkHost, BoardHost, DirectHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost, MoneyHost, LockHost, VaultDevice, AgentsHost, LinkedHost, RecapHost, CloneHost {
   /// The Direct node can already be up before this account's contacts have been opened.
   @override
   Future<Uint8List> sign(String by, Uint8List words) async {
@@ -182,21 +184,4 @@ class AppCore
     _started = true;
     unawaited(core.railSay());
   }
-}
-
-/// A host without a recap model declines the job immediately. A recap host can override these answers.
-mixin _RecapDefaults implements Host {
-  Core get running;
-
-  @override
-  void recapModel(RecapJob job) => unawaited(running.recapAnswer(session: job.session, ticket: job.ticket));
-
-  @override
-  void recapStop(int session, int ticket) {}
-
-  @override
-  void recapResult({required int session, required int id, String? answer}) {}
-
-  @override
-  Future<bool> recapSend(int session, String body) async => false;
 }

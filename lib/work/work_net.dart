@@ -9,6 +9,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../l10n/words.dart';
 
 /// What came back. [wait] is how long the app asked to be left alone, where it said.
@@ -94,28 +96,12 @@ class WorkAsk {
       } catch (_) {
         throw const WorkError(WorkTrouble.offline);
       }
-      switch (r.status) {
-        case >= 200 && < 300:
-          if (r.body.trim().isEmpty) return null;
-          try {
-            return jsonDecode(r.body);
-          } catch (_) {
-            throw const WorkError(WorkTrouble.odd);
-          }
-        case 401:
-          throw const WorkError(WorkTrouble.signedOut);
-        case 403:
-          throw WorkError(method == 'GET' ? WorkTrouble.hidden : WorkTrouble.readOnly);
-        case 400 || 404 || 410 || 422:
-          throw const WorkError(WorkTrouble.hidden);
-        case 429 || 503 || 529:
-          final wait = r.wait ?? const Duration(seconds: 1);
-          if (tried > 0 || wait > patience) throw const WorkError(WorkTrouble.busy);
-          await Future<void>.delayed(wait);
-        case >= 500:
-          throw const WorkError(WorkTrouble.offline);
-        default:
-          throw const WorkError(WorkTrouble.odd);
+      final result = core.workHttp(method: method, status: r.status, body: r.body, delay: r.wait?.inMilliseconds, retried: tried != 0);
+      if (result.error case final failure?) throw WorkError(WorkTrouble.values.byName(failure));
+      if (result.wait case final ms?) {
+        await Future<void>.delayed(Duration(milliseconds: ms));
+      } else {
+        return jsonDecode(result.body!);
       }
     }
   }
@@ -129,18 +115,9 @@ class WorkAsk {
   /// GraphQL's own way, as Linear and Expo have it: what went wrong is told in the answer, not by its status.
   Future<Map<String, Object?>> graph(String path, String words, [Map<String, Object?> variables = const {}]) async {
     final answer = await map('POST', path, body: {'query': words, 'variables': variables});
-    if (answer['errors'] case final List errors when errors.isNotEmpty) {
-      final said = [
-        for (final e in errors)
-          if (e is Map) '${(e['extensions'] as Map?)?['code'] ?? (e['extensions'] as Map?)?['errorCode'] ?? ''} ${(e['extensions'] as Map?)?['type'] ?? ''} ${e['message'] ?? ''}',
-      ].join(' ').toLowerCase();
-      if (said.contains('ratelimited') || said.contains('rate limit')) throw const WorkError(WorkTrouble.busy);
-      if (said.contains('authentication') || said.contains('unauthenticated')) throw const WorkError(WorkTrouble.signedOut);
-      if (said.contains('forbidden') || said.contains('unauthorized')) throw WorkError(words.trimLeft().startsWith('mutation') ? WorkTrouble.readOnly : WorkTrouble.hidden);
-      throw const WorkError(WorkTrouble.hidden);
-    }
-    if (answer['data'] case final Map<String, Object?> data) return data;
-    throw const WorkError(WorkTrouble.odd);
+    final result = core.workGraph(words, jsonEncode(answer));
+    if (result.error case final failure?) throw WorkError(WorkTrouble.values.byName(failure));
+    return jsonDecode(result.body!) as Map<String, Object?>;
   }
 }
 
@@ -203,11 +180,7 @@ Future<WorkAnswer> workHttp(String method, Uri url, Map<String, String> headers,
 // --- reading an answer --------------------------------------------------------------------------------------------------
 
 /// A few words of an answer: one line, and no longer than a card has room for.
-String workWords(Object? v, {int most = 300}) {
-  if (v is! String) return '';
-  final s = (v.length > most * 3 ? v.substring(0, most * 3) : v).replaceAll(RegExp(r'\s+'), ' ').trim();
-  return s.length > most ? '${s.substring(0, most - 1).trimRight()}…' : s;
-}
+String workWords(Object? v, {int most = 300}) => v is String ? core.workWords(v, most) : '';
 
 Map<String, Object?> workMap(Object? v) => v is Map ? v.cast<String, Object?>() : const {};
 List<Object?> workList(Object? v) => v is List ? v : const [];
@@ -220,10 +193,7 @@ DateTime? workTime(Object? v) => switch (v) {
     };
 
 /// An address of an answer that may be opened: https, and with no name or password in it.
-String workUrl(Object? v) {
-  final u = v is String ? Uri.tryParse(v.trim()) : null;
-  return u != null && u.scheme == 'https' && u.host.isNotEmpty && u.userInfo.isEmpty ? (v as String).trim() : '';
-}
+String workUrl(Object? v) => v is String ? core.workUrl(v) : '';
 
 /// How long something took, in the two largest parts: "41 s", "6 min", "1 h 5 min".
 String workSpan(Duration d) {

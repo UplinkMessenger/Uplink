@@ -101,13 +101,13 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Core 2 | | **In the branch** |
 | 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Core 2 | 8, 9 | **In the branch** |
 | 21 | Linked accounts and helper programs | `lib/inbox` | `linked`, `helpers`, `sign_ins` | Core 2 | 8, 10 | **In the branch** |
-| 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | [core](https://github.com/UplinkMessenger/core/tree/codex/recaps), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-recaps) |
-| 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/work), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-work) |
-| 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/clone), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-clone) |
-| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/small), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-small) |
-| 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Core | 7, 8 | [core](https://github.com/UplinkMessenger/core/tree/codex/signin), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-signin) |
-| 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | [core](https://github.com/UplinkMessenger/core/tree/codex/stream), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-stream) |
-| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | [core](https://github.com/UplinkMessenger/core/tree/codex/media), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-media) |
+| 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | **In the branch** |
+| 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Core | | **In the branch** |
+| 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Core | | **In the branch** |
+| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Core | | **In the branch** |
+| 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Core | 7, 8 | **In the branch** |
+| 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | **In the branch** |
+| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | **In the branch** |
 | 26 | Circles on screen | `lib/circles`, `lib/ui/circles` | `circles/{pages,sharing}` | Core 4 | 2, 3, 6 | **In the branch** |
 | 27 | A person's spaces, live chats, polls | `lib/voice`, `lib/automod`, `lib/ui/spaces` | `spaces`, `automod` | Core 4 | 26 | **In the branch** |
 | 29 | Direct connections, and how the network starts | `lib/net`, `lib/net/p2p` | `net/{direct,ledger,start}` | Core 4 | 5, 7 | **In the branch** |
@@ -138,8 +138,8 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 45 | Slack and Discord workspaces | `lib/ui/workspace`, `lib/ui/inbox` | `linked` | 8, 21, 37 |
 | 46 | Themes, keys, a computer's files, usage, the log | `lib/app`, `lib/appearance`, `lib/ui/look`, `lib/desktop`, `lib/perf`, `lib/dev` | new `look`, `settings` | 14, 19 |
 | 49 | The phone's own texts | `lib/sms.dart`, Kotlin | `chats`, new `texts` | 19, 48 |
-| 37 | The call on screen, recordings, open spaces | `lib/ui/calls`, `lib/ui/space_designs`, `lib/voice` | `talk` | 3, 6, 8, 17 |
-| 44 | Signing in to the networks, on screen | `lib/ui/inbox` | `sign_ins` | 15 |
+| 37 | The call on screen, recordings, open spaces **In the branch** | `lib/ui/calls`, `lib/ui/space_designs`, `lib/voice` | `talk` | 3, 6, 8, 17 |
+| 44 | Signing in to the networks, on screen **In the branch** | `lib/ui/inbox` | `sign_ins` | 15 |
 | 39 | The assistant in a circle, and its browser | `lib/circles/claude*.dart` | `assistant`, new `assistant/circle` | 38 |
 | 38 | The assistant on screen, models and pictures | `lib/ui/assistant`, `lib/claude`, `lib/ai` | `assistant`, new `assistant/models` | 4, 5, 11 |
 | 36 | What plugins make of a message | `lib/plugins` | `strangers`, `list`, new `text/offers` | 10, 34 |
@@ -150,8 +150,8 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 47 | The phone link, and the phone's texts on a computer | `lib/desktop/link`, Kotlin | `chats`, `list`, new `pair` | 10 |
 | 33 | Files on screen | `lib/files/ui`, `lib/drop` | `shared_files` | 2, 16 |
 | 41 | Work links and the Discord copy on screen | `lib/ui/work`, `lib/ui/inbox` | `work`, `clone`, `sign_ins` | 12, 13 |
-| 43 | Hosting and managing a relay | `lib/relay_host`, `lib/ui/network` | new `hosting` | 42 |
-| 42 | App updates | `lib/desktop`, Kotlin, Swift | `update` | 1 |
+| 43 | Hosting and managing a relay **In the branch** | `lib/relay_host`, `lib/ui/network` | new `hosting` | 42 |
+| 42 | App updates **In the branch** | `lib/desktop`, Kotlin, Swift | `update` | 1 |
 
 **Some rules stand in several places today.** One part writes each, and the others ask it: marking all as read (10), how a connection to a network stands (15), what a link or an invite opens (18), a choice's default and whether it is shared (19), sending, with the words given back where it fails (24), whether something is told and how (25), who is in a circle and with which rights (26), what a file is and what opens it (33), whether a plugin is on (34).
 

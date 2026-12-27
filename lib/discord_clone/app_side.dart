@@ -44,20 +44,13 @@ class AppCloneHelper implements CloneHelper {
 
   @override
   Future<({List<Map<String, Object?>> messages, bool more, String next})> page(String chat, {int? after, int? before, String? cursor}) async {
-    // A page that waited out Discord's limits past the request's time is asked for again, twice at most.
-    for (var tries = 0;; tries++) {
-      try {
-        final r = await discord.askForClone('clone_messages', {'chat': chat, 'after_ts': ?after, 'before_ts': ?before, if (cursor != null && cursor.isNotEmpty) 'before': cursor});
-        final m = r is Map ? r : const {};
-        return (
-          messages: [for (final x in (m['messages'] is List ? m['messages'] as List : const [])) if (x is Map) x.cast<String, Object?>()],
-          more: m['more'] == true,
-          next: '${m['next'] ?? ''}',
-        );
-      } on StateError catch (e) {
-        if (tries >= 2 || !e.message.contains('too long')) rethrow;
-      }
-    }
+    final r = await discord.askForClone('clone_messages', {'chat': chat, 'after_ts': ?after, 'before_ts': ?before, if (cursor != null && cursor.isNotEmpty) 'before': cursor});
+    final m = r is Map ? r : const {};
+    return (
+      messages: [for (final x in (m['messages'] is List ? m['messages'] as List : const [])) if (x is Map) x.cast<String, Object?>()],
+      more: m['more'] == true,
+      next: '${m['next'] ?? ''}',
+    );
   }
 
   @override

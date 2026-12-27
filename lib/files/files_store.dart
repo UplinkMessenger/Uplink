@@ -1128,6 +1128,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     }
     late final FileStream s;
     s = FileStream(
+      seat: _fileSeat,
       file: f,
       cacheDir: _cache(),
       assembledPath: cachedPath(f),

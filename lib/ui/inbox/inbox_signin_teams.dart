@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../inbox/inbox.dart';
 import '../../inbox/office_flutter.dart' show TeamsConnection;
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
@@ -35,13 +35,13 @@ class _TeamsSignInScreenState extends State<TeamsSignInScreen> {
   void dispose() {
     widget.network.removeListener(_changed);
     // Leaving before approving stops the wait; a sign-in that went through stays.
-    if (widget.network.state == InboxState.signingIn) widget.network.cancel();
+    if (core.loginWindow(widget.network.state.name, true).cancel) widget.network.cancel();
     super.dispose();
   }
 
   void _changed() {
     final n = widget.network;
-    if (!_done && n.state == InboxState.ready && mounted) {
+    if (mounted && core.loginWindow(n.state.name, !_done).leave) {
       _done = true;
       toast(context, 'Signed in to Microsoft Teams as ${n.account}');
       SignInWindow.leave(context);
@@ -71,8 +71,9 @@ class _TeamsSignInScreenState extends State<TeamsSignInScreen> {
       listenable: n,
       builder: (context, _) {
         final code = n.code;
-        final waiting = n.state == InboxState.signingIn;
-        final unavailable = n.state == InboxState.unavailable;
+        final window = core.loginWindow(n.state.name, true);
+        final waiting = window.waiting;
+        final unavailable = window.unavailable;
         return SignInWindow(
           network: n,
           title: 'Sign in to Microsoft Teams',

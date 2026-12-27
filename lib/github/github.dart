@@ -7,12 +7,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../sms.dart';
 import 'link.dart';
 
 typedef GitHubResponse = ({int status, Map data});
 typedef GitHubSend = Future<GitHubResponse> Function(Uri uri, String? token, Map<String, String>? form);
-typedef _Account = ({int id, String login, String token, String? refreshToken});
+typedef _Account = core.WorkGitAccount;
 
 /// A link's card, from when it is asked for until it is asked for again.
 class _Card {
@@ -69,7 +71,7 @@ class GitHub extends ChangeNotifier {
   static String _scope = '';
   static GitHub? _current;
 
-  static String vaultKey(String address) => 'github_accounts_${address.isEmpty ? 'local' : address.toLowerCase()}';
+  static String vaultKey(String address) => core.workGitKey(address);
 
   static GitHub forUser(String address) {
     final name = vaultKey(address);
@@ -141,11 +143,9 @@ class GitHub extends ChangeNotifier {
     try {
       final data = await _read();
       if (data == null || data.isEmpty || _closed) return;
-      final saved = jsonDecode(data) as List;
-      _accounts.addAll([
-        for (final a in saved)
-          (id: a['id'] as int, login: a['login'] as String, token: a['token'] as String, refreshToken: a['refreshToken'] as String?),
-      ]);
+      final saved = core.workGitLoad(data);
+      if (saved == null) throw GitHubProblem.storage;
+      _accounts.addAll(saved);
     } catch (_) {
       _loading = null;
       throw GitHubProblem.storage;
@@ -160,14 +160,9 @@ class GitHub extends ChangeNotifier {
       await _saving;
     }
     if (_closed || !current()) throw GitHubProblem.cancelled;
-    final next = rotating ? [for (final a in _accounts) a.id == id ? account! : a] : [?account, ..._accounts.where((a) => a.id != id)];
-    final data = next.isEmpty
-        ? ''
-        : jsonEncode([
-            for (final a in next) {'id': a.id, 'login': a.login, 'token': a.token, 'refreshToken': ?a.refreshToken},
-          ]);
+    final next = core.workGitChange(previous: _accounts, id: id, account: account, rotating: rotating);
     try {
-      await (_saving = _write(data));
+      await (_saving = _write(next.data));
     } catch (_) {
       throw GitHubProblem.storage;
     } finally {
@@ -176,7 +171,7 @@ class GitHub extends ChangeNotifier {
     if (_closed) throw GitHubProblem.cancelled;
     _accounts
       ..clear()
-      ..addAll(next);
+      ..addAll(next.accounts);
     _invalid.remove(id);
     if (!rotating) _invalidate();
   }
@@ -187,7 +182,7 @@ class GitHub extends ChangeNotifier {
   Future<String> connect(String token, {required bool Function() current, String? refreshToken}) async {
     if (!current() || _closed) throw GitHubProblem.cancelled;
     final value = token.trim();
-    if (!RegExp(r'^[A-Za-z0-9_]{10,512}$').hasMatch(value)) throw GitHubProblem.refused;
+    if (!core.workToken('github', value)) throw GitHubProblem.refused;
     final res = await _request('/user', value);
     if (res.status == 429) throw GitHubProblem.limited;
     if (res.status != 200) throw GitHubProblem.refused;
@@ -207,38 +202,26 @@ class GitHub extends ChangeNotifier {
     check();
     if (clientId.isEmpty) throw GitHubProblem.refused;
     final start = await _post('/login/device/code', {'client_id': clientId});
-    final code = start['device_code'], user = start['user_code'];
-    if (code is! String || user is! String) throw GitHubProblem.offline;
-    final expires = DateTime.now().add(Duration(seconds: start['expires_in'] as int? ?? 900));
-    int interval = start['interval'] as int? ?? 5;
+    final login = core.workGitStart(jsonEncode(start), DateTime.now().millisecondsSinceEpoch);
+    if (login == null) throw GitHubProblem.offline;
+    var interval = login.interval;
     check();
-    await showCode(user);
+    await showCode(login.user);
     check();
     while (true) {
-      await Future<void>.delayed(Duration(seconds: interval < 1 ? 5 : interval));
+      await Future<void>.delayed(Duration(seconds: core.workGitWait(interval)));
       check();
-      if (!DateTime.now().isBefore(expires)) throw GitHubProblem.expired;
+      if (DateTime.now().millisecondsSinceEpoch >= login.expires) throw GitHubProblem.expired;
       final result = await _post('/login/oauth/access_token', {
         'client_id': clientId,
-        'device_code': code,
+        'device_code': login.code,
         'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
       });
       check();
-      if (result['access_token'] case String token) {
-        return connect(token, current: current, refreshToken: result['refresh_token'] as String?);
-      }
-      switch (result['error']) {
-        case 'authorization_pending':
-          continue;
-        case 'slow_down':
-          interval += 5;
-        case 'expired_token':
-          throw GitHubProblem.expired;
-        case 'access_denied':
-          throw GitHubProblem.denied;
-        default:
-          throw GitHubProblem.offline;
-      }
+      final next = core.workGitNext(jsonEncode(result), interval);
+      if (next.token case final token?) return connect(token, current: current, refreshToken: next.refreshToken);
+      if (next.problem case final problem?) throw GitHubProblem.values.byName(problem);
+      interval = next.interval;
     }
   }
 
@@ -374,25 +357,21 @@ class GitHub extends ChangeNotifier {
         continue;
       }
       check();
-      switch (item.status) {
-        case 200:
-          if (repo.data['private'] is! bool || (account == null && repo.data['private'] == true)) {
-            throw GitHubProblem.missing;
-          }
+      final visibility = repo.data['private'];
+      switch (core.workGitStep(status: item.status, account: account != null, private: visibility is bool ? visibility : null)) {
+        case 'show':
           return GitHubPreview.read(link, repo.data, item.data);
-        case 401:
-          if (account != null && _invalid.add(account.id)) {
-            // Previously visible private snapshots must disappear, too.
+        case 'expire':
+          if (_invalid.add(account!.id)) {
             _invalidate();
             return preview(link);
           }
-        case 429:
+        case 'limited':
           problem = GitHubProblem.limited;
-        case 403:
-        case 404:
-        case 410:
-        case 422:
+        case 'next':
           continue;
+        case 'missing':
+          throw GitHubProblem.missing;
         default:
           throw GitHubProblem.offline;
       }

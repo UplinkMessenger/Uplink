@@ -22,17 +22,21 @@ import '../../l10n/words.dart';
 /// network, Direct and its pass phrase. Settings › Host Relay's dashboard draws them under its own sections.
 List<Widget> relayHostMoreSections(BuildContext context, Net net) {
   final host = net.relayHost;
-  if (host == null) return const [];
+  if (host == null || !host.on) return const [];
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
-  final up = host.state == HostState.up;
   // Use the addresses shown in this frame. A network change can remove or
   // replace them between drawing a row and handling the tap.
-  final addresses = host.on && host.lan ? host.lanUrls : const <String>[];
-  final local = addresses.firstOrNull;
-  final direct = host.on && host.directBuilt && host.directOn ? host.directUrl : null;
+  final addresses = host.lan ? host.lanUrls : const <String>[];
+  final direct = host.directBuilt && host.directOn ? host.directUrl : null;
+  final menu = hostingReach(
+    on: host.on, up: host.state == HostState.up, place: host.placeCity != null, lan: host.lan,
+    addresses: addresses.isNotEmpty, built: host.directBuilt, direct: host.directBuilt && host.directOn,
+    url: direct != null, helped: direct != null && host.directHelped,
+  );
+  if (!menu.show) return const [];
+  final local = menu.lan == HostingRoute.available ? addresses.firstOrNull : null;
   return [
-    if (host.on)
-      PaneSection(
+    PaneSection(
         title: 'Linked to',
         children: [
           SettingRow(key: const ValueKey('host-via'), icon: icon(Lucide.globe), label: viaWords(host.viaLink, host.via)),
@@ -40,7 +44,7 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net) {
         ],
       ),
     // On relay maps where its time zone's city is (lib/relay_host/zone_place.dart): its circles' people see it there.
-    if (host.on && host.placeCity != null)
+    if (menu.place)
       PaneSection(
         children: [
           SettingRow(
@@ -52,8 +56,7 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net) {
           ),
         ],
       ),
-    if (host.on)
-      PaneSection(
+    PaneSection(
         title: 'On this network',
         description: const Text(lanSeenWords),
         children: [
@@ -61,10 +64,15 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net) {
             key: const ValueKey('host-lan'),
             icon: icon(Lucide.wifi),
             label: 'Devices on this network',
-            hint: Text(host.lan ? (local == null ? (up ? 'This device has no address on a network now.' : 'While it runs.') : 'They use it at the address below.') : 'Off: only this app, and Direct, reach it.'),
+            hint: Text(switch (menu.lan) {
+              HostingRoute.available => 'They use it at the address below.',
+              HostingRoute.missing => 'This device has no address on a network now.',
+              HostingRoute.disabled => 'Off: only this app, and Direct, reach it.',
+              _ => 'While it runs.',
+            }),
             control: GlacierSwitch(checked: host.lan, onCheckedChange: host.setLan, ariaLabel: 'Devices on this network'),
           ),
-          if (host.lan)
+          if (menu.lan == HostingRoute.available)
             for (final (i, url) in addresses.indexed)
               SettingRow(
                 key: ValueKey('host-lan-$i'),
@@ -77,30 +85,28 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net) {
             SettingRow(key: const ValueKey('host-lan-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', hint: const Tr('A phone\'s camera opens it in Uplink, at "Use this relay?".'), onPress: () => showRelayCode(context, local)),
             SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('A relay on our network', relayLinkTo(local))),
           ],
-          if (host.lan) SettingRowBox(child: RelayHostPortBox(host: host)),
+          if (menu.lan != HostingRoute.disabled) SettingRowBox(child: RelayHostPortBox(host: host)),
         ],
       ),
-    if (host.on)
-      PaneSection(
+    PaneSection(
         title: 'From anywhere, over Direct',
         children: [
-          if (!host.directBuilt)
+          if (menu.direct == HostingRoute.missing)
             SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: 'Over Direct', hint: const Text(directNoneWords))
-          else if (!host.directOn)
+          else if (menu.direct == HostingRoute.disabled)
             SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: 'Over Direct', hint: const Text(directOffWords))
-          else if (direct == null)
-            SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: 'Over Direct', hint: Text(up ? 'Bringing Direct up…' : 'While it runs.'))
+          else if (menu.direct != HostingRoute.available || direct == null)
+            SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: 'Over Direct', hint: Text(menu.direct == HostingRoute.starting ? 'Bringing Direct up…' : 'While it runs.'))
           else ...[
             SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: direct, hint: const Text('Copy. $directOnHint'), onPress: () => _copy(context, direct, 'Copied its address over Direct')),
-            if (!host.directHelped) SettingRow(key: const ValueKey('host-direct-helper'), icon: icon(Lucide.info), label: 'Not findable from afar yet', hint: const Text(directNoHelperWords)),
+            if (menu.needsHelper) SettingRow(key: const ValueKey('host-direct-helper'), icon: icon(Lucide.info), label: 'Not findable from afar yet', hint: const Text(directNoHelperWords)),
             SettingRow(key: const ValueKey('host-direct-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', onPress: () => showRelayCode(context, direct)),
             SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('My relay on Uplink', relayLinkTo(direct))),
           ],
         ],
       ),
     ...publicShareSections(host),
-    if (host.on)
-      PaneSection(
+    PaneSection(
         title: 'Pass phrase',
         description: Text(host.hasPass ? passWords : noPassWords),
         children: [SettingRowBox(child: RelayHostPassBox(host: host))],
@@ -147,7 +153,7 @@ Future<({bool yes, String? pass})> decideRelay(BuildContext context, String url,
   var yes = false;
   // A relay hosted from an app is moved to only while it talks to other relays: its hello says so only while its
   // public relay lets it stay (services/relay/lib/federation.dart, card).
-  final usable = !check.hosted || (check.relay?.fed ?? false);
+  final usable = hostingJoin(check.hosted, check.relay?.fed ?? false);
   final pass = TextEditingController();
   final t = context.tokens;
   await showChoices(

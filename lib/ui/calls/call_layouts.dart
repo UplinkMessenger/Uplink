@@ -21,6 +21,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../look/interaction_motion.dart';
@@ -112,10 +113,8 @@ enum CallLayout {
   /// would be narrower than [roomyTile]; else the grid.
   CallLayout resolved({required Size room, required int n, required bool anyVideo, required bool staged, double gap = 8}) {
     if (this != CallLayout.auto) return this;
-    if (staged) return CallLayout.speaker;
-    if (anyVideo) return CallLayout.grid;
-    final grid = fitCallGrid(room, n, gap: gap);
-    return grid.more > 0 || grid.tile.width < roomyTile ? CallLayout.faces : CallLayout.grid;
+    return CallLayout.values.byName(core.screenLayout(room: _box(room), count: math.max(0, n),
+        video: anyVideo, staged: staged, gap: gap));
   }
 
   /// The narrowest a tile with only a face in it is worth being: narrower, the same people read better as faces.
@@ -139,88 +138,29 @@ const Size leastCallTile = Size(88, 66);
 /// gives tiles of the shapes asked for that are as large as the least, the shapes give way as far as the grid's own
 /// (4:3 and 3:4). Where [n] at the least size are more than the room holds, the room is filled with as many cells as
 /// fit: the last is the count ([CallFit.more]) and the others people, and there the least size comes before the shape.
-CallFit fitCallGrid(Size room, int n, {double gap = 8, Size least = leastCallTile, double widest = tileAspect, double tallest = 3 / 4}) {
-  if (n <= 0) return (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: 0);
-  if (room.width < least.width || room.height < least.height) return (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: n);
-  Size shaped(double w, double h, double widest, double tallest) => w > h * widest ? Size(h * widest, h) : (w < h * tallest ? Size(w, w / tallest) : Size(w, h));
-  bool under(Size tile) => tile.width < least.width - 1e-9 || tile.height < least.height - 1e-9;
-  ({int cols, int rows, Size tile})? fit(double widest, double tallest) {
-    ({int cols, int rows, Size tile})? best;
-    for (var cols = 1; cols <= n; cols++) {
-      final rows = (n / cols).ceil();
-      final w = (room.width - gap * (cols - 1)) / cols, h = (room.height - gap * (rows - 1)) / rows;
-      if (w < least.width || h < least.height) continue;
-      final tile = shaped(w, h, widest, tallest);
-      if (under(tile)) continue;
-      if (best == null || tile.width * tile.height > best.tile.width * best.tile.height * 1.0001) best = (cols: cols, rows: rows, tile: tile);
-    }
-    return best;
-  }
+core.CallBox _box(Size size) => (width: size.width, height: size.height);
+Size _size(core.CallBox box) => Size(box.width, box.height);
 
-  final best = fit(widest, tallest) ?? fit(math.max(widest, tileAspect), math.min(tallest, 3 / 4));
-  if (best != null) return (cols: best.cols, rows: best.rows, tile: best.tile, shown: n, more: 0);
-  final cols = ((room.width + gap) / (least.width + gap)).floor(), rows = ((room.height + gap) / (least.height + gap)).floor();
-  // One cell could only be the count, with nobody beside it: no grid.
-  if (cols * rows < 2) return (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: n);
-  final shown = cols * rows - 1;
-  final cell = Size((room.width - gap * (cols - 1)) / cols, (room.height - gap * (rows - 1)) / rows), tile = shaped(cell.width, cell.height, widest, tallest);
-  return (cols: cols, rows: rows, tile: under(tile) ? cell : tile, shown: shown, more: n - shown);
+CallFit fitCallGrid(Size room, int n, {double gap = 8, Size least = leastCallTile,
+    double widest = tileAspect, double tallest = 3 / 4}) =>
+    _grid(room, n, gap, least, widest, tallest, const []);
+
+CallFit _grid(Size room, int n, double gap, Size least, double widest, double tallest, List<double> shapes) {
+  final fit = core.screenGrid(room: _box(room), count: math.max(0, n), gap: gap, least: _box(least),
+      widest: widest, tallest: tallest, shapes: shapes);
+  return (cols: fit.cols, rows: fit.rows, tile: _size(fit.tile), shown: fit.shown, more: fit.more);
 }
 
-/// The tile of a picture shaped [shape] (its width over its height) in the [cell] a phone's layout gives it. A
-/// phone's tile is the shape of the picture in it, so all of what the camera films shows and nothing stands beside
-/// it (GMFB-71, Matt: "Videos are still rectangular on mobile and don't show the whole camera resolution"): the
-/// largest of that shape the cell holds. Null where that would be smaller than a tile may be ([least]: an upright
-/// picture in a cell far wider than tall, in a big call or a strip): there the tile is its cell and the picture fills
-/// it, cut to it, as a thumbnail is.
 Size? fitPictureTile(Size cell, double shape, {Size least = leastCallTile}) {
-  if (!shape.isFinite || shape <= 0 || cell.isEmpty) return null;
-  final size = cell.width > cell.height * shape ? Size(cell.height * shape, cell.height) : Size(cell.width, cell.width / shape);
-  return size.width < least.width - 1e-9 || size.height < least.height - 1e-9 ? null : size;
+  final tile = core.screenTile(cell: _box(cell), ratio: shape, least: _box(least));
+  return tile == null ? null : _size(tile);
 }
 
-/// The widest and the tallest a phone's grid tries its cells at, from the shapes of the pictures in it ([shapes],
-/// each a width over a height): no cell wider than the widest picture nor narrower than the narrowest, so two upright
-/// phones' pictures stand side by side at their own shape rather than one over the other in cells twice as wide as
-/// they are. Kept between 9:16 and 16:9. Null where no picture's shape is known yet.
-({double widest, double tallest})? pictureShapes(Iterable<double> shapes) {
-  final known = [for (final s in shapes) if (s.isFinite && s > 0) s.clamp(9 / 16, 16 / 9).toDouble()];
-  if (known.isEmpty) return null;
-  return (widest: known.reduce(math.max), tallest: known.reduce(math.min));
-}
+({double widest, double tallest})? pictureShapes(Iterable<double> shapes) => core.screenRatios(shapes.toList());
 
-/// A phone's grid of [n], [shapes] the shapes of the pictures among them (each a width over a height; everyone else
-/// is a face). Two grids are tried, the one the room gives as ever ([fitCallGrid] at its own shapes) and the one
-/// whose cells are the pictures' shapes ([pictureShapes]), and the one kept is the one that fills more of the room
-/// with what is looked at: a face's tile fills its cell, a picture's is the largest of its own shape its cell holds
-/// ([fitPictureTile]), and a picture that would be cut to its cell counts for nothing. So one camera among many
-/// faces leaves everyone's tile as it was, its own tile upright in the middle of its cell, rather than making every
-/// tile in the call the shape of one picture; and where most have a camera on, the cells are the pictures' shape
-/// (two upright phones side by side, not one over the other in cells twice as wide as they are). Where the two fill
-/// as much, the pictures' shape: tiles standing together rather than each in the middle of a larger cell. A grid
-/// that holds everyone comes before one that counts some of them.
-CallFit fitPicturedGrid(Size room, int n, Iterable<double> shapes, {double gap = 8, Size least = leastCallTile}) {
-  final plain = fitCallGrid(room, n, gap: gap, least: least);
-  final known = [for (final s in shapes) if (s.isFinite && s > 0) s];
-  final range = pictureShapes(known);
-  if (range == null) return plain;
-  final pictured = fitCallGrid(room, n, gap: gap, least: least, widest: range.widest, tallest: range.tallest);
-  if (pictured.more > 0 || pictured.tile == Size.zero) return plain;
-  if (plain.more > 0 || plain.tile == Size.zero) return pictured;
-  double filled(CallFit fit) {
-    var sum = math.max(0, n - known.length) * fit.tile.width * fit.tile.height;
-    for (final shape in known) {
-      final tile = fitPictureTile(fit.tile, shape, least: least);
-      if (tile != null) sum += tile.width * tile.height;
-    }
-    return sum;
-  }
+CallFit fitPicturedGrid(Size room, int n, Iterable<double> shapes, {double gap = 8, Size least = leastCallTile}) =>
+    _grid(room, n, gap, least, tileAspect, 3 / 4, shapes.toList());
 
-  return filled(pictured) >= filled(plain) * 0.9999 ? pictured : plain;
-}
-
-/// The faces' answer: [cols] by [rows] cells of [cell], a face [face] across at the top of each and a name under it;
-/// [shown] and [more] as a grid's ([CallFit]). A [face] of 0 means the room holds none.
 typedef FacesFit = ({int cols, int rows, double face, Size cell, int shown, int more});
 
 /// The smallest and the largest a face in the field of faces is.
@@ -228,7 +168,7 @@ const double leastCallFace = 44, mostCallFace = 112;
 
 /// What a face's cell has beyond the face: room either side for a name wider than it, and the name's line under it
 /// at the app's own text size.
-const double _faceSide = 20, _faceName = 20;
+const double _faceName = 20;
 
 /// How much taller a line of words [size] high is drawn than at the app's own text size, where a larger one was chosen
 /// (lib/ui/common/text_scale.dart) or the device asks for one: nothing at 100%. What is laid out round a name allows for it,
@@ -238,28 +178,12 @@ double _grown(BuildContext context, double size) => math.max(0.0, MediaQuery.tex
 /// [n] faces in [room]: the largest face, from [most] down to [least], at which everyone fits, the rows as even as
 /// they come. Where not everyone fits at the least, as many cells as the room holds, the last of them the count.
 /// [name]: what a cell has under its face for the name's line, more where the words are drawn larger.
-FacesFit fitCallFaces(Size room, int n, {double gapX = 8, double gapY = 10, double least = leastCallFace, double most = mostCallFace, double name = _faceName}) {
-  if (n <= 0) return (cols: 0, rows: 0, face: 0, cell: Size.zero, shown: 0, more: 0);
-  Size cell(double d) => Size(d + _faceSide, d + name);
-  int across(double d) => ((room.width + gapX) / (cell(d).width + gapX)).floor();
-  int down(double d) => ((room.height + gapY) / (cell(d).height + gapY)).floor();
-  // Room for nobody, or for the count alone with nobody beside it: no faces.
-  if (across(least) * down(least) < math.min(n, 2)) return (cols: 0, rows: 0, face: 0, cell: Size.zero, shown: 0, more: n);
-  for (var d = most; d >= least; d -= 1) {
-    final cols = across(d), rows = down(d);
-    if (cols * rows < n) continue;
-    // No more rows than are needed, and no more across than fills them evenly: seven are four and three, not six and one.
-    final used = (n / cols).ceil();
-    return (cols: (n / used).ceil(), rows: used, face: d, cell: cell(d), shown: n, more: 0);
-  }
-  final cols = across(least), rows = down(least), shown = cols * rows - 1;
-  return (cols: cols, rows: rows, face: least, cell: cell(least), shown: shown, more: n - shown);
+FacesFit fitCallFaces(Size room, int n, {double gapX = 8, double gapY = 10, double least = leastCallFace,
+    double most = mostCallFace, double name = _faceName}) {
+  final fit = core.screenFaces(room: _box(room), count: math.max(0, n), gapX: gapX, gapY: gapY, least: least, most: most, name: name);
+  return (cols: fit.cols, rows: fit.rows, face: fit.face, cell: _size(fit.tile), shown: fit.shown, more: fit.more);
 }
 
-/// The speaker view's answer: the strip of everyone else [side] the large picture (at the end) or under it; [large]
-/// the room the large picture has; [strip] the strip's own box, [tile] each tile in it and [lanes] how many of them
-/// stand across it (columns beside the picture; one row under it). A [tile] of nothing means the room is too small
-/// for the view.
 typedef SpeakerFit = ({bool side, Size large, Size strip, Size tile, int lanes});
 
 /// The speaker view in [room] with [others] in the strip: the strip goes where it leaves a picture shaped [aspect]
@@ -269,142 +193,33 @@ typedef SpeakerFit = ({bool side, Size large, Size strip, Size tile, int lanes})
 /// as many columns as the room has to spare beyond the picture at its [widest], and what still does not fit scrolls,
 /// the tiles sized so that part of the next one shows where the strip ends ([peekingTile]) and says so.
 SpeakerFit fitSpeaker(Size room, int others, {double gap = 8, double aspect = tileAspect, double widest = 16 / 9}) {
-  const none = (side: false, large: Size.zero, strip: Size.zero, tile: Size.zero, lanes: 0);
-  if (room.width < 200 || room.height < 150) return none;
-  double held(Size box) {
-    final w = math.min(box.width, box.height * aspect);
-    return w <= 0 ? 0 : w * (w / aspect);
-  }
-
-  const least = leastCallTile;
-  final many = math.max(1, others);
-  // Beside it: 4:3 tiles in a column, from 184 wide down to the least a tile may be.
-  var sideW = (room.width * 0.18).clamp(104.0, 184.0);
-  var lanes = 1;
-  final fitsDown = ((room.height + gap) / many - gap) * tileAspect;
-  if (fitsDown >= least.width) {
-    sideW = math.min(sideW, fitsDown);
-  } else {
-    // What the room has beyond the picture at its widest, in columns.
-    int across(double w) => math.max(1, ((room.width - room.height * widest) / (w + gap)).floor());
-    final down = ((room.height + gap) / (least.height + gap)).floor();
-    lanes = math.min((many / down).ceil(), across(least.width));
-    sideW = least.width;
-    if (lanes * down < many) {
-      sideW = peekingTile(room.height, least.height, gap) * tileAspect;
-      lanes = across(sideW);
-    }
-  }
-  final stripW = lanes * sideW + (lanes - 1) * gap;
-  final side = (side: true, large: Size(room.width - stripW - gap, room.height), strip: Size(stripW, room.height), tile: Size(sideW, sideW / tileAspect), lanes: lanes);
-  // Under it: 4:3 tiles in a row, from 104 high down to the least a tile may be.
-  var underH = (room.height * 0.2).clamp(least.height, 104.0);
-  final fitsAcross = ((room.width + gap) / many - gap) / tileAspect;
-  if (fitsAcross < underH) underH = fitsAcross >= least.height ? fitsAcross : peekingTile(room.width, least.width, gap) / tileAspect;
-  final under = (side: false, large: Size(room.width, room.height - underH - gap), strip: Size(room.width, underH), tile: Size(underH * tileAspect, underH), lanes: 1);
-  return held(side.large) > held(under.large) ? side : under;
+  final fit = core.screenStage(room: _box(room), others: math.max(0, others), gap: gap, aspect: aspect, widest: widest);
+  return (side: fit.side, large: _size(fit.large), strip: _size(fit.strip), tile: _size(fit.tile), lanes: fit.lanes);
 }
 
-/// How long a tile is along a strip [extent] long that scrolls, where it would be [least]: [least] itself where
-/// between a third and four fifths of the next tile then shows at the strip's end, and otherwise the next size up
-/// at which a whole number of tiles and half of another show. A strip that ends exactly on a tile's edge looks as if
-/// there were no more.
-double peekingTile(double extent, double least, double gap) {
-  final whole = ((extent + gap) / (least + gap)).floor();
-  final next = extent - whole * (least + gap);
-  if (next >= least * 0.3 && next <= least * 0.8) return least;
-  for (var k = whole; k >= 1; k--) {
-    final size = (extent - k * gap) / (k + 0.5);
-    if (size >= least) return size;
-  }
-  return least;
-}
+double peekingTile(double extent, double least, double gap) => core.screenPeek(extent: extent, least: least, gap: gap);
 
-/// How many small faces in a row [room] holds where it holds no layout at all (a pane dragged almost shut): faces
-/// [face] across, [shown] of them, then the count of the [more] who have none, [count] wide at the most. A [face] of
-/// 0: not even that.
-({double face, int shown, int more}) fitCallRow(Size room, int n, {double gap = 6, double count = 44}) {
-  final face = math.min(40.0, room.height);
-  if (n <= 0 || face < 20) return (face: 0, shown: 0, more: math.max(0, n));
-  final all = ((room.width + gap) / (face + gap)).floor();
-  if (all >= n) return (face: face, shown: n, more: 0);
-  // Not even the count's width: nothing.
-  if (room.width < count) return (face: 0, shown: 0, more: n);
-  final shown = ((room.width - count) / (face + gap)).floor();
-  return (face: face, shown: shown, more: n - shown);
-}
+({double face, int shown, int more}) fitCallRow(Size room, int n, {double gap = 6, double count = 44}) =>
+    core.screenRow(room: _box(room), count: math.max(0, n), gap: gap, counter: count);
 
-/// Who the speaker view shows large: whoever is loudest now, this device aside, once the one shown ([showing], since
-/// [since]) has been there for [hold], so two people talking over each other do not flick the picture back and forth.
-/// It stays on whoever spoke last through a silence. Someone who has left gives way at once; before anyone has spoken
-/// it is the first of the others, and alone it is this device.
-String speakerNow({required List<SpacePerson> people, required Map<String, double> levels, required DateTime now, String? showing, DateTime? since, Duration hold = const Duration(milliseconds: 1200)}) {
-  final others = [for (final p in people) if (!p.me && !p.music) p];
-  if (others.isEmpty) return people.isEmpty ? 'me' : people.first.id;
-  SpacePerson? loudest;
-  var most = SpaceCall.talking;
-  for (final p in others) {
-    final l = p.muted ? 0.0 : (levels[p.id] ?? 0);
-    if (l > most) {
-      loudest = p;
-      most = l;
-    }
-  }
-  final here = showing != null && others.any((p) => p.id == showing);
-  if (!here) return (loudest ?? others.first).id;
-  if (loudest == null || loudest.id == showing) return showing;
-  return since == null || now.difference(since) >= hold ? loudest.id : showing;
-}
+core.CallFace _face(SpacePerson person, {double? level, DateTime? heard}) => (
+  id: person.id, me: person.me, music: person.music, muted: person.muted, video: person.video,
+  level: level ?? 0.0, heard: heard?.microsecondsSinceEpoch,
+);
 
-/// Who has a place where there are fewer [places] than [people]: this device, then whoever has video on, then whoever
-/// spoke last ([heard]), then as they came. Whoever had a place ([before], in the order drawn) and still merits one
-/// keeps it where it was, and a newcomer takes the place of whoever lost theirs, so the tiles stay put while people
-/// talk. With places for all, everyone, as they came.
-List<String> seatCall({required List<SpacePerson> people, required int places, List<String> before = const [], Map<String, DateTime> heard = const {}}) {
-  if (places >= people.length) return [for (final p in people) p.id];
-  if (places <= 0) return const [];
-  final came = {for (var i = 0; i < people.length; i++) people[i].id: i};
-  final ranked = [...people]..sort((a, b) {
-      if (a.me != b.me) return a.me ? -1 : 1;
-      if (a.video != b.video) return a.video ? -1 : 1;
-      final ha = heard[a.id], hb = heard[b.id];
-      if (ha != hb) {
-        if (ha == null) return 1;
-        if (hb == null) return -1;
-        final c = hb.compareTo(ha);
-        if (c != 0) return c;
-      }
-      return came[a.id]!.compareTo(came[b.id]!);
-    });
-  final keep = {for (final p in ranked.take(places)) p.id};
-  final out = <String?>[for (final id in before.take(places)) keep.contains(id) ? id : null];
-  while (out.length < places) {
-    out.add(null);
-  }
-  final had = out.whereType<String>().toSet();
-  final fresh = [for (final p in people) if (keep.contains(p.id) && !had.contains(p.id)) p.id];
-  for (var i = 0, f = 0; i < out.length && f < fresh.length; i++) {
-    if (out[i] == null) out[i] = fresh[f++];
-  }
-  return out.whereType<String>().toList();
-}
+String speakerNow({required List<SpacePerson> people, required Map<String, double> levels, required DateTime now,
+    String? showing, DateTime? since, Duration hold = const Duration(milliseconds: 1200)}) =>
+    core.screenSpeaker(people: [for (final person in people) _face(person, level: levels[person.id])],
+        current: showing, elapsed: since == null ? null : now.difference(since).inMicroseconds,
+        hold: hold.inMicroseconds, threshold: SpaceCall.talking);
 
-/// The strip's order in the speaker view: everyone in [ids] but whoever is shown [large]. Whoever was in it
-/// ([before]) keeps their place, and whoever comes back from being shown large takes the place of whoever went up, so
-/// one tile changes and none moves; anyone new goes at the end.
-List<String> stripOrder(List<String> before, List<String> ids, String? large) {
-  final want = [for (final id in ids) if (id != large) id];
-  final wanted = want.toSet();
-  // A place whose person is no longer in the strip is left open (null) where they went up, and closed where they left.
-  final out = <String?>[for (final id in before) if (wanted.contains(id)) id else if (id == large) null];
-  final had = out.whereType<String>().toSet();
-  final fresh = [for (final id in want) if (!had.contains(id)) id];
-  var f = 0;
-  for (var i = 0; i < out.length && f < fresh.length; i++) {
-    if (out[i] == null) out[i] = fresh[f++];
-  }
-  return [...out.whereType<String>(), ...fresh.skip(f)];
-}
+List<String> seatCall({required List<SpacePerson> people, required int places, List<String> before = const [],
+    Map<String, DateTime> heard = const {}}) =>
+    core.screenSeats(people: [for (final person in people) _face(person, heard: heard[person.id])],
+        places: math.max(0, places), before: before);
+
+List<String> stripOrder(List<String> before, List<String> ids, String? large) =>
+    core.screenStrip(before: before, ids: ids, large: large);
 
 // --- the ground ------------------------------------------------------------------------------------------------------
 

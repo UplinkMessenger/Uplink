@@ -3,7 +3,7 @@ part of 'tldr.dart';
 /// One model request, with its exact source lines and their indices in the
 /// conversation. A very long message can span requests but counts only once.
 class WeekBatch {
-  WeekBatch(this.first, this.last, this.lines, this.input);
+  WeekBatch(this.first, this.last, this.lines, this.input, this.worthSummarizing);
   final int first, last;
   final List<TldrLine> lines;
   final String input;
@@ -22,62 +22,26 @@ class WeekBatch {
     '🎤 Voice message',
   };
 
-  static bool _isMediaPlaceholder(String text) {
-    if (_mediaLabels.contains(text)) return true;
-    for (final label in _mediaLabels) {
-      if (label.t == text) return true;
-    }
-    return false;
-  }
-
-  /// Whether at least one line carries real words beyond reactions, emoji or
-  /// attachment-only placeholders so summarizing does not waste an AI turn.
-  bool get worthSummarizing => lines.any((l) {
-    final text = l.text.trim();
-    if (text.isEmpty || _isMediaPlaceholder(text)) return false;
-    return SummaryKind.hasContent(SummaryKind.line(mine: l.mine, who: l.who, text: text));
-  });
-
-  static const maxBytes = 1400; // Room for the prompt and response in 2048 tokens.
+  final bool worthSummarizing;
+  static const maxBytes = 1400;
 
   static List<WeekBatch> split(List<TldrLine> source) {
-    // What each is said under: an empty name and the name You are not one's own.
-    final names = <String?, (String, int)>{};
-    final heads = [
-      for (final l in source)
-        names.putIfAbsent(l.mine ? null : l.who, () {
-          final head = SummaryKind.line(mine: l.mine, who: String.fromCharCodes(l.who.runes.take(80)), text: '');
-          return (head, maxBytes - utf8.encode(head).length);
-        }),
-    ];
-    final pieces = core.recapPieces([for (final (i, l) in source.indexed) (text: l.text, room: heads[i].$2)]);
-    final batches = <WeekBatch>[];
-    var lines = <TldrLine>[], input = <String>[];
-    var used = 0, first = 0, last = 0;
-    void flush() {
-      if (lines.isEmpty) return;
-      batches.add(WeekBatch(first, last, lines, input.join('\n')));
-      lines = [];
-      input = [];
-      used = 0;
-    }
-
-    for (final (i, l) in source.indexed) {
-      final split = pieces[i].length > 1;
-      var from = 0;
-      for (final piece in pieces[i]) {
-        final said = heads[i].$1 + piece.text, bytes = utf8.encode(said).length;
-        if (split || lines.length >= Summaries.most || used + bytes > maxBytes) flush();
-        if (lines.isEmpty) first = i;
-        last = i;
-        lines.add(split ? (at: l.at, who: l.who, mine: l.mine, text: l.text.substring(from, from += piece.letters)) : l);
-        input.add(said);
-        used += bytes + 1;
-        if (split) flush();
+    final media = {..._mediaLabels, for (final label in _mediaLabels) label.t};
+    final parts = core.recapWeek(
+      [for (final l in source) (mine: l.mine, who: l.who, text: l.text)],
+      [for (final l in source) media.contains(l.text.trim())],
+    );
+    var offset = 0;
+    return parts.map((part) {
+      final lines = source.sublist(part.first, part.last + 1);
+      if (part.letters > 0) {
+        final l = lines.single;
+        final end = offset + part.letters;
+        lines[0] = (at: l.at, who: l.who, mine: l.mine, text: l.text.substring(offset, end));
+        offset = end == l.text.length ? 0 : end;
       }
-    }
-    flush();
-    return batches;
+      return WeekBatch(part.first, part.last, lines, part.text, part.worth);
+    }).toList();
   }
 }
 
@@ -347,7 +311,7 @@ class _WeekSources {
     final voice = Voice.instance;
     final seen = <String>{};
     void space(VoiceChannel v, Circle? circle) {
-      if (!v.hangout || !seen.add(v.seed) || voice.archived(v)) return;
+      if (!seen.add(v.seed) || !RecapAccess.space(v)) return;
       final me = voice.heldHangout(v)?.me;
       final lines = <TldrLine>[];
       for (final m in voice.messagesIn(v)) {
@@ -413,8 +377,7 @@ class _WeekSources {
       for (final c in page.items) {
         if (!active()) return;
         if (!seen.add(c.id) ||
-            c.archived ||
-            c.blocked ||
+            !RecapAccess.text(c) ||
             c.date.isBefore(from) ||
             (c.people.length == 1 && Buddies.instance.isBlockedAddress(c.people.single.address))) {
           continue;
@@ -479,12 +442,7 @@ class _WeekSources {
     final helper = n is AccountHelper && n.workspaceMessaging ? n : null;
     final locations = <String, String>{};
     bool allowed(InboxChat c) =>
-        !c.service &&
-        scamOf(c) == null &&
-        !n.isBlocked(c.id) &&
-        !n.heldIds.contains(c.id) &&
-        !n.localList('deleted').contains(c.id) &&
-        !n.localList('archived').contains(c.id) &&
+        RecapAccess.linked(n, c) &&
         (helper?.recapAllowed(c.id) ?? true);
     Future<bool> directory(String? team) async {
       try {

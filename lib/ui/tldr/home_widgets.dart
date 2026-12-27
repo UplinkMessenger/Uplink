@@ -19,8 +19,7 @@ class HomeWidgets with WidgetsBindingObserver {
     Set<String> kinds, {
     Map<String, ValueChanged<BuildContext>>? actions,
   }) async {
-    final sheet = _WidgetSheet(day, kinds);
-    await sheet.collect();
+    final sheet = await _launcher(day, kinds);
     actions?.addAll(sheet.actions);
     return sheet.data;
   }
@@ -142,11 +141,11 @@ class HomeWidgets with WidgetsBindingObserver {
         final day = _day!;
         final generation = _generation;
         if (day.reading || AppLock.instance.locked || !_previews) continue;
-        final sheet = _WidgetSheet(day, _installed);
-        await sheet.collect();
+        final sheet = await _launcher(day, _installed);
         if (_disposed ||
             generation != _generation ||
             day != _day ||
+            !_previews ||
             _owner != FollowedTopics.owner ||
             AppLock.instance.locked) {
           continue;
@@ -207,12 +206,12 @@ class HomeWidgets with WidgetsBindingObserver {
       if (id == 'dashboard') break;
       final day = _day;
       if (day != null && !day.reading && !AppLock.instance.locked) {
-        final sheet = _WidgetSheet(day, _installed);
-        await sheet.collect();
+        final sheet = await _launcher(day, _installed);
         final context = current();
         if (context == null ||
             !context.mounted ||
             _day != day ||
+            !_previews ||
             _owner != FollowedTopics.owner ||
             AppLock.instance.locked) {
           return;
@@ -237,520 +236,205 @@ void _dashboard(BuildContext context) => AppShell.maybeOf(context)?.show(
   showing: 'tldr',
 );
 
-String _shortWidgetText(String text, [int max = 160]) => String.fromCharCodes(
-  text.trim().runes.take(max),
-).replaceAll(RegExp(r'\s+'), ' ');
-
-class _WidgetSheet {
-  _WidgetSheet(this.day, this.kinds);
-  final TldrDay day;
-  final Set<String> kinds;
-  final data = <String, Object>{};
-  final actions = <String, ValueChanged<BuildContext>>{};
+/// Supply device data and tap handlers. Rust generates the public rows and the
+/// opaque tokens. The token-to-action table never leaves the running app.
+Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actions})> _launcher(
+  TldrDay day, Set<String> kinds,
+) async {
   final owner = FollowedTopics.owner;
-  late final layout = TldrLayout.decode(
-    day.app.choice(TldrLayout.preference, ''),
-    fallback: TldrLayout.daily,
-  );
-  TldrOptions options(TldrWidget widget) =>
-      layout.slots.where((s) => s.id == widget).firstOrNull?.options ??
-      const TldrOptions();
-  DashboardFilter filter(TldrWidget widget) =>
-      DashboardFilter(options(widget), day.now);
-  List<DashboardMessage> messages(TldrWidget widget) =>
-      filter(widget).timeline(day.cards);
-
-  String destination(Object key, ValueChanged<BuildContext> callback) {
-    final token = sha256
-        .convert(utf8.encode(jsonEncode([owner, key])))
-        .toString();
-    actions[token] = callback;
-    return token;
-  }
-
-  Map<String, Object> row(
-    String name,
-    String text,
-    String tap, {
-    String network = '',
-    String? photo,
-    DateTime? at,
-    int count = 0,
-  }) => {
-    'name': _shortWidgetText(name, 64),
-    'text': _shortWidgetText(text),
-    'tap': tap,
-    if (network.isNotEmpty) 'network': _shortWidgetText(network, 48),
-    // Only Android contacts are opened by ContentResolver. A remote avatar
-    // or attachment URI from a bridge must not grant filesystem access.
-    if (photo != null && photo.startsWith('content://com.android.contacts/'))
-      'photo': _shortWidgetText(photo, 256),
-    if (at != null) 'at': at.millisecondsSinceEpoch,
-    if (count > 0) 'count': count,
+  final layout = TldrLayout.decode(day.app.choice(TldrLayout.preference, ''));
+  final actions = <String, ValueChanged<BuildContext>>{
+    'dashboard': _dashboard,
+    'messages': (context) => AppShell.maybeOf(context)?.home(),
+    'compose': (context) => AppShell.maybeOf(context)?.compose(),
   };
-
-  Map<String, Object> chat(
-    TldrCard card, {
-    String? text,
-    String? tap,
-    DateTime? at,
-  }) {
-    final source = card.opens;
-    return {
-      ...row(
-        card.title,
-        text ??
-            card.lines.lastOrNull?.text ??
-            (source is InboxChat ? source.snippet : ''),
-        tap ??
-            destination([
-              'chat',
-              card.sourceId,
-            ], (context) => openTldrCard(context, card)),
-        network: card.networkId,
-        at: at ?? card.last,
-        count: card.unread,
-        photo: source is Conversation && card.people.length == 1
-            ? card.people.first.photo
-            : null,
-      ),
-      if (source is Conversation) 'thread': source.id,
-      'kind': card.kind.name,
-    };
+  final handlers = <String, ValueChanged<BuildContext>>{};
+  void tap(List<Object?> key, ValueChanged<BuildContext> handler) => handlers[jsonEncode(key)] = handler;
+  TldrOptions options(TldrWidget widget) => layout.slots.where((s) => s.id == widget).firstOrNull?.options ?? const TldrOptions();
+  List<DashboardMessage> messages(TldrWidget widget) => DashboardFilter(options(widget), day.now).timeline(day.cards);
+  void show(BuildContext context, String name, Iterable<DashboardMessage> items) {
+    if (items.isEmpty) {
+      _dashboard(context);
+    } else {
+      _showMessages(context, name, items.toList(), const TldrOptions());
+    }
   }
 
-  Map<String, Object> event(DashboardMessage m, {DateTime? at}) => {
-    ...chat(
-      m.card,
-      text: m.event.line.text,
-      at: at ?? m.event.line.at,
-      tap: destination([
-        'event',
-        _chatOf(m),
-        m.event.id,
-        m.event.line.at.millisecondsSinceEpoch,
-      ], (context) => _openEvent(context, m)),
-    ),
-    'name': _shortWidgetText(visualTitle(m), 64),
-    'who': _shortWidgetText(m.event.line.who, 40),
-  };
-
-  Future<void> collect() async {
-    actions['dashboard'] = _dashboard;
-    actions['messages'] = (context) => AppShell.maybeOf(context)?.home();
-    actions['compose'] = (context) => AppShell.maybeOf(context)?.compose();
-    final all = day.conversations.toList()
-      ..sort((a, b) => b.last.compareTo(a.last));
-    final unread = all.where((c) => c.missed).toList();
-    if (kinds.contains('unread')) {
-      final included = all.where(filter(TldrWidget.unread).accepts).toList();
-      data['localUnread'] = [
-        for (final c in included)
-          if (c.opens case final Conversation thread)
-            {
-              'thread': thread.id,
-              'name': c.kind.name,
-              'count': c.missed ? 1 : 0,
-            },
-      ];
-      data['unread'] = [
-        for (final k in [TldrKind.dm, TldrKind.chat, TldrKind.circle])
-          row(
-            k.name,
-            '',
-            destination(['unread', k.name], (context) {
-              final items = messages(
-                TldrWidget.unread,
-              ).where((m) => m.card.kind == k && m.card.missed).toList();
-              if (items.isEmpty) {
-                _dashboard(context);
-                return;
-              }
-              _showMessages(context, 'Unread'.t, items, const TldrOptions());
-            }),
-            count: included.where((c) => c.kind == k && c.missed).length,
-          ),
-      ];
-    }
-    if (kinds.contains('chats')) {
-      data['chats'] = all
-          .where(filter(TldrWidget.recent).accepts)
-          .where((c) => c.last.millisecondsSinceEpoch > 0)
-          .take(12)
-          .map(chat)
-          .toList();
-    }
-    if (kinds.contains('people')) {
-      data['people'] = _favoriteCards(
-        all,
-        filter(TldrWidget.favorites),
-      ).take(5).map(chat).toList();
-    }
-    if (kinds.contains('brief')) {
-      final cards = day.cards
-          .where(filter(TldrWidget.brief).accepts)
-          .where((c) => c.missed && c.lines.isNotEmpty)
-          .toList();
-      data['brief'] = [
-        for (final c in cards.take(3))
-          {
-            ...chat(c, text: day.cachedSummary(c) ?? c.lines.last.text),
-            'count': c.count,
-          },
-      ];
-    }
-    if (kinds.contains('replies')) {
-      data['replies'] = needsReply(
-        messages(TldrWidget.needsReply),
-      ).take(12).map(event).toList();
-    }
-    if (kinds.contains('mentions')) {
-      data['mentions'] = [
-        for (final run in mentionRuns(
-          messages(TldrWidget.buriedMentions),
-        ).take(8))
-          {...event(run.chat[run.index]), 'depth': run.index},
-      ];
-    }
-    if (kinds.contains('drafts')) {
-      data['drafts'] = _drafts(all).take(10).toList();
-    }
-    if (kinds.contains('lounge')) {
-      final rooms = _liveRooms(day, includeEmpty: true).toList()
-        ..sort((a, b) => b.people.length.compareTo(a.people.length));
-      data['lounge'] = [
-        for (final room in rooms.take(64))
-          {
-            ...row(
-              room.title,
-              '',
-              destination(['voice', room.id], room.join),
-              count: room.people.length,
-            ),
-            'members': room.people
-                .take(3)
-                .map((p) => _shortWidgetText(p, 32))
-                .toList(),
-          },
-      ];
-    }
-    if (kinds.contains('space') || kinds.contains('map')) _spaces(all);
-    if (kinds.contains('followups')) {
-      final followups = _followUpMessages(
-        day,
-        messages(TldrWidget.followUps),
-        options(TldrWidget.followUps),
-      );
-      data['followups'] = [
-        for (final entry in followups.take(8)) event(entry.m, at: entry.at),
-      ];
-    }
-    if (kinds.contains('next')) {
-      final now = day.now;
-      final plans = <Map<String, Object>>[];
-      final seen = <(String, DateTime)>{};
-      for (final m in messages(TldrWidget.upcoming)) {
-        final line = m.event.line;
-        final at = chatPlanTime(line.text, line.at);
-        if (at != null && at.isAfter(now) && seen.add((_chatOf(m), at))) {
-          plans.add(event(m, at: at));
+  final cards = day.cards;
+  final all = day.conversations.toList();
+  final sync = PortableSync.instance;
+  final spaces = <core.RecapSpace>[];
+  final drafts = <core.RecapDraft>[];
+  final seen = <String>{};
+  final visited = <String>{};
+  for (final card in all) {
+    tap(['chat', card.sourceId], (context) => openTldrCard(context, card));
+    final conversations = <String, VoiceChannel?>{};
+    if (card.opens case final VoiceChannel target) {
+      for (final space in card.circle?.channels ?? [target]) {
+        if (Voice.instance.archived(space) || Snoozed.instance.hides(Snoozed.space(space.room)) ||
+            space.blend && Circles.instance.blends.outOf(space.seed)) {
+          continue;
         }
+        conversations['space:${space.chatRoom}:'] = space;
+        if (!space.hangout || !seen.add(space.room)) continue;
+        spaces.add((room: space.room, name: space.name, source: card.sourceId,
+            unread: Voice.instance.unreadIn(space), place: card.circle?.name ?? 'Space'.t));
+        tap(['space', space.room], (context) => AppShell.maybeOf(context)?.openSpace(space));
       }
-      for (final m in Scheduled.instance.all) {
-        if (m.stuck || !m.when.isAfter(now) || !day.includes(m)) continue;
-        plans.add(
-          row(
-            m.who.isEmpty ? 'Scheduled message'.t : m.who,
-            m.text,
-            destination([
-              'schedule',
-              m.id,
-            ], (context) => showScheduledMessage(context, m)),
-            at: m.when,
-          ),
-        );
-      }
-      plans.sort((a, b) => (a['at'] as int).compareTo(b['at'] as int));
-      data['next'] = plans.take(6).toList();
     }
-    if (kinds.contains('networks')) {
-      final networks = {
-        for (final n in Inbox.instance.networks)
-          if (n.enabled && !n.soon) n.id: n,
-      };
-      data['networks'] = [
-        for (final id in {
-          'uplink',
-          ...networks.keys,
-          if (all.any((c) => c.networkId == 'text')) 'text',
-        })
-          row(
-            networks[id]?.name ?? (id == 'uplink' ? 'Uplink' : 'Texts'),
-            '',
-            destination(['network', id], (context) {
-              final network = networks[id];
-              if (network != null) {
-                ConversationsScreen.wantTab.value = inboxTab(network);
-              } else {
-                final items = messages(
-                  TldrWidget.recent,
-                ).where((m) => m.card.networkId == id).toList();
-                if (items.isEmpty) {
-                  _dashboard(context);
-                  return;
-                }
-                _showMessages(
-                  context,
-                  id == 'uplink' ? 'Uplink' : 'Texts',
-                  items,
-                  const TldrOptions(),
-                );
-              }
-            }),
-            network: id,
-            count: unread.where((c) => c.networkId == id).length,
-          ),
-      ];
+    if (!kinds.contains('drafts')) continue;
+    if (card.opens case final Conversation thread) {
+      if (thread.draft case final text?) {
+        drafts.add((source: card.sourceId, space: null, text: text, chat: null, id: null));
+      }
+      if (thread.groupId case final id?) {
+        conversations[Typing.groupChat(id)] = null;
+      } else if (thread.people.length == 1) {
+        conversations[Typing.friendChat(thread.people.single.address)] = null;
+      }
     }
-    if (kinds.contains('changes')) data['changes'] = await _changes();
-    if (kinds.contains('rewind')) data['rewind'] = await _rewind();
-  }
-
-  Iterable<Map<String, Object>> _drafts(List<TldrCard> cards) sync* {
-    final sync = PortableSync.instance;
-    final visited = <String>{};
-    for (final card in cards.where(filter(TldrWidget.drafts).accepts)) {
-      final thread = card.opens is Conversation
-          ? card.opens as Conversation
-          : null;
-      final saved = thread?.draft;
-      if (saved != null && saved.trim().isNotEmpty) {
-        yield chat(card, text: saved);
-      }
-      if (!sync.enabled(PortableTopic.drafts)) continue;
-      final conversations = <String, VoiceChannel?>{};
-      if (thread != null) {
-        if (thread.groupId case final id?) {
-          conversations[Typing.groupChat(id)] = null;
-        } else if (thread.people.length == 1) {
-          conversations[Typing.friendChat(thread.people.single.address)] = null;
-        }
-      }
-      if (card.opens case final VoiceChannel target) {
-        for (final space in card.circle?.channels ?? [target]) {
-          if (Voice.instance.archived(space) ||
-              Snoozed.instance.hides(Snoozed.space(space.room)) ||
-              space.blend && Circles.instance.blends.outOf(space.seed)) {
-            continue;
+    if (!sync.enabled(PortableTopic.drafts)) continue;
+    for (final entry in conversations.entries) {
+      if (!visited.add(entry.key)) continue;
+      final space = entry.value;
+      for (final copy in sync.draftsFor(entry.key)) {
+        drafts.add((source: card.sourceId, space: space?.name, text: copy.text, chat: entry.key, id: copy.id));
+        tap(['draft', entry.key, copy.id], (context) {
+          if (!sync.draftsFor(entry.key).contains(copy)) return;
+          if (space == null) {
+            openTldrCard(context, card, write: copy.text);
+          } else {
+            ComposerHandoff.put('space:${space.seed}', copy.text);
+            AppShell.maybeOf(context)?.openSpace(space);
           }
-          conversations['space:${space.chatRoom}:'] = space;
-        }
-      }
-      for (final entry in conversations.entries) {
-        if (!visited.add(entry.key)) continue;
-        for (final copy in sync.draftsFor(entry.key)) {
-          if (copy.text == saved) continue;
-          final space = entry.value;
-          final tap = destination(['draft', entry.key, copy.id], (context) {
-            if (!sync.draftsFor(entry.key).contains(copy)) return;
-            if (space != null) {
-              ComposerHandoff.put('space:${space.seed}', copy.text);
-              AppShell.maybeOf(context)?.openSpace(space);
-            } else {
-              openTldrCard(context, card, write: copy.text);
-            }
-          });
-          yield {
-            ...chat(card, text: copy.text, tap: tap),
-            if (space != null) 'name': _shortWidgetText(space.name, 64),
-          };
-        }
+        });
       }
     }
   }
-
-  void _spaces(List<TldrCard> all) {
-    final rows = <Map<String, Object>>[];
-    final map = <Map<String, Object>>[];
-    final seen = <String>{};
-    for (final c in all) {
-      if (c.opens case final VoiceChannel target) {
-        for (final space in c.circle?.channels ?? [target]) {
-          if (!space.hangout ||
-              Voice.instance.archived(space) ||
-              Snoozed.instance.hides(Snoozed.space(space.room)) ||
-              space.blend && Circles.instance.blends.outOf(space.seed) ||
-              !seen.add(space.room)) {
-            continue;
-          }
-          final lines = c.events
-              .where(
-                (e) =>
-                    e.space?.room == space.room ||
-                    e.space == null && target.room == space.room,
-              )
-              .map((e) => e.line)
-              .toList();
-          final targetId = destination([
-            'space',
-            space.room,
-          ], (context) => AppShell.maybeOf(context)?.openSpace(space));
-          final record = {
-            ...row(
-              space.name,
-              c.circle?.name ?? 'Space'.t,
-              targetId,
-              count: Voice.instance.unreadIn(space),
-              at: lines.lastOrNull?.at,
-            ),
-            'lines': [
-              for (final l in lines.reversed.take(2))
-                {
-                  'name': _shortWidgetText(l.who, 32),
-                  'text': _shortWidgetText(l.text, 88),
-                },
-            ],
-          };
-          rows.add(record);
-          if (kinds.contains('map') && lines.isNotEmpty) {
-            map.add({
-              ...record,
-              ..._plot(lines, c.circle == null ? day.cachedSummary(c) : null),
-            });
-          }
-        }
-      } else if (kinds.contains('map') && c.lines.isNotEmpty) {
-        map.add({...chat(c), ..._plot(c.lines, day.cachedSummary(c))});
-      }
+  for (final kind in TldrKind.values) {
+    tap(['unread', kind.name], (context) => show(context, 'Unread'.t,
+        messages(TldrWidget.unread).where((m) => m.card.kind == kind && m.card.missed)));
+  }
+  final rooms = <core.RecapRoom>[];
+  if (kinds.contains('lounge')) {
+    for (final room in _liveRooms(day, includeEmpty: true)) {
+      rooms.add((id: room.id, name: room.title, people: room.people.toList()));
+      tap(['voice', room.id], room.join);
     }
-    rows.sort(
-      (a, b) => ((b['at'] as int?) ?? 0).compareTo((a['at'] as int?) ?? 0),
-    );
-    if (kinds.contains('space')) data['space'] = rows.take(64).toList();
-    if (kinds.contains('map')) data['map'] = map.take(48).toList();
+  }
+  final later = <core.RecapLater>[];
+  if (kinds.contains('next')) {
+    for (final m in Scheduled.instance.all) {
+      if (m.stuck || !day.includes(m)) continue;
+      later.add((id: m.id, who: m.who, text: m.text, at: m.when.millisecondsSinceEpoch));
+      tap(['schedule', m.id], (context) => showScheduledMessage(context, m));
+    }
+  }
+  final networks = <core.RecapNetwork>[];
+  if (kinds.contains('networks')) {
+    final ready = {for (final n in Inbox.instance.networks) if (n.enabled && !n.soon) n.id: n};
+    for (final id in {'uplink', ...ready.keys, if (all.any((c) => c.networkId == 'text')) 'text'}) {
+      final network = ready[id];
+      final name = network?.name ?? (id == 'uplink' ? 'Uplink' : 'Texts');
+      networks.add((id: id, name: name));
+      tap(['network', id], (context) {
+        if (network != null) {
+          ConversationsScreen.wantTab.value = inboxTab(network);
+        } else {
+          show(context, name, messages(TldrWidget.recent).where((m) => m.card.networkId == id));
+        }
+      });
+    }
   }
 
-  Map<String, Object> _plot(List<TldrLine> lines, String? summary) {
-    final slice = lines.reversed.take(32).toList().reversed;
-    return {
-      'summary': _shortWidgetText(summary ?? lines.last.text),
-      'from': slice.first.at.millisecondsSinceEpoch,
-      'bars': [
-        for (final line in slice)
-          [
-            line.text.length.clamp(1, 160),
-            line.mine ? 0 : 1 + line.who.hashCode.abs() % 3,
-          ],
-      ],
-    };
+  void event(DashboardMessage item) {
+    tap(['event', _chatOf(item), item.event.id, item.event.line.at.millisecondsSinceEpoch], (context) => _openEvent(context, item));
   }
-
-  Future<List<Map<String, Object>>> _changes() async {
+  for (final c in cards) {
+    for (final e in c.messages) {
+      event((card: c, event: e));
+    }
+  }
+  final reminders = <core.RecapReminder>[];
+  if (kinds.contains('followups')) {
+    for (final entry in _followUpMessages(day, messages(TldrWidget.followUps), options(TldrWidget.followUps))) {
+      final item = entry.m;
+      event(item);
+      reminders.add((chat: _chatOf(item), message: item.event.id!, at: entry.at.millisecondsSinceEpoch));
+    }
+  }
+  final changes = <core.RecapChanged>[];
+  if (kinds.contains('changes')) {
     final store = FollowedTopics(day.app);
     final topics = store.all.where((t) => t.change != null).take(12).toList();
-    if (!store.active || topics.isEmpty) return [];
-    final allowed = <(String, String, String)>{};
-    for (final m in messages(TldrWidget.planChanges)) {
-      final id = m.event.id;
+    final allowed = <(String, String, String), String>{};
+    for (final item in messages(TldrWidget.planChanges)) {
+      final id = item.event.id;
       if (id == null) continue;
-      if (m.event.space case final s?) {
-        allowed.add(('space', s.chatRoom, id));
-      } else if (m.card.opens case final InboxChat c) {
-        allowed.add((c.network, c.id, id));
-      } else if (m.card.opens case final Conversation c) {
-        allowed.add(('text', '${c.id}', id));
+      if (item.event.space case final space?) {
+        allowed[('space', space.chatRoom, id)] = _chatOf(item);
+      } else if (item.card.opens case final InboxChat c) {
+        allowed[(c.network, c.id, id)] = _chatOf(item);
+      } else if (item.card.opens case final Conversation c) {
+        allowed[('text', '${c.id}', id)] = _chatOf(item);
       }
     }
-    final sources = await store.resolveAll([
-      for (final t in topics)
-        for (final r in t.refs)
-          if (allowed.contains((r.provider, r.chat, r.message))) r,
-    ]);
-    final result = <Map<String, Object>>[];
+    String? source(TopicRef ref) => allowed[(ref.provider, ref.chat, ref.message)];
+    final live = await store.resolveAll([for (final topic in topics) for (final ref in topic.refs) if (source(ref) != null) ref]);
     for (final topic in topics) {
-      final valid = {
-        for (final ref in topic.refs) ref.version: ?sources[ref.id],
-      };
-      final before = valid[topic.change!.earlier],
-          after = valid[topic.change!.later];
-      if (before == null || after == null || !store.active) continue;
-      final tap = destination(['change', after.ref.version], (context) {
+      final resolved = {for (final ref in topic.refs) ref.version: live[ref.id]?.ref};
+      final before = resolved[topic.change!.earlier], after = resolved[topic.change!.later];
+      if (!store.active || before == null || after == null ||
+          before.version != topic.change!.earlier || after.version != topic.change!.later) {
+        continue;
+      }
+      changes.add((topic: topic.name, version: after.version, firstChat: source(before)!, firstId: before.message,
+          lastChat: source(after)!, lastId: after.message));
+      tap(['change', after.version], (context) {
         if (store.active && store.named(topic.name)?.change == topic.change) {
           openFollowedTopics(context, store: store, name: topic.name);
         }
       });
-      result.add({
-        ...row(
-          topic.name,
-          after.words,
-          tap,
-          at: DateTime.fromMillisecondsSinceEpoch(after.ref.at),
-        ),
-        'before': _shortWidgetText(before.words),
-        'who': _shortWidgetText(after.author, 32),
-      });
     }
-    return result;
   }
-
-  Future<List<Map<String, Object>>> _rewind() async {
-    // Playback of an existing transcript does not require recording support.
-    if (owner == null) return [];
-    final kept =
-        CallRecorder.instance.kept
-            .where(
-              (r) =>
-                  r.mixedFrom == null &&
-                  TopicSource.transcriptReader(r) != null,
-            )
-            .toList()
-          ..sort((a, b) => b.at.compareTo(a.at));
+  final calls = <core.RecapCall>[];
+  if (owner != null && kinds.contains('rewind')) {
+    final kept = CallRecorder.instance.kept.where((r) => r.mixedFrom == null && TopicSource.transcriptReader(r) != null).toList()
+      ..sort((a, b) => b.at.compareTo(a.at));
     for (final r in kept.take(6)) {
       final transcript = await CallScribe.instance.readSaved(r);
       final resolve = TopicSource.transcriptReader(r);
-      if (transcript == null ||
-          resolve == null ||
-          !CallRecorder.instance.kept.contains(r)) {
-        continue;
-      }
+      if (transcript == null || resolve == null || !CallRecorder.instance.kept.contains(r)) continue;
       final lines = transcript.lines.where((l) => resolve(l) != null).toList();
       if (lines.isEmpty) continue;
       final marker = r.markers.firstOrNull;
-      final line = marker == null
-          ? lines.last
-          : speakingAt(
-                  lines,
-                  Duration(milliseconds: (marker * 1000).round()),
-                ) ??
-                lines.last;
-      final tap = destination(['call', r.id, line.start.inMilliseconds], (
-        context,
-      ) {
-        if (FollowedTopics.owner == owner &&
-            CallRecorder.instance.kept.contains(r) &&
-            TopicSource.transcriptReader(r) != null) {
-          showRecordingPlayback(context, r, start: line.start);
-        }
-      });
-      return [
-        {
-          ...row(r.space, line.text, tap, at: r.at),
-          'who': _shortWidgetText(line.who, 32),
-          'offset': line.start.inSeconds,
-          'seconds': r.seconds,
-          'levels': [
-            for (var i = 0; i < 40; i++)
-              lines
-                  .where(
-                    (l) =>
-                        l.end.inMilliseconds > i * r.seconds * 25 &&
-                        l.start.inMilliseconds < (i + 1) * r.seconds * 25,
-                  )
-                  .length,
-          ],
-        },
-      ];
+      calls.add((id: r.id, name: r.space, at: r.at.millisecondsSinceEpoch, seconds: r.seconds,
+          mark: marker == null ? null : (marker * 1000).round(),
+          lines: [for (final l in lines) (start: l.start.inMilliseconds, end: l.end.inMilliseconds, who: l.who, text: l.text)]));
+      for (final line in lines) {
+        tap(['call', r.id, line.start.inMilliseconds], (context) {
+          if (FollowedTopics.owner == owner && CallRecorder.instance.kept.contains(r) && TopicSource.transcriptReader(r) != null) {
+            showRecordingPlayback(context, r, start: line.start);
+          }
+        });
+      }
+      break;
     }
-    return [];
   }
+  if (owner != FollowedTopics.owner || AppLock.instance.locked || !day.app.flag('notif_preview')) {
+    return (data: <String, Object>{}, actions: <String, ValueChanged<BuildContext>>{});
+  }
+  final now = day.now;
+  final sheet = core.recapSheet(
+    owner: owner, now: now.millisecondsSinceEpoch, offset: now.timeZoneOffset.inMilliseconds, layout: layout.encode(),
+    kinds: kinds.toList(), cards: [for (final c in cards) c.inCore(summary: day.cachedSummary(c))],
+    quiet: [for (final c in all) if (!cards.contains(c)) c.inCore()], drafts: drafts, spaces: spaces, rooms: rooms,
+    later: later, reminders: reminders, changes: changes, calls: calls, networks: networks,
+    scheduled: 'Scheduled message'.t, thread: 'Open thread'.t,
+  );
+  for (final entry in (jsonDecode(sheet.actions) as Map<String, dynamic>).entries) {
+    if (handlers[jsonEncode(entry.value)] case final handler?) actions[entry.key] = handler;
+  }
+  return (data: (jsonDecode(sheet.data) as Map).cast<String, Object>(), actions: actions);
 }

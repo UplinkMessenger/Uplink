@@ -1,3 +1,5 @@
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../platform_info.dart';
 import '../voice/spotify_app.dart' show MacSpotify, SpotifyChannel;
 import '../voice/spotify_deck.dart' show SpotifyNow;
@@ -53,13 +55,5 @@ class MusicSense {
     return null;
   }
 
-  /// Parts of a Windows app's id, lower case, that are a music player's: its program's file, or its Store package's.
-  static const _players = ['spotify', 'deezer', 'applemusic', 'tidal', 'amazon music', 'amazonmusic', 'zunemusic', 'foobar2000', 'musicbee', 'aimp', 'winamp', 'itunes', 'cider', 'qobuz', 'soundcloud', 'pandora', 'youtubemusic', 'youtube music'];
-
-  /// Whether [id], a media session's app (its program's file or its Store package and app), is a music player's.
-  static bool isMusicApp(Object? id) {
-    if (id is! String || id.isEmpty || id.length > 200) return false;
-    final s = id.toLowerCase();
-    return _players.any(s.contains);
-  }
+  static bool isMusicApp(Object? id) => id is String && core.gamePlayer(id);
 }

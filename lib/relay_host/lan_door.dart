@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// What stands in front of the local network's door of a relay hosted from the app (relay_host_io.dart), between the
 /// listening socket and dart:io's HttpServer: every connection counted as it is taken, for its address and in all, and
 /// one past either closed at once; and a connection that hasn't finished its request ([through]) in [wait] closed.
@@ -53,7 +55,7 @@ class LanDoor extends Stream<Socket> implements ServerSocket {
     final s = _byEnd[_end(address, port)];
     if (s == null || s.isThrough) return true;
     final already = _open.where((o) => o.isThrough && o.from == address.address).length;
-    if (already >= eachThrough) {
+    if (!core.hostingAdmit(local: true, open: already, most: eachThrough, mine: already, each: eachThrough)) {
       // Answered and closed by whoever asked (relay_host_io.dart), not destroyed: the far end is told why. It is no
       // longer timed: the answer goes at once.
       turnedAway++;
@@ -81,7 +83,7 @@ class LanDoor extends Stream<Socket> implements ServerSocket {
     } catch (_) {
       atOkAddress = false;
     }
-    if (_open.length >= most || mine >= each || !atOkAddress) {
+    if (!core.hostingAdmit(local: atOkAddress, open: _open.length, most: most, mine: mine, each: each)) {
       turnedAway++;
       raw.destroy();
       return null;

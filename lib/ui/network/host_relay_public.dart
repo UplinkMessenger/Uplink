@@ -5,12 +5,14 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../relay_host/hosting.dart';
 import '../../relay_host/public_share.dart';
+import 'host_relay.dart' show sizeWords;
 
 /// The switch: shared or not. Kept in limits.json as `"public"`.
 Widget publicShareRow(bool on, ValueChanged<bool> onChanged) => SettingRow(
@@ -29,13 +31,10 @@ String publicShareState(PublicShareView v) => switch (v.state) {
       _ => 'Not linked yet'.t,
     };
 
-String _waitWords(Duration d) => d.inHours >= 1 ? '{n} h'.tf({'n': d.inHours}) : '{n} min'.tf({'n': d.inMinutes < 1 ? 1 : d.inMinutes});
-
-String _size(int bytes) => bytes >= 1 << 30
-    ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
-    : bytes >= 1 << 20
-    ? '${(bytes / (1 << 20)).toStringAsFixed(1)} MB'
-    : '${(bytes / 1024).ceil()} KB';
+String _waitWords(Duration d) {
+  final wait = core.hostingAge(d.inMilliseconds, true);
+  return wait.unit == core.HostingUnit.hours ? '{n} h'.tf({'n': wait.count}) : '{n} min'.tf({'n': wait.count});
+}
 
 /// The dashboard's line for the share: how it stands and what it keeps for everyone. Never who: nothing it keeps has a
 /// name it can read.
@@ -48,14 +47,14 @@ class PublicShareLine extends StatelessWidget {
         key: const ValueKey('host-public-line'),
         icon: const AppIcon(Lucide.users, size: 18),
         label: 'Everyone on Uplink',
-        hint: Text('{state} · {size} kept for everyone'.tf({'state': publicShareState(view), 'size': _size(view.bytes)})),
+        hint: Text('{state} · {size} kept for everyone'.tf({'state': publicShareState(view), 'size': sizeWords(view.bytes, binary: true)})),
       );
 }
 
 /// The section for a running relay that can share ([PublicSharing]): the switch, and its line while shared. Nothing for
 /// one that can't, or isn't on.
 List<Widget> publicShareSections(RelayHosting host) {
-  if (host is! PublicSharing || !host.on) return const [];
+  if (!core.hostingSharing(host.on, host is PublicSharing)) return const [];
   final share = host as PublicSharing;
   return [
     PaneSection(

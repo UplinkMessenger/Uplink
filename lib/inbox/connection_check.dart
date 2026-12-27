@@ -15,9 +15,11 @@ import 'dart:async';
 import 'dart:io' show InternetAddressType, NetworkInterface;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app/app_seen.dart';
 import 'inbox_network.dart';
+import 'sign_in_help.dart';
 
 /// How a network's connection stands. [none] where it is not signed in, or has no way to say.
 enum LinkState {
@@ -43,54 +45,34 @@ enum LinkState {
   held,
 }
 
-/// What is known of one network's connection.
-class _Link {
-  bool? up;
-  LinkAnswer? answer;
-  DateTime? checked, byHand, lostAt, begun;
-  int begins = 0;
-  bool wasUp = false;
-  Future<void>? asking;
-}
-
+/// The app owns the actual connections. The core decides which to ask, how long to wait,
+/// what to show on the screen, and when a reconnect is appropriate.
 class ConnectionCheck extends ChangeNotifier {
-  ConnectionCheck({DateTime Function()? now, Future<bool> Function()? online})
-      : _now = now ?? DateTime.now,
-        _online = online ?? _hasNetwork;
+  ConnectionCheck({DateTime Function()? now, Future<bool> Function()? online, SignInHelp? help})
+      : _help = help ?? SignInHelp(now: now),
+        _online = online ?? _hasNetwork {
+    _help.connection = _handle;
+    _help.changed = _apply;
+  }
 
-  static ConnectionCheck instance = ConnectionCheck();
-
-  final DateTime Function() _now;
+  static ConnectionCheck instance = ConnectionCheck(help: SignInHelp.app);
+  final SignInHelp _help;
   final Future<bool> Function() _online;
-  final Map<InboxNetwork, _Link> _links = {};
+  final _keys = Expando<String>();
+  int _counter = 0;
+  String _id(InboxNetwork n) => _keys[n] ??= '${++_counter}';
+  Map<String, InboxNetwork> _live = {};
+  Map<String, core.HelpLink> _links = {};
+  final _sleep = <String, Future<void>>{};
+  final _pending = <String, Completer<void>>{};
   List<InboxNetwork> Function() _networks = () => const [];
-  PacedTimer? _timer;
-  DateTime? _looked;
   Listenable? _changes;
-  bool _offline = false, _disposed = false;
+  bool _disposed = false;
 
-  /// The app was put away since the last look, so the looks came at [_lookAway]'s pace.
-  bool _wasAway = false;
-
-  /// How often each network is asked: while the app can be seen, and while it can't. One whose connection is down, or
-  /// that gave no answer, is asked at every look.
   static const every = Duration(minutes: 5), everyAway = Duration(minutes: 15);
-
-  /// How often it is looked at which are due.
-  static const _look = Duration(minutes: 1), _lookAway = Duration(minutes: 5);
-
-  /// How long a check may take, and how soon after one of their own the person may have another.
-  static const _wait = Duration(seconds: 45), _again = Duration(seconds: 10);
-
-  /// Down this long is no longer a moment.
   static const longer = Duration(minutes: 3);
+  static Duration beginAfter(int begins) => Duration(milliseconds: core.signInWait(begins));
 
-  /// How long a connection is down before it is begun afresh, once its own tries have had their time (five minutes
-  /// apart, at the longest); then after thirty minutes more, and every hour. Services mind an app that keeps knocking.
-  static Duration beginAfter(int begins) => switch (begins) { 0 => const Duration(minutes: 10), 1 => const Duration(minutes: 30), _ => const Duration(hours: 1) };
-
-  /// Begins looking after [networks]. [changes] tells of one signed in to, which is asked at once, and of one signed out
-  /// of: with none signed in to, nothing ticks.
   void follow(List<InboxNetwork> Function() networks, {Listenable? changes}) {
     _networks = networks;
     _changes?.removeListener(_changed);
@@ -98,179 +80,112 @@ class ConnectionCheck extends ChangeNotifier {
     AppSeen.now
       ..removeListener(_seen)
       ..addListener(_seen);
-    _pace();
+    _help.networks = () {
+      _live = {for (final n in shown) _id(n): n};
+      return _live.keys.toList();
+    };
+    unawaited(_help.step(core.HelpEvent.follow, yes: AppSeen.now.value));
   }
 
-  void _pace() {
-    if (shown.isNotEmpty == (_timer != null)) return;
-    if (_timer case final timer?) {
-      timer.cancel();
-      _timer = null;
-    } else {
-      _looked = _now();
-      _timer = PacedTimer(_look, _lookAway, () => unawaited(look()));
-    }
-  }
+  void _seen() => unawaited(_help.step(core.HelpEvent.seen, yes: AppSeen.now.value));
+  void _changed() => unawaited(_help.step(core.HelpEvent.signedIn));
 
-  void _seen() {
-    if (!AppSeen.now.value) _wasAway = true;
-  }
-
-  void _changed() {
-    _links.removeWhere((n, _) => !_can(n));
-    _pace();
-    for (final n in shown) {
-      final l = _of(n);
-      if (l.checked == null && l.asking == null) scheduleMicrotask(() => unawaited(check(n)));
-    }
-  }
-
-  /// The networks whose connection can be shown: signed in to, and able to say.
   List<InboxNetwork> get shown => [for (final n in _networks()) if (_can(n)) n];
-
   static bool _can(InboxNetwork n) => !n.soon && n.state == InboxState.ready && n.canPing;
 
-  /// Looks at every network, and asks those that are due.
   @visibleForTesting
-  Future<void> look() async {
-    final now = _now();
-    final gap = now.difference(_looked ?? now);
-    _looked = now;
-    _links.removeWhere((n, _) => !_can(n));
-    final seen = AppSeen.now.value;
-    final slept = gap > (seen && !_wasAway ? _look : _lookAway) + const Duration(minutes: 2);
-    _wasAway = !seen;
-    await Future.wait([
-      for (final n in shown)
-        () async {
-          if (slept) await _quietly(n.afterSleep);
-          final l = _of(n);
-          final due = slept || l.up != true || l.answer?.answered == false || l.checked == null || now.difference(l.checked!) >= (seen ? every : everyAway);
-          if (due) await _ask(n);
-          await _mend(n);
-        }(),
-    ]);
-  }
+  Future<void> look() => _help.step(core.HelpEvent.look);
 
-  /// Asks every network now: [byHand] where the person asked, and each service itself is asked where it can be. Those
-  /// asked a moment ago are not asked again.
   Future<void> checkAll({bool byHand = false}) => Future.wait([for (final n in shown) check(n, byHand: byHand)]);
 
-  /// The same for one.
   Future<void> check(InboxNetwork n, {bool byHand = false}) async {
-    if (!_can(n)) return;
-    final l = _of(n), now = _now();
-    final last = byHand ? l.byHand : l.checked;
-    if (last != null && now.difference(last) < (byHand ? _again : _look)) return;
-    if (byHand) l.byHand = now;
-    await _ask(n, byHand: byHand);
+    if (!_can(n) || _disposed) return;
+    final id = _id(n);
+    _live[id] = n;
+    await _help.step(core.HelpEvent.check, id: id, yes: byHand);
+    await _pending[id]?.future;
   }
 
-  Future<void> _ask(InboxNetwork n, {bool byHand = false}) {
-    final l = _of(n);
-    return l.asking ??= () async {
-      _tell();
-      LinkAnswer? a;
-      try {
-        a = await n.ping(now: byHand).timeout(_wait);
-      } catch (_) {
-        // Its helper isn't running, or gives no answer: no connection to speak of.
-      }
-      // Signed out of meanwhile, or in to another account: what was asked says nothing now.
-      if (!identical(_links[n], l) || !_can(n)) return;
-      l.answer = a ?? LinkAnswer(connected: false, answered: false, heard: l.answer?.heard);
-      l.checked = _now();
-      _set(l, l.answer!.connected);
-      if (l.up != true || !l.answer!.answered) {
-        _offline = !await _online();
-        if (_offline) _notDown();
-      }
-    }()
-        .whenComplete(() {
-      l.asking = null;
-      _tell();
-    });
-  }
-
-  /// The network says that its connection came up, or went, by itself.
   void said(InboxNetwork n, bool up) {
-    final l = _of(n);
-    if (l.up == up && (!up || l.answer?.answered != false)) return;
-    _set(l, up);
-    // Up again is an answer; what an earlier check said no longer stands.
-    if (up) l.answer = LinkAnswer(connected: true, answered: true, heard: _now());
-    _tell();
+    if (_disposed) return;
+    final id = _id(n);
+    _live[id] = n;
+    unawaited(_help.step(core.HelpEvent.said, id: id, yes: up));
   }
 
-  /// Signed out of [n]: what was known of its connection was that account's.
   void forget(InboxNetwork n) {
-    if (_links.remove(n) != null) _tell();
+    if (_disposed) return;
+    final id = _id(n);
+    unawaited(_help.step(core.HelpEvent.forget, id: id));
+    _live.remove(id);
+    _keys[n] = null;
   }
 
-  /// With no network there is nothing any of them could have done: how long each has been down is counted from the end of
-  /// that, or all would be begun afresh as the network is back, over their own tries.
-  void _notDown() {
-    for (final l in _links.values.where((l) => l.lostAt != null)) {
-      l
-        ..lostAt = _now()
-        ..begun = null
-        ..begins = 0;
+  void _apply(List<core.HelpLink> links) {
+    _links = {for (final link in links) link.id: link};
+    // A timeout or sign-out ends the wait even if the device never returns.
+    for (final id in _pending.keys.toList()) {
+      if (_links[id]?.checking != true) _pending.remove(id)!.complete();
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _handle(core.HelpJob job, core.HelpStep result) async {
+    final id = job.id;
+    final n = _live[id];
+    if (n == null || _disposed) return;
+    switch (job.task) {
+      case core.HelpTask.slept:
+        final waking = _sleep[id] = _quietly(n.afterSleep);
+        await waking;
+        if (identical(_sleep[id], waking)) _sleep.remove(id);
+      case core.HelpTask.ping:
+        final pending = _pending[id] = Completer<void>();
+        unawaited(_ping(n, job, pending));
+        await pending.future;
+      case core.HelpTask.reconnect:
+        await _quietly(() async {
+          if (_can(n) && await n.reconnect() && !_disposed && identical(_live[id], n)) {
+            await _help.step(core.HelpEvent.begun, id: id);
+          }
+        });
+      default:
+        break;
     }
   }
 
-  void _set(_Link l, bool up) {
-    l.up = up;
-    if (up) {
-      l
-        ..lostAt = null
-        ..begun = null
-        ..begins = 0
-        ..wasUp = true;
-      _offline = false;
-    } else {
-      l.lostAt ??= _now();
+  Future<void> _ping(InboxNetwork n, core.HelpJob job, Completer<void> pending) async {
+    bool current() => !_disposed && identical(_pending[job.id], pending) && identical(_live[job.id], n) && _can(n);
+    if (_sleep[job.id] case final waking?) await waking;
+    if (!current()) return;
+    LinkAnswer? answer;
+    try {
+      answer = await n.ping(now: job.manual);
+    } catch (_) {
+      // A helper that has stopped has no answer.
     }
+    if (!current()) return;
+    final online = (answer != null && answer.connected && answer.answered) || await _online();
+    if (current()) await _help.step(core.HelpEvent.answered, number: job.number, yes: online, answer: answer?.value);
   }
 
-  /// Begins [n]'s connection afresh where it has been down too long for its own tries to mend it.
-  Future<void> _mend(InboxNetwork n) async {
-    final l = _of(n);
-    final lost = l.lostAt;
-    if (l.up != false || lost == null || l.answer?.held != null || _offline || !_can(n)) return;
-    final now = _now();
-    if (now.difference(l.begun ?? lost) < beginAfter(l.begins)) return;
-    // One that had better not be, with a message on its way say, is asked again at the next look.
-    var begun = false;
-    await _quietly(() async => begun = await n.reconnect());
-    if (!begun) return;
-    l
-      ..begun = now
-      ..begins += 1;
-  }
-
-  /// How [n]'s connection stands.
   LinkState stateOf(InboxNetwork n) {
     if (!_can(n)) return LinkState.none;
-    final l = _links[n];
-    if (l == null || l.up == null) return LinkState.connecting;
-    if (l.answer?.held != null && l.up != true) return LinkState.held;
-    if (l.up == true && l.answer?.answered != false) return LinkState.up;
-    if (_offline) return LinkState.offline;
-    if (l.up == true) return LinkState.silent;
-    if (_now().difference(l.lostAt ?? _now()) >= longer) return LinkState.down;
-    return l.wasUp ? LinkState.lost : LinkState.connecting;
+    final link = _links[_id(n)];
+    return link == null ? LinkState.connecting : LinkState.values[link.standing];
   }
 
-  /// What the last check of [n] said; null before the first.
-  LinkAnswer? answerOf(InboxNetwork n) => _links[n]?.answer;
+  LinkAnswer? answerOf(InboxNetwork n) {
+    final answer = _links[_id(n)]?.answer;
+    return answer == null ? null : LinkAnswer.fromCore(answer);
+  }
 
-  /// When [n] was last asked; null before the first.
-  DateTime? checkedAt(InboxNetwork n) => _links[n]?.checked;
+  DateTime? checkedAt(InboxNetwork n) {
+    final at = _links[_id(n)]?.checked;
+    return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+  }
 
-  /// Whether [n] is being asked now, or any is.
-  bool checking([InboxNetwork? n]) => n == null ? _links.values.any((l) => l.asking != null) : _links[n]?.asking != null;
-
-  _Link _of(InboxNetwork n) => _links.putIfAbsent(n, _Link.new);
+  bool checking([InboxNetwork? n]) => n == null ? _links.values.any((l) => l.checking) : _links[_id(n)]?.checking == true;
 
   static Future<void> _quietly(Future<void> Function() work) async {
     try {
@@ -278,15 +193,9 @@ class ConnectionCheck extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// What a VPN, a virtual machine or a container leaves in place with no network behind it.
-  static final _notANetwork = RegExp(r'^(utun|tun\d|tap\d|wg\d|bridge\d|vmnet|vmenet|vboxnet|virbr|docker|br-|veth[0-9a-f]|awdl|llw)|^vEthernet \((WSL|Default Switch)|VirtualBox|VMware');
-
-  /// Whether [names] are of networks this device could reach a service over.
   @visibleForTesting
-  static bool anyNetwork(Iterable<String> names) => names.any((n) => !_notANetwork.hasMatch(n));
+  static bool anyNetwork(Iterable<String> names) => core.signInNetwork(names.toList());
 
-  /// Whether this device has an address of its own on any network. Nothing is sent to find out. Taken to be so where it
-  /// can't be told.
   static Future<bool> _hasNetwork() async {
     try {
       final all = await NetworkInterface.list(includeLoopback: false, includeLinkLocal: false).timeout(const Duration(seconds: 5));
@@ -299,17 +208,19 @@ class ConnectionCheck extends ChangeNotifier {
     }
   }
 
-  void _tell() {
-    if (!_disposed) notifyListeners();
-  }
-
   @override
   void dispose() {
     _disposed = true;
     _changes?.removeListener(_changed);
     AppSeen.now.removeListener(_seen);
-    _timer?.cancel();
-    _timer = null;
+    _help.networks = null;
+    _help.connection = null;
+    _help.changed = null;
+    if (!identical(_help, SignInHelp.app)) _help.dispose();
+    for (final pending in _pending.values) {
+      pending.complete();
+    }
+    _pending.clear();
     super.dispose();
   }
 }

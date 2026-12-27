@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../inbox/office_flutter.dart' show GoogleChatConnection;
-import '../../inbox/inbox.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
@@ -35,13 +35,13 @@ class _GoogleChatSignInScreenState extends State<GoogleChatSignInScreen> {
   void dispose() {
     widget.network.removeListener(_changed);
     // Left without finishing: stop listening for the browser.
-    if (widget.network.state == InboxState.signingIn) widget.network.cancel();
+    if (core.loginWindow(widget.network.state.name, true).cancel) widget.network.cancel();
     super.dispose();
   }
 
   /// The sign-in this screen started went through: says so and leaves.
   void _changed() {
-    if (!mounted || _page == null || widget.network.state != InboxState.ready) return;
+    if (!mounted || !core.loginWindow(widget.network.state.name, _page != null).leave) return;
     _page = null;
     toast(context, 'Signed in to Google Chat as ${widget.network.account}');
     SignInWindow.leave(context);
@@ -66,7 +66,8 @@ class _GoogleChatSignInScreenState extends State<GoogleChatSignInScreen> {
     return ListenableBuilder(
       listenable: n,
       builder: (context, _) {
-        final waiting = n.state == InboxState.signingIn && _page != null;
+        final window = core.loginWindow(n.state.name, _page != null);
+        final waiting = window.waiting;
         return SignInWindow(
           network: n,
           title: 'Sign in to Google Chat',
@@ -78,7 +79,7 @@ class _GoogleChatSignInScreenState extends State<GoogleChatSignInScreen> {
                   : 'Google Chat works here with Google Workspace accounts (work or school), not personal Gmail accounts. Google\'s own page opens in your browser to let Uplink read and send your chats. Your organisation\'s admin may need to allow Uplink first.'),
               footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
               children: [
-                if (n.state == InboxState.unavailable)
+                if (window.unavailable)
                   const SettingRow(label: 'Not available in this build', disabled: true)
                 else if (!waiting)
                   SettingRow(icon: AppIcon(Lucide.arrowRight, size: 18), label: 'Sign in with Google', onPress: _begin)

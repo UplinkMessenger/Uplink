@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory;
+import 'package:uplink_core/uplink_core.dart' show HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory;
 
 import '../app_state.dart';
 import '../chat/kept_lists.dart';
@@ -29,6 +29,29 @@ final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
 @immutable
 class LinkAnswer {
   const LinkAnswer({required this.connected, required this.answered, this.heard, this.took, this.held, this.phoneIdle = false, this.out = const []});
+
+  /// As a helper answers `ping` (native/bridges/ACCOUNT_HELPERS.md); [status] is what one from before `ping` says.
+  factory LinkAnswer.of(Map<Object?, Object?> m, {bool status = false}) => LinkAnswer.fromCore(signInAnswer(jsonEncode(m), status));
+
+  factory LinkAnswer.fromCore(HelpAnswer a) => LinkAnswer(
+        connected: a.connected,
+        answered: a.answered,
+        heard: a.heard == null ? null : DateTime.fromMillisecondsSinceEpoch(a.heard!),
+        took: a.took == null ? null : Duration(milliseconds: a.took!),
+        held: a.held,
+        phoneIdle: a.phoneIdle,
+        out: a.out,
+      );
+
+  HelpAnswer get value => (
+        connected: connected,
+        answered: answered,
+        heard: heard?.millisecondsSinceEpoch,
+        took: took?.inMilliseconds,
+        held: held,
+        phoneIdle: phoneIdle,
+        out: out,
+      );
 
   /// The live connection is up; the service answered lately, by any road.
   final bool connected, answered;

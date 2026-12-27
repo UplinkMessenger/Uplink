@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' show min;
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Why an update did not come, in words for the person.
 class UpdateProblem implements Exception {
@@ -11,7 +12,6 @@ class UpdateProblem implements Exception {
   String toString() => words;
 }
 
-const _blockSize = 4 << 20;
 const _requestTimeout = Duration(seconds: 20);
 const _readTimeout = Duration(seconds: 60);
 
@@ -24,6 +24,7 @@ Future<void> downloadUpdate({
   required File file,
   required void Function(int) onProgress,
   bool allowRanges = true,
+  core.UpdatePlan? partial,
 }) async {
   Future<HttpClientResponse> get({int? start, int? end, String? validator}) async {
     final request = await client.getUrl(url).timeout(_requestTimeout);
@@ -35,7 +36,10 @@ Future<void> downloadUpdate({
     return request.close().timeout(_requestTimeout);
   }
 
-  var got = 0;
+  final plan = partial ?? core.updateDownload(bytes, allowRanges);
+  if (plan == null) throw const UpdateProblem('The download size is out of bounds');
+  var got = plan.reused;
+  if (plan.incremental) onProgress(got);
   Future<void> writeWhole(HttpClientResponse response) async {
     if (response.statusCode != HttpStatus.ok) {
       await response.listen(null).cancel();
@@ -56,28 +60,44 @@ Future<void> downloadUpdate({
     if (received != bytes) throw const UpdateProblem('The download stopped before it was whole');
   }
 
-  bool matchesRange(HttpClientResponse response, int start, int end) {
-    final ranges = response.headers[HttpHeaders.contentRangeHeader];
-    return response.statusCode == HttpStatus.partialContent && ranges != null && ranges.length == 1 && ranges.single == 'bytes $start-$end/$bytes';
+  core.UpdateResponse responseTo(HttpClientResponse response, core.UpdateRange interval, {bool first = false}) {
+    final headers = response.headers[HttpHeaders.contentRangeHeader];
+    return core.updateResponse(
+      status: response.statusCode,
+      content: headers != null && headers.length == 1 ? headers.single : null,
+      interval: interval,
+      bytes: bytes,
+      first: first,
+      incremental: plan.incremental,
+    );
   }
 
-  if (!allowRanges || bytes < 2 * _blockSize) return writeWhole(await get());
-  // Probe before starting parallel workers. A server ignoring Range sends
-  // the whole file in this very response, so reuse it.
-  final first = await get(start: 0, end: _blockSize - 1);
-  if (first.statusCode == HttpStatus.requestedRangeNotSatisfiable ||
-      (first.statusCode == HttpStatus.partialContent && !matchesRange(first, 0, _blockSize - 1))) {
-    await first.listen(null).cancel();
-    return writeWhole(await get());
+  Future<void> startOver() async {
+    if (plan.incremental) throw const UpdateProblem('The server returned the wrong part of the update');
+    await writeWhole(await get());
   }
-  if (first.statusCode != HttpStatus.partialContent) return writeWhole(first);
+
+  final ranges = plan.ranges;
+  if (ranges.isEmpty) {
+    if (!plan.incremental) await writeWhole(await get());
+    return;
+  }
+
+  // Reuse a probe that returned the entire file only for a full download.
+  final first = await get(start: ranges.first.start, end: ranges.first.end);
+  final answer = responseTo(first, ranges.first, first: true);
+  if (answer == core.UpdateResponse.useResponse) return writeWhole(first);
+  if (answer != core.UpdateResponse.accept) {
+    await first.listen(null).cancel();
+    return startOver();
+  }
 
   final etag = first.headers.value(HttpHeaders.etagHeader);
   final validator = etag != null && etag.startsWith('"') ? etag : null;
 
   // Keep one file handle across platforms. Serialize each seek with its write
   // while all four HTTP streams can keep receiving data independently.
-  final out = await file.open(mode: FileMode.writeOnly);
+  final out = await file.open(mode: plan.incremental ? FileMode.writeOnlyAppend : FileMode.writeOnly);
   var pending = Future<void>.value();
   Future<void> writeAt(int offset, List<int> chunk) {
     pending = pending.then((_) async {
@@ -88,13 +108,13 @@ Future<void> downloadUpdate({
   }
 
   var rejected = false;
-  Future<void> fetchBlock(int start) async {
-    final end = min(start + _blockSize, bytes) - 1;
-    var offset = start;
+  Future<void> fetchBlock(int index) async {
+    final end = ranges[index].end;
+    var offset = ranges[index].start;
     for (var attempt = 0; offset <= end; attempt++) {
       try {
-        final response = start == 0 && attempt == 0 ? first : await get(start: offset, end: end, validator: validator);
-        if (rejected || !matchesRange(response, offset, end)) {
+        final response = index == 0 && attempt == 0 ? first : await get(start: offset, end: end, validator: validator);
+        if (rejected || responseTo(response, (start: offset, end: end)) != core.UpdateResponse.accept) {
           rejected = true;
           await response.listen(null).cancel();
           return;
@@ -114,8 +134,9 @@ Future<void> downloadUpdate({
       } catch (e) {
         // Retry an interrupted block once, requesting only its missing tail.
         final interrupted = e is HttpException || e is SocketException || e is TimeoutException;
-        if (!interrupted) rethrow;
-        if (rejected || attempt != 0 || offset > end) {
+        final action = core.updateInterrupted(offset: offset, end: end, attempt: attempt, interrupted: interrupted, rejected: rejected);
+        if (action == core.UpdateResponse.fail) rethrow;
+        if (action != core.UpdateResponse.retryTail) {
           rejected = true;
           return;
         }
@@ -127,10 +148,8 @@ Future<void> downloadUpdate({
   var next = 0;
   Future<void> worker() async {
     try {
-      while (!rejected && next < bytes) {
-        final start = next;
-        next += _blockSize;
-        await fetchBlock(start);
+      while (!rejected && next < ranges.length) {
+        await fetchBlock(next++);
       }
     } catch (_) {
       // Cancel other requests. Future.wait lets pending writes finish.
@@ -139,13 +158,13 @@ Future<void> downloadUpdate({
     }
   }
 
-  final count = min(4, (bytes + _blockSize - 1) ~/ _blockSize);
   try {
-    await Future.wait(List.generate(count, (_) => worker()));
+    await Future.wait(List.generate(plan.workers, (_) => worker()));
+    if (plan.incremental) await out.flush();
   } finally {
     await out.close();
   }
   // All writes have settled. Truncate the partial before writing the one
   // plain response, even when the bad range came after a successful probe.
-  if (rejected) await writeWhole(await get());
+  if (rejected) await startOver();
 }

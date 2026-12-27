@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../net/net.dart';
 import 'hosting.dart';
@@ -68,16 +69,9 @@ class RemoteRelays extends ChangeNotifier {
   /// What carries the requests (lib/relay_host/hub_manage_link.dart): through the official relay the relay dialled.
   RelayManageLink? link = makeManageLink();
 
-  List<PairedRelay> get all {
-    try {
-      return [
-        for (final j in jsonDecode(_read(key)) as List)
-          if (j is Map && j['relay'] is String && j['label'] is String) PairedRelay(relay: j['relay'] as String, label: j['label'] as String, via: j['via'] is String ? j['via'] as String : ''),
-      ];
-    } catch (_) {
-      return const [];
-    }
-  }
+  List<PairedRelay> get all => [
+    for (final p in core.hostingPeers(_read(key))) PairedRelay(relay: p.relay, label: p.label, via: p.via),
+  ];
 
   /// Pairs with the relay that printed [code]: a problem in words, or null once it is in [all].
   Future<String?> pair(String code) async {
@@ -87,7 +81,7 @@ class RemoteRelays extends ChangeNotifier {
     if (l == null) return noLink;
     try {
       final p = await l.pair(typed);
-      _write(key, jsonEncode([for (final r in all) if (r.relay != p.relay) r.toJson(), PairedRelay(relay: p.relay, label: p.label, via: pairingVia(typed) ?? '').toJson()]));
+      _write(key, core.hostingPeer(raw: _read(key), relay: p.relay, label: p.label, via: pairingVia(typed) ?? ''));
       notifyListeners();
       return null;
     } on RelayManageError catch (e) {
@@ -97,7 +91,7 @@ class RemoteRelays extends ChangeNotifier {
 
   /// Stops managing [relay] from here (the relay keeps running as it was).
   void forget(String relay) {
-    _write(key, jsonEncode([for (final r in all) if (r.relay != relay) r.toJson()]));
+    _write(key, core.hostingPeer(raw: _read(key), relay: relay, via: ''));
     _write('${RemoteRelay.circlesKey}_$relay', '');
     notifyListeners();
   }
@@ -166,29 +160,19 @@ class RemoteRelay extends ChangeNotifier implements ManagedRelay {
   /// (`mount`, `total`, `free`).
   @visibleForTesting
   void readAnswer(Map<String, Object?> a) {
-    _on = a['on'] == true;
-    _state = HostState.values.where((s) => s.name == a['state']).firstOrNull ?? (_on ? HostState.up : HostState.off);
-    _problem = a['problem'] is String ? a['problem'] as String : null;
-    _since = a['since'] is int ? DateTime.fromMillisecondsSinceEpoch(a['since'] as int) : null;
-    _via = ViaKind.values.where((v) => v.name == a['via']).firstOrNull ?? ViaKind.off;
     final s = RelayStats.fromJson(a['stats']);
+    final snapshot = core.hostingSnapshot(raw: jsonEncode(a), path: _limits?.drive ?? '', used: s.used);
+    _on = snapshot.on;
+    _state = HostState.values.byName(snapshot.state);
+    _problem = snapshot.problem;
+    _since = snapshot.since == null ? null : DateTime.fromMillisecondsSinceEpoch(snapshot.since!);
+    _via = ViaKind.values.byName(snapshot.via);
     _connections = s.connections;
     _stats.value = s;
-    _activity = a['activity'] is List ? [for (final j in a['activity'] as List) ?RelayActivity.fromJson(j)] : const [];
-    // The drives it may keep its files on, as it lists them (ManagedRelay.drives): every one, an 8 TB drive plugged
-    // into it too, where it says; else none, and the storage step offers up to 100 GB.
-    final ds = a['drives'];
-    _drives = ds is List
-        ? [
-            for (final d in ds)
-              if (d is Map && d['mount'] is String && d['path'] is String && d['total'] is num && d['free'] is num)
-                DriveChoice(mount: d['mount'] as String, path: d['own'] == true ? '' : d['path'] as String, total: (d['total'] as num).toInt(), free: (d['free'] as num).toInt(), own: d['own'] == true, kept: d['kept'] is num ? (d['kept'] as num).toInt() : 0),
-          ]
-        : const [];
-    final d = a['drive'];
-    _drive = d is Map && d['total'] is num && d['free'] is num
-        ? DriveChoice(mount: d['mount'] is String ? d['mount'] as String : '', path: _limits?.drive ?? '', total: (d['total'] as num).toInt(), free: (d['free'] as num).toInt(), own: true, kept: s.used)
-        : null;
+    _activity = RelayActivity.readAll(jsonEncode(a['activity']));
+    DriveChoice drive(core.HostDrive d) => DriveChoice(mount: d.mount, path: d.path, total: d.total, free: d.free, own: d.own, kept: d.kept);
+    _drives = snapshot.drives.map(drive).toList();
+    _drive = snapshot.drive == null ? null : drive(snapshot.drive!);
   }
 
   /// Whether it has answered at all.
@@ -300,21 +284,12 @@ class RemoteRelay extends ChangeNotifier implements ManagedRelay {
   }
 
   @override
-  Set<String> get circlesChosen {
-    try {
-      return {for (final h in jsonDecode(_read('${circlesKey}_${paired.relay}')) as List) if (h is String) h};
-    } catch (_) {
-      return const {};
-    }
-  }
+  Set<String> get circlesChosen => core.hostingCircles(_read('${circlesKey}_${paired.relay}')).toSet();
 
   @override
   void chooseCircle(String room, bool on, {required String name}) {
-    // A copy: with none chosen yet, circlesChosen is a constant set, and adding to it threw, so the first circle
-    // chosen for a relay on another device was never kept nor offered.
-    final now = {...circlesChosen};
-    on ? now.add(room) : now.remove(room);
-    _write('${circlesKey}_${paired.relay}', jsonEncode(now.toList()));
+    final key = '${circlesKey}_${paired.relay}';
+    _write(key, core.hostingChoose(raw: _read(key), room: room, on: on));
     notifyListeners();
   }
 

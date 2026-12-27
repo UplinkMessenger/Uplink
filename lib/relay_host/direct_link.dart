@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../net/hub_link.dart';
 import '../net/p2p/node.dart';
 import '../net/p2p/p2p.dart';
@@ -146,7 +148,7 @@ Future<HubLink> dialCircleHop(P2p p2p, {required String via, required String roo
     await p2p.up();
     final helper = p2p.helpers.firstOrNull;
     stream = await p2p.node.open(via, P2pChannel.relays, hint: helper == null ? null : Whereabouts(helper: helper), timeout: const Duration(seconds: 10));
-    await stream.add(utf8.encode(jsonEncode({'v': 1, 'room': room, 'relay': relay}))).timeout(const Duration(seconds: 5));
+    await stream.add(core.hostingHop(room, relay)).timeout(const Duration(seconds: 5));
     return _Hopped(stream, target, onClose: () => p2p.busy(false));
   } catch (_) {
     p2p.busy(false);
@@ -179,10 +181,10 @@ class CircleBridge {
       }
     }
     try {
-      if (!await source.moveNext().timeout(const Duration(seconds: 5)) || source.current.length > 256 || _closed) return;
-      final m = jsonDecode(utf8.decode(source.current)) as Map;
-      final room = m['room'] as String, relay = m['relay'] as String;
-      if (m['v'] != 1 || room.length != 64 || relay.length != 32) return;
+      if (!await source.moveNext().timeout(const Duration(seconds: 5)) || _closed) return;
+      final hop = core.hostingIncoming(source.current);
+      if (hop == null) return;
+      final room = hop.room, relay = hop.relay;
       final node = resolve(room, relay);
       if (node == null || node == incoming.nodeId) return;
       final next = _out = await dial(node);

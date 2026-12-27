@@ -16,6 +16,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../friends/buddies.dart';
@@ -63,24 +64,25 @@ class GameActivity {
         if (music && length > Duration.zero) 'l': length.inMilliseconds,
       };
 
-  /// One line, no control characters, no longer than [most].
-  static String _line(String s) => String.fromCharCodes(s.replaceAll(RegExp(r'[\x00-\x1f\x7f  ]'), ' ').trim().runes.take(most));
+  core.GamePlaying get _value => (
+    name: name, since: since.millisecondsSinceEpoch, music: music, artist: artist, length: length.inMilliseconds,
+  );
 
-  /// What [j] says someone is playing; null for nothing, or anything that is not a name.
+  static GameActivity? _from(core.GamePlaying? game) => game == null ? null : GameActivity(
+    game.name, DateTime.fromMillisecondsSinceEpoch(game.since),
+    music: game.music, artist: game.artist, length: Duration(milliseconds: game.length),
+  );
+
   static GameActivity? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final n = j['n'], s = j['s'];
-    if (n is! String) return null;
-    final name = _line(n);
-    if (name.isEmpty) return null;
-    final music = j['k'] == 'm';
-    final a = j['a'], l = j['l'];
-    final length = music && l is int && l > 0 && l <= longestSong.inMilliseconds ? Duration(milliseconds: l) : Duration.zero;
-    final now = DateTime.now();
-    var since = s is int ? DateTime.fromMillisecondsSinceEpoch(s) : now;
-    // A clock ahead of this one, or a nonsense time: began now.
-    if (since.isAfter(now) || now.difference(since) > const Duration(days: 7)) since = now;
-    return GameActivity(name, since, music: music, artist: music && a is String ? _line(a) : '', length: length);
+    if (j is! Map || j['n'] is! String) return null;
+    return _from(core.gameHeard(
+      name: j['n'] as String,
+      since: j['s'] is int ? j['s'] as int : null,
+      music: j['k'] == 'm',
+      artist: j['a'] is String ? j['a'] as String : '',
+      length: j['l'] is int ? j['l'] as int : 0,
+      now: DateTime.now().millisecondsSinceEpoch,
+    ));
   }
 
   /// Where a song is now, held to its length; zero for a game, or a song whose length isn't said.
@@ -102,8 +104,7 @@ class GameActivity {
 
   /// The same song as [other], begun within a few seconds of it: what a look a moment later finds of one song playing
   /// on, which is not told again.
-  bool sameSong(GameActivity? other) =>
-      other != null && music && other.music && other.name == name && other.artist == artist && (other.since.difference(since).abs() < const Duration(seconds: 5));
+  bool sameSong(GameActivity? other) => other != null && core.gameSameSong(_value, other._value);
 
   @override
   bool operator ==(Object other) => other is GameActivity && other.name == name && other.since == since && other.music == music && other.artist == artist && other.length == length;
@@ -212,7 +213,7 @@ class GamePresence {
   set app(AppState app) => _app = app;
   Timer? _timer;
   bool _busy = false;
-  DateTime? _told;
+  int? _told;
 
   /// What was last told to friends and to spaces, to say "stopped" only to those who were told.
   bool _toldFriends = false, _toldSpaces = false;
@@ -282,29 +283,22 @@ class GamePresence {
       final p = _prefs(), m = _musicPrefs();
       _switches = _prefsKey();
       final name = p.on ? await sense.now(also: p.also, never: p.never) : null;
-      final had = activities.mine;
-      // The same game goes on from when it began.
-      GameActivity? game = name == null ? null : (had != null && !had.music && had.name == name ? had : GameActivity(name, DateTime.now()));
-      var friends = game != null && p.friends, spaces = game != null && p.spaces;
-      // No game: the song playing, where the Music activity plugin is on and tells someone. The same song playing on
-      // keeps when it began, so a look a moment later tells nothing new.
-      if (game == null && m.on && (m.friends || m.spaces)) {
-        final now = await music.now();
-        final song = now == null ? null : GameActivity.song(now.title, artist: now.artist, length: now.length > GameActivity.longestSong ? Duration.zero : now.length, at: now.position);
-        game = song != null && song.sameSong(had) ? had : song;
-        friends = game != null && m.friends;
-        spaces = game != null && m.spaces;
-      }
-      final changed = game != had || friends != _toldFriends || spaces != _toldSpaces;
-      final due = game != null && _told != null && DateTime.now().difference(_told!) >= again;
+      final song = name == null && m.on && (m.friends || m.spaces) ? await music.now() : null;
+      final now = DateTime.now();
+      final found = name != null ? GameActivity(name, now) : song == null ? null :
+          GameActivity.song(song.title, artist: song.artist, length: song.length, at: song.position, now: now);
+      final next = core.gameNotice(
+        found: found?._value, previous: activities.mine?._value,
+        gameFriends: p.friends, gameSpaces: p.spaces, musicFriends: m.friends, musicSpaces: m.spaces,
+        wasFriends: _toldFriends, wasSpaces: _toldSpaces, told: _told,
+        again: again.inMilliseconds, now: now.millisecondsSinceEpoch,
+      );
+      final game = GameActivity._from(next.mine);
+      _toldFriends = next.friends;
+      _toldSpaces = next.spaces;
+      _told = next.told;
       activities.setMine(game);
-      if (!changed && !due) return;
-      // To friends where they are told or were (to say it stopped); the same of spaces.
-      final toFriends = friends || _toldFriends, toSpaces = spaces || _toldSpaces;
-      _toldFriends = friends;
-      _toldSpaces = spaces;
-      _told = DateTime.now();
-      if (toFriends || toSpaces) (tell ?? _tell)(game, friends: toFriends, spaces: toSpaces);
+      if (next.tellFriends || next.tellSpaces) (tell ?? _tell)(game, friends: next.tellFriends, spaces: next.tellSpaces);
     } finally {
       _busy = false;
     }

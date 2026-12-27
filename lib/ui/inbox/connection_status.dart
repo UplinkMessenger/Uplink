@@ -6,8 +6,10 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
+import '../../inbox/account_helper.dart' show AccountHelper;
 import '../../inbox/connection_check.dart';
 import '../../inbox/inbox_network.dart';
 import '../../inbox/workspaces.dart' show workspacesOf;
@@ -67,13 +69,29 @@ String linkDetail(InboxNetwork n) {
 }
 
 String _ago(DateTime at, String now, String Function(int) minutes, String Function(int) hours) {
-  final d = DateTime.now().difference(at);
-  if (d.inMinutes < 1) return now;
-  return d.inHours < 1 ? minutes(d.inMinutes) : hours(d.inHours);
+  final age = core.loginAgo(at.millisecondsSinceEpoch, DateTime.now().millisecondsSinceEpoch);
+  if (age.count == 0) return now;
+  return age.hours ? hours(age.count) : minutes(age.count);
 }
 
-/// Switched on, and signed out of by its service or a sign-in that didn't work, as [InboxNetwork.error] says.
-bool linkSignedOut(InboxNetwork n) => n.enabled && !n.soon && n.state == InboxState.signedOut && n.error != null;
+core.LoginNetwork loginNetwork(InboxNetwork n) => (
+  official: n.official, soon: n.soon, enabled: n.enabled, state: n.state.name,
+  canPing: n.canPing, wanting: n.wanting, fetching: n.fetching != null,
+  finish: n is AccountHelper && n.waitsForPasscode, troubled: n.troubled, error: n.error != null,
+);
+
+// Repainting rows or advancing a download does not change the actions on a card.
+final _cards = Expando<({core.LoginNetwork input, core.LoginCard card})>();
+core.LoginCard loginCard(InboxNetwork n) {
+  final input = loginNetwork(n);
+  final last = _cards[n];
+  if (last != null && last.input == input) return last.card;
+  final card = core.loginCard(input);
+  _cards[n] = (input: input, card: card);
+  return card;
+}
+
+bool linkSignedOut(InboxNetwork n) => loginCard(n).signedOut;
 
 class _Dot extends StatelessWidget {
   const _Dot(this.colour, {super.key}) : size = 8;
@@ -181,32 +199,38 @@ class LinksRow extends _LinkRow {
   @override
   Future<void> ask({bool byHand = false}) => ConnectionCheck.instance.checkAll(byHand: byHand);
 
-  static String get _words {
-    final checks = ConnectionCheck.instance, all = checks.shown;
-    return '{n} of {total} connected'.tf({'n': all.where((n) => checks.stateOf(n) == LinkState.up).length, 'total': all.length});
+  static core.LoginHealth get _summary {
+    final checks = ConnectionCheck.instance;
+    return core.loginHealth([
+      for (final n in checks.shown)
+        (state: checks.stateOf(n).name, checked: checks.checkedAt(n)?.millisecondsSinceEpoch),
+    ]);
   }
 
-  /// When the one asked longest ago was asked; nothing before each has been.
-  static String get _when {
-    final checks = ConnectionCheck.instance;
-    final at = [for (final n in checks.shown) checks.checkedAt(n)];
-    if (at.isEmpty || at.contains(null)) return '';
-    return _ago(at.nonNulls.reduce((a, b) => a.isBefore(b) ? a : b), 'Checked just now'.t, (m) => 'Checked {n} min ago'.tf({'n': m}), (h) => 'Checked {n} h ago'.tf({'n': h}));
+  static String _words(core.LoginHealth summary) =>
+      '{n} of {total} connected'.tf({'n': summary.online, 'total': summary.total});
+
+  static String _when(core.LoginHealth summary) {
+    final at = summary.oldest;
+    if (at == null) return '';
+    return _ago(DateTime.fromMillisecondsSinceEpoch(at), 'Checked just now'.t, (m) => 'Checked {n} min ago'.tf({'n': m}), (h) => 'Checked {n} h ago'.tf({'n': h}));
   }
 
   @override
-  List<(String, String)> get findable => [(_words, _when)];
+  List<(String, String)> get findable {
+    final summary = _summary;
+    return [(_words(summary), _when(summary))];
+  }
 
   @override
   SettingRow row(BuildContext context) {
     final checks = ConnectionCheck.instance;
-    final states = [for (final n in checks.shown) checks.stateOf(n)];
-    // The worst of them: one that needs a look is seen before the rows are read.
-    final worst = [LinkState.held, LinkState.down, LinkState.silent, LinkState.offline, LinkState.lost, LinkState.connecting].where(states.contains).firstOrNull ?? LinkState.up;
-    final when = _when;
+    final summary = _summary;
+    final worst = LinkState.values.byName(summary.worst);
+    final when = _when(summary);
     return SettingRow(
       icon: SizedBox(width: 18, height: 18, child: Center(child: _Dot.of(context, worst, size: 10))),
-      label: _words,
+      label: _words(summary),
       hint: when.isEmpty ? null : Text(when),
       control: _checkNow(checks.checking(), () => unawaited(ask(byHand: true))),
     );

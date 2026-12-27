@@ -7,6 +7,7 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart' show GlacierPressable;
 
 import '../app_state.dart';
@@ -82,7 +83,6 @@ class Analytics {
   static const _installKey = 'analytics_pseudonym_v1';
   static const _legacyInstallKey = 'analytics_install_id';
   static final _pseudonym = RegExp(r'^[0-9a-f]{32}$');
-  static const _schema = 3;
 
   /// What waits to be sent, kept so an app closed (or offline until it closed) sends it at its next launch.
   static const _queueKey = 'analytics_queue';
@@ -90,16 +90,7 @@ class Analytics {
   /// The version this install last ran, for [UsageEvent.appInstalled] and [UsageEvent.appUpdated].
   static const _versionKey = 'analytics_version';
 
-  /// Sent once [_most] are waiting, or every [_every]; a batch is [_most] at most. Never more than [_keep] held while
-  /// sending fails, up to [_keepKept] of them kept across a launch, with priority for milestones.
-  static const _most = 40, _keep = 500, _keepKept = 200;
-  static const _every = Duration(seconds: 10);
-
-  /// How soon what matters most goes: a launch's first events, a username claimed, a sign-in.
   static const _soon = Duration(seconds: 2);
-
-  /// A session ends after this long with no event; the next event starts another.
-  static const _sessionGap = Duration(minutes: 30);
 
   /// When this process began (main.dart sets it first thing): app_opened says how long it took to be ready.
   static DateTime? launchedAt;
@@ -107,8 +98,9 @@ class Analytics {
   static const buildNumber = int.fromEnvironment('GHOST_BUILD');
   DateTime? _frontAt, _lastInput, _relayLost;
   bool _relayUp = false;
-  int _batchLimit = _most;
-  int _generation = 0;
+  late core.UsageClock _clock = core.usageBegin();
+  int get _generation => _clock.generation;
+  late final _ackKeys = core.usageFirsts();
 
   /// How often an app in use says it still is ([beat]): under five minutes, so a count of who was seen in the last
   /// five finds everyone sitting in a call or reading (branch posthog-online's design, carried here 2026-12-11).
@@ -121,11 +113,10 @@ class Analytics {
   AppState? _app;
   String _version = '';
   String? _named;
-  final List<Map<String, Object?>> _queue = [];
+  final _queue = <core.UsageRow>[];
+  List<String> get _waiting => [for (final item in _queue) item.body];
   Timer? _timer;
   Timer? _keepTimer;
-  bool _sending = false;
-  int _failures = 0;
 
   /// What sends a batch: PostHog's `/batch/` by default; a test's own in its place.
   @visibleForTesting
@@ -155,21 +146,16 @@ class Analytics {
     _activeTimer?.cancel();
     _activeTimer = null;
     _launchSaid = false;
-    _generation++;
-    _batchLimit = _most;
+    _clock = core.usageRevoke(_clock);
     _wasOn = sharing(app);
     _frontAt = _lastInput = _relayLost = null;
     _relayUp = false;
-    _failures = 0;
-    _sending = false;
     screen = '';
     _screenAt = null;
     _sheet = null;
     _sheets.clear();
     _layers.clear();
     _floors.clear();
-    _session = null;
-    _sessionAt = null;
     _errors.clear();
     now = DateTime.now;
   }
@@ -263,7 +249,7 @@ class Analytics {
     // New: never ran, has no install id and no username. An install from before this was kept has one of those.
     final fresh = ran.isEmpty && app.choice(_installKey, '').isEmpty && app.choice(_legacyInstallKey, '').isEmpty && _named == null;
     // Old install IDs, identity acknowledgements and queues may have been tied to a named profile.
-    for (final key in [_legacyInstallKey, 'analytics_identified', for (final first in _firsts.values) 'analytics_ack_$first']) {
+    for (final key in [_legacyInstallKey, 'analytics_identified', ..._ackKeys]) {
       final old = app.choice(key, '');
       if (old.isNotEmpty && (!key.startsWith('analytics_ack_') || !_pseudonym.hasMatch(old))) app.keep(key, '');
     }
@@ -331,33 +317,6 @@ class Analytics {
   /// The device's offset from UTC in hours (5.5 in India): with [country], where in a wide country.
   static double get utcOffset => DateTime.now().timeZoneOffset.inMinutes / 60;
 
-  /// Firsts kept on the person once ($set_once): when someone first sent a message, made a friend, was in a call,
-  /// joined or made a circle. What activation is measured by.
-  static const _firsts = {
-    UsageEvent.messageSent: 'first_message_at',
-    UsageEvent.friendEstablished: 'first_friend_at',
-    UsageEvent.friendRequested: 'first_friend_request_at',
-    UsageEvent.callJoined: 'first_call_at',
-    UsageEvent.circleJoined: 'first_circle_at',
-    UsageEvent.circleCreated: 'first_circle_made_at',
-    UsageEvent.fileShared: 'first_file_at',
-  };
-
-  /// [props] with the first time of [event] set once on the person, where it is one of [_firsts] not said yet here.
-  Map<String, Object?> _withFirst(String event, Map<String, Object?> props) {
-    final key = _firsts[event];
-    final app = _app;
-    if (key == null || app == null) return props;
-    final owner = distinctId;
-    if (app.choice('analytics_ack_$key', '') == owner ||
-        _queue.any((e) => e['event'] == event && e['distinct_id'] == owner && (e['properties'] as Map)[r'$set_once'] != null)) {
-      return props;
-    }
-    final at = now().toUtc().toIso8601String();
-    final once = props[r'$set_once'];
-    return {...props, r'$set_once': {if (once is Map) ...once, key: at}};
-  }
-
   // Count each foreground interval once, capped at a beat if a platform suspended the timer.
   int _foregroundMs() {
     final start = _frontAt;
@@ -391,15 +350,10 @@ class Analytics {
     if (!enabled || _unopened) return;
     final props = {'granted': granted, 'contacts': contacts, 'from': from};
     if (requested) capture(UsageEvent.permissionRequest, props);
-    final state = '$granted|$contacts';
-    final pending = _queue.reversed.where((e) => e['event'] == UsageEvent.notificationPermission).firstOrNull;
-    final last = pending == null ? _app?.choice('analytics_permissions', '') : _permissionState(pending);
-    if (last != state) capture(UsageEvent.notificationPermission, props);
-  }
-
-  String _permissionState(Map<String, Object?> event) {
-    final props = event['properties'] as Map;
-    return "${props['granted']}|${props['contacts']}";
+    final pending = _queue.reversed.where((e) => e.event == UsageEvent.notificationPermission).firstOrNull;
+    if (core.usagePermissions(granted: granted, contacts: contacts, pending: pending?.body, previous: _app!.choice('analytics_permissions', ''))) {
+      capture(UsageEvent.notificationPermission, props);
+    }
   }
 
   /// A pseudonym unrelated to the username, account key or device ID.
@@ -418,17 +372,6 @@ class Analytics {
   }
 
   // --- sessions ---------------------------------------------------------------------------------------------------
-
-  String? _session;
-  DateTime? _sessionAt;
-
-  /// The session [at] belongs to: the one running, or a new one after [_sessionGap] with nothing.
-  String _sessionFor(DateTime at) {
-    final last = _sessionAt;
-    if (_session == null || last == null || at.difference(last) > _sessionGap) _session = uuid7(at);
-    _sessionAt = at;
-    return _session!;
-  }
 
   /// A UUID of version 7: its first 48 bits the time in milliseconds, the rest random. What PostHog asks of a
   /// session's id, and what tells it an event sent twice is one event.
@@ -481,19 +424,12 @@ class Analytics {
     heard?.call(event);
     // Started with no screen and not opened since ([start]): nobody is using the app, and nothing is said of it.
     if (!enabled || _unopened) return;
-    if (!_allowedEvent(event) || _hasIdentity(props)) return;
-    props = _withFirst(event, props);
     final country = Analytics.country;
     final at = now();
     final sheet = _sheet;
-    _queue.add({
-      'event': event,
-      'uuid': uuid7(at),
-      'distinct_id': distinctId,
-      'timestamp': at.toUtc().toIso8601String(),
-      'properties': {
-        'distinct_id': distinctId,
-        r'$session_id': _sessionFor(at),
+    final item = core.usageAdd(
+      clock: _clock, name: event, props: jsonEncode(props),
+      device: jsonEncode({
         if (screen.isNotEmpty) r'$screen_name': screen,
         if (screen.isNotEmpty) 'screen_group': groupOf(screen),
         'sheet': ?sheet,
@@ -507,56 +443,33 @@ class Analytics {
         'language': Words.instance.language,
         'country': ?country,
         'utc_offset': utcOffset,
-        r'$lib': 'uplink',
-        'schema_version': _schema,
         if (buildNumber > 0) 'app_build': buildNumber,
-        r'$lib_version': _version,
-        r'$geoip_disable': true,
-        ...props,
-      },
-    });
-    final important = _important(_queue.last);
-    if (_queue.length > _keep) _trim(_queue, _keep);
-    if (important) {
+      }),
+      now: at.millisecondsSinceEpoch, timestamp: at.toUtc().toIso8601String(),
+      owner: distinctId, id: uuid7(at), session: uuid7(at),
+      acknowledged: jsonEncode(_app!.withPrefix('analytics_ack_')),
+      pending: [for (final row in _queue) if (row.event == event && row.urgent) row.body],
+      priorities: [for (final row in _queue) row.urgent],
+    );
+    if (item == null) return;
+    _clock = item.clock;
+    _queue.add(item.row);
+    if (item.remove case final index?) _queue.removeAt(index);
+    if (item.row.urgent) {
       _keepNow();
     } else {
-      _keepSoon();
+      _keepTimer ??= Timer(const Duration(seconds: 12), _keepNow);
     }
-    if (_sending || _failures > 0 && _timer != null) return;
-    if (_queue.length >= _most) {
+    if (item.flush) {
       unawaited(flush());
-    } else {
-      _flushIn(important ? _soon : _every);
+    } else if (_clock.due case final due?) {
+      _flushIn(Duration(milliseconds: due - at.millisecondsSinceEpoch));
     }
-  }
-
-  static bool _important(Map<String, Object?> event) =>
-      UsageEvent.urgent.contains(event['event']) || (event['properties'] as Map)[r'$set_once'] != null;
-
-  // Preserve ordering. Evict ordinary UI activity before identity and activation events.
-  static void _trim(List<Map<String, Object?>> events, int limit) {
-    var excess = events.length - limit;
-    if (excess <= 0) return;
-    events.removeWhere((event) {
-      if (excess == 0 || _important(event)) return false;
-      excess--;
-      return true;
-    });
-    if (excess > 0) events.removeRange(0, excess);
-  }
-
-  void _acknowledge(Map<String, Object?> event) {
-    final props = event['properties'] as Map;
-    final who = event['distinct_id'];
-    if (who is! String) return;
-    if (event['event'] == UsageEvent.notificationPermission) _app?.keep('analytics_permissions', _permissionState(event));
-    final key = _firsts[event['event']];
-    if (key != null && props[r'$set_once'] != null) _app?.keep('analytics_ack_$key', who);
   }
 
   /// Sends within [wait], sooner where a send is due sooner already. Not while a failed send waits its turn again.
   void _flushIn(Duration wait) {
-    if (_failures > 0 && _timer != null) return;
+    if (_clock.failures > 0 && _timer != null) return;
     final due = _due;
     final at = now().add(wait);
     if (_timer != null && due != null && !at.isBefore(due)) return;
@@ -569,7 +482,7 @@ class Analytics {
 
   /// How long until a failed send is tried again: 15 seconds, then double each time, ten minutes at most.
   @visibleForTesting
-  static Duration retryIn(int failures) => Duration(seconds: min(600, 15 * pow(2, max(0, failures - 1)).toInt()));
+  static Duration retryIn(int failures) => Duration(milliseconds: core.usageRetry(failures.clamp(0, 32)));
 
   /// Sends what waits, now, a batch at a time. A batch that fails is kept and tried again later ([retryIn]); one
   /// PostHog refuses as it is (a 4xx: sending it again would be refused again) is dropped, so what comes after it goes.
@@ -577,60 +490,36 @@ class Analytics {
     _timer?.cancel();
     _timer = null;
     _due = null;
-    if (_sending || _queue.isEmpty) return;
-    if (!enabled) {
-      _queue.clear();
-      _keepNow();
-      return;
-    }
-    _sending = true;
-    final generation = _generation;
-    try {
-      // A few batches at most in one go: what an offline week left goes over the next minutes, not in one burst.
-      for (var i = 0; i < 5 && _queue.isNotEmpty; i++) {
-        final batch = _queue.take(_batchLimit).toList();
-        try {
-          // Never waited on for ever: a send that hung would hold [_sending] and nothing after it would go.
-          final url = usageUrl;
-          if (url == null) throw const HttpException('no relay to send usage through');
-          await (sendWith ?? sendBatch)(
-            url,
-            jsonEncode({'api_key': projectKey, 'sent_at': now().toUtc().toIso8601String(), 'batch': batch}),
-          ).timeout(const Duration(seconds: 30));
-          if (generation != _generation) break;
-          for (final event in batch) {
-            _acknowledge(event);
-          }
-          _batchLimit = _most;
-        } on _Refused catch (error) {
-          if (generation != _generation) break;
-          // Isolate a malformed or oversized event without discarding its valid neighbours.
-          if (batch.length > 1 && const {400, 413, 422}.contains(error.status)) {
-            _batchLimit = batch.length ~/ 2;
-            continue;
-          }
-          _batchLimit = _most;
-        }
-        // By what they are, not by where they were: the list may have lost its oldest while this was being sent.
-        final sent = {for (final e in batch) e['uuid']};
-        _queue.removeWhere((e) => sent.contains(e['uuid']));
-        _failures = 0;
+    if (_clock.sending || _queue.isEmpty) return;
+    final generation = _clock.generation;
+    core.UsageFlight? sent;
+    var status = 200;
+    while (_clock.generation == generation) {
+      final next = core.usageSend(
+        clock: _clock, waiting: _waiting, sent: sent, status: status, now: now().millisecondsSinceEpoch, enabled: enabled,
+      );
+      _clock = next.clock;
+      _queue..clear()..addAll(next.waiting);
+      for (final entry in (jsonDecode(next.acknowledgements) as Map).entries) {
+        _app?.keep(entry.key as String, entry.value as String);
       }
-    } catch (_) {
-      // Offline, PostHog unreachable or busy: kept, and tried again after a while, whether or not anything new comes.
-      if (generation == _generation) {
-        _timer?.cancel();
-        _timer = null;
-        _failures++;
+      sent = next.flight;
+      if (sent == null) {
+        _keepNow();
+        if (_clock.due case final due?) _flushIn(Duration(milliseconds: due - now().millisecondsSinceEpoch));
+        return;
       }
-    } finally {
-      _sending = false;
-      _keepNow();
-    }
-    if (_queue.isNotEmpty && _timer == null) {
-      final wait = _failures > 0 ? retryIn(_failures) : _every;
-      _due = now().add(wait);
-      _timer = Timer(wait, () => unawaited(flush()));
+      try {
+        final url = usageUrl;
+        if (url == null) throw const HttpException('no relay to send usage through');
+        final body = jsonEncode({'api_key': projectKey, 'sent_at': now().toUtc().toIso8601String(), 'batch': sent.items.map(jsonDecode).toList()});
+        await (sendWith ?? sendBatch)(url, body).timeout(const Duration(seconds: 30));
+        status = 200;
+      } on _Refused catch (error) {
+        status = error.status;
+      } catch (_) {
+        status = 503;
+      }
     }
   }
 
@@ -665,64 +554,32 @@ class Analytics {
   static void judge(int status, {String? passed = 'usage'}) => _judge(status, passed: passed);
 
   static void _judge(int status, {required String? passed}) {
-    if (passed != 'usage') throw const HttpException('the relay passes no usage events on');
-    if (status < 300) return;
-    if (status >= 400 && status < 500 && status != 408 && status != 429) throw _Refused(status);
-    throw HttpException('PostHog said $status');
+    switch (core.usageVerdict(status, passed)) {
+      case 0:
+        return;
+      case 2:
+        throw _Refused(status);
+      default:
+        throw HttpException(passed == 'usage' ? 'PostHog said $status' : 'the relay passes no usage events on');
+    }
   }
-
-  // --- kept across a launch ---------------------------------------------------------------------------------------
-
-  /// Keeps what waits, where it has waited longer than a send takes to come round ([_every]): with PostHog reached,
-  /// the list is empty again by then and nothing is written at all. What must not wait that long is kept at once
-  /// ([UsageEvent.urgent], the app leaving the front, a send that failed).
-  void _keepSoon() => _keepTimer ??= Timer(_every + const Duration(seconds: 2), _keepNow);
 
   void _keepNow() {
     _keepTimer?.cancel();
     _keepTimer = null;
-    final app = _app;
-    if (app == null) return;
-    final kept = _queue.toList();
-    _trim(kept, _keepKept);
-    app.keep(_queueKey, kept.isEmpty ? '' : jsonEncode(kept));
+    _app?.keep(_queueKey, core.usageSave(_waiting));
   }
 
-  // Screen views are the only reserved event the app emits.
-  static bool _allowedEvent(String name) => name == r'$screen' || !name.startsWith(r'$');
-
-  /// Reject reserved identity operations even if mistakenly supplied by an event caller.
-  static bool _hasIdentity(Map props) => props.keys.any((key) =>
-      const {'username', 'distinct_id', r'$distinct_id', r'$anon_distinct_id', r'$user_id', r'$device_id', 'alias'}.contains(key)) ||
-      [props[r'$set'], props[r'$set_once']].whereType<Map>().any(_hasIdentity);
-
-  static bool _safeToRestore(Map event) {
-    final props = event['properties'];
-    final id = event['distinct_id'];
-    return props is Map && props['schema_version'] == _schema && id is String && _pseudonym.hasMatch(id) &&
-        props['distinct_id'] == id && event['event'] is String && _allowedEvent(event['event'] as String) &&
-        !_hasIdentity(Map.of(props)..remove('distinct_id'));
-  }
-
-  /// Takes up what an earlier launch left unsent. Anything unreadable is let go.
   void _restore() {
     final app = _app;
     if (app == null) return;
     final kept = app.choice(_queueKey, '');
     if (kept.isEmpty) return;
-    if (!enabled) {
+    final restored = core.usageRestore(raw: kept, current: _waiting, enabled: enabled);
+    if (restored == null) {
       app.keep(_queueKey, '');
-      return;
-    }
-    try {
-      final have = {for (final e in _queue) e['uuid']};
-      final was = [
-        for (final e in jsonDecode(kept) as List)
-          if (e is Map && _safeToRestore(e) && !have.contains(e['uuid'])) e.cast<String, Object?>(),
-      ];
-      _queue.insertAll(0, was);
-    } catch (_) {
-      app.keep(_queueKey, '');
+    } else {
+      _queue..clear()..addAll(restored);
     }
   }
 
@@ -735,8 +592,7 @@ class Analytics {
     if (next == null) capture(UsageEvent.signedOut);
     _named = next;
     _app?.keep(_installKey, '');
-    _session = null;
-    _sessionAt = null;
+    _clock = core.usageNewOwner(_clock);
     if (enabled && !_unopened) _flushIn(_soon);
   }
 
@@ -753,16 +609,12 @@ class Analytics {
     if (on != _wasOn) {
       _wasOn = on;
       if (!on) {
-        _generation++;
+        _clock = core.usageRevoke(_clock);
         _timer?.cancel();
         _timer = null;
         _activeTimer?.cancel();
         _activeTimer = null;
-        _session = null;
-        _sessionAt = null;
         _app?.keep(_installKey, '');
-        _failures = 0;
-        _batchLimit = _most;
         _frontAt = _lastInput = _relayLost = _screenAt = null;
         _relayUp = false;
         _queue.clear();
@@ -807,7 +659,7 @@ class Analytics {
     _awaySince = now();
     capture(UsageEvent.appBackgrounded, {'foreground_ms': _foregroundMs(), if (_screenAt != null) 'screen_s': now().difference(_screenAt!).inSeconds});
     _keepNow();
-    if (_failures == 0) unawaited(flush());
+    if (_clock.failures == 0) unawaited(flush());
   }
 
   /// The app is in front again.
@@ -1339,9 +1191,6 @@ abstract final class UsageEvent {
   /// A plugin turned on or off: {plugin, on}.
   static const pluginToggled = 'plugin_toggled';
 
-  /// What goes within seconds, not with the next batch: who someone is and that they came, which a launch closed
-  /// early would otherwise leave for the next.
-  static const urgent = {appInstalled, appUpdated, usernameClaimed, signedIn, signedOut, accountCreated, onboardingDone, signupSubmitted, signupExited, signupDone, signupStopped, updateRestarted};
 }
 
 /// Tells [Analytics] what is on top of one Navigator, once it has been built. One on each: the app's own

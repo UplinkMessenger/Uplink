@@ -1665,7 +1665,7 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
     if (_handle.text.trim().isEmpty || _password.text.trim().isEmpty) return;
     await widget.network.signIn(_handle.text, _password.text);
     if (!mounted) return;
-    if (widget.network.state == InboxState.ready) {
+    if (core.loginWindow(widget.network.state.name, true).leave) {
       _password.clear();
       toast(context, 'Signed in to Bluesky as @${widget.network.account}');
       SignInWindow.leave(context);
@@ -1679,7 +1679,7 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
     return ListenableBuilder(
       listenable: n,
       builder: (context, _) {
-        final busy = n.state == InboxState.signingIn;
+        final busy = core.loginWindow(n.state.name, true).waiting;
         return SignInWindow(
           network: n,
           title: 'Sign in to Bluesky',
@@ -1730,7 +1730,7 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
   late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr, service: widget.network.id);
 
-  final bool _onPhone = NativeClient.current == NativeClient.android;
+  final bool _onPhone = core.loginDevice(NativeClient.current.name, null).phone;
 
   /// On a phone: the code is drawn here all the same, for a Signal on another phone.
   bool _drawn = false;
@@ -1745,7 +1745,8 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   }
 
   Future<void> _openSignal() async {
-    final ok = await Sms.instance.openApp('org.thoughtcrime.securesms', at: 'sgnl://linkdevice').catchError((_) => false);
+    final launch = core.loginSignal();
+    final ok = await Sms.instance.openApp(launch.apps.single, at: launch.link).catchError((_) => false);
     if (!ok && mounted) toast(context, 'Signal could not be opened.'.t);
   }
 
@@ -1755,7 +1756,7 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   }
 
   void _changed() {
-    if (widget.network.state != InboxState.ready) return _code.refresh();
+    if (!core.loginWindow(widget.network.state.name, true).leave) return _code.refresh();
     _code.close(linked: true);
     if (!mounted) return;
     // Once: the chats that come with it are changes too.
@@ -1829,18 +1830,21 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
       listenable: Listenable.merge([n, _code.computer]),
       builder: (context, _) {
         final qr = n.qr;
+        final pairing = core.loginPairing(
+          phone: _onPhone, byNumber: false, drawn: _drawn, qr: qr != null, code: false, available: _code.available,
+        );
         final error = n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger));
         return SignInWindow(
           network: n,
           title: 'Link Signal',
           children: [
-            if (_onPhone && !_drawn) _forPhone(qr, error) else PaneSection(
+            if (pairing.phone) _forPhone(qr, error) else PaneSection(
               title: 'Scan this with Signal',
               description: const Tr('In Signal on your phone: Settings › Linked devices › Link new device, then point it at this code. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
               footer: error,
               children: [
                 SignInCode(data: qr, waiting: 'Asking Signal for a code…'.t),
-                if (qr != null && _code.available) _shareRow(qr),
+                if (pairing.share) _shareRow(qr),
                 SettingRow(icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: n.begin),
               ],
             ),
@@ -1885,7 +1889,7 @@ class _MastodonSignInScreenState extends State<MastodonSignInScreen> {
   Future<void> _finish() async {
     if (_code.text.trim().isEmpty) return;
     await widget.network.sendCode(_code.text);
-    if (!mounted || widget.network.state != InboxState.ready) return;
+    if (!mounted || !core.loginWindow(widget.network.state.name, true).leave) return;
     toast(context, 'Signed in to Mastodon as ${widget.network.account}');
     SignInWindow.leave(context);
   }
@@ -1909,7 +1913,7 @@ class _MastodonSignInScreenState extends State<MastodonSignInScreen> {
             children: [
               if (_page == null) ...[
                 SettingRowBox(child: GlacierInput(controller: _server, placeholder: 'mastodon.social'.t, ariaLabel: 'Your server', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _begin())),
-                SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Opening…' : 'Continue', onPress: _begin),
+                SettingRow(icon: _icon(Lucide.arrowRight), label: core.loginWindow(n.state.name, true).waiting ? 'Opening…' : 'Continue', onPress: _begin),
               ] else ...[
                 SettingRowBox(child: GlacierInput(controller: _code, placeholder: 'The code from the page'.t, ariaLabel: 'The code', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _finish())),
                 SettingRow(icon: _icon(Lucide.arrowRight), label: 'Sign in', onPress: _finish),
@@ -1952,8 +1956,8 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
 
   /// On a computer Telegram's code comes first, scanned with the phone as Telegram's own desktop app has it. A phone
   /// can't scan its own screen, so it asks for the number.
-  static bool get _canScan => NativeClient.current == NativeClient.desktop;
-  bool _byCode = _canScan;
+  final bool _canScan = core.loginDevice(NativeClient.current.name, null).scan;
+  late bool _byCode = _canScan;
 
   /// The code asked for, once for each time it is chosen, and why it didn't come.
   bool _codeAsked = false;
@@ -1968,9 +1972,19 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
     _askCode();
   }
 
+  core.LoginTelegram get _view => core.loginTelegram(
+    step: widget.network.step.name,
+    shown: _shown.name,
+    ready: widget.network.state == InboxState.ready,
+    byCode: _byCode,
+    asked: _codeAsked,
+    remote: Sms.remote,
+    phoneReady: _phoneReady == true,
+  );
+
   /// Asks Telegram for a code as soon as it is ready to be asked.
   void _askCode() {
-    if (!_byCode || _codeAsked || widget.network.step != InboxStep.phone) return;
+    if (!_view.request) return;
     _codeAsked = true;
     widget.network.askLoginLink().then((_) {}, onError: (Object e) {
       if (mounted) setState(() => _codeError = _words(e));
@@ -1986,7 +2000,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
     });
     if (byCode) return _askCode();
     // Telegram takes no number while it waits for the code to be scanned.
-    if (widget.network.step == InboxStep.elsewhere) unawaited(widget.network.startOver());
+    if (_view.restart) unawaited(widget.network.startOver());
   }
 
   /// Asks the paired phone whether it is signed in to Telegram, and as whom.
@@ -2022,21 +2036,18 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   }
 
   /// An error's words as a person reads them: a phone's refusal comes as "PlatformException(failed, words, …)".
-  static String _words(Object e) {
-    final m = RegExp(r'^PlatformException\([^,]*, (.*?), .*\)$', dotAll: true).firstMatch('$e');
-    final w = m?.group(1) ?? '$e';
-    return w.startsWith('Bad state: ') ? w.substring(11) : w;
-  }
+  static String _words(Object e) => core.loginError('$e');
 
   /// Telegram moved on: each step starts with an empty field, and once signed in the screen says so and leaves.
   void _changed() {
     final n = widget.network;
-    if (n.step != _shown && n.state != InboxState.ready) {
+    final view = _view;
+    if (view.update) {
       _shown = n.step;
       _field.clear();
       _askCode();
     }
-    if (n.state == InboxState.ready && mounted) {
+    if (view.leave && mounted) {
       // Once: the chats that come with it are changes too.
       n.removeListener(_changed);
       toast(context, 'Signed in to Telegram${n.account == null ? '' : ' as ${n.account}'}');
@@ -2057,8 +2068,8 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
     final v = _field.text;
     if (v.trim().isEmpty) return;
     setState(() => _busy = true);
-    switch (n.step) {
-      case InboxStep.phone || InboxStep.elsewhere:
+    switch (InboxStep.values.byName(_view.field)) {
+      case InboxStep.phone:
         await n.sendPhone(v);
       case InboxStep.code:
         await n.sendCode(v);
@@ -2078,7 +2089,8 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
       listenable: n,
       builder: (context, _) {
         // As it was last, while the window goes once signed in.
-        final step = n.state == InboxState.ready ? _shown : n.step;
+        final view = _view;
+        final step = InboxStep.values.byName(view.step);
         final (title, about, placeholder, type, action) = switch (step) {
           InboxStep.phone || InboxStep.elsewhere => ('Your phone number', 'The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or texts it.', '+1 555 010 0199', GlacierInputType.tel, 'Send the code'),
           InboxStep.code => ('The code', 'Telegram sent a code to ${n.codeWhere ?? 'you'}.', '12345', GlacierInputType.number, 'Sign in'),
@@ -2086,7 +2098,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
           _ => ('', '', '', GlacierInputType.text, ''),
         };
         // Nothing of the person's asked for yet.
-        final first = step == InboxStep.phone || step == InboxStep.elsewhere || (step == InboxStep.none && _byCode);
+        final first = view.first;
         return SignInWindow(
           network: n,
           title: 'Sign in to Telegram',
@@ -2103,7 +2115,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
               )
             else ...[
               // Signed in by the phone, where this computer is paired with one signed in to Telegram.
-              if (Sms.remote && _phoneReady == true && first) ...[
+              if (view.phone) ...[
                 PaneSection(
                   title: 'Sign in with your phone',
                   description: Text('Your phone is signed in to Telegram${_phoneAccount == null ? '' : ' as $_phoneAccount'}. It approves this computer, and this computer gets a session of its own: no number, no code.'),
@@ -2119,7 +2131,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
                 ),
                 SizedBox(height: t.space(6)),
               ],
-              if (_byCode && first)
+              if (view.scan)
                 PaneSection(
                   title: 'Scan this with Telegram',
                   description: const Tr('On your phone, open Telegram, then Settings, then Devices, then Link Desktop Device, and point it at this code.'),
@@ -2134,7 +2146,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
               else
                 PaneSection(
                   key: ValueKey(step == InboxStep.elsewhere ? InboxStep.phone : step),
-                  title: Sms.remote && _phoneReady == true && first ? 'Or with your number' : title,
+                  title: view.phone ? 'Or with your number' : title,
                   description: Text(about),
                   footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
                   children: [
@@ -2176,7 +2188,7 @@ List<SettingsSection> inboxSettingsSections() => [
         hue: 'cyan',
         group: 'me',
         summary: (_) {
-          final on = [for (final n in Inbox.instance.networks) if (!n.soon && n.state == InboxState.ready) n.name];
+          final on = [for (final n in Inbox.instance.ready) n.name];
           return on.isEmpty ? 'Telegram, Signal and more' : on.join(', ');
         },
         page: (context, m) => _connections(context),
@@ -2206,23 +2218,22 @@ List<Widget> _connections(BuildContext context) => [
 /// The page's sections, as things stand now: the networks signed in to (and the official ones signing in), the official
 /// ones that are not, the other plugins, and those still to come.
 List<Widget> _connectionsBody(BuildContext context) {
-  final officials = Inbox.instance.official;
-  final plugins = Inbox.instance.plugins;
-  final on = [
-    for (final n in officials) if (n.state == InboxState.ready || n.state == InboxState.signingIn) n,
-    for (final n in plugins) if (!n.soon && n.state == InboxState.ready) n,
-  ];
-  final off = [for (final n in officials) if (!on.contains(n)) n];
-  final pluginRows = [for (final n in plugins) if (!n.soon && !on.contains(n)) n];
-  final soon = [for (final n in plugins) if (n.soon) n];
+  final all = [...Inbox.instance.official, ...Inbox.instance.plugins];
+  final groups = core.loginGroups([for (final n in all) loginNetwork(n)]);
+  List<InboxNetwork> rows(Iterable<int> indices) => [for (final index in indices) all[index]];
+  final on = rows(groups.connected);
+  final off = rows(groups.off);
+  final pluginRows = rows(groups.plugins);
+  final soon = rows(groups.soon);
   Widget row(InboxNetwork n, {String? hint}) {
-    final words = linkSignedOut(n) ? n.error : hint ?? _news(n);
+    final card = loginCard(n);
+    final words = card.signedOut ? n.error : hint ?? _news(n, card);
     return SettingRow(
       key: ValueKey('connection-${n.id}'),
       icon: inboxMark(n),
       label: n.name,
       hint: words == null ? null : Text(words),
-      value: n.canPing && n.state == InboxState.ready || linkSignedOut(n) ? LinkMark(n, wellToo: false) : null,
+      value: card.mark ? LinkMark(n, wellToo: false) : null,
       onPress: () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
     );
   }
@@ -2233,7 +2244,7 @@ List<Widget> _connectionsBody(BuildContext context) {
       PaneSection(
         title: 'Signed in',
         description: intro,
-        children: [if (on.any((n) => n.canPing && n.state == InboxState.ready)) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
+        children: [if (groups.checks) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
       ),
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
@@ -2250,24 +2261,22 @@ bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android 
 /// The line under a network's name on the Connections page: whose account it is, or what is under way or in the way. One
 /// that is simply not signed in to, or still to come, has the title over it to say so, and one that is off with its helper
 /// still to be fetched needs nothing until it is switched on.
-String? _news(InboxNetwork n) => switch (n.state) {
-      _ when n.soon => null,
-      InboxState.ready when n.fetching == null => n.account,
-      InboxState.signedOut when n.fetching == null && !_finishHere(n) => null,
-      InboxState.unavailable when n.wanting && !n.enabled && n.fetching == null => null,
-      _ => _summary(n),
+String? _news(InboxNetwork n, core.LoginCard card) => switch (card.news) {
+      core.LoginNews.hide => null,
+      core.LoginNews.account => n.account,
+      core.LoginNews.summary => _summary(n),
     };
 
-/// Where a network stands, in a few words.
-String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ? 'Downloading…' : switch (n.state) {
-      InboxState.ready => 'Signed in${n.account == null ? '' : ' as ${n.account}'}',
-      InboxState.signingIn => 'Signing in…',
-      InboxState.signedOut => _finishHere(n) ? 'Enter your passcode to finish'.t : 'Not signed in',
-      InboxState.unavailable => n.wanting ? 'Setup needed' : 'Not in this build',
+String _summary(InboxNetwork n) => switch (loginCard(n).summary) {
+      core.LoginStatus.soon => 'Coming soon',
+      core.LoginStatus.download => 'Downloading…',
+      core.LoginStatus.ready => 'Signed in${n.account == null ? '' : ' as ${n.account}'}',
+      core.LoginStatus.signing => 'Signing in…',
+      core.LoginStatus.signedOut => 'Not signed in',
+      core.LoginStatus.passcode => 'Enter your passcode to finish'.t,
+      core.LoginStatus.setup => 'Setup needed',
+      core.LoginStatus.unavailable => 'Not in this build',
     };
-
-/// Signed in to on another of the person's devices, and only its passcode is asked for here (X's).
-bool _finishHere(InboxNetwork n) => n is AccountHelper && n.waitsForPasscode;
 
 /// [_summary] for a network's plugin: the line under its name in Settings' list (lib/plugins/settings.dart).
 String networkSummary(InboxNetwork n) => _summary(n);
@@ -2282,7 +2291,7 @@ List<Widget> _pane(BuildContext context, InboxNetwork n) => [
 
 /// Switches a plugin network off: signs out first where it is signed in, asked for.
 Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
-  if (n.state != InboxState.ready && n.state != InboxState.signingIn) {
+  if (!loginCard(n).confirm) {
     // Off on the account's other devices too (GMFB-9; one signed in there stays signed in: lib/plugins/plugin_sync.dart).
     PluginSync.instance.switched('net${n.id}', false);
     await Inbox.instance.disable(n);
@@ -2307,19 +2316,16 @@ Future<void> openInboxSignIn(BuildContext context, InboxNetwork n) async {
   await SignInWindow.open(context, screen);
   // Signing in is switching it on, also where it was on here already: a phone that switched it off before is to have it
   // again (lib/inbox/curl_sync.dart).
-  if (was != InboxState.ready && n.state == InboxState.ready && !n.official && !n.soon) PluginSync.instance.switched('net${n.id}', true);
+  if (was != InboxState.ready && loginCard(n).publish) PluginSync.instance.switched('net${n.id}', true);
 }
 
 List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
   // A plugin (every network) is off until switched on here, and not signed in to until it is. One not in this build
   // shows why instead of a switch it can't honour; one whose helper this computer would fetch first (n.wanting) is
   // not such a one, and keeps its switch.
-  final plugin = !n.official && !n.soon;
-  final absent = n.state == InboxState.unavailable && !n.wanting && n.fetching == null;
-  final showToggle = plugin && (!absent || n.enabled);
-  final showMain = !plugin || n.enabled || absent;
+  final card = loginCard(n);
   return [
-    if (showToggle)
+    if (card.toggle)
       PaneSection(
         footer: n.enabled ? const Tr('Turning it off signs you out.') : null,
         children: [
@@ -2337,7 +2343,7 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
           ),
         ],
       ),
-    if (showMain) ...[
+    if (card.show) ...[
       _accountCard(context, n, title: n.name, description: 'Your ${n.name} chats among your texts in Messages, marked with its logo, read and answered here. They go between this device and ${n.name} only.'),
       ?workspacesSyncSection(n),
     ],
@@ -2347,19 +2353,20 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
 /// Who is signed in to a network, and signing in or out: on its own page here, and on its plugin's
 /// ([networkPluginCard]), which says what it is in other words.
 Widget _accountCard(BuildContext context, InboxNetwork n, {required String title, String? description}) {
+  final card = loginCard(n);
   final fetching = n.fetching;
   return PaneSection(
       title: title,
       description: description == null ? null : Text(description),
-      footer: n.error == null || (n.state == InboxState.ready && !n.troubled) ? null : Text(n.error!),
+      footer: card.footer ? Text(n.error!) : null,
       children: [
         // WhatsApp allows no other apps.
         if (n is WhatsApp) const NetworkWarning(more: whatsAppWarning),
         // Nor do Messenger, Instagram or LinkedIn (lib/inbox/account_helper.dart): the same is said of each.
         if (n is AccountHelper) NetworkWarning(more: helperWarning(n)),
-        if (n.soon)
+        if (card.display == core.LoginStatus.soon)
           SettingRow(icon: _icon(Lucide.info), label: 'Coming soon', hint: Text('${n.name} chats aren\'t offered yet.'), disabled: true)
-        else if (n.state == InboxState.ready) ...[
+        else if (card.display == core.LoginStatus.ready) ...[
           if (n.canPing) LinkRow(n, key: ValueKey('connection-status-${n.id}')),
           SettingRow(icon: _icon(Lucide.userRound), label: n.account ?? 'Signed in', hint: Text('${n.chats.length} chat${n.chats.length == 1 ? '' : 's'}')),
           SettingRow(
@@ -2374,16 +2381,16 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
               }, danger: true),
             ]),
           ),
-        ] else if (fetching != null)
+        ] else if (card.display == core.LoginStatus.download)
           // What it runs on is being fetched (lib/inbox/helper_store.dart): signing in waits for it.
-          SettingRow(key: const ValueKey('helper-fetching'), icon: _icon(Lucide.download), label: 'Downloading…', hint: Text('{percent}% of what {name} needs on this device'.tf({'percent': '${(fetching * 100).round()}', 'name': n.name})), disabled: true)
-        else if (n.state == InboxState.unavailable && n.wanting)
+          SettingRow(key: const ValueKey('helper-fetching'), icon: _icon(Lucide.download), label: 'Downloading…', hint: Text('{percent}% of what {name} needs on this device'.tf({'percent': '${(fetching! * 100).round()}', 'name': n.name})), disabled: true)
+        else if (card.display == core.LoginStatus.setup)
           // The fetch failed (the footer says why): asked for again.
           SettingRow(key: const ValueKey('helper-retry'), icon: _icon(Lucide.download), label: 'Try the download again', onPress: () => unawaited(Inbox.instance.enable(n)))
-        else if (n.state == InboxState.unavailable)
+        else if (card.display == core.LoginStatus.unavailable)
           SettingRow(icon: _icon(Lucide.info), label: 'Not in this build', hint: Text(n.error ?? '${n.name} isn\'t set up in this build of the app.'), disabled: true)
         else
-          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : (_finishHere(n) ? 'Enter your passcode'.t : 'Sign in'), onPress: () => unawaited(openInboxSignIn(context, n))),
+          SettingRow(icon: _icon(Lucide.arrowRight), label: card.display == core.LoginStatus.signing ? 'Carry on signing in' : (card.display == core.LoginStatus.passcode ? 'Enter your passcode'.t : 'Sign in'), onPress: () => unawaited(openInboxSignIn(context, n))),
       ],
     );
 }

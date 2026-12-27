@@ -4,11 +4,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 
 /// Managing a relay from another device (docs/network/circle-relays.md, section 9, "A home server"): Uplink Relay running
 /// headless on a server with no screen is set up and watched from Uplink on a phone or computer, over the official
-/// relays, with nothing open on the server. Pure Dart: the headless relay (UplinkMessenger/relay-app) and the app's "Manage a relay
+/// relays, with nothing open on the server. The headless relay (UplinkMessenger/relay-app) and the app's "Manage a relay
 /// on another device" screens both use it.
 ///
 /// - **Pairing.** The relay prints a code ([PairingSlot.open]) and a link holding its name and the code
@@ -35,114 +36,51 @@ const manageNonces = 4096;
 
 /// The contracts' canonical JSON as bytes: keys sorted at every depth, no spaces (as packages/uplink_plugin_kit/lib/canonical.dart
 /// makes it, which brings in the app; this half must not).
-List<int> canonicalBytes(Object? value) => utf8.encode(jsonEncode(_sorted(value)));
+List<int> canonicalBytes(Object? value) => core.hostingCanonical(jsonEncode(value))!;
 
-Object? _sorted(Object? v) {
-  if (v is Map) return {for (final k in (v.keys.map((k) => '$k').toList()..sort())) k: _sorted(v[k])};
-  if (v is List) return [for (final x in v) _sorted(x)];
-  return v;
-}
+Map<String, Object?> _signed(core.HostingMessage message, List<int> signature) =>
+    (jsonDecode(message.unsigned) as Map<String, Object?>)..['sig'] = base64Encode(signature);
 
-String _sign(NetKeys keys, Map<String, Object?> unsigned) => base64Encode(NetCrypto.sign(keys, canonicalBytes(unsigned)));
-
-/// Whether [m] is signed by the key it names: null where it is, else why not.
-String? _signedBy(Map<String, Object?> m) {
-  final key = m['key'], sig = m['sig'];
-  if (key is! String || sig is! String) return 'unsigned';
-  try {
-    final k = NetCrypto.unhex(key);
-    final unsigned = {...m}..remove('sig');
-    if (!NetCrypto.verify(k, canonicalBytes(unsigned), base64Decode(sig))) return 'bad signature';
-    return null;
-  } catch (_) {
-    return 'bad signature';
-  }
-}
+core.HostingMessage _request(String relay, String op, Map<String, Object?> body, String id, List<int> public, DateTime? now, String? nonce) =>
+    core.hostingRequest((relay: relay, op: op, body: jsonEncode(body), by: id, key: NetCrypto.hex(public), at: (now ?? DateTime.now()).millisecondsSinceEpoch, nonce: nonce ?? _nonce()))!;
 
 String _nonce() => NetCrypto.hex(NetCrypto.randomBytes(16));
 
 class ManageRequest {
   /// A request to [relay] (its name, 32 hex), signed by [keys] (the device's hub key).
   static Map<String, Object?> make(NetKeys keys, {required String relay, required String op, Map<String, Object?> body = const {}, DateTime? now, String? nonce}) {
-    final m = <String, Object?>{
-      't': 'manage',
-      'v': 1,
-      'relay': relay,
-      'op': op,
-      'body': body,
-      'by': keys.id,
-      'key': NetCrypto.hex(keys.public),
-      'at': (now ?? DateTime.now()).millisecondsSinceEpoch,
-      'n': nonce ?? _nonce(),
-    };
-    return m..['sig'] = _sign(keys, m);
+    final m = _request(relay, op, body, keys.id, keys.public, now, nonce);
+    return _signed(m, NetCrypto.sign(keys, m.words));
   }
 
   /// The same as [make], signed by [sign] (the app's signer, whose key may never leave the phone's keystore) for the
   /// key [publicKey] named [id].
   static Future<Map<String, Object?>> makeSigned(Future<List<int>> Function(List<int> message) sign, {required String id, required List<int> publicKey, required String relay, required String op, Map<String, Object?> body = const {}, DateTime? now, String? nonce}) async {
-    final m = <String, Object?>{
-      't': 'manage',
-      'v': 1,
-      'relay': relay,
-      'op': op,
-      'body': body,
-      'by': id,
-      'key': NetCrypto.hex(publicKey),
-      'at': (now ?? DateTime.now()).millisecondsSinceEpoch,
-      'n': nonce ?? _nonce(),
-    };
-    return m..['sig'] = base64Encode(await sign(canonicalBytes(m)));
+    final m = _request(relay, op, body, id, publicKey, now, nonce);
+    return _signed(m, await sign(m.words));
   }
 
   /// Null where [m] is a request to [relay], signed by the key it names whose name is `by`, made within [manageWindow]
   /// of [now]; else why not.
   static String? check(Map<String, Object?> m, {required String relay, required DateTime now}) {
-    if (m['t'] != 'manage' || m['v'] != 1) return 'not a request';
-    if (m['relay'] != relay) return 'for another relay';
-    final op = m['op'], by = m['by'], key = m['key'], at = m['at'], n = m['n'];
-    if (op is! String || !ManageOp.all.contains(op)) return 'unknown op';
-    if (m['body'] is! Map) return 'no body';
-    if (by is! String || key is! String || n is! String || n.isEmpty || n.length > 64 || at is! num) return 'not a request';
-    try {
-      if (NetCrypto.idOf(NetCrypto.unhex(key)) != by) return 'key is not by';
-    } catch (_) {
-      return 'key is not by';
-    }
-    if ((now.millisecondsSinceEpoch - at).abs() > manageWindow.inMilliseconds) return 'stale';
-    return _signedBy(m);
+    return core.hostingCheck(text: jsonEncode(m), relay: relay, now: now.millisecondsSinceEpoch);
   }
 }
 
 class ManageAnswer {
   /// The answer to [request], signed by [relayKeys] (the relay's own key).
   static Map<String, Object?> make(NetKeys relayKeys, Map<String, Object?> request, {bool ok = true, Map<String, Object?> body = const {}, String? err, DateTime? now}) {
-    final m = <String, Object?>{
-      't': 'manage-said',
-      'v': 1,
-      'relay': relayKeys.id,
-      'op': request['op'] is String ? request['op'] : '',
-      'n': request['n'] is String ? request['n'] : '',
-      'ok': ok,
-      'body': body,
-      'err': ?err,
-      'at': (now ?? DateTime.now()).millisecondsSinceEpoch,
-      'key': NetCrypto.hex(relayKeys.public),
-    };
-    return m..['sig'] = _sign(relayKeys, m);
+    final m = core.hostingAnswer((
+      relay: relayKeys.id, op: request['op'] is String ? request['op'] as String : '',
+      nonce: request['n'] is String ? request['n'] as String : '', ok: ok, body: jsonEncode(body), error: err,
+      at: (now ?? DateTime.now()).millisecondsSinceEpoch, key: NetCrypto.hex(relayKeys.public),
+    ))!;
+    return _signed(m, NetCrypto.sign(relayKeys, m.words));
   }
 
   /// For the device that asked: null where [m] answers its request [nonce], signed by [relay]'s own key; else why not.
   static String? check(Map<String, Object?> m, {required String relay, required String nonce}) {
-    if (m['t'] != 'manage-said' || m['v'] != 1) return 'not an answer';
-    if (m['relay'] != relay || m['n'] != nonce) return 'not this answer';
-    final key = m['key'];
-    try {
-      if (key is! String || NetCrypto.idOf(NetCrypto.unhex(key)) != relay) return 'not the relay\'s key';
-    } catch (_) {
-      return 'not the relay\'s key';
-    }
-    return _signedBy(m);
+    return core.hostingCheck(text: jsonEncode(m), relay: relay, nonce: nonce, now: 0);
   }
 }
 
@@ -159,39 +97,12 @@ abstract final class RelayPairing {
   }
 
   /// [typed] as the code is compared: upper case, without dashes and spaces, O read as 0 and I and L as 1.
-  static String normal(String typed) => typed.toUpperCase().replaceAll(RegExp(r'[\s-]'), '').replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1');
-
-  /// What the app opens: `ghostmsg://relay-pair?r=<relay name>&c=<code>`, and `&v=<official relay>` where the relay
-  /// says which one it dialled ([viaOf]): the device's requests go there, the one relay that has its link.
-  static String link(String relay, String code, {String via = ''}) => 'ghostmsg://relay-pair?r=$relay&c=${normal(code)}${via.isEmpty ? '' : '&v=${Uri.encodeQueryComponent(via)}'}';
-
-  /// The official relay [link] says its relay dialled; null where it says none (a code typed with the relay's name).
-  static String? viaOf(String link) {
-    final u = Uri.tryParse(link.trim());
-    if (u == null || u.scheme != 'ghostmsg' || u.host != 'relay-pair') return null;
-    final v = u.queryParameters['v'] ?? '';
-    return RegExp(r'^wss?://[^\s]+$').hasMatch(v) ? v : null;
-  }
-
-  /// The relay's name and the code in [link], or in `<relay name> <code>` as typed; null where it is neither.
+  static String normal(String typed) => core.hostingCode(typed);
+  static String link(String relay, String code, {String via = ''}) => core.hostingLink(relay: relay, code: code, via: via);
+  static String? viaOf(String link) => core.hostingVia(link);
   static (String relay, String code)? parse(String link) {
-    final t = link.trim();
-    final u = Uri.tryParse(t);
-    String? relay, code;
-    if (u != null && u.scheme == 'ghostmsg' && u.host == 'relay-pair') {
-      relay = u.queryParameters['r']?.toLowerCase();
-      code = u.queryParameters['c'];
-    } else {
-      final parts = t.split(RegExp(r'\s+'));
-      if (parts.length >= 2) {
-        relay = parts.first.toLowerCase();
-        code = parts.skip(1).join();
-      }
-    }
-    if (relay == null || code == null || !RegExp(r'^[0-9a-f]{32}$').hasMatch(relay)) return null;
-    final c = normal(code);
-    if (c.length != 12 || c.split('').any((x) => !_letters.contains(x))) return null;
-    return (relay, c);
+    final p = core.hostingPair(link);
+    return p == null ? null : (p.relay, p.code);
   }
 }
 
@@ -208,34 +119,35 @@ class PairingSlot {
 
   File get _file => File('${dir.path}${PlatformInfo.pathSeparator}$fileName');
 
-  static String _hash(String salt, String code) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('$salt|${RelayPairing.normal(code)}')));
-
   /// A new code, good for [lasts] and [tries] tries, in place of any before it.
   Future<String> open({Random? random}) async {
     final code = RelayPairing.newCode(random);
     final salt = NetCrypto.hex(NetCrypto.randomBytes(16));
-    await _write({'v': 1, 'salt': salt, 'hash': _hash(salt, code), 'until': _now().add(lasts).millisecondsSinceEpoch, 'tries': 0});
+    await _write(core.hostingPairRecord(salt: salt, code: code, now: _now().millisecondsSinceEpoch));
     return code;
   }
 
-  /// Whether a code is waiting, unspent and in time.
-  Future<bool> waiting() async => (await _read()) != null;
+  Future<bool> waiting() async => (await _attempt(null))?.keep != null;
+  Future<bool> take(String code) async => (await _attempt(code))?.accepted ?? false;
 
-  /// Whether [code] is the one waiting: right, it is spent; wrong, one try is; past its tries or its time, gone.
-  Future<bool> take(String code) async {
-    final j = await _read();
-    if (j == null) return false;
-    if (_hash(j['salt'] as String, code) == j['hash']) {
-      await close();
-      return true;
+  Future<core.HostingAttempt?> _attempt(String? code) async {
+    late final String record;
+    try {
+      record = await _file.readAsString();
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
     }
-    final used = (j['tries'] as num).toInt() + 1;
-    if (used >= tries) {
+    final result = core.hostingAttempt(record: record, code: code, now: _now().millisecondsSinceEpoch);
+    if (result == null) return null;
+    final keep = result.keep;
+    if (keep == null) {
       await close();
-    } else {
-      await _write({...j, 'tries': used});
+    } else if (keep != record) {
+      await _write(keep);
     }
-    return false;
+    return result;
   }
 
   Future<void> close() async {
@@ -244,24 +156,10 @@ class PairingSlot {
     } catch (_) {}
   }
 
-  Future<Map<String, Object?>?> _read() async {
-    try {
-      final j = jsonDecode(await _file.readAsString());
-      if (j is! Map<String, Object?> || j['v'] != 1 || j['salt'] is! String || j['hash'] is! String || j['until'] is! num || j['tries'] is! num) return null;
-      if ((j['until'] as num) < _now().millisecondsSinceEpoch || (j['tries'] as num) >= tries) {
-        await close();
-        return null;
-      }
-      return j;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _write(Map<String, Object?> j) async {
+  Future<void> _write(String record) async {
     await dir.create(recursive: true);
     final tmp = File('${_file.path}.$pid.tmp');
-    await tmp.writeAsString(jsonEncode(j), flush: true);
+    await tmp.writeAsString(record, flush: true);
     await tmp.rename(_file.path);
   }
 }
@@ -279,14 +177,11 @@ class RelayManager {
 
   Map<String, Object?> toJson() => {'id': id, 'key': key, 'name': name, 'at': since.millisecondsSinceEpoch};
 
+  core.HostingDevice get record => (id: id, key: key, name: name, since: since.millisecondsSinceEpoch);
+  static RelayManager _from(core.HostingDevice d) => RelayManager(id: d.id, key: d.key, name: d.name, since: DateTime.fromMillisecondsSinceEpoch(d.since));
   static RelayManager? fromJson(Object? j) {
-    if (j is! Map || j['id'] is! String || j['key'] is! String) return null;
-    try {
-      if (NetCrypto.idOf(NetCrypto.unhex(j['key'] as String)) != j['id']) return null;
-    } catch (_) {
-      return null;
-    }
-    return RelayManager(id: j['id'] as String, key: j['key'] as String, name: j['name'] is String ? j['name'] as String : '', since: DateTime.fromMillisecondsSinceEpoch(j['at'] is num ? (j['at'] as num).toInt() : 0));
+    final devices = core.hostingDevices(jsonEncode({'v': 1, 'managers': [j]}));
+    return devices.isEmpty ? null : _from(devices.first);
   }
 }
 
@@ -301,40 +196,37 @@ class ManagersBook {
 
   File get _file => File('${dir.path}${PlatformInfo.pathSeparator}$fileName');
 
-  Future<List<RelayManager>> all() async {
+  Future<String> _read() async {
     try {
-      final j = jsonDecode(await _file.readAsString());
-      if (j is! Map || j['v'] != 1 || j['managers'] is! List) return const [];
-      return [for (final m in (j['managers'] as List).take(most)) ?RelayManager.fromJson(m)];
+      return await _file.readAsString();
     } catch (_) {
-      return const [];
+      return '';
     }
   }
 
-  /// Whether the device with hub id [id] and key [key] is paired.
-  Future<bool> has(String id, String key) async => (await all()).any((m) => m.id == id && m.key == key);
+  Future<List<RelayManager>> all() async => core.hostingDevices(await _read()).map(RelayManager._from).toList();
 
-  /// Pairs a device (again, where it was: its name and time new); false where eight are paired already.
+  Future<bool> has(String id, String key) async => core.hostingDevices(await _read()).any((d) => d.id == id && d.key == key);
+
   Future<bool> add(RelayManager m) async {
-    final now = [for (final x in await all()) if (x.id != m.id) x];
-    if (now.length >= most) return false;
-    await _save([...now, m]);
+    final text = core.hostingManagers(record: await _read(), add: m.record);
+    if (text == null) return false;
+    await _save(text);
     return true;
   }
 
-  /// Unpairs the device whose id starts with [idPrefix] (at least 6 characters); how many were.
   Future<int> remove(String idPrefix) async {
-    if (idPrefix.length < 6) return 0;
-    final now = await all();
-    final kept = [for (final m in now) if (!m.id.startsWith(idPrefix.toLowerCase())) m];
-    if (kept.length != now.length) await _save(kept);
-    return now.length - kept.length;
+    final raw = await _read();
+    final kept = core.hostingManagers(record: raw, remove: idPrefix)!;
+    final count = core.hostingDevices(raw).length - core.hostingDevices(kept).length;
+    if (count > 0) await _save(kept);
+    return count;
   }
 
-  Future<void> _save(List<RelayManager> all) async {
+  Future<void> _save(String text) async {
     await dir.create(recursive: true);
     final tmp = File('${_file.path}.$pid.tmp');
-    await tmp.writeAsString(jsonEncode({'v': 1, 'managers': [for (final m in all) m.toJson()]}), flush: true);
+    await tmp.writeAsString(text, flush: true);
     await tmp.rename(_file.path);
   }
 }
@@ -383,7 +275,7 @@ class ManageServer {
   late final ManagersBook managers = ManagersBook(dir);
   late final PairingSlot pairing = PairingSlot(dir, now: _now);
 
-  final _seen = <String, int>{};
+  String _seen = '{}';
 
   String get name => keys.id;
 
@@ -392,8 +284,9 @@ class ManageServer {
     final why = ManageRequest.check(request, relay: name, now: now);
     if (why != null) return _no(request, why);
     final n = request['n'] as String, by = request['by'] as String, key = request['key'] as String, op = request['op'] as String;
-    if (_seen.containsKey(n)) return _no(request, 'replayed');
-    _remember(n, now);
+    final kept = core.hostingSeen(raw: _seen, nonce: n, now: now.millisecondsSinceEpoch);
+    if (kept == null) return _no(request, 'replayed');
+    _seen = kept;
     final body = (request['body'] as Map).cast<String, Object?>();
     if (op == ManageOp.pair) {
       final code = body['code'];
@@ -401,8 +294,7 @@ class ManageServer {
         relay.said('A pairing was tried with a wrong or spent code.');
         return _no(request, 'wrong code');
       }
-      final named = body['name'] is String ? (body['name'] as String).trim() : '';
-      final device = named.length > 60 ? named.substring(0, 60) : named;
+      final device = core.hostingDeviceName(body['name'] is String ? body['name'] as String : '');
       if (!await managers.add(RelayManager(id: by, key: key, name: device, since: now))) return _no(request, 'eight devices are paired already');
       relay.said('Paired with ${device.isEmpty ? 'a device' : device} (${by.substring(0, 8)}).');
       return _yes(request, {'relay': name});
@@ -426,24 +318,13 @@ class ManageServer {
         await relay.resume();
         return _yes(request, {'paused': relay.paused});
       case ManageOp.setGrants:
-        final g = body['grants'];
-        if (g is! List || g.length > 32) return _no(request, 'no grants');
-        // The keeper's card (docs/payments/circle-storage-pay.md): passed on as it came, the official relay checking it.
-        final k = body['keeper'];
-        final keeper = k is Map && k['t'] == 'relay-keeper' && jsonEncode(k).length <= 1024 ? k.cast<String, Object?>() : null;
-        await relay.setGrants([for (final x in g) if (x is Map) x.cast<String, Object?>()], keeper: keeper);
+        final payload = core.hostingGrants(jsonEncode(body));
+        if (payload == null) return _no(request, 'no grants');
+        final checked = jsonDecode(payload) as Map<String, Object?>;
+        await relay.setGrants((checked['grants'] as List).cast<Map<String, Object?>>(), keeper: checked['keeper'] as Map<String, Object?>?);
         return _yes(request, const {});
     }
     return _no(request, 'unknown op');
-  }
-
-  void _remember(String n, DateTime now) {
-    final t = now.millisecondsSinceEpoch;
-    _seen.removeWhere((_, at) => (t - at).abs() > 2 * manageWindow.inMilliseconds);
-    while (_seen.length >= manageNonces) {
-      _seen.remove(_seen.keys.first);
-    }
-    _seen[n] = t;
   }
 
   Map<String, Object?> _yes(Map<String, Object?> r, Map<String, Object?> body) => ManageAnswer.make(keys, r, body: body, now: _now());

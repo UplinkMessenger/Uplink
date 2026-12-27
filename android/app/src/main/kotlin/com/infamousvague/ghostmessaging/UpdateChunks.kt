@@ -5,10 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
-import kotlin.math.min
 
 /**
  * An update fetched in the pieces that changed. The release says of each piece how long it is and what it hashes to (a
@@ -16,11 +13,7 @@ import kotlin.math.min
  * here, and the rest are fetched by their place in the file.
  */
 object UpdateChunks {
-    val MAGIC = "UCMAP01\n".toByteArray(Charsets.US_ASCII)
-    const val VERSION = 1
-    const val ALGO_FASTCDC32_SHA256 = 1
     const val HEADER_BYTES = 64
-    const val ENTRY_BYTES = 36
     const val MAX_MAP_BYTES = 4 * 1024 * 1024
 
     data class ChunkMapRef(val url: String, val bytes: Long, val sha256: String)
@@ -40,101 +33,8 @@ object UpdateChunks {
         val fallbackReason: String? = null,
     )
 
-    fun validateParams(minChunk: Int, avgBits: Int, maxChunk: Int) {
-        if (avgBits < 12 || avgBits > 20) throw IllegalArgumentException("Invalid avgBits: $avgBits")
-        val avgChunk = 1 shl avgBits
-        if (minChunk < 4096 || minChunk > avgChunk) throw IllegalArgumentException("Invalid minChunk: $minChunk")
-        if (maxChunk < avgChunk || maxChunk > MAX_MAP_BYTES) throw IllegalArgumentException("Invalid maxChunk: $maxChunk")
-    }
-
-    fun parse(raw: ByteArray, expectedSize: Long? = null, expectedSha256: String? = null): ChunkMap {
-        if (raw.size < HEADER_BYTES || raw.size > MAX_MAP_BYTES) {
-            throw IllegalArgumentException("Chunk map size out of bounds: ${raw.size}")
-        }
-        for (i in MAGIC.indices) {
-            if (raw[i] != MAGIC[i]) throw IllegalArgumentException("Invalid chunk map magic")
-        }
-        val ver = raw[8].toInt() and 0xFF
-        val algo = raw[9].toInt() and 0xFF
-        val avgBits = raw[10].toInt() and 0xFF
-        val flags = raw[11].toInt() and 0xFF
-        if (ver != VERSION || algo != ALGO_FASTCDC32_SHA256 || flags != 0) {
-            throw IllegalArgumentException("Unsupported chunk map header: v=$ver algo=$algo flags=$flags")
-        }
-        val bb = ByteBuffer.wrap(raw).order(ByteOrder.BIG_ENDIAN)
-        bb.position(12)
-        val minChunkLong = bb.int.toLong() and 0xFFFFFFFFL
-        val maxChunkLong = bb.int.toLong() and 0xFFFFFFFFL
-        if (minChunkLong > Int.MAX_VALUE || maxChunkLong > Int.MAX_VALUE) {
-            throw IllegalArgumentException("Chunk bounds overflow")
-        }
-        val minChunk = minChunkLong.toInt()
-        val maxChunk = maxChunkLong.toInt()
-        validateParams(minChunk, avgBits, maxChunk)
-
-        val fileSize = bb.long
-        if (fileSize < 0L) throw IllegalArgumentException("Negative fileSize")
-        val chunkCountLong = bb.int.toLong() and 0xFFFFFFFFL
-        val expectedLen = HEADER_BYTES.toLong() + chunkCountLong * ENTRY_BYTES.toLong()
-        if (raw.size.toLong() != expectedLen) {
-            throw IllegalArgumentException("Chunk map length ${raw.size} != expected $expectedLen")
-        }
-        val fileShaBytes = ByteArray(32)
-        bb.get(fileShaBytes)
-        val fileSha = fileShaBytes.toHex()
-        if (expectedSize != null && fileSize != expectedSize) {
-            throw IllegalArgumentException("Chunk map fileSize $fileSize != expected $expectedSize")
-        }
-        if (expectedSha256 != null && fileSha != expectedSha256.lowercase()) {
-            throw IllegalArgumentException("Chunk map fileSha256 mismatch")
-        }
-
-        val chunkCount = chunkCountLong.toInt()
-        val chunks = ArrayList<ChunkEntry>(chunkCount)
-        var offset = 0L
-        for (i in 0 until chunkCount) {
-            val lenLong = bb.int.toLong() and 0xFFFFFFFFL
-            if (lenLong <= 0L || lenLong > maxChunk.toLong()) {
-                throw IllegalArgumentException("Invalid chunk $i length: $lenLong")
-            }
-            // The SHA-256 of the piece follows its length. The Rust core reads that (Core.stageUpdate).
-            bb.position(bb.position() + 32)
-            val len = lenLong.toInt()
-            chunks.add(ChunkEntry(offset, len))
-            offset += len.toLong()
-        }
-        if (offset != fileSize) throw IllegalArgumentException("Chunk sum $offset != fileSize $fileSize")
-        return ChunkMap(fileSize, fileSha, chunks)
-    }
-
-    fun planMissingRanges(
-        chunks: List<ChunkEntry>,
-        filled: BooleanArray,
-        gapMergeBytes: Long = 32768L,
-        maxRangeBytes: Long = 4L * 1024L * 1024L,
-    ): List<ByteRange> {
-        val merged = ArrayList<ByteRange>()
-        for (i in chunks.indices) {
-            if (filled[i]) continue
-            val start = chunks[i].offset
-            val end = start + chunks[i].length.toLong() - 1L
-            if (merged.isNotEmpty() && start - (merged.last().end + 1L) <= gapMergeBytes) {
-                merged[merged.lastIndex] = ByteRange(merged.last().start, end)
-            } else {
-                merged.add(ByteRange(start, end))
-            }
-        }
-        val split = ArrayList<ByteRange>()
-        for (r in merged) {
-            var cursor = r.start
-            while (cursor <= r.end) {
-                val blockEnd = min(cursor + maxRangeBytes - 1L, r.end)
-                split.add(ByteRange(cursor, blockEnd))
-                cursor = blockEnd + 1L
-            }
-        }
-        return split
-    }
+    fun parse(raw: ByteArray, expectedSize: Long? = null, expectedSha256: String? = null): ChunkMap =
+        Core.updateMapInfo(raw, expectedSize, expectedSha256)
 
     /**
      * Attempts to assemble the target artifact into [outFile] by reusing matching chunks from
@@ -160,31 +60,24 @@ object UpdateChunks {
         val targetSha = expectedSha256.lowercase()
         if (baseFiles.isEmpty()) return Outcome(false, fallbackReason = "no local base package")
 
-        val mapRaw: ByteArray
-        val map = try {
-            mapRaw = fetchChunkMap(chunkMapUrl, chunkMapBytes, chunkMapSha256.lowercase(), openConnection)
-            parse(mapRaw, expectedSize = expectedBytes, expectedSha256 = targetSha)
+        val mapRaw = try {
+            fetchChunkMap(chunkMapUrl, chunkMapBytes, chunkMapSha256.lowercase(), openConnection)
         } catch (e: Exception) {
             return Outcome(false, fallbackReason = "chunk map unavailable: ${e.message}")
         }
 
         try {
-            val filled = Core.stageUpdate(mapRaw, outFile, baseFiles).let { had -> BooleanArray(had.size) { had[it] == 1.toByte() } }
+            val plan = Core.prepareUpdate(mapRaw, outFile, baseFiles, expectedBytes, targetSha, gapMergeBytes, minReuseRatio)
+            val netReused = plan.reused
+            if (!plan.incremental) return Outcome(false, fallbackReason = "insufficient net reuse ($netReused/$expectedBytes bytes)")
             val outcome = RandomAccessFile(outFile, "rw").use { out ->
-                val ranges = planMissingRanges(map.chunks, filled, gapMergeBytes = gapMergeBytes)
-                val plannedDownload = ranges.sumOf { it.length }
-                val netReused = expectedBytes - plannedDownload
-                if (netReused <= 0L || (expectedBytes >= 256L * 1024L && netReused < (expectedBytes * minReuseRatio).toLong())) {
-                    return Outcome(false, fallbackReason = "insufficient net reuse ($netReused/$expectedBytes bytes)")
-                }
-
                 var got = netReused
                 onProgress(got)
 
                 // Pass 2: fetch only missing byte ranges with strict 206 Partial Content verification.
                 var validator: String? = null
                 val ioBuf = ByteArray(64 * 1024)
-                for ((index, range) in ranges.withIndex()) {
+                for ((index, range) in plan.ranges.withIndex()) {
                     var offset = range.start
                     var attempt = 0
                     while (offset <= range.end) {
@@ -195,7 +88,7 @@ object UpdateChunks {
                             if (validator != null) conn.setRequestProperty("If-Range", validator)
                             val code = conn.responseCode
                             val cr = conn.getHeaderField("Content-Range")
-                            if (code != HttpURLConnection.HTTP_PARTIAL || cr != "bytes $offset-${range.end}/$expectedBytes") {
+                            if (!Core.acceptsRange(code, cr, offset, range.end, expectedBytes, index == 0 && attempt == 0)) {
                                 return Outcome(false, fallbackReason = "server refused byte range ($code, $cr)")
                             }
                             if (index == 0 && attempt == 0) {
@@ -220,7 +113,7 @@ object UpdateChunks {
                                 throw IOException("range stopped short at $offset/${range.end}")
                             }
                         } catch (e: IOException) {
-                            if (attempt == 0 && offset <= range.end) {
+                            if (Core.retryRange(offset, range.end, attempt)) {
                                 attempt++
                             } else {
                                 return Outcome(false, fallbackReason = "range transfer failed: ${e.message}")

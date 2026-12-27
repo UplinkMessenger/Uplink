@@ -35,7 +35,6 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 class LocalAi {
   LocalAi._() {
     Qwen.instance.selection.addListener(_replies.clear);
-    Qwen.instance.summaryChanges.addListener(_summaries.clear);
   }
   static final LocalAi instance = LocalAi._();
 
@@ -66,7 +65,6 @@ class LocalAi {
   bool? _here;
 
   final Map<String, Future<List<String>?>> _replies = {};
-  final Map<String, Future<String?>> _summaries = {};
   static const _kept = 200;
 
   Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted}) async {
@@ -184,32 +182,13 @@ class LocalAi {
 
   /// Keep an independent answer for each use of the same transcript.
   Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation, bool refresh = false, ProfileTask task = ProfileTask.manual, bool Function()? wanted}) {
-    if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
-    final target = kind == SummaryKind.actions ? '' : SummaryLanguage.code;
-    bool current() => (kind == SummaryKind.actions || target == SummaryLanguage.code) && (wanted?.call() ?? true);
-    final key = '$target:${kind.name}:$text';
-    if (refresh) _summaries.remove(key);
-    Future<String?> local() {
-      if (_summaries.containsKey(key)) ProfileSession.cacheHit();
-      return _keep(_summaries, key, () async {
-        final answer = await _generate(text, kind, task, current);
-        return current() ? answer : null;
-      });
-    }
-    final automatic = task == ProfileTask.unread || task == ProfileTask.dashboard || task == ProfileTask.map || task == ProfileTask.prefetch || task == ProfileTask.week;
-    if (refresh || !automatic || _summaries.containsKey(key) || !SummarySync.instance.receiving) return local();
-    // Keep network waiting out of the model queue. Manual work stays
-    // responsive, and a remote answer never enters the local answer cache.
-    return _waitForDesktop(kind, text, current, local);
-  }
-
-  Future<String?> _waitForDesktop(SummaryKind kind, String text, bool Function()? wanted, Future<String?> Function() local) async {
-    final span = ProfileSession.begin(ProfileTask.desktopWait);
-    final answer = await SummarySync.instance.waitForDesktop(kind, text);
-    span?.end(empty: answer == null);
-    if (wanted?.call() == false) return null;
-    if (answer != null) return answer;
-    return local();
+    if (!kind.allows(text)) return Future.value(null);
+    return SummarySync.instance.ask(text, kind, task, (job, live) async => await _call('summarize', {
+      'text': job.text,
+      'kind': job.kind,
+      if (job.instructions != null) 'instructions': job.instructions,
+      if (job.language.isNotEmpty) 'language': job.language,
+    }, wanted: live) as String?, refresh: refresh, wanted: wanted);
   }
 
   Future<String?> _generate(String text, SummaryKind kind, ProfileTask task, bool Function()? wanted) =>
@@ -262,7 +241,7 @@ class LocalAi {
 
   void _clearAnswers() {
     _replies.clear();
-    _summaries.clear();
+    SummarySync.instance.reset();
   }
 
   /// Forgets what was kept, for tests.

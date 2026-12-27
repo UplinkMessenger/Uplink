@@ -14,9 +14,10 @@
 library;
 
 import 'dart:async';
-import 'dart:math';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/packet.dart';
 
 import '../account/account.dart';
@@ -25,6 +26,7 @@ import '../app/native_client.dart';
 import '../net/net.dart';
 import '../sms.dart';
 import '../store_build.dart';
+import 'sign_in_help.dart';
 
 /// How [CodeOnComputer] reaches the account's other devices, and what it knows of this one. The app's is
 /// [AppCodeOnComputerPort]; a test's is its own.
@@ -53,7 +55,12 @@ class PhoneCode {
 }
 
 class CodeOnComputer {
-  CodeOnComputer(this._port);
+  CodeOnComputer(this._port, {SignInHelp? help}) : _help = help ?? SignInHelp() {
+    _help.screen = () => (draws: _port.draws, name: _port.name);
+    _help.computer = _handle;
+  }
+
+  final SignInHelp _help;
   final CodeOnComputerPort _port;
 
   static CodeOnComputer? instance;
@@ -65,7 +72,7 @@ class CodeOnComputer {
   static void startApp() {
     if (instance != null || StoreBuild.on) return;
     final port = AppCodeOnComputerPort();
-    port.listen(instance = CodeOnComputer(port));
+    port.listen(instance = CodeOnComputer(port, help: SignInHelp.app));
     started?.call();
   }
 
@@ -76,153 +83,78 @@ class CodeOnComputer {
   /// the services renew theirs in.
   static const forgottenAfter = Duration(minutes: 3);
 
-  /// What each service's code looks like. Anything else is not drawn: a code is scanned by an app that then acts on it.
-  static const _codes = {'signal': 'sgnl://linkdevice?', 'whatsapp': 'https://wa.me/settings/linked_devices#'};
-  static bool _isCode(String service, String code) => code.length <= 1024 && (_codes[service] is String && code.startsWith(_codes[service]!));
-
-  /// On a computer: the phone's code to draw now (lib/ui/inbox/phone_code_window.dart); null where there is none.
   final shown = ValueNotifier<PhoneCode?>(null);
-  Timer? _forget;
-
-  /// The linkings whose code the person closed here: not opened again as the code is renewed.
-  final _closed = <String>{};
-
-  /// On the phone: the linking under way.
   CodeForComputer? _mine;
 
-  /// What another device of this account said.
-  void heard(Map<String, Object?> body) {
-    final id = body['id'];
-    if (id is! String || id.isEmpty || id.length > 64) return;
-    switch (body['dir']) {
-      case 'show' when _port.draws:
-        final service = body['service'], code = body['code'], from = body['from'];
-        if (service is! String || code is! String || !_isCode(service, code) || _closed.contains(id)) return;
-        final first = shown.value?.id != id;
-        shown.value = PhoneCode(id: id, service: service, code: code, from: _named(from));
-        _forget?.cancel();
-        _forget = Timer(forgottenAfter, () => _drop(id));
-        if (first) unawaited(_port.send({'dir': 'shown', 'id': id, 'name': _port.name}));
-      case 'end':
-        _drop(id);
-      case 'shown' when _mine?._id == id:
-        _mine!._heardShown(_named(body['name']));
-      case 'closed' when _mine?._id == id:
-        _mine!._heardClosed();
+  void heard(Map<String, Object?> body) => unawaited(_help.step(core.HelpEvent.codeHeard, body: jsonEncode(body)));
+  void putAway() => unawaited(_help.step(core.HelpEvent.codeClose));
+
+  Future<void> _handle(core.HelpJob job, core.HelpStep result) async {
+    if (job.task == core.HelpTask.display) {
+      final code = result.shown;
+      shown.value = code == null ? null : PhoneCode(id: code.id, service: code.service, code: code.code, from: code.from);
+      _mine?._show(result);
+      return;
+    }
+    final sent = await _port.send(jsonDecode(job.body) as Map<String, Object?>);
+    if (job.task == core.HelpTask.askComputer) {
+      await _help.step(core.HelpEvent.codeSent, id: job.id, yes: sent);
     }
   }
 
-  static String _named(Object? name) => name is String && name.length <= 80 ? name.trim() : '';
-
-  void _drop(String id) {
-    if (shown.value?.id != id) return;
-    _forget?.cancel();
-    shown.value = null;
-  }
-
-  /// The person closed the code on this computer.
-  void putAway() {
-    final id = shown.value?.id;
-    if (id == null) return;
-    _closed.add(id);
-    _drop(id);
-    unawaited(_port.send({'dir': 'closed', 'id': id}));
-  }
-
   void dispose() {
-    _forget?.cancel();
+    _help.screen = null;
+    _help.computer = null;
+    if (!identical(_help, SignInHelp.app)) _help.dispose();
     shown.dispose();
   }
 }
 
-/// On a phone: the code of one linking to [service], on the person's computer once they press for it ([show]).
+/// A single phone sign-in screen, updated when the computer answers, closes the window or times out.
 class CodeForComputer extends ChangeNotifier {
   CodeForComputer(this._all, this.service);
   final CodeOnComputer _all;
   final String service;
-
-  /// How long a computer has to say that it draws the code.
   static const patience = Duration(seconds: 6);
 
-  String? _id;
-  String? _said;
   Completer<bool>? _answer;
-
-  /// The computer the code is on, as it calls itself ('' where it doesn't say); null while on none.
   String? get on => _on;
   String? _on;
-
-  /// A computer was asked and has not answered yet.
   bool get asking => _answer != null;
+  bool _gone = false;
 
-  static String _name() {
-    final r = Random.secure();
-    return [for (var i = 0; i < 4; i++) r.nextInt(0x100000000).toRadixString(36)].join();
-  }
-
-  /// Puts [code] on the person's computer. False where none answers. One that answers late is heard all the same ([on]).
-  Future<bool> show(String code) async {
-    if (_answer != null) return _answer!.future;
-    // Asked anew: a linking closed on the computer is not opened there again under its old name.
-    _id = _name();
-    _on = null;
+  Future<bool> show(String code) {
+    if (_answer case final answer?) return answer.future;
+    if (!identical(_all._mine, this)) _all._mine?.end();
     _all._mine = this;
     final answer = _answer = Completer<bool>();
-    notifyListeners();
-    Timer? late;
-    if (await _say(code)) {
-      late = Timer(patience, () => _settle(false));
-    } else {
-      _settle(false);
-    }
-    final ok = await answer.future;
-    late?.cancel();
-    return ok;
+    unawaited(_all._help.step(core.HelpEvent.codeShow, id: service, body: code));
+    return answer.future;
   }
 
-  Future<bool> _say(String code) {
-    _said = code;
-    return _all._port.send({'dir': 'show', 'id': _id, 'service': service, 'code': code, 'from': _all._port.name});
-  }
-
-  /// The service renewed the code: the computer's is too. Nothing where the code is on none.
   void refresh(String code) {
-    if (_id == null || code == _said) return;
-    unawaited(_say(code));
+    if (identical(_all._mine, this)) unawaited(_all._help.step(core.HelpEvent.codeRefresh, body: code));
   }
 
-  void _heardShown(String name) {
-    _on = name;
-    _settle(true);
-    notifyListeners();
-  }
-
-  void _heardClosed() {
-    _on = null;
-    _id = null;
-    notifyListeners();
-  }
-
-  void _settle(bool ok) {
-    final answer = _answer;
-    _answer = null;
-    if (answer == null) return;
-    answer.complete(ok);
+  void _show(core.HelpStep result) {
+    _on = result.on;
+    if (!result.asking) {
+      _answer?.complete(_on != null);
+      _answer = null;
+    }
     if (!_gone) notifyListeners();
   }
 
-  /// Takes the code off the computer: the phone is linked, has left the screen, or shows the code another way.
   void end() {
-    final id = _id;
-    if (identical(_all._mine, this)) _all._mine = null;
-    _id = null;
+    if (!identical(_all._mine, this)) return;
+    _all._mine = null;
     _on = null;
-    _settle(false);
-    if (id != null) unawaited(_all._port.send({'dir': 'end', 'id': id}));
+    _answer?.complete(false);
+    _answer = null;
+    unawaited(_all._help.step(core.HelpEvent.codeEnd));
     if (!_gone) notifyListeners();
   }
 
-  bool _gone = false;
   @override
   void dispose() {
     _gone = true;
@@ -231,7 +163,6 @@ class CodeForComputer extends ChangeNotifier {
   }
 }
 
-/// The app's own: the account's own room (Net.sendMine).
 class AppCodeOnComputerPort implements CodeOnComputerPort {
   @override
   bool get draws => NativeClient.current == NativeClient.desktop;
