@@ -16,7 +16,6 @@ import 'package:glacier/glacier.dart';
 import '../look/interaction_motion.dart';
 
 import '../../art/app_icon.dart';
-import '../../friends/buddies.dart';
 import '../../app/island_notice.dart';
 import '../../app_state.dart';
 import '../../kit/gradient_fill.dart';
@@ -372,7 +371,6 @@ class _PeekState extends State<_Peek> {
     _savedStatus = words;
     if (words == me.status) return;
     me.setProfile(status: words);
-    Buddies.instance.shareProfile();
   }
 
   @override
@@ -386,7 +384,6 @@ class _PeekState extends State<_Peek> {
         final tidy = words.trim().replaceAll(RegExp(r'\s+'), ' ');
         if (tidy == _savedStatus || tidy == me.status) return;
         me.setProfile(status: tidy);
-        Buddies.instance.shareProfile();
       });
     }
     _status.dispose();
@@ -398,8 +395,7 @@ class _PeekState extends State<_Peek> {
     widget.close();
     final picked = await pickProfilePicture(host);
     if (picked == null) return;
-    Me.instance.setPicture(picked);
-    Buddies.instance.shareProfile();
+    await Me.instance.setPicture(picked);
     if (host.mounted) toast(host, 'Your picture is set. Your friends will see it.');
   }
 

@@ -522,19 +522,19 @@ void main() {
       expect(given[room.me], '', reason: 'their own, and they have none');
       builds = 0;
       final mine = _weight(400, 5);
-      Me.instance.setPicture(ProfilePicture(sharp: mine, small: mine));
+      await Me.instance.setPicture(ProfilePicture(sharp: mine, small: mine));
       await tester.pump();
       _perf('lens-images4', 'face builder runs when this person\'s own picture changes, under 40 mounted faces', builds, 'builds');
       expect(builds, 1, reason: 'their own face alone (40 before)');
       expect(given[room.me], mine, reason: 'their own face has the new picture');
       builds = 0;
       for (var i = 0; i < 10; i++) {
-        Me.instance.setPicture(ProfilePicture(sharp: mine, small: mine));
+        await Me.instance.setPicture(ProfilePicture(sharp: mine, small: mine));
         await tester.pump();
       }
       _perf('lens-images4', 'face builder runs for 10 notices from this person\'s profile with the picture unchanged', builds, 'builds');
       expect(builds, 0, reason: 'no face has a new picture (400 before)');
-      Me.instance.setPicture(null);
+      await Me.instance.setPicture(null);
       await tester.pump();
       expect(given[room.me], '', reason: 'taken away, their face is without it');
     });

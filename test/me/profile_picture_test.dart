@@ -86,29 +86,29 @@ void main() {
     final store = MemoryMeStore();
     await me.start(store, ValueNotifier(0), () => null);
     ProfilePicture pic(String n) => ProfilePicture(sharp: 'sharp$n', small: 'small$n', full: 'full$n');
-    me.setPicture(pic('A'));
+    await me.setPicture(pic('A'));
     expect(me.pictureOwn, 'fullA');
     expect(me.pictureSharp, 'sharpA', reason: 'what friends are sent is not the larger one');
     expect(me.picturesPast, isEmpty);
-    me.setPicture(pic('B'));
+    await me.setPicture(pic('B'));
     expect(me.picturesPast, ['fullA']);
     // One with no larger copy: its own screens draw the sharp one.
-    me.setPicture(const ProfilePicture(sharp: 'sharpC', small: 'smallC'));
+    await me.setPicture(const ProfilePicture(sharp: 'sharpC', small: 'smallC'));
     expect(me.pictureOwn, 'sharpC');
     expect(me.picturesPast, ['fullB', 'fullA']);
     // Back to A as it was kept: it leaves the earlier ones, and C joins them.
-    me.setPicture(const ProfilePicture(sharp: 'sharpA2', small: 'smallA2', full: 'fullA'));
+    await me.setPicture(const ProfilePicture(sharp: 'sharpA2', small: 'smallA2', full: 'fullA'));
     expect(me.pictureOwn, 'fullA');
     expect(me.picturesPast, ['sharpC', 'fullB']);
     // Taken away: still there to go back to.
-    me.setPicture(null);
+    await me.setPicture(null);
     expect(me.pictureOwn, isEmpty);
     expect(me.picturesPast, ['fullA', 'sharpC', 'fullB']);
-    me.forgetPast('sharpC');
+    await me.forgetPast('sharpC');
     expect(me.picturesPast, ['fullA', 'fullB']);
     // No more than a few are kept.
     for (var i = 0; i < 10; i++) {
-      me.setPicture(pic('$i'));
+      await me.setPicture(pic('$i'));
     }
     expect(me.picturesPast, hasLength(Me.pastMost));
     expect(me.picturesPast.first, 'full8');
@@ -123,12 +123,12 @@ void main() {
   test('Me keeps both; the small one is the picture old builds and a greeting\'s mark know; taking it away clears both', () async {
     final me = Me.instance;
     await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
-    me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
+    await me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
     expect((me.picture, me.pictureSharp), ('c21hbGw=', 'c2hhcnA='));
-    me.setProfile(picture: 'b2xk');
+    await me.setProfile(picture: 'b2xk');
     expect((me.picture, me.pictureSharp), ('b2xk', 'b2xk'), reason: 'set the old way: one picture');
-    me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
-    me.setPicture(null);
+    await me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
+    await me.setPicture(null);
     expect((me.picture, me.pictureSharp), ('', ''));
   });
 

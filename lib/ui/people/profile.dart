@@ -245,7 +245,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   /// Keeps what was written here and tells friends; false where nothing was.
-  bool _keep(String nameField, String bioField, String statusField) {
+  Future<bool> _keep(String nameField, String bioField, String statusField) async {
     final me = Me.instance;
     // Apply only fields edited here. Another device can update the rest
     // while this editor is open, including a status set from the rail.
@@ -254,14 +254,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final bio = change(bioField.trim(), _savedBio, me.bio);
     final status = change(statusField.trim().replaceAll(RegExp(r'\s+'), ' '), _savedStatus, me.status);
     if (name == null && bio == null && status == null) return false;
-    me.setProfile(displayName: name, bio: bio, status: status);
-    Buddies.instance.shareProfile();
+    await me.setProfile(displayName: name, bio: bio, status: status);
     return true;
   }
 
   /// Keeps the fields and has them show what was kept; true where something was.
-  bool _save() {
-    final kept = _keep(_name.text, _bio.text, _status.text);
+  Future<bool> _save() async {
+    final before = (_name.text, _bio.text, _status.text);
+    final kept = await _keep(before.$1, before.$2, before.$3);
+    if (!mounted || before != (_name.text, _bio.text, _status.text)) return kept;
     String shown(TextEditingController field, String words) {
       if (field.text != words) field.text = words;
       return words;
@@ -275,22 +276,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   /// A field was left, or Enter pressed in it.
-  void _left() {
-    if (_save()) toast(context, 'Saved. Your friends will see it.');
+  Future<void> _left() async {
+    if (await _save() && mounted) toast(context, 'Saved. Your friends will see it.');
   }
 
   /// A picture chosen, made square and sharp (lib/me/picture_make.dart), kept and sent to friends at once.
   Future<void> _choosePicture() async {
     final picked = await pickProfilePicture(context);
     if (picked == null) return;
-    Me.instance.setPicture(picked);
-    Buddies.instance.shareProfile();
+    await Me.instance.setPicture(picked);
     if (mounted) toast(context, 'Your picture is set. Your friends will see it.');
   }
 
   void _removePicture() {
     Me.instance.setPicture(null);
-    Buddies.instance.shareProfile();
   }
 
   @override
@@ -387,7 +386,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               checked: me.shareLinks,
                               onCheckedChange: (v) {
                                 me.setShareLinks(v);
-                                Buddies.instance.shareProfile();
                               },
                               ariaLabel: 'Show friends my number and linked accounts',
                             ),
@@ -687,8 +685,7 @@ class PastPictures extends StatelessWidget {
       return;
     }
     // What friends are sent is made from it again; this person's own screens keep it as it was.
-    Me.instance.setPicture(ProfilePicture(sharp: made.sharp, small: made.small, full: kept.length <= ProfilePictures.fullMost ? kept : made.full));
-    Buddies.instance.shareProfile();
+    await Me.instance.setPicture(ProfilePicture(sharp: made.sharp, small: made.small, full: kept.length <= ProfilePictures.fullMost ? kept : made.full));
     if (context.mounted) toast(context, 'Your earlier picture is back. Your friends will see it.');
   }
 

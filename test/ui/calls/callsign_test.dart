@@ -105,7 +105,7 @@ void main() {
     addTearDown(() => Sounds.instance.start(AppState()));
     final before = CallSign(myCallsignKey);
     store.set('me_username', 'newname');
-    Me.instance.setProfile(displayName: 'Maya Chen');
+    await Me.instance.setProfile(displayName: 'Maya Chen');
     expect(myCallsignKey, 'account-one');
     expect(CallSign(myCallsignKey).notes, before.notes);
     await pumpScreen(tester, await loadSheet(tester), const Center(child: YourCallsign()), app);
@@ -169,7 +169,7 @@ void main() {
     await press(tile);
     expect(tester.widget<SignMark>(popup).name, kept);
     final remote = kept == 'orbit-42' ? 'orbit-43' : 'orbit-42';
-    expect(Me.instance.takeOwn('callsign', Me.instance.ownAt('callsign') + 1, {'key': remote}), isTrue);
+    expect(await Me.instance.takeOwn('callsign', Me.instance.ownAt('callsign') + 1, {'key': remote}), isTrue);
     await settle(tester);
     expect(tester.widget<SignMark>(popup).name, remote);
     expect(find.byKey(const ValueKey('callsign-undo')), findsNothing);

@@ -10,6 +10,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../me/me.dart';
+import '../../me/verified_numbers.dart';
 import '../plugins_page/plugin_art.dart' show PluginHues;
 import '../shell/nav_bar.dart' show HoverTip;
 
@@ -52,6 +53,7 @@ List<SpecialBadge> specialBadgesOf(Iterable<String> ids) => [for (final b in spe
 /// Who has which badge, as the relay last said with its verified-number answer: by `i:<id>` and `u:<username>`.
 class SpecialBadges extends ChangeNotifier {
   SpecialBadges() {
+    VerifiedNumbers.instance.addListener(notifyListeners);
     Me.onSpecial ??= (ids, names, byId, byName, showById, showByName) =>
         instance.heard(ids: ids, names: names, byId: byId, byName: byName, showById: showById, showByName: showByName);
   }
@@ -106,6 +108,10 @@ class SpecialBadges extends ChangeNotifier {
   /// The badge [id] (or the person with [username]) shows beside their name: the one they chose, else their highest;
   /// this person's own for [me]. Null for none.
   SpecialBadge? shownOf(String id, {String? username, bool me = false}) {
+    if (!me) {
+      final badge = VerifiedNumbers.instance.face(id, username)?.shown;
+      if (badge != null) return specialBadge(badge);
+    }
     final all = of(id, username: username, me: me);
     if (all.isEmpty) return null;
     final u = username == null || username.isEmpty ? null : 'u:${username.toLowerCase()}';
@@ -116,6 +122,8 @@ class SpecialBadges extends ChangeNotifier {
   /// The badges [id] (or the person with [username]) has, as far as is known; this person's own for [me].
   List<SpecialBadge> of(String id, {String? username, bool me = false}) {
     if (me) return specialBadgesOf(Me.instance.special);
+    final face = VerifiedNumbers.instance.face(id, username);
+    if (face != null && face.verified != null) return specialBadgesOf(face.badges);
     final u = username == null || username.isEmpty ? null : 'u:${username.toLowerCase()}';
     return specialBadgesOf({...?_known['i:$id'], if (u != null) ...?_known[u]});
   }

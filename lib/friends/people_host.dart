@@ -42,7 +42,7 @@ mixin PeopleHost implements core.Host {
   Future<String> heldName() async => _port is _AppBuddiesPort ? await Me.instance.heldName() ?? '' : throw const _Nobody();
 
   @override
-  Future<List<String>> myPart(String part) async => [for (final piece in Me.instance.ownPieces(part)) jsonEncode(piece)];
+  Future<List<String>> myPart(String part) async => [for (final piece in await Me.instance.ownPieces(part)) jsonEncode(piece)];
 
   @override
   void takeMyPart({required String part, required int at, required String said}) => Me.instance.takeOwn(part, at, jsonDecode(said) as Map);

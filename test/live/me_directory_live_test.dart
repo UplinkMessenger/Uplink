@@ -707,10 +707,10 @@ void main() {
   group('me', () {
     test('the watch list and "tell friends I\'m here" are kept by the relay, and forgotten with everything else', () async {
       final a = await _up(relay('sgp'), me: true);
-      expect(a.me.addWatch('discord', ['e2e_watch_${_testName().substring(4)}']), 1);
+      expect(await a.me.addWatch('discord', ['e2e_watch_${_testName().substring(4)}']), 1);
       final watching = await a.hub.handles.firstWhere((m) => m['dir'] == 'watching').timeout(const Duration(seconds: 20));
       expect(watching['n'], 1);
-      a.me.setListed(true);
+      await a.me.setListed(true);
       await until(() => a.me.listed, () => 'never listed');
       final hello = await _ask(a.hub, {'dir': 'hello'});
       expect([hello['watching'], hello['listed']], [1, true], reason: '$hello');

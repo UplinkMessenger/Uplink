@@ -1,7 +1,5 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Profile pictures of people on Uplink, by their id on the hub: a friend's comes with their profile; someone in a
 /// space says only their picture's [hashOf] when they come in, and the picture itself is asked of them when someone
@@ -40,8 +38,7 @@ class ProfilePictures extends ChangeNotifier {
   static const bannerMost = 12000;
 
   /// Whether [picture] can be a banner as sent or kept: base64, and no longer than [bannerMost].
-  static bool goodBanner(String picture) => picture.isNotEmpty && picture.length <= bannerMost && _b64.hasMatch(picture);
-  static final _b64 = RegExp(r'^[A-Za-z0-9+/=]+$');
+  static bool goodBanner(String picture) => core.profileBannerFits(picture);
 
   // Each person's picture here, by their id, with the mark a greeting would name it by; `marked` where that mark is
   // another picture's (the small one's, [keep]'s `markOf`), not this one's own.
@@ -51,7 +48,7 @@ class ProfilePictures extends ChangeNotifier {
   static String hashOf(String picture) {
     if (picture.isEmpty) return '';
     hashesMade++;
-    return NetCrypto.hex(NetCrypto.sha256(utf8.encode(picture)).sublist(0, 6));
+    return core.profileMark(picture);
   }
 
   /// [hashOf] this person's own [picture], which a space's greeting carries: the same picture is said in every room
@@ -93,7 +90,7 @@ class ProfilePictures extends ChangeNotifier {
     // when it was kept and its mark is the one had, with no need to read and hash up to 48,000 characters again to
     // find that out.
     if (!marked && had != null && !had.marked && had.picture == picture) return;
-    if (picture.length > most || !RegExp(r'^[A-Za-z0-9+/=]+$').hasMatch(picture)) return;
+    if (!core.profilePhotoFits(picture)) return;
     final hash = hashOf(marked ? markOf : picture);
     if (had?.hash == hash && had?.picture == picture) return;
     _by[id] = (hash: hash, picture: picture, marked: marked);

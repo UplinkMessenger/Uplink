@@ -101,13 +101,21 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Core 2 | | **In the branch** |
 | 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Core 2 | 8, 9 | **In the branch** |
 | 21 | Linked accounts and helper programs | `lib/inbox` | `linked`, `helpers`, `sign_ins` | Core 2 | 8, 10 | **In the branch** |
+| 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | [core](https://github.com/UplinkMessenger/core/tree/codex/recaps), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-recaps) |
 | 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | **In the branch** |
+| 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/work), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-work) |
 | 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Core | | **In the branch** |
+| 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/clone), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-clone) |
 | 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Core | | **In the branch** |
+| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/small), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-small) |
 | 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Core | | **In the branch** |
+| 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Core | 7, 8 | [core](https://github.com/UplinkMessenger/core/tree/codex/signin), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-signin) |
 | 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Core | 7, 8 | **In the branch** |
+| 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | [core](https://github.com/UplinkMessenger/core/tree/codex/stream), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-stream) |
 | 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | **In the branch** |
+| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | [core](https://github.com/UplinkMessenger/core/tree/codex/media), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-media) |
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | **In the branch** |
+| 22 | Me, profiles and linked numbers | `lib/me`, `lib/ui/people`, `lib/ui/common` | `account/profile`, `me` | Core 3 | 7 | **In the branch** |
 | 26 | Circles on screen | `lib/circles`, `lib/ui/circles` | `circles/{pages,sharing}` | Core 4 | 2, 3, 6 | **In the branch** |
 | 27 | A person's spaces, live chats, polls | `lib/voice`, `lib/automod`, `lib/ui/spaces` | `spaces`, `automod` | Core 4 | 26 | **In the branch** |
 | 29 | Direct connections, and how the network starts | `lib/net`, `lib/net/p2p` | `net/{direct,ledger,start}` | Core 4 | 5, 7 | **In the branch** |
@@ -141,7 +149,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 24 | One open chat, of any kind | `lib/chat`, `lib/ui/chat`, `lib/ui/inbox` | `open_chat`, new `text/format` | 2, 8, 9 |
 | 19 | Settings and kept choices | `lib/ui/settings`, `lib/standalone`, the files straight in `lib` | new `settings` | 7, 18 |
 | 20 | Account and lock on screen | `lib/ui/account`, `lib/vault` | `account/entry`, `locks` | 18 |
-| 22 | Me, profiles and linked numbers | `lib/me`, `lib/ui/people`, `lib/ui/common` | `account/profile`, new `people/handles` | 7 |
 | 23 | Friends: adding, inviting, blocking | `lib/friends`, `lib/invites`, `lib/ui/people` | `friends`, `people`, `account/invites` | 5, 22 |
 | 25 | Notices, and what the list and search still decide | `lib/inbox`, `lib/standalone`, Kotlin | `linked`, `list`, new `notices` | 4, 10, 24 |
 | 32 | Reports, feedback, export and the local API | `lib/api`, `lib/safety`, `lib/feedback` | `agents`, new `api` | 24, 25, 26, 36 |

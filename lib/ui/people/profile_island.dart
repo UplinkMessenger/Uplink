@@ -160,7 +160,6 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
     if (words == _savedStatus || words == me.status) return _followStatus();
     _savedStatus = words;
     me.setProfile(status: words);
-    Buddies.instance.shareProfile();
   }
 
   /// MessageBanner clears the shared notice when it expires or is read.

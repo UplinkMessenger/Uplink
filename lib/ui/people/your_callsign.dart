@@ -48,7 +48,7 @@ Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false, b
   ));
   // Claim the introduction synchronously so the signup and delayed app
   // startup paths cannot present it twice. Manual replays are always allowed.
-  me.markCallsignSeen(owner);
+  await me.markCallsignSeen(owner);
   await closed;
 }
 

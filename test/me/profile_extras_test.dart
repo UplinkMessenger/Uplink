@@ -103,7 +103,7 @@ void main() {
     test('Me keeps them; they go to friends sealed, never in a request; a friend keeps them round their record', () async {
       await _me({'me_username': 'sam'});
       addTearDown(() => _me({}));
-      Me.instance.setOwnLinks([const OwnLink('Website', 'https://example.com/'), const OwnLink('Bad', 'http://example.com/')]);
+      await Me.instance.setOwnLinks([const OwnLink('Website', 'https://example.com/'), const OwnLink('Bad', 'http://example.com/')]);
       expect(Me.instance.ownLinks, [const OwnLink('Website', 'https://example.com/')]);
 
       final w = VouchWorld();
@@ -117,7 +117,7 @@ void main() {
       expect(sam.sent.where((s) => !s.sealed && s.envelope.body.containsKey('ol')), isEmpty);
       // Taken away: friends let go of them. A build from before, which says nothing of links, changes nothing.
       maya.deliver(sam, _says({'u': 'maya', 'n': '', 'b': '', 'st': ''}));
-      Me.instance.setOwnLinks(const []);
+      await Me.instance.setOwnLinks(const []);
       await b[sam]!.shareProfile();
       await pumpEventQueue();
       expect(b[maya]!.byId(sam.keys.id)!.own, isEmpty);
@@ -249,7 +249,7 @@ void main() {
       final banner = base64Encode(List.filled(6000, 7));
       await _me({'me_username': 'sam', 'me_cosmetics': '{"bn":"aurora"}'});
       addTearDown(() => _me({}));
-      Me.instance.setBanner(banner);
+      await Me.instance.setBanner(banner);
       expect(Me.instance.banner, banner);
       final w = VouchWorld();
       final sam = VouchPort(w, 'sam'), maya = VouchPort(w, 'maya');
@@ -265,8 +265,8 @@ void main() {
 
       // Both profile pictures as long as they can be: the banner has no room beside them, and follows.
       sam.went.clear();
-      Me.instance.setPicture(ProfilePicture(sharp: 'A' * ProfilePictures.sharpMost, small: 'B' * ProfilePictures.smallMost));
-      Me.instance.setBanner('${banner}AAAA');
+      await Me.instance.setPicture(ProfilePicture(sharp: 'A' * ProfilePictures.sharpMost, small: 'B' * ProfilePictures.smallMost));
+      await Me.instance.setBanner('${banner}AAAA');
       await b[sam]!.shareProfile();
       await pumpEventQueue();
       told = sam.sent.where((s) => s.envelope.kind == 'buddy').toList();
@@ -279,12 +279,12 @@ void main() {
       expect(b[maya]!.byId(sam.keys.id)!.picture, 'A' * ProfilePictures.sharpMost, reason: 'the pictures came as they do');
 
       // Taken away: said as none, and the friend lets go of it. One too long is never kept.
-      Me.instance.setPicture(null);
-      Me.instance.setBanner(null);
+      await Me.instance.setPicture(null);
+      await Me.instance.setBanner(null);
       await b[sam]!.shareProfile();
       await pumpEventQueue();
       expect(b[maya]!.byId(sam.keys.id)!.banner, '');
-      Me.instance.setBanner('A' * (ProfilePictures.bannerMost + 1));
+      await Me.instance.setBanner('A' * (ProfilePictures.bannerMost + 1));
       expect(Me.instance.banner, '');
       for (final x in b.values) {
         x.dispose();

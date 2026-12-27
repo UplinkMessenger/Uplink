@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../me/me.dart';
@@ -42,7 +41,6 @@ class _OwnLinksSectionState extends State<OwnLinksSection> {
 
   void _keep(List<OwnLink> links) {
     Me.instance.setOwnLinks(links);
-    Buddies.instance.shareProfile();
   }
 
   void _add() {

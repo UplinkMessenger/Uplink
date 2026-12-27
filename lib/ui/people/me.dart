@@ -679,9 +679,9 @@ class _ProofScreenState extends State<ProofScreen> {
 String _when(DateTime at) => listWhen(at);
 
 /// Find friends keeps linked accounts, visibility and watches together.
-List<Widget> friendsPane(BuildContext context, SettingsModel m, {Iterable<Network> followProviders = networks}) {
+List<Widget> friendsPane(BuildContext context, SettingsModel m, {Iterable<Network>? followProviders}) {
   final me = Me.instance;
-  final importable = [for (final n in followProviders) if (n.follows && me.links.containsKey(n.id)) n];
+  final importable = [for (final n in followProviders ?? networks) if (n.follows && me.links.containsKey(n.id)) n];
   return [
     const _Wake(seen: true),
     if (Sms.followsPhone)
@@ -852,10 +852,11 @@ class _AddWatchScreenState extends State<AddWatchScreen> {
   }
 
   /// Watches for every handle typed that fits the network, and says how many were added and how many didn't fit.
-  void _add() {
+  Future<void> _add() async {
     final all = Me.split(_text.text);
     final fits = all.where((h) => handleFits(_network, h)).toList();
-    final added = Me.instance.addWatch(_network, fits);
+    final added = await Me.instance.addWatch(_network, fits);
+    if (!mounted) return;
     final skipped = all.length - fits.length;
     final n = networkOf(_network);
     toast(

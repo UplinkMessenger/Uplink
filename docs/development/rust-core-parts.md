@@ -143,6 +143,10 @@ already has the arranging of channels, `sign_ins::checks::Helper` the waits befo
 
 ## 22. Me, profiles and linked numbers (2,690 lines)
 
+**Switched in Core 3.** The profile and directory run in `src/me` with the existing `src/account/profile` rules. The app supplies local storage, the phone, the browser and RPC transport. Each change to the picture, words, links or worn pieces is offered to friends from the core. The relay and old app still read the same records.
+
+**To test.** Reopen 0.16.6 data. Compare watch, listed, unlink and phone-route on the wire. Mix old and new devices, including paired number verification and profile clocks. Try a username taken, moved or released between relays. Run `test/me`, the people pages, callsign and cosmetics tests and the account profile, people and handles vectors.
+
 Proving a number or account, being found, badges, what may be done with a person, and what a profile shows. The picture sizes and their steps of quality too.
 
 - **To switch the app, after:** The account, the profile and the shared record

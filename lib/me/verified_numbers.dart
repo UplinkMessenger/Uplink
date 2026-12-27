@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'me.dart';
 
@@ -12,100 +13,73 @@ import 'me.dart';
 /// Someone is known by their id on the hub and, where they said it, their username: a computer paired with a phone
 /// has an id of its own, so the username is what carries the phone's badge to the computer's messages.
 class VerifiedNumbers extends ChangeNotifier {
-  VerifiedNumbers({Future<({Set<String> ids, Set<String> names})> Function(List<String> ids, List<String> names)? ask, this.keep = const Duration(minutes: 30)})
-      : _ask = ask ?? ((ids, names) => Me.instance.badges(ids, names));
+  VerifiedNumbers({Future<({Set<String> ids, Set<String> names})> Function(List<String> ids, List<String> names)? ask}) {
+    if (ask != null) {
+      final me = _test = Me.forTest();
+      _ready = me.followPhone((what) async {
+        if (what['dir'] == 'state') return {'ready': true};
+        final answer = await ask((what['ids'] as List).cast<String>(), (what['names'] as List).cast<String>());
+        return {'dir': 'badges', 'ids': answer.ids.toList(), 'names': answer.names.toList()};
+      });
+    }
+  }
 
   static VerifiedNumbers instance = VerifiedNumbers();
+  Me? _test;
+  Future<void>? _ready;
+  core.Core? _core;
+  StreamSubscription<List<core.FaceBadges>>? _feed;
+  final _shown = <core.BadgeFace, core.FaceBadges>{};
+  final _drawn = <core.BadgeFace>{};
 
-  final Future<({Set<String> ids, Set<String> names})> Function(List<String> ids, List<String> names) _ask;
+  /// The screen batches the people drawn in this frame. Rust decides whether anything
+  /// needs asking and when an old answer expires or a failed read can be retried.
+  bool? of(String id, {String? username}) => face(id, username)?.verified;
 
-  /// How long an answer stands before it is asked again.
-  final Duration keep;
-
-  /// Answers: by `i:<id>` and `u:<username>`, whether they have the badge and when that was learned.
-  final Map<String, ({bool yes, DateTime at})> _known = {};
-  final Set<String> _wantIds = {}, _wantNames = {};
-  bool _soon = false;
-
-  /// When asking last failed (the relay out of reach): nothing is asked again for [backOff] after.
-  DateTime? _failedAt;
-  static const backOff = Duration(seconds: 30);
-
-  /// Whether [id] (or the person with [username]) has the badge: yes, no, or null while not known yet, in which case
-  /// it is asked for, with others wanted about now.
-  bool? of(String id, {String? username}) {
-    final u = username == null || username.isEmpty ? null : username.toLowerCase();
-    final byId = _fresh('i:$id'), byName = u == null ? null : _fresh('u:$u');
-    if (byId == true || byName == true) return true;
-    if (byId == null && id.isNotEmpty) _want(ids: [id]);
-    if (u != null && byName == null) _want(names: [u]);
-    if (byId == false && (u == null || byName == false)) return false;
-    return null;
+  core.FaceBadges? face(String id, String? username) {
+    final face = (id: id, username: username?.toLowerCase() ?? '');
+    if (_drawn.isEmpty) scheduleMicrotask(_show);
+    _drawn.add(face);
+    return _shown[face];
   }
 
-  /// Whether [of] has an answer for [id] that still stands, without asking for one.
-  bool knows(String id) => _fresh('i:$id') != null;
-
-  /// Whether this person verified their own number (Settings › Me), for their own messages.
+  bool knows(String id) => _shown.entries.any((entry) => entry.key.id == id && entry.value.verified != null);
   bool get mine => (Me.instance.number ?? '').isNotEmpty;
 
-  /// The answer kept under [key], while it is no older than [keep]; null where there is none or it has gone stale.
-  bool? _fresh(String key) {
-    final k = _known[key];
-    if (k == null || DateTime.now().difference(k.at) > keep) return null;
-    return k.yes;
-  }
-
-  /// Gathers what the faces drawn about now want, and asks once for all of them after this turn of drawing (a
-  /// microtask, not a timer: nothing is left waiting behind a screen that has gone).
-  void _want({List<String> ids = const [], List<String> names = const []}) {
-    final failed = _failedAt;
-    if (failed != null && DateTime.now().difference(failed) < backOff) return;
-    _wantIds.addAll(ids);
-    _wantNames.addAll(names);
-    if (_soon) return;
-    _soon = true;
-    scheduleMicrotask(_askNow);
-  }
-
-  Future<void> _askNow() async {
-    _soon = false;
-    final ids = _wantIds.take(64).toList(), names = _wantNames.take(64).toList();
-    _wantIds.removeAll(ids);
-    _wantNames.removeAll(names);
-    if (ids.isEmpty && names.isEmpty) return;
-    // Marked as asked now, so a face drawn again meanwhile doesn't ask again; told for real when the answer comes.
-    final now = DateTime.now();
-    try {
-      final got = await _ask(ids, names);
-      for (final i in ids) {
-        _known['i:$i'] = (yes: got.ids.contains(i), at: now);
-      }
-      for (final n in names) {
-        _known['u:$n'] = (yes: got.names.contains(n), at: now);
-      }
-      _failedAt = null;
-      notifyListeners();
-    } catch (_) {
-      // The relay out of reach: asked again after [backOff], by whichever face is drawn then.
-      _failedAt = DateTime.now();
-      _wantIds.clear();
-      _wantNames.clear();
-      return;
+  Future<void> _show() async {
+    if (_ready case final waiting?) await waiting;
+    final batch = _drawn.toList();
+    _drawn.clear();
+    final me = _test ?? Me.instance;
+    if (!me.started || batch.isEmpty) return;
+    final engine = me.seat.running;
+    if (!identical(engine, _core)) {
+      reset();
+      _core = engine;
+      _feed = engine.faceBadges().listen((rows) {
+        if (rows.isEmpty || _shown.length + rows.length > 4096) _shown.clear();
+        for (final one in rows) {
+          _shown[one.face] = one;
+        }
+        if (rows.isNotEmpty) notifyListeners();
+      });
     }
-    if (_wantIds.isNotEmpty || _wantNames.isNotEmpty) {
-      _soon = true;
-      scheduleMicrotask(_askNow);
-    }
+    await engine.profileBadges(batch);
   }
 
-  /// Forgets everything known (a test, or signing out).
   @visibleForTesting
   void reset() {
-    _soon = false;
-    _failedAt = null;
-    _known.clear();
-    _wantIds.clear();
-    _wantNames.clear();
+    _shown.clear();
+    _drawn.clear();
+    _core = null;
+    unawaited(_feed?.cancel());
+    _feed = null;
+  }
+
+  @override
+  void dispose() {
+    reset();
+    unawaited(_test?.seat.end());
+    super.dispose();
   }
 }

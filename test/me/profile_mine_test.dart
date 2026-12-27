@@ -32,29 +32,29 @@ void main() {
     final changed = <String>[];
     mac.ownChanged.listen(changed.add);
     final owner = mac.callsignOwner;
-    mac.setCallsignKey(owner, 'orbit-42');
+    await mac.setCallsignKey(owner, 'orbit-42');
     await pumpEventQueue();
     expect(changed, ['callsign']);
-    final at = mac.ownAt('callsign'), sign = joined(mac.ownPieces('callsign'));
+    final at = mac.ownAt('callsign'), sign = joined(await mac.ownPieces('callsign'));
     expect(sign, {'key': 'orbit-42'});
-    expect(phone.takeOwn('callsign', at, sign), isTrue);
+    expect(await phone.takeOwn('callsign', at, sign), isTrue);
     expect(phone.callsignKey(owner), 'orbit-42');
-    expect(phone.takeOwn('callsign', at + 1, {'key': 'invalid'}), isFalse);
-    expect(phone.takeOwn('callsign', at + 1, {}), isFalse);
+    expect(await phone.takeOwn('callsign', at + 1, {'key': 'invalid'}), isFalse);
+    expect(await phone.takeOwn('callsign', at + 1, {}), isFalse);
     expect(phone.ownAt('callsign'), at);
-    phone.setCallsignKey(owner, owner);
-    expect(phone.takeOwn('callsign', at, sign), isFalse);
-    expect(mac.takeOwn('callsign', phone.ownAt('callsign'), joined(phone.ownPieces('callsign'))), isTrue);
+    await phone.setCallsignKey(owner, owner);
+    expect(await phone.takeOwn('callsign', at, sign), isFalse);
+    expect(await mac.takeOwn('callsign', phone.ownAt('callsign'), joined(await phone.ownPieces('callsign'))), isTrue);
     expect(mac.callsignKey(owner), owner);
     expect(mac.ownAt('words'), 0);
     final simultaneous = mac.ownAt('callsign') + 1;
     for (final (device, first, second) in [(mac, 'orbit-17', 'orbit-55'), (phone, 'orbit-55', 'orbit-17')]) {
-      device.takeOwn('callsign', simultaneous, {'key': first});
-      device.takeOwn('callsign', simultaneous, {'key': second});
+      await device.takeOwn('callsign', simultaneous, {'key': first});
+      await device.takeOwn('callsign', simultaneous, {'key': second});
       expect(device.callsignKey(owner), 'orbit-55');
     }
     first.set('acct_address', 'account-two');
-    mac.setCallsignKey(owner, 'orbit-100');
+    await mac.setCallsignKey(owner, 'orbit-100');
     expect(mac.ownAt('callsign'), 0);
     expect(mac.callsignKey(owner), 'orbit-55');
     expect(mac.callsignKey(mac.callsignOwner), 'account-two');
@@ -64,17 +64,17 @@ void main() {
     final mac = await device(), phone = await device();
     final changed = <String>[];
     mac.ownChanged.listen(changed.add);
-    mac.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw=', full: 'ZnVsbA=='));
-    mac.setBanner('YmFubmVy');
-    mac.setProfile(displayName: 'Sam', bio: 'hi', status: 'Out walking');
-    mac.setOwnLinks([const OwnLink('Site', 'https://example.com')]);
+    await mac.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw=', full: 'ZnVsbA=='));
+    await mac.setBanner('YmFubmVy');
+    await mac.setProfile(displayName: 'Sam', bio: 'hi', status: 'Out walking');
+    await mac.setOwnLinks([const OwnLink('Site', 'https://example.com')]);
     await pumpEventQueue();
     expect(changed, containsAll(['picture', 'banner', 'words']));
 
     // The picture goes in two pieces: the small one and the sharp one apart.
-    expect(mac.ownPieces('picture'), hasLength(2));
+    expect(await mac.ownPieces('picture'), hasLength(2));
     for (final part in changed.toSet()) {
-      expect(phone.takeOwn(part, mac.ownAt(part), joined(mac.ownPieces(part))), isTrue, reason: part);
+      expect(await phone.takeOwn(part, mac.ownAt(part), joined(await mac.ownPieces(part))), isTrue, reason: part);
     }
     expect((phone.picture, phone.pictureSharp), ('c21hbGw=', 'c2hhcnA='));
     expect(phone.pictureOwn, 'c2hhcnA=', reason: 'the larger one stays the Mac\'s own');
@@ -83,20 +83,20 @@ void main() {
     expect(phone.ownLinks.single.address, 'https://example.com');
 
     // Told again: nothing new.
-    expect(phone.takeOwn('picture', mac.ownAt('picture'), joined(mac.ownPieces('picture'))), isFalse);
+    expect(await phone.takeOwn('picture', mac.ownAt('picture'), joined(await mac.ownPieces('picture'))), isFalse);
     // The phone changes its status after: the Mac's older words don't take it back.
     final before = mac.ownAt('words');
     await Future<void>.delayed(const Duration(milliseconds: 2));
-    phone.setProfile(status: 'Home');
+    await phone.setProfile(status: 'Home');
     expect(phone.ownAt('words'), greaterThan(before));
-    expect(phone.takeOwn('words', before, joined(mac.ownPieces('words'))), isFalse);
+    expect(await phone.takeOwn('words', before, joined(await mac.ownPieces('words'))), isFalse);
     expect(phone.status, 'Home');
     // And the picture taken away on the Mac is taken away on the phone.
-    mac.setPicture(null);
-    expect(mac.ownPieces('picture'), [
+    await mac.setPicture(null);
+    expect(await mac.ownPieces('picture'), [
       {'p': ''},
     ]);
-    expect(phone.takeOwn('picture', mac.ownAt('picture'), joined(mac.ownPieces('picture'))), isTrue);
+    expect(await phone.takeOwn('picture', mac.ownAt('picture'), joined(await mac.ownPieces('picture'))), isTrue);
     expect(phone.pictureOwn, isEmpty);
     expect(phone.picturesPast, contains('c2hhcnA='), reason: 'still there to go back to');
   });
@@ -108,28 +108,28 @@ void main() {
     final old = Me.forTest(), other = await device();
     await old.start(store, ValueNotifier(0), () => null);
     expect((old.ownAt('picture'), old.ownAt('banner'), old.ownAt('words')), (1, 0, 0));
-    expect(other.takeOwn('picture', 1, joined(old.ownPieces('picture'))), isTrue);
-    expect(old.takeOwn('picture', 1, {'p': 'b3RoZXI='}), isFalse, reason: 'neither is known to be the newer');
+    expect(await other.takeOwn('picture', 1, joined(await old.ownPieces('picture'))), isTrue);
+    expect(await old.takeOwn('picture', 1, {'p': 'b3RoZXI='}), isFalse, reason: 'neither is known to be the newer');
     store.set('me_status', 'Out');
     expect(old.ownAt('words'), 1);
   });
 
   test('saving the profile page with nothing changed tells nobody', () async {
     final me = await device();
-    me.setProfile(displayName: 'Sam', bio: '', status: '');
+    await me.setProfile(displayName: 'Sam', bio: '', status: '');
     final changed = <String>[];
     me.ownChanged.listen(changed.add);
-    me.setProfile(displayName: 'Sam', bio: '', status: '');
-    me.setBanner(me.banner);
+    await me.setProfile(displayName: 'Sam', bio: '', status: '');
+    await me.setBanner(me.banner);
     await pumpEventQueue();
     expect(changed, isEmpty);
   });
 
   test('what cannot be one is passed over', () async {
     final me = await device();
-    expect(me.takeOwn('banner', 5, {'bp': 'not base64!'}), isFalse);
-    expect(me.takeOwn('picture', 5, {'p': 42}), isFalse);
-    expect(me.takeOwn('nothing', 5, {}), isFalse);
+    expect(await me.takeOwn('banner', 5, {'bp': 'not base64!'}), isFalse);
+    expect(await me.takeOwn('picture', 5, {'p': 42}), isFalse);
+    expect(await me.takeOwn('nothing', 5, {}), isFalse);
     expect(me.ownAt('banner'), 0);
   });
 
@@ -233,7 +233,7 @@ void main() {
       final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
       await phone.hears('desk');
-      me.setBanner('YmFubmVy');
+      await me.setBanner('YmFubmVy');
       // The phone is told it is behind on the banner only.
       phone.deliver(phone, Envelope(kind: 'profile-mine', body: {'q': {'words': me.ownAt('words'), 'picture': me.ownAt('picture') + 99999999, 'banner': 0}}));
       await pumpEventQueue();
@@ -257,7 +257,7 @@ void main() {
       final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
       await phone.hears('desk');
-      me.setBanner('YmFubmVy');
+      await me.setBanner('YmFubmVy');
       phone.deliver(phone, Envelope(kind: 'profile-mine', body: {'q': {'words': me.ownAt('words'), 'picture': me.ownAt('picture'), 'banner': 0}, 'k': 1}));
       phone.deliver(phone, Envelope(kind: 'vouch-mine', body: const {'v': [], 'q': 1, 'k': 1}));
       await pumpEventQueue();
@@ -274,12 +274,12 @@ void main() {
       await friends.start();
       await world.clock.pass(const Duration(minutes: 1));
       phone.went.clear();
-      me.setBanner('Zmlyc3Q=');
+      await me.setBanner('Zmlyc3Q=');
       await world.clock.pass(const Duration(seconds: 3));
       expect(phone.told.single.kind, 'profile-mine');
       expect(phone.told.single.body['m'], 'banner');
       phone.went.clear();
-      me.setBanner('cGVuZGluZw==');
+      await me.setBanner('cGVuZGluZw==');
       await pumpEventQueue();
       friends.dispose();
       await world.clock.pass(const Duration(minutes: 1));
@@ -303,7 +303,7 @@ void main() {
       final b = await makeFriends([(maya, phone)]);
       await phone.hears('desk');
       await phone.hub.stop();
-      me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
+      await me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
       await w.clock.pass(const Duration(seconds: 3));
       Iterable<Envelope> told() => phone.told.where((e) => e.kind == 'profile-mine' && e.body['m'] == 'picture');
       expect(told(), isEmpty);

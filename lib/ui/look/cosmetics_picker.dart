@@ -3,7 +3,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../friends/buddies.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/settings_kit.dart';
 import '../../me/cosmetics.dart';
@@ -113,16 +112,15 @@ LucideIcon _iconOf(CosmeticKind kind) => switch (kind) {
     };
 
 /// Puts [c] on: kept, told to friends and said again in every space.
-void wear(Cosmetics c) {
-  Me.instance.setCosmetics(c);
-  Buddies.instance.shareProfile();
+Future<void> wear(Cosmetics c) async {
+  await Me.instance.setCosmetics(c);
   Voice.instance.sayMeEverywhere();
 }
 
 /// Wears the ready-made banner [id] ('' for none) in place of a picture of your own, which is taken away.
-void wearBanner(String id) {
-  Me.instance.setBanner(null);
-  wear(Me.instance.cosmetics.withKind(CosmeticKind.banner, id));
+Future<void> wearBanner(String id) async {
+  await Me.instance.setBanner(null);
+  await wear(Me.instance.cosmetics.withKind(CosmeticKind.banner, id));
 }
 
 /// A banner of your own (GMFB-34: the banner was one of ten ready-made ones only): asks for a picture and which band
@@ -132,8 +130,7 @@ void wearBanner(String id) {
 Future<bool> chooseBannerPicture(BuildContext context) async {
   final made = await pickBannerPicture(context);
   if (made == null) return false;
-  Me.instance.setBanner(made);
-  Buddies.instance.shareProfile();
+  await Me.instance.setBanner(made);
   if (context.mounted) toast(context, 'Your banner is set. Your friends will see it.');
   return true;
 }
@@ -565,9 +562,9 @@ class LevelPanel extends StatelessWidget {
     final price = p.priceOfLevel(level);
     final picked = me.choicesFor(p);
     final adds = levelAdds(p, level + 1);
-    void choose(int i, String option) {
-      me.setChoicesFor(p, [for (var j = 0; j < picked.length; j++) j == i ? option : picked[j]]);
-      if (p.isWorn(me.cosmetics.of(p.kind))) wear(me.cosmetics.withKind(p.kind, me.wornIdOf(p)));
+    Future<void> choose(int i, String option) async {
+      await me.setChoicesFor(p, [for (var j = 0; j < picked.length; j++) j == i ? option : picked[j]]);
+      if (p.isWorn(me.cosmetics.of(p.kind))) await wear(me.cosmetics.withKind(p.kind, me.wornIdOf(p)));
     }
 
     return Container(

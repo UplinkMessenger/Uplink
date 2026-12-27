@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter/widgets.dart' show Color;
@@ -64,13 +67,10 @@ class Cosmetics {
   /// newer build's piece, kept to be passed on and drawn once this build has it). Null where nothing was said.
   static Cosmetics? fromJson(Object? j) {
     if (j is! Map) return null;
-    String id(CosmeticKind k) {
-      // A kind no longer worn is not read: an older build's ring or effect is drawn nowhere.
-      if (!CosmeticKind.worn.contains(k)) return '';
-      final v = j[k.wire];
-      return v is String && _idShape.hasMatch(v) ? v : '';
-    }
-
+    final checked = core.profileWorn(jsonEncode(j));
+    if (checked == null) return null;
+    final worn = jsonDecode(checked) as Map;
+    String id(CosmeticKind k) => worn[k.wire] as String? ?? '';
     return Cosmetics(
       decoration: id(CosmeticKind.decoration),
       border: id(CosmeticKind.border),
@@ -81,8 +81,6 @@ class Cosmetics {
       nameplate: id(CosmeticKind.nameplate),
     );
   }
-
-  static final _idShape = RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$');
 
   @override
   bool operator ==(Object other) =>
