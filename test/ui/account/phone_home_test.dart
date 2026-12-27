@@ -100,13 +100,19 @@ class _Phone {
   }
 }
 
+void _pause(WidgetTester tester) {
+  final binding = tester.binding;
+  if (binding.lifecycleState == AppLifecycleState.paused) return;
+  if (binding.lifecycleState != AppLifecycleState.hidden) {
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  }
+  binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+}
+
 Future<void> _resume(WidgetTester tester) async {
-  for (final state in [
-    if (tester.binding.lifecycleState != AppLifecycleState.paused) ...[
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-    ],
+  _pause(tester);
+  for (final state in const [
     AppLifecycleState.hidden,
     AppLifecycleState.inactive,
     AppLifecycleState.resumed,
@@ -330,7 +336,7 @@ void main() {
   });
 
   testWidgets('a background launch delays permissions until a screen appears', (tester) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _pause(tester);
     Sms.noScreen = true;
     phone.permitted = false;
     await phone.mount(tester, state);
