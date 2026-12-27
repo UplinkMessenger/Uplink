@@ -351,9 +351,16 @@ Future<CutPicture?> _animatedCut(Uint8List bytes, ui.Codec codec, ui.Rect? crop,
         final w = image.width.toDouble(), h = image.height.toDouble();
         from = _kept(w, h, crop, shape);
         if (from.isEmpty) return null;
-        final plan = core.pictureMotionCrop(
-          first: bytes.first, width: image.width, height: image.height, across: from.width, high: from.height, shape: shape, most: mostAcross, frames: codec.frameCount,
-        );
+        final plan = core.pictureMotionCrop((
+          first: bytes.first,
+          width: image.width,
+          height: image.height,
+          across: from.width,
+          high: from.height,
+          shape: shape,
+          most: mostAcross,
+          frames: codec.frameCount,
+        ));
         if (plan == null) return null;
         width = plan.width;
         height = plan.height;

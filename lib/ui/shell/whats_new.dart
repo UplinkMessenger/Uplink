@@ -26,10 +26,10 @@ const changelogSeenKey = 'changelog_seen';
 /// seen as they are shown, so they come up once.
 Future<void> showWhatsNewIfUpdated(BuildContext context, {String current = appVersion}) async {
   final app = AppState.of(context);
-  final window = core.releaseWindow(
+  final window = core.releaseWindow((
     versions: [for (final r in changelog) r.version], seen: app.choice(changelogSeenKey, ''), current: current,
     most: 5, automatic: true, store: StoreBuild.on, remote: Sms.remote, onboarded: app.flag('onboarded', fallback: false),
-  );
+  ));
   if (window.remember) app.set(changelogSeenKey, current);
   final notes = [for (final i in window.places) changelog[i]];
   if (notes.isEmpty || !context.mounted) return;

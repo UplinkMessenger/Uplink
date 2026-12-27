@@ -498,11 +498,11 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   // Where the handover stands, for Settings › Me: waiting, old, asking, failed (with why), done.
   void say(String phase, [String? problem]) => DeskHandover.state.value = (phase: phase, problem: problem);
   Future<void> go({bool asked = false}) async {
-    final step = core.handoverStep(
+    final step = core.handoverStep((
       busy: busy, online: link.online, supported: calls.caps.contains('handover'), adopted: own != null,
       asked: asked, since: synced == null ? null : DateTime.now().difference(synced!).inMilliseconds,
       marked: mark != null, same: settled != null && settled == own?.buddyJson,
-    );
+    ));
     switch (step) {
       case core.HandoverStep.idle: return;
       case core.HandoverStep.waiting: return say('waiting');

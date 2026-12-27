@@ -53,10 +53,16 @@ abstract final class DeskSetup {
 
   /// The welcome is on a computer that has never been asked.
   static void expect(AppState app) {
-    final step = core.entrySetup(
-      kept: app.choice(pref, ''), computer: Sms.computer, browser: Sms.browser,
-      named: false, ended: false, locked: false, inCall: false, current: false,
-    );
+    final step = core.entrySetup((
+      kept: app.choice(pref, ''),
+      computer: Sms.computer,
+      browser: Sms.browser,
+      named: false,
+      ended: false,
+      locked: false,
+      inCall: false,
+      current: false,
+    ));
     if (step == 'due') app.keep(pref, step);
   }
 
@@ -77,11 +83,16 @@ abstract final class DeskSetup {
   static Future<Set<String>> showIfDue(BuildContext context) async {
     final app = AppState.of(context);
     if (!due(app)) return const {};
-    final step = core.entrySetup(
-      kept: app.choice(pref, ''), computer: Sms.computer, browser: Sms.browser,
-      named: Me.instance.username != null, ended: Account.instance.ended,
-      locked: AppLock.instance.locked, inCall: Voice.instance.session != null, current: ModalRoute.of(context)?.isCurrent == true,
-    );
+    final step = core.entrySetup((
+      kept: app.choice(pref, ''),
+      computer: Sms.computer,
+      browser: Sms.browser,
+      named: Me.instance.username != null,
+      ended: Account.instance.ended,
+      locked: AppLock.instance.locked,
+      inCall: Voice.instance.session != null,
+      current: ModalRoute.of(context)?.isCurrent == true,
+    ));
     if (step != 'show') return const {};
     return showDeskSetup(context);
   }

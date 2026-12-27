@@ -1470,9 +1470,9 @@ bool laterVersion(String a, String b) => core.releaseLater(a, b);
 /// The entries after [seen] up to and including [current], newest first, [most] at the most.
 List<ReleaseNotes> notesSince(String seen, String current, {List<ReleaseNotes> from = changelog, int most = 5}) {
   RangeError.checkNotNegative(most, 'most');
-  final result = core.releaseWindow(
+  final result = core.releaseWindow((
     versions: [for (final r in from) r.version], seen: seen, current: current,
     most: most, automatic: false, store: false, remote: false, onboarded: false,
-  );
+  ));
   return [for (final i in result.places) from[i]];
 }

@@ -683,12 +683,12 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
 PaneSection _summaries(BuildContext context, AppState app) {
   final q = Qwen.instance;
   final chosen = Summaries.chosen(app);
-  final view = core.settingsSummaries(
+  final view = core.settingsSummaries((
     status: Summaries.instance.status, ready: q.summaryReady, web: PlatformInfo.isWeb, own: Sms.ownNetwork,
     desktop: SummarySync.instance.desktop, send: app.flag(SummarySync.sendKey, fallback: false),
     receive: app.flag(SummarySync.receiveKey), chosen: chosen, map: Summaries.mapChosen(app),
     canRun: Qwen.deviceRunsIt, busy: q.busy, unsupported: q.state == QwenState.unsupported,
-  );
+  ));
   return PaneSection(
     title: 'Summaries',
     footer: Text(switch (view.status) {
@@ -852,11 +852,11 @@ void _chooseQuality(BuildContext context) {
 SettingRow? _modelRow(BuildContext context, QwenModel model, {bool summary = false}) {
   final q = Qwen.instance;
   final active = q.active == model;
-  final row = core.settingsModel(
+  final row = core.settingsModel((
     file: settingsDownload(model), canRun: Qwen.deviceRunsIt, active: active, busy: q.busy,
     summaryOnly: model.summaryOnly, chosen: model == q.summaryOverride, ollama: q.usingOllama,
     forSummaries: q.forSummaries(model), summary: model == q.summaryModel, got: q.got, size: model.bytes,
-  );
+  ));
   if (!(summary ? row.showSummary : row.showModel)) return null;
   final size = fileSize(model.bytes);
   final detail = switch (row.detail) {
@@ -1164,10 +1164,10 @@ List<Widget> _texts(BuildContext context, SettingsModel m) => [
 List<Widget> _android(BuildContext context, SettingsModel m) {
   final s = m.status;
   final a = m.arriving;
-  final controls = core.settingsAndroid(
+  final controls = core.settingsAndroid((
     beside: s?.beside ?? false, defaultApp: s?.isDefault, gm: s?.gmInstalled ?? false, contacts: s?.contacts,
     phone: s?.phone, rcs: a.rcsLikely, recent: a.recentTexts, waiting: m.mms.waiting,
-  );
+  ));
   // What Android's store holds, said so a person can tell "nothing was read" from "there was little to read".
   final held = a.texts == null
       ? null

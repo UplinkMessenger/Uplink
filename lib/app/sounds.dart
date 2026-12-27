@@ -60,9 +60,9 @@ class Sounds {
   static const _channel = MethodChannel('ghost/sound');
 
   /// The loudness of every sound but ringing and a new message, unless changed: a third.
-  static int get quietDefault => core.soundPlan(
-    sound: '', motion: '', quiet: '', on: true, enabled: true, action: 'play',
-  ).quiet;
+  static int get quietDefault => core.soundPlan((
+    sound: '', motion: '', quiet: '', on: true, enabled: true, previewing: null, looping: null, action: 'play',
+  )).quiet;
 
   AppState? _app;
 
@@ -99,17 +99,17 @@ class Sounds {
     _app?.setFlag('sounds', v);
   }
 
-  core.SoundPlan _plan(UiSound sound, [String action = 'play']) => core.soundPlan(
+  core.SoundPlan _plan(UiSound sound, [String action = 'play']) => core.soundPlan((
     sound: sound.file, motion: _app?.choice('sound_motion', '') ?? '', quiet: _app?.choice('sound_quiet', '') ?? '',
     on: on, enabled: enabled(sound), previewing: previewing.value?.file, looping: _looping?.file, action: action,
-  );
+  ));
 
   core.SoundPlan _change({bool on = true, UiSound? sound, bool enabled = true, int? quiet}) {
-    final plan = core.soundPlan(
+    final plan = core.soundPlan((
       sound: sound?.file ?? '', motion: '', quiet: quiet?.toString() ?? '',
       on: on, enabled: enabled, previewing: _callsign ? 'callsign' : previewing.value?.file,
       looping: _looping?.file, action: 'change',
-    );
+    ));
     if (plan.stopPreview) stopPreview();
     if (plan.stopLoop) stopLoop();
     return plan;

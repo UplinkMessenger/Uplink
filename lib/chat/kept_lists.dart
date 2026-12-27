@@ -37,11 +37,11 @@ class KeptLists {
 
   core.ListWork _event(core.ListEvent event, {int before = 0}) {
     final account = _account;
-    final work = core.keptNext(
+    final work = core.keptNext((
       clock: _clock, event: event, account: account, active: _push?.isActive ?? false,
       linking: _linkRun != null, pending: app?.choice(core.keptNames(account).pending, '') ?? '',
       before: before, random: Random().nextInt(1 << 30),
-    );
+    ));
     _clock = work.clock;
     if (work.saving case final choice?) app?.keep(choice.key, choice.value);
     if (work.pushMs case final delay?) {
@@ -167,8 +167,10 @@ class KeptLists {
     final keys = _allowed(remote, local, base);
     final phone = writing ? await Sms.instance.hiddenLists() : const {};
     if (!valid()) return false;
-    final plan = core.keptMerge(account: account, remote: remote, local: local, base: base,
-        held: held, writing: writing, keys: keys, phone: jsonEncode(phone));
+    final plan = core.keptMerge((
+      account: account, remote: remote, local: local, base: base,
+      held: held, writing: writing, keys: keys, phone: jsonEncode(phone),
+    ));
     await _send(plan);
     if (!valid()) return false;
     for (final choice in plan.saving) {

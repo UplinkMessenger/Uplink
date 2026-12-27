@@ -95,7 +95,7 @@ class MentionController extends MarkdownController {
   }
 
   void _pick(MentionPerson p, int start, int end, {required String prefix, required bool insert}) {
-    final edit = core.namePick(
+    final edit = core.namePick((
       text: text,
       names: Mention.names(_mentions),
       start: start,
@@ -104,7 +104,7 @@ class MentionController extends MarkdownController {
       id: p.id,
       display: p.name,
       insert: insert,
-    );
+    ));
     if (edit == null) return;
     _mentions = [for (final n in edit.names) Mention(n.start, n.length, n.id)];
     super.value = TextEditingValue(

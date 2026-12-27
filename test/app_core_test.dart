@@ -53,33 +53,41 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
   });
 
-  void run(void Function(FakeAsync, _Device mac, _Device phone) what, {bool start = true}) => fakeAsync((async) {
-    final keys = NetKeys.generate(), hub = MemoryHub();
-    final mac = _Device(hub, async, keys, 'mac'), phone = _Device(hub, async, keys, 'phone');
-    async.flushMicrotasks();
-    for (final it in [mac, phone]) {
-      expect(it.own!.joined, isTrue);
-      if (start) it.core.start();
-    }
-    // A room keeps the order only once another device has been heard there.
-    phone.board!.sendToOwn(Envelope(kind: 'words', ack: false), key: phone.mine, room: OwnHow.live, relay: false);
-    async.flushMicrotasks();
-    expect(mac.own!.siblings, isTrue);
-    mac.went.clear();
-    phone.went.clear();
-    what(async, mac, phone);
-    // HubCarrier acknowledges replay on the next event, after its
-    // listeners have stored the packets. Finish it before closing.
-    async.elapse(Duration.zero);
+  Future<void> run(void Function(FakeAsync, _Device mac, _Device phone) what, {bool start = true}) async {
     var closed = 0;
-    mac.close().then((_) => closed++);
-    phone.close().then((_) => closed++);
-    async.flushMicrotasks();
+    final clock = FakeAsync();
+    clock.run((async) {
+      final keys = NetKeys.generate(), hub = MemoryHub();
+      final mac = _Device(hub, async, keys, 'mac'), phone = _Device(hub, async, keys, 'phone');
+      async.flushMicrotasks();
+      for (final it in [mac, phone]) {
+        expect(it.own!.joined, isTrue);
+        if (start) it.core.start();
+      }
+      // A room keeps the order only once another device has been heard there.
+      phone.board!.sendToOwn(Envelope(kind: 'words', ack: false), key: phone.mine, room: OwnHow.live, relay: false);
+      async.flushMicrotasks();
+      expect(mac.own!.siblings, isTrue);
+      mac.went.clear();
+      phone.went.clear();
+      what(async, mac, phone);
+      // HubCarrier acknowledges replay on the next event, after its
+      // listeners have stored the packets. Finish it before closing.
+      async.elapse(Duration.zero);
+      mac.close().then((_) => closed++);
+      phone.close().then((_) => closed++);
+      hub.hub.stop();
+    });
+    // Stream cancellations may complete in the outer zone. Drain both
+    // queues without advancing the devices' clocks past any alarm.
+    clock.elapse(Duration.zero);
+    for (var i = 0; closed != 2 && i < 10; i++) {
+      await pumpEventQueue(times: 1);
+      clock.elapse(Duration.zero);
+    }
     expect(closed, 2);
-    hub.hub.stop();
-    async.flushMicrotasks();
-    expect(async.nonPeriodicTimerCount, 0, reason: async.pendingTimersDebugString.join('\n'));
-  });
+    expect(clock.nonPeriodicTimerCount, 0, reason: clock.pendingTimersDebugString.join('\n'));
+  }
 
   test('a folder made on one is on the other, sent once and kept for it; open or closed is each one\'s own', () => run((async, mac, phone) {
     String? id;

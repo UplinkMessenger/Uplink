@@ -26,7 +26,7 @@ const textsSkippedKey = 'texts_skipped';
 void startedFresh(AppState app) => _begin(app, started: true);
 
 bool _begin(AppState app, {bool usable = false, bool pass = false, bool started = false}) {
-  final screen = firstScreen(
+  final screen = firstScreen((
     usable: usable,
     skipped: app.flag(textsSkippedKey, fallback: false),
     settingUp: app.flag('rcs_setup', fallback: false),
@@ -37,7 +37,7 @@ bool _begin(AppState app, {bool usable = false, bool pass = false, bool started 
     alpha: app.choice('alpha_invite', ''),
     seen: app.choice(changelogSeenKey, ''),
     version: appVersion,
-  );
+  ));
   for (final change in screen.changes) {
     app.set(change.name, change.value);
   }

@@ -108,7 +108,7 @@ class ChatList extends ChangeNotifier {
 
   void _send(List<core.ListItem> put, List<String> gone, {bool all = false, bool kinds = false, bool links = false}) {
     unawaited(
-      _core.listShow(
+      _core.listShow((
         view: _id,
         chosen: _chosen,
         typed: _typed,
@@ -120,7 +120,7 @@ class ChatList extends ChangeNotifier {
         links: all || links ? _links : null,
         put: put,
         gone: gone,
-      ),
+      )),
     );
   }
 

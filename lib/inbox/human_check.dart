@@ -195,7 +195,7 @@ class HumanCheck extends ChangeNotifier {
   final Map<String, ({Object at, num due})> _still = {};
 
   core.GuardChange _step(InboxNetwork n, core.GuardStep step, {String chat = '', List<InboxChat> chats = const [], List<InboxMessage>? lines}) {
-    final change = core.guardStep(
+    final change = core.guardStep((
       network: n.id, kept: _record(n.id), pending: _pending[n.id] ?? const [], now: _now().millisecondsSinceEpoch,
       step: step, chat: chat, chats: [for (final c in chats) noticeChat(c)],
       policy: (
@@ -205,7 +205,7 @@ class HumanCheck extends ChangeNotifier {
         gone: [...n.localList('blocked'), ...n.localList('deleted')],
       ),
       lines: lines == null ? null : [for (final m in lines) if (!m.event) (mine: m.mine, text: m.text)],
-    );
+    ));
     _pending[n.id] = change.pending;
     _still.remove(n.id);
     if (change.kept case final kept?) {

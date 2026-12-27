@@ -112,7 +112,7 @@ class InboxAlerts {
       if (c.unread == was) continue;
       final key = _keyOf(n, c);
       final event = n is AccountHelper && c.unread > was ? n.latestEvent(c.id) : null;
-      final update = core.inboxChange(
+      final update = core.inboxChange((
         network: n.id, chat: noticeChat(c), was: was, since: since.millisecondsSinceEpoch, prior: _targets[key],
         quiet: quiet?.call(n, c.id) ?? false,
         screen: (front: inFront(), chat: showing, thread: showingThread, links: ChatLinks.instance.kept),
@@ -120,7 +120,7 @@ class InboxAlerts {
           id: event.id, thread: event.thread, broadcast: event.broadcast, mine: event.mine, at: event.date.millisecondsSinceEpoch,
           text: event.text, blocked: n.isBlocked(event.senderId), visible: !n.localList('deleted_msg_${c.id}').contains(event.id),
         ),
-      );
+      ));
       if (update.clear case final previous?) {
         _targets.remove(key);
         cancel(previous);
