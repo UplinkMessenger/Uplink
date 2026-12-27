@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
@@ -41,8 +42,7 @@ class PollCard extends StatelessWidget {
         final ink = t.color('app-ink');
         final soft = t.color('app-ink-3');
         void press(int i) {
-          final mine = tally.mine;
-          final next = spec.multi ? (mine.contains(i) ? [for (final c in mine) if (c != i) c] : [...mine, i]) : (mine.contains(i) ? <int>[] : [i]);
+          final next = core.spaceVote(mine: tally.mine, option: i, multi: spec.multi);
           HapticFeedback.selectionClick();
           room.vote(message, next);
         }

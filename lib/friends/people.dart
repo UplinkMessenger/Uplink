@@ -188,12 +188,8 @@ Future<void> quietly(FutureOr<void> Function() step) async {
   } catch (_) {}
 }
 
-/// What checks the relay where the app runs its own network (docs/network/open-network.md, section 3). Friends' unanswered
-/// words are given to the ledger's comparing, to send again straight where a friend's device says they never came
-/// (lib/net/ledger.dart; only where the build has the direct route). And Settings › Routes draws what the watch on
-/// names found (native/core/src/people/name_watch.rs) as it is found: Net.direct is what its pages listen to.
+/// The names seen on this relay are shown in Settings › Routes, which listens to Net.direct.
 void _checkRelay() {
-  Net.instance.addHolder(Friends.instance.heldFor);
   Buddies.instance.names
     ..removeListener(_namesSeen)
     ..addListener(_namesSeen);

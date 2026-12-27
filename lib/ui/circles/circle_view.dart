@@ -5,6 +5,7 @@
 /// A circle was once drawn in any of ten layouts; it now always shows its list.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 
 import '../../art/app_icon.dart';
@@ -94,7 +95,7 @@ class CircleSpaceView {
 
   /// The few of [threads] drawn under it in the circle's list: the [circleThreadsListed] most lately replied to,
   /// newest first. The rest stay in the space's chat.
-  List<SpaceThreadEntry> get listedThreads => (threads.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt))).take(circleThreadsListed).toList();
+  List<SpaceThreadEntry> get listedThreads => [for (final i in core.circleThreads([for (final t in threads) t.lastAt])) threads[i]];
 
   /// All of it that comes of what is written in it and of its being read.
   List<Object?> get said => [loadingPreview, unread, mentions, lastMessage, lastAt, for (final th in threads) ...[th.root, th.count, th.lastAt]];
@@ -222,24 +223,17 @@ class CircleView {
 
   /// Its spaces under their groupings, in the groupings' order ([Circle.groupings]), a grouping with no space in it yet
   /// too (GMFB-139); those under none first, where there are any.
-  List<CircleSection> get sections {
-    final order = <String>[...circle.groupings];
-    for (final s in spaces) {
-      final g = s.section;
-      if (g != null && !order.contains(g)) order.add(g);
-    }
-    return [
-      if (spaces.any((s) => s.section == null)) CircleSection(null, [for (final s in spaces) if (s.section == null) s]),
-      for (final name in order) CircleSection(name, [for (final s in spaces) if (s.section == name) s]),
-    ];
-  }
+  static final _layouts = Expando<core.CircleLayout>();
+  core.CircleLayout get _layout => _layouts[this] ??= core.circleLayout(
+    headings: circle.groupings,
+    spaces: [for (final s in spaces) (seed: s.seed, grouping: s.section, unread: s.unread, live: s.live)],
+    selected: selected,
+  );
 
-  /// Every message unread in it.
-  int get unread => spaces.fold(0, (n, s) => n + s.unread);
-
-  /// Its spaces with anyone in their calls.
-  List<CircleSpaceView> get live => [for (final s in spaces) if (s.live) s];
-
-  /// The space that is [selected], where it is one of these.
-  CircleSpaceView? get open => spaces.where((s) => s.seed == selected).firstOrNull;
+  List<CircleSection> get sections => [
+    for (final g in _layout.groups) CircleSection(g.name, [for (final i in g.rows) spaces[i]]),
+  ];
+  int get unread => _layout.unread;
+  List<CircleSpaceView> get live => [for (final i in _layout.live) spaces[i]];
+  CircleSpaceView? get open => switch (_layout.open) { final i? => spaces[i], null => null };
 }

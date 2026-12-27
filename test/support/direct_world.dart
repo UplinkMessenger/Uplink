@@ -8,11 +8,13 @@ import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/app_core.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
-import 'package:ghost_messaging/net/ledger.dart';
+import 'release/ledger.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
-import 'package:ghost_messaging/net/p2p/p2p.dart';
+import 'release/p2p.dart';
+import 'package:ghost_messaging/net/p2p/p2p.dart' show DirectNode;
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_relay/hub.dart';
@@ -552,4 +554,68 @@ class HandEnd {
   static bool _same(List<int> a, List<int> b) => a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
 
   Future<void> add(Uint8List frame) => stream.add(frame);
+}
+
+/// A second installation on the same in-memory hub and mesh, using the running core's route.
+class CoreInstall implements PeerBook {
+  CoreInstall(this.world, this.account);
+  final World world;
+  final Account account;
+  final device = NetCrypto.hex(NetCrypto.randomBytes(16));
+  final secrets = MemoryFsStore(), plain = MemoryFsStore();
+  late final AppCore core = AppCore(now: world.clock.now, timer: world.clock.timer);
+  late final HubCarrier hub;
+  late final Switchboard board;
+  late final DirectNode direct;
+  Peer get mine => Peer(id: account.id, key: account.mineKey);
+  @override
+  Peer? byId(String id) => id == account.id ? mine : _peers[id];
+  @override
+  Iterable<Peer> get people => _peers.values;
+  final _peers = <String, Peer>{};
+  final got = <Received>[];
+  StreamSubscription<Received>? _received;
+
+  Peer add(Account other) => _peers[other.id] = Peer(
+    id: other.id,
+    key: NetCrypto.netKey(NetCrypto.conversationKey(account.keys, other.keys.public)!),
+    address: '@${other.name}',
+    name: other.name,
+  );
+
+  Future<void> contacts() async {
+    board.know();
+    await core.running.networkContacts('[]', [for (final p in people) (id: p.id, state: 'on', friend: 'yes')]);
+    hub.watch(_peers.keys);
+  }
+
+  Future<void> start() async {
+    final signer = KeysSigner(account.keys);
+    hub = HubCarrier(
+      core: core,
+      url: world.memory.url,
+      signer: signer,
+      retry: const Duration(hours: 1),
+      now: world.clock.now,
+      dial: (url) async => _DeviceLink(await world.memory.dial(url), device),
+    );
+    direct = DirectNode(node: world.mesh.node(), signer: signer, device: device, secrets: secrets, plain: plain, computer: true);
+    board = Switchboard(me: account.id, peers: this, carriers: [hub, direct.carrier], device: device, secrets: secrets, core: core);
+    _received = board.received.listen(got.add);
+    await contacts();
+    direct.attach(board);
+    await board.start();
+    await world.settle();
+    await direct.tryLoad();
+    await world.settle();
+  }
+
+  Future<void> stop() async {
+    await board.stop();
+    await direct.shutdown();
+    await _received?.cancel();
+    await board.dispose();
+    await hub.dispose();
+    await core.end();
+  }
 }

@@ -375,12 +375,15 @@ bool openBlendInvite(BuildContext context, String text, {String from = '', Circl
     _openBlend(context, mine.circle.channelOf(mine.space));
     return true;
   }
-  final o = blends.offer(text, from: from);
-  if (o == null) return false;
-  // Shown now: no banner for it as well.
-  blends.seenOffer(o.id);
-  unawaited(showBlendOffer(context, blends.offerOf(o.id) ?? o, circles: cs));
+  unawaited(_offerHere(context, text, from, cs));
   return true;
+}
+
+Future<void> _offerHere(BuildContext context, String text, String from, Circles circles) async {
+  final offer = await circles.blends.offer(text, from: from);
+  if (!context.mounted || offer == null) return;
+  circles.blends.seenOffer(offer.id);
+  await showBlendOffer(context, offer, circles: circles);
 }
 
 void _openBlend(BuildContext context, VoiceChannel channel) {

@@ -26,6 +26,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../support/circle_records.dart';
 import '../../support/listed_friends.dart';
+import '../../support/blend_words.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeRoute;
 
 /// A blend's look (lib/ui/circles/blend_ui.dart): its mark of three circles of light, the circle tag beside a name, and
@@ -241,7 +242,7 @@ void main() {
         final w = await twoCircles();
         final blends = w.circles.blends;
         final invite = (await blends.invite(w.owls, w.seed))!;
-        final offer = blends.offer(invite.link, from: 'Maya')!;
+        final offer = (await blends.offer(invite.link, from: 'Maya'))!;
         await page(tester, const Text('My circles'), size: const Size(460, 1190));
         showBlendOffer(tester.element(find.text('My circles')), offer, circles: w.circles);
         await work(tester);
@@ -283,7 +284,7 @@ void main() {
       final room = HangoutRoom(channel: channel, route: FakeRoute(FakeHub(), guestKey.id), name: 'Jo');
       expect(await host.blends.removeCircle(host.bySeed(w.owls.seed)!, w.seed, inv.id), isTrue);
       final roster = (await host.blends.rosterFor(host.bySeed(w.owls.seed)!, w.seed))!;
-      guest.blends.heard(room, host.signer!.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(roster.toJson()))});
+      await guest.blends.heard(room, host.signer!.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(roster.toJson()))});
       expect(guest.blends.outOf(w.seed), isTrue);
       await page(
         tester,
@@ -428,7 +429,7 @@ void main() {
     final w = await twoCircles();
     final circles = w.circles;
     final inv = (await circles.blends.invite(circles.bySeed(w.owls.seed)!, w.seed))!;
-    final o = circles.blends.offer('Maya sent this: ${inv.link}.', from: 'Maya Chen')!;
+    final o = (await circles.blends.offer('Maya sent this: ${inv.link}.', from: 'Maya Chen'))!;
     expect(o.link, inv.link);
     await page(tester, SingleChildScrollView(child: BlendOfferList(offer: o, circles: circles)));
     expect(find.byKey(const ValueKey('blend-offer-what')), findsOneWidget);

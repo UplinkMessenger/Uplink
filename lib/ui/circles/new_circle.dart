@@ -15,15 +15,12 @@ import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
-import '../../claude/assistant.dart' show Assistant;
-import '../../me/me.dart';
 import '../../circles/sms_space.dart';
-import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
-import '../../voice/hangout.dart' show HangoutMessage, HangoutRoom;
+import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart';
 import '../common/common.dart';
 import '../common/agent_badge.dart' show spaceAgentModeIcon;
@@ -690,213 +687,19 @@ class CirclePerson {
   static int rosters = 0, messagesRead = 0;
 }
 
-/// Who wrote [HangoutRoom.messages], for [circlePeople]: gone through once for each list of them. A room makes a new list
-/// for every change of its messages, so what was read stays right while it holds the same one; somebody arriving,
-/// leaving or saying hi anywhere read every message of the circle again.
-class _Writers {
-  _Writers(List<HangoutMessage> messages) : length = messages.length {
-    CirclePerson.messagesRead += length;
-    final had = <(String, String?)>{};
-    for (final m in messages) {
-      if (had.add((m.from, m.circle?.id))) said.add((from: m.from, circle: m.circle));
-      if (m.name.isEmpty) continue;
-      final own = !Assistant.hosted.any((a) => a.name == m.note?.plugin);
-      // Oldest first, so the last of someone's own is their newest.
-      if (own || !names.containsKey(m.from)) names[m.from] = (name: m.name, at: m.at, own: own);
-    }
-  }
-
-  static final _of = Expando<_Writers>();
-  static _Writers of(List<HangoutMessage> messages) {
-    final kept = _of[messages];
-    return kept != null && kept.length == messages.length ? kept : _of[messages] = _Writers(messages);
-  }
-
-  final int length;
-
-  /// Each of them once for every circle of a blend they wrote from, and the name each last gave, with when, in the
-  /// order they first wrote: people who are otherwise alike are listed in the order they were found. An assistant's
-  /// answer may be sent by the member who hosts it, under the assistant's name ([_WroteAs.own] false): it names only
-  /// whoever wrote nothing else.
-  final said = <({String from, BlendTag? circle})>[];
-  final names = <String, _WroteAs>{};
-}
-
-/// The name someone wrote under, when, and whether the words were their own rather than an assistant's answer.
-typedef _WroteAs = ({String name, int at, bool own});
-
-/// Everyone [c] knows of: its owner and admins, whoever is in its room or one of its spaces now, and whoever has
-/// written in its spaces; each by the name they last gave, owner first, then admins, then the rest by name. A circle
-/// keeps no list of members (holding its link is being in it), so this is who has been seen.
+/// The people in this circle, in the order and with the roles the core gave them.
 List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   CirclePerson.rosters++;
-  final voice = Voice.instance;
-  final me = Circles.instance.signer?.id ?? voice.me;
-  final m = c.manifest;
-  final ownerNow = m.ownerId;
-  final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, ...m.admins};
-  final here = <String>{...Circles.instance.presentIn(c)};
-  final names = <String, String>{};
-  // Those of the names that are from what someone wrote, not from someone here saying theirs.
-  final wrote = <String, _WroteAs>{};
-  // What each one present says of themselves: their status, else their game.
-  final saying = <String, String>{};
-  // A space each one present is in, to ask for their picture.
-  final roomOf = <String, HangoutRoom>{};
-  // The nameplate each one present wears, as their greeting said.
-  final plates = <String, String>{};
-  final circles = Circles.instance;
-  final calls = <String, ({VoiceChannel channel, String id})>{};
-  String same(String id) => id == ownerNow ? id : circles.sameAs(id);
-  // Who came in by another circle of a blend (lib/circles/blend.dart), as their message or greeting is tagged: no member
-  // of this one. Listed while the blend lasts ([guests]), but never kept as seen here, so they go with it; and where the
-  // blend has ended, not listed at all ([strangers]) and taken out of who was seen, as builds before kept them.
-  final guests = <String>{}, strangers = <String>{}, guestsHere = <String>{};
-  // The circle this one speaks as in [ch]: its place in the blend, or the host's in a space that was one (a guest's goes
-  // from its list when it leaves). Where its place isn't known, nobody is taken for another circle's.
-  String? ownPlace(VoiceChannel ch) => ch.blend ? circles.blends.tagFor(ch)?.id : blendHostId;
-  bool another(BlendTag? tag, String? own) => tag != null && own != null && tag.id != own;
-  for (final ch in c.channels) {
-    // Match the space sidebar. A joined call supersedes the relay's last
-    // participant list, including while arriving or leaving another space.
-    if (includeVoice && ch.hasVoice) {
-      final session = voice.session;
-      if (session != null && session.channel.room == ch.room) {
-        if (me != null) calls[me] = (channel: ch, id: 'me');
-        for (final id in session.members.keys) {
-          calls[same(id)] = (channel: ch, id: id);
-        }
-      } else {
-        for (final id in voice.inChannel(ch)) {
-          calls.putIfAbsent(same(id), () => (channel: ch, id: id));
-        }
-      }
-    }
-    final room = voice.hangoutFor(ch);
-    if (room == null) continue;
-    final own = ownPlace(ch);
-    for (final p in room.present.values) {
-      if (ch.blend && another(room.blendTags[p.id], own)) {
-        guests.add(p.id);
-        guestsHere.add(p.id);
-        roomOf.putIfAbsent(p.id, () => room);
-        if (p.name.isNotEmpty) names.putIfAbsent(p.id, () => p.name);
-        continue;
-      }
-      here.add(p.id);
-      roomOf.putIfAbsent(p.id, () => room);
-      if (p.cosmetics.nameplate.isNotEmpty) plates.putIfAbsent(p.id, () => p.cosmetics.nameplate);
-      if (p.name.isNotEmpty) {
-        names[p.id] = p.name;
-        wrote.remove(p.id);
-      }
-      final says = p.status.isNotEmpty ? p.status : (p.game?.name.isNotEmpty == true ? '${p.game!.music ? 'Listening to' : 'Playing'} ${p.game!.name}' : '');
-      if (says.isNotEmpty) saying.putIfAbsent(p.id, () => says);
-    }
-    // And what each wore when last in it, for whoever isn't in one just now (HangoutRoom.worn).
-    for (final e in room.worn.entries) {
-      if (e.value.nameplate.isNotEmpty && !room.present.containsKey(e.key)) plates.putIfAbsent(e.key, () => e.value.nameplate);
-    }
-    // The live roster is also drawn when an older roster is already
-    // cached. Add historical authors together when the room settles.
-    if (includeVoice && room.receivingHistory) continue;
-    final writers = _Writers.of(room.messages);
-    for (final w in writers.said) {
-      if (another(w.circle ?? (ch.blend ? room.blendTags[w.from] : null), own)) {
-        (ch.blend ? guests : strangers).add(w.from);
-      } else {
-        ids.add(w.from);
-      }
-    }
-    writers.names.forEach((from, said) {
-      final had = wrote[from];
-      // The newest of all the spaces; an answer's name takes no one's place.
-      final newer = had != null && said.own && (!had.own || said.at > had.at);
-      if (!newer && names.containsKey(from)) return;
-      names[from] = said.name;
-      wrote[from] = said;
-    });
-  }
-  // Whoever added a file to one of its Files spaces, as far as this device has the list.
-  final files = FilesStore.instance;
-  for (final ch in c.channels) {
-    if (ch.kind != SpaceKind.files) continue;
-    final s = files.of(ch);
-    if (!s.ready) continue;
-    final tags = ch.blend ? voice.heldHangout(ch)?.blendTags : null;
-    for (final f in s.files.values) {
-      another(tags?[f.by], ownPlace(ch)) ? guests.add(f.by) : ids.add(f.by);
-      if (f.byName.isNotEmpty) names.putIfAbsent(f.by, () => f.byName);
-    }
-  }
-  ids.addAll(here);
-  // A device's id from before it spoke as its identity is that identity (Circles.sameAs; Matt, 2026-11-19: every
-  // computer had been "a new matt"): one person, not two.
-  // The owner's own id stays its own: the row says Owner only where that one is, as the powers go by it.
-  for (final e in [...names.entries]) {
-    if (same(e.key) != e.key) names.putIfAbsent(same(e.key), () => e.value);
-  }
-  for (final e in [...saying.entries]) {
-    if (same(e.key) != e.key) saying.putIfAbsent(same(e.key), () => e.value);
-  }
-  for (final e in [...plates.entries]) {
-    if (same(e.key) != e.key) plates.putIfAbsent(same(e.key), () => e.value);
-  }
-  for (final e in [...roomOf.entries]) {
-    if (same(e.key) != e.key) roomOf.putIfAbsent(same(e.key), () => e.value);
-  }
-  final folded = {for (final id in {...ids, ...m.roleAssignments.keys}) same(id)};
-  final hereNow = {for (final id in here) same(id)};
-  // Someone of another circle is one of this one's too where they were seen as one of its own.
-  final visiting = {for (final id in guests) same(id)}.difference(folded);
-  circles.forgetSeen(c, {for (final id in {...guests, ...strangers}) if (!folded.contains(same(id))) id});
-  // And everyone seen in it before, kept on this device: still members once they have gone.
-  circles.noteSeen(c, {for (final id in folded) if (id != me) id: names[id] ?? ''});
-  for (final e in circles.seenIn(c).entries) {
-    folded.add(same(e.key));
-    if (e.value.isNotEmpty) names.putIfAbsent(same(e.key), () => e.value);
-  }
-  // Those of the other circles in a blend, while it lasts.
-  folded.addAll(visiting);
-  hereNow.addAll({for (final id in guestsHere) same(id)});
-  if (me != null && me.isNotEmpty) folded.add(me);
-  // Put out by its owner or an admin, banned (Circles.removeMember) or kicked and not back (Circles.kickMember): no
-  // longer among its members.
-  folded.removeWhere((id) => id != me && circles.isOut(c, id));
-  String nameOf(String id) {
-    if (id == me) return 'You';
-    final said = names[id];
-    if (said != null) return said;
-    final known = voice.nameOf(id);
-    return known == 'Someone' ? 'Someone (${id.length > 6 ? id.substring(0, 6) : id})' : known;
-  }
-
-  final people = <CirclePerson>[];
-  // Resolve the manifest once per roster. Looking up each person's role,
-  // colour and rank separately reparses every assignment for every member.
-  final roles = m.roles;
-  final assignments = m.roleAssignments;
-  final rank = <String, int>{};
-  for (final id in folded) {
-    if (id.isEmpty) continue;
-    final assigned = assignments[id] ?? const <String>[];
-    final index = roles.indexWhere((r) => assigned.contains(r.id));
-    final role = index < 0 ? null : roles[index];
-    final admin = id != ownerNow && m.granted(id);
-    rank[id] = id == ownerNow ? -2 : index >= 0 ? index : admin ? -1 : roles.length;
-    final hue = roles.where((r) => assigned.contains(r.id) && r.hue != circleRoleNoHue && circleHues.contains(r.hue)).firstOrNull?.hue;
-    people.add(CirclePerson(
-      id: id, name: nameOf(id), owner: id == ownerNow, admin: admin, guest: visiting.contains(id),
-      here: id == me || hereNow.contains(id) || calls.containsKey(id), me: id == me,
-      hue: hue, roleName: role?.name, roleId: role?.id,
-      status: id == me ? Me.instance.status : saying[id] ?? '', room: roomOf[id], voice: calls[id],
-      nameplate: id == me ? Me.instance.cosmetics.nameplate : (plates[id] ?? ''),
-    ));
-  }
-  // As the roles stand: the owner, admins made by hand, then by each one's
-  // highest role, then everyone else; by name within each.
-  people.sort((a, b) => rank[a.id] != rank[b.id] ? rank[a.id]! - rank[b.id]! : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  return people;
+  final channels = {for (final ch in c.channels) ch.seed: ch};
+  return [
+    for (final p in Circles.instance.membersOf(c))
+      CirclePerson(
+        id: p.id, name: p.name, owner: p.owner, admin: p.admin, guest: p.guest,
+        here: includeVoice ? p.here : p.present, me: p.me, hue: p.hue, roleName: p.title, roleId: p.role,
+        status: p.status, nameplate: p.plate, room: channels[p.room] == null ? null : Voice.instance.heldHangout(channels[p.room]!),
+        voice: !includeVoice || channels[p.call] == null || p.participant == null ? null : (channel: channels[p.call]!, id: p.participant!),
+      ),
+  ];
 }
 
 /// What the owner can do with someone in their circle, from its settings or its members drawer: make them an admin,
@@ -904,8 +707,6 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
 List<Choice> circlePersonChoices(BuildContext context, Circle c, CirclePerson p) {
   // Their profile card, with what can be done with them in this circle under it.
   final circles = Circles.instance;
-  final m = (circles.bySeed(c.seed) ?? c).manifest;
-  final me = circles.signer?.id ?? '';
   void said(bool ok, String done) {
     if (context.mounted) toast(context, ok ? done : 'Couldn\'t change that for ${p.name}', tone: ok ? GlacierToastTone.neutral : GlacierToastTone.danger);
   }
@@ -914,7 +715,7 @@ List<Choice> circlePersonChoices(BuildContext context, Circle c, CirclePerson p)
     ...memberAccessChoices(context, c, p),
     // Kick or ban: a kick puts them out now
     // and they may come back by an invite; a ban keeps them out and nobody here hears them.
-    if (!p.guest && m.mayRemove(me, p.id)) ...circleKickBanChoices(context, c, p, said),
+    if (circles.canRemoveMember(c, p.id)) ...circleKickBanChoices(context, c, p, said),
   ];
   return more;
 }

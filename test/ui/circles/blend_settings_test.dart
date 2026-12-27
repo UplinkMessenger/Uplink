@@ -301,7 +301,7 @@ void main() {
     await setupPair(tester);
     final blends = circles.blends;
     Future<void> offer() async {
-      expect(blends.offer(invite.link, from: 'Maya'), isNotNull);
+      expect((await blends.offer(invite.link, from: 'Maya')), isNotNull);
       await settle(tester);
       expect(key('blend-offer-banner-${invite.id}'), findsOneWidget);
     }
@@ -326,7 +326,7 @@ void main() {
   testWidgets('deferred blend invitations can be reviewed from either list and dismissed', (tester) async {
     await setupPair(tester);
     final blends = circles.blends;
-    expect(blends.offer(invite.link, from: 'Maya'), isNotNull);
+    expect((await blends.offer(invite.link, from: 'Maya')), isNotNull);
     await show(
       tester,
       ListenableBuilder(
@@ -468,7 +468,7 @@ void main() {
     testWidgets('beveled invitations switch between banners, active cards and waiting rows', (tester) async {
       await setupPair(tester);
       final other = (await Circles.forTest(signer: KeysSigner(NetKeys.generate())).make(name: 'Moths'))!;
-      final offer = circles.blends.offer(invite.link, from: 'Sam')!;
+      final offer = (await circles.blends.offer(invite.link, from: 'Sam'))!;
       await bevel(tester, CircleInviteBanner(circles: circles));
       expect(key('blend-offer-banner-${offer.id}'), findsOneWidget);
       await tester.tap(key('blend-offer-banner-open'));

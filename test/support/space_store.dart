@@ -15,7 +15,7 @@ import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 /// A core of its own in memory, which takes in what a test says is kept of a space already, as an earlier version of the app
 /// kept it.
 class MemoryHangoutStore extends HangoutStore {
-  MemoryHangoutStore() : super(AppCore());
+  MemoryHangoutStore([AppCore? seat]) : super(seat ?? AppCore());
 
   final kept = <String, String>{};
 

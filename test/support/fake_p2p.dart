@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
+
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 import 'package:ghost_messaging/net/p2p/node.dart';
 
 /// The direct network with nothing under it (lib/net/p2p/node.dart): nodes in one process that find each other
@@ -392,7 +392,7 @@ class FakeP2pNode implements P2pNode {
   String? _problem;
 
   /// The node id a node key makes here: the same key, the same id, and nothing of the key in it.
-  static String idFor(List<int> secret) => NetCrypto.hex(NetCrypto.sha256([...utf8.encode('fake p2p node '), ...secret]));
+  static String idFor(List<int> secret) => rust.directNodeId(Uint8List.fromList(secret))!;
 
   /// Who is let in on which channels, for a test to look at.
   Map<String, Set<int>> get allowed => {for (final e in _allowed.entries) e.key: Set.of(e.value)};

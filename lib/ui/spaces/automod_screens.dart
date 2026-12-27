@@ -254,10 +254,11 @@ class AutomodReview extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([...rooms, AutomodAssistant.instance]),
       builder: (context, _) {
-        final held = [
+        final waiting = [
           for (final r in rooms)
             for (final h in r.reviewable) (room: r, held: h),
-        ]..sort((a, b) => a.held.message.at.compareTo(b.held.message.at));
+        ];
+        final held = [for (final i in core.spaceRowOrder(waiting.map((x) => x.held.message.at).toList(), false)) waiting[i]];
         final ai = AutomodAssistant.instance;
         return PaneSection(
           title: held.isEmpty ? 'Held for review'.t : '{n} held for review'.tf({'n': '${held.length}'}),

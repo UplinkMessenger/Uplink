@@ -13,7 +13,7 @@ library;
 import 'package:flutter/services.dart';
 
 import '../sms.dart';
-import 'circles.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 /// The one link held, kept in the app's prefs so it outlasts the app being closed mid-setup: [hold] it, [take] it.
 class PendingCircleLink {
@@ -36,7 +36,7 @@ class PendingCircleLink {
   /// Holds the circle's link in [text] for when the app is set up; false where [text] has none.
   static Future<bool> hold(String text) async {
     // A circle's link, or a blend's invite (lib/circles/blend.dart): offered once the app is set up.
-    final link = Circles.linkIn(text) ?? BlendInvite.linkIn(text);
+    final link = rust.pendingSpaceInvite(text);
     if (link == null) return false;
     _held = link;
     await writePref(_key, link);
@@ -46,9 +46,9 @@ class PendingCircleLink {
   /// Signup and the shell share one install handoff. Never read unrelated
   /// clipboard text again, or let it override a link opened directly.
   static Future<String?> installInvite(Map<String, String> prefs, {required bool fresh}) async {
-    if (prefs[_clipKey] == '1') return null;
-    await writePref(_clipKey, '1');
-    if (!fresh || _held != null || prefs[_key]?.isNotEmpty == true) return null;
+    final action = _plan(prefs, fresh);
+    if (action.markChecked) await writePref(_clipKey, '1');
+    if (!action.checkClipboard) return null;
     try {
       return await readClipboard();
     } catch (_) {
@@ -59,12 +59,15 @@ class PendingCircleLink {
   /// The link held, and forgotten: null where none is. On a new install's first setup, a circle's link on the
   /// clipboard (the invite page copies it) where none is held; the clipboard is looked at only that once, and only
   /// where this install is in no circle yet ([fresh]).
+  static rust.PendingSpaceLink _plan(Map<String, String> prefs, bool fresh) =>
+      rust.pendingSpaceLink(checked: prefs[_clipKey] == '1', fresh: fresh, held: _held, saved: prefs[_key]);
+
   static Future<String?> take({required bool fresh}) async {
     final prefs = await readPrefs();
     final clip = await installInvite(prefs, fresh: fresh);
-    final link = _held ?? (prefs[_key]?.isNotEmpty == true ? prefs[_key] : null);
+    final link = _plan(prefs, fresh).link;
     _held = null;
     if (link != null) await writePref(_key, '');
-    return link ?? Circles.linkIn(clip) ?? BlendInvite.linkIn(clip);
+    return link ?? rust.pendingSpaceInvite(clip ?? '');
   }
 }

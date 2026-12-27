@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -91,29 +92,14 @@ enum CircleSettingsSection {
     _ => this,
   };
 
-  /// What one's roles must let one do for the section to be shown (GMFB-120, tintin: "normal member shouldn't access
-  /// circle settings, overview, roles, plugins, ... if user doesn't have a permission to do so (shouldn't even be
-  /// displayed)").
-  CirclePerm get perm => switch (this) {
-        overview || plugins || welcome || paid || automod => CirclePerm.circle,
-        roles || members => CirclePerm.roles,
-        invite => CirclePerm.invite,
-        spaces => CirclePerm.spaces,
-      };
 }
 
 /// Only the overview can be shown on the strength of key renewal alone.
 List<CircleSettingsSection> circleSettingsShown(Circle c) => [
-  for (final s in const [
-    CircleSettingsSection.overview, CircleSettingsSection.paid,
-    CircleSettingsSection.members, CircleSettingsSection.roles,
-    CircleSettingsSection.spaces,
-    CircleSettingsSection.invite, CircleSettingsSection.welcome,
-    CircleSettingsSection.automod, CircleSettingsSection.plugins,
-  ])
-    if ((s != CircleSettingsSection.paid || (!PlatformInfo.isIOS && !StoreBuild.on)) &&
-        (_isOwner(c) || Circles.instance.can(c, s.perm) ||
-        (s == CircleSettingsSection.overview && Circles.instance.mayRenewKey(c)))) s,
+  for (final s in core.circleSections(
+    rights: CirclePerm.bitsOf(Circles.instance.myPerms(c)), owner: _isOwner(c),
+    renew: Circles.instance.mayRenewKey(c), ios: PlatformInfo.isIOS, store: StoreBuild.on,
+  )) CircleSettingsSection.values.byName(s.name),
 ];
 
 /// The first allowed view is the landing page. A member with only one
@@ -950,7 +936,22 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
     final r = _everyone ? null : m.roles.where((x) => x.id == widget.roleId).firstOrNull;
     if (!_everyone && r == null) return const Center(child: Tr('This role is gone.'));
     final owner = _isOwner(c);
-    final manage = _everyone ? circles.can(c, CirclePerm.roles) : circles.mayManageRole(c, r!.id) && circles.can(c, CirclePerm.roles) && (owner || !r.signs);
+    final perms = _everyone ? m.everyone : r!.perms;
+    final controls = core.circleControls(
+      rights: CirclePerm.bitsOf(perms), mine: CirclePerm.bitsOf(circles.myPerms(c)), owner: owner,
+      everyone: _everyone, below: r != null && circles.mayManageRole(c, r.id),
+    );
+    String? explanation(core.CircleReason? reason) => switch (reason) {
+      core.CircleReason.protected => 'Only the owner can edit a role with admin permissions.',
+      core.CircleReason.tooHigh => "This role is at or above your own highest role, so you can't change it.",
+      core.CircleReason.manageRoles => "Your roles don't let you manage roles.",
+      core.CircleReason.ownRight => 'You can only grant permissions you hold.',
+      core.CircleReason.everyone => "Never everyone's: give it with a role.",
+      core.CircleReason.owner => 'Only the owner can give this: it lets people change the circle for everyone.',
+      null => null,
+    };
+    final why = explanation(controls.reason);
+    final manage = controls.reason == null;
     final tab = _everyone ? _RoleTab.permissions : _tab;
     final gap = SizedBox(height: t.space(6));
 
@@ -966,15 +967,12 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
       if (r != null && r.signs != perms.any((p) => p.signs)) {
         reviewAccess(context, 'Change admin access for ${r.name}?',
             '${_count(m.holdersOf(r.id), "member", "members")} · ${r.signs ? "Holders without another admin role lose signing authority." : "Holders gain admin signing authority."}',
-            'Apply changes', () async => circles.currentAccess(c) && await circles.saveRole(c, r.copyWith(perms: perms)));
+            'Apply changes', () => circles.reviewedRole(c, r.copyWith(perms: perms)));
         return;
       }
       final ok = _everyone ? await circles.setEveryone(circles.bySeed(c.seed) ?? c, perms) : await circles.saveRole(circles.bySeed(c.seed) ?? c, r!.copyWith(perms: perms));
       if (!ok && context.mounted) toast(context, 'Couldn\'t change what it lets people do', tone: GlacierToastTone.danger);
     }
-
-    final perms = _everyone ? m.everyone : r!.perms;
-    final why = !owner && r != null && r.signs && circles.mayManageRole(c, r.id) ? 'Only the owner can edit a role with admin permissions.' : !manage ? (circles.can(c, CirclePerm.roles) ? 'This role is at or above your own highest role, so you can\'t change it.' : 'Your roles don\'t let you manage roles.') : null;
 
     final head = Row(children: [
       if (r != null) ...[RoleDot(hue: r.hue, size: 18), SizedBox(width: t.space(3))] else ...[AppIcon(Lucide.users, size: 18, color: t.color('app-ink-2')), SizedBox(width: t.space(3))],
@@ -1022,10 +1020,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
                 for (final p in list)
                   () {
                     // Why this one can't be switched here, in a few words; null where it can.
-                    final String? off = why ?? (!p.signs && !owner && !perms.contains(p) && !circles.can(c,p) ? 'You can only grant permissions you hold.' : null) ??
-                        (p.signs && _everyone
-                            ? 'Never everyone\'s: give it with a role.'
-                            : (p.signs && !owner && !perms.contains(p) ? 'Only the owner can give this: it lets people change the circle for everyone.' : null));
+                    final off = explanation(controls.blocked[p.index]);
                     return SettingRow(
                       key: ValueKey('role-perm-${p.wire}'),
                       label: p.label,
@@ -1051,7 +1046,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
                 label: 'Clear permissions',
                 hint: Text(_everyone ? 'Everyone may do nothing but read' : 'The role gives nothing more than everyone has'),
                 // Signing ones only the owner may take away too, as only they give them.
-                onPress: perms.isEmpty ? null : () => setPerms(owner ? {} : {for (final p in perms) if (p.signs) p}),
+                onPress: perms.isEmpty ? null : () => setPerms(CirclePerm.ofBits(controls.cleared)),
               ),
             ]),
         ],
@@ -1606,7 +1601,7 @@ void _reviewAdminRoles(BuildContext context, Circle c, CirclePerson person, List
   final roles = c.manifest.roles.where((r) => next.contains(r.id));
   final summary = roles.isEmpty ? '@everyone' : roles.map((r) => r.name).join(', ');
   reviewAccess(context, memberLabel(person), 'New roles · $summary\n${roles.any((r) => r.signs) ? "Includes admin signing authority." : "Removes admin signing authority."}',
-      'Apply changes', () async => circles.currentAccess(c) && await circles.setRolesOf(c, person.id, next));
+      'Apply changes', () => circles.reviewedMember(c, person.id, roles: next));
 }
 
 /// Someone's roles in a circle, each switched on or off; one at or above this install's own highest is shown, not
@@ -1678,7 +1673,7 @@ class _PersonRoles extends StatelessWidget {
                 ariaLabel: '${person.name} is an admin',
                 onCheckedChange: (on) => reviewAccess(context, memberLabel(person),
                     on ? 'Give full admin access, including authority to sign circle changes?' : 'Remove admin access and signing authority?',
-                    'Apply changes', () async => circles.currentAccess(c) && await circles.grantAdmin(c, person.id, on: on)),
+                    'Apply changes', () => circles.reviewedMember(c, person.id, admin: on)),
               ),
             ),
           ],
@@ -1706,32 +1701,26 @@ class _PersonRoles extends StatelessWidget {
 /// Leave circle, asked first: it goes from this device's list only.
 void _leave(BuildContext context, Circle c) {
   showChoices(context, title: 'Leave ${c.name}? It goes from your list; its link brings you back.', choices: [
-    Choice('Leave circle', Lucide.logOut, () => _gone(context, c, () => Circles.instance.leave(c), 'Left ${c.name}'), danger: true),
+    Choice('Leave circle', Lucide.logOut, () => _gone(context, c, () async { await Circles.instance.leave(c); return true; }, 'Left ${c.name}'), danger: true),
   ]);
 }
 
 /// Delete circle, asked first: every space is taken out for everyone in it, then it is left here.
 void _delete(BuildContext context, Circle c) {
   showChoices(context, title: 'Delete ${c.name}? Every space goes from it for everyone in it, and it goes from your list. This can\'t be undone.', choices: [
-    Choice('Delete circle', Lucide.trash2, () => _gone(context, c, () async {
-          // A manifest has no "closed" mark: one with no spaces is said to everyone, then the circle is left here.
-          for (final s in c.spaces) {
-            final now = Circles.instance.bySeed(c.seed);
-            if (now == null) break;
-            await Circles.instance.removeSpace(now, s.seed);
-          }
-          final now = Circles.instance.bySeed(c.seed);
-          if (now != null) await Circles.instance.leave(now);
-        }, '${c.name} deleted'), danger: true),
+    Choice('Delete circle', Lucide.trash2, () => _gone(context, c, () => Circles.instance.delete(c), '${c.name} deleted'), danger: true),
   ]);
 }
 
 /// Does [away], then puts the settings and the circle away, saying [words].
-Future<void> _gone(BuildContext context, Circle c, Future<void> Function() away, String words) async {
+Future<void> _gone(BuildContext context, Circle c, Future<bool> Function() away, String words) async {
   final nav = Navigator.of(context, rootNavigator: true);
   final shell = AppShell.maybeOf(context);
   final open = shell?.openCircleSeed == c.seed;
-  await away();
+  if (!await away()) {
+    if (context.mounted) toast(context, "Couldn't change the circle".t, tone: GlacierToastTone.danger);
+    return;
+  }
   if (context.mounted) toast(context, words);
   nav.popUntil((r) => r.settings.name != 'circle-settings' || r.isFirst);
   if (open) shell?.go('messages');

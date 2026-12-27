@@ -108,6 +108,11 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Core | 7, 8 | [core](https://github.com/UplinkMessenger/core/tree/codex/signin), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-signin) |
 | 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | [core](https://github.com/UplinkMessenger/core/tree/codex/stream), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-stream) |
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | [core](https://github.com/UplinkMessenger/core/tree/codex/media), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-media) |
+| 26 | Circles on screen | `lib/circles`, `lib/ui/circles` | `circles/{pages,sharing}` | Core 4 | 2, 3, 6 | **In the branch** |
+| 27 | A person's spaces, live chats, polls | `lib/voice`, `lib/automod`, `lib/ui/spaces` | `spaces`, `automod` | Core 4 | 26 | **In the branch** |
+| 29 | Direct connections, and how the network starts | `lib/net`, `lib/net/p2p` | `net/{direct,ledger,start}` | Core 4 | 5, 7 | **In the branch** |
+| 30 | Ways out, the VPN and the network page | `lib/net/tunnel`, `lib/vpn`, `lib/ui/network` | `net/ways`, `money/vpn` | Core 4 | 6, 29 | **In the branch** |
+| 31 | Nearby devices and radio | `lib/net/nearby.dart`, `packages/uplink_routes` | `net/{lan,lora}` | Core 4 | 29 | **In the branch** |
 
 **The update's fixes** are in the branch. They cover a full disk, data kept by an older version and the way back to 0.16.6.
 
@@ -130,11 +135,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 25 | Notices, and what the list and search still decide | `lib/inbox`, `lib/standalone`, Kotlin | `linked`, `list`, new `notices` | 4, 10, 24 |
 | 32 | Reports, feedback, export and the local API | `lib/api`, `lib/safety`, `lib/feedback` | `agents`, new `api` | 24, 25, 26, 36 |
 | 28 | Money on screen, gifts and the shop | `lib/ui/wallet`, `lib/ui/shop`, `lib/souls` | `money`, new `money/{gifts,shop}` | 6, 24 |
-| 27 | A person's spaces, live chats, polls | `lib/voice`, `lib/automod`, `lib/ui/spaces` | `spaces`, `automod` | 26 |
-| 26 | Circles on screen | `lib/circles`, `lib/ui/circles` | `circles` | 2, 3, 6 |
-| 31 | Nearby devices and radio | `packages/uplink_routes` | new `net/{lan,lora}` | 29 |
-| 30 | Ways out, the VPN and the network page | `lib/net/tunnel`, `lib/vpn`, `lib/ui/network` | new `net/ways` | 6, 29 |
-| 29 | Direct connections, and how the network starts | `lib/net`, `lib/net/p2p` | `net`, new `net/{direct,ledger}` | 5, 7 |
 | 45 | Slack and Discord workspaces | `lib/ui/workspace`, `lib/ui/inbox` | `linked` | 8, 21, 37 |
 | 46 | Themes, keys, a computer's files, usage, the log | `lib/app`, `lib/appearance`, `lib/ui/look`, `lib/desktop`, `lib/perf`, `lib/dev` | new `look`, `settings` | 14, 19 |
 | 49 | The phone's own texts | `lib/sms.dart`, Kotlin | `chats`, new `texts` | 19, 48 |

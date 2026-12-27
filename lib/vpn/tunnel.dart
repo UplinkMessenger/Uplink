@@ -2,7 +2,7 @@
 /// WireGuardKit, which is spoken to over a channel:
 ///
 /// - MethodChannel `ghost/vpn`: `prepare` → bool (the system's "allow a VPN" asked, where it needs asking), `up`
-///   `{config, name}` (a wg-quick config, [wgQuickConfig]), `down`, `state` → `off`|`connecting`|`on`|`error`, `stats`
+///   `{config, name}` (a wg-quick config), `down`, `state` → `off`|`connecting`|`on`|`error`, `stats`
 ///   → `{rx, tx}` bytes.
 /// - EventChannel `ghost/vpn/state`: each state as it changes.
 ///
@@ -185,19 +185,3 @@ class CoreVpnTunnel implements VpnTunnel {
     _ => VpnTunnelState.off,
   };
 }
-
-/// A wg-quick config for one peer: this device's [privateKey] at [address], everything ([allowed]) through the node
-/// whose key is [server] at [endpoint], its [dns] asked for names.
-String wgQuickConfig({required String privateKey, required String address, required String dns, required String server, required String endpoint, String allowed = '0.0.0.0/0, ::/0'}) => [
-      '[Interface]',
-      'PrivateKey = $privateKey',
-      'Address = $address',
-      if (dns.isNotEmpty) 'DNS = $dns',
-      '',
-      '[Peer]',
-      'PublicKey = $server',
-      'AllowedIPs = $allowed',
-      'Endpoint = $endpoint',
-      'PersistentKeepalive = 25',
-      '',
-    ].join('\n');

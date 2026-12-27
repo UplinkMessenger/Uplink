@@ -9,6 +9,7 @@ import 'dart:async';
 import '../../chat/snooze.dart' show Snoozed;
 import '../chat/thread_aside.dart' show threadMenu;
 import 'circle_settings.dart' show SpaceSettingsPage, openCircleSettingsFull;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -108,11 +109,14 @@ void pressCircleSpace(BuildContext context, CircleSpaceView s, {required bool wi
   final c = s.channel;
   openCircleSpace(context, c);
   final voice = Voice.instance;
-  if (!wide || AppShell.maybeOf(context) == null) return;
-  if (c.kind != SpaceKind.voice || !Sms.callsHere || smsTexterOf(s.space) != null) return;
-  if (voice.session?.channel.room == c.room || voice.joining?.room == c.room) return;
-  // Nor into a blend this circle was taken out of: its page says so.
-  if (!Circles.instance.allows(c, CirclePerm.voice) || voice.heldHangout(c)?.putOut != null || s.blendOut) return;
+  if (!core.circlePress(
+    wide: wide, shell: AppShell.maybeOf(context) != null, kind: core.SpaceKind.values.byName(c.kind.name),
+    calls: Sms.callsHere, sms: smsTexterOf(s.space) != null,
+    joined: voice.session?.channel.room == c.room, joining: voice.joining?.room == c.room,
+    allowed: Circles.instance.allows(c, CirclePerm.voice), removed: voice.heldHangout(c)?.putOut != null, outside: s.blendOut,
+  )) {
+    return;
+  }
   unawaited(() async {
     try {
       await joinPressedSpace(c);

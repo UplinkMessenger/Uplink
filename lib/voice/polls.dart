@@ -59,11 +59,8 @@ class PollSpec {
   /// [options] as written, tidied: blank ones left out, each cut to [optionMost], no more than [most]; null where
   /// fewer than [least] are left.
   static PollSpec? of(List<String> options, {bool multi = false, bool shown = false}) {
-    final kept = [
-      for (final o in options)
-        if (o.trim().isNotEmpty) o.trim().length > optionMost ? o.trim().substring(0, optionMost) : o.trim(),
-    ].take(most).toList();
-    return kept.length < least ? null : PollSpec(options: kept, multi: multi, shown: shown);
+    final poll = core.spacePoll(options: options, multi: multi, shown: shown);
+    return poll == null ? null : PollSpec.from(poll);
   }
 
   @override

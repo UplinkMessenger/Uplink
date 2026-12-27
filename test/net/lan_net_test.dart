@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
@@ -127,7 +128,7 @@ void main() {
     others.clear();
     await Net.instance.shutdown();
     Net.lanGround = Net.defaultLanGround;
-    Net.lanSayEvery = const Duration(seconds: 20);
+    AppCore.clock = DateTime.now;
   });
 
   test('under a test, and in a build with no ground for one, there is no local network route', () async {
@@ -176,7 +177,7 @@ void main() {
     await sams.start();
     await members.start();
     final before = changes;
-    await mine.beat();
+    mine.networkChanged();
     await _until(() => mine.links.length == 1 && sams.links.length == 1, 'linked with Sam\'s device');
     await _until(() => changes > before, 'and the routes are said to have changed, so what waits for an answer goes again');
     await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -185,16 +186,17 @@ void main() {
     // Sam's device goes and comes back four times in a moment. Each link made said the routes had changed, and each
     // time everything unanswered was sent again: whoever could make a link come and go had that done at will. Now a
     // link lost says nothing, and links made within the quiet time are said once, when it is up.
-    Net.lanSayEvery = const Duration(seconds: 3);
     final quiet = changes;
     for (var i = 0; i < 4; i++) {
       await sams.stop();
       await _until(() => mine.links.isEmpty, 'gone');
       await sams.start();
-      await mine.beat();
+      mine.networkChanged();
       await _until(() => mine.links.length == 1 && sams.links.length == 1, 'back');
     }
     expect(changes - quiet, lessThanOrEqualTo(1));
+    AppCore.clock = () => DateTime.now().add(const Duration(seconds: 20));
+    mine.networkChanged();
     await _until(() => changes > quiet, 'said once the quiet time is up, not lost');
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(changes - quiet, inInclusiveRange(1, 2), reason: 'never once for each');
@@ -222,7 +224,7 @@ void main() {
     expect([app.choice(Net.lanName, ''), Net.instance.lanOn, mine.state.value, mine.links], ['off', false, CarrierState.off, isEmpty]);
     expect(Net.instance.board!.off, {'p2p', 'lan'});
     final said = lan.beacons.where((b) => b.from == '192.168.1.10').length;
-    await mine.beat();
+    mine.networkChanged();
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(lan.beacons.where((b) => b.from == '192.168.1.10').length, said);
   });
@@ -239,7 +241,7 @@ void main() {
     expect(Net.instance.friends.map((p) => p.id), [sam.id], reason: 'who is a friend was asked for it, with Direct off');
     final sams = deviceOf(sam, '192.168.1.20');
     await sams.start();
-    await mine.beat();
+    mine.networkChanged();
     await _until(() => mine.links.length == 1, 'linked');
     await Net.instance.shutdown();
     expect([Net.instance.lan, mine.state.value, mine.links], [null, CarrierState.off, isEmpty]);
@@ -287,7 +289,7 @@ void main() {
       await tester.runAsync(() async {
         final sams = deviceOf(sam, '192.168.1.20');
         await sams.start();
-        await Net.instance.lan!.beat();
+        Net.instance.lan!.networkChanged();
         await _until(() => Net.instance.lan!.links.length == 1, 'linked');
       });
       await tester.pump(const Duration(milliseconds: 50));

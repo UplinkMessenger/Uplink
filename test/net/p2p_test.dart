@@ -10,8 +10,8 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/p2p/card.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
-import 'package:ghost_messaging/net/p2p/p2p.dart';
-import 'package:ghost_messaging/net/p2p/p2p_carrier.dart';
+import '../support/release/p2p.dart';
+import '../support/release/p2p_carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_relay/hub.dart';
@@ -99,6 +99,42 @@ class _Book implements PeerBook {
 }
 
 void main() {
+  test('two releases share a card and a route in the in-memory world', () async {
+    final world = World();
+    final account = world.account('Sam');
+    final old = world.install(account, computer: true);
+    final current = CoreInstall(world, account);
+    addTearDown(world.stop);
+    await old.start();
+    await current.start();
+    addTearDown(current.stop);
+    await world.until(() => old.p2p.ownDevices == 1 && current.direct.ownDevices == 1, 'the two cards');
+    final message = Envelope(kind: 'sample', body: {'t': 'hello'}, ack: false);
+    final sent = await current.board.send(current.mine, message, only: const {'p2p'});
+    expect(sent.via, 'p2p');
+    await world.until(() => old.got.any((v) => v.envelope.id == message.id), 'the same envelope');
+  });
+
+  test('an older friend reaches a new installation directly after the memory hub stops', () async {
+    final world = World();
+    final old = world.install(world.account('maya'), computer: true);
+    final current = CoreInstall(world, world.account('sam'));
+    old.friends.add(current.account);
+    current.add(old.account);
+    addTearDown(world.stop);
+    await old.start();
+    await current.start();
+    addTearDown(current.stop);
+    await world.until(() => old.p2p.friendsDevices == 1 && current.direct.friendsDevices == 1, 'both friends have a card');
+    await world.relayGone();
+    final message = Envelope(kind: 'sample', body: {'t': 'offline'}, ack: false);
+    final sent = await old.board.send(old.to(current.account), message, only: const {'p2p'});
+    expect(sent.via, 'p2p');
+    await world.until(() => current.got.any((v) => v.envelope.id == message.id), 'direct receipt after losing the relay');
+    current.direct.setMode('invisible');
+    await world.until(() => !current.direct.mayLink(old.account.id), 'no link to a friend while invisible');
+  });
+
   late World w;
   setUp(() => w = World());
   tearDown(() => w.stop());

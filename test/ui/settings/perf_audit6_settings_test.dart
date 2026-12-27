@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/settings/settings_panes.dart' show settingsSe
 
 import '../../support/direct_world.dart' show PlainCarrier;
 import '../../support/fake_p2p.dart';
+import '../../support/ledger_snapshot.dart';
 import '../../support/list_harness.dart';
 import '../../support/settings_actions.dart' show drawSettings, keyed;
 
@@ -456,7 +457,7 @@ void main() {
         await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words'), only: {'hub'});
         final before = Net.instance.direct.value;
         final all = await told(app, 50);
-        expect(Net.instance.ledger!.sentTo(sam.id), hasLength(51));
+        expect((await ledgerSnapshot(Net.instance.ledger!, me.id, sam.id)).sentTo(sam.id), hasLength(51));
         _perf('settings2', 'times 50 texts to a friend tell Settings to draw again, with Direct on', all, 'times');
         _perf('settings2', 'of those, by way of Direct\'s own news (the ledger)', Net.instance.direct.value - before, 'times');
         // The ledger (lib/net/ledger.dart) tells of what it found of a relay, not of each message it lists.

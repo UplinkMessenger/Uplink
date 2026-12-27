@@ -11,6 +11,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/space_facts.dart';
 import '../support/space_store.dart';
+import '../support/blend_words.dart';
 import '../support/circle_records.dart';
 
 /// Blends (lib/circles/blend.dart, lib/circles/blends.dart): one space shared by several circles, with a key of its
@@ -128,7 +129,7 @@ void main() {
       final owner = NetKeys.generate();
       final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
       final a = blendPlace(name: 'Rockets', joined: 1764400000123);
-      final r = await BlendRoster.make(seed: seed, host: newBlend([a]), hostTag: const BlendTag(id: blendHostId, name: 'Owls'), hostMods: [owner.id], signerId: owner.id, publicKey: owner.public, sign: (m) async => KeysSigner(owner).sign(m));
+      final r = await TestRoster.make(seed: seed, host: newBlend([a]), hostTag: const BlendTag(id: blendHostId, name: 'Owls'), hostMods: [owner.id], signerId: owner.id, publicKey: owner.public, sign: (m) async => KeysSigner(owner).sign(m));
       final back = BlendRoster.fromJson(jsonDecode(jsonEncode(r.toJson())))!;
       expect(back.trustedFor(NetCrypto.hex(owner.public)), isTrue);
       expect([back.members.first.joined, back.members.last.joined], [0, 1764400000123]);
@@ -152,7 +153,7 @@ void main() {
       final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
       final a = blendPlace(name: 'Rockets', hue: 'coral', joined: 1, mods: ['x']), b = blendPlace();
       final host = newBlend([a, b]);
-      Future<BlendRoster> by(NetKeys k, {String? grant}) => BlendRoster.make(seed: seed, host: host, hostTag: const BlendTag(id: blendHostId, name: 'Owls', hue: 'mint'), hostMods: [owner.id], signerId: k.id, publicKey: k.public, sign: (m) async => KeysSigner(k).sign(m), grant: grant);
+      Future<BlendRoster> by(NetKeys k, {String? grant}) => TestRoster.make(seed: seed, host: host, hostTag: const BlendTag(id: blendHostId, name: 'Owls', hue: 'mint'), hostMods: [owner.id], signerId: k.id, publicKey: k.public, sign: (m) async => KeysSigner(k).sign(m), grant: grant);
 
       final r = BlendRoster.fromJson(jsonDecode(jsonEncode((await by(owner)).toJson())))!;
       expect(r.trustedFor(ownerKey), isTrue);
@@ -160,7 +161,7 @@ void main() {
       expect(r.keyFor(a.secret), NetCrypto.unhex(host.key));
       expect(r.keyFor(b.secret), NetCrypto.unhex(host.key), reason: 'an invite not yet taken up has its box already');
       expect(r.keyFor(NetCrypto.hex(NetCrypto.randomBytes(32))), isNull);
-      expect(BlendRoster.unbox(seed, host.epoch, b.secret, r.boxes[a.id]!), isNull, reason: 'one circle can\'t open another\'s box');
+      expect(TestRoster.unbox(seed, host.epoch, b.secret, r.boxes[a.id]!), isNull, reason: 'one circle can\'t open another\'s box');
 
       expect((await by(stranger)).trustedFor(ownerKey), isFalse);
       final grant = NetCrypto.hex(await KeysSigner(owner).sign(grantMessage(ownerKey, admin.id)));
@@ -269,13 +270,13 @@ void main() {
       final r = (await host.blends.rosterFor(host.bySeed(owls.seed)!, seed))!;
       final gr = guest.bySeed(rockets.seed)!;
       final room = HangoutRoom(channel: gr.channelOf(gr.space(seed)!), route: _Route(_Hub(), guestKeys.id), name: 'Ben');
-      guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r.toJson()))});
+      await guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r.toJson()))});
       expect(BlendKeys.app.keyOf(seed, 1), NetCrypto.unhex(host.bySeed(owls.seed)!.space(seed)!.blendHost!.key));
       expect(guest.blends.outOf(seed), isFalse);
 
       final hi = (await guest.blends.hiFor(gr, seed))!;
       final hr = host.bySeed(owls.seed)!;
-      host.blends.heard(HangoutRoom(channel: hr.channelOf(hr.space(seed)!), route: _Route(_Hub(), ownerKeys.id), name: 'Ava'), guestKeys.id, jsonDecode(jsonEncode(hi)) as Map<String, dynamic>);
+      await host.blends.heard(HangoutRoom(channel: hr.channelOf(hr.space(seed)!), route: _Route(_Hub(), ownerKeys.id), name: 'Ava'), guestKeys.id, jsonDecode(jsonEncode(hi)) as Map<String, dynamic>);
       await _settle();
       final g = host.bySeed(owls.seed)!.space(seed)!.blendHost!.circles.single;
       expect([g.name, g.hue, g.owner, g.mods, g.pending], ['Rockets', 'coral', rockets.owner, [guestKeys.id], false]);
@@ -287,7 +288,7 @@ void main() {
       // Taken out: the next list has no box for them, and they know it.
       await host.blends.removeCircle(host.bySeed(owls.seed)!, seed, g.id);
       final r2 = (await host.blends.rosterFor(host.bySeed(owls.seed)!, seed))!;
-      guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r2.toJson()))});
+      await guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r2.toJson()))});
       expect(guest.blends.outOf(seed), isTrue);
     });
 
@@ -307,14 +308,14 @@ void main() {
 
       // On Maya's device: offered, put off, then taken up by her circle.
       final link = sent.single['l'] as String;
-      final o = guest.blends.offer(link, from: 'Ava')!;
+      final o = (await guest.blends.offer(link, from: 'Ava'))!;
       expect([o.from, o.invite.name, o.invite.hostName, o.fresh, guest.blends.offerNow?.id], ['Ava', 'Lounge', 'Night Owls', true, o.id]);
       guest.blends.laterOffer(o.id);
       expect([guest.blends.offerNow, guest.blends.offers.single.later], [null, true]);
-      expect(guest.blends.offer(link)!.from, 'Ava', reason: 'opened again as a link, it is still Ava\'s');
+      expect((await guest.blends.offer(link))!.from, 'Ava', reason: 'opened again as a link, it is still Ava\'s');
       expect(await guest.blends.accept(rockets, o.invite), isTrue);
       expect(guest.blends.offers, isEmpty, reason: 'answered');
-      expect(guest.blends.offer(link), isNull, reason: 'a circle here took this very invite up');
+      expect((await guest.blends.offer(link)), isNull, reason: 'a circle here took this very invite up');
 
       // Someone who can't be reached: no invite is left waiting for them, and no new key is made over it.
       host.blends.sendOverride = (f, body) async => false;
@@ -367,11 +368,11 @@ void main() {
       final came = <String>[];
       host.blends.onCame = (seed, circle, space) => came.add('$circle joined $space');
       final hostRoom = HangoutRoom(channel: hr.channelOf(hr.space(seed)!), route: _Route(_Hub(), ownerKeys.id), name: 'Ava');
-      host.blends.heard(hostRoom, guestKeys.id, jsonDecode(jsonEncode((await guest.blends.hiFor(gr, seed))!)) as Map<String, dynamic>);
+      await host.blends.heard(hostRoom, guestKeys.id, jsonDecode(jsonEncode((await guest.blends.hiFor(gr, seed))!)) as Map<String, dynamic>);
       await _settle();
       final r1 = (await host.blends.rosterFor(host.bySeed(owls.seed)!, seed))!;
       // Another of the host circle's devices hears the list: its chat is told, and whoever manages the blend there too.
-      host.blends.heard(hostRoom, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r1.toJson()))});
+      await host.blends.heard(hostRoom, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r1.toJson()))});
       expect(came, ['Rockets joined Lounge']);
       expect(host.blends.notesIn(seed).map((n) => n.line), ['Rockets joined the blend']);
 
@@ -379,21 +380,21 @@ void main() {
       final room = HangoutRoom(channel: gr.channelOf(gr.space(seed)!), route: _Route(hub, guestKeys.id), name: 'Ben', signer: KeysSigner(guestKeys))..facts = () => factsFrom(guest, gr.channelOf(gr.space(seed)!));
       guest.blends.wire(room);
       await room.open();
-      guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r1.toJson()))});
+      await guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r1.toJson()))});
       expect([room.outOfBlend, room.mayWrite, await room.send('hello')], [false, true, true]);
       expect(guest.blends.notesIn(seed).map((n) => n.line), ['Rockets joined the blend']);
 
       // Taken out: the next list has no box for them.
       await host.blends.removeCircle(host.bySeed(owls.seed)!, seed, inv.id);
       final r2 = (await host.blends.rosterFor(host.bySeed(owls.seed)!, seed))!;
-      guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r2.toJson()))});
+      await guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r2.toJson()))});
       room.tellFacts();
       expect(guest.blends.outOf(seed), isTrue);
       expect([room.outOfBlend, room.mayWrite, room.waitingForKey], [true, false, false]);
       expect(await room.send('am I still here?'), isFalse, reason: 'it looked sent, sealed under a key nobody takes any more, and reached no one');
       expect(room.messages.map((m) => m.text), ['hello']);
       expect(guest.blends.notesIn(seed).map((n) => n.line), ['Rockets joined the blend', 'Rockets left the blend']);
-      host.blends.heard(hostRoom, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r2.toJson()))});
+      await host.blends.heard(hostRoom, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r2.toJson()))});
       expect(host.blends.notesIn(seed).map((n) => n.line), ['Rockets joined the blend', 'Rockets left the blend']);
       expect(came, ['Rockets joined Lounge'], reason: 'said once');
       await room.close();
@@ -412,14 +413,14 @@ void main() {
       final behind = host.bySeed(owls.seed)!;
       final staleHost = host.blends.hostOf(seed)!.host;
       final hostRoom = HangoutRoom(channel: behind.channelOf(behind.space(seed)!), route: _Route(_Hub(), ownerKeys.id), name: 'Ava');
-      host.blends.heard(hostRoom, guestKeys.id, jsonDecode(jsonEncode((await guest.blends.hiFor(gr, seed))!)) as Map<String, dynamic>);
+      await host.blends.heard(hostRoom, guestKeys.id, jsonDecode(jsonEncode((await guest.blends.hiFor(gr, seed))!)) as Map<String, dynamic>);
       await _settle();
       final current = host.bySeed(owls.seed)!;
       final r1 = (await host.blends.rosterFor(current, seed))!;
       expect(r1.member(inv.id), isNotNull);
       expect(r1.version, current.manifest.version, reason: 'says which manifest it was made from');
       // The lagging device's list: the same key, said a moment later, from the older manifest, without the circle.
-      final stale = await BlendRoster.make(
+      final stale = await TestRoster.make(
         seed: seed,
         host: staleHost,
         hostTag: const BlendTag(id: blendHostId, name: 'Owls'),
@@ -438,14 +439,14 @@ void main() {
       guest.blends.wire(room);
       await room.open();
       for (final r in [r1, stale, r1, stale]) {
-        guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r.toJson()))});
+        await guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(r.toJson()))});
       }
       expect(guest.blends.notesIn(seed).map((n) => n.line), ['Rockets joined the blend'], reason: 'joined once, never left');
       expect(guest.blends.outOf(seed), isFalse);
       // A list from a build before the version was said, later in time: taken, but a circle missing from a list of the
       // same key is still not noted gone.
-      final oldBuild = await BlendRoster.make(seed: seed, host: staleHost, hostTag: const BlendTag(id: blendHostId, name: 'Owls'), hostMods: [ownerKeys.id], signerId: ownerKeys.id, publicKey: ownerKeys.public, sign: (m) async => KeysSigner(ownerKeys).sign(m), at: r1.at + 9000);
-      guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(oldBuild.toJson()))});
+      final oldBuild = await TestRoster.make(seed: seed, host: staleHost, hostTag: const BlendTag(id: blendHostId, name: 'Owls'), hostMods: [ownerKeys.id], signerId: ownerKeys.id, publicKey: ownerKeys.public, sign: (m) async => KeysSigner(ownerKeys).sign(m), at: r1.at + 9000);
+      await guest.blends.heard(room, ownerKeys.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(oldBuild.toJson()))});
       expect(guest.blends.notesIn(seed).map((n) => n.line), ['Rockets joined the blend']);
       await room.close();
     });

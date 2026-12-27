@@ -49,13 +49,13 @@ class CircleRelays extends ChangeNotifier {
 
   /// The offers that wait for an answer, the oldest first.
   List<CircleRelayOffer> waiting(Circle circle) =>
-      [for (final r in _of(circle).values) if (r.state == CircleRelayStatus.offered && r.offer != null) offerOf(circle, r.relay)!]..sort((a, b) => a.at.compareTo(b.at));
+      [for (final r in _of(circle).values) if (r.state == CircleRelayStatus.offered && r.offer != null) offerOf(circle, r.relay)!];
 
   /// The relays that serve it now.
   List<CircleRelay> liveOf(Circle circle) => [
     for (final r in _of(circle).values)
       if (r.grant case final grant? when r.state == CircleRelayStatus.accepted) CircleRelay._of(r, grant),
-  ]..sort((a, b) => a.relay.compareTo(b.relay));
+  ];
 
   CircleRelayOffer? offerOf(Circle circle, String relay) => switch (_of(circle)[relay]?.offer) {
     final o? => CircleRelayOffer(relay: relay, disk: o.disk, up: o.up, down: o.down, by: o.by, at: o.at, addr: o.address, direct: o.direct),
@@ -81,7 +81,7 @@ class CircleRelays extends ChangeNotifier {
 typedef CircleRelayStatus = core.CircleRelayState;
 
 /// The hex SHA-256 of [c]'s room id (Circle.room, as its UTF-8): how a grant and every count name a circle.
-String roomHashOf(Circle c) => NetCrypto.hex(NetCrypto.sha256(utf8.encode(c.room)));
+String roomHashOf(Circle c) => core.circleRoomHash(c.room);
 
 /// What a relay offers a circle: disk in bytes, and upload and download in bytes a second, 0 for no cap (stage 1's
 /// limits, `lib/relay_host/limits.dart`, of which these three go to a circle).

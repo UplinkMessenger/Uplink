@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' show NamesWatched;
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import '../../art/app_icon.dart';
 import '../../friends/buddies.dart';
@@ -11,9 +12,8 @@ import '../../kit/settings_kit.dart';
 import '../../kit/semantic_colors.dart';
 import 'package:uplink_routes/carrier.dart';
 import '../../net/hub_link.dart';
-import 'package:uplink_routes/lan/lan_carrier.dart';
+import '../../net/nearby.dart';
 import 'package:uplink_routes/lan/lan_ground.dart' show lanGroundMissing;
-import 'package:uplink_routes/lora/lora_carrier.dart' show LoraCarrier;
 import 'package:uplink_routes/lora/mesh_link.dart' show boardPlaces;
 import '../../net/ledger.dart';
 import '../../net/net.dart';
@@ -76,16 +76,19 @@ LucideIcon _routeIcon(String id) => switch (id) { 'hub' => Lucide.globe, 'sms' =
 
 /// How one route stands, for under its name, or null for one that is ready: [on] is the network's own switch, [off] the
 /// route's switched off, and [anyone] whether there is somebody to reach yet.
-String? _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) {
-  if (off || !on) return 'Off';
-  if (!anyone) return 'Waiting until there is someone to reach';
-  return switch (c.state.value) {
-    CarrierState.up => null,
-    CarrierState.connecting => 'Connecting…',
-    CarrierState.down => c.problem ?? 'Not working now',
-    CarrierState.off => 'Off',
-  };
-}
+rust.RouteStatus _status(Carrier c, bool off) => (
+  id: c.id, off: off, up: c.state.value == CarrierState.up,
+  connecting: c.state.value == CarrierState.connecting, failed: c.state.value == CarrierState.down,
+);
+
+String? _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) =>
+    switch (rust.routeSummary(on: on, anyone: anyone, routes: [_status(c, off)]).single.state) {
+      rust.RouteMarkState.waiting => 'Waiting until there is someone to reach',
+      rust.RouteMarkState.ready => null,
+      rust.RouteMarkState.coming => 'Connecting…',
+      rust.RouteMarkState.trouble => c.problem ?? 'Not working now',
+      rust.RouteMarkState.off => 'Off',
+    };
 
 /// How many devices the direct route knows of, in words (Settings › Routes › Direct).
 String directKnownWords(int friends) => switch (friends) {
@@ -222,18 +225,8 @@ Widget _directOffRow(Net net, {required Widget icon, VoidCallback? onPress, Stri
 
 /// The routes' ids as Settings › Routes lists them, in the switchboard's order: those on [board], and Direct where it
 /// is offered and its route is not made ([standIn]), in its place after the relay's.
-List<String> _routeIds(Switchboard board, {required bool standIn}) {
-  final ids = [for (final c in board.carriers) c.id];
-  if (!standIn || ids.contains(P2pCarrier.routeId)) return ids;
-  int at(String id) {
-    final i = board.order.indexOf(id);
-    return i < 0 ? board.order.length : i;
-  }
-
-  final mine = at(P2pCarrier.routeId);
-  final i = ids.indexWhere((id) => at(id) > mine);
-  return ids..insert(i < 0 ? ids.length : i, P2pCarrier.routeId);
-}
+List<String> _routeIds(Switchboard board, {required bool standIn}) =>
+    rust.routeOrder(routes: [for (final c in board.carriers) c.id], order: board.order, direct: standIn);
 
 String _ago(DateTime at) {
   final s = DateTime.now().difference(at).inSeconds;
@@ -309,8 +302,13 @@ String routeUseWords(RouteUse u, {required int now}) {
   return '$sent; $came.';
 }
 
-/// The route [u] was on last, whichever way: the one that brought something where that was later than what was sent.
-String routeLastOf(RouteUse u) => u.cameBy != null && (u.sentAt == null || u.cameAt!.isAfter(u.sentAt!)) ? u.cameBy! : u.sentBy ?? '';
+rust.RouteUsed _used(String who, RouteUse value) => (
+  who: who,
+  sentBy: value.sentBy ?? '', sentAt: value.sentAt?.millisecondsSinceEpoch ?? 0,
+  cameBy: value.cameBy ?? '', cameAt: value.cameAt?.millisecondsSinceEpoch ?? 0,
+);
+
+String routeLastOf(RouteUse u) => rust.recentRoutes([_used('', u)], const []).rows.single.last;
 
 /// A group's line: each of its people who has been sent to or heard from with the route they were last on, in the
 /// group's own order, then how many of the rest there are. [members] is each one's name with what is known of them.
@@ -333,42 +331,35 @@ const routesUsedShown = 20;
 PaneSection routesUsedSection(BuildContext context, Map<String, RouteUse> used, {required String Function(String id) nameOf, Iterable<Group> groups = const [], int? now}) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final at = now ?? DateTime.now().millisecondsSinceEpoch;
-  // Each row with when anything last went or came in it, to put the newest first.
-  final rows = <(DateTime, Widget)>[
-    for (final e in used.entries)
-      (
-        e.value.last,
-        SettingRow(
-          key: ValueKey('used-${e.key}'),
-          icon: icon(_routeIcon(routeLastOf(e.value))),
-          label: nameOf(e.key),
-          hint: Text(routeUseWords(e.value, now: at)),
-        ),
-      ),
-  ];
-  for (final g in groups) {
-    if (g.gone) continue;
-    final members = [for (final m in g.others) (m.label, used[m.id])];
-    final uses = [for (final (_, u) in members) ?u];
-    if (uses.isEmpty) continue;
-    final last = uses.reduce((a, b) => a.last.isAfter(b.last) ? a : b);
-    rows.add((
-      last.last,
-      SettingRow(
-        key: ValueKey('used-group-${g.id}'),
+  final people = used.entries.toList(), all = groups.toList();
+  final recent = rust.recentRoutes(
+    [for (final p in people) _used(p.key, p.value)],
+    [for (final group in all) (gone: group.gone, members: [for (final m in group.others) m.id])],
+  );
+  Widget row(rust.RecentRoute which) {
+    if (which.group) {
+      final group = all[which.index];
+      return SettingRow(
+        key: ValueKey('used-group-${group.id}'),
         icon: icon(Lucide.users),
-        label: g.title,
-        hint: Text(groupRouteWords(members)),
-      ),
-    ));
+        label: group.title,
+        hint: Text(groupRouteWords([for (final m in group.others) (m.label, used[m.id])])),
+      );
+    }
+    final person = people[which.index];
+    return SettingRow(
+      key: ValueKey('used-${person.key}'),
+      icon: icon(_routeIcon(which.last)),
+      label: nameOf(person.key),
+      hint: Text(routeUseWords(person.value, now: at)),
+    );
   }
-  rows.sort((a, b) => b.$1.compareTo(a.$1));
   return PaneSection(
     title: 'Which route each conversation is on',
     description: const Tr('The route that last carried something to each person, and the one that last brought something from them. A group goes person by person: each of its people is reached by a route of their own.'),
     footer: Text(
-        '${rows.length > routesUsedShown ? 'The $routesUsedShown used last. ' : ''}Circles and spaces always go by the relay server they were made on, and texts by the phone\'s carrier. Kept on this device only, out of any backup, for a week, and deleted when you sign out.'),
-    children: [for (final (_, row) in rows.take(routesUsedShown)) row],
+        '${recent.more ? 'The $routesUsedShown used last. ' : ''}Circles and spaces always go by the relay server they were made on, and texts by the phone\'s carrier. Kept on this device only, out of any backup, for a week, and deleted when you sign out.'),
+    children: recent.rows.map(row).toList(),
   );
 }
 
@@ -570,23 +561,21 @@ List<RouteMark> routeMarks({Net? net}) {
   final n = net ?? Net.instance;
   final board = n.board;
   if (board == null) return const [];
-  return [
+  final marks = rust.routeSummary(on: n.on, anyone: true, routes: [
     for (final id in _routeIds(board, standIn: n.directOffered))
       if (board.carrier(id) case final c?)
-        RouteMark(
-          id,
-          c.name,
-          !n.on || board.off.contains(id)
-              ? RouteMarkState.off
-              : switch (c.state.value) {
-                  CarrierState.up => RouteMarkState.ready,
-                  CarrierState.connecting => RouteMarkState.coming,
-                  CarrierState.down => RouteMarkState.trouble,
-                  CarrierState.off => RouteMarkState.off,
-                },
-        )
+        _status(c, board.off.contains(id))
       else
-        RouteMark(id, P2pCarrier.label, !n.on || !n.directOn ? RouteMarkState.off : n.directProblem != null ? RouteMarkState.trouble : RouteMarkState.coming),
+        (id: id, off: !n.directOn, up: false, connecting: n.directProblem == null, failed: n.directProblem != null),
+  ]);
+  return [
+    for (final mark in marks)
+      RouteMark(mark.id, board.carrier(mark.id)?.name ?? P2pCarrier.label, switch (mark.state) {
+        rust.RouteMarkState.ready => RouteMarkState.ready,
+        rust.RouteMarkState.coming => RouteMarkState.coming,
+        rust.RouteMarkState.trouble => RouteMarkState.trouble,
+        rust.RouteMarkState.waiting || rust.RouteMarkState.off => RouteMarkState.off,
+      }),
   ];
 }
 

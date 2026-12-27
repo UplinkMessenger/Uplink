@@ -29,15 +29,21 @@ typedef RoleAction = core.RoleStep;
 /// What a person may change of what others may do. A change that was looked at first belongs to the record it was
 /// looked at with: menus and the chat's commands go the same way, also for several people at once.
 extension MemberAccess on Circles {
-  bool currentAccess(Circle c) => bySeed(c.seed)?.manifest.said == c.manifest.said;
+  Future<bool> grant(Circle c, String? role, CirclePerm right) => _change((it, work) => it.circleReviewedGrant(
+    work: work, seed: c.seed, record: c.manifest.said, role: role, right: core.CircleRight.values[right.index],
+  ));
 
-  bool canEditMember(Circle c, String member) => !isOut(c, member) && c.manifest.mayEdit(signer?.id ?? '', member);
+  Future<bool> reviewedRole(Circle c, CircleRole role) => _change((it, work) => it.circleReviewedRole(
+    work: work, seed: c.seed, record: c.manifest.said, role: (id: role.id, name: role.name, hue: role.hue, rights: CirclePerm.bitsOf(role.perms)),
+  ));
 
-  bool canQuickEdit(Circle c, String member) =>
-      !isOut(c, member) &&
-      c.manifest.mayEdit(signer?.id ?? '', member, quickly: true) &&
-      (seenIn(c).containsKey(member) || c.manifest.roleAssignments.containsKey(member)) &&
-      sameAs(member) == member;
+  Future<bool> reviewedMember(Circle c, String id, {List<String>? roles, bool? admin}) => _change((it, work) => it.circleReviewedMember(
+    work: work, seed: c.seed, record: c.manifest.said, id: id, roles: roles, admin: admin,
+  ));
+
+  bool canRemoveMember(Circle c, String member) => _rows[c.seed]?[member]?.remove ?? false;
+  bool canEditMember(Circle c, String member) => _rows[c.seed]?[member]?.edit ?? false;
+  bool canQuickEdit(Circle c, String member) => _rows[c.seed]?[member]?.quick ?? false;
 
   /// The steps that can be made for some of [members], by what each does and with which role, and for whom.
   Map<(RoleAction, String), Set<String>> roleSteps(Circle c, Iterable<String> members) => {
@@ -45,15 +51,11 @@ extension MemberAccess on Circles {
   };
 
   Future<bool> changeMemberRoles(Circle c, Set<String> members, RoleAction action, String role) async =>
-      currentAccess(c) &&
-      members.isNotEmpty &&
-      members.every((id) => canQuickEdit(c, id)) &&
-      await _change((it, work) => it.circleStepRole(work: work, seed: c.seed, ids: [...members], step: action, role: role));
+      _change((it, work) => it.circleReviewedRoles(work: work, seed: c.seed, record: c.manifest.said, ids: [...members], step: action, role: role));
 
   /// The chat composer requires Write for attachments and assistant mentions.
   /// A files space has a separate list that can accept uploads without chat.
-  bool requiresPost(CircleSpace space, CirclePerm n) =>
-      n == CirclePerm.claude || n == CirclePerm.codex || n == CirclePerm.delegate || (n == CirclePerm.files && space.kind == SpaceKind.text);
+  bool requiresPost(CircleSpace space, CirclePerm n) => core.circleRequiresPost(Circles._kindOf(space.kind), core.CircleRight.values[n.index]);
 
   /// What [member] can be allowed by name in each space, and what can be taken back.
   Map<String, ({Set<CirclePerm> give, Set<CirclePerm> take})> spaceSteps(Circle c, String member) => !canQuickEdit(c, member)
@@ -64,9 +66,7 @@ extension MemberAccess on Circles {
         };
 
   Future<bool> changeNode(Circle c, String member, String space, CirclePerm perm, {required bool give}) async =>
-      currentAccess(c) &&
-      canQuickEdit(c, member) &&
-      await _change((it, work) => it.circleDirect(work: work, seed: c.seed, id: member, space: space, right: core.CircleRight.values[perm.index], on: give));
+      _change((it, work) => it.circleReviewedRight(work: work, seed: c.seed, record: c.manifest.said, id: member, space: space, right: core.CircleRight.values[perm.index], on: give));
 
   /// [c]'s record as it would be after such a change.
   CircleManifest? afterStep(Circle c, Iterable<String> members, RoleAction action, String role) =>

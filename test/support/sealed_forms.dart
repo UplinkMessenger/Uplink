@@ -22,6 +22,7 @@ import 'package:uplink_routes/carrier.dart' show Peer;
 import 'chunk_seal.dart';
 import 'circle_records.dart';
 import 'packets.dart';
+import 'blend_words.dart';
 import 'relay_words.dart';
 
 /// Everything the app seals, signs or works a key out for, made once from the same keys ([recordForms]), and read back
@@ -139,7 +140,7 @@ Future<Map<String, Object?>> recordForms() async {
       'post-quantum, bound': NetCrypto.hex(packet(3, pq: true, bound: true)),
     },
     'circle': jsonDecode(jsonEncode(circle.toJson())),
-    'blend box': BlendRoster.box(_seed, 4, NetCrypto.hex(_key('guest')), _key('blend')),
+    'blend box': TestRoster.box(_seed, 4, NetCrypto.hex(_key('guest')), _key('blend')),
     'backup by password': AccountCrypto.sealWithPasswordKey(backup, password, '0xAbC0000000000000000000000000000000000001'),
     'backup by words': AccountCrypto.sealWithSeed(backup, seed, '0xAbC0000000000000000000000000000000000001'),
     'invite word': await sealInviteWord('blue-otter-42', circle.link),
@@ -180,7 +181,7 @@ Future<void> checkForms(Map<String, Object?> made) async {
   }
 
   final circle = _circle(made);
-  expect(BlendRoster.unbox(_seed, 4, NetCrypto.hex(_key('guest')), made['blend box'] as String), _key('blend'));
+  expect(TestRoster.unbox(_seed, 4, NetCrypto.hex(_key('guest')), made['blend box'] as String), _key('blend'));
 
   const address = '0xAbC0000000000000000000000000000000000001';
   PasswordKey.leastMemoryKiB = 8;

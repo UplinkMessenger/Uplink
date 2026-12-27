@@ -11,7 +11,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'package:uplink_core/uplink_core.dart' show relayForLinks;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
@@ -68,7 +68,7 @@ Future<void> joinCircleInvite(BuildContext context, CircleInvite i) async {
 /// use), what to say in place of joining; null where it names none or this one (lib/invites/link_relay.dart).
 String? circleLinkElsewhere(String link, {bool space = false}) {
   final net = Net.instance;
-  final theirs = LinkRelay.elsewhere(link, mine: relayForLinks(net.hubUrl), isHere: (host) => net.homes?.isHere(host) ?? false);
+  final theirs = LinkRelay.elsewhere(link, mine: core.relayForLinks(net.hubUrl), isHere: (host) => net.homes?.isHere(host) ?? false);
   return theirs == null ? null : LinkRelay.elsewhereWords(theirs, mine: relayInUseWords(net.hubUrl).replaceFirst('Your own relay: ', 'your own relay, '), space: space);
 }
 
@@ -76,25 +76,24 @@ String? circleLinkElsewhere(String link, {bool space = false}) {
 /// a share has them): the circle opened where it is held already, else its invite raised, as a friend's is, and the
 /// Circles tab shown where its card is. False where [text] holds no circle's link.
 bool openCircleLink(AppShellState shell, String text, {InviteWords? words}) {
-  // A blend's invite (satellite.im/join/#b.…): which of this device's circles to bring in is asked, wherever the link was
-  // opened from (lib/ui/circles/blend_invite.dart). It was taken for a circle's link that isn't
-  // complete, and on a phone it went on to a browser, where the page said it wasn't a space.
-  if (BlendInvite.isIn(text)) return openBlendInvite(shell.context, text);
-  final link = Circles.linkIn(text);
-  if (link == null) {
-    // A circle's invite word (satellite.im/c/bookclub; lib/circles/invite_word.dart): the relay is asked for the link it is.
-    final word = inviteWordIn(text);
-    if (word == null) return false;
-    unawaited(_openWord(shell, word, words ?? InviteWords()));
-    return true;
+  final target = core.circleTarget(text);
+  if (target == null) return false;
+  final link = target.value;
+  switch (target.kind) {
+    case core.CircleDestination.blend:
+      return openBlendInvite(shell.context, link);
+    case core.CircleDestination.word:
+      unawaited(_openWord(shell, link, words ?? InviteWords()));
+      return true;
+    case core.CircleDestination.circle:
+      break;
   }
   // On another relay than this app's (the link says which, GMFB-25): said, in place of an invite to rooms nobody is in.
   final away = circleLinkElsewhere(link);
-  if (away != null && Circles.instance.bySeed(Circle.fromLink(link)?.seed ?? '') == null) {
+  if (away != null && Circles.instance.bySeed(target.seed!) == null) {
     toast(shell.context, away, tone: GlacierToastTone.danger);
     return true;
   }
-  if (Circle.fromLink(link) == null) return false;
   unawaited(_offer(shell, link));
   return true;
 }
@@ -154,11 +153,14 @@ class CircleInviteBanner extends StatelessWidget {
     final shell = AppShell.maybeOf(context);
     // The Circles tab itself on screen: its card says it already.
     final tabUp = ConversationsScreen.shownTab.value == ConversationsScreen.circlesTab && shell != null && !shell.settingsOpen && shell.openCircleSeed == null;
-    if (Voice.instance.ringing != null || tabUp) return null;
+    final o = circles.blends.offerNow;
+    final show = core.circleBanner(
+      ringing: Voice.instance.ringing != null, tab: tabUp, invite: i != null, offer: o != null,
+      alpha: false, joined: false, named: true,
+    );
+    if (show == core.CircleBanner.hidden) return null;
     final t = context.tokens;
-    // A friend's invite into a blend, where no circle's invite waits (lib/circles/blends.dart offerNow).
-    final o = i == null ? circles.blends.offerNow : null;
-    if (o != null) {
+    if (show == core.CircleBanner.offer && o != null) {
       return Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), MediaQuery.paddingOf(context).top + t.space(2), t.space(3), 0),
         child: Align(

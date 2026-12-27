@@ -1,13 +1,12 @@
 import 'dart:async';
 import '../inbox/inbox.dart' show onlineInUplink;
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show NetDevice, OwnHow, RelayNotAdded, relayForLinks, relayIsHosted, relayTidy;
+import 'package:uplink_core/uplink_core.dart' show RadioPlug, radioPlug, NetDevice, OwnHow, RelayNotAdded, relayForLinks, relayIsHosted, relayTidy;
 
 import '../app_core.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 import '../app_state.dart';
-import '../friends/buddies.dart' show Buddy;
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 import '../relay_host/address.dart';
@@ -16,17 +15,15 @@ import '../relay_host/hosting.dart';
 import '../relay_host/relay_host.dart';
 import '../sms.dart';
 import 'package:uplink_routes/carrier.dart';
-import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/stores.dart' show FsStore, MemoryFsStore;
 import 'homes.dart';
 import 'hub_carrier.dart';
 import '../invites/link_relay.dart';
 import 'hub_link.dart';
 import 'kept_files.dart';
-import 'package:uplink_routes/lan/lan_carrier.dart';
+import 'nearby.dart';
 import 'package:uplink_routes/lan/lan_ground.dart';
 import 'package:uplink_routes/lan/lan_wire.dart';
-import 'package:uplink_routes/lora/lora_carrier.dart';
 import 'package:uplink_routes/lora/mesh_link.dart';
 import 'package:uplink_routes/lora/mesh_link_usb.dart' show AndroidUsbMeshLink;
 import 'ledger.dart';
@@ -118,15 +115,19 @@ class Net extends ChangeNotifier implements PeerBook {
   /// Never while this device's address is hidden from the relay too (lib/net/tunnel/tunnel.dart: through another relay
   /// or through Tor): a direct link, and a call straight to a friend, would tell the far end, and iroh's link helpers,
   /// the very address that hides. The person's choice of Direct is kept, and back once neither way is on.
-  bool get directChosen {
-    if (Tunnel.instance.on || Tunnel.instance.vpnOn) return false;
-    final chosen = _app?.choice(directName, '') ?? '';
-    return chosen == 'on' || (chosen != 'off' && directByDefault);
-  }
+  rust.NetworkChoices get _choices => rust.networkChoices(
+    kept: [
+      for (final key in const ['net_on', 'net_hub', 'net_off', directName, lanName, postQuantumName, P2p.helpersOnlyName]) (name: key, value: _app?.choice(key, '') ?? ''),
+    ],
+    home: homeHub,
+    directByDefault: directByDefault,
+    hidden: Tunnel.instance.on || Tunnel.instance.vpnOn,
+  );
+  bool get directChosen => _choices.direct;
 
   /// Whether a call's connection to the install [id] may go straight, not through the relay alone ([directChosen]):
   /// [isFriend] says whether that install is a friend's.
-  bool callDirectWith(String id, {required bool Function(String id) isFriend}) => directChosen && !helpersOnly && isFriend(id);
+  bool callDirectWith(String id, {required bool Function(String id) isFriend}) => rust.networkCallDirect(chosen: directChosen, helpersOnly: helpersOnly, friend: isFriend(id));
 
   /// The relay server the app is given: ours. Anyone can run their own (services/relay/README.md) and put its address here.
   static const defaultHub = 'wss://$backendHost/hub';
@@ -197,11 +198,11 @@ class Net extends ChangeNotifier implements PeerBook {
 
   // --- the direct route (lib/net/p2p) ---------------------------------------------------------------------------------
 
-  P2p? _p2p;
+  DirectNode? _p2p;
 
   /// The app's hold on the direct network; null where this build has no core, Direct is switched off, or the routes
   /// are not set up.
-  P2p? get p2p => _p2p;
+  DirectNode? get p2p => _p2p;
 
   /// The node [p2pNode] made, kept for as long as these routes run (and [_nodeBy], what made it, and [_nodeOf], whose
   /// it is): switching Direct off stops it, and switching it on again starts the same one, so the core never holds one
@@ -253,54 +254,9 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Whether the local network route is switched on: the person's choice, or where they have not chosen,
   /// [lanByDefault]. Never in a build that has none.
-  bool get lanOn {
-    if (_lanGround == null) return false;
-    final chosen = _app?.choice(lanName, '') ?? '';
-    return chosen == 'on' || (chosen != 'off' && lanByDefault);
-  }
+  bool get lanOn => _lanGround != null && _choices.lan;
 
-  /// Whom the local network route says it is here to and links with: friends, and this account's own other devices
-  /// (as one peer, by this account's name and its own key). Never the other members of a group.
-  List<Peer> _lanPeople() {
-    final me = id, mine = _mineKey;
-    return [...friends, if (me != null && mine != null) Peer(id: me, key: mine)];
-  }
-
-  /// The accounts the local network route was linked to when it last said anything changed, and when the routes were
-  /// last said to have changed for it.
-  Set<String> _lanAccounts = {};
-  DateTime? _lanSaid;
-  Timer? _lanSayLater;
-
-  /// The least time between two sayings that the routes changed for the local network's links (a test says another).
-  @visibleForTesting
-  static Duration lanSayEvery = const Duration(seconds: 20);
-
-  /// Who is seen or linked on the local network changed: Settings › Routes draws it again. Where an account is linked
-  /// that was not before, the routes are said to have changed, so what friends were sent and have not answered goes
-  /// again (Friends) and what a group's members are owed goes (Groups): but no oftener than [lanSayEvery], and never
-  /// for a link lost. One made sooner after the last is said when that time is up, not lost. Every change of the count
-  /// said so before, and each time Friends sent again everything unanswered, which whoever could make a link come and
-  /// go could have it do at will (found in review, 2026-11-26).
-  void _lanChanged() {
-    direct.value++;
-    final now = _lan?.linkedAccounts ?? const <String>{};
-    final someoneNew = now.any((a) => !_lanAccounts.contains(a));
-    _lanAccounts = now;
-    if (!someoneNew || _lanSayLater != null) return;
-    final at = DateTime.now(), last = _lanSaid;
-    final wait = last == null ? Duration.zero : lanSayEvery - at.difference(last);
-    if (wait > Duration.zero) {
-      _lanSayLater = Timer(wait, () {
-        _lanSayLater = null;
-        _lanSaid = DateTime.now();
-        notifyListeners();
-      });
-      return;
-    }
-    _lanSaid = at;
-    notifyListeners();
-  }
+  void _lanChanged() => direct.value++;
 
   /// Switches the local network route on or off (Settings › Routes), kept as the person's choice ([lanName]). On: who
   /// is a friend is read (only this route and Direct ask), and the route started where there is anyone to reach. Off:
@@ -332,8 +288,6 @@ class Net extends ChangeNotifier implements PeerBook {
 
   void _routesUsedChanged() {
     routesUsed.value++;
-    final board = _board;
-    if (board != null) _routesKept?.changed(() => board.used);
   }
 
   /// Where which route each person was last on is kept from one run to the next (routes_kept.dart): a file of its own,
@@ -349,10 +303,8 @@ class Net extends ChangeNotifier implements PeerBook {
     try {
       final store = routesStore();
       if (store == null) return;
-      final kept = _routesKept = RoutesKept(store: store, me: me);
-      unawaited(kept.read().then((was) {
-        if (identical(board, _board) && identical(kept, _routesKept)) board.seedUsed(was);
-      }).catchError((Object _) {}));
+      final kept = _routesKept = RoutesKept(store: store, host: board.core);
+      kept.read().ignore();
     } catch (_) {
       _routesKept = null;
     }
@@ -370,28 +322,19 @@ class Net extends ChangeNotifier implements PeerBook {
 
   // --- checking the relay (lib/net/ledger.dart; docs/network/open-network.md, section 3) -------------------------------------
 
-  Ledger? _ledger;
-  LedgerCheck? _check;
+  CoreLedger? _ledger;
 
   /// What went to each friend and came from them, and what comparing it over direct links found of the relay; null
   /// where this build has no direct route (nothing could compare it), or the routes are not set up.
-  Ledger? get ledger => _ledger;
-  LedgerCheck? get check => _check;
+  CoreLedger? get ledger => _ledger;
+  LedgerCheck? get check => _ledger;
 
   /// Who else holds what was sent and is unanswered, to send it again where a friend's device says it never came
   /// (Friends' list: lib/friends/friends.dart); kept here, so a check made later is given them too.
-  final List<FutureOr<Envelope?> Function(String peer, String id)> _holders = [];
-
-  /// Adds one of them, once; the check running now is given it too.
-  void addHolder(FutureOr<Envelope?> Function(String peer, String id) holder) {
-    if (_holders.contains(holder)) return;
-    _holders.add(holder);
-    _check?.holders.add(holder);
-  }
-
-  /// Those of [people] who are friends: whom the direct route links with, and tells where this device is. Never
-  /// someone who has only asked or been asked, nor the other members of a group.
-  List<Peer> get friends => [for (final p in _peers.values) if (_friendIds.contains(p.id)) p];
+  List<Peer> get friends => [
+    for (final p in _peers.values)
+      if (_friendIds.contains(p.id)) p,
+  ];
   Set<String> _friendIds = {};
 
   /// The relay's route whose link helpers are listened for ([_followHelpers]).
@@ -419,14 +362,16 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Reads what the direct network keeps, now and every half minute until it can be read (a secret store that is
   /// locked, as [_fsAgain] waits out).
-  void _loadDirect(P2p p2p) {
-    unawaited(p2p.tryLoad().then((ok) {
-      if (ok || !identical(p2p, _p2p)) return;
-      _p2pTimer?.cancel();
-      _p2pTimer = Timer.periodic(const Duration(seconds: 30), (t) async {
-        if (!identical(p2p, _p2p) || p2p.loaded || await p2p.tryLoad()) t.cancel();
-      });
-    }));
+  void _loadDirect(DirectNode p2p) {
+    unawaited(
+      p2p.tryLoad().then((ok) {
+        if (ok || !identical(p2p, _p2p)) return;
+        _p2pTimer?.cancel();
+        _p2pTimer = Timer.periodic(const Duration(seconds: 30), (t) async {
+          if (!identical(p2p, _p2p) || p2p.loaded || await p2p.tryLoad()) t.cancel();
+        });
+      }),
+    );
   }
 
   Map<String, Object?>? _push;
@@ -448,22 +393,21 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// The pass phrase given for the relay this app uses, where it asked one (kept where the install keeps its keys,
   /// `relay_pass`, with the relay's address: a phrase is for one relay alone).
-  ({String url, String pass})? _joinPass;
+  String? _joinPass;
   static const joinPassName = 'relay_pass';
 
-  Future<({String url, String pass})?> _readJoinPass() async {
+  Future<String?> _readJoinPass() async {
     try {
-      final j = jsonDecode(await Sms.instance.secretRead(joinPassName) ?? '');
-      if (j is Map && j['u'] is String && j['p'] is String && (j['p'] as String).isNotEmpty) return (url: j['u'] as String, pass: j['p'] as String);
-    } catch (_) {}
-    return null;
+      return await Sms.instance.secretRead(joinPassName);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _keepJoinPass(String url, String? pass) async {
-    final p = pass?.trim() ?? '';
-    _joinPass = p.isEmpty ? null : (url: url, pass: p);
+    final kept = _joinPass = rust.networkPassText(url, pass ?? '');
     try {
-      await Sms.instance.secretKeep(joinPassName, p.isEmpty ? '' : jsonEncode({'u': url, 'p': p}));
+      await Sms.instance.secretKeep(joinPassName, kept);
     } catch (_) {}
   }
 
@@ -471,8 +415,7 @@ class Net extends ChangeNotifier implements PeerBook {
   String? _passFor(String url) {
     final host = _host;
     if (host != null && host.isMine(url)) return host.ownPass;
-    final j = _joinPass;
-    return j != null && j.url == url ? j.pass : null;
+    return rust.networkPass(_joinPass ?? '', url);
   }
 
   /// A pass phrase given for the relay this app uses (it asked for one, or the one given was wrong): kept, and the
@@ -519,7 +462,6 @@ class Net extends ChangeNotifier implements PeerBook {
   void _presenceChanged() {
     presence.value++;
     // Whoever came is told this device's card now, where they had not been while away.
-    _p2p?.presenceChanged();
   }
 
   /// [hub], set up for presence: listened to, told whether the app is away, and asked about the extra names.
@@ -534,7 +476,7 @@ class Net extends ChangeNotifier implements PeerBook {
   String _mode = 'online';
 
   /// [onlineInUplink], for the networks that show the person online too (Slack): in use, and Online or Busy.
-  void _sayOnlineInUplink() => onlineInUplink.value = !_away && (_mode == 'online' || _mode == 'busy');
+  void _sayOnlineInUplink() => onlineInUplink.value = rust.networkOnline(_mode, _away);
 
   /// How this person chose to be shown (GMFB-34; Me.presenceMode): Online, Away, Busy or Invisible, told to the hub
   /// now and with every sign-in after.
@@ -597,19 +539,13 @@ class Net extends ChangeNotifier implements PeerBook {
   SmsCarrier? get sms => _sms;
   @override
   List<Peer> get people => _peers.values.toList();
-  bool get on => _app?.flag('net_on') ?? true;
-  String get hubUrl {
-    final own = (_app?.choice('net_hub', '') ?? '').trim();
-    return own.isEmpty || isFormerDefaultHub(own) ? homeHub : own;
-  }
+  bool get on => _choices.on;
+  String get hubUrl => _choices.hub;
 
   /// Whether [url] is Uplink's own relay at a name it had before (wss://satellite.im/hub, wss://gogho.st/hub,
   /// wss://ghost-sms.com/hub), kept as a choice: it is the relay this install uses where none is chosen, at the name it
   /// has now ([defaultHub], on [backendHost] since 2026-12-05).
-  static bool isFormerDefaultHub(String url) {
-    final u = Uri.tryParse(url.trim());
-    return u != null && u.scheme == 'wss' && !u.hasPort && u.path == '/hub' && !u.hasQuery && u.host.toLowerCase() != backendHost && isSiteHost(u.host);
-  }
+  static bool isFormerDefaultHub(String url) => rust.formerHub(url);
 
   @override
   Peer? byId(String id) => id == this.id && _mineKey != null ? Peer(id: id, key: _mineKey) : _peers[id];
@@ -722,21 +658,24 @@ class Net extends ChangeNotifier implements PeerBook {
     // from another device (a backup restored here), a new one: they bring the name with them, so two devices would be
     // one to the hub, to forward secrecy and to the circles' keys. It is known by the direct network's node key, which is
     // kept where the install keeps its keys and does not come with a backup, while the node id made from it does.
-    var device = app.choice('hub_device', '');
-    if (device.length == 32 && await _restoredHere(app)) {
-      // Which device it took the place of, said to friends for a while with each prekey, so their apps needn't take it for
-      // a device added (native/core/src/people/new_devices.rs).
-      app.set(replacedName, '$device:${DateTime.now().millisecondsSinceEpoch}');
-      device = '';
-      // What the other device said of its own place on the direct network is not this one's.
-      for (final name in [P2p.idName, P2p.cardName, P2p.toldName]) {
-        app.set(name, '');
-      }
+    final seat = AppCore.of(app).running;
+    final names = rust.CorePart(
+      kept: {
+        for (final name in const ['hub_device', replacedName, P2p.idName, P2p.cardName, P2p.toldName]) name: app.choice(name, ''),
+      },
+      keep: app.set,
+      begin: (_) {},
+    );
+    seat.add(names);
+    String? key;
+    if (app.choice(P2p.idName, '').isNotEmpty) {
+      try {
+        key = await Sms.instance.secretRead(P2p.keyName) ?? '';
+      } catch (_) {}
     }
-    if (device.length != 32) {
-      device = NetCrypto.hex(NetCrypto.randomBytes(16));
-      app.set('hub_device', device);
-    }
+    final identity = await seat.networkDevice(key);
+    seat.remove(names);
+    final device = identity.device;
     HubCarrier.device = device;
     _device = device;
     try {
@@ -748,7 +687,7 @@ class Net extends ChangeNotifier implements PeerBook {
       await mine();
       // The local network route's ground, before the people are read: with the route on, who is a friend is asked.
       _lanGround = lanGround();
-      await _readPeers(direct: wantDirect);
+      await _readPeers();
       final signer = _signer = _PhoneSigner(me.id, me.key);
       final List<Carrier> routes;
       LoraCarrier? lora;
@@ -766,7 +705,7 @@ class Net extends ChangeNotifier implements PeerBook {
         // The LoRa route, where the person has said where their Meshtastic board is (docs/network/lora.md): on the network, on a
         // computer's serial port, or plugged into this phone by USB. By radio, last.
         final link = meshLinkFor(app.choice(LoraCarrier.hostChoice, ''));
-        if (link != null) routes.add(lora = LoraCarrier(link));
+        if (link != null) routes.add(lora = LoraCarrier(AppCore.of(app), link));
       }
       // The direct route, where this build has the core and the person has switched Direct on ([directOn]), and had
       // when the people were read (who is a friend is asked only then); otherwise nothing of it is made, the core's
@@ -782,7 +721,7 @@ class Net extends ChangeNotifier implements PeerBook {
       // off, opening nothing, until the person switches it on ([lanOn]). A computer's runs whenever it is on, a phone's
       // while the app is in use.
       final ground = _lanGround;
-      final lan = _lan = ground == null ? null : LanCarrier(me: me.id, ground: ground, people: _lanPeople, policy: Sms.computer ? const LanPolicy.computer() : const LanPolicy());
+      final lan = _lan = ground == null ? null : LanCarrier(AppCore.of(app), ground, computer: Sms.computer, reached: notifyListeners);
       if (lan != null) {
         lan
           ..setMode(_mode)
@@ -790,14 +729,13 @@ class Net extends ChangeNotifier implements PeerBook {
           ..changed.addListener(_lanChanged);
         routes.add(lan);
       }
-      final was = app.choice(replacedName, '').split(':'), wasAt = was.length == 2 && was[0].length == 32 ? int.tryParse(was[1]) : null;
       final board = _board = Switchboard(
         me: me.id,
         peers: this,
         carriers: routes,
         core: AppCore.of(app),
         device: device,
-        replaced: wasAt == null ? null : (device: was[0], at: wasAt),
+        replaced: identity.replaced == null ? null : (device: identity.replaced!, at: identity.at),
         // This device's own keys (GMFB-26) are in the secret store beside the account's words, never in the account's
         // backup.
         secrets: _SecretFsStore(),
@@ -807,11 +745,15 @@ class Net extends ChangeNotifier implements PeerBook {
       // Circles too: whether this device says its inbox's ML-KEM key (docs/security/post-quantum.md, "Circles").
       CircleKeys.postQuantum = board.postQuantum = postQuantum;
       board.devices.addListener(notifyListeners);
+      if (wantDirect || lanOn) _friendIds = await _friendsAmong(board);
+      for (final who in _wanting) {
+        await board.core.running.networkWant(who, true);
+      }
       _unlocking = _unlock(board);
       if (lora case final LoraCarrier c) _watchLora(c);
       // The routes the person switched off; Direct and the local network by their own choices, whatever `net_off` says
       // of them.
-      board.off.addAll(app.choice('net_off', '').split(',').where((s) => s.isNotEmpty && s != P2pCarrier.routeId && s != LanCarrier.routeId));
+      board.off.addAll(_choices.off);
       if (!madeDirect) board.off.add(P2pCarrier.routeId);
       if (lan != null && !lanOn) board.off.add(LanCarrier.routeId);
       board.changed.addListener(notifyListeners);
@@ -860,19 +802,7 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Whether the choices came here from another device: they say a node id was made here, and no node key is kept
   /// here. A secret store that can't be read says nothing either way.
-  static Future<bool> _restoredHere(AppState app) async {
-    if (app.choice(P2p.idName, '').isEmpty) return false;
-    try {
-      return (await Sms.instance.secretRead(P2p.keyName) ?? '').isEmpty;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// This device's hold on the direct network, made once Direct is switched on, where the build has a core
-  /// ([p2pNode]); null where it has none, or where the core could not be made or held (then [directProblem] says why).
-  /// The node is made the first time and kept ([_node]): a direct network made again holds the same one.
-  P2p? _makeDirect(NetSigner signer, String device, AppState app) {
+  DirectNode? _makeDirect(NetSigner signer, String device, AppState app) {
     directProblem = null;
     try {
       final make = p2pNode;
@@ -893,18 +823,13 @@ class Net extends ChangeNotifier implements PeerBook {
         directProblem = 'Direct can\'t start on this device: its core isn\'t in this build of the app, or couldn\'t be loaded here. The other routes work as before.';
         return null;
       }
-      return P2p(
+      return DirectNode(
         node: node,
         signer: signer,
         device: device,
         secrets: _SecretFsStore(),
         plain: _ChoiceFsStore(app),
-        friends: () => friends,
-        mine: mine,
-        // Whom the relay says is connected now: nothing about the direct network is said to anyone it would only keep it
-        // for. Where there is no relay's route (a test's routes), anyone.
-        present: (id) => _hub == null || _hub!.here.value.contains(id),
-        policy: Sms.computer ? const P2pPolicy.computer() : const P2pPolicy(),
+        computer: Sms.computer,
       );
     } catch (e) {
       directProblem = _couldNot(e);
@@ -919,7 +844,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// whether the app is put away and the link helpers of the relay in use, reads what it keeps, and the ledger is
   /// started over it. As the routes are set up, and when Direct is switched on later. Where the core breaks its word on
   /// the way, nothing of it is held, and Settings › Routes says why.
-  void _holdDirect(Switchboard board, P2p p2p, String me, String device) {
+  void _holdDirect(Switchboard board, DirectNode p2p, String me, String device) {
     try {
       p2p
         ..attach(board)
@@ -945,7 +870,7 @@ class Net extends ChangeNotifier implements PeerBook {
     // The ledger, where there is a direct route to compare it over (docs/network/open-network.md, section 3): told by the
     // switchboard what went and came, kept with the choices of this device only, and compared with friends' devices as
     // direct links are proved. Without a direct route nothing could compare it, so nothing is listed.
-    _startLedger(board, p2p, me, device);
+    _startLedger(board, device);
     // The relay on this device takes it (channel 1), where one runs.
     _host?.directChanged();
   }
@@ -976,7 +901,7 @@ class Net extends ChangeNotifier implements PeerBook {
         // Who is a friend, which only the direct route asks: asked now, as the people are read with Direct on.
         Set<String>? friends;
         try {
-          friends = await _friendsAmong(Map.of(_peers));
+          friends = await _friendsAmong(board);
         } catch (_) {}
         if (!identical(board, _board) || !directOn || _p2p != null) return;
         if (friends != null) _friendIds = friends;
@@ -1012,23 +937,18 @@ class Net extends ChangeNotifier implements PeerBook {
   /// again. The ledger's lists stay, marked as not kept from now on (Ledger.pause): what comes while Direct is off is
   /// listed nowhere, and is never taken for something the relay dropped.
   Future<void> _dropDirect(Switchboard board) async {
-    final p2p = _p2p, ledger = _ledger, check = _check;
+    final p2p = _p2p, ledger = _ledger;
     _p2p = null;
     _ledger = null;
-    _check = null;
+
     _p2pTimer?.cancel();
     _p2pTimer = null;
     _followHelpers(null);
     if (p2p != null) board.remove(p2p.carrier.id);
-    if (check != null) {
-      check.removeListener(_directChanged);
-      await check.stop();
-    }
     if (ledger != null) {
       ledger.removeListener(_directChanged);
-      if (identical(board.log, ledger)) board.log = null;
+
       await ledger.pause();
-      await ledger.shutdown();
     }
     if (p2p != null) {
       p2p.removeListener(_directChanged);
@@ -1068,7 +988,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// Whether what is kept under [postQuantumName] means post-quantum: anything but 'off', so nothing chosen is
   /// post-quantum, the default since 0.13.18. A device set to Standard
   /// before, in 0.13.17, kept 'off' and stays standard; one that never chose moves to post-quantum.
-  static bool postQuantumIn(String kept) => kept != 'off';
+  static bool postQuantumIn(String kept) => rust.networkPostQuantum(kept);
 
   /// This device is set to post-quantum: ML-KEM-768 beside P-256 in what it seals for forward secrecy, with every
   /// account whose devices can open it. Before the net has started there is no choice to read,
@@ -1112,28 +1032,18 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Sets up the ledger and its check over [board] and [p2p], where there is somewhere to keep it: the board writes
   /// what goes and comes in it, and the check compares it over direct links.
-  void _startLedger(Switchboard board, P2p p2p, String me, String device) {
+  void _startLedger(Switchboard board, String device) {
     try {
       final store = ledgerStore();
       if (store == null) return;
-      // Friends as they are each time it asks: the set is made anew whenever the people are read again.
-      final ledger = _ledger = Ledger(store: store, me: me, device: device, isFriend: (id) => _friendIds.contains(id));
-      board.log = ledger;
+      final ledger = _ledger = CoreLedger(board.core, store, device);
       ledger.addListener(_directChanged);
-      unawaited(ledger.load());
-      final check = _check = LedgerCheck(ledger: ledger, board: board, p2p: p2p, relay: () => _hub);
-      check.holders.addAll(_holders);
-      check.addListener(_directChanged);
-      check.start();
+      ledger.load().ignore();
     } catch (_) {
-      board.log = null;
       _ledger = null;
-      _check = null;
     }
   }
 
-  /// The app has come back after [away] (main.dart): the relay server's connection is made again where it may have
-  /// died meanwhile, and what friends were sent and have not answered goes again once it is up (Friends).
   void resume(Duration away) {
     _hub?.nudge(away: away);
     unawaited(_board?.unlock());
@@ -1166,9 +1076,8 @@ class Net extends ChangeNotifier implements PeerBook {
     });
   }
 
-  /// Reads from the phone who the routes reach, each with their name as the contacts have it. [direct]: whether Direct
-  /// is on for who is a friend; where it is now, unless said.
-  Future<void> _readPeers({bool? direct}) async {
+  /// Reads from the phone who the routes reach, each with their name as the contacts have it.
+  Future<void> _readPeers() async {
     final list = await Sms.instance.netPeers();
     final found = <String, Peer>{};
     // Bound platform calls and preserve order when a peer occurs twice.
@@ -1181,54 +1090,41 @@ class Net extends ChangeNotifier implements PeerBook {
         return null;
       }
     }
+
     for (var i = 0; i < list.length; i += 8) {
       final batch = list.getRange(i, (i + 8).clamp(0, list.length));
-      final resolved = await Future.wait(batch.map((p) async {
-        final name = await names.putIfAbsent(p.address, () => contact(p.address));
-        return Peer(id: p.id, key: p.key, address: p.address, name: name);
-      }));
+      final resolved = await Future.wait(
+        batch.map((p) async {
+          final name = await names.putIfAbsent(p.address, () => contact(p.address));
+          return Peer(id: p.id, key: p.key, address: p.address, name: name);
+        }),
+      );
       for (final p in resolved) {
         found[p.id] = p;
       }
     }
-    // Who of them is a friend, which is the direct route's question and the local network route's, asked only where one
-    // of them is switched on: whom the
-    // records that say so name, by the id their key makes, and never by an address. On Android the people come from
-    // those encryption is on with, the members of this phone's groups and friends by username together (MainActivity's
-    // netPeers), and a group member's address is whatever the group's admin wrote: "@anything", or a real friend's
-    // number (second review, M1).
-    final friends = (direct ?? directOn) || lanOn ? await _friendsAmong(found) : <String>{};
     _peers
       ..clear()
       ..addAll(found);
-    _board?.know();
-    _friendIds = friends;
+    final board = _board;
+    if (board != null) {
+      board.know();
+      if (directOn || lanOn) _friendIds = await _friendsAmong(board);
+    }
   }
 
-  /// Those of [found] the records say are friends: friends by username in the state `yes` (lib/friends/buddies.dart),
-  /// by their id and only where their key makes it; and friends by number (E2eState.isFriend), by the id the key on
-  /// their record makes (android E2e.state). A record that can't be read now leaves whoever was a friend by it one.
-  Future<Set<String>> _friendsAmong(Map<String, Peer> found) async {
-    final friends = <String>{};
+  /// Until both address books are running, give the core their last readings from this device.
+  Future<Set<String>> _friendsAmong(Switchboard board) async {
+    String? names;
+    List<rust.NumberPeer>? numbers;
     try {
-      for (final j in jsonDecode(await Sms.instance.buddiesKept()) as List) {
-        final b = Buddy.fromJson(j);
-        if (b == null || b.state != 'yes') continue;
-        try {
-          if (NetCrypto.idOf(base64Decode(b.key)) == b.id) friends.add(b.id);
-        } catch (_) {}
-      }
-    } catch (_) {
-      friends.addAll(_friendIds);
-    }
+      names = await Sms.instance.buddiesKept();
+    } catch (_) {}
     try {
-      for (final s in await Sms.instance.e2eList()) {
-        if (s.isFriend && s.id != null) friends.add(s.id!);
-      }
-    } catch (_) {
-      friends.addAll(_friendIds);
-    }
-    return friends.where(found.containsKey).toSet();
+      numbers = [for (final s in await Sms.instance.e2eList()) (id: s.id, state: s.state, friend: s.friend)];
+    } catch (_) {}
+    if (!identical(board, _board)) return {};
+    return (await board.core.running.networkContacts(names, numbers)).toSet();
   }
 
   /// Stops the routes and forgets them: the app is closing, or a test is over.
@@ -1243,26 +1139,24 @@ class Net extends ChangeNotifier implements PeerBook {
     _unlocks = null;
     _p2pTimer?.cancel();
     _p2pTimer = null;
-    final board = _board, hub = _hub, p2p = _p2p, ledger = _ledger, check = _check, lan = _lan, own = _own;
+    final board = _board, hub = _hub, p2p = _p2p, ledger = _ledger, lan = _lan, own = _own;
+    final radio = lora;
     _board = null;
     _hub = null;
     _own = null;
     _sms = null;
     _p2p = null;
     _ledger = null;
-    _check = null;
+
     _lan = null;
     _lanGround = null;
-    _lanAccounts = {};
-    _lanSaid = null;
-    _lanSayLater?.cancel();
-    _lanSayLater = null;
     lan?.changed.removeListener(_lanChanged);
     // The local network route goes first, whatever goes wrong with the rest after: left running, it would go on saying
     // this account's marks to the network with nothing holding it (found in review, 2026-11-26).
     try {
       await lan?.dispose();
     } catch (_) {}
+    await radio?.dispose().catchError((_) {});
     _followHelpers(null);
     _homes?.dispose();
     _homes = null;
@@ -1279,15 +1173,9 @@ class Net extends ChangeNotifier implements PeerBook {
     _joinPass = null;
     // Each step below goes on whatever the one before it threw: the direct network's node must still be stopped and let
     // go of at the end (review before Direct on by default, 2026-12-01).
-    if (check != null) {
-      check.removeListener(_directChanged);
-      try {
-        await check.stop();
-      } catch (_) {}
-    }
     if (ledger != null) {
       ledger.removeListener(_directChanged);
-      board?.log = null;
+
       try {
         await ledger.shutdown();
       } catch (_) {}
@@ -1367,40 +1255,40 @@ class Net extends ChangeNotifier implements PeerBook {
   /// What else needs the relay server's hub besides the people encryption is on with: Settings › Me, which links
   /// accounts and verifies the number through it ([want]).
   final Set<String> _wanting = {};
-
-  /// Says whether [who] needs the relay server connected. While anything does, the hub is dialled even with nobody
-  /// to reach: it was dialled only for people encryption is on with, so a phone with none never reached the relay
-  /// and Settings › Me said it wasn't connected.
   Future<void> want(String who, bool yes) async {
-    final changed = yes ? _wanting.add(who) : _wanting.remove(who);
-    if (changed) await _apply();
+    if (yes) {
+      _wanting.add(who);
+    } else {
+      _wanting.remove(who);
+    }
+    final board = _board;
+    if (board != null && await board.core.running.networkWant(who, yes)) await _apply();
   }
 
-  /// Starts or stops the routes to match the person's choices. With nobody to reach and nothing that needs the
-  /// relay server, nothing dials out; with nobody to reach but something that needs it, the hub alone does.
+  Future<void> applyRoutes() => _apply();
   Future<void> _apply() async {
     final board = _board;
     if (_unlocking case final reading?) await reading;
     if (board == null || !identical(board, _board)) return;
-    if (on && _peers.isNotEmpty) {
-      await board.start();
-      _hub?.watch([..._peers.keys, ..._alsoWatch]);
-    } else if (_wanting.isNotEmpty && !board.off.contains('hub')) {
-      for (final c in board.carriers) {
-        await (c.id == 'hub' ? c.start() : c.stop()).catchError((_) {});
+    final routes = board.carriers.toList();
+    final plan = await board.core.running.networkPlan(
+      on: on,
+      hosting: _host?.state == HostState.up,
+      direct: directOn,
+      routes: [for (final c in routes) c.id],
+      disabled: board.off.toList(),
+      peers: _peers.keys.toList(),
+      watch: _alsoWatch.toList(),
+    );
+    if (!identical(board, _board)) return;
+    for (final c in routes) {
+      if (plan.start.contains(c.id)) {
+        unawaited(c.start().catchError((Object _) {}));
+      } else if (plan.stop.contains(c.id)) {
+        await c.stop().catchError((Object _) {});
       }
-    } else {
-      await board.stop();
     }
-    // A relay on this device takes joiners over Direct whether or not anyone here is to be reached now: its route runs
-    // while the relay does, with Direct switched on (found in the fourth review, 2026-11-23: with nobody to reach the
-    // route was stopped, and the relay's node with it).
-    if (on && directOn && _host?.state == HostState.up && !board.off.contains(P2pCarrier.routeId)) {
-      for (final c in board.carriers) {
-        if (c.id == P2pCarrier.routeId) await c.start().catchError((_) {});
-      }
-    }
-    // The relay on this device follows the route as it now stands (its node brought up for joiners, or let go).
+    if (plan.watch.isNotEmpty) _hub?.watch(plan.watch);
     _host?.directChanged();
   }
 
@@ -1439,10 +1327,10 @@ class Net extends ChangeNotifier implements PeerBook {
       final had = board.carrier(LoraCarrier.routeId);
       if (had != null) {
         board.remove(had.id);
-        await had.stop().catchError((_) {});
+        await (had is LoraCarrier ? had.dispose() : had.stop()).catchError((_) {});
       }
       if (link != null) {
-        final c = LoraCarrier(link);
+        final c = LoraCarrier(board.core, link);
         board.add(c);
         _watchLora(c);
         await _apply();
@@ -1453,7 +1341,10 @@ class Net extends ChangeNotifier implements PeerBook {
   }
 
   /// The LoRa route, where there is one.
-  LoraCarrier? get lora => switch (_board?.carrier(LoraCarrier.routeId)) { final LoraCarrier c => c, _ => null };
+  LoraCarrier? get lora => switch (_board?.carrier(LoraCarrier.routeId)) {
+    final LoraCarrier c => c,
+    _ => null,
+  };
 
   /// The people heard from on the LoRa mesh since its route came up: each one's board is known, and what goes to them by
   /// LoRa goes to it alone. For Settings › Routes.
@@ -1480,53 +1371,17 @@ class Net extends ChangeNotifier implements PeerBook {
   Future<void> loraPlugged() async {
     final board = _board;
     if (board == null) return;
-    final now = loraBoard;
-    if (now.isNotEmpty && now != LoraCarrier.usb) return;
-    if (board.off.contains(LoraCarrier.routeId)) await setRoute(LoraCarrier.routeId, true);
     final c = lora;
-    if (c == null) {
-      await setLoraBoard(LoraCarrier.usb);
-    } else if (c.state.value != CarrierState.up) {
-      await c.start();
-    }
+    final action = radioPlug(kept: loraBoard, hasRoute: c != null, up: c?.state.value == CarrierState.up);
+    if (action == RadioPlug.ignore) return;
+    if (board.off.contains(LoraCarrier.routeId)) await setRoute(LoraCarrier.routeId, true);
+    if (action == RadioPlug.attach) await setLoraBoard(LoraCarrier.usb);
+    if (action == RadioPlug.start) await c?.start();
     _note('A LoRa board was plugged in', via: LoraCarrier.routeId);
   }
 
-  /// Follows a LoRa route: each time it comes up, friends are looked for on the mesh ([_lookOnLora]); and whoever it
-  /// hears from is told to Settings.
   void _watchLora(LoraCarrier c) {
     c.heard.addListener(notifyListeners);
-    c.state.addListener(() {
-      if (c.state.value == CarrierState.up && identical(lora, c)) unawaited(_lookOnLora(c));
-      notifyListeners();
-    });
-  }
-
-  /// How many friends are looked for at once on the mesh, the most recently in touch first; and how far apart, so a
-  /// slow, shared channel isn't filled (US LongFast carries about a kilobit a second).
-  static const loraLookFor = 12;
-  static const loraLookApart = Duration(seconds: 2);
-  bool _looking = false;
-
-  /// Says [LoraCarrier.hello] to the friends most recently in touch, by LoRa alone. Each one whose app hears it answers,
-  /// and the route learns which board they're on.
-  Future<void> _lookOnLora(LoraCarrier c) async {
-    final board = _board;
-    if (board == null || _looking) return;
-    _looking = true;
-    try {
-      final used = board.used;
-      final friends = [for (final p in _peers.values) if (p.key != null && p.id != id) p]
-        ..sort((a, b) => (used[b.id]?.last.millisecondsSinceEpoch ?? 0).compareTo(used[a.id]?.last.millisecondsSinceEpoch ?? 0));
-      for (final p in friends.take(loraLookFor)) {
-        if (c.state.value != CarrierState.up || !identical(lora, c)) break;
-        if (c.nodeOf(p.id) != null) continue;
-        await board.send(p, Envelope(kind: LoraCarrier.hello), only: {LoraCarrier.routeId}).catchError((_) => const Delivery(''));
-        await Future<void>.delayed(loraLookApart);
-      }
-    } finally {
-      _looking = false;
-    }
   }
 
   Future<void> setRoute(String id, bool value) async {
@@ -1545,7 +1400,8 @@ class Net extends ChangeNotifier implements PeerBook {
     } else {
       board.off.add(id);
     }
-    _app?.set('net_off', board.off.where((r) => r != P2pCarrier.routeId && r != LanCarrier.routeId).join(','));
+    final kept = rust.networkSetRoute(id: id, on: value, disabled: board.off.toList());
+    _app?.set(kept.name, kept.value);
     if (!value) await board.setOn(id, false);
     await _apply();
     notifyListeners();
@@ -1570,7 +1426,14 @@ class Net extends ChangeNotifier implements PeerBook {
   ///
   /// [timeout]: how long the check is given; where none is, [checkRelay]'s own (eight seconds, or as much longer as Tor
   /// or the VPN is given).
-  Future<({String? problem, bool declined})> useRelay(String typed, {HubDial? connect, Duration? timeout, Future<bool> Function(String url)? confirm, Future<({bool yes, String? pass})> Function(String url, RelayCheck check)? decide, Future<bool> Function(String url)? askFirst}) async {
+  Future<({String? problem, bool declined})> useRelay(
+    String typed, {
+    HubDial? connect,
+    Duration? timeout,
+    Future<bool> Function(String url)? confirm,
+    Future<({bool yes, String? pass})> Function(String url, RelayCheck check)? decide,
+    Future<bool> Function(String url)? askFirst,
+  }) async {
     final url = relayTidy(typed);
     if (url == null) return (problem: notAddedWords(RelayNotAdded.noAddress, null, null), declined: false);
     if (url.isEmpty || url == defaultHub || isFormerDefaultHub(url)) {
@@ -1593,7 +1456,9 @@ class Net extends ChangeNotifier implements PeerBook {
     } else if (confirm != null && !await confirm(url)) {
       return (problem: null, declined: true);
     }
-    if (check.asksPass && (pass == null || pass.isEmpty) && !(_host?.isMine(url) ?? false)) return (problem: 'This relay asks for a pass phrase: whoever runs it can give it to you.', declined: false);
+    if (check.asksPass && (pass == null || pass.isEmpty) && !(_host?.isMine(url) ?? false)) {
+      return (problem: 'This relay asks for a pass phrase: whoever runs it can give it to you.', declined: false);
+    }
     _choseRelay();
     await setHub(url, relay: check.relay, pass: pass);
     return (problem: null, declined: false);
@@ -1671,11 +1536,22 @@ class Net extends ChangeNotifier implements PeerBook {
   /// theirs): the other phone shows that it came, in its own Settings › Network.
   Future<({Delivery delivery, Duration took})> test(Peer peer, {String? only}) async {
     final began = DateTime.now();
-    final d = await send(peer, Envelope(kind: 'ping'), metered: only == 'sms', only: only == null ? null : {only});
+    final d = await send(
+      peer,
+      Envelope(kind: 'ping'),
+      metered: only == 'sms',
+      only: only == null ? null : {only},
+    );
     final took = DateTime.now().difference(began);
     final who = _who(peer);
     _note(
-      d.sent ? (d.acked ? 'A test reached $who in ${took.inMilliseconds} ms' : d.handed == Handed.held ? 'A test is kept for $who, who is away' : 'A test was sent to $who') : 'A test to $who could not be sent: ${d.tried.join('; ')}',
+      d.sent
+          ? (d.acked
+                ? 'A test reached $who in ${took.inMilliseconds} ms'
+                : d.handed == Handed.held
+                ? 'A test is kept for $who, who is away'
+                : 'A test was sent to $who')
+          : 'A test to $who could not be sent: ${d.tried.join('; ')}',
       via: d.via,
     );
     return (delivery: d, took: took);

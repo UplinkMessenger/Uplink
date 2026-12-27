@@ -186,7 +186,7 @@ void main() {
       _found();
       await open(tester, AppState()..set(Net.directName, 'on'));
       expect(Net.instance.ledger, isNotNull);
-      expect(Net.instance.board!.log, same(Net.instance.ledger));
+      expect(Net.instance.board!.log, isNull);
       expect(find.textContaining('compare what went between them, over direct links'), findsOneWidget);
       expect(_words(tester, 'relay-checked'), ['Not checked yet', 'Of Uplink\'s relay, over direct links with your friends\' devices.']);
       expect(find.byKey(const ValueKey('relay-matched')), findsNothing);

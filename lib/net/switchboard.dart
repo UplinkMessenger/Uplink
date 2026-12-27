@@ -11,6 +11,9 @@ import 'package:uplink_routes/carrier.dart';
 import '../app_core.dart';
 import 'hub_carrier.dart';
 
+/// This route is registered and reached in the core. The adapter links it to the device.
+abstract interface class CoreCarrier {}
+
 /// What became of something sent.
 class Delivery {
   const Delivery(this.id, {this.via, this.handed, this.acked = false, this.tried = const []});
@@ -211,7 +214,7 @@ class Switchboard {
   Future<bool> _keepSecret(String name, String value) => _writing = () async {
         try {
           await _store!.write(name, value);
-          _secrets = value;
+          if (name == 'fs_prekeys') _secrets = value;
           return true;
         } catch (_) {
           return false;
@@ -320,6 +323,7 @@ class Switchboard {
   }
 
   void _sayRoute(Carrier c) {
+    if (c is CoreCarrier) return;
     final t = c.traits;
     unawaited(_core.routeIs((
       id: c.id,
@@ -484,7 +488,7 @@ class Switchboard {
 
   List<RouteTo> _reaching(String who) => [
         for (final c in _carriers.values)
-          if (!_ownLink(c))
+          if (c is! CoreCarrier && !_ownLink(c))
             if (_peer(who, c) case final peer when c.reaches(peer)) (id: c.id, linked: c is LiveLinks && (c as LiveLinks).linked(peer)),
       ];
 

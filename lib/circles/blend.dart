@@ -38,13 +38,13 @@ import '../invites/link_relay.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../voice/voice.dart';
 import 'circle.dart';
-import '../site.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// At most this many circles share one blend, the host among them.
 const blendCirclesMax = 8;
 
 /// The id a guest circle has in its blend: a few bytes of the hash of the secret the host made for it.
-String blendIdOf(String secret) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-blend id|$secret')).sublist(0, 6));
+String blendIdOf(String secret) => core.blendIdentity(secret);
 
 /// The place of the host circle in a blend's tags and moderators.
 const blendHostId = 'h';
@@ -84,10 +84,10 @@ class BlendCircle {
   bool get pending => joined == 0;
 
   /// Whether nobody took the invite up in [blendInviteLasts], at [now] (ms).
-  bool lapsed(int now) => pending && made > 0 && now - made > blendInviteLasts.inMilliseconds;
+  bool lapsed(int now) => core.blendInviteAge(made: made, joined: joined, now: now).lapsed;
 
   /// The days left before it lapses, at [now], to the nearest: 7 as it is made, 0 on its last half day.
-  int daysLeft(int now) => made <= 0 ? blendInviteLasts.inDays : ((made + blendInviteLasts.inMilliseconds - now) / Duration.millisecondsPerDay).round().clamp(0, blendInviteLasts.inDays);
+  int daysLeft(int now) => core.blendInviteAge(made: made, joined: joined, now: now).left;
 
   Map<String, Object> toJson() =>
       {'x': secret, if (name.isNotEmpty) 'n': name, 'h': hue, if (owner.isNotEmpty) 'o': owner, if (joined > 0) 'j': joined, if (mods.isNotEmpty) 'm': mods, if (made > 0) 't': made, if (to.isNotEmpty) 'to': to};
@@ -146,10 +146,14 @@ class BlendHost {
   static BlendHost? fromJson(Object? j) {
     if (j is! Map || j['e'] is! int || (j['e'] as int) < 1 || !_isHex(j['k'], 64)) return null;
     final seen = <String>{};
+    BlendCircle? first(Object? row) {
+      final c = BlendCircle.fromJson(row);
+      return c != null && seen.add(c.secret) ? c : null;
+    }
     return BlendHost(
       epoch: j['e'] as int,
       key: j['k'] as String,
-      circles: [for (final c in (j['c'] is List ? j['c'] as List : const []).take(blendCirclesMax - 1)) if (BlendCircle.fromJson(c) case final x? when seen.add(x.secret)) x],
+      circles: [for (final c in (j['c'] is List ? j['c'] as List : const []).take(blendCirclesMax - 1)) ?first(c)],
     );
   }
 
@@ -235,85 +239,27 @@ class BlendInvite {
   String get id => blendIdOf(secret);
 
   /// Whether nobody took it up in [blendInviteLasts], at [now] (ms): the host has taken it back, or is about to.
-  bool lapsed(int now) => made > 0 && now - made > blendInviteLasts.inMilliseconds;
+  bool lapsed(int now) => core.blendInviteAge(made: made, joined: 0, now: now).lapsed;
 
-  static String _clean(String w) => w.replaceAll('\u0000', ' ').trim();
-
-  /// The link (satellite.im/join/#b.…): the code is after the #, which a browser never sends to any server. Made while the
-  /// app uses another relay, it names that relay too (lib/invites/link_relay.dart).
-  String get link {
-    final words = utf8.encode([kind == SpaceKind.voice ? '' : kind.wire, hostHue, _clean(hostName), _clean(name)].join('\u0000'));
-    final at = made ~/ 1000;
-    final bytes = <int>[2, ...NetCrypto.unhex(seed), ...NetCrypto.unhex(secret), ...NetCrypto.unhex(hostOwner), (at >> 24) & 0xff, (at >> 16) & 0xff, (at >> 8) & 0xff, at & 0xff, ...words];
-    return LinkRelay.mark('$siteUrl/join/#b.${base64Url.encode(bytes).replaceAll('=', '')}');
-  }
+  String get link => core.blendLinkMake((
+    seed: seed, secret: secret, owner: hostOwner, hostName: hostName, hostHue: hostHue,
+    name: name, kind: core.SpaceKind.values.byName(kind.name), made: made,
+  ), LinkRelay.here?.call());
 
   /// What goes with the link by a text or the share sheet.
   String get words => '$hostName invites your circle into $name, a blend on Uplink: $link';
 
-  /// Where a blend's invite link starts in [text], under satellite.im or under gogho.st (a link from before the
-  /// move); -1 where there is none.
-  static int _linkAt(String text) => _linkStart.firstMatch(text)?.start ?? -1;
-  static final _linkStart = RegExp('https://$linkHostPattern/join/#b\\.');
-
-  /// Whether [text] holds a blend's invite: its link, or its code alone.
   static bool isIn(String? text) => text != null && parse(text) != null;
+  static String? linkIn(String? text) => text == null ? null : core.blendLinkIn(text);
 
-  /// The first blend's invite link in [text], as it is written there (with the relay it names, where it names one);
-  /// null where there is none. Cheap where there is none: every link in every message is asked.
-  static String? linkIn(String? text) {
-    if (text == null) return null;
-    final at = _linkAt(text);
-    if (at < 0) return null;
-    var link = text.substring(at).split(RegExp(r'\s')).first;
-    // Without what ends a sentence after it.
-    while (link.isNotEmpty && '.,;:!?)\'"'.contains(link[link.length - 1])) {
-      link = link.substring(0, link.length - 1);
-    }
-    return parse(link) == null ? null : link;
-  }
-
-  /// The invite in [text] (its link alone or among other words, or the code after its #); null where there is none.
   static BlendInvite? parse(String text) {
-    // The link among other words (an invite's text, a message): from its start to the first space after it.
-    var t = text.trim();
-    final at = _linkAt(t);
-    if (at >= 0) t = t.substring(at).split(RegExp(r'\s')).first;
-    final link = LinkRelay.split(t).link;
-    final hash = link.contains('#') ? link.substring(link.indexOf('#') + 1) : link;
-    final m = RegExp(r'^b\.([A-Za-z0-9_-]{40,})$').firstMatch(hash) ?? RegExp(r'b\.([A-Za-z0-9_-]{40,})').firstMatch(hash);
-    if (m == null) return null;
-    try {
-      final bytes = base64Url.decode(base64Url.normalize(m.group(1)!));
-      String words(Object? w, String or) => w is String && w.trim().isNotEmpty ? (w.trim().length > 100 ? w.trim().substring(0, 100) : w.trim()) : or;
-      String hueOf(Object? h) => h is String && circleHues.contains(h) ? h : 'indigo';
-      if (bytes.isNotEmpty && bytes[0] == 0x7b) {
-        // As 0.12.63 wrote it.
-        final j = jsonDecode(utf8.decode(bytes));
-        if (j is! Map || !_isHex(j['s'], 64) || !_isHex(j['x'], 64) || j['o'] is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(j['o'] as String)) return null;
-        return BlendInvite(seed: j['s'] as String, secret: j['x'] as String, hostOwner: j['o'] as String, hostName: words(j['hn'], 'Circle'), hostHue: hueOf(j['hh']), name: words(j['n'], 'Blend'), kind: SpaceKind.of(j['k']));
-      }
-      if (bytes.length < 102 || bytes[0] != 2) return null;
-      final owner = NetCrypto.hex(bytes.sublist(65, 98));
-      if (!RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(owner)) return null;
-      final made = (bytes[98] << 24) | (bytes[99] << 16) | (bytes[100] << 8) | bytes[101];
-      final said = utf8.decode(bytes.sublist(102), allowMalformed: true).split('\u0000');
-      String part(int i) => i < said.length ? said[i] : '';
-      return BlendInvite(
-        seed: NetCrypto.hex(bytes.sublist(1, 33)),
-        secret: NetCrypto.hex(bytes.sublist(33, 65)),
-        hostOwner: owner,
-        hostName: words(part(2), 'Circle'),
-        hostHue: hueOf(part(1)),
-        name: words(part(3), 'Blend'),
-        kind: SpaceKind.of(part(0).isEmpty ? null : part(0)),
-        made: made * 1000,
-      );
-    } catch (_) {
-      return null;
-    }
+    final it = core.blendLinkRead(text);
+    if (it == null) return null;
+    return BlendInvite(
+      seed: it.seed, secret: it.secret, hostOwner: it.owner, hostName: it.hostName, hostHue: it.hostHue,
+      name: it.name, kind: SpaceKind.values.byName(it.kind.name), made: it.made,
+    );
   }
-
 }
 
 /// A blend's invite offered to this device and not yet answered: a friend sent it in the app (CircleBlends.sendInvite),
@@ -429,82 +375,6 @@ class BlendRoster {
   BlendMember? member(String id) => members.where((m) => m.id == id).firstOrNull;
   BlendMember get host => members.first;
 
-  /// What it says, written out: the same list is the same words on every device.
-  static String body({required String seed, required int epoch, required int at, required List<BlendMember> members, required Map<String, String> boxes, int version = 0}) => jsonEncode({
-        's': seed,
-        'e': epoch,
-        'at': at,
-        if (version > 0) 'v': version,
-        'c': [for (final m in members) m.toJson()],
-        'x': Map.fromEntries(boxes.entries.toList()..sort((a, b) => a.key.compareTo(b.key))),
-      });
-
-  /// The bytes its signature covers.
-  List<int> get signed => utf8.encode('ghost-blend roster v1|$raw|${by ?? ''}|${byKey ?? ''}|${grant ?? ''}');
-
-  /// The list for the host's record [host] of the space [seed], the host circle being [hostTag] moderated by [hostMods],
-  /// signed by [signerId] ([publicKey], [sign]) with the owner's [grant] where they are an admin.
-  static Future<BlendRoster> make({
-    required String seed,
-    required BlendHost host,
-    required BlendTag hostTag,
-    required List<String> hostMods,
-    required String signerId,
-    required Uint8List publicKey,
-    required Future<Uint8List> Function(List<int>) sign,
-    String? grant,
-    int? at,
-    int version = 0,
-  }) async {
-    final when = at ?? DateTime.now().millisecondsSinceEpoch;
-    final members = [
-      BlendMember(id: blendHostId, name: hostTag.name, hue: hostTag.hue, mods: hostMods),
-      for (final c in host.joined) BlendMember(id: c.id, name: c.name.isEmpty ? 'Circle' : c.name, hue: c.hue, mods: c.mods, joined: c.joined),
-    ];
-    final key = NetCrypto.unhex(host.key);
-    final boxes = {for (final c in host.circles) c.id: box(seed, host.epoch, c.secret, key)};
-    final raw = body(seed: seed, epoch: host.epoch, at: when, members: members, boxes: boxes, version: version);
-    final unsigned = BlendRoster(seed: seed, epoch: host.epoch, at: when, members: members, boxes: boxes, raw: raw, by: signerId, byKey: NetCrypto.hex(publicKey), grant: grant, version: version);
-    final s = await sign(unsigned.signed);
-    return BlendRoster(seed: seed, epoch: host.epoch, at: when, members: members, boxes: boxes, raw: raw, by: signerId, byKey: NetCrypto.hex(publicKey), grant: grant, sig: NetCrypto.hex(s), version: version);
-  }
-
-  /// Whether it is the host's, for a host circle whose owner key is [hostOwner]: signed by the key it names, which is
-  /// the owner's or an admin's the owner granted.
-  bool trustedFor(String hostOwner) {
-    final by = this.by, key = byKey, sig = this.sig;
-    if (hostOwner.isEmpty || by == null || key == null || sig == null) return false;
-    try {
-      final k = NetCrypto.unhex(key);
-      if (NetCrypto.idOf(k) != by || !NetCrypto.verify(k, signed, NetCrypto.unhex(sig))) return false;
-      final ownerId = NetCrypto.idOf(NetCrypto.unhex(hostOwner));
-      if (by == ownerId) return true;
-      final g = grant;
-      return g != null && NetCrypto.verifyOnce(NetCrypto.unhex(hostOwner), utf8.encode('ghost-circle admin|$hostOwner|$by'), NetCrypto.unhex(g));
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// The key for the guest circle whose secret is [secret], opened from its box; null where it has none here.
-  Uint8List? keyFor(String secret) {
-    final b = boxes[blendIdOf(secret)];
-    return b == null ? null : unbox(seed, epoch, secret, b);
-  }
-
-  static Uint8List _boxKey(String seed, int epoch, String secret) => NetCrypto.hkdf(salt: NetCrypto.unhex(secret), ikm: utf8.encode('ghost-blend box'), info: utf8.encode('ghost-blend box v1|$seed|$epoch'));
-  static Uint8List _boxBound(String seed, int epoch, String secret) => Uint8List.fromList(utf8.encode('$seed|$epoch|${blendIdOf(secret)}'));
-
-  /// [key] sealed for the circle whose secret is [secret], in hex.
-  static String box(String seed, int epoch, String secret, List<int> key) => NetCrypto.hex(NetCrypto.sealBound(_boxKey(seed, epoch, secret), _boxBound(seed, epoch, secret), key));
-
-  /// A key opened from [box]; null where it doesn't open under [secret].
-  static Uint8List? unbox(String seed, int epoch, String secret, String box) {
-    if (!_isHex(box, box.length) || box.length < (12 + 16 + 32) * 2) return null;
-    final clear = NetCrypto.openBound(_boxKey(seed, epoch, secret), _boxBound(seed, epoch, secret), NetCrypto.unhex(box));
-    return clear == null || clear.length != 32 ? null : clear;
-  }
-
   Map<String, Object?> toJson() => {'b': raw, 'by': by, 'k': byKey, 'g': ?grant, 's': sig};
 
   static BlendRoster? fromJson(Object? j) {
@@ -535,14 +405,6 @@ class BlendRoster {
       sig: j['s'] as String?,
       version: b['v'] is int && (b['v'] as int) > 0 ? b['v'] as int : 0,
     );
-  }
-
-  /// Whether [other] is newer than this: a higher epoch; or the same, made from a newer manifest where both say which;
-  /// or the same again, with a later time.
-  bool olderThan(BlendRoster other) {
-    if (other.epoch != epoch) return other.epoch > epoch;
-    if (version > 0 && other.version > 0 && other.version != version) return other.version > version;
-    return other.at > at;
   }
 }
 
@@ -576,8 +438,7 @@ class BlendKeys {
   /// The seed of each blend a key came for.
   Stream<String> get taken => _taken.stream;
 
-  static final _magic = utf8.encode('GB1');
-  static const _head = 7;
+  void Function(String seed)? onSettled;
 
   /// The newest epoch held for [seed]; 0 for none.
   int newest(String seed) {
@@ -607,6 +468,7 @@ class BlendKeys {
   /// clears it (HangoutRoom does, once in its room).
   bool settled(String seed) {
     if (!_settled.remove(seed)) return false;
+    onSettled?.call(seed);
     onChange?.call();
     return true;
   }
@@ -660,40 +522,39 @@ class BlendKeys {
     _newestAt.remove(seed);
   }
 
-  static Uint8List _keyFor(List<int> blendKey, List<int> base, String purpose, int epoch) => NetCrypto.hkdf(salt: blendKey, ikm: base, info: utf8.encode('ghost-blend v1|$purpose|$epoch'));
-  static Uint8List _bound(List<int> head, String purpose) => Uint8List.fromList([...head, ...utf8.encode('|$purpose')]);
-
-  /// [clear] sealed under [seed]'s newest key, from [base] (the space's own key for the room) and [purpose]; null where
-  /// no key is held yet.
-  Uint8List? seal(String seed, List<int> base, String purpose, List<int> clear) {
-    final epoch = newest(seed);
-    final key = _keys[seed]?[epoch];
-    if (key == null) return null;
-    final head = Uint8List(_head)
-      ..setAll(0, _magic)
-      ..buffer.asByteData().setUint32(3, epoch);
-    return Uint8List.fromList([...head, ...NetCrypto.sealBound(_keyFor(key, base, purpose, epoch), _bound(head, purpose), clear)]);
-  }
-
-  /// [bytes] opened for [seed]: under the key of the epoch it names, where held ([unknown] where not: it should ask).
-  /// Anything not sealed this way is opened with [base] alone and marked [plain]: only the blend's own words (its list,
-  /// a circle saying it came or went, asking for the list) are taken so, since whoever holds the seed can seal them.
-  ({Uint8List? clear, bool unknown, bool stale, bool plain}) open(String seed, List<int> base, String purpose, List<int> bytes) {
-    final b = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
-    var unknown = false;
-    if (b.length > _head + 28 && b[0] == _magic[0] && b[1] == _magic[1] && b[2] == _magic[2]) {
-      final epoch = ByteData.sublistView(b, 3, 7).getUint32(0);
-      final key = _keys[seed]?[epoch];
-      if (key != null) {
-        final clear = NetCrypto.openBound(_keyFor(key, base, purpose, epoch), _bound(b.sublist(0, _head), purpose), Uint8List.sublistView(b, _head));
-        if (clear != null) return (clear: clear, unknown: false, stale: stale(seed, epoch), plain: false);
-      } else {
-        unknown = epoch > newest(seed);
+  /// The room and player both need to see the new keys before their listeners run.
+  void show(Object? data, Map<String, int> learned) {
+    final latest = BlendKeys()..load(data);
+    final changed = <String>{};
+    final replaced = <String>{};
+    for (final entry in latest._keys.entries) {
+      final seed = entry.key;
+      _newestAt[seed] = learned[seed] ?? 0;
+      for (final e in entry.value.entries) {
+        final old = _keys[seed]?[e.key];
+        if (old == null || !_same(old, e.value)) {
+          changed.add(seed);
+          if (old != null) replaced.add(seed);
+        }
       }
     }
-    final clear = NetCrypto.open(base, b);
-    return (clear: clear, unknown: clear == null && unknown, stale: false, plain: clear != null);
+    _keys..clear()..addAll(latest._keys);
+    _newestAt.removeWhere((seed, _) => !_keys.containsKey(seed));
+    _settled..clear()..addAll(latest._settled);
+    replaced.forEach(_replaced.add);
+    changed.forEach(_taken.add);
   }
+
+  static const _purposes = {'space': core.CirclePurpose.space, 'files': core.CirclePurpose.files, 'web member': core.CirclePurpose.webMember, 'call': core.CirclePurpose.call};
+  static Uint8List _bytes(List<int> it) => it is Uint8List ? it : Uint8List.fromList(it);
+
+  String _of(String seed) => jsonEncode({seed: {for (final e in _keys[seed]?.entries ?? const <MapEntry<int, Uint8List>>[]) '${e.key}': NetCrypto.hex(e.value)}});
+
+  Uint8List? seal(String seed, List<int> base, String purpose, List<int> clear) =>
+      core.blendSeal(keys: _of(seed), seed: seed, base: _bytes(base), purpose: _purposes[purpose]!, clear: _bytes(clear));
+
+  ({Uint8List? clear, bool unknown, bool stale, bool plain}) open(String seed, List<int> base, String purpose, List<int> bytes) =>
+      core.blendOpen(keys: _of(seed), seed: seed, base: _bytes(base), purpose: _purposes[purpose]!, sealed: _bytes(bytes), now: clock(), newestAt: _newestAt[seed] ?? 0);
 
   /// Whether what is sealed under [epoch] of [seed] is too old to take: older than the newest, past the grace.
   bool stale(String seed, int epoch) {

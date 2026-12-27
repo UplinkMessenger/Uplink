@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -179,32 +180,21 @@ typedef MemberGroup = ({String id, String title, List<CirclePerson> people});
 /// Online people appear under their highest role. Everyone offline shares the last section.
 /// Each section is alphabetical, including the owner among the admins.
 List<MemberGroup> circleMemberGroups(List<CirclePerson> people) {
-  final admins = <CirclePerson>[], members = <CirclePerson>[], offline = <CirclePerson>[];
-  final roles = <String, List<CirclePerson>>{};
-  for (final p in people) {
-    if (!p.here) {
-      offline.add(p);
-    } else if (p.admin || p.owner) {
-      admins.add(p);
-    } else if (p.roleName case final name?) {
-      (roles[p.roleId ?? name] ??= []).add(p);
-    } else {
-      members.add(p);
-    }
-  }
-  MemberGroup group(String id, String title, List<CirclePerson> who) {
-    who.sort((a, b) {
-      final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      return order != 0 ? order : a.id.compareTo(b.id);
-    });
-    return (id: id, title: title, people: who);
-  }
-
+  final groups = core.circleMemberGroups([
+    for (final p in people) (id: p.id, name: p.name, here: p.here, admin: p.owner || p.admin, role: p.roleId ?? p.roleName),
+  ]);
   return [
-    if (admins.isNotEmpty) group('admins', 'Admins'.t, admins),
-    for (final e in roles.entries) group('role-${e.key}', e.value.first.roleName!, e.value),
-    if (members.isNotEmpty) group('members', 'Members'.t, members),
-    if (offline.isNotEmpty) group('offline', 'Offline'.t, offline),
+    for (final g in groups)
+      (
+        id: g.id,
+        title: switch (g.id) {
+          'admins' => 'Admins'.t,
+          'members' => 'Members'.t,
+          'offline' => 'Offline'.t,
+          _ => people[g.rows.first].roleName ?? '',
+        },
+        people: [for (final i in g.rows) people[i]],
+      ),
   ];
 }
 

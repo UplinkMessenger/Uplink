@@ -859,6 +859,9 @@ class HangoutRoom extends ChangeNotifier {
   /// [poll]'s answers counted, each person once across their devices.
   PollTally tally(HangoutMessage poll) => _tally(poll, _said[poll.id]?.votes ?? const []);
 
+  String get pollPerson => _state.person;
+  List<core.RoomVote> votesOn(HangoutMessage poll) => _said[poll.id]?.votes ?? const [];
+
   /// Only current participants' timely votes count.
   PollTally gatheringTally(HangoutMessage poll, int now, bool Function(String) eligible) => _tally(poll, [
     for (final it in _said[poll.id]?.votes ?? const <core.RoomVote>[])

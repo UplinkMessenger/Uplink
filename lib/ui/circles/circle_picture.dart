@@ -195,9 +195,6 @@ Future<Map<String, Object?>> _upload(Circle c, OutgoingFile out, {FileSource? so
   }
 }
 
-Future<bool> _change(Circle c, {String? picture, Map<String, Object?>? pictureFile, String? banner, Map<String, Object?>? bannerFile}) =>
-    Circles.instance.edit(c, picture: picture, pictureFile: pictureFile, banner: banner, bannerFile: bannerFile);
-
 /// Why [c] couldn't be changed, as far as this device can tell: its role here doesn't sign the circle, or the circle
 /// holds as much as one packet carries.
 String _whyNot(Circle c) => Circles.instance.can(c, CirclePerm.circle)
@@ -244,9 +241,10 @@ Future<Map<String, Object?>?> _sendCut(Circle c, CirclePick pick, String name, C
 Future<bool> sendCirclePicture(BuildContext context, Circle c, CirclePick pick, {bool quiet = false, CircleFileUp? up, CircleChange? change}) async {
   String? failed;
   final file = await _sendCut(c, pick, 'picture', up ?? _up, (w) => failed = w);
-  final set = change ?? _change;
   // In the lighter stand-in where the circle's manifest has no room for the other: its full copy is what is drawn large.
-  final ok = await set(c, picture: pick.small, pictureFile: file) || (pick.lighter != null && await set(c, picture: pick.lighter, pictureFile: file));
+  final ok = change == null
+      ? await Circles.instance.picture(c, banner: false, small: pick.small, lighter: pick.lighter, file: file)
+      : await change(c, picture: pick.small, pictureFile: file) || (pick.lighter != null && await change(c, picture: pick.lighter, pictureFile: file));
   if (quiet || !context.mounted) return ok;
   if (!ok) {
     _say(context, 'The picture couldn\'t be set: {why}.'.tf({'why': _whyNot(c)}));
@@ -276,8 +274,9 @@ Future<bool> chooseCircleBanner(BuildContext context, Circle c, {Future<List<Str
   _say(context, 'Uploading the banner…'.t, wrong: false);
   String? failed;
   final file = await _sendCut(c, pick, 'banner', up ?? _up, (w) => failed = w);
-  final set = change ?? _change;
-  final ok = await set(c, banner: pick.small, bannerFile: file) || (pick.lighter != null && await set(c, banner: pick.lighter, bannerFile: file));
+  final ok = change == null
+      ? await Circles.instance.picture(c, banner: true, small: pick.small, lighter: pick.lighter, file: file)
+      : await change(c, banner: pick.small, bannerFile: file) || (pick.lighter != null && await change(c, banner: pick.lighter, bannerFile: file));
   if (!context.mounted) return ok;
   if (!ok) {
     _say(context, 'The banner couldn\'t be set: {why}.'.tf({'why': _whyNot(c)}));

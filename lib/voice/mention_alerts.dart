@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import '../circles/circles.dart';
 import 'hangout.dart';
@@ -50,20 +51,21 @@ class MentionAlerts {
 
   /// [fresh] came into [room]'s chat; [readAt] is when its space was last read (ms).
   void heard(HangoutRoom room, List<HangoutMessage> fresh, {required int readAt, String Function(String id)? nameOf}) {
-    if (!on()) return;
     final c = room.channel;
-    if (showing == c.seed && inFront()) return;
-    final mine = [for (final m in fresh) if (m.from != room.me && m.at > readAt && room.mentionsMe(m)) m];
-    if (mine.isEmpty) return;
-    final m = mine.reduce((a, b) => a.at >= b.at ? a : b);
-    final who = m.name.isNotEmpty ? m.name : (nameOf?.call(m.from) ?? 'Someone');
-    final circle = Circles.instance.circleOf(c);
-    notify(MentionAlert(
-      key: keyOf(c),
-      where: circle?.name ?? 'Spaces',
-      title: '$who in #${c.name}',
-      body: m.text.isNotEmpty ? m.text : (m.summary.isNotEmpty ? m.summary : 'Mentioned you'),
-    ));
+    final it = rust.spaceMentionAlert(
+      on: on(),
+      showing: showing == c.seed && inFront(),
+      room: c.room,
+      space: c.name,
+      circle: Circles.instance.circleOf(c)?.name,
+      me: room.me,
+      readAt: readAt,
+      fresh: [
+        for (final m in fresh)
+          (author: m.from, name: m.name.isNotEmpty ? m.name : nameOf?.call(m.from) ?? '', at: m.at, text: m.text, summary: m.summary, mentionsMe: room.mentionsMe(m)),
+      ],
+    );
+    if (it != null) notify(MentionAlert(key: it.key, where: it.place, title: it.title, body: it.body));
   }
 
   /// [c] was read: its notification goes.

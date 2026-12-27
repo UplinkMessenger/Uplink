@@ -16,6 +16,8 @@ import 'package:uplink_crypto/stores.dart' show FsStore, MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/kept_files.dart';
 import 'package:ghost_messaging/net/ledger.dart';
+import '../support/release/ledger.dart' show LedgerSent;
+import '../support/release/p2p.dart' show P2pDevice;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/card.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
@@ -249,7 +251,7 @@ void main() {
     expect([card.account, card.device, card.nodeId], [me.id, app.choice('hub_device', ''), p2p.nodeId]);
     expect(card, p2p.card, reason: 'signed through the phone, whose key it is');
     // A phone's policy: the node is not started for any of this.
-    expect([p2p.policy.stayUp, node.starts], [false, 0]);
+    expect([p2p.computer, node.starts], [false, 0]);
 
     // The people the routes reach are four; the friends are two. Only they were told anything, and by the relay's
     // route alone.
@@ -614,19 +616,19 @@ void main() {
     await Net.instance.start(app, carriers: [hub]);
     final ledger = Net.instance.ledger!;
     await _until(() => ledger.loaded && Net.instance.p2p!.loaded, 'read');
-    expect([Net.instance.board!.log, Net.instance.check], [same(ledger), isNotNull]);
+    expect([Net.instance.board!.log, Net.instance.check], [isNull, isNotNull]);
     // To a friend: listed. To someone who has only asked: not.
     final toSam = Envelope(kind: 'words', body: {'t': 'hi'}), toAsker = Envelope(kind: 'words', body: {'t': 'hi'});
     await Net.instance.send(Net.instance.byId(sam.id)!, toSam, only: {'hub'});
     await Net.instance.send(Net.instance.byId(asker.id)!, toAsker, only: {'hub'});
-    expect([for (final x in ledger.sentTo(sam.id)) [x.id, x.via]], [[toSam.id, 'hub']]);
-    expect(ledger.sentTo(asker.id), isEmpty);
+    expect([for (final x in await ledger.sentTo(sam.id)) [x.id, x.via]], [[toSam.id, 'hub']]);
+    expect(await ledger.sentTo(asker.id), isEmpty);
     // The records change (the asker said yes), read again: listed from now, as the records say now.
     buddies[1]['s'] = 'yes';
     await Net.instance.refresh();
     final again = Envelope(kind: 'words', body: {'t': 'hi again'});
     await Net.instance.send(Net.instance.byId(asker.id)!, again, only: {'hub'});
-    expect([for (final x in ledger.sentTo(asker.id)) x.id], [again.id]);
+    expect([for (final x in await ledger.sentTo(asker.id)) x.id], [again.id]);
     await ledger.flush();
     expect([for (final name in [Ledger.indexName, Ledger.bookName(sam.id), Ledger.bookName(asker.id)]) await files.read(name)], everyElement(isNotEmpty));
     expect(await files.read(Ledger.bookName(sam.id)), isNot(contains('hi')), reason: 'no words');
@@ -637,7 +639,7 @@ void main() {
     app.set('acct_address', '0x52908400098527886E0F7030069857D2E4169EE7');
     await account.check();
     expect(folder.listSync(), isEmpty);
-    expect(ledger.sentTo(sam.id), isEmpty);
+    expect(await ledger.sentTo(sam.id), isEmpty);
   });
 
   test('where no routes were ever set up, signing out still deletes what the direct network kept', () async {
@@ -705,7 +707,7 @@ void main() {
     expect([made, app.choice(Net.directName, ''), app.choice('net_off', ''), Net.instance.board!.off], [1, 'on', '', isEmpty]);
     expect(Net.instance.board!.carriers.map((c) => c.id), ['hub', 'p2p', 'sms'], reason: 'after the relay\'s, as ever');
     expect(Net.instance.friends.map((p) => p.id), unorderedEquals([sam.id, nell.id]));
-    expect([Net.instance.ledger, Net.instance.check, Net.instance.board!.log], [isNotNull, isNotNull, same(Net.instance.ledger)]);
+    expect([Net.instance.ledger, Net.instance.check, Net.instance.board!.log], [isNotNull, isNotNull, isNull]);
     await _until(() => p2p.loaded && p2p.card != null && hub.to.length >= 2, 'read, and the friends told');
     expect([p2p.on, p2p.carrier.state.value], [true, CarrierState.up]);
     // A friend's device: its card taken, it let in, and a link made for a send (a phone's node comes up for it).
@@ -943,4 +945,25 @@ class _Gone implements AccountRelay {
   String get hubId => '';
   @override
   Future<Map<String, dynamic>> ask(Map<String, Object?> what) async => {'known': false};
+}
+
+/// Read exactly what the new peer kept, using the earlier app's reader.
+extension on CoreLedger {
+  Future<List<LedgerSent>> sentTo(String account) async {
+    await flush();
+    final raw = await store.read(Ledger.bookName(account));
+    if (raw == null || raw.isEmpty) return const [];
+    final rows = (jsonDecode(raw) as Map)['s'] as List? ?? const [];
+    return rows.map(LedgerSent.fromJson).whereType<LedgerSent>().toList();
+  }
+}
+
+/// Read the saved cards with the previous app's decoder.
+extension on DirectNode {
+  List<P2pDevice> devicesOf(String account) {
+    final raw = keptForTest[P2p.cardsName];
+    if (raw == null || raw.isEmpty) return const [];
+    final kept = (jsonDecode(raw) as Map)[account] as List? ?? const [];
+    return [for (final d in kept) ?P2pDevice.fromJson(d, now: DateTime.now().millisecondsSinceEpoch, known: true)];
+  }
 }

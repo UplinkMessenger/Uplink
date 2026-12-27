@@ -39,6 +39,43 @@ class _Book implements PeerBook {
   Iterable<Peer> get people => peers.values;
 }
 
+/// Each reader has a switchboard of its own and the same in-memory file.
+class _Routes {
+  _Routes({required MemoryFsStore store, required String me, required DateTime Function() now}) {
+    board = Switchboard(me: me, peers: _Book({}), now: now);
+    kept = RoutesKept(store: store, host: board.core);
+    writes = kept.read();
+    addTearDown(() async {
+      kept.dispose();
+      await board.dispose();
+    });
+  }
+
+  late final Switchboard board;
+  late final RoutesKept kept;
+  late Future<void> writes;
+  Future<Map<String, RouteUse>> read() async {
+    await writes;
+    await board.core.running.settled;
+    return board.used;
+  }
+
+  void changed(Map<String, RouteUse> Function() now) {
+    final snapshot = now();
+    writes = writes.then((_) => board.seedUsed(snapshot));
+  }
+
+  Future<void> flush() async {
+    await writes;
+    await kept.flush();
+  }
+
+  Future<void> wipe() async {
+    await writes;
+    await kept.wipe();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -49,7 +86,7 @@ void main() {
   group('what is kept', () {
     test('each person\'s routes and times, read back the longest quiet first; written a moment after a change, once', () async {
       final store = MemoryFsStore();
-      final kept = RoutesKept(store: store, me: me.id, now: () => now, after: const Duration(milliseconds: 20));
+      final kept = _Routes(store: store, me: me.id, now: () => now);
       var used = {
         sam.id: RouteUse(sentBy: 'hub', sentAt: ago(const Duration(minutes: 5)), cameBy: 'lan', cameAt: ago(const Duration(minutes: 2))),
         nell.id: RouteUse(cameBy: 'sms', cameAt: ago(const Duration(hours: 30))),
@@ -62,7 +99,7 @@ void main() {
       expect(store.writes, 1, reason: 'many changes, one write; and nothing more to write');
       final text = store.kept[RoutesKept.name]!;
       expect(text, isNot(anyOf(contains('text'), contains('@'))), reason: 'names of installs, names of routes and times: nothing else');
-      final back = await RoutesKept(store: store, me: me.id, now: () => now).read();
+      final back = await _Routes(store: store, me: me.id, now: () => now).read();
       expect(back.keys, [nell.id, sam.id], reason: 'the longest quiet first, as the switchboard keeps them');
       expect([back[sam.id]!.sentBy, back[sam.id]!.cameBy, back[sam.id]!.sentAt, back[sam.id]!.cameAt], ['hub', 'lan', ago(const Duration(minutes: 5)).toLocal(), ago(const Duration(minutes: 2)).toLocal()]);
       expect([back[nell.id]!.sentBy, back[nell.id]!.cameBy], [null, 'sms']);
@@ -71,26 +108,26 @@ void main() {
       kept.changed(() => used);
       await kept.flush();
       expect(store.writes, 2);
-      expect((await RoutesKept(store: store, me: me.id, now: () => now).read()).keys, [nell.id, sam.id, zed.id]);
+      expect((await _Routes(store: store, me: me.id, now: () => now).read()).keys, [nell.id, sam.id, zed.id]);
     });
 
     test('another account\'s is not read; someone not sent to or heard from in a week is left out; what is no such file is nothing', () async {
       final store = MemoryFsStore();
-      final kept = RoutesKept(store: store, me: me.id, now: () => now);
+      final kept = _Routes(store: store, me: me.id, now: () => now);
       kept.changed(() => {
             sam.id: RouteUse(sentBy: 'hub', sentAt: ago(const Duration(days: 6))),
             nell.id: RouteUse(sentBy: 'hub', sentAt: ago(const Duration(days: 8))),
           });
       await kept.flush();
-      expect((await RoutesKept(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
+      expect((await _Routes(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
       expect(jsonDecode(store.kept[RoutesKept.name]!)['u'], hasLength(1), reason: 'and is not written again either');
       // Read a day later, Sam's is a week old too.
-      expect(await RoutesKept(store: store, me: me.id, now: () => now.add(const Duration(days: 2))).read(), isEmpty);
+      expect(await _Routes(store: store, me: me.id, now: () => now.add(const Duration(days: 2))).read(), isEmpty);
       // Signed in as someone else on this device: nothing of the account before.
-      expect(await RoutesKept(store: store, me: sam.id, now: () => now).read(), isEmpty);
+      expect(await _Routes(store: store, me: sam.id, now: () => now).read(), isEmpty);
       for (final junk in ['', 'not json', '[]', '{"v":2}', jsonEncode({'v': 1, 'me': me.id, 'u': 'x'})]) {
         store.kept[RoutesKept.name] = junk;
-        expect(await RoutesKept(store: store, me: me.id, now: () => now).read(), isEmpty, reason: junk);
+        expect(await _Routes(store: store, me: me.id, now: () => now).read(), isEmpty, reason: junk);
       }
       // An entry that is not one is passed over, and the rest read: a name that is no install's, a route's name that is
       // no route's, a time from a clock two days ahead, a list of the wrong length.
@@ -106,12 +143,12 @@ void main() {
           me.id: ['hub', at],
         },
       });
-      expect((await RoutesKept(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
+      expect((await _Routes(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
     });
 
     test('signing out deletes it, and nothing is written after', () async {
       final store = MemoryFsStore();
-      final kept = RoutesKept(store: store, me: me.id, now: () => now, after: const Duration(milliseconds: 10));
+      final kept = _Routes(store: store, me: me.id, now: () => now);
       kept.changed(() => {sam.id: RouteUse(sentBy: 'hub', sentAt: now)});
       await kept.flush();
       expect(store.kept[RoutesKept.name], isNotEmpty);

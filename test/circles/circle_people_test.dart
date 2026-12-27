@@ -1,10 +1,11 @@
-import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
@@ -16,25 +17,29 @@ import '../support/circle_records.dart';
 
 /// A circle's members: whoever added a file is one, and everyone once seen stays one after they have gone.
 void main() {
-  test('someone who only added a file is a member, and is still one when the file list is not at hand', () {
-    final dir = Directory.systemTemp.createTempSync('ghost-circle-people');
-    addTearDown(() => dir.deleteSync(recursive: true));
+  test('someone who only added a file is a member, and is still one when the file list is not at hand', () async {
+    final circles = Circles.instance;
+    addTearDown(circles.clear);
     final me = KeysSigner(NetKeys.generate());
-    final had = FilesStore.instance;
-    FilesStore.instance = FilesStore.forTest(base: null, signer: me, data: dir);
-    addTearDown(() => FilesStore.instance = had);
     final c = Circle(
       seed: 'c' * 64,
       owner: '',
       manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [CircleSpace(seed: 'd' * 64, name: 'Drop', kind: SpaceKind.files)]),
     );
+    await circles.join(c);
     final drop = c.channels.single;
-    FilesStore.instance.put(drop, [
-      SpaceFile(id: '1' * 32, name: 'cat.heic', size: 10, mime: FileKind.mimeOf('cat.heic'), sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'kevin1', byName: 'Kevin', at: 1),
-    ]);
+    final file = SpaceFile(id: '1' * 32, name: 'cat.heic', size: 10, mime: FileKind.mimeOf('cat.heic'), sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'kevin1', byName: 'Kevin', at: 1);
+    final entry = LoggedOp(seq: 1, by: file.by, at: file.at, op: FileOp.add(file));
+    expect(await circles.running.filesBegin(
+      space: 1, room: (seed: drop.seed, owner: drop.owner, key: me.publicKey, own: false, roster: null, circle: c.seed, roomHash: null),
+      held: jsonEncode({'log': [entry.toJson()]}), restored: 0,
+    ), isTrue);
+    await circles.settled;
     expect(circlePeople(c).map((p) => p.name), contains('Kevin'));
     // The list of files gone from this device (another start of the app, before it is read): Kevin is still a member.
-    FilesStore.instance = FilesStore.forTest(base: null, signer: me, data: Directory('${dir.path}/other'));
+    await circles.running.filesEnd(1);
+    await circles.settled;
+    expect(circles.seenIn(c)['kevin1'], 'Kevin');
     expect(circlePeople(c).map((p) => p.name), contains('Kevin'));
   });
 
@@ -51,13 +56,14 @@ void main() {
     final ch = blended.channels.single;
     expect(ch.blend, isTrue);
     const rockets = BlendTag(id: '0123456789ab', name: 'Rockets', hue: 'coral');
-    final store = MemoryHangoutStore()
+    final store = MemoryHangoutStore(circles.seat)
       ..keepMessages(ch.chatRoom, [
         const HangoutMessage(id: '1', from: 'ava1', name: 'Ava', text: 'hi', at: 1, circle: BlendTag(id: blendHostId, name: 'Night Owls')),
         const HangoutMessage(id: '2', from: 'ben1', name: 'Ben', text: 'hello from Rockets', at: 2, circle: rockets),
       ]);
     Voice.instance.putHangout(HangoutRoom(channel: ch, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store));
     await pumpEventQueue();
+    await circles.settled;
 
     expect(circlePeople(circles.bySeed(blended.seed)!).map((p) => p.name), containsAll(['Ava', 'Ben']), reason: 'in the blend now');
     expect(circles.seenIn(blended).keys, contains('ava1'));
@@ -65,9 +71,9 @@ void main() {
 
     // An earlier build kept Ben as seen; then the blend ended, its messages kept, the space the host's alone again.
     circles.noteSeen(blended, {'ben1': 'Ben'});
-    final ended = Circle(seed: blended.seed, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [lounge.withBlendHost(null)]));
+    final ended = Circle(seed: blended.seed, owner: '', manifest: CircleManifest(owner: '', version: 2, name: 'Night Owls', spaces: [lounge.withBlendHost(null)]));
     expect(ended.channels.single.blend, isFalse);
-    circlePeople(ended);
+    await circles.fromAccount([ended.toJson()]);
     await circles.settled;
     final names = circlePeople(ended).map((p) => p.name);
     expect(names, contains('Ava'));

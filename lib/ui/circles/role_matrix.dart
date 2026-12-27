@@ -82,7 +82,7 @@ class _RolesListState extends State<_RolesList> {
           hue: source?.hue ?? circleHues[snapshot.manifest.roles.length % circleHues.length],
           perms: source?.perms ?? const {},
         );
-        final ok = circles.currentAccess(snapshot) && await circles.saveRole(snapshot, role);
+        final ok = await circles.reviewedRole(snapshot, role);
         if (!mounted) return;
         if (!ok) return toast(context, 'Couldn’t create the role', tone: GlacierToastTone.danger);
         widget.onOpen((kind: 'role', id: role.id));
@@ -103,11 +103,12 @@ class _RolesListState extends State<_RolesList> {
   void _review(CircleRole? role, CirclePerm p) {
     final snapshot = c;
     final m = snapshot.manifest;
-    final next = {...?role?.perms, if (role == null) ...m.everyone};
-    final give = next.add(p);
-    if (!give) next.remove(p);
+    final grant = core.circleToggle(
+      rights: CirclePerm.bitsOf(role?.perms ?? m.everyone), right: core.CircleRight.values[p.index], everyone: role == null,
+    );
+    final give = grant.give;
     final who = role == null ? 'Everyone in ${c.name}' : _count(m.holdersOf(role.id), 'member', 'members');
-    final signing = role != null && role.signs != next.any((x) => x.signs);
+    final signing = grant.signing;
     setState(() => _selected = role?.id);
     reviewAccess(
       context,
@@ -119,9 +120,7 @@ class _RolesListState extends State<_RolesList> {
         if (!give && !p.signs) 'Other roles, @everyone and space permissions may still grant access.',
       ].join('\n\n'),
       'Apply changes',
-      () async =>
-          circles.currentAccess(snapshot) &&
-          await (role == null ? circles.setEveryone(snapshot, next) : circles.saveRole(snapshot, role.copyWith(perms: next))),
+      () => circles.grant(snapshot, role?.id, p),
     );
   }
 
@@ -234,7 +233,12 @@ class _RolesListState extends State<_RolesList> {
                 ? 'Owner'
                 : 'Admin · ${fixed.name}');
         final canMove = role != null && m.mayManageRole(me, role.id);
-        final editable = manage && fixed == null && (everyone || canMove && (owner || !role.signs));
+        final controls = core.circleControls(
+          rights: CirclePerm.bitsOf(role?.perms ?? m.everyone), mine: CirclePerm.bitsOf(circles.myPerms(c)),
+          owner: owner, everyone: everyone, below: canMove,
+        );
+        final editable = fixed == null && controls.reason == null;
+        final reviewable = CirclePerm.ofBits(controls.review);
         final grants = role?.perms ?? (everyone ? m.everyone : CirclePerm.values.toSet());
         final count = role == null ? people.length : m.holdersOf(role.id);
         final up = canMove && index > 0 && index - 1 > top;
@@ -369,7 +373,7 @@ class _RolesListState extends State<_RolesList> {
               perm: col.$1,
               granted: grants.contains(col.$1),
               fixed: fixed != null,
-              review: editable && (!col.$1.signs || (owner && !everyone)) && (owner || circles.myPerms(c).contains(col.$1))
+              review: editable && reviewable.contains(col.$1)
                   ? () => _review(role, col.$1)
                   : null,
             ),

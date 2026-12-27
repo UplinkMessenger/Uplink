@@ -1332,7 +1332,7 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
   /// empty: it goes with the circles at sign-out, and comes back with them at sign-in. The blends'
   /// (lib/circles/blends.dart) and the spaces' read marks (lib/voice/channels.dart) are by each space's seed. (Older
   /// versions read them as JSON, several in one go: an empty text would lose the others with it.)
-  static const circleLeftovers = {...Circles.emptyTexts, 'circles_blends': '{}', 'voice_read': '{}'};
+  static const circleLeftovers = {...Circles.emptyTexts, 'voice_read': '{}'};
 
   @override
   Future<void> forget() async {

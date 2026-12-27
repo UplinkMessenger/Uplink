@@ -18,6 +18,7 @@ import '../app/app_seen.dart';
 import '../app_core.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
+import '../friends/groups.dart';
 import '../invites/invite_relay.dart' show InviteRelayError;
 import '../invites/link_relay.dart';
 import '../me/me.dart';
@@ -117,9 +118,6 @@ class Circles extends ChangeNotifier {
       .._app = app
       .._keysText = keys
       .._seat = seat;
-    if (app != null) {
-      circles.blends._load(app);
-    }
     circles
       .._ask((_) async {})
       .._rooms.route = route;
@@ -168,7 +166,7 @@ class Circles extends ChangeNotifier {
   };
   static const emptyTexts = {
     ..._loud, 'circles_left_at': '{}', 'circles_seen': '{}', 'circles_last_join': '{}', 'circles_joins': '{}', 'circles_system': '{}', //
-    'circle_relays': '{}',
+    'circle_relays': '{}', 'circles_blends': '{}',
   };
   final _kept = <String, String>{};
   bool _cleared = false;
@@ -200,12 +198,20 @@ class Circles extends ChangeNotifier {
           _told = null;
           _signIn(it);
           unawaited(it.circlesBegin(keys: _keysText, device: _device, quantum: CircleKeys.postQuantum).catchError(_missed));
+          unawaited(it.circlePagesBegin().catchError(_missed));
+          _lastCompany = null;
+          _company();
         },
       ),
     );
-    _shown ??= seat.running.circles().listen(_take);
     paid.begin(seat, _app);
-    AppSeen.now.addListener(_seen);
+    if (_shown == null) {
+      _shown = seat.running.circles().listen(_take);
+      _members = seat.running.circleMembers().listen(_people);
+      _blends = seat.running.blendsShown().listen(blends._take);
+      AppSeen.now.addListener(_seen);
+      _outside.addListener(_company);
+    }
   }
 
   void _signIn(core.Core it) {
@@ -286,7 +292,11 @@ class Circles extends ChangeNotifier {
       tell |= was == null || _tells(was.line, now.line);
     }
     _all = [for (final seed in it.order ?? [for (final c in _all) c.seed]) ?had[seed]];
-    if (it.order case final order?) _about.removeWhere((seed, _) => !order.contains(seed));
+    if (it.order case final order?) {
+      _about.removeWhere((seed, _) => !order.contains(seed));
+      _rows.removeWhere((seed, _) => !order.contains(seed));
+      _orders.removeWhere((seed, _) => !order.contains(seed));
+    }
     if (it.invites case final all?) {
       invites = [
         for (final i in all) CircleInvite(Circle.shown(i.circle, me), i.from, DateTime.fromMillisecondsSinceEpoch(i.at), later: i.later, link: i.byLink, fresh: i.fresh),
@@ -305,6 +315,64 @@ class Circles extends ChangeNotifier {
     if (tell || record || relayed) notifyListeners();
   }
 
+  StreamSubscription<List<core.CircleMembers>>? _members;
+  StreamSubscription<core.BlendView>? _blends;
+  final _orders = <String, List<String>>{};
+  final _rows = <String, Map<String, core.CircleMember>>{};
+
+  /// Both the drawer and settings can read the same turn.
+  Iterable<core.CircleMember> membersOf(Circle c) sync* {
+    final rows = _rows[c.seed];
+    if (rows == null) return;
+    for (final id in _orders[c.seed] ?? const <String>[]) {
+      if (rows[id] case final row?) yield row;
+    }
+  }
+
+  void _people(List<core.CircleMembers> changes) {
+    if (_given) return;
+    var names = false;
+    for (final change in changes) {
+      final rows = _rows[change.seed] ??= {};
+      if (change.order case final order?) {
+        final listed = order.toSet();
+        rows.removeWhere((id, _) => !listed.contains(id));
+        _orders[change.seed] = order;
+        names = true;
+      }
+      for (final row in change.changed) {
+        rows[row.id] = row;
+      }
+    }
+    if (names) _company();
+    if (changes.isNotEmpty) notifyListeners();
+  }
+
+  late final _outside = Listenable.merge([Voice.instance.shape, Me.instance, Buddies.instance, Groups.instance]);
+  String? _lastCompany;
+
+  /// Calls, contact names and this device's cosmetics can change independently of chat.
+  void _company() {
+    final seat = _seat;
+    if (seat == null || _part == null || _given) return;
+    final voice = Voice.instance, session = voice.session;
+    final spaces = <core.CircleCompany>[];
+    for (final c in _all) {
+      for (final s in c.channels) {
+        if (!s.hasVoice) continue;
+        final joined = session != null && session.channel.room == s.room;
+        spaces.add((space: s.seed, joined: joined, voices: joined ? session.members.keys.toList() : voice.inChannel(s).toList()));
+      }
+    }
+    final ids = {for (final rows in _rows.values) ...rows.keys};
+    final names = <core.CircleAuthor>[for (final id in ids) (id: id, name: voice.nameOf(id))];
+    final me = signer?.id ?? voice.me ?? '', status = Me.instance.status, plate = Me.instance.cosmetics.nameplate;
+    final said = jsonEncode([me, status, plate, for (final s in spaces) [s.space, s.joined, s.voices], for (final n in names) [n.id, n.name]]);
+    if (said == _lastCompany) return;
+    _lastCompany = said;
+    unawaited(seat.running.circleCompany(spaces: spaces, names: names, status: status, plate: plate, me: me).catchError(_missed));
+  }
+
   void _tell() => notifyListeners();
 
   /// Whether what is new of a circle on this device is anything that is seen.
@@ -321,7 +389,7 @@ class Circles extends ChangeNotifier {
   void _changed() {
     if (_app != null && !Voice.separateKey) unawaited(Net.instance.want('circles', all.isNotEmpty));
     Voice.instance.setCircled([for (final c in all) ...c.channels]);
-    unawaited(blends._queued());
+    _company();
   }
 
   /// The app begins with them. A list that was kept is here once this is done.
@@ -329,7 +397,6 @@ class Circles extends ChangeNotifier {
     if (_app != null) return;
     _app = app;
     _starting = true;
-    blends._load(app);
     CircleKeys.app = keys;
     HangoutRoom.moved = () => moved;
     try {
@@ -362,6 +429,14 @@ class Circles extends ChangeNotifier {
 
   void _leaveSeat() {
     AppSeen.now.removeListener(_seen);
+    _outside.removeListener(_company);
+    unawaited(_members?.cancel());
+    unawaited(_blends?.cancel());
+    _members = null;
+    _blends = null;
+    _orders.clear();
+    _rows.clear();
+    _lastCompany = null;
     unawaited(_shown?.cancel());
     _shown = null;
     if (_part case final part?) _seat?.running.remove(part);
@@ -500,11 +575,17 @@ class Circles extends ChangeNotifier {
     }
   }
 
-  int mentions(Circle c) => c.channels.fold(0, (n, s) => n + Voice.instance.mentionsIn(s));
+  core.CircleActivity _activity(Circle c) {
+    final voice = Voice.instance;
+    return core.circleActivity([
+      for (final s in c.channels)
+        (voice: s.hasVoice, mentions: voice.mentionsIn(s), live: voice.live(s), people: voice.inChannel(s).toList()),
+    ]);
+  }
 
-  List<String> inVoice(Circle c) => {for (final s in c.channels) if (s.hasVoice) ...Voice.instance.inChannel(s)}.toList();
-
-  List<VoiceChannel> liveSpaces(Circle c) => [for (final s in c.channels) if (s.hasVoice && Voice.instance.live(s)) s];
+  int mentions(Circle c) => _activity(c).mentions;
+  List<String> inVoice(Circle c) => _activity(c).voices;
+  List<VoiceChannel> liveSpaces(Circle c) => [for (final i in _activity(c).live) c.channels[i]];
 
   CircleSpace? _spaceOf(VoiceChannel space) => circleOf(space)?.space(space.seed);
 
@@ -638,13 +719,11 @@ class Circles extends ChangeNotifier {
 
   bool canSetAgentMode(Circle c, String seed, SpaceAgentMode mode) {
     final current = _now(c), space = current.space(seed);
-    if (space == null || space.isBlend || space.kind == SpaceKind.files || !can(current, CirclePerm.spaces)) return false;
-    return mode.allowsHumans || (current.manifest.systemSpace != seed && smsTexterOf(space) == null);
-  }
-
-  static bool _isCircleAssistantId(Circle c, String id) {
-    if (id.isEmpty) return false;
-    return const ['claude', 'codex'].any((plugin) => c.manifest.pluginOn(plugin) == true && c.manifest.pluginOf(plugin)?['ci'] == id);
+    if (space == null) return false;
+    return core.circleAgentChoice(
+      kind: _kindOf(space.kind), blend: space.isBlend, may: can(current, CirclePerm.spaces),
+      writers: core.SpaceWriters.values[mode.index], system: current.manifest.systemSpace == seed, sms: smsTexterOf(space) != null,
+    );
   }
 
   /// Whether what [id] said in a space is to be shown: they may write there, and an agent that writes for someone may too.
@@ -660,20 +739,13 @@ class Circles extends ChangeNotifier {
   }) {
     final c = circleOf(space), s = c?.space(space.seed);
     if (c == null || s == null || space.blend) return true;
-    final mode = s.agentMode, m = c.manifest;
-    if (agent != null || isCircleAssistant || _isCircleAssistantId(c, id)) {
-      if (!mode.allowsAgents || s.readOnly) return false;
-      if (agent == null) return true;
-      if (m.asksPay) return false;
-      if (!agent.verifiedFor(id, circleSeed: c.seed, spaceSeed: s.seed, at: messageAt, chatRoom: chatRoom ?? space.chatRoom, messageId: messageId)) return false;
-      if (!isHistory && !agent.delegation.verify()) return false;
-      if (AgentsManager.instance.isRevoked(id, principalId: agent.principalId, at: isHistory ? messageAt : null)) return false;
-      if (isOut(c, id) || isOut(c, agent.principalId)) return false;
-      final may = {...m.permsIn(agent.principalId, s.seed), ...m.permsIn(sameAs(agent.principalId), s.seed)};
-      return may.contains(CirclePerm.write) && may.contains(CirclePerm.delegate);
-    }
-    final who = {id, sameAs(id)};
-    return mode.allowsHumans && who.any((id) => m.permsIn(id, s.seed).contains(CirclePerm.write)) && (!s.readOnly || who.any(m.canSign));
+    return core.circlePost(
+      record: c.manifest.said, circle: c.seed, space: space.seed, id: id, same: sameAs(id), assistant: isCircleAssistant,
+      proof: agent == null ? null : jsonEncode(agent.toJson()), principal: agent == null ? '' : sameAs(agent.principalId),
+      out: agent != null && (isOut(c, id) || isOut(c, agent.principalId)),
+      revoked: agent != null && AgentsManager.instance.isRevoked(id, principalId: agent.principalId, at: isHistory ? messageAt : null),
+      history: isHistory, at: messageAt, room: chatRoom ?? space.chatRoom, message: messageId, now: DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   // Circles that cost something.
@@ -873,6 +945,11 @@ class Circles extends ChangeNotifier {
   Future<void> seenInvite(String seed) async {
     if (inviteFor(seed)?.fresh ?? false) await _answer(seed, core.InviteAnswer.seen);
   }
+
+  Future<bool> picture(Circle c, {required bool banner, required String small, String? lighter, Map<String, Object?>? file}) =>
+      _change((it, work) => it.circlePicture(work: work, seed: c.seed, banner: banner, small: small, lighter: lighter, file: file == null ? null : jsonEncode(file)));
+
+  Future<bool> delete(Circle c) => _change((it, work) => it.circleDelete(work: work, seed: c.seed, record: c.manifest.said));
 
   Future<void> leave(Circle c) async {
     Analytics.instance.capture(UsageEvent.circleLeft);

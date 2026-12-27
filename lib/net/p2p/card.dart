@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 import '../hub_carrier.dart' show NetSigner;
 import 'node.dart' show isNodeId;
 
@@ -37,7 +38,6 @@ class DeviceCard {
   /// The most fields a card may have: what a newer build adds is passed over, but not without end.
   static const mostFields = 16;
 
-  static final _words = utf8.encode('ghost-p2p card v1\n');
   static final _name = RegExp(r'^[0-9a-f]{32}$');
 
   /// The account's name: NetCrypto.idOf its key, 32 hex digits.
@@ -61,24 +61,23 @@ class DeviceCard {
 
   /// What the account's key signs.
   static Uint8List signedBytes({required String account, required String device, required String nodeId, required int made, required int until}) =>
-      Uint8List.fromList([..._words, ...NetCrypto.unhex(account), ...NetCrypto.unhex(device), ...NetCrypto.unhex(nodeId), ..._eight(made), ..._eight(until)]);
+      rust.deviceCardWords(account: account, device: device, node: nodeId, made: made, until: until)!;
 
-  /// [n] as eight bytes, the highest first. In two halves: a browser has no 64-bit whole numbers.
-  static Uint8List _eight(int n) => (ByteData(8)
-        ..setUint32(0, n ~/ 0x100000000)
-        ..setUint32(4, n % 0x100000000))
-      .buffer
-      .asUint8List();
-
-  /// A card for [device] at [nodeId], signed by [signer]'s account now. On a phone the key never leaves the keystore:
-  /// the signing is asked of it.
   static Future<DeviceCard> make(NetSigner signer, {required String device, required String nodeId, required DateTime now}) async {
     if (!_name.hasMatch(device)) throw ArgumentError('a device is named by 32 hex digits');
     if (!isNodeId(nodeId)) throw ArgumentError('a node id is 64 hex digits');
     final made = now.millisecondsSinceEpoch, until = made + goodFor.inMilliseconds;
     final account = signer.id;
     final signature = await signer.sign(signedBytes(account: account, device: device, nodeId: nodeId, made: made, until: until));
-    final card = DeviceCard._(account: account, key: Uint8List.fromList(signer.publicKey), device: device, nodeId: nodeId, made: made, until: until, signature: Uint8List.fromList(signature));
+    final card = DeviceCard._(
+      account: account,
+      key: Uint8List.fromList(signer.publicKey),
+      device: device,
+      nodeId: nodeId,
+      made: made,
+      until: until,
+      signature: Uint8List.fromList(signature),
+    );
     // What was just signed is checked as anyone else's would be: a signer that answers with something else is found
     // out here, not by every friend in turn.
     if (fromJson(card.toJson(), now: made) == null) throw StateError('the card could not be signed');
@@ -96,26 +95,24 @@ class DeviceCard {
   /// milliseconds that would otherwise be done for every card held at every start.
   static DeviceCard? fromJson(Object? j, {required int now, bool known = false}) {
     if (j is! Map || j.length > mostFields) return null;
-    final v = j['v'], a = j['a'], k = j['k'], d = j['d'], n = j['n'], t = j['t'], x = j['x'], s = j['s'];
-    if (v is! int || v != version) return null;
-    if (a is! String || !_name.hasMatch(a) || d is! String || !_name.hasMatch(d) || !isNodeId(n)) return null;
-    if (t is! int || x is! int || t <= 0 || x <= t || x - t > goodFor.inMilliseconds || t > now + ahead.inMilliseconds || x <= now) return null;
-    // 33 bytes are 44 characters of base64, 64 are 88: nothing longer is even decoded.
-    if (k is! String || k.length != 44 || s is! String || s.length != 88) return null;
-    final Uint8List key, signature;
     try {
-      key = base64Decode(k);
-      signature = base64Decode(s);
+      final raw = rust.deviceCardRead(raw: jsonEncode(j), now: now, known: known);
+      if (raw == null) return null;
+      final v = jsonDecode(raw) as Map;
+      return DeviceCard._(
+        account: v['a'] as String,
+        key: base64Decode(v['k'] as String),
+        device: v['d'] as String,
+        nodeId: v['n'] as String,
+        made: v['t'] as int,
+        until: v['x'] as int,
+        signature: base64Decode(v['s'] as String),
+      );
     } catch (_) {
       return null;
     }
-    if (key.length != 33 || (key[0] != 2 && key[0] != 3) || signature.length != 64) return null;
-    if (NetCrypto.idOf(key) != a) return null;
-    if (!known && !NetCrypto.verify(key, signedBytes(account: a, device: d, nodeId: n as String, made: t, until: x), signature)) return null;
-    return DeviceCard._(account: a, key: key, device: d, nodeId: n as String, made: t, until: x, signature: signature);
   }
 
-  /// Whether it is no longer good at [now] (ms).
   bool expired(int now) => until <= now;
 
   /// Whether a device holding this card should make itself a new one at [now]: a week or less is left, or its node id
@@ -128,7 +125,14 @@ class DeviceCard {
 
   @override
   bool operator ==(Object other) =>
-      other is DeviceCard && other.account == account && other.device == device && other.nodeId == nodeId && other.made == made && other.until == until && listEquals(other.key, key) && listEquals(other.signature, signature);
+      other is DeviceCard &&
+      other.account == account &&
+      other.device == device &&
+      other.nodeId == nodeId &&
+      other.made == made &&
+      other.until == until &&
+      listEquals(other.key, key) &&
+      listEquals(other.signature, signature);
 
   @override
   int get hashCode => Object.hash(account, device, nodeId, made, until);

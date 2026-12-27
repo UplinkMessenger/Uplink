@@ -25,7 +25,6 @@ import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
-import 'package:ghost_messaging/net/ledger.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -41,6 +40,7 @@ import '../../inbox/inbox_account_helper_test.dart' show FakeHelper;
 import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
 import '../../support/direct_world.dart' show PlainCarrier;
 import '../../support/fake_p2p.dart';
+import '../../support/ledger_snapshot.dart';
 import '../../support/list_harness.dart';
 import '../../support/settings_actions.dart' show drawSettings, keyed;
 
@@ -964,41 +964,56 @@ void main() {
           await text();
         }
       });
-      expect(ledger.sentTo(sam.id), hasLength(51));
+      final sentBook = await ledgerSnapshot(ledger, me.id, sam.id);
+      expect(sentBook.sentTo(sam.id), hasLength(51));
       _perf('settings23', 'times Settings is told to draw again for 50 texts to a friend, with Direct on', sent, 'times');
-      final answered = await told(() {
-        for (final x in ledger.sentTo(sam.id).skip(1)) {
-          ledger.logged(.answered, who: sam.id, id: x.id, route: '');
+      final answered = await told(() async {
+        for (final x in sentBook.sentTo(sam.id).skip(1)) {
+          net.board!.answeredBy(sam.id, x.id);
         }
+        await ledger.host.running.settled;
       });
-      expect(ledger.sentTo(sam.id).where((x) => x.answered), hasLength(50));
+      final replies = await ledgerSnapshot(ledger, me.id, sam.id);
+      expect(replies.sentTo(sam.id).where((x) => x.answered), hasLength(50));
       _perf('settings23', 'times Settings is told to draw again as those 50 are answered', answered, 'times');
-      final came = await told(() {
+
+      final hub = net.board!.carrier('hub')! as PlainCarrier;
+      void receive(String id) {
+        final words = Envelope(kind: 'words', id: id, body: {'t': 'hello'});
+        hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, words.encode())), from: sam.id);
+      }
+      final came = await told(() async {
         for (var i = 0; i < 50; i++) {
-          ledger.logged(.came, who: sam.id, id: 'came-$i', route: 'hub');
+          receive('came-$i');
         }
+        await pumpEventQueue();
+        await ledger.host.running.settled;
       });
-      expect(ledger.gotFrom(sam.id), hasLength(50));
+      final before = await ledgerSnapshot(ledger, me.id, sam.id);
+      expect(before.gotFrom(sam.id), hasLength(50));
       _perf('settings23', 'times Settings is told to draw again for 50 texts from a friend, with Direct on', came, 'times');
       expect((sent, answered, came), (0, 0, 0));
 
-      // What it does show of the ledger, what a comparison found of a relay, is told as it is found.
+      // Restore a comparison from the previous version, then deliver its missing message through the running board.
       const relay = 'wss://relay.example';
-      expect(await told(() => ledger.checked(relay, sam.id, '${sam.id}.phone', matched: 3)), 1);
-      expect(ledger.relays[relay], isNotNull);
-      ledger.putMissing(sam.id, 'late-1', 'made', relay: relay);
-      await pumpEventQueue();
-      final made = ledger.relays[relay]!.days.values.fold<int>(0, (n, day) => n + (day.length > 1 ? day[1] : 0));
-      final late = await told(() => ledger.logged(.came, who: sam.id, id: 'late-1', route: 'hub'));
-      expect(ledger.relays[relay]!.days.values.fold<int>(0, (n, day) => n + (day.length > 1 ? day[1] : 0)), made + 1);
+      before.checked(relay, sam.id, '${sam.id}.phone', matched: 3);
+      before.putMissing(sam.id, 'late-1', 'made', relay: relay);
+      await before.flush();
+      expect(await told(ledger.load), 1);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      expect(ledger.relays[relay]!.matched(now), 3);
+      final made = ledger.relays[relay]!.madeUp(now);
+      final late = await told(() async {
+        receive('late-1');
+        await pumpEventQueue();
+        await ledger.host.running.settled;
+      });
+      expect(ledger.relays[relay]!.madeUp(now), made + 1);
       expect(late, 1);
 
       // And every line of its books is written, told or not.
-      await ledger.flush();
-      final again = Ledger(store: kept, me: ledger.me, device: ledger.device, isFriend: (id) => id == sam.id);
-      addTearDown(again.dispose);
-      await again.load();
-      expect([for (final x in again.sentTo(sam.id)) (x.id, x.answered)], [for (final x in ledger.sentTo(sam.id)) (x.id, x.answered)]);
+      final again = await ledgerSnapshot(ledger, me.id, sam.id);
+      expect([for (final x in again.sentTo(sam.id)) (x.id, x.answered)], [for (final x in replies.sentTo(sam.id)) (x.id, x.answered)]);
       expect(again.sentTo(sam.id), hasLength(51));
       expect(again.gotFrom(sam.id), hasLength(51));
     });

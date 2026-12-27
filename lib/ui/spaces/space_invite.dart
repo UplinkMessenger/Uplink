@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 
 import '../../friends/buddies.dart';
@@ -35,13 +36,14 @@ Future<void> showSpaceInvite(
   TextInvites? texts,
   bool? canText,
 }) {
-  if (channel.group != null) return Future.value();
-  // A blend: people come into it with a circle, and its own link opens nothing (everything in it is sealed under the
-  // blend's key, which the link doesn't hold: someone who joined by it saw an empty chat, and wrote to nobody). So
-  // Invite people there offers adding people to one's own circle, and inviting another circle.
-  if (channel.blend) {
-    showBlendAdd(context, channel);
-    return Future.value();
+  switch (core.spaceInvitation(channel.group != null, channel.blend)) {
+    case core.SpaceInvitation.none:
+      return Future.value();
+    case core.SpaceInvitation.blend:
+      showBlendAdd(context, channel);
+      return Future.value();
+    case core.SpaceInvitation.share:
+      break;
   }
   // The shell stands under the outermost navigator the sheet is raised on: found here, before.
   final shell = AppShell.maybeOf(context);
@@ -61,6 +63,5 @@ Future<void> showSpaceInvite(
 Set<String> _inSpace(VoiceChannel channel) {
   final v = Voice.instance;
   final s = v.session;
-  if (s != null && s.channel.room == channel.room) return s.members.keys.toSet();
-  return v.inChannel(channel).toSet();
+  return core.spaceInviteInside(s != null && s.channel.room == channel.room ? s.members.keys.toList() : null, v.inChannel(channel).toList()).toSet();
 }

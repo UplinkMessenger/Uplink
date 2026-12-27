@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart';
 
@@ -25,8 +26,10 @@ import 'me/me.dart' show AppMeStore, KeptHost, Me;
 import 'net/added_relays.dart';
 import 'net/circle_fallback.dart';
 import 'net/homes.dart';
+import 'net/direct_host.dart';
 import 'net/hub_carrier.dart';
 import 'net/moves.dart';
+import 'net/nearby.dart';
 import 'net/net.dart';
 import 'net/official_relays.dart';
 import 'net/own_room.dart';
@@ -36,12 +39,23 @@ import 'plugins/pack/installed.dart' show PacksHost;
 import 'plugins/plugin_sync.dart' show SwitchesHost;
 import 'standalone/chats.dart';
 import 'voice/calls_host.dart';
+import 'vpn/vpn.dart' show VpnHost;
 import 'voice/channels.dart' show Voice;
 import 'voice/rooms_host.dart';
 import 'wallet/money_host.dart';
 
 class AppCore
-    with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost, MoneyHost, LockHost, VaultDevice, AgentsHost, LinkedHost {
+    with _RecapDefaults, VpnHost, NearbyHost, LinkHost, BoardHost, DirectHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost, MoneyHost, LockHost, VaultDevice, AgentsHost, LinkedHost {
+  /// The Direct node can already be up before this account's contacts have been opened.
+  @override
+  Future<Uint8List> sign(String by, Uint8List words) async {
+    final owner = localNode;
+    if (people == null && owner != null && owner.me == by) {
+      return Uint8List.fromList(await owner.signer.sign(words));
+    }
+    return super.sign(by, words);
+  }
+
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
