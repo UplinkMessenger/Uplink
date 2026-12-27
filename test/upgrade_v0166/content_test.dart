@@ -291,8 +291,10 @@ void main() {
   test('space file and sync snapshots stay readable across interrupted replacements', () async {
     final view = checkFiles();
     final whole = core.filesSnapshot(entries: view.entries, strict: view.strict, info: view.info)!;
-    final write = {'whole': core.filesRepair(whole, 17291)!, 'tail': ''};
     final kept = file('space-files/spaces/$room.json');
+    final log = KeptLog()..add((mark: 17291, whole: core.filesRepair(whole, 17291)!, tail: ''));
+    final write = log.take(() => whole, kept.path);
+    expect(write['beside'], file('space-files/spaces/$room.tail').path);
     final sync = SyncState(file('folder-sync/maya.json'));
     checkSync();
     final seat = AppCore();
