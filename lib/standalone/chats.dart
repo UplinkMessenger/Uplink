@@ -134,7 +134,7 @@ class UsernameChats {
     }
   }
 
-  /// Keeps all of them as an older version does, where that was not done for a while or something was deleted since.
+  /// Keeps changes as an older version does. An explicit interval may defer a large repeated write.
   /// The accounts at other apps are kept beside them, and go the same way.
   Future<void> keepOldForm({Duration? after}) => _checkpoint(core.usernameCheckpoint(false, after?.inMilliseconds));
 

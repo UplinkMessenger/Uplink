@@ -270,6 +270,7 @@ Future<void> _startDesktop({
   }
   final alone = opening.source == core.DeskProfileSource.local;
   if (!alone) Sms.calls = own ?? calls;
+  if (!alone && own == null) MacQuit.also(AppCore.beforeExit);
   // The look, for the launch splash (lib/desktop/ui/launch_splash.dart): it shows while the app looks for an update
   // and loads, in the window the Mac's and Windows' halves have
   // made small for it. Read only now that what answers the screens is chosen (Sms.calls, above): read before, as 0.10.0

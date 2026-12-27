@@ -8,6 +8,7 @@ import '../app_core.dart';
 import '../app_state.dart';
 import '../net/kept_files.dart' show keptDir;
 import '../standalone/chats.dart' show UsernameChats;
+import '../standalone/record_file.dart' show readRecordBytes;
 import 'hangout_message.dart';
 
 /// Where a space's room has what was said in it: a core, which is one of its own in memory where none is given.
@@ -43,39 +44,66 @@ class AppHangoutStore extends HangoutStore {
 
   static File _file(Directory dir, String space, String kind) => File('${dir.path}/$space.$kind');
 
+  // A preview and a live room can use different stores for the same files.
+  // Finish any earlier read or replacement before starting another one.
+  static final _pending = Expando<Map<String, Future<void>>>();
+  Future<void> _next(String space, Future<void> Function() action) {
+    final pending = _pending[seat] ??= {};
+    final run = (pending[space] ?? Future<void>.value()).then((_) => action());
+    final done = pending[space] = run.then<void>((_) {}, onError: (_) {});
+    return run.whenComplete(() {
+      if (identical(pending[space], done)) pending.remove(space);
+    });
+  }
+
+  List<Kept> _choices(String space) => [
+    for (final e in app.withPrefix('hangout_$space').entries) (name: e.key, value: e.value),
+  ];
+
   @override
-  Future<void> takeOld(String space) async {
+  Future<void> takeOld(String space) => _next(space, () async {
     final dir = await keptDir('spaces');
-    final file = dir == null ? null : await _read(_file(dir, space, 'json'));
-    await seat.spaces.roomTakeOld(
-      space: space,
-      file: file,
-      tail: file == null ? null : await _read(_file(dir!, space, 'tail')),
-      choices: [for (final e in app.withPrefix('hangout_$space').entries) (name: e.key, value: e.value)],
+    if (dir == null) {
+      await seat.spaces.roomTakeOld(space: space, file: null, tail: null, choices: _choices(space));
+    } else {
+      await _takeFiles(space, dir);
+    }
+  });
+
+  Future<void> _takeFiles(String space, Directory dir) async {
+    Uint8List? file, tail;
+    var readable = false;
+    try {
+      file = await readRecordBytes(_file(dir, space, 'json'));
+      tail = await readRecordBytes(_file(dir, space, 'tail'));
+      readable = true;
+    } on FileSystemException {
+      // The room can still take in its other choices.
+    }
+    await seat.spaces.roomTakeFiles(
+      space: space, readable: readable, file: file, tail: tail, choices: _choices(space),
     );
   }
 
-  static Future<Uint8List?> _read(File file) async {
-    try {
-      return await file.readAsBytes();
-    } on FileSystemException {
-      return null;
-    }
-  }
-
   @override
-  Future<void> giveOld(String space) async {
+  Future<void> giveOld(String space) => _next(space, () async {
     final dir = await keptDir('spaces');
+    if (dir != null && !await seat.spaces.roomFilesChecked(space)) await _takeFiles(space, dir);
     for (final Kept(:name, :value) in await seat.spaces.roomGiveOld(space)) {
       if (dir == null || name != 'hangout_${space}_m') {
         app.keep(name, value);
         continue;
       }
       final file = _file(dir, space, 'json'), whole = File('${file.path}.new'), tail = _file(dir, space, 'tail');
-      await dir.create(recursive: true);
-      await whole.writeAsBytes(utf8.encode(value), flush: true);
-      await whole.rename(file.path);
-      if (tail.existsSync()) await tail.delete();
+      try {
+        await dir.create(recursive: true);
+        await whole.writeAsBytes(utf8.encode(value), flush: true);
+        await whole.rename(file.path);
+        if (tail.existsSync()) await tail.delete();
+      } catch (_) {
+        await seat.spaces.roomFileWriteFailed(space);
+        rethrow;
+      }
     }
-  }
+  });
 }

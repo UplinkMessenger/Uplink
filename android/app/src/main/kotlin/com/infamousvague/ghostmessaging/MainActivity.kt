@@ -338,6 +338,11 @@ open class MainActivity : FlutterActivity() {
                 "status" -> result.success(status())
                 // Whether this start has a screen: none where the app was started to take what was held ([startScreenless]).
                 "screen" -> result.success(!screenless)
+                "friendChatsOpen" -> {
+                    HubPeek.chatsOpen = call.argument<Boolean>("open")
+                    if (inFront) io.execute { HubPeek.opened(applicationContext) }
+                    result.success(null)
+                }
                 // Android's own question whether the app may run while the phone sleeps (Reach.kt, GMFB-28).
                 "askBattery" -> result.success(Reach.ask(this))
                 "requestDefault" -> requestDefault(result)
@@ -441,6 +446,7 @@ open class MainActivity : FlutterActivity() {
                     null
                 }
                 "cancelChat" -> bg { Notifier.seen(applicationContext, call.argument<Number>("thread")!!.toLong()); null }
+                "chatReplyFailed" -> bg { Notifier.chatReplyFailed(applicationContext, call.argument<Number>("thread")!!.toLong()); null }
                 "markRead" -> bg {
                     val t = call.argument<Number>("thread")!!.toLong()
                     // Read, its notification goes; a bubble of it stays on the side of the screen (Notifier.seen).

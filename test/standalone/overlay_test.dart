@@ -152,7 +152,7 @@ void main() {
     expect(await wordsWith(calls.chats, '@bee'), ['hello']);
   });
 
-  test('what an older version left is taken in once there is a screen', () async {
+  test('a large history an older version left is taken in once there is a screen', () async {
     final binding = TestWidgetsFlutterBinding.instance, before = Sms.calls;
     Sms.calls = phone;
     Sms.noScreen = true;
@@ -162,7 +162,8 @@ void main() {
       Sms.noScreen = false;
       Sms.calls = before;
     });
-    final left = File('${root.path}/left.json'), text = (VersionBefore()..say('@bee', 'hello', 1000)).record;
+    final left = File('${root.path}/left.json');
+    final text = (VersionBefore()..say('@bee', 'hello', 1000)).record.padRight(4 * 1024 * 1024);
     left.writeAsStringSync(text);
     var isSet = false;
     final setup = overlaySetup(file: left).then((_) => isSet = true);

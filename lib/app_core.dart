@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart';
 
 import 'ai/recap_host.dart';
+import 'app/app_seen.dart';
 import 'app/searches.dart' show SearchHost;
 import 'account/records_host.dart';
 import 'agents/agents.dart' show AgentsHost;
@@ -64,6 +65,27 @@ class AppCore
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
   static final _of = Expando<AppCore>();
+  static AppCore? _active;
+
+  // A linked computer can have inbox accounts without any friends service.
+  // Use the device's core on that computer too, even before it adopts the phone.
+  static void _visibility() {
+    final device = _active;
+    if (device == null) return;
+    final visible = AppSeen.now.value;
+    device.running.chatsVisible(visible).ignore();
+    if (!visible) {
+      device.keepOldAssistants().ignore();
+      device.keepOldSpaces().ignore();
+    }
+  }
+
+  /// Complete the copy for the next process before it can choose a different database.
+  static Future<void> beforeExit() async {
+    final device = _active ?? UsernameChats.app?.seat;
+    if (device == null || device._ended) return;
+    await device.running.chatsFinish().catchError((_) {});
+  }
 
   /// What time it is: a test puts its own clock here.
   static DateTime Function() clock = DateTime.now;
@@ -130,6 +152,10 @@ class AppCore
   /// For a test: it ends as with the app, whose choices are begun with anew by the next.
   Future<void> end() {
     _ended = true;
+    if (identical(_active, this)) {
+      AppSeen.now.removeListener(_visibility);
+      _active = null;
+    }
     _settings?.endSettings(running);
     return running.end();
   }
@@ -143,6 +169,11 @@ class AppCore
   /// are supplied by [keepLater] once the send and wake callbacks are in place.
   void _begin(AppState app) {
     _hasRail = true;
+    AppSeen.follow();
+    _active = this;
+    AppSeen.now
+      ..removeListener(_visibility)
+      ..addListener(_visibility);
     const rail = ['rail_order', 'rail_order_sync'];
     const names = [...rail, AddedRelays.keptAs, CircleFallback.keptAs, Moves.keptAs];
     final desktop = PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux;
@@ -159,6 +190,7 @@ class AppCore
       begin: (core) {
         if (_me.isNotEmpty) unawaited(core.signedIn(_me));
         core.start((on: host.on, linked: host.linked, adopted: host.adopted, taken: false, offline: isUnderTest, chats: null, network: null)).ignore();
+        core.chatsVisible(AppSeen.now.value).ignore();
         restoreRelayViews(core);
         if (_started) unawaited(core.railSay());
       },

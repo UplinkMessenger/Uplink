@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../app_core.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/widgets.dart';
@@ -63,6 +64,7 @@ const startedAgain = 'GHOST_DESK_AGAIN';
 /// Opens this app afresh and closes this copy: how a computer moves between using no phone and using a linked one,
 /// since what answers the screens is chosen as it starts (lib/desktop/main.dart). A test passes [relaunch].
 Future<void> restartApp({Future<void> Function()? relaunch}) async {
+  await AppCore.beforeExit();
   if (relaunch != null) return relaunch();
   final command = core.deskRestart(PlatformInfo.resolvedExecutable, PlatformInfo.isMacOS);
   if (command != null) {

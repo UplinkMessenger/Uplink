@@ -9,6 +9,7 @@ import '../desktop/platform.dart';
 import '../desktop/private_files.dart';
 import '../platform_info.dart';
 import 'bookkeeping.dart';
+import 'record_file.dart';
 import 'store.dart';
 
 /// [StandaloneStore] on a computer and an iPhone: a folder of this app's, and the Keychain where the build has it.
@@ -83,14 +84,22 @@ class StandaloneFiles implements FolderStore {
 
   /// None yet (a first start) is null; anything else that stops it being read is thrown, for the app not to start on.
   @override
-  Future<String?> readState() async => _file.existsSync() ? _file.readAsString() : null;
+  Future<String?> readState() async {
+    final bytes = await readRecordBytes(_file);
+    if (bytes == null) return null;
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      // Invalid UTF-8 goes through the core's empty-record recovery path.
+      // Null is reserved for a file that was never there.
+      return '';
+    }
+  }
 
   /// Kept aside as `standalone.json.unreadable-<ms>`, never written over or deleted by the app but by [wipe], which
   /// deletes everything of the person's.
   @override
-  Future<void> unreadableState() async {
-    if (_file.existsSync()) await _file.rename('${_file.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}');
-  }
+  Future<void> unreadableState() => putRecordAside(_file);
 
   @override
   String get stateFile => _file.path;

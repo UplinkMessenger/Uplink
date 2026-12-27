@@ -271,12 +271,20 @@ object Core {
 
     fun peekFriends(buddies: String) = ask("peek_friends") { text(buddies) }.flag()
 
-    fun peekAction(held: Int, told: Int, here: Boolean, running: Boolean) = Peek.entries[ask("peek_action") {
+    fun peekAction(held: Int, told: Int, here: Boolean, running: Boolean, chatsOpen: Boolean?) = Peek.entries[ask("peek_action") {
         u32(held)
         u32(told)
         flag(here)
         flag(running)
+        optional(chatsOpen) { flag(it) }
     }.get().toInt()]
+
+    fun peekTaken(said: Boolean, held: Int?, here: Boolean, chatsOpen: Boolean?): Boolean? = ask("peek_taken") {
+        flag(said)
+        optional(held) { u32(it) }
+        flag(here)
+        optional(chatsOpen) { flag(it) }
+    }.optional { flag() }
 
     fun peekDone(elapsed: Long, since: Long, least: Long, most: Long, quiet: Long) = ask("peek_done") {
         i64(elapsed)

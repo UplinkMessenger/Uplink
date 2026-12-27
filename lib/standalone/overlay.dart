@@ -27,6 +27,15 @@ class OverlayCalls extends UsernameOverlay implements PhoneSide {
     Sms.instance.chatActions.stream.listen((a) => unawaited(chatAction(a.what, a.thread, a.text).catchError((_) {})));
   }
 
+  /// A background start can connect to the relay even when the conversations could not open.
+  /// Report every attempt, including retries, before the phone relies on that connection.
+  @override
+  Future<bool> load() async {
+    final open = await super.load();
+    await inner.invokeMethod<void>('friendChatsOpen', {'open': open}).catchError((_) {});
+    return open;
+  }
+
   static const base = UsernameOverlay.base;
 
   /// Where the phone keeps it: the app's own files.
@@ -70,7 +79,13 @@ abstract class UsernameOverlay implements SmsCalls {
 
   /// Opens the conversations kept, and reads the friends by username from where [inner] keeps their list. False where they
   /// can't be opened just now ([shut]), as on a full disk. What [inner] answers goes on without them.
-  Future<bool> load() async {
+  Future<bool> load() => _opening ??= _open().whenComplete(() => _opening = null);
+
+  // A button can arrive while another button or the foreground is reopening
+  // the same database. Share that attempt instead of closing it underneath them.
+  Future<bool>? _opening;
+
+  Future<bool> _open() async {
     try {
       keepBuddies(await inner.invokeMethod<String>('buddiesKept') ?? '[]');
     } catch (_) {}
@@ -83,6 +98,8 @@ abstract class UsernameOverlay implements SmsCalls {
         marks: await _choice(_marks),
         keepMarks: (marks) => unawaited(inner.invokeMethod<void>('setPref', {'key': _marks, 'value': marks}).catchError((_) {})),
       );
+      await chats.seat.running.noticeRecoverReplies(file.path);
+      shut = null;
       return true;
     } catch (why) {
       // Errors too: a fault of the core is one, and no reason for the app not to start.
@@ -93,13 +110,9 @@ abstract class UsernameOverlay implements SmsCalls {
 
   static const _marks = 'chat_marks';
 
-  Future<String> _choice(String key) async {
-    try {
-      return '${(await inner.invokeMethod<Map>('prefs'))?[key] ?? ''}';
-    } catch (_) {
-      return '';
-    }
-  }
+  // A channel failure must abort this open. Retrying with the actual marks
+  // prevents a later change from replacing them with a partial list.
+  Future<String> _choice(String key) async => '${(await inner.invokeMethod<Map>('prefs'))?[key] ?? ''}';
 
   /// Takes the friends' list as JSON; a list that cannot be read is no friends.
   void keepBuddies(String json) {
@@ -111,25 +124,50 @@ abstract class UsernameOverlay implements SmsCalls {
   Future<void> flushed() => chats.settled();
 
   /// A friend's notification's button (GMFB-133, tintin: "quick buttons: reply, mark as read, mute"; android
-  /// Notifier.chat): [text] sent to them and the conversation read, the conversation read, or muted. Nothing for a
-  /// conversation not kept here.
+  /// Notifier.chat): [text] sent to them and the conversation read, the conversation read, or muted. A reply to a
+  /// conversation we cannot open gives a failure notice.
   ///
   /// The reply is offered until the relay is reached ([replyTries], [UsernameChats.send]): a notification is answered
   /// with the app out of sight, where Android has cut it off or it has only now been started.
   Future<void> chatAction(String what, int thread, String text) async {
-    final chat = chats[thread];
-    if (chat == null) return;
     final press = core.noticeButton(what, text);
-    switch (press.action) {
-      case core.ButtonAction.reply:
-        await chats.markRead(thread);
-        await chats.send(chat.address, press.reply, tries: press.tries, every: replyEvery ?? Duration(milliseconds: press.everyMs));
-      case core.ButtonAction.markRead:
-        await chats.markRead(thread);
-      case core.ButtonAction.mute:
-        await chats.flag('muted', thread, true);
-      case core.ButtonAction.nothing:
-        return;
+    var retried = false;
+    while (true) {
+      final chat = chats[thread];
+      final step = core.chatButtonStep(
+        action: press.action, thread: thread, available: shut == null && chats.isOpen, found: chat != null, retried: retried,
+      );
+      switch (step) {
+        case core.ChatButtonStep.ignore:
+          return;
+        case core.ChatButtonStep.reopen:
+          retried = true;
+          await load();
+          continue;
+        case core.ChatButtonStep.unsent:
+          return _unsent(thread, press.reply);
+        case core.ChatButtonStep.reply:
+          try {
+            await chats.markRead(thread);
+            await chats.send(chat!.address, press.reply, tries: press.tries, every: replyEvery ?? Duration(milliseconds: press.everyMs));
+          } catch (_) {
+            await _unsent(thread, press.reply);
+          }
+          return;
+        case core.ChatButtonStep.read:
+          return chats.markRead(thread);
+        case core.ChatButtonStep.mute:
+          return chats.flag('muted', thread, true);
+      }
+    }
+  }
+
+  Future<void> _unsent(int thread, String words) async {
+    try {
+      await chats.seat.running.noticeHoldReply(store: file.path, thread: thread, words: words);
+    } finally {
+      // Never put the words in a notification or in the phone's action queue.
+      await inner.invokeMethod<void>('chatReplyFailed', {'thread': thread});
     }
   }
 
@@ -194,12 +232,12 @@ const textsOffWords = 'Texts are off. Turn them on in Settings › Texts to text
 
 /// Sets the phone up to keep its friends by username in Dart, before anything is drawn.
 ///
-/// What an older version left is taken in where there is a screen. Started with none ([Sms.noScreen]) the app has seconds,
-/// and waits for one: a message stays with the relay, and Android says that there is one.
+/// With no screen ([Sms.noScreen]) a small history can be taken in on the first wake.
+/// For a large import the app waits for a screen, leaving messages with the relay until then.
 Future<void> overlaySetup({File? file}) async {
   if (Sms.calls is PhoneSide) return;
   final calls = OverlayCalls(Sms.calls, file ?? OverlayCalls.defaultFile());
-  if (Sms.noScreen && await calls.leftOver().catchError((_) => false)) await _screen();
+  if (Sms.noScreen && await core.chatsNeedScreen(calls._database, calls.file.path).catchError((_) => false)) await _screen();
   await calls.load();
   Sms.calls = calls;
 }

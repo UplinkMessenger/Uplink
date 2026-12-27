@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../analytics/analytics.dart';
+import '../app_core.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
@@ -211,6 +212,7 @@ class ChannelUpdateHost implements UpdateHost {
 
   @override
   Future<String> restart() async {
+    await AppCore.beforeExit();
     try {
       return await _channel.invokeMethod<String>('restart') ?? 'no answer';
     } on MissingPluginException {
@@ -686,6 +688,7 @@ class WindowsUpdateHost implements UpdateHost {
   Future<String> restart() async {
     final path = _installer;
     if (path == null || !File(path).existsSync()) return 'The installer is gone; it is fetched again later';
+    await AppCore.beforeExit();
     try {
       await launch(path);
     } catch (e) {
@@ -911,6 +914,7 @@ class LinuxUpdateHost implements UpdateHost {
       Directory(File(staged).parent.path).deleteSync(recursive: true);
     } catch (_) {}
     _staged = null;
+    await AppCore.beforeExit();
     try {
       await launch(plan.launch);
     } catch (e) {
@@ -949,6 +953,7 @@ class LinuxUpdateHost implements UpdateHost {
       return 'manual: $why To install it, run $command in a terminal, then open Uplink again.';
     }
     _deb = null;
+    await AppCore.beforeExit();
     try {
       await launch(_stage().launch);
     } catch (e) {

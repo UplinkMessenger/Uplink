@@ -8,6 +8,7 @@ import '../platform_info.dart';
 
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../standalone/bookkeeping.dart';
+import '../standalone/record_file.dart';
 import 'link/link.dart';
 import 'platform.dart';
 import 'private_files.dart';
@@ -339,21 +340,35 @@ class DeskStore implements LinkStore {
   Future<Map<String, String>> prefs() async {
     final latest = _prefsNext ?? _writing ?? _committed;
     if (latest != null) return Map.of(latest);
-    if (!await _prefs.exists()) return {};
-    final text = await _prefs.readAsString();
+    // A recovery rename must not cross a save or another opening read.
+    final read = _prefsOp.then((_) => _readPrefs());
+    _prefsOp = read.then<void>((_) {}, onError: (_) {});
+    return read;
+  }
+
+  Future<Map<String, String>> _readPrefs() async {
+    if (_committed case final kept?) return Map.of(kept);
+    final bytes = await readRecordBytes(_prefs);
+    if (bytes == null) return {};
     String? marks;
     try {
       marks = await _marks.readAsString();
     } on FileSystemException {
       // A missing or unreadable marks file leaves the snapshot in place.
     }
-    final record = await core.settingsFile(
-      text: text,
-      paired: true,
-      marks: marks,
-      activity: await _activity.exists() ? await _activity.readAsString() : null,
-    );
-    if (record == null) throw const FormatException('Invalid settings snapshot');
+    String? activity;
+    try {
+      activity = await _activity.readAsString();
+    } on PathNotFoundException {
+      // This snapshot has no activity overlay.
+    }
+    final opened = await core.desktopSettings(bytes: bytes, marks: marks, activity: activity);
+    if (opened.damaged) {
+      await putRecordAside(_prefs);
+      return {};
+    }
+    final record = opened.record;
+    if (record == null) throw const FormatException('Invalid settings activity');
     final base = Bookkeeping.prefs(record.prefs);
     final merged = Map.of(base);
     for (final patch in [record.marks, record.activity]) {
@@ -365,7 +380,7 @@ class DeskStore implements LinkStore {
     _halves = record.halves;
     _snapshot = base;
     _committed = merged;
-    _size = text.length;
+    _size = opened.size;
     _marked = record.marks != null;
     return Map.of(merged);
   }

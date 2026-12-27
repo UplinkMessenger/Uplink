@@ -539,6 +539,19 @@ object Notifier {
         try { manager(context).notify(5200 + (thread % 1000).toInt(), n) } catch (_: SecurityException) {}
     }
 
+    /** No words or contact lookup. This also works while the chat store is unavailable.
+     * Keep it separate from the incoming notification that the button just dismissed. */
+    fun chatReplyFailed(context: Context, thread: Long) {
+        val notice = Notification.Builder(context, channel(context, Tone.PROBLEM))
+            .setSmallIcon(R.drawable.ic_stat_ghost)
+            .setContentTitle("Reply not sent")
+            .setContentText("Open Uplink to check the conversation and try again.")
+            .setContentIntent(open(context, thread))
+            .setAutoCancel(true)
+            .build()
+        try { manager(context).notify("chat-reply-failed", thread.toInt(), notice) } catch (_: SecurityException) {}
+    }
+
     /** A message in [thread] did not go: says to whom, and opens the conversation to try again. */
     fun failed(context: Context, thread: Long, groupReply: Boolean = false, replySaved: Boolean = true) {
         if (thread < 0 && !groupReply) return

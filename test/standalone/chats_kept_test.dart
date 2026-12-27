@@ -124,13 +124,13 @@ void main() {
       await chats.textIn('@bee', 'hello', 1000, mid: 'a');
       await chats.textOut('@bee', 'hi', at: 2000, mid: 'b', state: ChatState.sent);
       await chats.keepOldForm(after: Duration.zero);
-      // The version before will not find this one.
+      // A completed quit must include a change made just after the last export.
       await chats.textIn('@bee', 'one more', 3000, mid: 'c');
       await calls.flushed();
       await chats.close();
 
       final old = await goBack(place);
-      expect(old.words('@bee'), ['hello', 'hi']);
+      expect(old.words('@bee'), ['hello', 'hi', 'one more']);
       old
         ..say('@bee', 'written there', 4000, out: true, mid: 'd')
         ..say('@cee', 'someone new', 5000, mid: 'e')

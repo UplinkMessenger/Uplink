@@ -11,7 +11,6 @@ import '../account/shared_parts.dart';
 import '../account/strangers.dart';
 import '../ai/summary_sync.dart';
 import '../net/moves.dart';
-import '../app/app_seen.dart';
 import '../app_core.dart';
 import '../app_state.dart';
 import '../platform_info.dart';
@@ -44,24 +43,10 @@ import '../voice/channels.dart';
 /// voice and circles are started as a paired computer's (lib/desktop/main.dart).
 Future<void> startOwnFriends(AppState app) => _people(app, adopted: true);
 
-/// As the app is put away, its conversations and spaces are kept in the form the version before reads, too.
-void _putAway() {
-  final chats = UsernameChats.app;
-  if (AppSeen.now.value || chats == null) return;
-  // Keep the conversations last so the database has been flushed.
-  unawaited(chats.seat.keepOldAssistants().catchError((_) {})
-      .then((_) => chats.seat.keepOldSpaces()).catchError((_) {})
-      .then((_) => chats.keepOldForm()).catchError((_) {}));
-}
-
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
 /// this person is with, each in a record of its own.
 void _shareChoices(AppState app) {
   unawaited(UsernameChats.app?.findMarks());
-  AppSeen.follow();
-  AppSeen.now
-    ..removeListener(_putAway)
-    ..addListener(_putAway);
   SharedChoices.startApp(
     app,
     {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople(), PortableTopic.packs: sharedLook(app)},

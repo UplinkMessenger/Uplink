@@ -23,8 +23,8 @@ import java.util.concurrent.TimeUnit
  * "new message from tintin" with a message preview or anything", "they're all hid behind "someone has sent you a
  * message""; MainActivity.startScreenless, Screenless.kt): it signs in as it does when opened, is handed what was
  * held, opens it and says it itself, with who wrote, their words and Reply, Mark as read and Mute (Notifier.chat), and
- * says nothing of what it wouldn't have said open (a muted conversation). Only where the app could not be started, or
- * did not reach the hub in time, is the old line shown: "New message. A friend wrote. Open Uplink to read it."
+ * says nothing of what it wouldn't have said open (a muted conversation). Where the app cannot start, open its
+ * chats or reach the hub in time, the old line is shown: "New message. A friend wrote. Open Uplink to read it."
  *
  * No Google services, no library: Android's own JobScheduler, which keeps the schedule across restarts, and the
  * app's own WebSocket client ([WsClient]). Nothing is done while there is no friend by username, or while the app is
@@ -35,6 +35,9 @@ object HubPeek {
     const val JOB_NOW = 0x6871
     private const val NOTIFICATION = 0x68706b
     private enum class Step { IGNORE, CLOSE, SIGN, HELD }
+
+    /** What Dart reported for this engine. Unknown while starting, including when waiting for a screen. */
+    @Volatile var chatsOpen: Boolean? = null
 
     fun hostOf(url: String): String = with(Core) { String(ask("peek_host") { text(url) }.bytes()) }
 
@@ -124,7 +127,7 @@ object HubPeek {
         val (held, here) = look(20) ?: return
         val state = context.getSharedPreferences("hub_peek", Context.MODE_PRIVATE)
         val told = state.getInt("told", 0)
-        when (Core.peekAction(held, told, here, here && MainActivity.running())) {
+        when (Core.peekAction(held, told, here, here && MainActivity.running(), chatsOpen)) {
             Core.Peek.RESET -> {
                 if (told != 0) state.edit().putInt("told", 0).apply()
                 return
@@ -151,9 +154,10 @@ object HubPeek {
      */
     private fun fetch(context: Context, look: () -> Pair<Int, Boolean>?): Boolean {
         val before = Notifier.said
+        if (Core.peekTaken(false, null, false, chatsOpen) == false) return false
         if (!MainActivity.startScreenless(context)) return false
-        if (!taken(look, said = { Notifier.said != before })) {
-            DevLog.add(context, "wake", "the app did not reach the hub in time: said as New message")
+        if (!taken(look, said = { Notifier.said != before }, open = { chatsOpen })) {
+            DevLog.add(context, "wake", "the app could not take the message: said as New message")
             return false
         }
         settle()
@@ -171,24 +175,18 @@ object HubPeek {
     }
 
     /**
-     * Whether the app took what was held, looked for every [every] ms, [tries] times at most: a look that finds
-     * nothing held, or the account signed in (the app itself: [check] goes no further while a computer is), says it
-     * has; so does the app putting a message's notification up ([said]), which it can only have done with what it was
-     * handed (it may use another relay than the look does). A look that could not be made is tried again.
+     * The phone can sign in without being able to take the messages. Read [open] again after each
+     * look, since Dart can finish opening its conversations while the hub is answering.
      */
-    fun taken(look: () -> Pair<Int, Boolean>?, said: () -> Boolean = { false }, tries: Int = 15, every: Long = 3000, pause: (Long) -> Unit = { Thread.sleep(it) }): Boolean {
+    fun taken(
+        look: () -> Pair<Int, Boolean>?, said: () -> Boolean = { false }, open: () -> Boolean? = { chatsOpen },
+        tries: Int = 15, every: Long = 3000, pause: (Long) -> Unit = { Thread.sleep(it) }
+    ): Boolean {
         repeat(tries) {
             pause(every)
-            val posted = said()
-            val found = if (posted) null else look()
-            val taken = with(Core) {
-                ask("peek_taken") {
-                    flag(posted)
-                    optional(found?.first) { u32(it) }
-                    flag(found?.second == true)
-                }.flag()
-            }
-            if (taken) return true
+            Core.peekTaken(said(), null, false, open())?.let { return it }
+            val found = look() ?: return@repeat
+            Core.peekTaken(said(), found.first, found.second, open())?.let { return it }
         }
         return false
     }
@@ -261,6 +259,8 @@ object HubPeek {
 
     /** The app opened and is connected: what was held is its now, and "New message" from a look is taken down. */
     fun opened(context: Context) {
+        // Opening a screen does not mean that the chat store is available yet.
+        if (chatsOpen != true) return
         context.getSharedPreferences("hub_peek", Context.MODE_PRIVATE).edit().putInt("told", 0).apply()
         runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(NOTIFICATION) }
     }

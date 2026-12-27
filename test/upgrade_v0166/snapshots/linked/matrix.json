@@ -1,0 +1,1 @@
+{"me":"@reader:example.test","account":"Reader","verified":false,"rooms":{"river":{"id":"river","title":"River","is_direct":false,"unread":1,"ts":1763200000000}},"messages":{"river":[{"id":"first","room":"river","from":"@jo:example.test","mine":false,"ts":1763200000000,"text":"line first","media":[],"state":"received"}]},"end":{"river":"stop"}}
