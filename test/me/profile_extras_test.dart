@@ -264,7 +264,7 @@ void main() {
       expect(Buddy.fromJson(jsonDecode(jsonEncode(b[maya]!.byId(sam.keys.id)!.toJson())))!.banner, banner);
 
       // Both profile pictures as long as they can be: the banner has no room beside them, and follows.
-      sam.sent.clear();
+      sam.went.clear();
       Me.instance.setPicture(ProfilePicture(sharp: 'A' * ProfilePictures.sharpMost, small: 'B' * ProfilePictures.smallMost));
       Me.instance.setBanner('${banner}AAAA');
       await b[sam]!.shareProfile();

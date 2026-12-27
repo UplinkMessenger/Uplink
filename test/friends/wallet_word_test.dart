@@ -24,7 +24,7 @@ void main() {
 
     final own = Wallet(seat: maya.seat, config: testConfig, vault: MemoryVault(), words: () async => 'test test test test test test test test test test test junk'.split(' '), write: (_, _) async => false);
     addTearDown(own.shut);
-    final stardust = StardustV2(api: maya.relay.api(KeysSigner(maya.keys)), wallet: own)..watch();
+    final stardust = StardustV2(api: maya.payments.api(KeysSigner(maya.keys)), wallet: own)..watch();
     addTearDown(stardust.dispose);
     await own.load();
     await w.carry();

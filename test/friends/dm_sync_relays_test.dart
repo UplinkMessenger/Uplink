@@ -4,14 +4,12 @@
 // a relay of its own (the switchboard, the hub's route, the account's own room: lib/net/own_room.dart) on relays of
 // Uplink's network run in memory (services/relay/lib/hub.dart, federation). The phone measured New Jersey's relay nearest and
 // the computer Toronto's, as each device now moves itself to the relay nearest to it (lib/net/official_relays.dart).
-//
-// First as the app sent to its own devices before the room, by the relay alone: nothing either device sends the other
-// ever arrives, the copies, the read marks, the catching up. Then as it sends now.
 import 'dart:async';
 
 import 'package:uplink_core/uplink_core.dart' show OwnHow;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:uplink_routes/carrier.dart';
@@ -19,57 +17,33 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/own_room.dart';
 import 'package:uplink_crypto/packet.dart';
-import 'package:ghost_messaging/net/switchboard.dart';
 
 import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
 import '../support/given_time.dart';
+import '../support/network.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
 
-/// A device of the account as the app runs it: its friends and its store as [FakePort] has them, and what it sends
-/// its own other devices, and what comes from them, by its real routes ([OwnDevice], on a relay of its own).
+/// A device of the account as the app runs it: its friends and its store as [FakePort] has them, on its real routes
+/// ([OwnDevice], on a relay of its own).
 class RelayPort extends FakePort {
-  RelayPort(this.d, {this.room = true}) : super('@matt') {
-    device = d.device!;
+  RelayPort(this.d) : super('@matt') {
+    device = d.device;
     relay = d.relay.url;
   }
 
   final OwnDevice d;
-
-  /// Whether the account's own room is used; false sends as the app did before it, by the relay alone.
-  final bool room;
-
-  Stream<Received> _friends() => super.received;
-  Stream<Received>? _all;
-
-  /// What friends send it (the double's), and what its account's other devices send it (the routes').
   @override
-  Stream<Received> get received => _all ??= () {
-        final all = StreamController<Received>.broadcast();
-        _friends().listen(all.add);
-        d.board!.received.listen(all.add);
-        return all.stream;
-      }();
-
+  Device get net => d;
   @override
-  Stream<String> get acked => d.board!.acked;
-
+  AppCore makesCore() => d.core;
   @override
-  bool isMine(Peer peer) => peer.id == d.id;
+  void joins() {}
 
   /// Each device of the account is vouched for by its name on the hub, which is its number here.
   @override
   Future<String?> vouch(String device, String hub) async => device == hub ? 'Device $device' : null;
-
-  @override
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) {
-    mineSent.add(envelope);
-    rooms[envelope.id] = room;
-    if (!relay) roomOnly.add(envelope.id);
-    if (!this.room) return d.board!.send(d.self, envelope, only: hubOnly ? const {'hub'} : const {'hub', 'p2p', 'lan'});
-    return d.board!.sendToOwn(envelope, key: d.mine, hubOnly: hubOnly, room: OwnHow.values.asNameMap()[room], relay: relay);
-  }
 }
 
 /// Waits for [ok], failing with [what] where it never comes.
@@ -111,10 +85,10 @@ void main() {
   });
 
   /// The account's phone on New Jersey's relay and its computer on Toronto's, each with its Friends started, friends
-  /// with Ben; [room] false sends to the account's own devices as the app did before the room. [hello] false: neither
+  /// with Ben; [hello] false: neither
   /// device has said it is here yet, as on the first run with the room, so neither has heard of the other. [fresh]: the
   /// computer has only just been signed in on, and has had none of the account's history yet.
-  Future<({RelayPort phone, RelayPort mac, Friends onPhone, Friends onMac, AppState phoneApp, AppState macApp, OwnDevice phoneDev, OwnDevice macDev})> world({bool room = true, bool hello = true, bool fresh = false}) async {
+  Future<({RelayPort phone, RelayPort mac, Friends onPhone, Friends onMac, AppState phoneApp, AppState macApp, OwnDevice phoneDev, OwnDevice macDev})> world({bool hello = true, bool fresh = false}) async {
     final net = RelayNet();
     nets.add(net);
     net.relay('home.test', keep: all);
@@ -122,14 +96,14 @@ void main() {
     final yto = net.relay('yto.test', keep: all, roomHome: boxUrl);
     await soon(() => net.feds[ewrUrl]!.roomsAway && net.feds[ytoUrl]!.roomsAway, 'both near relays linked to the box');
     final mine = NetCrypto.randomBytes(32);
-    final phoneDev = OwnDevice(net, 'matt', ewr, mine: mine, device: 'phone', pace: room && hello ? saysHere : saysNothing);
+    final phoneDev = OwnDevice(net, 'matt', ewr, mine: mine, device: 'phone', pace: hello ? saysHere : saysNothing);
     devices.add(phoneDev);
     await phoneDev.open();
-    final macDev = OwnDevice(net, 'matt', yto, keys: phoneDev.keys, mine: mine, device: 'desk', pace: room && hello ? saysHere : saysNothing);
+    final macDev = OwnDevice(net, 'matt', yto, keys: phoneDev.keys, mine: mine, device: 'desk', pace: hello ? saysHere : saysNothing);
     devices.add(macDev);
     await macDev.open();
-    if (room && hello) await soon(() => phoneDev.own.siblings && macDev.own.siblings, 'each heard that the account has the other');
-    final phone = RelayPort(phoneDev, room: room), mac = RelayPort(macDev, room: room), ben = FakePort('@ben');
+    if (hello) await soon(() => phoneDev.own.siblings && macDev.own.siblings, 'each heard that the account has the other');
+    final phone = RelayPort(phoneDev), mac = RelayPort(macDev), ben = FakePort('@ben');
     for (final p in [phone, mac]) {
       await p.open();
       p.other = ben;
@@ -146,17 +120,6 @@ void main() {
 
   /// Waits until [p] holds [n] messages with Ben.
   Future<void> holds(RelayPort p, int n, String what) => soon(() async => (await p.said())['@ben']?.length == n, what);
-
-  timedTest('as the app sent before the account\'s own room: on two relays, nothing either device sends the other arrives', () async {
-    final w = await world(room: false);
-    w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'are you coming?'}));
-    expect(await w.onPhone.sendText('@ben', 'yes, leaving now'), isTrue);
-    await holds(w.phone, 2, 'the phone kept both');
-    // A while for anything to cross, and for the computer's catching up to be answered.
-    await Future<void>.delayed(const Duration(seconds: 2));
-    expect(await w.mac.said(), isEmpty, reason: 'every copy waits in New Jersey\'s mailbox, which the computer never opens');
-    expect(w.macApp.choice('since_by', ''), isEmpty, reason: 'and its catching up waits in Toronto\'s, which the phone never opens: nobody answered');
-  });
 
   timedTest('in the account\'s own room: every message reaches the computer, live, while it was closed, and by catching up, once, and the lists match', () async {
     final w = await world();
@@ -191,10 +154,9 @@ void main() {
     // besides, it would wait for a device that never signs in there. Its first round kept in the room, for a computer
     // that asked and was closed before the answer came; the rounds after it live, asked for by a computer that is there.
     final asked = w.mac.mineSent.lastWhere((e) => e.kind == Own.since);
-    final answer = w.phone.mineSent.where((e) => e.body['n'] == asked.body['n']).toList();
+    final answer = w.phoneDev.went.where((it) => it.envelope.body['n'] == asked.body['n']).toList();
     expect(answer, isNotEmpty);
-    expect(answer.map((e) => (w.phone.roomOnly.contains(e.id), w.phone.rooms[e.id])),
-        [for (final e in answer) (true, (e.body['k'] ?? 0) == 0 ? 'kept' : 'live')]);
+    expect([for (final it in answer) it.room], [for (final it in answer) (it.envelope.body['k'] ?? 0) == 0 ? OwnHow.kept : OwnHow.live]);
   });
 
   // The first run with the room. Neither device has heard of the other yet, so what each sends the account goes by

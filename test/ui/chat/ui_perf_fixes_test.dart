@@ -13,7 +13,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/inbox/people.dart' show PhoneContact, gather;
 import 'package:ghost_messaging/ui/chat/chat_rows.dart' show SendBubble;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
@@ -32,6 +31,7 @@ import 'package:ghost_messaging/voice/voice.dart' show VoiceSession;
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 
 const _png1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -81,29 +81,6 @@ class _ProfileNetwork extends InboxNetwork {
   Future<void> start(AppState app) async {}
   @override
   Future<void> signOut() async {}
-}
-
-class _NoBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
 void main() {
@@ -402,7 +379,7 @@ void main() {
       await settle(tester);
 
       // 2. InvitePeopleSheet with 150 contacts only mounts visible subset.
-      final buddies = Buddies(_NoBuddies())..all = const [];
+      final buddies = Buddies(ListedFriends())..all = const [];
       Buddies.instance = buddies;
       final contacts = gather([for (var i = 0; i < 150; i++) PhoneContact(address: '+1555000${'$i'.padLeft(4, '0')}', name: 'Contact ${'$i'.padLeft(3, '0')}')], const []);
       final target = InviteTarget(kind: 'space', name: 'Lounge', link: 'https://example.com/i', words: 'Join Lounge', sendToFriends: (_) async => const []);

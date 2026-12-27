@@ -3,8 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/packet.dart';
-import 'package:uplink_routes/carrier.dart';
 
 import '../analytics/analytics.dart';
 import '../app/sounds.dart';
@@ -16,13 +14,10 @@ import '../me/cosmetics.dart';
 import '../me/me.dart';
 import '../me/own_links.dart';
 import '../me/pictures.dart';
-import '../net/homes.dart';
 import '../net/hub_carrier.dart';
 import '../net/move_statement.dart';
 import '../net/moves.dart';
 import '../net/net.dart';
-import '../net/own_room.dart';
-import '../net/switchboard.dart';
 import '../sms.dart';
 
 part 'introductions.dart';
@@ -150,8 +145,8 @@ class Buddy {
   static String? _bannerOf(Object? bp) => bp is! String ? null : (ProfilePictures.goodBanner(bp) ? bp : '');
 }
 
-/// What [Buddies] stands on: the directory, the routes, the phone. The app's is [_AppBuddiesPort]; a test gives
-/// two that reach each other.
+/// What [Buddies] stands on: the directory and the phone. The app's is [_AppBuddiesPort]. What friends tell each other
+/// goes and comes in the core itself.
 abstract class BuddiesPort {
   /// This install's name and public key (base64).
   Future<({String id, String key})> me();
@@ -165,13 +160,6 @@ abstract class BuddiesPort {
   /// Keeps the list where the phone works out each one's sealing key from, and reads the people again.
   Future<void> keep(String json);
   Future<String> kept();
-
-  /// Sends [envelope]: sealed to someone a key is held for, or in the clear ([sealed] false, a request).
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true});
-
-  /// What comes sealed from someone a key is held for, and the greetings in the clear from anyone.
-  Stream<({String from, Envelope envelope})> get received;
-  Stream<({String from, Envelope envelope})> get greetings;
 }
 
 /// What a [BuddiesPort] adds where the account can sign: the app's signs with the key the
@@ -182,34 +170,10 @@ abstract class BuddiesSigner {
   Future<Uint8List> sign(List<int> message);
 }
 
-/// What a [BuddiesPort] adds where the account has other devices of its own (GMFB-33): a sealed envelope to them, by
-/// the way a message's copy goes (native/core/src/friends/copies.rs). What they send comes in [BuddiesPort.received]
-/// under this account's own name. A port without it tells no other device anything, as every port did before.
-abstract class BuddiesMine {
-  /// Sends [envelope] to this account's other devices; false where nothing took it. [keep] false for an asking made as
-  /// the app starts: what is kept for the devices that are away is what they were told, not each time another device
-  /// opened.
-  Future<bool> sendMine(Envelope envelope, {bool keep = true});
-
-  /// Whether what the account's own room kept is still being handed to this device (OwnRoom.handingOver): what the
-  /// account's other devices told it is not all here yet.
-  bool get handingOver;
-}
-
-/// What a [BuddiesPort] adds where relays talk to each other (docs/network/open-network.md, section 4): this account's home
-/// record and the giving of friends' records to the relay ([Homes]), and whether what was sent someone crossed to their
-/// relay. A port without it knows one relay only, as every port did before: nobody on another relay can be added
-/// through it, and nothing else changes.
+/// What a [BuddiesPort] adds where there is a relay.
 abstract class BuddiesAcross {
-  /// This account's home record and what the relay is told of where friends live; null until the routes are set up.
-  Homes? get homes;
-
-  /// Tells when [homes] is another one, or its relay.
-  Listenable get homesChanged;
-
-  /// Whether the last thing sent to [id] was passed by this app's relay to another relay (or is kept for one). False
-  /// where the relay only kept it here, as it does for someone who lives on it.
-  bool passedOn(String id);
+  /// Whether it passes messages to other relays, as it said itself.
+  bool get relayTalks;
 
   /// Why the last thing sent to [id] was refused, as the relay said it (their relay refused it, can't be reached, is
   /// holding too much); null where it wasn't.
@@ -218,16 +182,6 @@ abstract class BuddiesAcross {
   /// Something small kept with the app's choices, and read back.
   String recall(String key);
   void remember(String key, String value);
-}
-
-/// What a [BuddiesPort] adds where the relay says what it did with what it was given: whether it keeps the last thing
-/// sent to someone for when they are next there, whether it says that they are there now, and which relay that is, with
-/// when it last started (ms since 1970; 0 where it didn't say), as what it keeps may go with a restart. A port without it
-/// has every unanswered request sent again every five minutes, as every port did before.
-abstract class BuddiesHeld {
-  bool heldFor(String id);
-  bool hereNow(String id);
-  ({String relay, int since}) get holder;
 }
 
 /// What a username typed is: nobody's, this account's, someone's here, or a name on another relay, which is asked of
@@ -383,7 +337,6 @@ class Buddies extends ChangeNotifier {
   // --- where they are ------------------------------------------------------------------------------------------------
 
   BuddiesAcross? get _across => _port is BuddiesAcross ? _port as BuddiesAcross : null;
-  Homes? get _homes => _across?.homes;
 
   /// Whether [b] lives on another relay than this app's, and which that is (`relay.example`), for their card; '' where it is
   /// this one, or isn't known.
@@ -396,7 +349,7 @@ class Buddies extends ChangeNotifier {
   bool beyond(Buddy b) => _rows[b.id]?.at.beyond ?? false;
 
   /// Whether this app's relay passes messages to other relays, as it said itself.
-  bool get relayTalks => _homes?.relayTalks ?? false;
+  bool get relayTalks => _across?.relayTalks ?? false;
 
   /// Whether [b] is on another relay as far as who is here and calls go. Where this app's relay talks to no other, a friend
   /// can be reached through it only on it, so in doubt they are taken to be here.
@@ -529,17 +482,15 @@ class Buddies extends ChangeNotifier {
     it.peopleBegin(_me ?? (id: '', key: ''), list ?? json).ignore();
     _said = null;
     _pictures = null;
-    _relay = null;
     _tell(it);
     if (_started) it.peopleStart().ignore();
   }
 
-  /// What the core was last told of this account's profile, of its pictures and of its relay.
+  /// What the core was last told of this account's profile, and of its pictures.
   String? _said;
   core.MyPictures? _pictures;
-  core.RelayHere? _relay;
 
-  /// Tells the core what changed of this account and its relay.
+  /// Tells the core what changed of this account.
   void _tell(core.Core it) {
     final me = Me.instance;
     final port = _port;
@@ -565,15 +516,6 @@ class Buddies extends ChangeNotifier {
       introductions._mine = mine.username;
       it.peopleMine(mine).ignore();
     }
-
-    final homes = _homes, hub = homes?.hub, held = _port is BuddiesHeld ? (_port as BuddiesHeld).holder : null;
-    final relay = (
-      address: homes?.here ?? '',
-      dialled: hub?.url ?? held?.relay ?? '',
-      up: hub == null || hub.state.value == CarrierState.up,
-      since: held?.since ?? 0,
-    );
-    if (relay != _relay) it.peopleRelay(_relay = relay).ignore();
   }
 
   void _changed() => unawaited(_up());
@@ -796,9 +738,8 @@ class Buddies extends ChangeNotifier {
     final to = [for (final b in [...friends, ...contested]) b.id];
     for (final id in to) {
       if (done.contains(id)) continue;
-      try {
-        if (await _port.send(id, Envelope(kind: 'moved', body: {'m': mv.toJson()}), sealed: false)) done.add(id);
-      } catch (_) {}
+      final did = await _do((it, number) => it.friendTellMove(number: number, id: id, statement: jsonEncode(mv.toJson())));
+      if (did.no == null) done.add(id);
     }
     return (told: to.where(done.contains).length, of: to.length);
   }
@@ -886,14 +827,6 @@ class Buddies extends ChangeNotifier {
 
   /// When new devices of the friend [id] were heard from, the oldest first.
   Stream<List<core.NewDevices>> newDevicesOf(String id) => _remote ? const Stream.empty() : Stream.fromFuture(_up()).asyncExpand((it) => it.friendDevices(id));
-
-  /// Something came from a device of [id]: its name, and which it says it takes the place of; [unnamedOld] where the account
-  /// had one lately that says no name. With no [device], it is such a one itself.
-  Future<void> heardDevice(String id, String? device, {String? replaces, bool unnamedOld = false}) async {
-    if (_remote) return;
-    final it = await _up();
-    device == null ? await it.friendDeviceUnnamed(id) : await it.friendDevice(id: id, device: device, replaces: replaces, unnamedOld: unnamedOld);
-  }
 
   /// Lets go of what is only this account's own, as it leaves this device: its introductions, even those on their way, and
   /// what was found of names.
@@ -999,7 +932,7 @@ class Buddies extends ChangeNotifier {
 
   // --- from its beginning to its end ---------------------------------------------------------------------------------
 
-  /// On a phone: reads the kept list, listens to the routes, and begins asking unanswered requests again. On a
+  /// On a phone: reads the kept list, and begins asking unanswered requests again. On a
   /// paired computer: reads the phone's list, now and every twenty seconds.
   Future<void> start() async {
     if (_started || _disposed) return;
@@ -1016,8 +949,6 @@ class Buddies extends ChangeNotifier {
     if (_disposed) return;
     if (begun) await it.peopleStart();
     _subs.addAll([
-      _port.greetings.listen((g) => _came(g.from, g.envelope, sealed: false)),
-      _port.received.listen((r) => _came(r.from, r.envelope, sealed: true)),
       Me.instance.ownChanged.listen((part) async => (await _up()).peopleChangedMine(part)),
       it.vouchesHidden().listen((hidden) {
         final told = _vouchesHidden != null;
@@ -1028,17 +959,7 @@ class Buddies extends ChangeNotifier {
       it.introductions().listen(introductions._show),
     ]);
     Me.instance.addListener(_changed);
-    _across?.homesChanged.addListener(_changed);
     _changed();
-  }
-
-  static const _kinds = {'hello', 'moved', 'buddy', 'home', 'vouch', 'name', Introductions.kind, OwnRoom.helloKind, ..._ownKinds};
-
-  /// What the account's devices tell each other of the vouches it gave, of its profile, and of where it lives.
-  static const _ownKinds = {'vouch-mine', 'profile-mine', 'home-mine'};
-
-  void _came(String from, Envelope e, {required bool sealed}) {
-    if (_kinds.contains(e.kind)) unawaited(_up().then((it) => it.personSaid(from: from, kind: e.kind, body: jsonEncode(e.body), sealed: sealed)));
   }
 
   @override
@@ -1047,7 +968,6 @@ class Buddies extends ChangeNotifier {
     _started = false;
     _poll?.cancel();
     Me.instance.removeListener(_changed);
-    _across?.homesChanged.removeListener(_changed);
     for (final it in [..._subs, for (final v in _vouches.values) ?v.watch]) {
       it.cancel();
     }
@@ -1089,58 +1009,16 @@ class _Row {
   Buddy? get buddy => Buddy.fromJson({...jsonDecode(line) as Map, 'p': picture, 'bp': banner});
 }
 
-/// The port in the app: the routes ([Net]) and their hub, followed as they start again.
-class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, BuddiesMine, BuddiesHeld {
-  _AppBuddiesPort() {
-    Net.instance.listen((r) => _in.add((from: r.peer.id, envelope: r.envelope)));
-    Net.instance.addListener(_follow);
-    _follow();
-  }
-
-  /// Tells when the routes' [Homes] or their hub is another one, and when the hub comes or goes.
-  final _homesChanged = ValueNotifier<int>(0);
-  Homes? _homes;
-  HubCarrier? _hub;
-  void _homeMoved() => _homesChanged.value++;
-
+/// The phone and the relay the routes are on.
+class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort {
   @override
-  Homes? get homes => Net.instance.homes;
-  @override
-  Listenable get homesChanged => _homesChanged;
-  @override
-  bool passedOn(String id) => Net.instance.hub?.passedOn(id) ?? false;
+  bool get relayTalks => Net.instance.hub?.relay?.fed ?? false;
   @override
   String? refusedWhy(String id) => Net.instance.hub?.refusedWhy[id];
   @override
   String recall(String key) => Net.instance.recall(key);
   @override
   void remember(String key, String value) => Net.instance.remember(key, value);
-
-  final _in = StreamController<({String from, Envelope envelope})>.broadcast();
-  final _hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-  Switchboard? _board;
-  StreamSubscription<Object?>? _boardSub;
-
-  /// Listens to the switchboard's strangers (greetings in the clear), and again each time the routes are set up anew.
-  void _follow() {
-    final homes = Net.instance.homes;
-    if (!identical(homes, _homes)) {
-      _homes = homes;
-      _homeMoved();
-    }
-    final hub = Net.instance.hub;
-    if (!identical(hub, _hub)) {
-      _hub?.state.removeListener(_homeMoved);
-      _hub = hub;
-      hub?.state.addListener(_homeMoved);
-      _homeMoved();
-    }
-    final board = Net.instance.board;
-    if (identical(board, _board)) return;
-    _boardSub?.cancel();
-    _board = board;
-    _boardSub = board?.strangers.listen((s) => _hellos.add((from: s.from, envelope: s.envelope)));
-  }
 
   @override
   Future<({String id, String key})> me() async {
@@ -1171,24 +1049,6 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
   @override
   Future<String> kept() => Sms.instance.buddiesKept();
 
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    _held.remove(id);
-    final board = Net.instance.board;
-    if (board == null) return false;
-    final peer = Net.instance.byId(id) ?? Peer(id: id);
-    final d = await board.send(peer, envelope, sealed: sealed, only: const {'hub'});
-    if (d.handed == Handed.held) _held.add(id);
-    return d.sent;
-  }
-
-  /// Sends [envelope] by every way that is open to the friend [id].
-  Future<bool> sendEveryWay(String id, Envelope envelope) async {
-    final board = Net.instance.board, peer = Net.instance.byId(id);
-    if (board == null || peer?.key == null) return false;
-    return (await board.sendEveryWay(peer!, envelope)).any((d) => d.sent);
-  }
-
   /// Which of the account's devices this one is, among those that were heard from this week, and how many there are: they
   /// share the lookups that the relay answers them.
   ({int index, int of}) get device {
@@ -1196,27 +1056,4 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
     final at = all.indexOf(HubCarrier.device);
     return at < 0 ? (index: 0, of: 1) : (index: at, of: all.length);
   }
-
-  /// Those the relay said it keeps the last thing sent for ([heldFor]).
-  final _held = <String>{};
-  @override
-  bool heldFor(String id) => _held.contains(id);
-  @override
-  bool hereNow(String id) => Net.instance.hub?.here.value.contains(id) ?? false;
-  @override
-  ({String relay, int since}) get holder => (relay: Net.instance.hub?.url ?? '', since: Net.instance.hub?.relayStartedAt ?? 0);
-
-  /// By the relay, which hands it to the account's devices on it and keeps it for those that are away, straight to one that
-  /// is linked, and by the account's own room (lib/net/own_room.dart), for those that are away or on another relay. Without
-  /// [keep], that room has it only for the devices in it now.
-  @override
-  Future<bool> sendMine(Envelope envelope, {bool keep = true}) async => (await Net.instance.sendMine(envelope, room: keep ? 'kept' : 'live')).sent;
-
-  @override
-  bool get handingOver => Net.instance.own?.handingOver ?? false;
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => _in.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => _hellos.stream;
 }

@@ -949,7 +949,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       final ledger = net.ledger!, peer = net.byId(sam.id)!;
-      Future<void> text() => net.send(peer, Envelope(kind: 'text', body: {'t': 'hello'}), only: {'hub'});
+      Future<void> text() => net.send(peer, Envelope(kind: 'words', body: {'t': 'hello'}), only: {'hub'});
       await text();
       final model = SettingsModel(app)..start(readPhone: false);
       addTearDown(model.dispose);
@@ -968,14 +968,14 @@ void main() {
       _perf('settings23', 'times Settings is told to draw again for 50 texts to a friend, with Direct on', sent, 'times');
       final answered = await told(() {
         for (final x in ledger.sentTo(sam.id).skip(1)) {
-          ledger.answered(peer, x.id);
+          ledger.logged(.answered, who: sam.id, id: x.id, route: '');
         }
       });
       expect(ledger.sentTo(sam.id).where((x) => x.answered), hasLength(50));
       _perf('settings23', 'times Settings is told to draw again as those 50 are answered', answered, 'times');
       final came = await told(() {
         for (var i = 0; i < 50; i++) {
-          ledger.came(peer, Envelope(kind: 'text', body: {'t': 'hi'}), via: 'hub');
+          ledger.logged(.came, who: sam.id, id: 'came-$i', route: 'hub');
         }
       });
       expect(ledger.gotFrom(sam.id), hasLength(50));
@@ -989,7 +989,7 @@ void main() {
       ledger.putMissing(sam.id, 'late-1', 'made', relay: relay);
       await pumpEventQueue();
       final made = ledger.relays[relay]!.days.values.fold<int>(0, (n, day) => n + (day.length > 1 ? day[1] : 0));
-      final late = await told(() => ledger.came(peer, Envelope(id: 'late-1', kind: 'text'), via: 'hub'));
+      final late = await told(() => ledger.logged(.came, who: sam.id, id: 'late-1', route: 'hub'));
       expect(ledger.relays[relay]!.days.values.fold<int>(0, (n, day) => n + (day.length > 1 ? day[1] : 0)), made + 1);
       expect(late, 1);
 

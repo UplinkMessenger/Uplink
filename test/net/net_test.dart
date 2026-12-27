@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/sms_carrier.dart';
@@ -12,6 +13,10 @@ import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/p256.dart';
 import 'package:ghost_relay/relay.dart';
+
+import '../support/listed_friends.dart';
+import '../support/network.dart';
+import '../support/relay_app.dart' show until;
 
 /// The app's routes (lib/net): the cryptography, a packet in pieces, the switchboard's choosing, and two installs
 /// talking through the real hub (services/relay/lib/hub.dart) on this machine.
@@ -219,7 +224,7 @@ void main() {
       final (one, two) = FakeCarrier.pair('sms');
       final s = Two([(one, two)]);
       final words = 'a long one ' * 40;
-      for (final p in Packet.split(s.fromA(Envelope(kind: 'text', body: {'t': words})), 133)!.reversed) {
+      for (final p in Packet.split(s.fromA(Envelope(kind: 'words', body: {'t': words})), 133)!.reversed) {
         expect(s.got, isEmpty);
         two.take(p);
         await pumpEventQueue();
@@ -236,7 +241,7 @@ void main() {
         await pumpEventQueue();
       }
 
-      Envelope words() => Envelope(kind: 'text', body: {'t': 'a long one ' * 20}, at: now.millisecondsSinceEpoch);
+      Envelope words() => Envelope(kind: 'words', body: {'t': 'a long one ' * 20}, at: now.millisecondsSinceEpoch);
       final late = Packet.split(s.fromA(words()), 133)!;
       await take(late.take(1));
       now = now.add(const Duration(minutes: 11));
@@ -281,14 +286,14 @@ void main() {
     test('sends by the first route in the person\'s order, sealed, and is told it arrived', () async {
       final lan = FakeCarrier.pair('lan'), hub = FakeCarrier.pair('hub');
       final two = Two([lan, hub]);
-      final d = await two.left.send(two.toB, Envelope(kind: 'text', body: {'t': 'hello'}));
+      final d = await two.left.send(two.toB, Envelope(kind: 'words', body: {'t': 'hello'}));
       expect([d.via, d.acked], ['hub', true]);
       expect(two.got.single.envelope.body['t'], 'hello');
       expect(two.got.single.via, 'hub');
       expect(lan.$1.carried, isEmpty);
       expect(utf8.decode(hub.$1.carried.single, allowMalformed: true).contains('hello'), isFalse, reason: 'what the route carried is sealed');
       two.left.order = ['lan', 'hub'];
-      expect((await two.left.send(two.toB, Envelope(kind: 'text'))).via, 'lan');
+      expect((await two.left.send(two.toB, Envelope(kind: 'words'))).via, 'lan');
     });
 
     test('with no answer on one route the next is tried, and the other end passes it on once', () async {
@@ -296,7 +301,7 @@ void main() {
       final two = Two([lan, hub]);
       // The relay takes it and the answer is lost on the way back: sent again over the local network.
       hub.$2.lose = true;
-      final d = await two.left.send(two.toB, Envelope(kind: 'text', body: {'t': 'once'}));
+      final d = await two.left.send(two.toB, Envelope(kind: 'words', body: {'t': 'once'}));
       expect([d.via, d.acked], ['lan', true]);
       expect(d.tried, ['hub', 'lan']);
       await _tick();
@@ -308,16 +313,16 @@ void main() {
       final two = Two([lan, p2p, hub]);
       await two.left.setOn('hub', false);
       p2p.$1.fail = true;
-      var d = await two.left.send(two.toB, Envelope(kind: 'text'));
+      var d = await two.left.send(two.toB, Envelope(kind: 'words'));
       expect(d.via, 'lan');
       expect(d.tried, ['p2p: it broke', 'lan']);
       await two.left.setOn('hub', true);
       hub.$1.reach = (_) => false;
       p2p.$1.state.value = CarrierState.down;
-      d = await two.left.send(two.toB, Envelope(kind: 'text'));
+      d = await two.left.send(two.toB, Envelope(kind: 'words'));
       expect(d.via, 'lan');
       lan.$1.state.value = CarrierState.down;
-      d = await two.left.send(two.toB, Envelope(kind: 'text'));
+      d = await two.left.send(two.toB, Envelope(kind: 'words'));
       expect(d.sent, isFalse);
       expect(d.tried.single, 'no route reaches them now');
     });
@@ -327,7 +332,7 @@ void main() {
       final sms = FakeCarrier.pair('sms', traits: text);
       final two = Two([sms]);
       expect((await two.left.send(two.toB, Envelope(kind: 'typing', ack: false))).sent, isFalse);
-      final d = await two.left.send(two.toB, Envelope(kind: 'text', body: {'t': 'x' * 200}), metered: true);
+      final d = await two.left.send(two.toB, Envelope(kind: 'words', body: {'t': 'x' * 200}), metered: true);
       expect([d.via, d.acked], ['sms', false]);
       expect(sms.$1.carried.length, greaterThan(1), reason: 'too long for one text, it went in pieces');
       await _tick();
@@ -341,7 +346,7 @@ void main() {
       final hub = FakeCarrier.pair('hub'), sms = FakeCarrier.pair('sms', traits: text);
       final two = Two([hub, sms]);
       hub.$1.hold = true;
-      var d = await two.left.send(two.toB, Envelope(kind: 'text'), metered: true);
+      var d = await two.left.send(two.toB, Envelope(kind: 'words'), metered: true);
       expect([d.via, d.handed], ['hub', Handed.held]);
       expect(sms.$1.carried, isEmpty);
       d = await two.left.send(two.toB, Envelope(kind: 'call', body: {'o': 'ring'}), metered: true, urgent: true);
@@ -359,9 +364,8 @@ void main() {
       // The relay keeps it now and hands it over later, as it does for someone who comes back.
       hub.$1.hold = true;
       direct.$1.open = true;
-      final acked = <String>[];
-      two.left.acked.listen(acked.add);
-      final e = Envelope(kind: 'text', body: {'t': 'both ways'});
+      final answers = two.left.log = Answers();
+      final e = Envelope(kind: 'words', body: {'t': 'both ways'});
       final d = await two.left.send(two.toB, e);
       expect([d.via, d.handed, d.acked], ['hub', Handed.held, false], reason: 'what the relay said is still the answer: the link was not waited for');
       expect(d.tried, ['hub', 'p2p']);
@@ -370,7 +374,7 @@ void main() {
       expect(direct.$1.carried, isEmpty, reason: 'never by the route\'s own send, which would dial');
       expect(two.got.single.envelope.body['t'], 'both ways');
       expect(two.got.single.via, 'p2p');
-      expect(acked, [e.id], reason: 'answered over the link');
+      expect(answers.ids, [e.id], reason: 'answered over the link');
       // They come back to the relay and are handed what it kept: the same envelope, answered again, passed on once.
       hub.$2.take(hub.$1.carried.single);
       await _tick();
@@ -382,7 +386,7 @@ void main() {
       final hub = FakeCarrier.pair('hub'), direct = LinkCarrier.pair('p2p');
       final two = Two([hub, direct]);
       hub.$1.hold = true;
-      final d = await two.left.send(two.toB, Envelope(kind: 'text'));
+      final d = await two.left.send(two.toB, Envelope(kind: 'words'));
       expect([d.via, d.handed], ['hub', Handed.held]);
       expect(d.tried, ['hub']);
       await _tick();
@@ -390,13 +394,13 @@ void main() {
       // A link that is open is no reason to use it while the relay passes things on.
       hub.$1.hold = false;
       direct.$1.open = true;
-      expect((await two.left.send(two.toB, Envelope(kind: 'text'))).via, 'hub');
+      expect((await two.left.send(two.toB, Envelope(kind: 'words'))).via, 'hub');
       await _tick();
       expect([direct.$1.carried, direct.$1.byLink], [isEmpty, isEmpty]);
       // And with the relay away altogether, the route of links is a route like any other: it sends, dialling as it must.
       hub.$1.state.value = CarrierState.down;
       direct.$1.open = false;
-      expect((await two.left.send(two.toB, Envelope(kind: 'text'))).via, 'p2p');
+      expect((await two.left.send(two.toB, Envelope(kind: 'words'))).via, 'p2p');
       expect([direct.$1.carried.length, direct.$1.byLink.length], [1, 0]);
     });
 
@@ -427,41 +431,42 @@ void main() {
     test('nothing unsealed is taken from someone a key is held for, and nothing at all from a stranger but a greeting', () async {
       final hub = FakeCarrier.pair('hub');
       final two = Two([hub]);
-      final strangers = <String>[];
-      two.right.strangers.listen((s) => strangers.add('${s.envelope.kind} from ${s.from.substring(0, 4)} at ${s.address}'));
+      final people = Buddies(ListedFriends(const [], 'sam', two.b.id), seat: two.right.core);
+      await people.start();
       // In the clear, from the name a key is held for: dropped.
-      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: two.a.id, sealed: false, payload: Envelope(kind: 'text', body: {'t': 'forged'}).encode())));
+      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: two.a.id, sealed: false, payload: Envelope(kind: 'words', body: {'t': 'forged'}).encode())));
       // From a name nobody knows: a greeting is shown to the app, anything else is not.
       final who = NetKeys.generate();
-      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: who.id, sealed: false, payload: Envelope(kind: 'text').encode())));
-      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: who.id, sealed: false, payload: Envelope(kind: 'hello', body: {'k': base64Encode(who.public)}).encode()), address: '+15559990000'));
+      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: who.id, sealed: false, payload: Envelope(kind: 'words').encode())));
+      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: who.id, sealed: false, payload: Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'theo', 'k': base64Encode(who.public)}).encode()), address: '+15559990000'));
       // Sealed under some other key.
-      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: two.a.id, sealed: true, payload: NetCrypto.seal(NetCrypto.randomBytes(32), Envelope(kind: 'text').encode()))));
+      hub.$2._arrived.add(Arrived('hub', Packet.wrap(from: two.a.id, sealed: true, payload: NetCrypto.seal(NetCrypto.randomBytes(32), Envelope(kind: 'words').encode()))));
       await _tick();
       expect(two.got, isEmpty);
-      expect(strangers, ['hello from ${who.id.substring(0, 4)} at +15559990000']);
+      expect(people.all.map((it) => (it.id, it.state)), [(who.id, 'invited')]);
       // And to send sealed with no key held is refused, not sent in the clear.
-      final d = await two.left.send(Peer(id: who.id), Envelope(kind: 'text'));
+      final d = await two.left.send(Peer(id: who.id), Envelope(kind: 'words'));
       expect(d.sent, isFalse);
     });
 
     // Found on Uplink's own relays (test/live/friends_dm_live_test.dart, 2026-12-11): a key is held for someone asked, so
     // their own request, crossing it, was dropped here, and two who asked each other at once stayed asked for good.
-    test('a greeting from someone a key is held for is shown to the app where the route vouches they sent it; nothing else in the clear', () async {
+    test('a greeting from someone a key is held for is taken where the route vouches they sent it; nothing else in the clear', () async {
       final hub = FakeCarrier.pair('hub');
       final two = Two([hub]);
-      final strangers = <String>[];
-      two.right.strangers.listen((s) => strangers.add('${s.envelope.body['n']} from ${s.from.substring(0, 4)}'));
-      Uint8List clear(String kind, String n) => Packet.wrap(from: two.a.id, sealed: false, payload: Envelope(kind: kind, body: {'n': n}).encode());
-      // Vouched for by the route (the hub's stamp): a greeting goes to the app, which checks it as it checks a stranger's.
-      hub.$2._arrived.add(Arrived('hub', clear('hello', 'vouched'), from: two.a.id));
-      // Not vouched for: anyone could have sent it.
-      hub.$2._arrived.add(Arrived('hub', clear('hello', 'anyone')));
-      // Vouched for, but not a greeting: dropped, as ever.
-      hub.$2._arrived.add(Arrived('hub', clear('text', 'words'), from: two.a.id));
+      final key = base64Encode(two.a.public);
+      final people = Buddies(ListedFriends([Buddy(username: 'maya', id: two.a.id, key: key, state: 'asked', at: 1)], 'sam', two.b.id), seat: two.right.core);
+      await people.start();
+      Uint8List clear(String kind) => Packet.wrap(from: two.a.id, sealed: false, payload: Envelope(kind: kind, body: {'buddy': 'ask', 'u': 'maya', 'k': key}).encode());
+      // Not vouched for by the route: anyone could have sent it. Vouched for (the hub's stamp), but not a greeting: dropped.
+      hub.$2._arrived.add(Arrived('hub', clear('hello')));
+      hub.$2._arrived.add(Arrived('hub', clear('words'), from: two.a.id));
       await _tick();
-      expect(two.got, isEmpty);
-      expect(strangers, ['vouched from ${two.a.id.substring(0, 4)}']);
+      expect([two.got, people.friends], [isEmpty, isEmpty]);
+      // Both: each asked the other, so they are friends.
+      hub.$2._arrived.add(Arrived('hub', clear('hello'), from: two.a.id));
+      await _tick();
+      expect(people.friends.single.id, two.a.id);
     });
 
     test('two things go to one person at once, one of them by the number that only its sender knows', () async {
@@ -470,8 +475,8 @@ void main() {
       final s = Two([(one, two)]);
       s.left.add(text..reach = (peer) => peer.address == '+15550000009');
       final sent = await Future.wait([
-        s.left.send(Peer(id: s.b.id, key: s.key, address: '+15550000009'), Envelope(kind: 'text', body: {'t': 'wake up'}, ack: false), only: {'sms'}),
-        s.left.send(s.toB, Envelope(kind: 'text', body: {'t': 'hello'})),
+        s.left.send(Peer(id: s.b.id, key: s.key, address: '+15550000009'), Envelope(kind: 'words', body: {'t': 'wake up'}, ack: false), only: {'sms'}),
+        s.left.send(s.toB, Envelope(kind: 'words', body: {'t': 'hello'})),
       ]);
       expect([for (final it in sent) it.via], ['sms', 'hub']);
     });
@@ -479,13 +484,13 @@ void main() {
     test('what waits for an answer as a switchboard ends is over with it', () async {
       final (one, two) = FakeCarrier.pair('hub', traits: const CarrierTraits(maxPacket: 4096, ackWait: Duration(minutes: 1)));
       final s = Two([(one..lose = true, two)]);
-      final sent = s.left.send(s.toB, Envelope(kind: 'text', body: {'t': 'hello'}));
+      final sent = s.left.send(s.toB, Envelope(kind: 'words', body: {'t': 'hello'}));
       await pumpEventQueue();
       expect(one.carried, hasLength(1));
       final ended = s.left.dispose();
-      final late = s.left.send(s.toB, Envelope(kind: 'text'));
+      final late = s.left.send(s.toB, Envelope(kind: 'words'));
       await ended;
-      final mine = s.left.sendToOwn(Envelope(kind: 'mine'), key: null);
+      final mine = s.left.sendToOwn(Envelope(kind: 'own-words'), key: null);
       for (final it in [sent, late, mine]) {
         expect((await it.timeout(const Duration(seconds: 5))).via, isNull);
       }
@@ -494,14 +499,14 @@ void main() {
     test('a route is taken out and another put in its place', () async {
       final hub = FakeCarrier.pair('hub');
       final two = Two([hub]);
-      expect((await two.left.send(two.toB, Envelope(kind: 'text'))).via, 'hub');
+      expect((await two.left.send(two.toB, Envelope(kind: 'words'))).via, 'hub');
       // The peer-to-peer route this is all made to make room for: same name of thing, different way.
       final p2p = FakeCarrier.pair('p2p');
       two.left.add(p2p.$1);
       two.right.add(p2p.$2);
       two.left.remove('hub');
       expect(two.left.carriers.map((c) => c.id), ['p2p']);
-      final d = await two.left.send(two.toB, Envelope(kind: 'text', body: {'t': 'no server'}));
+      final d = await two.left.send(two.toB, Envelope(kind: 'words', body: {'t': 'no server'}));
       expect([d.via, d.acked], ['p2p', true]);
       expect(two.got.last.via, 'p2p');
     });
@@ -513,14 +518,14 @@ void main() {
       expect([two.left.used, two.right.used], [isEmpty, isEmpty]);
       var told = 0;
       two.left.usedChanged.addListener(() => told++);
-      expect((await two.left.send(two.toB, Envelope(kind: 'text'))).via, 'hub');
+      expect((await two.left.send(two.toB, Envelope(kind: 'words'))).via, 'hub');
       await _tick();
       // A's text went by the relay, and B's answer came by it; B saw the same the other way.
       final ab = two.left.used[two.b.id]!, ba = two.right.used[two.a.id]!;
       expect([ab.sentBy, ab.cameBy, ba.sentBy, ba.cameBy], ['hub', 'hub', 'hub', 'hub']);
       expect(told, greaterThanOrEqualTo(2));
       // By SMS only: what went is said to have gone by it; what came last came by the relay still (no answer by SMS).
-      await two.left.send(two.toB, Envelope(kind: 'text', ack: false), only: {'sms'}, metered: true);
+      await two.left.send(two.toB, Envelope(kind: 'words', ack: false), only: {'sms'}, metered: true);
       await _tick();
       final now = two.left.used[two.b.id]!;
       expect([now.sentBy, now.cameBy], ['sms', 'hub']);
@@ -537,7 +542,7 @@ void main() {
       final board = Switchboard(me: two.a.id, peers: book, carriers: [FakeCarrier('hub')]);
       final ids = [for (var i = 0; i <= Switchboard.mostUsed; i++) NetKeys.generate().id];
       for (final id in ids) {
-        await board.send(Peer(id: id, key: NetCrypto.randomBytes(32)), Envelope(kind: 'text', ack: false));
+        await board.send(Peer(id: id, key: NetCrypto.randomBytes(32)), Envelope(kind: 'words', ack: false));
       }
       expect(board.used.length, Switchboard.mostUsed);
       expect(board.used.containsKey(ids.first), isFalse);
@@ -727,7 +732,7 @@ void main() {
           await left.send(to, Envelope(kind: 'buddy', body: {'s': 'ga', 'ga': {'n': 'Hades', 's': 1}}));
           await left.send(to, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Sam'}));
           expect([relay.hub!.heldFor(b.id), relay.hub!.toRead(b.id)], [2, 0]);
-          await left.send(to, Envelope(kind: 'text', body: {'t': 'hi'}));
+          await left.send(to, Envelope(kind: 'words', body: {'t': 'hi'}));
           expect([relay.hub!.heldFor(b.id), relay.hub!.toRead(b.id)], [3, 1]);
           await hubA.stop();
         });
@@ -743,18 +748,18 @@ void main() {
           await up(hubA);
           // B is away: kept for them, and handed over when they come.
           hubA.watch([b.id]);
-          var d = await left.send(Peer(id: b.id, key: key), Envelope(kind: 'text', body: {'t': 'are you there'}));
+          var d = await left.send(Peer(id: b.id, key: key), Envelope(kind: 'words', body: {'t': 'are you there'}));
           expect([d.via, d.handed, d.acked], ['hub', Handed.held, false]);
           expect(relay.hub!.heldFor(b.id), 1);
-          final acked = left.acked.first;
+          final answers = left.log = Answers();
           await up(hubB);
-          await acked.timeout(const Duration(seconds: 3));
+          await until(() => answers.ids.isNotEmpty, 'B never answered');
           expect(got.single.envelope.body['t'], 'are you there');
           expect(relay.hub!.heldFor(b.id), 0);
           await _tick(50);
           expect(hubA.here.value, {b.id}, reason: 'A asked to be told when B came');
           // Both there: passed and answered at once.
-          d = await left.send(Peer(id: b.id, key: key), Envelope(kind: 'text', body: {'t': 'good'}));
+          d = await left.send(Peer(id: b.id, key: key), Envelope(kind: 'words', body: {'t': 'good'}));
           expect([d.handed, d.acked], [Handed.passed, true]);
           expect(got.last.envelope.body['t'], 'good');
           await hubB.stop();

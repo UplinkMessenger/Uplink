@@ -1,7 +1,6 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/own_links.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
@@ -144,8 +143,9 @@ void main() {
     test('only a device of the same account can update the live callsign', () async {
       await me.start(MemoryMeStore()..set('acct_address', 'sam-account'), ValueNotifier(0), () => null);
       final w = VouchWorld();
-      final maya = VouchPort(w, 'maya'), phone = _Device(w, 'sam');
+      final maya = VouchPort(w, 'maya'), phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
       addTearDown(() { for (final x in b.values) { x.dispose(); } });
       Envelope update() => Envelope(kind: 'profile-mine', body: {'m': 'callsign', 't': 100, 'i': 0, 'of': 1, 'key': 'orbit-107'});
       maya.deliver(phone, update());
@@ -159,8 +159,9 @@ void main() {
     test('pieces from the account\'s own devices are taken once all are here; a friend\'s are not', () async {
       final w = VouchWorld();
       final maya = VouchPort(w, 'maya');
-      final phone = _Device(w, 'sam');
+      final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
       final at = DateTime.now().millisecondsSinceEpoch + 1000;
       Envelope piece(int i, Map<String, Object> body) => Envelope(kind: 'profile-mine', body: {'m': 'picture', 't': at, 'i': i, 'of': 2, ...body});
 
@@ -187,14 +188,15 @@ void main() {
     test('another device of the account saying it is here is asked again, kept, once what the room hands after the word is in; at most once a minute; a friend saying so asks nothing', () async {
       final w = VouchWorld();
       final maya = VouchPort(w, 'maya');
-      final phone = _Device(w, 'sam');
+      final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
       await w.clock.pass(const Duration(minutes: 2));
-      phone.mine.clear();
+      phone.went.clear();
       Envelope here(String device) => Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false);
       maya.deliver(phone, here('desk'));
       await w.clock.pass(const Duration(minutes: 1));
-      expect(phone.mine, isEmpty, reason: 'a friend saying so asks nothing');
+      expect(phone.told, isEmpty, reason: 'a friend saying so asks nothing');
 
       // The room hands the phone what it kept, oldest first: the Mac's word that it is here, then a picture told after it.
       final at = DateTime.now().millisecondsSinceEpoch + 1000;
@@ -204,22 +206,22 @@ void main() {
       phone.deliver(phone, piece(1, {'pp': 'c2hhcnA='}));
       await pumpEventQueue();
       expect(me.ownAt('picture'), at);
-      expect(phone.mine, isEmpty, reason: 'not asked as the word came');
+      expect(phone.told, isEmpty, reason: 'not asked as the word came');
       // And a vouch list a little later, while the asking waits: it waits on.
       await w.clock.pass(const Duration(seconds: 6));
       phone.deliver(phone, Envelope(kind: 'vouch-mine', body: const {'v': []}));
       await w.clock.pass(const Duration(seconds: 6));
-      expect(phone.mine, isEmpty, reason: 'put off by the vouch list');
+      expect(phone.told, isEmpty, reason: 'put off by the vouch list');
       await w.clock.pass(const Duration(seconds: 6));
-      expect(phone.mine, hasLength(2));
-      final gave = phone.mine.singleWhere((e) => e.kind == 'vouch-mine'), asked = phone.mine.singleWhere((e) => e.kind == 'profile-mine');
+      expect(phone.told, hasLength(2));
+      final gave = phone.told.singleWhere((e) => e.kind == 'vouch-mine'), asked = phone.told.singleWhere((e) => e.kind == 'profile-mine');
       expect(gave.body['q'], 1, reason: 'asked what it gave, and told what this one gave');
       expect((asked.body['q'] as Map)['picture'], at, reason: 'asked with the picture handed after the word, not the one before it');
       expect(phone.toKeep, containsAll([gave.id, asked.id]), reason: 'kept for the Mac where it is away again');
       // A device coming into the room is handed every word of the others' that they are here, at once: asked once.
       phone.deliver(phone, here('tablet'));
       await w.clock.pass(const Duration(seconds: 20));
-      expect(phone.mine, hasLength(2));
+      expect(phone.told, hasLength(2));
       for (final x in b.values) {
         x.dispose();
       }
@@ -228,18 +230,19 @@ void main() {
     test('a device that asks is told the parts it is behind on, and one that is ahead is asked back', () async {
       final w = VouchWorld();
       final maya = VouchPort(w, 'maya');
-      final phone = _Device(w, 'sam');
+      final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
       me.setBanner('YmFubmVy');
       // The phone is told it is behind on the banner only.
       phone.deliver(phone, Envelope(kind: 'profile-mine', body: {'q': {'words': me.ownAt('words'), 'picture': me.ownAt('picture') + 99999999, 'banner': 0}}));
       await pumpEventQueue();
-      final told = phone.mine.where((e) => e.kind == 'profile-mine').map((e) => e.body).toList();
+      final told = phone.told.where((e) => e.kind == 'profile-mine').map((e) => e.body).toList();
       expect(told.where((t) => t['m'] == 'banner').single['bp'], 'YmFubmVy');
       expect(told.where((t) => t['m'] == 'words'), isEmpty);
       expect(told.where((t) => t['q'] is Map), hasLength(1), reason: 'the asker has a newer picture: asked for it');
       // What it is told is kept for the devices that are away; the asking back goes to those in the room now.
-      final sent = phone.mine.where((e) => e.kind == 'profile-mine');
+      final sent = phone.told.where((e) => e.kind == 'profile-mine');
       // Asked as the Mac started (no 'k'): it is in the room now, and nothing of it is kept.
       expect([for (final e in sent) (e.body['m'] ?? 'asked', phone.toKeep.contains(e.id))], unorderedEquals([('banner', false), ('asked', false)]));
 
@@ -251,13 +254,14 @@ void main() {
     test('a device asked by one that heard it is here, kept for it, answers kept; asked as the other started, it answers live', () async {
       final w = VouchWorld();
       final maya = VouchPort(w, 'maya');
-      final phone = _Device(w, 'sam');
+      final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
       me.setBanner('YmFubmVy');
       phone.deliver(phone, Envelope(kind: 'profile-mine', body: {'q': {'words': me.ownAt('words'), 'picture': me.ownAt('picture'), 'banner': 0}, 'k': 1}));
       phone.deliver(phone, Envelope(kind: 'vouch-mine', body: const {'v': [], 'q': 1, 'k': 1}));
       await pumpEventQueue();
-      final banner = phone.mine.singleWhere((e) => e.body['m'] == 'banner');
+      final banner = phone.told.singleWhere((e) => e.body['m'] == 'banner');
       expect(phone.toKeep, contains(banner.id));
       for (final x in b.values) {
         x.dispose();
@@ -266,49 +270,50 @@ void main() {
 
     test('disposing friends lets go of what was to be told', () async {
       final world = VouchWorld();
-      final phone = _Device(world, 'sam'), friends = phone.open();
+      final phone = VouchDevice(world, 'sam'), friends = phone.open();
       await friends.start();
       await world.clock.pass(const Duration(minutes: 1));
-      phone.mine.clear();
+      phone.went.clear();
       me.setBanner('Zmlyc3Q=');
       await world.clock.pass(const Duration(seconds: 3));
-      expect(phone.mine.single.kind, 'profile-mine');
-      expect(phone.mine.single.body['m'], 'banner');
-      phone.mine.clear();
+      expect(phone.told.single.kind, 'profile-mine');
+      expect(phone.told.single.body['m'], 'banner');
+      phone.went.clear();
       me.setBanner('cGVuZGluZw==');
       await pumpEventQueue();
       friends.dispose();
       await world.clock.pass(const Duration(minutes: 1));
-      expect(phone.mine, isEmpty);
+      expect(phone.told, isEmpty);
     });
 
     test('closing friends while storage is opening does not reattach the old account', () async {
       final world = VouchWorld();
-      final phone = _Device(world, 'sam'), friends = phone.open();
+      final phone = VouchDevice(world, 'sam'), friends = phone.open();
       final opening = friends.start();
       friends.dispose();
       await opening;
       expect(friends.started, isFalse);
       await world.clock.pass(const Duration(minutes: 1));
-      expect(phone.mine, isEmpty);
+      expect(phone.told, isEmpty);
     });
 
     test('a picture changed with the network away is told once it is back, also after a restart', () async {
       final w = VouchWorld();
-      final maya = VouchPort(w, 'maya'), phone = _Device(w, 'sam')..up = false;
+      final maya = VouchPort(w, 'maya'), phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
+      await phone.hub.stop();
       me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
       await w.clock.pass(const Duration(seconds: 3));
-      Iterable<Envelope> told() => phone.mine.where((e) => e.kind == 'profile-mine' && e.body['m'] == 'picture');
+      Iterable<Envelope> told() => phone.told.where((e) => e.kind == 'profile-mine' && e.body['m'] == 'picture');
       expect(told(), isEmpty);
       b[phone]!.dispose();
-      phone.up = true;
       final again = phone.open();
       await again.start();
       await w.clock.pass(const Duration(minutes: 1));
       expect(told(), hasLength(2));
       expect(told().every((e) => phone.toKeep.contains(e.id)), isTrue);
-      phone.mine.clear();
+      phone.went.clear();
       await w.clock.pass(const Duration(hours: 1));
       expect(told(), isEmpty, reason: 'told once');
       for (final x in [b[maya]!, again]) {
@@ -319,19 +324,20 @@ void main() {
     test('another device asking during handover suppresses a duplicate profile request', () async {
       final w = VouchWorld();
       final maya = VouchPort(w, 'maya');
-      final phone = _Device(w, 'sam');
+      final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
       await w.clock.pass(const Duration(minutes: 2));
-      phone.mine.clear();
-      phone.handingOver = true;
+      phone.went.clear();
+      final done = await phone.handedMore();
       phone.deliver(phone, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false));
       await w.clock.pass(const Duration(seconds: 40));
-      expect(phone.mine.where(_asking), isEmpty, reason: 'the room is still handing over');
+      expect(phone.told.where(_asking), isEmpty, reason: 'the room is still handing over');
       // The desk asks what the phone holds of the profile before the phone asks it: only the vouches are asked.
       phone.deliver(phone, Envelope(kind: 'profile-mine', body: {'q': {for (final p in Me.ownParts) p: me.ownAt(p)}}));
-      phone.handingOver = false;
+      done();
       await w.clock.pass(const Duration(seconds: 20));
-      expect([for (final e in phone.mine.where(_asking)) e.kind], ['vouch-mine']);
+      expect([for (final e in phone.told.where(_asking)) e.kind], ['vouch-mine']);
       for (final x in b.values) {
         x.dispose();
       }
@@ -340,10 +346,11 @@ void main() {
     test('what the app asks as it starts goes live, not kept; and not where another device\'s word that it is here has it asking already', () async {
       final w = VouchWorld();
       final maya = VouchPort(w, 'maya');
-      final phone = _Device(w, 'sam');
+      final phone = VouchDevice(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
+      await phone.hears('desk');
       await w.clock.pass(const Duration(seconds: 30));
-      final asked = phone.mine.where(_asking).toList();
+      final asked = phone.told.where(_asking).toList();
       expect([for (final e in asked) e.kind], unorderedEquals(['vouch-mine', 'profile-mine']));
       expect(asked.where((e) => phone.toKeep.contains(e.id) || e.body['k'] != null), isEmpty);
       for (final x in b.values) {
@@ -351,11 +358,12 @@ void main() {
       }
 
       // Started again, with another device's word that it is here heard before the asking was due.
-      final again = _Device(VouchWorld(), 'sam');
+      final again = VouchDevice(VouchWorld(), 'sam');
       final c = await makeFriends([(VouchPort(again.world, 'maya'), again)]);
+      await again.hears('desk');
       again.deliver(again, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false));
       await again.world.clock.pass(const Duration(seconds: 50));
-      final kept = again.mine.where(_asking).toList();
+      final kept = again.told.where(_asking).toList();
       expect(kept, hasLength(2), reason: 'asked once, by the word, not again as it started');
       expect(kept.every((e) => again.toKeep.contains(e.id) && e.body['k'] == 1), isTrue);
       for (final x in c.values) {
@@ -367,26 +375,3 @@ void main() {
 
 /// Whether the account's other devices are asked what they have.
 bool _asking(Envelope e) => (e.kind == 'vouch-mine' && e.body['q'] == 1) || (e.kind == 'profile-mine' && e.body['q'] is Map);
-
-/// One device of an account that has others: what it tells them is written down, with whether it was to be kept for
-/// the devices that are away ([toKeep], by id).
-class _Device extends VouchPort implements BuddiesMine {
-  _Device(super.world, super.name);
-  final mine = <Envelope>[];
-  final toKeep = <String>{};
-
-  /// Whether the account's own room is still handing this device what it kept.
-  @override
-  bool handingOver = false;
-
-  /// Whether the network is there.
-  bool up = true;
-
-  @override
-  Future<bool> sendMine(Envelope envelope, {bool keep = true}) async {
-    if (!up) return false;
-    mine.add(envelope);
-    if (keep) toKeep.add(envelope.id);
-    return true;
-  }
-}

@@ -27,12 +27,11 @@ class _Person extends VouchPort {
   _Person(super.world, super.name);
 
   /// Whether it takes messages from people who are no friends yet.
-  set allowed(bool yes) => relay.firstMessagePrice = yes ? 0 : 5;
+  set allowed(bool yes) => payments.firstMessagePrice = yes ? 0 : 5;
   String? renamed;
   _Person? replacement;
   String? missingName;
   late Buddies book;
-  String get id => keys.id;
   Introductions get intros => book.introductions;
   late final chats = UsernameChats(buddies: () => book.all);
 
@@ -93,7 +92,7 @@ void main() {
     final id = t.request;
     await t.a.intros.accept(id);
     await pumpEventQueue();
-    final from = FakePort('@alice'), to = FakePort('@casey');
+    final from = FakePort('@alice', keys: t.a.keys), to = FakePort('@casey', keys: t.c.keys);
     from.other = to;
     to.other = from;
     final sender = Friends(from), receiver = Friends(to);
@@ -123,8 +122,6 @@ void main() {
     final packet = from.sent.singleWhere((s) => s.envelope.kind == 'text');
     expect(packet.id, t.c.id);
     expect(packet.sealed, isTrue);
-    to.arriveFrom(t.a.id, '@alice', packet.envelope);
-    await pumpEventQueue();
     expect(to.came.single, (address: '@alice', words: 'Want to play Sunday?'));
   });
 
@@ -231,7 +228,7 @@ void main() {
       for (final p in [t.a, t.b, t.c]) {
         expect(p.intros.items, isEmpty);
         expect(p.book.waiting, 0);
-        expect(p.packets('stop').every((e) => e.nobodyWrote && e.body.keys.length == 3), isTrue);
+        expect(p.sent.where((s) => s.envelope.body['op'] == 'stop').every((s) => s.quiet && s.envelope.body.keys.length == 3), isTrue);
       }
       await expectLater(t.a.intros.accept(id), throwsA(isA<MeError>()));
       t.noChat();
@@ -355,7 +352,7 @@ void main() {
     await t.start();
     await t.offer();
     final waits = Completer<void>();
-    t.a.relay.after = waits.future;
+    t.a.payments.after = waits.future;
     final attempt = t.a.intros.accept(t.request);
     await pumpEventQueue();
     await t.a.book.block(t.c.id);

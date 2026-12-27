@@ -269,7 +269,7 @@ class Groups extends ChangeNotifier {
   // --- what goes -----------------------------------------------------------------------------------------------------
 
   /// Tells the members of group [id] who are using the app now that this device is typing there ([on]) or stopped
-  /// (lib/chat/typing.dart): no answer asked, nothing kept, nobody away sent it (Friends.hereNow says why).
+  /// (lib/chat/typing.dart): no answer asked, nothing kept, and nobody away sent it.
   Future<void> sendTyping(String id, bool on) async => _seat?.running.groupTypes(id, on).ignore();
 
   /// Sends [words] to a group. False, with nothing kept, where this phone is not in it or no route that costs

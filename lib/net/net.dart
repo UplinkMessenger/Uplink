@@ -7,7 +7,7 @@ import 'package:uplink_core/uplink_core.dart' show NetDevice, OwnHow, RelayNotAd
 
 import '../app_core.dart';
 import '../app_state.dart';
-import '../friends/buddies.dart' show Buddies, Buddy;
+import '../friends/buddies.dart' show Buddy;
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 import '../relay_host/address.dart';
@@ -170,12 +170,6 @@ class Net extends ChangeNotifier implements PeerBook {
   OwnRoom? get own => _own;
   OwnRoom? _own;
 
-  /// Set by whoever keeps what comes from the account's own room ([listen]; lib/friends/friends.dart keeps a copy a
-  /// moment after it is handed one): completes once everything it has been handed so far is kept. The time the room is
-  /// asked from next ([OwnRoom]) moves only after that, so a copy handed over and not kept yet as the app is closed is
-  /// handed over again. With none set, it moves once whoever listens has been handed what came.
-  Future<void> Function()? ownHandled;
-
   /// Holds the account's own room for the relay's route and the account's key as they are now, in place of the one that was:
   /// none where the key is gone (signed out), or there are no routes. Run wherever either may have changed: as the routes
   /// are set up, as the key is read, as another relay is moved to.
@@ -184,16 +178,7 @@ class Net extends ChangeNotifier implements PeerBook {
     if (board != null && hub != null && key != null) {
       if (_own?.isFor(hub, key) ?? false) return;
       _own?.dispose();
-      _own = OwnRoom(
-        hub: hub,
-        key: key,
-        onJoin: notifyListeners,
-        handled: () async {
-          // What the switchboard has handed on is still on its way to whoever listens, through two streams.
-          await Future<void>.delayed(Duration.zero);
-          await ownHandled?.call();
-        },
-      );
+      _own = OwnRoom(hub: hub, key: key, onJoin: notifyListeners);
     } else {
       _own?.dispose();
       _own = null;
@@ -821,16 +806,7 @@ class Net extends ChangeNotifier implements PeerBook {
       );
       // Circles too: whether this device says its inbox's ML-KEM key (docs/security/post-quantum.md, "Circles").
       CircleKeys.postQuantum = board.postQuantum = postQuantum;
-      // A friend's account using a device not seen before: a quiet line in their conversation (A2). This account's own
-      // devices are the strangers watch's (lib/account/strangers.dart).
-      board
-        ..devices.addListener(notifyListeners)
-        ..onDevice = (who, device, {replaces, required unnamedOld}) {
-          if (who != id) unawaited(Buddies.instance.heardDevice(who, device, replaces: replaces, unnamedOld: unnamedOld));
-        }
-        ..onUnnamedOld = (who) {
-          if (who != id) unawaited(Buddies.instance.heardDevice(who, null));
-        };
+      board.devices.addListener(notifyListeners);
       _unlocking = _unlock(board);
       if (lora case final LoraCarrier c) _watchLora(c);
       // The routes the person switched off; Direct and the local network by their own choices, whatever `net_off` says

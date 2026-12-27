@@ -60,6 +60,10 @@ class _HeldReads implements FsStore {
 
 String _hex32() => NetCrypto.hex(NetCrypto.randomBytes(16));
 
+/// Something went to [who], or came from them, as the switchboard says it.
+void _sent(Ledger l, String who, {String? id, String via = 'hub', bool kept = false}) => l.logged(kept ? .held : .passed, who: who, id: id ?? _hex32(), route: via);
+void _came(Ledger l, String who, {String? id, String via = 'hub'}) => l.logged(.came, who: who, id: id ?? _hex32(), route: via);
+
 /// Makes the relay drop the next packet it passes to [i] on its connection now, once: it tells the sender it passed
 /// it on, and it never comes.
 void _dropNextPacket(Install i) {
@@ -83,7 +87,7 @@ Future<Delivery> _lost(World w, Install from, Install to, String words) async {
 }
 
 /// The texts [i] got, with the route each came by.
-List<String> _textsBy(Install i) => [for (final r in i.got) if (r.envelope.kind == 'text') '${r.envelope.body['t']} by ${r.via}'];
+List<String> _textsBy(Install i) => [for (final r in i.got) if (r.envelope.kind == 'words') '${r.envelope.body['t']} by ${r.via}'];
 
 /// The `ldg` envelopes [i] got, by the route each came by.
 List<String> _ldgBy(Install i) => [for (final r in i.got) if (r.envelope.kind == LedgerCheck.kind) '${r.envelope.body['t']} by ${r.via}'];
@@ -96,37 +100,28 @@ void main() {
     late MemoryFsStore store;
     final friend = _hex32(), other = _hex32(), me = _hex32(), device = _hex32();
     Ledger make({String? on}) => Ledger(store: store, me: me, device: on ?? device, isFriend: (id) => id == friend, now: clock.now, timer: clock.timer);
-    Peer peer(String id) => Peer(id: id, key: NetCrypto.randomBytes(32));
 
     setUp(() {
       clock = FakeClock();
       store = MemoryFsStore();
     });
 
-    test('lists what asks for an answer to and from friends, with the route and what it said; never a test, typing, a card, its own, words, another account or this one\'s own', () async {
+    test('lists what went to friends and came from them, with the route and what it said; never words, another account or this one\'s own', () async {
       final l = make();
       await l.load();
-      final f = peer(friend);
-      l.sent(f, Envelope(kind: 'text', body: {'t': 'the words of it'}), via: 'hub', handed: Handed.passed);
-      l.sent(f, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'x'}), via: 'p2p', handed: Handed.passed);
-      l.sent(f, Envelope(kind: 'text', body: {'t': 'kept'}), via: 'hub', handed: Handed.held);
-      // Not listed: a test, typing (asks no answer), a card, the comparing's own, a name the app would never make.
-      l.sent(f, Envelope(kind: 'ping'), via: 'hub', handed: Handed.passed);
-      l.sent(f, Envelope(kind: 'typing', ack: false), via: 'hub', handed: Handed.passed);
-      l.sent(f, Envelope(kind: 'p2p', body: {'t': 'card'}, ack: false), via: 'hub', handed: Handed.passed);
-      l.sent(f, Envelope(kind: LedgerCheck.kind, body: {'t': 'sum'}, ack: false), via: 'p2p', handed: Handed.passed);
-      l.sent(f, Envelope(id: 'x' * 33, kind: 'text'), via: 'hub', handed: Handed.passed);
+      _sent(l, friend);
+      _sent(l, friend, via: 'p2p');
+      _sent(l, friend, kept: true);
       // Nor anyone who is not a friend, nor this account's own other devices.
-      l.sent(peer(other), Envelope(kind: 'text'), via: 'hub', handed: Handed.passed);
-      l.sent(peer(me), Envelope(kind: 'mine'), via: 'hub', handed: Handed.passed);
-      l.came(f, Envelope(kind: 'text', body: {'t': 'from them'}), via: 'p2p');
-      l.came(f, Envelope(kind: 'typing', ack: false), via: 'hub');
-      l.came(peer(other), Envelope(kind: 'text'), via: 'hub');
+      _sent(l, other);
+      _sent(l, me);
+      _came(l, friend, via: 'p2p');
+      _came(l, other);
       expect([for (final x in l.sentTo(friend)) [x.via, x.kept]], [['hub', false], ['p2p', false], ['hub', true]]);
       expect([for (final x in l.gotFrom(friend)) x.via], ['p2p']);
       expect([l.sentTo(other), l.gotFrom(other), l.sentTo(me)], [isEmpty, isEmpty, isEmpty]);
       // Answered, as the switchboard says.
-      l.answered(f, l.sentTo(friend).first.id);
+      l.logged(.answered, who: friend, id: l.sentTo(friend).first.id, route: '');
       expect([for (final x in l.sentTo(friend)) x.answered], [true, false, false]);
 
       // Kept with the choices: the names, times, routes and what was said, and not a word.
@@ -145,24 +140,23 @@ void main() {
     test('the relay\'s word is the one kept: sent again by another route it stays, sent again by the relay its latest takes its place', () async {
       final l = make();
       await l.load();
-      final f = peer(friend), e = Envelope(kind: 'text');
-      l.sent(f, e, via: 'hub', handed: Handed.held);
+      final e = _hex32();
+      _sent(l, friend, id: e, kept: true);
       await clock.pass(_minute);
-      l.sent(f, e, via: 'p2p', handed: Handed.passed);
+      _sent(l, friend, id: e, via: 'p2p');
       expect([l.sentTo(friend).single.via, l.sentTo(friend).single.kept], ['hub', true]);
       await clock.pass(_minute);
-      l.sent(f, e, via: 'hub', handed: Handed.passed);
+      _sent(l, friend, id: e);
       expect([l.sentTo(friend).single.via, l.sentTo(friend).single.kept, l.sentTo(friend).single.at], ['hub', false, clock.ms]);
     });
 
     test('at most five hundred of each for a friend and seven days of them: what is dropped moves where comparing begins', () async {
       final l = make();
       await l.load();
-      final f = peer(friend);
       final start = clock.ms;
       for (var i = 0; i < 520; i++) {
-        l.sent(f, Envelope(kind: 'text'), via: 'hub', handed: Handed.passed);
-        l.came(f, Envelope(kind: 'text'), via: 'hub');
+        _sent(l, friend);
+        _came(l, friend);
         await clock.pass(_second);
       }
       expect([l.sentTo(friend).length, l.gotFrom(friend).length], [Ledger.most, Ledger.most]);
@@ -171,7 +165,7 @@ void main() {
       expect(l.horizon(friend), lessThanOrEqualTo(l.gotFrom(friend).first.at));
       // A week on, all of it is gone with the next thing listed, and comparing begins a week back.
       await clock.pass(const Duration(days: 7, minutes: 1));
-      l.came(f, Envelope(kind: 'text'), via: 'hub');
+      _came(l, friend);
       expect([l.sentTo(friend).length, l.gotFrom(friend).length], [0, 1]);
       expect(l.horizon(friend), greaterThanOrEqualTo(clock.ms - Ledger.keepFor.inMilliseconds));
       // The relay's connections, the comparisons and the wrongs are capped too.
@@ -190,9 +184,9 @@ void main() {
     test('Direct switched off: the ledger says so in what is kept, and the next one compares only what came after it began; what was listed stays', () async {
       final l = make();
       await l.load();
-      final f = peer(friend), first = Envelope(kind: 'text');
-      l.came(f, first, via: 'hub');
-      l.sent(f, Envelope(kind: 'text'), via: 'hub', handed: Handed.passed);
+      final first = _hex32();
+      _came(l, friend, id: first);
+      _sent(l, friend);
       l.checked('wss://r/hub', friend, 'd1', matched: 1);
       final since = l.horizon(friend)!;
       await clock.pass(_minute);
@@ -205,7 +199,7 @@ void main() {
       final next = make();
       await next.load();
       expect([since < began, next.horizon(friend)], [true, began], reason: 'only what came after it began is compared');
-      expect([for (final x in next.gotFrom(friend)) x.id], [first.id], reason: 'what was listed stays');
+      expect([for (final x in next.gotFrom(friend)) x.id], [first], reason: 'what was listed stays');
       expect([next.sentTo(friend).length, next.relays['wss://r/hub']!.matched(clock.ms)], [1, 1]);
       // Written again without the mark, so the one after it compares from where this one began, not from its own start.
       await clock.pass(Ledger.saveAfter);
@@ -220,7 +214,7 @@ void main() {
     test('switched off while what is kept is still being read: the mark waits for the reading, which is done once', () async {
       final l = make();
       await l.load();
-      l.came(peer(friend), Envelope(kind: 'text'), via: 'hub');
+      _came(l, friend);
       l.putMissing(friend, 'x1', 'made');
       await l.shutdown();
       final slow = _HeldReads(store)..hold = Completer<void>();
@@ -236,7 +230,7 @@ void main() {
     test('what another device kept (its choices restored here) is not this device\'s: none of it is read, and it is written over', () async {
       final l = make();
       await l.load();
-      l.came(peer(friend), Envelope(kind: 'text'), via: 'hub');
+      _came(l, friend);
       l.relay('wss://r/hub', clock.ms, clock.ms + 60000);
       await l.flush();
       final elsewhere = make(on: _hex32());
@@ -248,7 +242,7 @@ void main() {
       // Signing out: nothing is left.
       final again = make();
       await again.load();
-      again.came(peer(friend), Envelope(kind: 'text'), via: 'hub');
+      _came(again, friend);
       await again.flush();
       await again.wipe();
       expect(store.kept.values.where((v) => v.isNotEmpty), isEmpty);
@@ -261,14 +255,13 @@ void main() {
     final friend = _hex32(), friend2 = _hex32();
     final l = Ledger(store: store, me: _hex32(), device: _hex32(), isFriend: (id) => id == friend || id == friend2, now: clock.now, timer: clock.timer);
     await l.load();
-    Peer peer(String id) => Peer(id: id, key: NetCrypto.randomBytes(32));
-    l.came(peer(friend), Envelope(kind: 'text'), via: 'hub');
+    _came(l, friend);
     store.hold = Completer<void>();
     final timed = l.flush();
     await clock.settle();
     expect(store.writing, 1);
     // Put away while the first is writing: the second waits for it.
-    l.came(peer(friend), Envelope(kind: 'text'), via: 'hub');
+    _came(l, friend);
     final away = l.flush();
     await clock.settle();
     expect(store.writing, 1);
@@ -278,7 +271,7 @@ void main() {
     expect(store.most, 1);
     expect((jsonDecode(store.kept[Ledger.indexName]!) as Map)['f'], [friend]);
     // A new friend's book being written as the person signs out: it goes too, though the index never listed it.
-    l.came(peer(friend2), Envelope(kind: 'text'), via: 'hub');
+    _came(l, friend2);
     store.hold = Completer<void>();
     final last = l.flush();
     await clock.settle();
@@ -482,8 +475,6 @@ void main() {
       await b.start();
       expect((await a.text(b.account, 'hello')).acked, isTrue);
       // Sam's answer to the next is dropped on its way back to Maya.
-      final acked = <String>[];
-      a.board.acked.listen(acked.add);
       _dropNextPacket(a);
       final sending = a.text(b.account, 'its answer is lost');
       await w.clock.pass(const Duration(seconds: 5));
@@ -494,7 +485,7 @@ void main() {
       expect([entry.answered, a.outbox.containsKey(e.id)], [false, true]);
       await w.clock.pass(const Duration(minutes: 3));
       expect((await a.text(b.account, 'straight', only: {'p2p'})).acked, isTrue);
-      await w.until(() => acked.contains(e.id), 'taken as answered');
+      await w.until(() => !a.outbox.containsKey(e.id), 'taken as answered');
       expect([a.ledger!.sentTo(b.account.id).firstWhere((x) => x.id == e.id).answered, a.outbox.containsKey(e.id)], [true, false]);
       // Nothing came twice: Sam's computer was not sent it again.
       expect(b.texts.where((t) => t == 'its answer is lost'), hasLength(1));
@@ -588,7 +579,7 @@ void main() {
       expect(b.ledger!.missingFrom(a.account.id).map((m) => m.kind).toSet(), {'passed'});
       expect([_record(w, b)!.wrong, _record(w, b)!.madeUp(w.clock.ms)], [isEmpty, 0], reason: 'their word alone puts nothing down');
       // One of them comes, straight, as Maya's device sends it: so it was sent, and the relay's word is held against it.
-      await a.board.send(a.to(sam), Envelope(id: made.first, kind: 'text', body: {'t': 'it was sent'}, at: now - 150000), only: {'p2p'});
+      await a.board.send(a.to(sam), Envelope(id: made.first, kind: 'words', body: {'t': 'it was sent'}, at: now - 150000), only: {'p2p'});
       await w.settle();
       final r = _record(w, b)!;
       expect([for (final x in r.wrong) [x.kind, x.friend]], [[LedgerWrongKind.passed, a.account.id]]);

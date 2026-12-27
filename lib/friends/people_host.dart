@@ -1,20 +1,16 @@
 part of 'buddies.dart';
 
-/// What the core asks of the app for the friends it keeps: the routes and the relay, this person's own profile, the
-/// accounts that moved to new keys, and what is sounded and counted.
+/// What the core asks of the app for the friends it keeps: the key somebody is reached with, the relay's directory, this
+/// person's own profile, and what is sounded and counted.
 mixin PeopleHost implements core.Host {
+  Net get network;
+  bool holdsKeyOf(String who);
+
   /// Whose they are.
   Buddies? people;
 
   Buddies get _people => people ?? (throw const _Nobody());
   BuddiesPort get _port => _people._port;
-  Homes? get _homes => _people._homes;
-
-  /// Sends the account's other devices what they tell each other of people; null for anything else.
-  Future<bool>? tellMine(Envelope envelope, {required bool keep}) => switch (people?._port) {
-    final BuddiesMine port when Buddies._ownKinds.contains(envelope.kind) => port.sendMine(envelope, keep: keep),
-    _ => null,
-  };
 
   /// Only as the account that the friends are of: it may have been left meanwhile.
   @override
@@ -24,62 +20,26 @@ mixin PeopleHost implements core.Host {
     return (port as BuddiesSigner).sign(words);
   }
 
+  /// The phone works out from the list which key something for somebody is sealed with, so what was said of it last is kept
+  /// first.
   @override
-  Future<core.Went> say({required String to, required String kind, required String body, required core.Way way}) async {
-    final port = _port, envelope = Envelope(kind: kind, body: jsonDecode(body) as Map<String, Object?>, nobodyWrote: way == .quiet);
-    await _people._keeping;
-    var sent = false;
-    try {
-      sent = way == .every && port is _AppBuddiesPort ? await port.sendEveryWay(to, envelope) : await port.send(to, envelope, sealed: way != .clear);
-    } catch (_) {}
-    final held = port is BuddiesHeld ? port as BuddiesHeld : null;
-    return (sent: sent, passedOn: people?._across?.passedOn(to) ?? false, held: held?.heldFor(to) ?? false, here: held?.hereNow(to) ?? false);
+  Future<bool> netKey(String who) async {
+    await people?._keeping;
+    who == network.id ? await network.mine() : await network.refresh();
+    return holdsKeyOf(who);
   }
 
   @override
-  Future<List<String>> friendsHere(List<String> ids) async => switch (_port) {
-    final BuddiesHeld port => [for (final id in ids) if (port.hereNow(id)) id],
-    _ => const [],
-  };
-
-  /// A plain name is the same person on all of Uplink's relays: where this one does not have them, it is asked of the one that does.
-  @override
-  Future<core.WhoIs> whoIs({required String name, required String host, required bool dial}) async {
-    final homes = _homes, at = host.isEmpty ? homes?.directoryHost : host;
-    core.AccountKey? who;
-    FoundOnRelay? found;
-    var trouble = '';
+  Future<core.WhoHere> whoisHere(String name) async {
     try {
-      if (at == null) {
-        who = await _port.whois(name);
-      } else {
-        found = await (homes ?? (throw const _Nobody())).whois(name, at, dial: dial || host.isEmpty);
-        who = found == null ? null : (id: found.id, key: found.key);
-      }
+      return (who: await _port.whois(name), trouble: '');
     } on MeError catch (e) {
-      trouble = e.message;
-    } on HomeError catch (e) {
-      trouble = e.message;
+      return (who: null, trouble: e.message);
     }
-    final home = found?.home;
-    return (
-      who: who,
-      home: home == null ? '' : jsonEncode(home.toJson()),
-      here: at == null || (found?.here ?? false),
-      talks: found?.talks ?? true,
-      trouble: trouble,
-      tooMany: trouble.contains('Too many lookups'),
-    );
   }
 
   @override
   Future<String> heldName() async => _port is _AppBuddiesPort ? await Me.instance.heldName() ?? '' : throw const _Nobody();
-
-  @override
-  Future<bool> handingOver() async => switch (_port) {
-    final BuddiesMine port => port.handingOver,
-    _ => false,
-  };
 
   @override
   Future<List<String>> myPart(String part) async => [for (final piece in Me.instance.ownPieces(part)) jsonEncode(piece)];

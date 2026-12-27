@@ -108,14 +108,14 @@ void main() {
 
     timedTest('with no route, a mark waits and goes when one is back, the newest noted meanwhile', () async {
       final w = await pair();
-      w.phone.mineRefused = true;
+      w.phone.mineRefuses = (_) => true;
       await w.phone.read('@ben', now - 2000);
       await settled();
       expect(marksFrom(w.phone), isEmpty);
       await w.phone.read('@ben', now - 500);
       await settled();
       expect(w.mac.marksKept, isEmpty);
-      w.phone.mineRefused = false;
+      w.phone.mineRefuses = null;
       w.phone.bump();
       await until(() => w.mac.marksKept.isNotEmpty);
       expect(w.mac.marksKept, [(address: '@ben', at: now - 500)]);
@@ -124,13 +124,13 @@ void main() {
     timedTest('read with no route and the app closed before one was back: told the next time it opens', () async {
       final app = AppState();
       final w = await pair(phoneApp: app);
-      w.phone.mineRefused = true;
+      w.phone.mineRefuses = (_) => true;
       await w.phone.read('@ben', now - 500);
       await settled();
       expect(jsonDecode(app.choice('read_out', '')), {'@ben': now - 500});
       await w.onPhone.shutdown();
       // Opened again, with a route.
-      w.phone.mineRefused = false;
+      w.phone.mineRefuses = null;
       final again = Friends(w.phone);
       addTearDown(again.shutdown);
       await again.start(app);
@@ -271,12 +271,12 @@ void main() {
 
     timedTest('a copy of what the phone sends that no route took waits and goes when one is back', () async {
       final w = await pair();
-      w.phone.mineRefused = true;
+      w.phone.mineRefuses = (_) => true;
       expect(await w.onPhone.sendText('@ben', 'sent with no relay'), isTrue);
       await settled();
       bool onMac() => w.mac.rows.values.any((r) => r.words == 'sent with no relay' && r.state == 'sent');
       expect(onMac(), isFalse);
-      w.phone.mineRefused = false;
+      w.phone.mineRefuses = null;
       w.phone.bump();
       await until(onMac);
       expect(w.mac.rows.values.where((r) => r.words == 'sent with no relay'), hasLength(1));
@@ -285,12 +285,12 @@ void main() {
     timedTest('a copy still waiting when the app closes is sent the next time it opens', () async {
       final app = AppState();
       final w = await pair(phoneApp: app);
-      w.phone.mineRefused = true;
+      w.phone.mineRefuses = (_) => true;
       expect(await w.onPhone.sendText('@ben', 'before closing'), isTrue);
       await settled();
       expect(app.choice('copies_out', ''), contains('before closing'));
       await w.onPhone.shutdown();
-      w.phone.mineRefused = false;
+      w.phone.mineRefuses = null;
       final again = Friends(w.phone);
       addTearDown(again.shutdown);
       await again.start(app);

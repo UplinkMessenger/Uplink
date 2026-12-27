@@ -43,7 +43,7 @@ void main() {
     expect(await w.ben.friends.sendText('@${w.phone.username}', 'are you coming?'), isTrue, reason: w.ben.friends.lastRefusal);
     await until(() => w.phone.said(ben(w.ben)).contains(('are you coming?', false)) && w.desk.said(ben(w.ben)).contains(('are you coming?', false)),
         () => 'phone ${w.phone.said(ben(w.ben))}, computer ${w.desk.said(ben(w.ben))}');
-    print('Ben→account: on both devices in ${DateTime.now().difference(t0).inMilliseconds} ms (direct to ${[for (final d in [w.phone, w.desk]) if (d.textsFrom(w.ben.id).isNotEmpty) d.relay.code]})');
+    print('Ben→account: on both devices in ${DateTime.now().difference(t0).inMilliseconds} ms');
     final t1 = DateTime.now();
     expect(await w.phone.friends.sendText(ben(w.ben), 'yes, from the phone'), isTrue, reason: w.phone.friends.lastRefusal);
     await until(() => w.desk.said(ben(w.ben)).contains(('yes, from the phone', true)), () => 'the phone\'s own message never showed on the computer: ${w.desk.said(ben(w.ben))}');

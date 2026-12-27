@@ -23,7 +23,6 @@ import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/common/common.dart';
 import 'package:ghost_messaging/ui/people/invite_people.dart';
 import 'package:ghost_messaging/ui/spaces/space_invite.dart';
@@ -32,35 +31,11 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart' show loadSheet, pumpScreen, settle;
+import '../../support/listed_friends.dart';
 
 // Adding people to a space or circle (lib/ui/people/invite_people.dart, lib/invites/).
 //
 // Pictures, with THEME_SHOTS=1: build/invite_people/<look>-<brightness>-<width>-<state>.png.
-
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 const _friends = [
   Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya Chen'),
@@ -200,7 +175,7 @@ void main() {
       final moved = await sealInvite('+15550100198', invite, publicKey: keys.public, signature: sig);
       expect((await openInvite('+15550100198', moved))!.signer, isNull);
       // A friend's name is shown only where the friend's install signed it.
-      final buddies = Buddies(_KeptBuddies([Buddy(username: 'maya', id: keys.id, key: 'k', name: 'Maya Chen')]));
+      final buddies = Buddies(ListedFriends([Buddy(username: 'maya', id: keys.id, key: 'k', name: 'Maya Chen')]));
       expect(inviteFrom((await openInvite(hers, blob))!, buddies: buddies), isNot('Maya Chen'), reason: 'before the friends are read');
       await buddies.start();
       expect(inviteFrom((await openInvite(hers, blob))!, buddies: buddies), 'Maya Chen');
@@ -355,7 +330,7 @@ void main() {
       tester.view.physicalSize = const Size(412, 892) * 2.0;
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.reset);
-      buddies = Buddies(_KeptBuddies(friends));
+      buddies = Buddies(ListedFriends(friends));
       await tester.runAsync(buddies.start);
       final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
       installSettingsStyles(sheet);
@@ -479,7 +454,7 @@ void main() {
       tester.view.physicalSize = const Size(412, 892) * 2.0;
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.reset);
-      buddies = Buddies(_KeptBuddies(_friends));
+      buddies = Buddies(ListedFriends(_friends));
       await tester.runAsync(buddies.start);
       final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
       installSettingsStyles(sheet);
@@ -573,7 +548,7 @@ void main() {
     }) async {
       RightClick.watch();
       await tester.runAsync(_fonts);
-      final buddies = Buddies(_KeptBuddies(_friends));
+      final buddies = Buddies(ListedFriends(_friends));
       await tester.runAsync(buddies.start);
       final state = AppState()..setTheme(theme);
       await pumpScreen(
@@ -784,7 +759,7 @@ void main() {
     await tester.runAsync(_fonts);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
-    final buddies = Buddies(_KeptBuddies(_friends));
+    final buddies = Buddies(ListedFriends(_friends));
     await tester.runAsync(buddies.start);
     final target = InviteTarget.space(_channel, send: (_, _) async => const [], inside: () => {'riley-id'}, words: spaceInviteWords(_channel));
     const chosen = {'b:maya-id', 'n:5550100142', 'n:5550100177'};

@@ -36,6 +36,7 @@ import 'package:ghost_messaging/voice/scribe.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 import '../support/space_store.dart';
 
 /// The sixth performance audit, batch "topics": a followed topic is looked for again only where something changed
@@ -52,14 +53,8 @@ final _day = DateTime(2026, 12, 18, 12);
 
 // --- friends ---------------------------------------------------------------------------------------------------------
 
-/// Friends with nothing kept and no way out.
-class _NoPort implements BuddiesPort {
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
 class _Friends extends Buddies {
-  _Friends() : super(_NoPort()) {
+  _Friends() : super(ListedFriends()) {
     put();
   }
 

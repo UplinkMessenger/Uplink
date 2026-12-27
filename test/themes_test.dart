@@ -17,7 +17,6 @@ import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/semantic_colors.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
@@ -70,6 +69,8 @@ import 'support/fake_friends.dart';
 import 'support/market_fakes.dart';
 import 'support/fake_video.dart';
 import 'support/space_store.dart';
+
+import 'support/listed_friends.dart';
 
 /// The looks (lib/appearance/looks.dart).
 ///
@@ -591,34 +592,11 @@ final _ownCircle = Circle(
 );
 
 /// Two friends to choose from on the invite sheet, one chosen by nobody: kept nowhere, nothing sent.
-final _inviteFriends = Buddies(_StillBuddies())
+final _inviteFriends = Buddies(ListedFriends())
   ..all = const [
     Buddy(username: 'maya', id: 'f1', key: 'k1', name: 'Maya Chen'),
     Buddy(username: 'theo', id: 'f2', key: 'k2', name: 'Theo Park'),
   ];
-
-class _StillBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 Future<void> _joinOwnCircle() async {
   Circles.instance.signerOverride = KeysSigner(_ownKeys);

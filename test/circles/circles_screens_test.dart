@@ -10,7 +10,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/circles/arrange_spaces.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
@@ -25,36 +24,13 @@ import 'package:glacier/glacier.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 
 /// The circle screens (lib/ui/circles): making one, renaming it, a new space of
 /// each kind, what each kind opens as, arranging spaces, and inviting people. Pictures of each in every look:
 /// THEME_SCREENS=new-circle,circle-space-new,circle-settings,circle-arrange,circle-invite in themes_test.
 
-/// Friends as kept: nothing reaches anyone.
-class _KeptBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
-Buddies _friends() => Buddies(_KeptBuddies())
+Buddies _friends() => Buddies(ListedFriends())
   ..all = const [
     Buddy(username: 'maya', id: 'f1', key: 'k1', name: 'Maya Chen'),
     Buddy(username: 'theo', id: 'f2', key: 'k2', name: 'Theo Park'),

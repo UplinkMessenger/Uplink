@@ -549,7 +549,7 @@ void main() {
       await _until(() => a.links.length == 1 && b.links.length == 1, 'linked');
       final got = <Received>[];
       bb.received.listen(got.add);
-      final d = await ab.send(book[ann.id]![ben.id]!, Envelope(kind: 'text', body: {'w': 'are you on the wifi?'}));
+      final d = await ab.send(book[ann.id]![ben.id]!, Envelope(kind: 'words', body: {'w': 'are you on the wifi?'}));
       expect([d.via, d.handed, d.acked], ['lan', Handed.passed, true]);
       expect(got.single.via, 'lan');
       expect(got.single.envelope.body['w'], 'are you on the wifi?');
@@ -571,14 +571,14 @@ void main() {
       await _until(() => a.links.length == 1 && b.links.length == 1, 'linked');
       final got = <Received>[];
       bb.received.listen(got.add);
-      final d = await ab.send(book[ann.id]![ben.id]!, Envelope(kind: 'text', body: {'w': 'kept, and here'}));
+      final d = await ab.send(book[ann.id]![ben.id]!, Envelope(kind: 'words', body: {'w': 'kept, and here'}));
       expect([d.via, d.handed], ['hub', Handed.held], reason: 'the relay kept it: that is what the sender is told');
       expect(d.tried, ['hub', 'lan']);
       await _until(() => got.length == 1, 'and it came by the link meanwhile');
       expect(got.single.via, 'lan');
       // Cat is on no network of Ann's: kept by the relay, and nothing more.
       final wires = lan.wires.length;
-      final c = await ab.send(book[ann.id]![cat.id]!, Envelope(kind: 'text', body: {'w': 'later'}));
+      final c = await ab.send(book[ann.id]![cat.id]!, Envelope(kind: 'words', body: {'w': 'later'}));
       expect([c.via, c.handed, c.tried], ['hub', Handed.held, ['hub']]);
       expect(lan.wires.length, wires);
       await ab.dispose();

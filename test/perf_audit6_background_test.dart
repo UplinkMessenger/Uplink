@@ -23,7 +23,6 @@ import 'package:ghost_messaging/friends/handover.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:uplink_routes/carrier.dart';
-import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -41,10 +40,14 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/chat_words.dart';
 import 'support/hub_pair.dart';
 import 'support/list_harness.dart';
+import 'support/listed_friends.dart';
+import 'support/network.dart';
 import 'support/relay_actions.dart';
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';
 import 'support/relays.dart';
+import 'support/still_clock.dart';
+import 'support/vouch_world.dart';
 
 /// The sixth performance audit's "background" batch: what is asked and told in the background, counted.
 ///
@@ -74,95 +77,6 @@ class _Relays extends RelaysApp {
 
   /// Those of Uplink's that were asked, and the others, in order.
   final List<String> probes, greeted;
-}
-
-/// Friends by username kept in memory: each save counted, and what is sent answered as the relay would answer it.
-class _Port implements BuddiesPort, BuddiesHeld {
-  _Port(this.name) : keys = NetKeys.generate();
-  final String name;
-  final NetKeys keys;
-  final hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-  final sealed = StreamController<({String from, Envelope envelope})>.broadcast();
-
-  /// The relay's directory, how often it was asked, and whether it can't be.
-  final directory = <String, ({String id, String key})>{};
-  int lookups = 0;
-  bool directoryDown = false;
-
-  String list = '[]';
-  int keeps = 0;
-
-  /// What was sent; and whether the routes take it.
-  final sent = <({String to, Envelope envelope})>[];
-  bool takes = true;
-
-  /// Whether the relay says it keeps what it is given for someone who isn't there; which relay it is, started when.
-  bool holds = false;
-  @override
-  ({String relay, int since}) holder = (relay: 'wss://relay.test/hub', since: 1000000);
-  @override
-  bool heldFor(String id) => takes && holds;
-  @override
-  bool hereNow(String id) => false;
-
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => name;
-  @override
-  String get displayName => name;
-  @override
-  String bio = '';
-  @override
-  Future<({String id, String key})?> whois(String username) async {
-    lookups++;
-    if (directoryDown) throw MeError('The relay server can\'t be reached right now.');
-    return directory[username];
-  }
-
-  @override
-  Future<void> keep(String json) async {
-    keeps++;
-    list = json;
-  }
-
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent.add((to: id, envelope: envelope));
-    return takes;
-  }
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => sealed.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
-}
-
-/// An install over real relays in memory (test/support/relay_app.dart) that says what the relay did with what it was
-/// given, as the app's own port does.
-class _HeldApp extends RelayApp implements BuddiesHeld {
-  _HeldApp(super.net, super.name, super.relay);
-  final _held = <String>{};
-
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    final d = await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'});
-    d.handed == Handed.held ? _held.add(id) : _held.remove(id);
-    if (envelope.body['buddy'] == 'ask') asks++;
-    return d.sent;
-  }
-
-  /// How often it asked somebody to be friends.
-  int asks = 0;
-
-  @override
-  bool heldFor(String id) => _held.contains(id);
-  @override
-  bool hereNow(String id) => hub.here.value.contains(id);
-  @override
-  ({String relay, int since}) get holder => (relay: hub.url, since: hub.relayStartedAt);
 }
 
 /// This device's address hidden or not, as the pill reads it.
@@ -448,7 +362,7 @@ void main() {
     late Directory dir;
     late _Link link;
     late _PhoneEnd phone;
-    late _Port phonePort;
+    late ListedFriends phonePort;
     late _Own own;
     late Buddies mac;
     late SmsCalls before;
@@ -462,7 +376,7 @@ void main() {
       dir = Directory.systemTemp.createTempSync('uplink-test-background-');
       final store = DeskStore(dir, keychain: false);
       final list = [for (var i = 0; i < 20; i++) _friend(i, picture: 'A' * 6000)];
-      phonePort = _Port('maya');
+      phonePort = ListedFriends(const [], 'maya');
       final phoneFriends = Buddies(phonePort)..all = [...list];
       link = _Link(store);
       phone = _PhoneEnd(link, store, phoneFriends);
@@ -1076,119 +990,54 @@ void main() {
   group('background6: a friend request nobody has answered', () {
     const day = Duration(hours: 24), turn = Duration(minutes: 5);
 
-    /// Asks [port]'s friend once and lets the app run on; what the timer sent after that is what is left in `sent`.
-    Future<void> asked(FakeAsync async, _Port port, void Function(Buddies b, String theirs) then) async {
-      final them = NetKeys.generate();
-      port.directory['sam'] = (id: them.id, key: base64Encode(them.public));
-      final b = Buddies(port, seat: AppCore(now: async.getClock(DateTime(2026)).now));
-      unawaited(b.start());
-      async.flushMicrotasks();
+    List<Envelope> asks(Device from) => [for (final e in from.sentOf('hello')) if (e.body['buddy'] == 'ask') e];
+
+    /// Asks Sam, who is away, and lets the app run on for a day; what the timer sent after that is what is left in `went`.
+    VouchPort asked(FakeAsync async, Fate fate) {
+      final time = StillClock(DateTime(2026)), world = VouchWorld(time);
+      final port = VouchPort(world, 'maya', core: AppCore(now: async.getClock(DateTime(2026)).now))..fate = (_) => fate;
+      VouchPort(world, 'sam');
+      late Buddies b;
+      unawaited(port.start().then((it) => b = it));
+      async.elapse(Duration.zero);
       unawaited(b.add('sam'));
       async.elapse(const Duration(seconds: 1));
       expect(b.asked.single.username, 'sam');
       async.elapse(const Duration(seconds: 14));
-      expect(port.sent.where((s) => s.envelope.body['buddy'] == 'ask'), hasLength(2), reason: 'as it was asked, and a little after the app started');
-      port.sent.clear();
-      then(b, them.id);
+      expect(asks(port), hasLength(2), reason: 'as it was asked, and a little after the app started');
+      port.went.clear();
+      async.elapse(day);
       b.dispose();
+      return port;
     }
-
-    List<Envelope> asks(_Port port) => [for (final s in port.sent) if (s.envelope.kind == 'hello' && s.envelope.body['buddy'] == 'ask') s.envelope];
 
     test('sent again by the timer in a day, the relay holding it', () {
       fakeAsync((async) {
-        final port = _Port('maya')..holds = true;
         // A profile with both its pictures as large as they go.
         final me = MemoryMeStore()
           ..set('me_picture', 'A' * 14000)
           ..set('me_picture_sharp', 'B' * 40000);
         unawaited(Me.instance.start(me, ValueNotifier(0), () => null));
         addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
-        unawaited(asked(async, port, (b, _) {
-          async.elapse(day);
-          _perf('background6', 'a friend request held by the relay, sent again in a day', asks(port).length, 'envelopes');
-          _perf('background6', 'sent for it in that day, with both pictures', asks(port).fold<int>(0, (n, e) => n + jsonEncode(e.body).length), 'bytes');
-          expect(asks(port), hasLength(26));
-          expect(asks(port).last.body['pp'], 'B' * 40000, reason: 'whole each time it goes');
-        }));
-        async.flushMicrotasks();
+        final port = asked(async, Fate.goes);
+        _perf('background6', 'a friend request held by the relay, sent again in a day', asks(port).length, 'envelopes');
+        _perf('background6', 'sent for it in that day, with both pictures', asks(port).fold<int>(0, (n, e) => n + jsonEncode(e.body).length), 'bytes');
+        expect(asks(port), hasLength(26));
+        expect(asks(port).last.body['pp'], 'B' * 40000, reason: 'whole each time it goes');
       });
     });
 
     test('sent again by the timer in a day, the routes not taking it', () {
       fakeAsync((async) {
-        final port = _Port('maya')..takes = false;
-        unawaited(asked(async, port, (b, _) {
-          async.elapse(day);
-          _perf('background6', 'a friend request the routes do not take, sent again in a day', asks(port).length, 'envelopes');
-          expect(asks(port), hasLength(288));
-        }));
-        async.flushMicrotasks();
-      });
-    });
-
-    /// Lets [turns] of the timer go by: how many minutes in a request went.
-    List<int> minutes(FakeAsync async, _Port port, int turns) {
-      final at = <int>[];
-      for (var i = 1; i <= turns; i++) {
-        port.sent.clear();
-        async.elapse(turn);
-        if (asks(port).isNotEmpty) at.add(i * turn.inMinutes);
-      }
-      return at;
-    }
-
-    test('sent again after 10, 20 and 40 minutes, then hourly; and at the very next turn where the relay or its words are others', () {
-      fakeAsync((async) {
-        final port = _Port('maya')..holds = true;
-        final me = MemoryMeStore();
-        unawaited(Me.instance.start(me, ValueNotifier(0), () => null));
-        addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
-        unawaited(asked(async, port, (b, theirs) {
-          // Has them look at this account and its relay, as a change of either does in the app.
-          List<int> changed(int turns) {
-            unawaited(b.join('[]'));
-            async.flushMicrotasks();
-            return minutes(async, port, turns);
-          }
-
-          expect(changed(41), [5, 15, 35, 75, 135, 195]);
-          // The relay started again: what it kept went with it. From there it goes as it began.
-          port.holder = (relay: port.holder.relay, since: port.holder.since + 3600000);
-          expect(changed(4), [5, 15]);
-          // Signed in again to the same one, whose start is worked out anew, a moment apart: nothing new.
-          port.holder = (relay: port.holder.relay, since: port.holder.since + 900);
-          expect(changed(3), [15]);
-          // Another relay.
-          port.holder = (relay: 'wss://other.test/hub', since: port.holder.since);
-          expect(changed(2), [5]);
-          // Another line about oneself, another status, another picture: what they see is the newest.
-          port.bio = 'Back on Monday';
-          expect(changed(2), [5]);
-          me.set('me_status', 'Out');
-          expect(changed(2), [5]);
-          me.set('me_picture', 'C' * 9000);
-          expect(changed(2), [5]);
-          // A relay that doesn't say when it started, and a send it didn't have to keep: every five minutes, as it was.
-          port.holder = (relay: port.holder.relay, since: 0);
-          expect(changed(4), [5, 10, 15, 20]);
-          port
-            ..holder = (relay: port.holder.relay, since: 1000000)
-            ..holds = false;
-          expect(changed(4), [5, 10, 15, 20]);
-          // Once answered, no more.
-          port.sealed.add((from: theirs, envelope: Envelope(kind: 'buddy', body: const {'s': 'yes'})));
-          async.flushMicrotasks();
-          expect(b.friends.single.username, 'sam');
-          expect(minutes(async, port, 30), isEmpty);
-        }));
-        async.flushMicrotasks();
+        final port = asked(async, Fate.refused);
+        _perf('background6', 'a friend request the routes do not take, sent again in a day', asks(port).length, 'envelopes');
+        expect(asks(port), hasLength(288));
       });
     });
 
     test('over real relays: someone away asked less and less, someone on another relay at every turn', () async {
       final net = RelayNet(), a = net.relay('a.test'), b = net.relay('b.test');
-      final alex = _HeldApp(net, 'alex', a), maya = RelayApp(net, 'maya', a), sam = RelayApp(net, 'sam', b);
+      final alex = RelayApp(net, 'alex', a), maya = RelayApp(net, 'maya', a), sam = RelayApp(net, 'sam', b);
       for (final x in [alex, maya, sam]) {
         addTearDown(x.stop);
         await x.start();
@@ -1202,9 +1051,9 @@ void main() {
       await alex.time.pass(const Duration(seconds: 15));
       final turns = <int>[];
       for (var i = 0; i < 8; i++) {
-        alex.asks = 0;
+        alex.went.clear();
         await alex.time.pass(turn);
-        turns.add(alex.asks);
+        turns.add(asks(alex).length);
       }
       expect(turns, [2, 1, 2, 1, 1, 1, 2, 1], reason: 'Maya at the first, third and seventh; Sam at each');
       // She has it as soon as she is back, however long it is until it is sent again.
@@ -1214,17 +1063,14 @@ void main() {
   });
 
   group('background7: the friends\' list written for word that changes nothing', () {
-    late _Port port;
+    late VouchPort port, maya;
     late Buddies b;
-    late NetKeys maya;
     late int told;
 
     setUp(() async {
-      port = _Port('sam');
-      maya = NetKeys.generate();
-      port.directory['maya'] = (id: maya.id, key: base64Encode(maya.public));
-      b = Buddies(port);
-      await b.start();
+      final world = VouchWorld();
+      (port, maya) = (VouchPort(world, 'sam'), VouchPort(world, 'maya'));
+      b = await port.start();
       told = 0;
       b.addListener(() => told++);
     });
@@ -1232,7 +1078,7 @@ void main() {
 
     /// Maya's friend request comes, saying [more] of her.
     Future<void> comes([Map<String, Object?> more = const {}]) async {
-      port.hellos.add((from: maya.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': base64Encode(maya.public), 'u': 'maya', 'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...more})));
+      port.given(maya.keys, Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': maya.key, 'u': 'maya', 'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...more}));
       await pumpEventQueue();
     }
 
@@ -1289,7 +1135,7 @@ void main() {
       await comes();
       await b.accept(b.requests.single);
       Future<void> says(Map<String, Object?> body) async {
-        port.sealed.add((from: maya.id, envelope: Envelope(kind: 'buddy', body: {'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...body})));
+        port.given(maya.keys, Envelope(kind: 'buddy', body: {'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...body}));
         await pumpEventQueue();
       }
 
@@ -1373,10 +1219,11 @@ void main() {
         Sms.standalone = false;
         Sms.calls = before;
       });
-      final seat = AppCore();
-      Buddies.instance.sitIn(seat);
+      final friend = NetKeys.generate(), device = Device(MemoryHub())..knows(friend);
+      device.use(device.relay);
+      Buddies.instance.sitIn(device.core);
       Future<void> looks(String picture) async {
-        await seat.running.personSaid(from: _friend(1).id, kind: 'buddy', body: jsonEncode({'s': 'me', 'p': picture}), sealed: true);
+        device.given(friend, Envelope(kind: 'buddy', body: {'s': 'me', 'p': picture}));
         await tester.pump();
       }
 
@@ -1385,7 +1232,7 @@ void main() {
               if (i.image case ResizeImage(imageProvider: MemoryImage(:final bytes)) || MemoryImage(:final bytes)) base64Encode(bytes),
           ];
 
-      await Buddies.instance.join(jsonEncode([_friend(1, picture: first).toJson()]));
+      await Buddies.instance.join(jsonEncode([{..._friend(1, picture: first).toJson(), 'i': friend.id}]));
       await calls.chats.textIn('@friend1', 'Hello', DateTime.now().millisecondsSinceEpoch);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
       expect(find.text('Friend 1'), findsOneWidget);

@@ -52,6 +52,7 @@ import '../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../support/circle_records.dart';
 import '../support/drawn_ink.dart';
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 import '../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
 import '../support/space_store.dart';
 
@@ -103,12 +104,6 @@ String _label(WidgetTester t, String key) => t.widget<GlacierPressable>(_key(key
 
 /// The day the dashboard on the screen reads.
 TldrDay _dayOf(WidgetTester t) => (find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Head', skipOffstage: false).evaluate().first.widget as dynamic).day as TldrDay;
-
-/// Friends with nothing kept and no way out.
-class _NoPort implements BuddiesPort {
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
 
 /// A network with one chat, whose messages can be followed in a topic.
 class _Linked extends FakeNetwork {
@@ -590,7 +585,7 @@ void main() {
       expect(_label(t, 'seatingChart-mark-0'), startsWith('Studio · 3'));
 
       // Someone blocked is not seated, and the last to go takes the room with them.
-      final buddies = Buddies(_NoPort())..all = [const Buddy(username: 'guest', id: 'guest', key: '', state: 'blocked')];
+      final buddies = Buddies(ListedFriends())..all = [const Buddy(username: 'guest', id: 'guest', key: '', state: 'blocked')];
       Buddies.instance = buddies;
       Voice.instance.view(null);
       await next(t);
@@ -719,7 +714,7 @@ void main() {
         ]);
       Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
       CallRecorder.instance.keep(call);
-      buddies = Buddies(_NoPort());
+      buddies = Buddies(ListedFriends());
       Buddies.instance = buddies;
       addTearDown(() {
         IOOverrides.global = null;

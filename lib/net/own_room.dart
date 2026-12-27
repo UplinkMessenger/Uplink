@@ -11,10 +11,9 @@ import 'hub_carrier.dart';
 /// is here ([helloKind]), so that the others know of it. What the switchboard sends the account's devices goes there too
 /// (Switchboard.sendToOwn), and what they put there comes from the switchboard.
 class OwnRoom {
-  /// [key] is the key the account's devices share (Me.mineKey), and [device] this device's name among them. [handled] is done
-  /// once everything that came so far is kept: the room is asked from there on next time. [onJoin] is told as this device
-  /// comes into the room, and as it goes from it. [pace]: how long things are given, for a test.
-  OwnRoom({required this.hub, required Uint8List key, String? device, this.handled, void Function()? onJoin, OwnPace? pace}) : _key = key, device = device ?? HubCarrier.device {
+  /// [key] is the key the account's devices share (Me.mineKey), and [device] this device's name among them. [onJoin] is told
+  /// as this device comes into the room, and as it goes from it. [pace]: how long things are given, for a test.
+  OwnRoom({required this.hub, required Uint8List key, String? device, void Function()? onJoin, OwnPace? pace}) : _key = key, device = device ?? HubCarrier.device {
     final host = _host;
     host._own?._letGo();
     host._own = this;
@@ -35,7 +34,6 @@ class OwnRoom {
   final HubCarrier hub;
   final String device;
   final Uint8List _key;
-  final Future<void> Function()? handled;
   OwnRoomHost get _host => hub.core;
   Core get _core => _host.running;
   late final CorePart _part;
@@ -73,18 +71,8 @@ class OwnRoom {
   }
 }
 
-/// What the core asks of the account's own room.
+/// Where the core's account's own room is held.
 mixin OwnRoomHost implements Host {
   Core get running;
   OwnRoom? _own;
-
-  @override
-  Future<bool> ownKept() async {
-    try {
-      await _own?.handled?.call();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
 }

@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_models.dart' show SealedReportRow;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -18,6 +17,7 @@ import 'package:ghost_messaging/ui/market/people_reports_page.dart';
 import 'package:ghost_messaging/ui/chat/report_sheet.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
 
 /// GMFB-40, "Report a user or message": the sheet, what it sends, what it keeps here, the space chat's way into it,
@@ -47,32 +47,8 @@ const _target = ReportTarget(
   ],
 );
 
-/// No friends, nobody blocked: the sheet asks Buddies whether someone is blocked already.
-class _NoBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
 void main() {
-  setUp(() => Buddies.instance = Buddies(_NoBuddies()));
+  setUp(() => Buddies.instance = Buddies(ListedFriends()));
   tearDown(() => Buddies.instance = null);
 
   testWidgets('a message report: Send waits for a reason, then sends it with the messages, blocks where asked, and is listed here', (tester) async {

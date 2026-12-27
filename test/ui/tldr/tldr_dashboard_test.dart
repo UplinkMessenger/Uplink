@@ -46,6 +46,7 @@ import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_store.dart';
 
 Future<void> _fonts() async {
@@ -203,12 +204,6 @@ class _Discord extends _Telegram implements InboxWorkspaces {
         InboxMessage(id: '2', text: '$chatId last', sender: 'Cy', senderId: 'cy', date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(minutes: 4))), mine: false),
       ];
 
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-/// Friends with nothing kept and no way out.
-class _NoPort implements BuddiesPort {
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
@@ -2081,7 +2076,7 @@ void main() {
   });
 
   testWidgets('what blocked people wrote is left out: a friend\'s conversation, a space, a circle, a network\'s group', (tester) async {
-    final buddies = Buddies(_NoPort());
+    final buddies = Buddies(ListedFriends());
     Buddies.instance = buddies;
     addTearDown(() => Buddies.instance = null);
     await _seedSpaces();

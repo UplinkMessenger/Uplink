@@ -27,7 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/feedback/feedback_api.dart';
 import 'package:ghost_messaging/friends/add_link.dart';
-import 'package:ghost_messaging/friends/buddies.dart' show Buddies, BuddiesAcross, BuddiesPort;
+import 'package:ghost_messaging/friends/buddies.dart' show Buddies;
 import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart' show numberHash;
 import 'package:ghost_messaging/me/me.dart';
@@ -39,7 +39,6 @@ import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
@@ -47,6 +46,7 @@ import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:image/image.dart' as img;
 import 'package:uplink_core/uplink_core.dart';
 
+import '../support/listed_friends.dart';
 import '../support/relay_words.dart';
 import 'live_kit.dart';
 
@@ -301,51 +301,20 @@ class _Mover {
   Future<void> stop() async => hub?.stop();
 }
 
-/// Buddies' port with nothing sent: a friend request "sent" is only counted. What Buddies.add finds is the app's own
-/// lookup over [homes] (and [dir] where it asks plainly), as on a phone.
-class _QuietPort implements BuddiesPort, BuddiesAcross {
-  _QuietPort(this.keys, this.homes, this.dir);
-  final NetKeys keys;
+/// Friends by username in the core of [dev], which has no switchboard, so nothing is sent: what is found of a name is the
+/// app's own lookup, as on a phone.
+class _Asks extends ListedFriends {
+  _Asks(this.dev) : super(const [], 'e2e_asker', dev.id);
+  final _Dev dev;
   @override
-  final Homes? homes;
-  final Me dir;
-  int sent = 0;
-  String _list = '[]';
-  final Map<String, String> _choices = {};
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => 'e2e_asker';
-  @override
-  String get displayName => 'E2E test';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) => dir.whois(username);
-  @override
-  Future<void> keep(String json) async => _list = json;
-  @override
-  Future<String> kept() async => _list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent++;
-    return true;
-  }
+  Future<({String id, String key})?> whois(String username) => dev.me.whois(username);
+}
 
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-  @override
-  Listenable get homesChanged => ChangeNotifier();
-  @override
-  bool passedOn(String id) => true;
-  @override
-  String? refusedWhy(String id) => null;
-  @override
-  String recall(String key) => _choices[key] ?? '';
-  @override
-  void remember(String key, String value) => _choices[key] = value;
+Future<Buddies> _friendsOf(_Dev dev) async {
+  final it = Buddies(_Asks(dev), seat: dev.hub.core);
+  await it.start();
+  addTearDown(it.dispose);
+  return it;
 }
 
 void main() {
@@ -501,20 +470,19 @@ void main() {
       expect(HomeRecord.check(back['rec'], forId: a.id, forKey: a.key)?.n, rec.n);
       await a.me.claimUsername(name);
 
-      final b = await _up(relay('fra'), homes: true);
-      expect(b.homes.directoryHost, backendHost, reason: 'a plain username is asked of the box from another official relay');
+      final b = await _up(relay('fra'), me: true, homes: true);
       expect(b.hub.relay?.fed, isTrue, reason: 'Frankfurt says it talks to other relays');
       final stranger = await _ask(b.hub, {'dir': 'home?', 'a': a.id}, on: b.homesSaid);
       expect(stranger['none'], isTrue, reason: 'nobody is told another\'s record by asking for it');
 
-      final found = await timed('Homes.whois from Frankfurt', () => b.homes.whois(name, backendHost));
-      expect(found, isNotNull, reason: 'Frankfurt found nobody by @$name');
-      expect([found!.id, found.key, found.here], [a.id, a.key, false]);
+      final friends = await _friendsOf(b);
+      final found = await timed('found from Frankfurt', () => friends.add(name));
+      expect([found.id, found.key], [a.id, a.key]);
       expect(NetCrypto.idOf(base64Decode(found.key)), a.id);
-      expect(found.home?.h, [relay('syd').hub], reason: 'the box tells where @$name lives with the name, as a linked relay is told it');
-      expect(await b.homes.whois(_testName(), backendHost), isNull, reason: 'a name nobody has');
+      expect(HomeRecord.check(found.home)?.h, [relay('syd').hub], reason: 'the box tells where @$name lives with the name, as a linked relay is told it');
+      await expectLater(friends.add(_testName()), throwsA(isA<MeError>().having((e) => e.message, 'message', startsWith('Nobody has the username'))));
       // A name on a relay that is no relay is never dialled.
-      await expectLater(b.homes.whois(name, '127.0.0.1'), throwsA(isA<HomeError>()));
+      await expectLater(friends.add('$name@127.0.0.1'), throwsA(isA<MeError>()));
     }, skip: unlessLive, timeout: long);
 
     // Uplink's relays are one directory, and the box goes by several names: its own
@@ -535,8 +503,7 @@ void main() {
       for (final on in [box, relay('fra')]) {
         final b = await _up(on, me: true, homes: true);
         for (final host in [backendHost, 'sea.$backendHost', siteHost, 'gogho.st', 'syd.$backendHost']) {
-          final buddies = Buddies(_QuietPort(b.keys, b.homes, b.me));
-          await buddies.start();
+          final buddies = await _friendsOf(b);
           try {
             final got = await buddies.add('$name@$host');
             if (got.id != a.id) problems.add('from ${on.code}, $name@$host is ${got.id}, not the claimer');
@@ -544,21 +511,16 @@ void main() {
           } on MeError catch (e) {
             problems.add('from ${on.code}, $name@$host: "$e"');
             print('from ${on.code}: $name@$host refused: $e');
-          } finally {
-            buddies.dispose();
           }
         }
         // A name nobody has, written the way the add-me page writes its second try: nobody, not a refusal.
-        final buddies = Buddies(_QuietPort(b.keys, b.homes, b.me));
-        await buddies.start();
+        final buddies = await _friendsOf(b);
         final nobody = _testName();
         try {
           await buddies.add('$nobody@$siteHost');
           problems.add('from ${on.code}, $nobody@$siteHost was found');
         } on MeError catch (e) {
           if (!e.message.startsWith('Nobody has the username')) problems.add('from ${on.code}, nobody\'s $nobody@$siteHost: "$e"');
-        } finally {
-          buddies.dispose();
         }
         await b.stop();
       }
@@ -669,10 +631,9 @@ void main() {
       expect(link, '$siteUrl/add/$name#${a.id}');
       expect([addLinkUsername(link), addLinkKey(link), addLinkRelay(link)], [name, a.id, null]);
 
-      final b = await _up(relay('lhr'), homes: true);
-      final found = await timed('resolved from London', () => b.homes.whois(addLinkUsername(link)!, b.homes.directoryHost ?? backendHost));
-      expect(found, isNotNull);
-      expect([found!.id, NetCrypto.idOf(base64Decode(found.key))], [addLinkKey(link), addLinkKey(link)], reason: 'the relay gave @$name to the key the link names');
+      final b = await _up(relay('lhr'), me: true, homes: true), friends = await _friendsOf(b);
+      final found = await timed('resolved from London', () => friends.add(addLinkUsername(link)!, keyPrefix: addLinkKey(link)));
+      expect([found.id, NetCrypto.idOf(base64Decode(found.key))], [addLinkKey(link), addLinkKey(link)], reason: 'the relay gave @$name to the key the link names');
       expect(await _status(Uri.parse('$siteUrl/add/$name')), 200, reason: 'the add-me page for someone without the app');
     }, skip: unlessLive, timeout: long);
 

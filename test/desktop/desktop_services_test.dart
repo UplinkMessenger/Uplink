@@ -42,6 +42,7 @@ import 'package:ghost_messaging/voice/remote_call.dart';
 import 'package:ghost_messaging/voice/space_groups.dart';
 
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 
 class _LocalLink extends PhoneLink {
   _LocalLink(DeskStore store, this.started) : super(store: store, name: 'Offline desktop');
@@ -73,8 +74,6 @@ class _Packs extends Fake implements ResourcePacks {
   Future<void> start(AppState app) async => events.add('packs');
 }
 
-class _Port extends Fake implements BuddiesPort {}
-
 class _CallPresence extends Fake implements RemoteCall {
   int watches = 0;
   @override
@@ -82,7 +81,7 @@ class _CallPresence extends Fake implements RemoteCall {
 }
 
 class _PhoneFriends extends Buddies {
-  _PhoneFriends(this.events) : super(_Port());
+  _PhoneFriends(this.events) : super(ListedFriends());
   final List<String> events;
   @override
   Future<void> start() async => events.add('phone friends');

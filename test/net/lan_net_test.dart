@@ -199,13 +199,13 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(changes - quiet, inInclusiveRange(1, 2), reason: 'never once for each');
     // By the local network alone, as Settings › Routes' test sends it.
-    final d = await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'lan'});
+    final d = await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'lan'});
     expect([d.via, d.handed], ['lan', Handed.passed]);
     await _until(() => atSams.length == 1, 'it came to Sam\'s device');
     expect(Packet.parse(atSams.single.bytes)!.from, me.id);
     expect(Net.instance.board!.used[sam.id]!.sentBy, 'lan');
     // The group member is not reached by it at all.
-    final m = await Net.instance.send(Net.instance.byId(member.id)!, Envelope(kind: 'text', ack: false), only: {'lan'});
+    final m = await Net.instance.send(Net.instance.byId(member.id)!, Envelope(kind: 'words', ack: false), only: {'lan'});
     expect(m.sent, isFalse);
     // Invisible: let go of, and found again when shown.
     Net.instance.setMode('invisible');

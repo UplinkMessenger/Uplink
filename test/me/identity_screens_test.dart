@@ -7,39 +7,14 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/identity.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/people/identity_ui.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart';
 
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 
 /// The account key's screens (GMFB-33; lib/ui/people/identity_ui.dart): the did:key on the profile with Copy and Share, a
 /// statement signed and checked, and a friend's key on their card.
-class _Port implements BuddiesPort {
-  _Port(this.list);
-  final String list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'a' * 32, key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
 void main() {
   final mine = NetKeys.generate(), maya = NetKeys.generate();
   final copied = <String>[];
@@ -53,7 +28,7 @@ void main() {
   });
 
   Future<Buddies> friendsWithMaya() async {
-    final b = Buddies(_Port(jsonEncode([Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.public), name: 'Maya Chen').toJson()])));
+    final b = Buddies(ListedFriends([Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.public), name: 'Maya Chen')], 'matt', 'a' * 32));
     await b.start();
     return b;
   }

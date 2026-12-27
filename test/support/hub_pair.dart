@@ -49,6 +49,10 @@ class HubPair {
   bool Function(Object said)? dropToHub;
   int droppedToHub = 0;
 
+  /// Says something to the app in the relay's place; and something to the hub in the app's.
+  void answer(Object said) => _open ? _toApp.add(_carried(said)) : null;
+  void pass(Object said) => _open ? _toHub.add(_carried(said)) : null;
+
   /// Drops it as a network going does: neither end says anything more, and both find it closed.
   void cut() {
     if (!_open) return;

@@ -15,12 +15,11 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
 
-class _NoNetwork extends Fake implements BuddiesPort {}
-
 class _Friends extends Buddies {
-  _Friends() : super(_NoNetwork());
+  _Friends() : super(ListedFriends());
   final profiles = <(Cosmetics, String)>[];
   @override
   Future<void> shareProfile() async {

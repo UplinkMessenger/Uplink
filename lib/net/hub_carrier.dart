@@ -634,26 +634,6 @@ class HubCarrier implements Carrier, QuietSender {
 /// A packet in a room, with who sent it.
 typedef RoomPacket = ({String room, String from, Uint8List bytes});
 
-/// Why something did not go, in words to show.
-String notSentWords(NotSent why) => switch (why) {
-  NotSent.noRoute => 'no route reaches them now',
-  NotSent.startedOver => 'they started over with new keys',
-  NotSent.ownStartedOver => 'this account started over with new keys on another device',
-  NotSent.noKey => 'no key is held for them, and it was to be sealed',
-  NotSent.notConnected => 'not connected to the relay server',
-  NotSent.silent => 'the relay server did not answer',
-  NotSent.lost => 'the connection was lost',
-  NotSent.full => 'their relay, or yours, is holding too much for them already',
-  NotSent.far => 'their relay can\'t be reached from yours',
-  NotSent.refused => 'their relay would not take it',
-  NotSent.noHome => 'your relay didn\'t know where you live yet; it has been told, and it goes again',
-  NotSent.busy => 'you have sent a lot to other relays just now; it goes again in a while',
-  NotSent.notTaken || NotSent.failed => 'the relay server would not take it',
-  NotSent.notThere => 'not in that room',
-  NotSent.noOwnRoom => 'not in the account\'s own room',
-  NotSent.notKept => 'the room did not confirm storage',
-};
-
 /// A connection to a relay, by its link and the number the core dialled it under.
 class _Line {
   _Line(this._host, this._link, this._number, this._ws) {

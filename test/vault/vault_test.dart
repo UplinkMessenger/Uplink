@@ -33,18 +33,10 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import '../app_lock/app_lock_test.dart' as locks show MemoryStore;
 import '../net/net_test.dart' show Book;
 import '../support/direct_world.dart' show PlainCarrier;
+import '../support/listed_friends.dart';
 import '../support/plugin_modules.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart' show SpaceHarness;
-
-class _Port extends Fake implements BuddiesPort {
-  @override
-  String? get username => null;
-  @override
-  String get displayName => '';
-  @override
-  String get bio => '';
-}
 
 class _RemoteStore implements VaultStore {
   VaultKept data = (record: null, file: null);
@@ -81,7 +73,7 @@ class _ClosingStore extends _RemoteStore {
 }
 
 class _Buddies extends Buddies {
-  _Buddies(this.id, [this.key = 'fake']) : super(_Port());
+  _Buddies(this.id, [this.key = 'fake']) : super(ListedFriends(const [], null));
   final String key;
   final String id;
   @override

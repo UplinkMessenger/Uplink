@@ -45,9 +45,9 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
-import 'package:uplink_crypto/packet.dart';
 
 import '../studio/fixtures.dart';
+import '../support/listed_friends.dart';
 import '../support/wallet_harness.dart';
 import 'film.dart';
 import '../support/space_store.dart';
@@ -508,11 +508,11 @@ void main() {
   }, () => data);
 
   film('invite-picks', 'Trace: people picked to invite', (f) async {
-    final buddies = Buddies(_Friends(const [
+    final buddies = Buddies(ListedFriends(const [
       Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya Chen'),
       Buddy(username: 'sam', id: 'sam-id', key: 'k', name: 'Sam Ortiz'),
       Buddy(username: 'riley', id: 'riley-id', key: 'k', name: 'Riley Fox'),
-    ]));
+    ], 'jordan'));
     await f.tester.runAsync(buddies.start);
     final target = InviteTarget.space(data.room.channel, send: (_, _) async => const [], words: spaceInviteWords(data.room.channel));
     await f.open(size: const Size(412, 760), platform: 'mobile', screen: Stage(child: (_) => InvitePeopleSheet(target: target, buddies: buddies, contacts: () async => const [], compose: (_) {}, me: '', canText: false, buddyOf: (_) => null)));
@@ -526,29 +526,4 @@ void main() {
       }
     });
   }, () => data);
-}
-
-class _Friends implements BuddiesPort {
-  _Friends(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'jordan';
-  @override
-  String get displayName => 'Jordan';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }

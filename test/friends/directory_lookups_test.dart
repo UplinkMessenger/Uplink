@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -13,6 +12,8 @@ import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/relay.dart';
+
+import '../support/vouch_world.dart';
 
 // Lookups in the relay's directory (Me.whois) against a real relay, as friends by username make them (found in the
 // review of the who-sent fix, 2026-11-23, its probes 6, 7 and 9). Me kept one waiting slot for every lookup, filled by
@@ -82,11 +83,9 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test('two real friend requests the relay hands over together are both kept, each checked', () async {
-    final port = _MePort(me.me, me.keys);
-    final buddies = Buddies(port);
-    await buddies.start();
+    final port = _MePort(me.me, me.keys), buddies = await port.start();
     for (final (from, name) in [(maya, 'maya'), (ben, 'benny')]) {
-      port.hellos.add((from: from.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': name, 'n': name, 'k': base64Encode(from.keys.public)})));
+      port.given(from.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': name, 'n': name, 'k': base64Encode(from.keys.public)}));
     }
     await _until(() => buddies.requests.where((r) => r.checked).length == 2, reason: '${buddies.requests.map((r) => '${r.username} checked: ${r.checked}')}');
     expect({for (final r in buddies.requests) r.username: r.id}, {'maya': maya.id, 'benny': ben.id});
@@ -94,9 +93,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 90)));
 
   test('a friend added by username while another lookup is in flight is the one the directory gives for that name', () async {
-    final port = _MePort(me.me, me.keys);
-    final buddies = Buddies(port);
-    await buddies.start();
+    final buddies = await _MePort(me.me, me.keys).start();
     // A request from Maya being checked as it comes, say.
     unawaited(me.me.whois('maya').then((_) {}, onError: (Object _) {}));
     final asked = await buddies.add('benny');
@@ -117,32 +114,10 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 90)));
 }
 
-/// Friends by username over the real Me, and so the real relay's directory, with routes that go nowhere.
-class _MePort implements BuddiesPort {
-  _MePort(this.directory, this.keys);
+/// Friends by username over the real Me, and so the real relay's directory, on a relay of their own otherwise.
+class _MePort extends VouchPort {
+  _MePort(this.directory, NetKeys keys) : super(VouchWorld(), 'me.here', keys: keys);
   final Me directory;
-  final NetKeys keys;
-  final hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-  final _in = StreamController<({String from, Envelope envelope})>.broadcast();
-  String list = '[]';
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => 'me.here';
-  @override
-  String get displayName => '';
-  @override
-  String get bio => '';
   @override
   Future<({String id, String key})?> whois(String username) => directory.whois(username);
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => _in.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
 }

@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import '../support/vouch_world.dart';
@@ -157,9 +156,7 @@ void main() {
   test('a vouch made on one device is known on the others, its taking back too, and a device that was closed is told as it asks', () async {
     final w = VouchWorld();
     final maya = VouchPort(w, 'maya');
-    final phone = _Device(w, 'sam'), mac = _Device(w, 'sam', keys: phone.keys);
-    phone.others = [mac];
-    mac.others = [phone];
+    final phone = VouchDevice(w, 'sam'), mac = VouchDevice(w, 'sam', keys: phone.keys, device: 'mac');
     final b = await makeFriends([(maya, phone)]);
     mac.list = phone.list;
     final onMac = mac.open();
@@ -169,12 +166,12 @@ void main() {
     await w.carry();
     final mayaOnPhone = b[phone]!.byId(maya.keys.id)!, mayaOnMac = onMac.byId(maya.keys.id)!;
 
-    phone.mine.clear();
+    phone.went.clear();
     await b[phone]!.vouch(mayaOnPhone);
     await pumpEventQueue();
     expect(await vouchRunsOut(onMac, mayaOnMac), await vouchRunsOut(b[phone]!, mayaOnPhone), reason: 'the Mac knows what the phone gave');
     expect(await vouchRunsOut(onMac, mayaOnMac), isNotNull);
-    final told = phone.mine.single;
+    final told = phone.told.single;
     expect(told.kind, 'vouch-mine');
 
     // Taken back on the Mac: the phone stops saying it vouches.
@@ -194,10 +191,7 @@ void main() {
     // A tablet that was closed through all of it asks a little after it starts, and is told.
     await b[phone]!.vouch(mayaOnPhone);
     await pumpEventQueue();
-    final tablet = _Device(w, 'sam', keys: phone.keys)..list = phone.list;
-    tablet.others = [phone, mac];
-    phone.others = [mac, tablet];
-    mac.others = [phone, tablet];
+    final tablet = VouchDevice(w, 'sam', keys: phone.keys, device: 'tablet')..list = phone.list;
     final onTablet = tablet.open();
     await onTablet.start();
     final mayaOnTablet = onTablet.byId(maya.keys.id)!;
@@ -205,9 +199,9 @@ void main() {
     await w.clock.pass(const Duration(seconds: 20));
     expect(await vouchRunsOut(onTablet, mayaOnTablet), isNotNull);
     // An answer asks nothing, so nobody goes on answering.
-    final before = phone.mine.length + mac.mine.length + tablet.mine.length;
+    final before = phone.told.length + mac.told.length + tablet.told.length;
     await w.clock.pass(const Duration(seconds: 20));
-    expect(phone.mine.length + mac.mine.length + tablet.mine.length, before);
+    expect(phone.told.length + mac.told.length + tablet.told.length, before);
     for (final x in [...b.values, onMac, onTablet]) {
       x.dispose();
     }
@@ -237,23 +231,4 @@ void main() {
       x.dispose();
     }
   });
-}
-
-/// One device of an account that has others: what it tells them reaches each as from the account itself.
-class _Device extends VouchPort implements BuddiesMine {
-  _Device(super.world, super.name, {super.keys});
-  List<_Device> others = [];
-  final mine = <Envelope>[];
-
-  @override
-  bool get handingOver => false;
-
-  @override
-  Future<bool> sendMine(Envelope envelope, {bool keep = true}) async {
-    mine.add(envelope);
-    for (final o in others) {
-      deliver(o, envelope);
-    }
-    return true;
-  }
 }

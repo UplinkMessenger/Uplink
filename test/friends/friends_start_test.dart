@@ -22,7 +22,7 @@ class _Phone extends FakePort {
   @override
   Future<List<E2eState>> states() => reads ? super.states() : throw Exception('no records yet');
   @override
-  AppCore get seat => opens ? super.seat : chats.seat;
+  AppCore get seat => opens ? super.seat : unopened;
   @override
   Future<int> storeOut(String address, String words, {int? at, String? id}) async {
     await _keeps();

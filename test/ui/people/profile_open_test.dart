@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:async';
 
 import 'package:uplink_core/uplink_core.dart' show NameKind;
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/ui/chat/composer_box.dart' show ComposerBox;
@@ -21,6 +20,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
 import '../../support/space_store.dart';
 
@@ -75,37 +75,10 @@ class _Route implements VoiceRoute {
   return (room: HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store), route: route);
 }
 
-
-/// A friends list holding Maya as a friend, and nothing more.
-class _Friends implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([
-        {'u': 'maya', 'i': _maya, 'k': 'k', 'n': 'Maya Chen', 's': 'yes', 'st': 'Out walking'},
-      ]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
 /// Faces and names open the profile card.
 void main() {
   setUp(() async {
-    Buddies.instance = Buddies(_Friends());
+    Buddies.instance = Buddies(ListedFriends(const [Buddy(username: 'maya', id: _maya, key: 'k', name: 'Maya Chen', status: 'Out walking')]));
     await Buddies.instance.start();
   });
   tearDown(() => Buddies.instance = null);

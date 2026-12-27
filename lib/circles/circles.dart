@@ -342,7 +342,7 @@ class Circles extends ChangeNotifier {
     _device = HubCarrier.device.isEmpty ? _device : HubCarrier.device;
     _leaveSeat();
     _seat = AppCore.of(app);
-    Net.instance.listen(_received);
+    Net.instance.listen(blends._received);
     Voice.instance.addListener(_follow);
     _follow();
     _ask((_) async {});
@@ -897,17 +897,6 @@ class Circles extends ChangeNotifier {
     }
     return missed;
   }
-
-  void _received(Received r) {
-    blends._received(r);
-    final Envelope(:kind, :body) = r.envelope;
-    final friend = Buddies.instance.byId(r.peer.id);
-    if (kind == 'voice' && body['t'] == 'circle' && friend?.state == 'yes') unawaited(invited(friend!.shown, body).catchError((_) => false));
-  }
-
-  /// A friend sent an invite. Whether it waits for an answer now.
-  @visibleForTesting
-  Future<bool> invited(String friend, Map<String, Object?> body) => _core.circleInvited(friend, jsonEncode(body));
 
   // The account's other devices.
 

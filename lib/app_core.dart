@@ -2,10 +2,8 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:uplink_core/uplink_core.dart';
-import 'package:uplink_crypto/packet.dart';
 
 import 'app/searches.dart' show SearchHost;
 import 'account/records_host.dart';
@@ -36,7 +34,6 @@ import 'net/switchboard.dart';
 import 'platform_info.dart';
 import 'plugins/pack/installed.dart' show PacksHost;
 import 'plugins/plugin_sync.dart' show SwitchesHost;
-import 'sms.dart';
 import 'standalone/chats.dart';
 import 'voice/calls_host.dart';
 import 'voice/channels.dart' show Voice;
@@ -165,29 +162,11 @@ class AppCore
     return running;
   }
 
-  /// Speaks to the account's other devices from now on, where the app runs the account's own network.
+  /// Tells the account's other devices of the rail from now on, where the app runs the account's own network.
   void start() {
     if (_started) return;
     _started = true;
     unawaited(core.railSay());
-    network.listen((r) {
-      if (!r.sealed || !Sms.ownNetwork || r.peer.id != Buddies.instance.me?.id) return;
-      switch (r.envelope) {
-        case Envelope(kind: OwnRoom.helloKind):
-          unawaited(core.railSay());
-        case Envelope(kind: 'rail-mine', body: {'at': final int at, 'order': final String order} && final body):
-          unawaited(core.railHeard(at: at, order: order, ask: body['ask'] == 1));
-      }
-    });
-  }
-
-  /// Not on a computer that follows its phone, which has no network of the account's. What is not kept goes by the
-  /// account's own room alone: the relay would hold it for a phone that is closed, and wake it.
-  @override
-  Future<bool> sendMine({required String kind, required String body, required bool keep}) async {
-    final said = jsonDecode(body) as Map<String, Object?>;
-    if (tellMine(Envelope(kind: kind, body: said), keep: keep) case final told?) return told;
-    return Sms.ownNetwork && (await network.sendMine(Envelope(kind: kind, body: said, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
   }
 }
 

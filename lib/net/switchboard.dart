@@ -65,22 +65,11 @@ class RouteUse {
   DateTime get last => [?sentAt, ?cameAt].reduce((a, b) => a.isAfter(b) ? a : b);
 }
 
-/// Whoever keeps a ledger of what went to whom and what came from whom (lib/net/ledger.dart), as the switchboard tells
-/// it: what a route took and what the route said of it, what came and by which route, what was answered, and that
-/// something came from someone that could not be opened here. Only what was sealed for someone a key is held for; the
-/// envelope is the ledger's to look at, and keeps no words of it.
+/// Whoever keeps a ledger of what went to whom and what came from whom (lib/net/ledger.dart), as the core tells it.
 abstract class SendLog {
-  /// A route took [envelope] for [peer] and said [handed]: passed on, or kept for them.
-  void sent(Peer peer, Envelope envelope, {required String via, required Handed handed});
-
-  /// [envelope] came from [peer] by [via], the first copy of it.
-  void came(Peer peer, Envelope envelope, {required String via});
-
-  /// [peer] said they have what went as [id].
-  void answered(Peer peer, String id);
-
-  /// A packet from [peer] came by [via] that this device could not open (sealed for another device of this account).
-  void unopened(Peer peer, {required String via});
+  /// A route took what is named [id] for [who], or kept it for them; it came from them by [route]; they say they have it; or
+  /// something of theirs came that could not be opened here, which has no name.
+  void logged(Logged what, {required String who, required String id, required String route});
 }
 
 /// Who the routes can reach: the app's list of the installs it has exchanged keys with, each by the name of its key.
@@ -152,7 +141,12 @@ class Switchboard {
   final PeerBook peers;
 
   /// Told what went and came ([SendLog]): the ledger the relay is checked by (lib/net/ledger.dart); none where null.
-  SendLog? log;
+  SendLog? get log => _log;
+  SendLog? _log;
+  set log(SendLog? log) {
+    _log = log;
+    unawaited(_core.netLog(log != null));
+  }
 
   /// Tells the core all it can't have kept, also after it failed.
   void _begin(Core core) {
@@ -160,6 +154,7 @@ class Switchboard {
     unawaited(core.netBegin(me: me, device: _device, replaced: _replaced?.device, replacedAt: _replaced?.at ?? 0));
     if (_secrets case final had?) unawaited(core.netUnlock(had));
     unawaited(core.netPostQuantum(_postQuantum));
+    if (_log != null) unawaited(core.netLog(true));
     _told.clear();
     know();
     _carriers.values.forEach(_sayRoute);
@@ -189,13 +184,6 @@ class Switchboard {
   /// The account's other devices that something is sealed for, which offer a key in what they send each other.
   final devices = ValueNotifier<List<NetDevice>>(const []);
   late final StreamSubscription<List<NetDevice>> _devicesSub;
-
-  /// Told as one of someone's devices offers a key: [replaces] is the device it took the place of, and [unnamedOld] says
-  /// that one of theirs which can't say its name was heard lately.
-  void Function(String who, String device, {String? replaces, required bool unnamedOld})? onDevice;
-
-  /// Told as a device that offers no key, and can't say its name, is heard from.
-  void Function(String who)? onUnnamedOld;
 
   // This device's own keys.
 
@@ -308,7 +296,7 @@ class Switchboard {
     final sub = c.arrived.listen((a) {
       if (c is LiveLinks && waiting >= mostWaiting) return;
       waiting++;
-      unawaited(_core.routeCame((route: c.id, from: a.from, device: a.device, address: a.address, line: _numberOf(a.line), packet: a.bytes)).whenComplete(() => waiting--));
+      unawaited(_take(c, a).whenComplete(() => waiting--));
     });
     c.state.addListener(stands);
     _undo[c.id] = () {
@@ -316,6 +304,19 @@ class Switchboard {
       unawaited(sub.cancel());
     };
     stands();
+  }
+
+  /// Has the core take what [c] brought. Where the core fails, by this or by something else, it is given it again, for some
+  /// eight minutes: a disk may be full.
+  Future<void> _take(Carrier c, Arrived a) async {
+    for (var failed = 0; identical(_carriers[c.id], c); failed++) {
+      try {
+        return await _core.routeCame((route: c.id, from: a.from, device: a.device, address: a.address, line: _numberOf(a.line), packet: a.bytes));
+      } on CoreFault {
+        if (failed == 9) return;
+        await Future<void>.delayed(Duration(seconds: 1 << failed));
+      }
+    }
   }
 
   void _sayRoute(Carrier c) {
@@ -459,16 +460,6 @@ class Switchboard {
         final why => '${it.route}: ${notSentWords(why)}',
       };
 
-  /// Sends [envelope] to [peer] by every route that would take it now and costs nothing, each on its own (the same
-  /// envelope, so the other end takes it once): what must reach them though one route may be the one at fault, the
-  /// name watch's word that the relay gave their username to another account (native/core/src/people/name_watch.rs). A route of live
-  /// links (the direct route) only by a link open now: nothing is dialled or started for it. What
-  /// became of it by each.
-  Future<List<Delivery>> sendEveryWay(Peer peer, Envelope envelope) async => [
-        for (final c in routes(peer))
-          if (c.traits.maxPacket > smallRoute && (c is! LiveLinks || (c as LiveLinks).linked(peer))) await send(peer, envelope, only: {c.id}, linksOnly: true),
-      ];
-
   /// Sends [envelope] to [peer] on [line], a link of the route [via] (one [Received.arrived] came on): by that link
   /// while it is open, else by another open to them, and never by a dial or another route. What the ledger's comparing
   /// says, and what it sends again, goes so (lib/net/ledger.dart).
@@ -516,40 +507,14 @@ class Switchboard {
   // What came, and what became of what went.
 
   final _received = StreamController<Received>.broadcast();
-  final _strangers = StreamController<({String from, Envelope envelope, String via, String? address})>.broadcast();
-  final _acks = StreamController<String>.broadcast();
 
-  /// What came, from people a key is held for.
+  /// What came from people a key is held for, of the kinds that no part of the core takes (native/core/src/net/kinds.rs).
   Stream<Received> get received => _received.stream;
-
-  /// What came in the clear from a name no key is held for, or from one that is by a route that vouches who sent it: a
-  /// greeting, which the app decides what to do with.
-  Stream<({String from, Envelope envelope, String via, String? address})> get strangers => _strangers.stream;
-
-  /// The name of each thing sent as the other install says it has it, however late.
-  Stream<String> get acked => _acks.stream;
 
   void _came(NetCame it) {
     final peer = peers.byId(it.from), envelope = Envelope.decode(it.envelope);
     if (peer == null || envelope == null) return;
-    _logged((log) => log.came(peer, envelope, via: it.route));
     _received.add(Received(peer, envelope, it.route, arrived: Arrived(it.route, Uint8List(0), from: it.from, device: it.device, address: it.address, line: _lineOf(it.line))));
-  }
-
-  void _greeting(NetCame it) {
-    if (Envelope.decode(it.envelope) case final envelope?) _strangers.add((from: it.from, envelope: envelope, via: it.route, address: it.address));
-  }
-
-  void _answered(String who, String id) {
-    _acks.add(id);
-    _logged((log) => log.answered(_peer(who), id));
-  }
-
-  /// Tells the ledger something; whatever goes wrong there stays there.
-  void _logged(void Function(SendLog log) tell) {
-    try {
-      if (log case final log?) tell(log);
-    } catch (_) {}
   }
 
   // Which route each person is on.
@@ -604,8 +569,6 @@ class Switchboard {
     if (identical(_host._board, this)) _host._board = null;
     _host._noneSent(this);
     await _received.close();
-    await _strangers.close();
-    await _acks.close();
     changed.dispose();
   }
 }
@@ -657,6 +620,12 @@ mixin BoardHost implements Host {
         return it.$1 == by;
       });
 
+  /// Whether something can be sealed for [who], whose key the core is told now.
+  bool holdsKeyOf(String who) {
+    _board?.know();
+    return _board?.peers.byId(who)?.key != null;
+  }
+
   @override
   Future<List<RouteTo>> routeReaches(String who) async => _board?._reaching(who) ?? const [];
   @override
@@ -667,19 +636,13 @@ mixin BoardHost implements Host {
   @override
   void netSent(int number, NetWent how) => _sending.remove(number)?.$2.complete(how);
   @override
-  void netHanded({required String to, required String id, required String kind, required String route, required bool held}) =>
-      _board?._logged((log) => log.sent(_board!._peer(to), Envelope(id: id, kind: kind), via: route, handed: Switchboard._handed(held)));
-  @override
-  void netAnswered(String who, String id) => _board?._answered(who, id);
-  @override
   void netCame(NetCame it) => _board?._came(it);
+
+  /// Whatever goes wrong with the ledger stays there.
   @override
-  void netGreeting(NetCame it) => _board?._greeting(it);
-  @override
-  void netUnopened(String from, String route) => _board?._logged((log) => log.unopened(_board!._peer(from), via: route));
-  @override
-  void netDevice({required String who, required String device, String? replaces, required bool unnamedOld}) =>
-      _board?.onDevice?.call(who, device, replaces: replaces, unnamedOld: unnamedOld);
-  @override
-  void netOldDevice(String who) => _board?.onUnnamedOld?.call(who);
+  void netLogged({required Logged what, required String who, required String id, required String route}) {
+    try {
+      _board?.log?.logged(what, who: who, id: id, route: route);
+    } catch (_) {}
+  }
 }

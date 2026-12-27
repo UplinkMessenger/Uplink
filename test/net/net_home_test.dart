@@ -1,4 +1,5 @@
 import '../support/home_records.dart';
+import '../support/listed_friends.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,10 +14,8 @@ import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/home_record.dart';
-import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/add_me.dart';
@@ -53,44 +52,6 @@ class _Relay {
     hub.stop();
     await server.close(force: true);
   }
-}
-
-/// Friends as the phone keeps them, over the app's own routes ([Net.instance]) for where anyone lives.
-class _Friends implements BuddiesPort, BuddiesAcross {
-  _Friends(this.list);
-  String list;
-  @override
-  Homes? get homes => Net.instance.homes;
-  @override
-  Listenable get homesChanged => Net.instance;
-  @override
-  bool passedOn(String id) => false;
-  @override
-  String? refusedWhy(String id) => null;
-  @override
-  String recall(String key) => '';
-  @override
-  void remember(String key, String value) {}
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => '';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
 Future<void> _until(bool Function() ok, String what) async {
@@ -217,10 +178,10 @@ void main() {
     // Maya has since moved to another relay, as her record says; Anna lives on this one.
     final moved = (await homeRecord(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
     final here = (await homeRecord(anna, addresses: [one.url], count: 1)).toJson();
-    Buddies.instance = Buddies(_Friends(jsonEncode([
-      Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved).toJson(),
-      Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here).toJson(),
-    ])));
+    Buddies.instance = Buddies(ListedFriends([
+      Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved),
+      Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here),
+    ]));
     addTearDown(() {
       Buddies.instance.dispose();
       Buddies.instance = null;

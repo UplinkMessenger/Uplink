@@ -7,45 +7,16 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 
 /// The Add button beside Contacts' search and the drawer it opens (lib/ui/people/add_friend_drawer.dart), drawn in light and
 /// dark into build/shots/ with `--update-goldens`.
-
-/// A server that knows @sam and @jo, and this install as @matt.
-class _Port implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => switch (username) {
-        'sam' => (id: 'sam', key: 'k1'),
-        'jo' => (id: 'jo', key: 'k2'),
-        'matt' => (id: 'me', key: 'k'),
-        _ => null,
-      };
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 Future<void> _fonts() async {
   for (final (name, file) in [('Inter Variable', 'assets/fonts/InterVariable-latin.ttf'), ('Arimo', 'assets/fonts/ArimoVariable.ttf'), ('Ghost Emoji Noto', 'assets/emoji/NotoColor.ttf')]) {
@@ -110,7 +81,8 @@ void main() {
 
   testWidgets('the drawer: someone found, and a username chosen first', (tester) async {
     final sheet = await loadSheet(tester);
-    final buddies = Buddies(_Port());
+    final buddies = Buddies(ListedFriends()
+      ..directory.addAll({'sam': (id: 'sam', key: 'k1'), 'jo': (id: 'jo', key: 'k2'), 'matt': (id: 'me', key: 'k')}));
     for (final dark in [false, true]) {
       final me = (await tester.runAsync(() => _me('matt')))!;
       await _shoot(tester, sheet, Builder(builder: (context) => AddFriendDrawer(buddies: buddies, me: me)), '17-add-friend-drawer', dark: dark);

@@ -8,33 +8,6 @@ import 'home_record.dart';
 import 'hub_carrier.dart';
 import 'hub_link.dart';
 
-/// Someone found by their username on a relay ([Homes.whois]).
-class FoundOnRelay {
-  FoundOnRelay(WhoThere it) : id = it.id, key = it.key, home = it.home == null ? null : HomeRecord(it.home!), here = it.here, talks = it.talks;
-
-  /// Their name (NetCrypto.idOf their key) and their public key in base64.
-  final String id;
-  final String key;
-
-  /// Where they live, by their own signature. Null where the relay asked has no record of theirs: they can't be reached
-  /// from another relay then.
-  final HomeRecord? home;
-
-  /// The relay asked is this app's own: they are someone here.
-  final bool here;
-
-  /// Whether their relay passes messages to other relays at all.
-  final bool talks;
-}
-
-/// Why nobody could be asked for a username, in words to show.
-class HomeError implements Exception {
-  HomeError(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
-
 /// Where this account lives, as it signs it, and what its relay is told of where its friends live
 /// (docs/network/open-network.md, section 4). The core sees to both (native/core/src/net/homes.rs): this shows its record,
 /// and tells it of a move to another relay.
@@ -126,67 +99,34 @@ class Homes extends ChangeNotifier {
   /// Whether the relay at [host] (as written after a username's `@`) is the one this app uses, or has the same usernames.
   bool isHere(String host) => _here != null && relayHostIsHere(_here!, host);
 
-  /// Where a plain username is asked from here: null for this relay's own directory; the box's name where this app is on
-  /// another official relay, since the box keeps the usernames of them all.
-  String? get directoryHost => _here == null ? null : relayNames(_here!);
-
   // What it is told.
 
   /// Sees to it that there is a record for the relay in use, and new enough. Done once there is, or it could not be made.
-  Future<void> ensure() => _host._wait(_host._done, _core.running.homesEnsure);
+  Future<void> ensure() => _host._wait(_core.running.homesEnsure);
 
   /// The account is about to move to the relay at [address] (what a record names for it: [addressOf]), dialled at
   /// [dialled]. A record is made for it and given to the new relay first, then to the one being left, and then to the
   /// friends there, while they can still be reached through it. [pass]: the pass phrase the new relay asks for, where it asks one.
-  Future<void> moveTo(String address, {String? dialled, String? pass}) => _host._wait(_host._done, (number) => _core.running.homesMove(number: number, address: address, url: dialled ?? address, pass: pass));
-
-  /// Who has the username [name] on the relay at [host] (`relay.example`, as written after the `@`): asked when the person
-  /// asks to add them, never while they type. Of this app's own relay where it talks to others; else of that relay itself,
-  /// under a key made for the one question, but not where [dial] is false (a request checked as it comes: the host is a
-  /// stranger's to name). Null where nobody has the name there; a [HomeError] where nobody could be asked.
-  Future<FoundOnRelay?> whois(String name, String host, {bool dial = true}) async {
-    final it = await _host._wait(_host._asked, (number) => _core.running.homesWhois(number: number, name: name, host: host, through: !dial));
-    if (it.no case final no?) throw HomeError(_whoisNoWords(no, host, it.said));
-    return it.who == null ? null : FoundOnRelay(it.who!);
-  }
+  Future<void> moveTo(String address, {String? dialled, String? pass}) => _host._wait((number) => _core.running.homesMove(number: number, address: address, url: dialled ?? address, pass: pass));
 }
-
-String _whoisNoWords(WhoisNo no, String host, String? said) => switch (no) {
-      WhoisNo.noAddress => '"$host" isn\'t a relay\'s address.',
-      WhoisNo.mayNot => '"$host" isn\'t a relay this app can ask: a relay\'s address is a name on the internet, on the usual port.',
-      WhoisNo.off => 'Your relay doesn\'t pass messages to $host.',
-      WhoisNo.refused => '$host doesn\'t take messages from your relay.',
-      WhoisNo.notNow => '$host can\'t be asked through your relay just now.',
-      WhoisNo.said => said ?? 'That did not work.',
-      WhoisNo.unreached => 'That relay couldn\'t be reached.',
-      WhoisNo.turnedAway => 'That relay refused this app.',
-      WhoisNo.closed => 'That relay closed the connection.',
-      WhoisNo.silent => 'That relay didn\'t answer.',
-      WhoisNo.unknown => said ?? 'That relay couldn\'t say.',
-    };
 
 /// What the core asks and says of where accounts live (native/core/src/net/homes.rs).
 mixin HomesHost implements Host {
   Homes? _homes;
 
   // What was asked under a number.
-  final _done = <int, Completer<void>>{}, _asked = <int, Completer<Whois>>{};
+  final _done = <int, Completer<void>>{};
   int _number = 0;
 
-  Future<T> _wait<T>(Map<int, Completer<T>> all, Future<void> Function(int number) ask) {
-    final number = ++_number, done = all[number] = Completer<T>();
+  Future<void> _wait(Future<void> Function(int number) ask) {
+    final number = ++_number, done = _done[number] = Completer<void>();
     unawaited(ask(number));
     return done.future;
   }
 
   /// Nothing comes any more of what was asked.
-  void _none() {
-    _done.keys.toList().forEach(homesDone);
-    _asked.keys.toList().forEach((number) => whoisSaid(number, (no: WhoisNo.closed, said: null, who: null)));
-  }
+  void _none() => _done.keys.toList().forEach(homesDone);
 
   @override
   void homesDone(int number) => _done.remove(number)?.complete();
-  @override
-  void whoisSaid(int number, Whois who) => _asked.remove(number)?.complete(who);
 }

@@ -9,7 +9,6 @@ import 'package:ghost_messaging/friends/add_link.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/people/add_me.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/people/profile.dart';
@@ -19,73 +18,11 @@ import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell;
 import 'package:uplink_core/uplink_core.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/vouch_world.dart';
 
 /// The add-me link (GMFB-34: "A `uplinkmessenger.com/add/<username>` link and QR code that opens a friend request").
-class _Friends implements BuddiesPort {
-  final asked = <String>[];
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async {
-    asked.add(username);
-    return (id: 'b' * 32, key: base64Encode(List.filled(65, 4)));
-  }
-
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
-/// A directory that answers with a real key pair for each username it holds, and a friends list that writes down what
-/// it keeps and sends.
-class _Keyed implements BuddiesPort {
-  final names = <String, NetKeys>{};
-  final sent = <Envelope>[];
-  String list = '[]';
-  @override
-  Future<({String id, String key})> me() async => (id: 'a' * 32, key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async {
-    final k = names[username];
-    return k == null ? null : (id: k.id, key: base64Encode(k.public));
-  }
-
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent.add(envelope);
-    return true;
-  }
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
 void main() {
   test('the link carries the account\'s whole name after #, never sent to a server; the app refuses the relay\'s answer where its key doesn\'t make that name, and keeps and sends nothing', () async {
     final maya = NetKeys.generate(), mallory = NetKeys.generate();
@@ -99,18 +36,18 @@ void main() {
     expect([addLinkKey('https://uplinkmessenger.com/add/maya'), addLinkKey('https://uplinkmessenger.com/add/maya#1234'), addLinkKey('https://uplinkmessenger.com/add/maya#not-a-key'), addLinkKey('https://evil.example/add/maya#${maya.id.substring(0, 8)}')], [isNull, isNull, isNull, isNull]);
     expect(addMeLink('maya'), 'https://uplinkmessenger.com/add/maya', reason: 'with no account name, a link from before');
 
-    final port = _Keyed()..names['maya'] = mallory;
-    final b = Buddies(port);
-    await b.start();
+    final world = VouchWorld(), port = VouchPort(world, 'matt');
+    world.byName['maya'] = VouchPort(world, 'mallory', keys: mallory);
+    final b = await port.start();
     // The relay gives @maya to someone else: refused, nothing kept, nothing sent.
     await expectLater(b.add('maya', keyPrefix: addLinkKey(link)), throwsA(isA<MeError>().having((e) => e.message, 'message', contains('different key'))));
     expect([b.all, port.sent, port.list], [isEmpty, isEmpty, '[]']);
     // The key the link names: asked.
-    port.names['maya'] = maya;
+    world.byName['maya'] = VouchPort(world, 'maya', keys: maya);
     final got = await b.add('maya', keyPrefix: addLinkKey(link));
-    expect([got.id, got.state, port.sent.single.kind], [maya.id, 'asked', 'hello']);
+    expect([got.id, got.state, port.sent.single.envelope.kind], [maya.id, 'asked', 'hello']);
     // A link from before, with no key: as ever.
-    port.names['sam'] = mallory;
+    VouchPort(world, 'sam', keys: mallory);
     expect((await b.add('sam')).id, mallory.id);
     b.dispose();
   });
@@ -214,10 +151,10 @@ void main() {
 
   testWidgets('an opened link whose key the relay\'s answer doesn\'t match is refused on screen, and nothing is sent', (tester) async {
     final maya = NetKeys.generate(), mallory = NetKeys.generate();
-    final port = _Keyed()..names['maya'] = mallory;
-    Buddies.instance = Buddies(port);
+    final world = VouchWorld(), port = VouchPort(world, 'matt');
+    world.byName['maya'] = VouchPort(world, 'mallory', keys: mallory);
+    Buddies.instance = await tester.runAsync(port.start);
     addTearDown(() => Buddies.instance = null);
-    await tester.runAsync(() => Buddies.instance.start());
     final h = await SpaceHarness.load(tester);
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
@@ -234,9 +171,9 @@ void main() {
   });
 
   group('on screen', () {
-    late _Friends friends;
+    late ListedFriends friends;
     setUp(() async {
-      friends = _Friends();
+      friends = ListedFriends()..directory['maya'] = (id: 'b' * 32, key: base64Encode(List.filled(65, 4)));
       Buddies.instance = Buddies(friends);
       await Buddies.instance.start();
     });

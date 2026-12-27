@@ -113,6 +113,30 @@ void main() {
     expect(w.phone.came.last.words, 'still readable');
   });
 
+  timedTest('a friend coming back leaves the account’s other device’s copies in its mailbox', () async {
+    final w = await world();
+    final ben = w.phone.other..stand('@matt', friend: 'yes');
+    final onBen = Friends(ben);
+    addTearDown(onBen.shutdown);
+    await onBen.start();
+    await settle();
+    w.phone
+      ..otherHere = false
+      ..twinAway = true;
+    expect(await w.onPhone.sendText('@ben', 'see you tomorrow'), isTrue);
+    await until(() => w.phone.mineHeld.any((e) => e.kind == Own.copy));
+    expect(w.phone.held.any((e) => e.kind == 'text'), isTrue);
+    w.phone.otherBack();
+    await until(() => ben.came.isNotEmpty);
+    expect(ben.came.single.words, 'see you tomorrow');
+    expect(w.phone.mineHeld.any((e) => e.kind == Own.copy), isTrue);
+    expect(w.mac.rows, isEmpty);
+    w.phone.twinBack();
+    await until(() => w.mac.rows.isNotEmpty);
+    expect(w.mac.rows.values.single.words, 'see you tomorrow');
+    expect(w.phone.mineHeld, isEmpty);
+  });
+
   group('a copy the relay handed to a connection that had died', () {
     timedTest('of what Matt wrote on the phone goes again, and the computer has it', () async {
       final w = await world();
@@ -166,9 +190,8 @@ void main() {
       await settle();
       final copy = w.phone.mineSent.lastWhere((e) => e.kind == Own.copy);
       expect(w.phoneApp.choice('copies_out', ''), contains(copy.id), reason: 'written down until a device says it has it');
-      expect(w.phone.rooms[copy.id], 'kept', reason: 'and kept for a device on another relay');
       // The connection was slow, not dead: its answer comes after the route had given up waiting for one.
-      w.phone.ackMine(copy.id);
+      w.phone.arriveFrom('mine', '', Envelope(kind: 'ack', body: {'i': copy.id}, ack: false));
       await settle(100);
       expect(w.phoneApp.choice('copies_out', ''), isEmpty);
       w.phone.mineLost = false;
@@ -182,14 +205,11 @@ void main() {
       final w = await world();
       await settle();
       // It arrives, and the answer to it is what is lost.
-      w.phone.mineDrops = (e) {
-        if (e.kind != Own.copy) return false;
-        w.mac.arriveFrom('mine', '', e, device: w.phone.hubDevice);
-        return true;
-      };
+      w.mac.mineDrops = (e) => e.kind == 'ack';
       expect(await w.onPhone.sendText('@ben', 'only once'), isTrue);
       await until(() => w.mac.rows.isNotEmpty);
-      w.phone.mineDrops = null;
+      expect(w.phoneApp.choice('copies_out', ''), isNotEmpty, reason: 'the answer was lost');
+      w.mac.mineDrops = null;
       w.phone.bump();
       await until(() => copies(w.phone) >= 2);
       await settle();
@@ -224,7 +244,8 @@ void main() {
       final sent = copies(w.phone);
       await third.start(w.phoneApp);
       await until(() => copies(w.phone) > sent);
-      await settle();
+      // The relay's word is that it went; that nobody answers is seen some seconds later.
+      await settle(5000);
       expect(w.phone.mineSent.where((e) => e.kind == Own.copy && e.body['i'] == 'm-night'), hasLength(1));
       expect(w.phoneApp.choice('copies_out', ''), isEmpty);
     });
@@ -264,7 +285,8 @@ void main() {
     timedTest('too long for any route is let go at once', () async {
       final w = await world();
       await settle();
-      expect(await w.onPhone.sendText('@ben', 'z' * (FakePort.routeMost + 10)), isTrue);
+      // The message itself just fits, and its copy says more.
+      expect(await w.onPhone.sendText('@ben', 'z' * (FakePort.routeMost - 1000)), isTrue);
       expect(await w.onPhone.sendText('@ben', 'short one'), isTrue);
       await until(() => w.mac.rows.values.any((r) => r.words == 'short one'));
       expect(w.mac.rows.values.map((r) => r.words), ['short one']);
@@ -283,7 +305,7 @@ void main() {
       expect(w.mac.rows.values.map((r) => r.words), ['kept by the build before']);
     });
 
-    timedTest('is passed on by the computer once, to its own relay alone, and a copy passed on never again', () async {
+    timedTest('is passed on by the computer once, and a copy passed on never again', () async {
       final w = await world();
       await settle();
       expect(await w.onPhone.sendText('@ben', 'pass it on'), isTrue);
@@ -292,7 +314,6 @@ void main() {
       final passed = w.mac.mineSent.where((e) => e.kind == Own.copy).toList();
       expect(passed, hasLength(1));
       expect(passed.single.body, containsPair('p', 1));
-      expect(w.mac.rooms[passed.single.id], isNull, reason: 'the copy it was made from is the one kept for the rest');
       expect(copies(w.phone), 1, reason: 'the phone passes nothing back');
     });
   });
@@ -314,8 +335,6 @@ void main() {
       expect(w.mac.readAt['@ben'], at);
       await settle(100);
       expect(w.phoneApp.choice('read_out', ''), isEmpty);
-      final marks = w.phone.mineSent.where((e) => e.kind == Own.read).toList();
-      expect(marks.map((e) => w.phone.rooms[e.id]), everyElement('kept'), reason: 'read here: kept for a device that is away or on another relay');
     });
 
     timedTest('and never answered before the app closed is said the next time it opens', () async {
@@ -332,7 +351,6 @@ void main() {
       await again.start(w.phoneApp);
       await until(() => w.mac.readAt['@ben'] != null);
       expect(w.mac.readAt['@ben'], at);
-      expect(w.phone.rooms[w.phone.mineSent.lastWhere((e) => e.kind == Own.read).id], 'kept');
     });
   });
 
@@ -384,7 +402,9 @@ void main() {
       await settle();
       expect(w.macApp.choice('since_last', ''), '$last', reason: 'the relay took the asking; nobody has answered it');
       // Nobody ever collects it: it sits on a relay the phone does not sign in on, or one that started again.
-      w.mac.mineHeld.clear();
+      expect(w.mac.mineHeld.any((e) => e.kind == Own.since), isTrue);
+      w.mac.loseMine();
+      expect(w.mac.mineHeld, isEmpty);
       w.mac.twinAway = false;
       await w.onMac.shutdown();
       final again = Friends(w.mac);
@@ -492,7 +512,9 @@ void main() {
       await until(() => asks(w.mac) >= 1);
       await settle();
       // The phone is woken in the background: the relay hands over what it kept, into a connection that dies.
-      w.mac.mineHeld.clear();
+      expect(w.mac.mineHeld.any((e) => e.kind == Own.since), isTrue);
+      w.mac.loseMine();
+      expect(w.mac.mineHeld, isEmpty);
       w.mac.twinAway = false;
       // Later the phone's app is opened, and asks for what it missed itself.
       final onPhone = Friends(w.phone);
@@ -745,11 +767,15 @@ void main() {
       final w = await world(held: {
         '@ben': <PastRow>[(t: 'kept nowhere', at: now - hour, o: false)],
       }, macStarts: false);
+      // Hold the reply until the store is closed, even when both devices run in the same turn.
+      w.phone.twinAway = true;
       await w.onMac.start(w.macApp);
       await until(() => asks(w.mac) >= 1);
       final ask = w.mac.mineSent.firstWhere((e) => e.kind == Own.since);
-      await w.mac.chats.close();
       await until(() => endsFor(w.phone, ask.body['n']).isNotEmpty);
+      expect(w.phone.mineHeld.any((e) => e.kind == Own.past), isTrue);
+      await w.mac.chats.close();
+      w.phone.twinBack();
       await settle(600);
       expect(w.macApp.choice('since_by', ''), isEmpty, reason: 'in step with the phone it is not');
       expect(w.macApp.choice('since_last', ''), isEmpty);

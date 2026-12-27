@@ -17,7 +17,7 @@ import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
-import 'package:ghost_messaging/friends/buddies.dart' show Buddies, BuddiesPort;
+import 'package:ghost_messaging/friends/buddies.dart' show Buddies;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -32,7 +32,9 @@ import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:ghost_relay/federation.dart';
 import 'package:ghost_relay/hub.dart';
 
-import '../support/relay_app.dart' show DeviceLink, saysNothing;
+import '../support/listed_friends.dart';
+import '../support/network.dart' show saysNothing;
+import '../support/relay_app.dart' show DeviceLink;
 
 /// The sixth performance audit, batch "assistants" (lib/claude, lib/voice/remote_call.dart): what a task's line of what
 /// it is doing now, and a call's word that it is still on, leave at the relay and cost the account's other devices; and
@@ -136,11 +138,9 @@ class _Book implements PeerBook {
   Iterable<Peer> get people => [me];
 }
 
-class _NoFriends extends Fake implements BuddiesPort {}
-
 /// This account's own name, by which what its other devices say is known for theirs.
 class _Mine extends Buddies {
-  _Mine(this.id) : super(_NoFriends());
+  _Mine(this.id) : super(ListedFriends());
   final String id;
   @override
   ({String id, String key}) get me => (id: id, key: '');

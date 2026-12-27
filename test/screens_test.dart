@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -12,7 +11,6 @@ import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart' show PluginsP
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show MarketplaceScreen;
 import 'package:ghost_messaging/plugins/settings.dart' show marketPluginsScreen;
 import 'package:ghost_messaging/ui/shell/split_handle.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/people/me.dart';
@@ -87,6 +85,8 @@ import 'package:glacier/glacier.dart';
 import 'support/fake_friends.dart';
 import 'support/fake_groups.dart';
 import 'support/space_store.dart';
+
+import 'support/listed_friends.dart';
 
 /// The screens drawn with made-up conversations, in light and dark, written to build/shots/ (run with
 /// `flutter test --update-goldens test/screens_test.dart`). Nothing here talks to Android: the channel is answered
@@ -1304,7 +1304,7 @@ void main() {
       // Friends by username at the top: the field to add one, a request to answer, one sent, and a friend.
       final meStore = MemoryMeStore()..set('me_username', 'matt');
       await tester.runAsync(() => Me.instance.start(meStore, ValueNotifier(0), () => null));
-      final buddies = Buddies(_KeptBuddies([
+      final buddies = Buddies(ListedFriends([
         const Buddy(username: 'riley', id: 'r1', key: 'k', name: 'Riley Fox', bio: 'Climbing on Saturdays', state: 'invited'),
         const Buddy(username: 'noor', id: 'n1', key: 'k', state: 'asked'),
         const Buddy(username: 'jamie', id: 'j1', key: 'k', name: 'Jamie Lee', state: 'yes'),
@@ -2601,31 +2601,4 @@ class _NoMedia implements VoiceMedia {
   void setPeerVolume(String id, double volume) {}
   @override
   void setPeerMuted(String id, bool muted) {}
-}
-
-/// Friends by username as kept, for a picture: nothing reaches anyone.
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }

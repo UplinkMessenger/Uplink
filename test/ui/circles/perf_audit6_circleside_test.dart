@@ -42,6 +42,7 @@ import '../../support/still_clock.dart';
 import '../../support/wallet_harness.dart' show ownWallet;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_store.dart';
 
@@ -1169,7 +1170,7 @@ class _Gone implements FilesHttp {
 
 /// Friends that are kept nowhere and written to nobody, as the test says they are.
 class _Friends extends Buddies {
-  _Friends(List<Buddy> friends) : super(_NoPort()) {
+  _Friends(List<Buddy> friends) : super(ListedFriends()) {
     all = friends;
   }
 
@@ -1179,8 +1180,6 @@ class _Friends extends Buddies {
     notifyListeners();
   }
 }
-
-class _NoPort extends Fake implements BuddiesPort {}
 
 /// The app's files, with no relay or [relay], for this test.
 FilesStore _files(WidgetTester tester, {FilesHttp? relay}) {

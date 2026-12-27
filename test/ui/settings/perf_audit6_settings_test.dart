@@ -430,7 +430,7 @@ void main() {
         var told = 0;
         model.addListener(() => told++);
         for (var i = 0; i < texts; i++) {
-          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', body: {'t': 'hello $i'}), only: {'hub'});
+          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', body: {'t': 'hello $i'}), only: {'hub'});
         }
         await pumpEventQueue();
         return told;
@@ -439,7 +439,7 @@ void main() {
       test('how often texts to a friend tell Settings to draw again', () async {
         final app = AppState();
         await Net.instance.start(app, carriers: [PlainCarrier('hub')]);
-        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text'), only: {'hub'});
+        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words'), only: {'hub'});
         expect(Net.instance.board!.used, isNotEmpty);
         final all = await told(app, 50);
         _perf('settings2', 'times 50 texts to a friend tell Settings to draw again', all, 'times');
@@ -453,7 +453,7 @@ void main() {
         for (var i = 0; i < 400 && !(Net.instance.p2p!.loaded && Net.instance.p2p!.card != null && Net.instance.ledger!.loaded); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
-        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text'), only: {'hub'});
+        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words'), only: {'hub'});
         final before = Net.instance.direct.value;
         final all = await told(app, 50);
         expect(Net.instance.ledger!.sentTo(sam.id), hasLength(51));
@@ -468,7 +468,7 @@ void main() {
         final app = AppState();
         await tester.runAsync(() async {
           await Net.instance.start(app, carriers: [PlainCarrier('hub'), PlainCarrier('sms')]);
-          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
         });
         await drawSettings(tester, const SettingsSectionScreen('routes-lately'), app: app, size: const Size(412, 1400));
         final model = tester.widget<SectionPage>(find.byType(SectionPage)).model;
@@ -478,7 +478,7 @@ void main() {
         expect(said(), 'Last sent by Relay server, just now; nothing has come lately.');
         for (final route in ['sms', 'hub']) {
           await tester.runAsync(() async {
-            (Net.instance.board!.carrier(route)! as PlainCarrier).take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', ack: false).encode())));
+            (Net.instance.board!.carrier(route)! as PlainCarrier).take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'words', ack: false).encode())));
             for (var i = 0; i < 400 && Net.instance.board!.used[sam.id]?.cameBy != route; i++) {
               await Future<void>.delayed(const Duration(milliseconds: 5));
             }
@@ -502,7 +502,7 @@ void main() {
         await drawSettings(tester, const SettingsSectionScreen('network'), app: app, size: const Size(412, 2000));
         expect(keyed('routes-people'), findsOneWidget);
         expect(keyed('routes-lately'), findsNothing);
-        await tester.runAsync(() => Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'}));
+        await tester.runAsync(() => Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'}));
         await tester.pump();
         expect(keyed('routes-lately'), findsOneWidget);
         await tester.runAsync(() => Net.instance.forgetRoutesUsed());

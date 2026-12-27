@@ -11,6 +11,8 @@ import 'package:uplink_routes/lora/meshtastic_wire.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
+import '../support/network.dart';
+
 /// The LoRa route (lib/net/lora, docs/network/lora.md): Meshtastic's frames and messages, and Uplink texts crossing a mesh of
 /// stand-in boards, sealed, in pieces where they are long, answered.
 
@@ -228,19 +230,18 @@ void main() {
       for (final l in [la, lb, lc]) {
         await l.start();
       }
-      final got = <Received>[], overheard = <Received>[], acks = <String>[];
+      final got = <Received>[], overheard = <Received>[], acks = left.log = Answers();
       right.received.listen(got.add);
       other.received.listen(overheard.add);
-      left.acked.listen(acks.add);
 
       final toB = Peer(id: id(b), key: ab);
-      final d = await left.send(toB, Envelope(kind: 'text', body: {'t': 'Hello over LoRa'}));
+      final d = await left.send(toB, Envelope(kind: 'words', body: {'t': 'Hello over LoRa'}));
       expect(d.via, 'lora');
       await _tick();
       expect(got.single.envelope.body['t'], 'Hello over LoRa');
       expect(got.single.via, 'lora');
       expect(overheard, isEmpty, reason: 'sealed for B: C hears it on the air and cannot open it');
-      expect(acks, [d.id], reason: "B's answer came back over the mesh");
+      expect(acks.ids, [d.id], reason: "B's answer came back over the mesh");
       // What crossed the air is sealed: the words are nowhere in it.
       for (final p in mesh.aired) {
         expect(utf8.decode(p.payload, allowMalformed: true), isNot(contains('Hello')));
@@ -249,7 +250,7 @@ void main() {
       expect(mesh.aired.first.to, MeshWire.broadcast);
       expect(la.nodeOf(id(b)), 0xB);
       mesh.aired.clear();
-      await left.send(toB, Envelope(kind: 'text', body: {'t': 'again'}));
+      await left.send(toB, Envelope(kind: 'words', body: {'t': 'again'}));
       await _tick();
       expect(mesh.aired.first.to, 0xB);
       expect(mesh.aired.first.wantAck, isTrue);
@@ -274,12 +275,12 @@ void main() {
       final got = <Received>[];
       right.received.listen(got.add);
       final toB = Peer(id: id(b), key: key);
-      await left.send(toB, Envelope(kind: 'text', body: {'t': 'first'}));
+      await left.send(toB, Envelope(kind: 'words', body: {'t': 'first'}));
       await _tick();
       expect(la.nodeOf(id(b)), 2, reason: "B's answer was heard");
       boardA.noKeys = true;
       mesh.aired.clear();
-      await left.send(toB, Envelope(kind: 'text', body: {'t': 'second'}));
+      await left.send(toB, Envelope(kind: 'words', body: {'t': 'second'}));
       await _tick();
       expect(got.map((r) => r.envelope.body['t']), ['first', 'second']);
       expect(mesh.aired.first.to, MeshWire.broadcast, reason: 'refused for B alone, it went to everyone');
@@ -325,7 +326,7 @@ void main() {
       final got = <Received>[];
       right.received.listen(got.add);
       final words = List.generate(40, (i) => 'word$i').join(' ');
-      final d = await left.send(Peer(id: id(b), key: key), Envelope(kind: 'text', body: {'t': words}));
+      final d = await left.send(Peer(id: id(b), key: key), Envelope(kind: 'words', body: {'t': words}));
       expect(d.via, 'lora');
       await _tick();
       final pieces = mesh.aired.where((p) => p.port == MeshWire.portPrivate && Packet.parse(p.payload)!.isPart).toList();
@@ -344,7 +345,7 @@ void main() {
       final bId = NetCrypto.idOf(b.public);
       final left = Switchboard(me: NetCrypto.idOf(a.public), peers: Book()..all[bId] = Peer(id: bId, key: key), carriers: [la]);
       await la.start();
-      final d = await left.send(Peer(id: bId, key: key), Envelope(kind: 'text', body: {'t': 'x' * 2000}));
+      final d = await left.send(Peer(id: bId, key: key), Envelope(kind: 'words', body: {'t': 'x' * 2000}));
       expect(d.sent, isFalse);
       expect(mesh.aired, isEmpty);
       await la.stop();

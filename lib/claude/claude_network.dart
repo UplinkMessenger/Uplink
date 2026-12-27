@@ -29,7 +29,7 @@ import '../friends/buddies.dart';
 import '../friends/file_card.dart';
 import '../inbox/inbox_network.dart';
 import '../l10n/words.dart';
-import 'package:uplink_routes/carrier.dart' show LiveLinks;
+import 'package:uplink_routes/carrier.dart' show CarrierState, LiveLinks;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
@@ -100,11 +100,14 @@ class AppClaudeDmPort implements ClaudeDmPort {
   }
 
   void listen(ClaudeDm dm) {
+    // The connection is up again: what could not be sent goes now.
+    Net.instance.addListener(() {
+      if (Net.instance.hub?.state.value == CarrierState.up) unawaited(dm.retryOwed());
+    });
     Net.instance.listen((r) {
       if (dm.closed || OwnThings.turned || !r.sealed || !Sms.ownNetwork) return;
       final me = Buddies.instance.me?.id;
       if (me == null || r.peer.id != me) return;
-      // Heard from the account's own devices: the connection is up, so what could not be sent goes now.
       unawaited(dm.retryOwed());
       if (r.envelope.kind == kind || r.envelope.kind == liveKind) {
         unawaited(dm.heard(r.envelope.body));

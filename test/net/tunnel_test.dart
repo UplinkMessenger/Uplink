@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/hub_link.dart';
@@ -15,6 +16,8 @@ import 'package:ghost_messaging/net/tunnel/hop_bridge.dart';
 import 'package:ghost_messaging/net/tunnel/socks.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:uplink_crypto/crypto.dart';
+
+import '../support/listed_friends.dart';
 
 /// Hiding this device's address from the relay too (lib/net/tunnel): every connection the app makes asks the tunnel,
 /// which carries it through a SOCKS5 proxy on loopback (Tor's, or the hop's bridge) or lets it go as before, and
@@ -213,8 +216,10 @@ void main() {
       final began = DateTime.now();
       final core = AppCore(now: () => began.add(DateTime.now().difference(began) * faster), timer: (within, then) => Timer(within ~/ faster, then));
       final homes = Homes(signer: KeysSigner(NetKeys.generate()), read: (_) => '', write: (_, _) {}, dial: reachedAfter(after), core: core);
+      final people = Buddies(ListedFriends(), seat: core);
+      await people.start();
       final (whois, check) = await (
-        homes.whois('maya', Uri.parse(url).host).then((f) => f?.id, onError: (Object e) => 'failed: $e'),
+        people.add('maya@${Uri.parse(url).host}').then<String?>((it) => it.id, onError: (Object e) => 'failed: $e'),
         checkRelay(url, connect: reachedAfter(after), timeout: timeout).then((c) => c.problem ?? 'ok'),
       ).wait;
       homes.dispose();
