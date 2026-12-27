@@ -912,7 +912,8 @@ async function run(engine) {
         await s.hears('Maya');
         await s.shot(`${engine}-Sam-12b-in-lounge`);
         // Maya's camera: Sam's connection receives her picture.
-        await m.press('Turn video on', { role: 'switch' });
+        // The Lounge uses the space controls. The full-screen direct call uses a separate camera switch.
+        await m.press('^(Turn on camera|Camera|Video|Start video)$', { like: true });
         const until = Date.now() + 30000;
         for (;;) {
           const frames = await s.page.evaluate(async () => {
@@ -1059,9 +1060,10 @@ async function run(engine) {
       await elsewhere.submit();
       await loaded;
       await elsewhere.ready();
-      await elsewhere.sees('Home', { within: 60000 });
-      // Her callsign is shown to her on a browser new to it.
+      // The callsign dialog hides Home from screen readers until it closes.
+      await elsewhere.sees('These four notes are your audio fingerprint.', { within: 60000 });
       await elsewhere.press('Done', { role: 'button' });
+      await elsewhere.sees('Home', { within: 60000 });
       signIn = Date.now() - began;
       await elsewhere.press('More', { role: 'button' });
       await elsewhere.press('Contacts');
@@ -1162,9 +1164,10 @@ async function run(engine) {
       await closed.submit();
       await signedIn;
       await closed.ready();
-      await closed.sees('Home', { within: 60000 });
-      // Her callsign is shown to her on a browser new to it.
+      // The callsign dialog hides Home from screen readers until it closes.
+      await closed.sees('These four notes are your audio fingerprint.', { within: 60000 });
       await closed.press('Done', { role: 'button' });
+      await closed.sees('Home', { within: 60000 });
       await closed.page.waitForTimeout(1500);
       // Its tab shut; what the browser keeps for it stays.
       await closed.page.close();
@@ -1247,9 +1250,10 @@ async function run(engine) {
       await again.submit();
       await loaded;
       await again.ready();
-      await again.sees('Home', { within: 60000 });
-      // Her callsign is shown to her on a browser new to it.
+      // The callsign dialog hides Home from screen readers until it closes.
+      await again.sees('These four notes are your audio fingerprint.', { within: 60000 });
       await again.press('Done', { role: 'button' });
+      await again.sees('Home', { within: 60000 });
       await again.press('Settings', { role: 'button' });
       await again.wheelTo('Change password', 'Signed in on these devices');
       await again.press('Signed in on these devices');

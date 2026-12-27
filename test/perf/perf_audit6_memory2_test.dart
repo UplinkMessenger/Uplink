@@ -33,7 +33,7 @@ import 'package:ghost_messaging/ui/chat/thread.dart' show threadPictureForTest;
 import 'package:ghost_messaging/voice/recorder.dart' show CallRecorder;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/web/app.dart' show webMain;
-import 'package:ghost_messaging/web/browser.dart' show MemoryBrowser;
+import 'package:ghost_messaging/web/browser.dart' show MemoryBrowser, MemoryBrowserProfile;
 import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;
 
@@ -287,12 +287,22 @@ void main() {
         CallRecorder.folderForTest = recordings;
         home.deleteSync(recursive: true);
       });
-      // A computer whose store can't be read and a browser that can't run the app: neither goes on to start anything else.
-      // (A phone's start is run in test/ui/shell/phone_launch_test.dart, which asks this of it.)
+      // A browser rejected before WebAssembly opens cannot ask the core for its picture policy.
+      PicturesAway.stop();
+      const unfit = "This browser can't run Uplink.";
+      await tester.runAsync(() => webMain(browser: MemoryBrowser(unfit: unfit)));
+      await settle(tester);
+      expect(find.text(unfit), findsOneWidget);
+      expect(PicturesAway.started, isFalse);
+      // A supported browser opens the core before checking the tab lock. Hold that lock so that,
+      // as on the computer with an unreadable store, no account or network services start.
+      final profile = MemoryBrowserProfile();
+      await MemoryBrowser(profile: profile).holdTab(onAsked: () async {});
+      // A phone's start is covered by test/ui/shell/phone_launch_test.dart.
       UnreadableStore(Directory('${home.path}/standalone'));
       for (final (what, start) in [
         ('a computer', () => desktopMain(folder: home.path, peers: const [], bonjour: false, updates: false)),
-        ('a browser', () => webMain(browser: MemoryBrowser(unfit: 'This browser can\'t run Uplink.'))),
+        ('a browser', () => webMain(browser: MemoryBrowser(profile: profile))),
       ]) {
         PicturesAway.stop();
         expect(PicturesAway.started, isFalse);
