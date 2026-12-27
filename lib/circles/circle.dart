@@ -65,11 +65,12 @@ enum CirclePerm {
 
   /// Those that change the circle's manifest: whoever has one must be able to sign it, so a role with one also makes its
   /// holder an admin the owner granted (what every version of the app checks a manifest by).
-  bool get signs => this == circle || this == spaces || this == roles;
+  bool get signs => core.circleNeedsSignature(1 << index);
 
   /// As the core counts them: bits, each by its place here.
-  static Set<CirclePerm> ofBits(int bits) => {for (final p in values) if (bits >> p.index & 1 == 1) p};
-  static int bitsOf(Iterable<CirclePerm> perms) => perms.fold(0, (bits, p) => bits | 1 << p.index);
+  static Set<CirclePerm> ofBits(int bits) => Set.of(_decoded[bits & ((1 << values.length) - 1)] ??= core.circleRightList(bits & ((1 << values.length) - 1)).map((p) => values[p.index]).toList(growable: false));
+  static final _decoded = <int, List<CirclePerm>>{};
+  static int bitsOf(Iterable<CirclePerm> perms) => core.circleRightBits([for (final p in perms) core.CircleRight.values[p.index]]);
 
   /// How the role editor groups them, as Discord's role page does: the circle's own, then each kind of space's.
   static const groups = [
@@ -118,7 +119,13 @@ class CircleOverride {
   bool get isEmpty => allow.isEmpty && deny.isEmpty;
 
   /// Its answer for [p]: a permission written both ways is denied, as a reader can't tell which was meant.
-  PermOverride of(CirclePerm p) => deny.contains(p) ? PermOverride.deny : (allow.contains(p) ? PermOverride.allow : PermOverride.inherit);
+  PermOverride of(CirclePerm p) => switch (core.circleOverrideChoice(
+    allow: CirclePerm.bitsOf(allow), deny: CirclePerm.bitsOf(deny), right: core.CircleRight.values[p.index],
+  )) {
+    true => PermOverride.allow,
+    false => PermOverride.deny,
+    null => PermOverride.inherit,
+  };
 
   String toWire() => core.circleExceptionText(CirclePerm.bitsOf(allow), CirclePerm.bitsOf(deny));
 
@@ -148,7 +155,7 @@ class CircleRole {
 
   /// Whether it gives anything that changes the circle's record ([CirclePerm.signs]): its holders need the owner's word,
   /// which only the owner gives.
-  bool get signs => perms.any((p) => p.signs);
+  bool get signs => core.circleNeedsSignature(CirclePerm.bitsOf(perms));
 
   CircleRole copyWith({String? name, String? hue, Set<CirclePerm>? perms}) => CircleRole(id: id, name: name ?? this.name, hue: hue ?? this.hue, perms: perms ?? this.perms);
 
@@ -199,7 +206,7 @@ class CircleSpace {
 
   /// When it was opened to the web (ms since 1970), 0 once it was closed, and null where it never was.
   int? get web => said.web;
-  bool get webOpen => (web ?? 0) > 0;
+  bool get webOpen => said.webOpen;
 
   /// Whether it is one that can be open to the web.
   bool get webMay => said.mayBeOnWeb;
@@ -296,7 +303,7 @@ class CircleManifest {
   /// Whether it has come: of a circle joined by a link only the name is known before.
   bool get isSigned => _record.signed;
   int? get spaceCount => _record.spaceCount;
-  bool moderates(String id) => id.isNotEmpty && _stand(id).moderates;
+  bool moderates(String id) => _stand(id).moderates;
 
   String get name => _record.name;
 
@@ -335,36 +342,37 @@ class CircleManifest {
     for (final s in _record.stands)
       for (final id in s.ids) id: s,
   };
-  core.CircleStand _stand(String id) => _stands[id] ?? _record.rest;
+  core.CircleStand _stand(String id) => id.isEmpty ? _record.anonymous : _stands[id] ?? _record.rest;
 
   /// Everyone it says anything of.
   Iterable<String> get named => _stands.keys;
 
   /// Whether [id] may change it: its owner, and those the owner made admins.
-  bool canSign(String id) => id.isNotEmpty && _stand(id).admin;
+  bool canSign(String id) => _stand(id).admin;
 
   /// Whether the owner made [id] an admin.
-  bool granted(String id) => id != ownerId && canSign(id);
+  bool granted(String id) => _stand(id).granted;
 
   /// All of those.
-  late final List<String> admins = [for (final id in _record.admins) if (id != ownerId) id];
+  List<String> get admins => _record.admins;
 
-  Set<CirclePerm> permsOf(String id) => id.isEmpty ? const {} : CirclePerm.ofBits(_stand(id).rights);
-  Set<CirclePerm> permsIn(String id, String space) {
-    final at = _record.spaces.indexWhere((s) => s.seed == space);
-    return at < 0 || id.isEmpty ? permsOf(id) : CirclePerm.ofBits(_stand(id).inSpaces[at]);
+  late final _spaceIndex = {for (final (i, space) in _record.spaces.indexed) space.seed: i};
+  Set<CirclePerm> permsOf(String id) => CirclePerm.ofBits(_stand(id).rights);
+  int spaceRights(String id, String space) {
+    final person = _stand(id);
+    final at = _spaceIndex[space];
+    return at == null ? person.rights : person.inSpaces[at];
   }
+  Set<CirclePerm> permsIn(String id, String space) => CirclePerm.ofBits(spaceRights(id, space));
 
   /// What [id] was given in [space] by name.
   Set<CirclePerm> directAccess(String id, CircleSpace space) {
-    final at = _record.spaces.indexWhere((s) => s.seed == space.seed);
-    return at < 0 ? const {} : CirclePerm.ofBits(_stand(id).direct[at]);
+    final at = _spaceIndex[space.seed];
+    return at == null ? const {} : CirclePerm.ofBits(_stand(id).direct[at]);
   }
 
-  List<CircleRole> rolesOf(String id) {
-    final mine = _stand(id).roles;
-    return [for (final r in roles) if (mine.contains(r.id)) r];
-  }
+  late final _roles = {for (final r in roles) r.id: r};
+  List<CircleRole> rolesOf(String id) => [for (final key in _stand(id).roles) ?_roles[key]];
 
   /// The roles of everyone who has any.
   late final Map<String, List<String>> roleAssignments = Map.unmodifiable({
@@ -381,18 +389,16 @@ class CircleManifest {
   String? nameHueOf(String id) => _stand(id).hue;
 
   /// Whether [by] may put [id] out, and change what [id] may do: from the short menu only where [quickly].
-  bool mayRemove(String by, String id) => by.isNotEmpty && shownTo(by)._stand(id).removable;
+  bool mayRemove(String by, String id) => shownTo(by)._stand(id).removable;
   bool mayEdit(String by, String id, {bool quickly = false}) {
-    if (by.isEmpty || id.isEmpty) return false;
     final stand = shownTo(by)._stand(id);
     return quickly ? stand.quickly : stand.editable;
   }
 
   /// Whether [by] may change a role and give it. One that is not there yet is new, and may be made by whoever manages any.
   bool mayManageRole(String by, String role) {
-    if (by.isEmpty) return false;
-    final known = shownTo(by)._record.roles.where((r) => r.id == role).firstOrNull;
-    return known?.mine ?? permsOf(by).contains(CirclePerm.roles);
+    final record = shownTo(by)._record;
+    return record.roles.where((r) => r.id == role).firstOrNull?.mine ?? record.mayCreateRole;
   }
 
   /// What a space changes for a role, or for [everyoneId].

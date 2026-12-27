@@ -259,13 +259,14 @@ class Circles extends ChangeNotifier {
   void _take(core.CircleUpdates updates) {
     if (_given) return;
     final shown = updates.shown;
-    final tell = shown != null && _records(shown);
-    if (updates.members.isNotEmpty) _people(updates.members);
+    if (shown != null) _records(shown);
+    _people(updates.members);
+    if (updates.refreshNames) _company();
     if (updates.blends case final view?) blends._take(view);
-    if (tell || updates.members.isNotEmpty || updates.blends != null) notifyListeners();
+    if (updates.notify) notifyListeners();
   }
 
-  bool _records(core.CirclesShown it) {
+  void _records(core.CirclesShown it) {
     final me = _told?.$1 ?? '', had = {for (final c in _all) c.seed: c};
     for (final c in it.circles) {
       final about = _about[c.seed] ??= _About();
@@ -316,7 +317,6 @@ class Circles extends ChangeNotifier {
     if (it.channelsChanged) _changed();
     if (it.relaysChanged) relays._shown();
     if (it.opened) relays.ready.value++;
-    return it.notify;
   }
 
   final _orders = <String, List<String>>{};
@@ -332,21 +332,17 @@ class Circles extends ChangeNotifier {
   }
 
   void _people(List<core.CircleMembers> changes) {
-    if (_given) return;
-    var names = false;
     for (final change in changes) {
       final rows = _rows[change.seed] ??= {};
       if (change.order case final order?) {
         final listed = order.toSet();
         rows.removeWhere((id, _) => !listed.contains(id));
         _orders[change.seed] = order;
-        names = true;
       }
       for (final row in change.changed) {
         rows[row.id] = row;
       }
     }
-    if (names) _company();
   }
 
   late final _outside = Listenable.merge([Voice.instance.shape, Me.instance, Buddies.instance, Groups.instance]);
@@ -523,16 +519,24 @@ class Circles extends ChangeNotifier {
   Map<String, int> left = {};
 
   /// Whether none is shown because none was read yet.
-  bool get loadingList => all.isEmpty && (_starting || _initialReads > 0);
+  bool get loadingList => _load(null).loading;
   int _initialReads = 0;
 
+  core.CircleLoadState _load(bool? begin) => core.circleListLoad(empty: all.isEmpty, starting: _starting, reads: _initialReads, begin: begin);
+
+  void _applyLoad(core.CircleLoadState state) {
+    _initialReads = state.reads;
+    if (state.notify) notifyListeners();
+  }
+
   Future<void> readInitialList(Future<void> Function() read) async {
-    if (all.isNotEmpty) return read();
-    if (++_initialReads == 1) notifyListeners();
+    final next = _load(true);
+    if (next.reads == _initialReads) return read();
+    _applyLoad(next);
     try {
       await read();
     } finally {
-      if (--_initialReads == 0) notifyListeners();
+      _applyLoad(_load(false));
     }
   }
 
@@ -580,20 +584,28 @@ class Circles extends ChangeNotifier {
     _ => null,
   };
 
-  /// How long a person waits between two messages there; whoever manages the spaces doesn't.
-  int slowModeFor(VoiceChannel space) => allows(space, CirclePerm.spaces) ? 0 : _spaceOf(space)?.slow ?? 0;
+  core.CircleChannelRules _rules(VoiceChannel channel) {
+    final circle = circleOf(channel), id = signer?.id;
+    final space = circle?.space(channel.seed)?.said;
+    return core.circleChannelRules((
+      blend: channel.blend, rights: id == null ? null : circle?.manifest.spaceRights(id, channel.seed),
+      slow: space?.slow ?? 0, readOnly: space?.readOnly ?? false, adminsOnly: space?.adminsOnly ?? false,
+      writers: space?.writers ?? core.SpaceWriters.both, guarded: channel.adminsOnlyBy != null,
+    ));
+  }
 
-  bool isReadOnly(VoiceChannel space) => !space.blend && (_spaceOf(space)?.readOnly ?? false);
-  bool isAdminsOnly(VoiceChannel space) => !space.blend && (_spaceOf(space)?.adminsOnly ?? false);
-  SpaceAgentMode agentModeOf(VoiceChannel space) => space.blend ? SpaceAgentMode.mixed : _spaceOf(space)?.agentMode ?? SpaceAgentMode.mixed;
+  int slowModeFor(VoiceChannel space) => _rules(space).slow;
+  bool isReadOnly(VoiceChannel space) => _rules(space).readOnly;
+  bool isAdminsOnly(VoiceChannel space) => _rules(space).adminsOnly;
+  SpaceAgentMode agentModeOf(VoiceChannel space) => SpaceAgentMode.values[_rules(space).writers.index];
 
   /// A read-only space's room on the relay, and what joins the call of one that is for admins alone.
   ReadOnlyRoom? readOnlyRoomFor(VoiceChannel space) => switch (_spaceOf(space)?.said.chat) {
-    (:final room, :final join) when !space.blend => ReadOnlyRoom(room, join),
+    (:final room, :final join) when _rules(space).guardChat => ReadOnlyRoom(room, join),
     _ => null,
   };
   Map<String, Object?>? adminsOnlyJoinFor(VoiceChannel space) => switch (_spaceOf(space)?.said.call) {
-    (room: _, :final join) when space.adminsOnlyBy != null => jsonDecode(join) as Map<String, Object?>,
+    (room: _, :final join) when _rules(space).guardCall => jsonDecode(join) as Map<String, Object?>,
     _ => null,
   };
 
@@ -680,8 +692,7 @@ class Circles extends ChangeNotifier {
   bool can(Circle c, CirclePerm p) => myPerms(c).contains(p);
 
   bool allows(VoiceChannel space, CirclePerm p) {
-    final c = circleOf(space), id = signer?.id;
-    return c == null || id == null || c.manifest.permsIn(id, space.seed).contains(p);
+    return CirclePerm.ofBits(_rules(space).allowed).contains(p);
   }
 
   bool mayManageRole(Circle c, String role) => _now(c).manifest.mayManageRole(signer?.id ?? '', role);
@@ -872,7 +883,9 @@ class Circles extends ChangeNotifier {
 
   /// Admins who go on under another key: the owner says whether they are admins again.
   List<CircleAdminAsk> adminAsks = const [];
-  List<CircleAdminAsk> adminAsksIn(Circle c) => [for (final a in adminAsks) if (a.seed == c.seed) a];
+  List<CircleAdminAsk> adminAsksIn(Circle c) => [
+    for (final i in core.circleAskRows(c.seed, [for (final ask in adminAsks) ask.seed])) adminAsks[i],
+  ];
 
   Future<bool> giveAdminRole(CircleAdminAsk a) => _adminAgain(a, true);
   Future<void> dismissAdminAsk(CircleAdminAsk a) => _adminAgain(a, false);
@@ -960,22 +973,23 @@ class Circles extends ChangeNotifier {
   NetSigner? _old;
   NetSigner? _signerOf(String id) => [signer, _old].nonNulls.where((it) => it.id == id).firstOrNull;
 
-  Future<Set<String>> _goOn(NetSigner old, String? statement, Set<String> done) async {
+  Future<core.CircleMoveProgress> _goOn(NetSigner old, String? statement, Set<String> done, [List<String>? before]) async {
     _old = old;
     final gone = await _do((it, work) => it.circlesGoOn(work: work, old: old.publicKey, statement: statement, done: [...done]));
     if (identical(_old, old)) _old = null;
-    return {for (final seed in gone.said.split(' ')) if (seed.isNotEmpty) seed};
+    return core.circleMoveProgress(circles: before ?? [for (final c in all) c.seed], done: [...done], answer: gone.said);
   }
 
   /// Has each circle know that [old] is this account now. Whether every one does.
-  Future<bool> carryOver(NetSigner old) async => (await _goOn(old, null, const {})).length >= all.length;
+  Future<bool> carryOver(NetSigner old) async => (await _goOn(old, null, const {})).complete;
 
   /// Tells each circle but those in [done] that the account started over, and adds where it was told.
   Future<({int told, int of})> sayMoved(NetSigner old, MoveStatement mv, Set<String> done) async {
     final circles = [for (final c in all) c.seed];
     if (signer?.id != mv.n) return (told: 0, of: circles.length);
-    done.addAll(await _goOn(old, jsonEncode(mv.toJson()), done));
-    return (told: circles.where(done.contains).length, of: circles.length);
+    final step = await _goOn(old, jsonEncode(mv.toJson()), done, circles);
+    done.addAll(step.newlyTold);
+    return (told: step.told, of: step.total);
   }
 
   /// The keys of all who say they are its owner, where more than one does; and the person's word for one of them.

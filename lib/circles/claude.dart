@@ -340,11 +340,14 @@ class ClaudeHost extends ChangeNotifier {
   Future<bool> isAnswerer(Circle c) async {
     final me = Circles.instance.signer?.id;
     final reader = config.reader(c);
-    return core.circleHosts(config: reader, me: me, device: me != null && reader.host == me && reader.device != null ? await deviceId() : null);
+    return core.circleHosts(config: reader, me: me, device: core.circleNeedsDevice(reader, me) ? await deviceId() : null);
   }
 
   /// Whether this device answers for [c]: the install and device the circle names, holding a key.
-  Future<bool> answersFor(Circle c) async => await isAnswerer(c) && await keyFor(c.seed) != null;
+  Future<bool> answersFor(Circle c) async {
+    if (!await isAnswerer(c)) return false;
+    return core.circleMayAnswer(config: config.reader(c), me: Circles.instance.signer?.id, device: deviceNow, agents: true, key: await keyFor(c.seed) != null);
+  }
 
   /// The end of a key, for a row that says which one is kept without showing it.
   static String endOf(String key) => key.length <= 4 ? key : key.substring(key.length - 4);
@@ -356,10 +359,11 @@ class ClaudeHost extends ChangeNotifier {
 
   /// Asks Anthropic whether [key] is good; throws a [ClaudeError] where it is not.
   Future<void> check(String key) async {
-    if (!assistant.accepts(key.trim())) throw ClaudeError('Enter an ${assistant.keyLabel} from ${assistant.console}.');
+    final checked = core.circleKeyCheck(assistant.who, key);
+    if (checked == null) throw ClaudeError('Enter an ${assistant.keyLabel} from ${assistant.console}.');
     final ({int status, String body}) r;
     try {
-      r = await send('GET', Uri.parse(core.circleProvider(assistant.who, false).url), _headers(key.trim()), null);
+      r = await send('GET', Uri.parse(core.circleProvider(assistant.who, false).url), _headers(checked), null);
     } catch (_) {
       throw ClaudeError('Couldn\'t reach $company. Check the connection and try again.');
     }
@@ -374,17 +378,18 @@ class ClaudeHost extends ChangeNotifier {
   Future<void> setUp(Circle c, String key, {String? model}) async {
     final circles = Circles.instance;
     final me = circles.signer?.id;
-    if (me == null || !circles.can(circles.bySeed(c.seed) ?? c, CirclePerm.circle)) {
+    final access = core.circleSetupAccess(me: me, permitted: circles.can(circles.bySeed(c.seed) ?? c, CirclePerm.circle), web: PlatformInfo.isWeb);
+    if (access == core.CircleSetup.role) {
       throw ClaudeError('Your role in ${c.name} can\'t change its plugins.');
     }
-    if (PlatformInfo.isWeb) throw ClaudeError('$name answers from the app on a computer or phone, not from a browser.');
-    final k = key.trim();
-    await check(k);
+    if (access == core.CircleSetup.browser) throw ClaudeError('$name answers from the app on a computer or phone, not from a browser.');
+    await check(key);
+    final k = core.circleSecret(key)!;
     await secrets.write(_name(c.seed), k);
     _keys[c.seed] = k;
     final who = Me.instance.shownName.trim();
     final choices = core.circlePluginSetup(
-      host: me,
+      host: me!,
       device: await deviceId(),
       speaker: await speaker.id(),
       name: who.isEmpty ? 'A ${thisDeviceWord()}' : '$who\'s ${thisDeviceWord()}',
@@ -398,13 +403,13 @@ class ClaudeHost extends ChangeNotifier {
   /// Names [link] (a Notion database's link) as [c]'s feedback board, or none where it is empty. False where it is no
   /// Notion link, or the circle couldn't be changed.
   Future<bool> setBoard(Circle c, String link) async {
-    final id = link.trim().isEmpty ? '' : ClaudeNotionTools.idOf(link);
-    if (id == null) return false;
-    return Circles.instance.setPlugin(c, config.pluginId, on: config.on(c), choices: {'fb': id});
+    final choice = core.circleBoardChoice(link, ClaudeNotionTools.idOf(link));
+    if (choice == null) return false;
+    return Circles.instance.setPlugin(c, config.pluginId, on: config.on(c), choices: jsonDecode(choice));
   }
 
   /// Has [c] answer with [model].
-  Future<bool> setModel(Circle c, String model) => Circles.instance.setPlugin(c, config.pluginId, on: config.on(c), choices: {'m': model});
+  Future<bool> setModel(Circle c, String model) => Circles.instance.setPlugin(c, config.pluginId, on: config.on(c), choices: jsonDecode(core.circleModelChoice(model)));
 
   /// Turns Claude off in [c], and forgets the key this device held for it.
   Future<bool> stop(Circle c) async {
@@ -431,16 +436,14 @@ class ClaudeHost extends ChangeNotifier {
     if (c == null) return;
     final reader = config.reader(c);
     final inbox = core.circleInbox((
+      who: assistant.who,
       now: now().millisecondsSinceEpoch,
       config: reader,
       me: Circles.instance.signer?.id,
       agents: Circles.instance.agentModeOf(room.channel).allowsAgents,
       store: StoreBuild.on,
       seen: _answered,
-      replied: [
-        for (final x in room.messages)
-          if (x.reply != null && core.circleSpoke(who: assistant.who, config: reader, from: x.from, plugin: x.note?.plugin)) x.reply!.id,
-      ],
+      replied: [for (final x in room.messages) (reply: x.reply?.id, from: x.from, plugin: x.note?.plugin)],
       items: [for (final m in fresh) (id: m.id, asks: config.asks(m, id: reader.speaker), at: m.at, fromCircle: room.fromCircle(m))],
     ));
     _answered = inbox.seen;
@@ -453,9 +456,16 @@ class ClaudeHost extends ChangeNotifier {
     // Another device of the same account is the one named to answer: it answers, not this one.
     if (!await isAnswerer(Circles.instance.bySeed(c.seed) ?? c)) return;
     final key = await keyFor(c.seed);
-    if (key == null) return;
     final circle = Circles.instance.bySeed(c.seed) ?? c;
-    if (!Circles.instance.agentModeOf(room.channel).allowsAgents) return;
+    if (!core.circleMayAnswer(
+      config: config.reader(circle),
+      me: Circles.instance.signer?.id,
+      device: deviceNow,
+      agents: Circles.instance.agentModeOf(room.channel).allowsAgents,
+      key: key != null,
+    )) {
+      return;
+    }
     // "@Claude fix …" from the owner in the space set for it: Uplink's code changed on this computer (claude_fix.dart).
     if (await (fixer ?? ClaudeFixer.of(assistant)).take(
       room,
@@ -476,7 +486,7 @@ class ClaudeHost extends ChangeNotifier {
     final words = switch (allowance.decision) {
       core.CircleAsk.role => 'Sorry, only people whose role has Ask $name can ask me things in ${room.channel.name}.',
       core.CircleAsk.limit => 'That\'s $perHour questions in the last hour. Ask me again a little later.',
-      core.CircleAsk.allowed => await ask(room, circle, m, key),
+      core.CircleAsk.allowed => await ask(room, circle, m, key!),
     };
     await say(room, circle, m, words);
   }
@@ -492,8 +502,9 @@ class ClaudeHost extends ChangeNotifier {
       // Claude's id written into the circle only by the computer it names to answer, as the circle stands now: one
       // that was the answerer once, holding an older copy, no longer takes Claude back from the one answering now
       // (Matt, 2026-12-01: two computers both answered one "@Claude fix", each naming its own Claude).
-      if (config.idOf(now) != id && await isAnswerer(now)) {
-        await Circles.instance.setPlugin(now, config.pluginId, on: true, choices: {'ci': id});
+      final update = core.circleSpeakerUpdate(config.reader(now), id);
+      if (update != null && await isAnswerer(now)) {
+        await Circles.instance.setPlugin(now, config.pluginId, on: true, choices: jsonDecode(update));
       }
       as = await speaker.roomFor(room.channel);
     } catch (_) {}
@@ -525,7 +536,7 @@ class ClaudeHost extends ChangeNotifier {
     final question = config.question(m, id: config.idOf(c));
     // What is said in a space open to websites anyone may read, and anyone may have written what Claude is given: the
     // circle's Notion stays out of it.
-    final tools = room.channel.webOpen ? null : (toolsFor ?? _notionTools)(room, c, m);
+    final tools = core.circlePrivateTools(room.channel.webOpen) ? (toolsFor ?? _notionTools)(room, c, m) : null;
     core.CircleExchange? exchange = core.circleQuestion(who: assistant.who, lines: lines, name: m.name, question: question);
     final system =
         'You are $name, an AI assistant made by $company, taking part in a group chat in Uplink. ${uplinkAbout.replaceAll('@Claude', '@$name')} '
@@ -604,6 +615,7 @@ class ClaudeHost extends ChangeNotifier {
 
     return core.circleContext(
       who: assistant.who,
+      reader: reader,
       id: m.id,
       at: m.at,
       thread: m.thread,
@@ -615,12 +627,15 @@ class ClaudeHost extends ChangeNotifier {
             at: x.at,
             date: date(x.at),
             thread: x.thread,
-            asks: x.thread == null && config.asks(x),
+            asks: config.asks(x),
             private: room.circleOnly(x),
-            empty: x.text.trim().isEmpty && !x.extras,
+            extras: x.extras,
             name: x.name,
-            answer: reader != null && core.circleSpoke(who: assistant.who, config: reader, from: x.from, plugin: x.note?.plugin),
-            text: [for (final card in x.cards) card.line, x.cards.isEmpty ? x.summary : x.text].join('\n'),
+            from: x.from,
+            plugin: x.note?.plugin,
+            cards: [for (final card in x.cards) card.line],
+            text: x.text,
+            summary: x.summary,
           ),
       ],
     );

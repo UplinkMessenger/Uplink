@@ -13,6 +13,9 @@ import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../plugins/pack/pack.dart' show PackApproval, PackRevocation;
 
+Map<String, Object?> marketPayload(core.MarketOp op, [Map<String, Object?> fields = const {}]) =>
+    (jsonDecode(core.marketPayload(op, jsonEncode(fields))) as Map).cast<String, Object?>();
+
 Map? _model(core.MarketModel kind, Object? input) {
   final text = core.marketModel(kind, jsonEncode(input));
   return text == null ? null : jsonDecode(text) as Map;
@@ -66,7 +69,10 @@ class MarketInfo {
         permissions: _strings(j['permissions']),
       );
 
-  Map<String, Object?> toJson() => {'market': market, 'format': format, if (formats.isNotEmpty) 'formats': formats, 'open': open, 'limits': limits, 'labels': labels, 'shelves': shelves, 'hues': hues, 'permissions': permissions};
+  Map<String, Object?> toJson() => _model(core.MarketModel.info, {
+    'market': market, 'format': format, 'formats': formats, 'open': open, 'limits': limits,
+    'labels': labels, 'shelves': shelves, 'hues': hues, 'permissions': permissions,
+  })!.cast<String, Object?>();
 }
 
 /// One listed plugin, its current version: only what its approval covers, or what nobody draws.
@@ -142,7 +148,7 @@ class ShotUpload {
   final Uint8List? bytes;
   final String? keep;
 
-  Map<String, Object?> toJson() => keep != null ? {'keep': keep} : {'mime': 'image/png', 'data': base64Encode(bytes!)};
+  Map<String, Object?> toJson() => (jsonDecode(core.marketUpload(keep, bytes)) as Map).cast<String, Object?>();
 }
 
 /// One version of one plugin sent for review (route 8).
@@ -158,7 +164,7 @@ class SubmissionRequest {
   final bool list;
   final bool agree;
 
-  Map<String, Object?> toJson() => {'package': package, 'shots': [for (final s in shots) s.toJson()], 'notes': notes, 'list': list ? 'now' : 'later', 'agree': agree};
+  Map<String, Object?> toJson() => {'package': package, 'shots': [for (final s in shots) s.toJson()], 'notes': notes, 'list': core.marketListingTime(list), 'agree': agree};
 }
 
 /// A note on a submission: the developer's for the reviewer (the first), or the reviewer's, with the status it set.
@@ -308,7 +314,9 @@ class PluginReport {
   final String text;
   final String? username;
 
-  Map<String, Object?> toJson() => {'plugin': plugin, 'version': version, 'reason': reason.wire, 'text': text, if (username != null) 'username': username};
+  Map<String, Object?> toJson() => marketPayload(core.MarketOp.report, {
+    'plugin': plugin, 'version': version, 'reason': reason.wire, 'text': text, 'username': username,
+  });
 }
 
 /// One screenshot of a draft: a kept one of an earlier submission (its SHA-256), or new bytes, with where they were put
@@ -319,7 +327,7 @@ class DraftShot {
   final Uint8List? bytes;
   final String? path;
 
-  Map<String, Object?> toJson() => {if (keep != null) 'keep': keep, if (path != null) 'path': path};
+  Map<String, Object?> toJson() => _model(core.MarketModel.draftShot, {'keep': keep, 'path': path})!.cast<String, Object?>();
   factory DraftShot.fromJson(Map j) => DraftShot.fromCore(_model(core.MarketModel.draftShot, j)!);
 
   factory DraftShot.fromCore(Map j) => DraftShot(keep: j['keep'] as String?, path: j['path'] as String?);
@@ -540,12 +548,9 @@ class ReviewDecision {
   final PackApproval? approval;
   final List<PackRevocation> revokes;
 
-  Map<String, Object?> toJson() => {
-        'decision': decision,
-        if (note != null && note!.isNotEmpty) 'note': note,
-        if (approval != null) 'approval': approval!.toJson(),
-        if (revokes.isNotEmpty) 'revokes': [for (final r in revokes) r.toJson()],
-      };
+  Map<String, Object?> toJson() => marketPayload(core.MarketOp.decide, {
+    'decision': decision, 'note': note, 'approval': approval?.toJson(), 'revokes': [for (final r in revokes) r.toJson()],
+  });
 }
 
 /// A report of a plugin as the reviewer reads it (route 19): what, why, the reporter's words, their username where

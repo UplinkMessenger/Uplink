@@ -29,19 +29,13 @@ class CircleBlends {
 
   void _take(core.BlendView view) {
     if (_c._given) return;
-    final data = jsonDecode(view.text) as Map;
-    _rosters.clear();
-    for (final e in (data['r'] as Map).entries) {
-      if (BlendRoster.fromJson(e.value) case final list?) _rosters[e.key as String] = list;
-    }
-    _notes.clear();
-    for (final e in (data['n'] as Map).entries) {
-      _notes[e.key as String] = [for (final n in e.value as List) ?CircleSystemNote.fromJson(n)];
-    }
-    offers = [
-      for (final o in data['o'] as List)
-        if (BlendOffer.fromJson(o) case final it?) it.copyWith(fresh: view.fresh.contains(it.id)),
-    ];
+    _rosters
+      ..clear()
+      ..addEntries(view.rosters.map((row) => MapEntry(row.seed, BlendRoster.of(row))));
+    _notes
+      ..clear()
+      ..addEntries(view.histories.map((row) => MapEntry(row.seed, row.notes.map(CircleSystemNote.of).toList())));
+    offers = [for (final row in view.offers) BlendOffer.of(row.offer, fresh: row.fresh)];
     _offered = view.offered;
     _outside = view.outside.toSet();
     _speaking.clear();
@@ -51,7 +45,7 @@ class CircleBlends {
       _places[s.seed] = s.members.map(BlendMember.of).toList();
     }
     keys.onSettled = (seed) => _c._ask((it) => it.blendSettled(seed));
-    keys.show(data['k'], {for (final s in view.speaking) s.seed: s.newestAt});
+    keys.showText(view.keys, {for (final s in view.speaking) s.seed: s.newestAt});
     for (final s in view.speaking) {
       final c = _c.bySeed(s.circle), space = c?.space(s.seed);
       if (c == null || space == null) continue;
@@ -99,8 +93,9 @@ class CircleBlends {
   /// [space] as the circle this device speaks from there has it: what its room is held with (Voice.hangoutFor), so the
   /// tag on what is written and the roles that bind it are that circle's, whichever circle's list asked for the room.
   VoiceChannel channelAs(VoiceChannel space) {
-    if (!space.blend) return space;
-    final from = speaksFrom(space.seed);
+    final source = core.blendSwitchRoom(space.blend, _speaking[space.seed]?.circle);
+    if (source == null) return space;
+    final from = _c.bySeed(source);
     final s = from?.space(space.seed);
     return from == null || s == null ? space : from.channelOf(s);
   }
@@ -111,8 +106,8 @@ class CircleBlends {
 
   /// [space] was opened from its circle's list: in a blend, that is the circle spoken from.
   void cameBy(VoiceChannel space) {
-    final c = space.blend ? _c.circleOf(space) : null;
-    if (c != null) speakFrom(c, space.seed);
+    final source = core.blendSwitchRoom(space.blend, _c.circleOf(space)?.seed);
+    if (source != null) _c._ask((it) => it.blendSpeak(space.seed, source));
   }
 
   /// The circle this device speaks from in [space], a blend: the one it came in by ([VoiceChannel.circle]).
@@ -123,7 +118,11 @@ class CircleBlends {
     return tag == null ? null : BlendMember.of(tag).tag;
   }
 
-  BlendTag shown(String seed, BlendTag said) => membersOf(seed).where((m) => m.id == said.id).firstOrNull?.tag ?? said;
+  BlendTag shown(String seed, BlendTag said) {
+    final members = membersOf(seed);
+    final i = core.blendRow(said.id, [for (final m in members) m.id]);
+    return i == null ? said : members[i].tag;
+  }
 
   /// Whether this device's circle was taken out of the blend [seed] (or the blend ended): a list newer than any key
   /// held names no box for it.
@@ -175,13 +174,17 @@ class CircleBlends {
   /// ([BlendOffer]) to bring one of their circles in, as a circle's invite reaches it. Gives it back, so the drawer can
   /// call it back by its id; null where they could not be reached, or there was no room left.
   Future<BlendInvite?> sendInvite(Circle c, String seed, Buddy friend) async {
-    if (sendOverride == null && Net.instance.byId(friend.id) == null) return null;
+    final reachable = sendOverride != null || Net.instance.byId(friend.id) != null;
+    if (core.blendDelivery(reachable: reachable) != core.BlendDelivery.invite) return null;
     final inv = await invite(c, seed, to: friend.shown);
-    if (inv == null) return null;
-    final body = core.blendSendBody(inv.link, Me.instance.shownName);
-    if (await _sendTo(friend, jsonDecode(body))) return inv;
-    await removeCircle(c, seed, inv.id, unsent: true);
-    return null;
+    if (core.blendDelivery(reachable: reachable, made: inv != null) != core.BlendDelivery.send) return null;
+    final body = core.blendSendBody(inv!.link, Me.instance.shownName);
+    final sent = await _sendTo(friend, jsonDecode(body));
+    if (core.blendDelivery(reachable: reachable, made: true, sent: sent) == core.BlendDelivery.remove) {
+      await removeCircle(c, seed, inv.id, unsent: true);
+      return null;
+    }
+    return inv;
   }
 
   Future<bool> _sendTo(Buddy f, Map<String, Object?> body) async {
@@ -219,7 +222,10 @@ class CircleBlends {
 
   /// The newest offer that came since the app started and wasn't answered: the banner over everything says it.
   BlendOffer? get offerNow => _offered == null ? null : offerOf(_offered!);
-  BlendOffer? offerOf(String id) => offers.where((o) => o.id == id).firstOrNull;
+  BlendOffer? offerOf(String id) {
+    final i = core.blendRow(id, [for (final o in offers) o.id]);
+    return i == null ? null : offers[i];
+  }
 
   Future<BlendOffer?> offer(String link, {String from = ''}) async {
     final id = await _c._core.blendOffer(link, from);
@@ -233,9 +239,9 @@ class CircleBlends {
   void seenOffer(String id) => _c._ask((it) => it.blendAnswer(id, core.InviteAnswer.seen));
 
   void _received(Received r) {
-    if (r.envelope.kind != 'voice' || r.envelope.body['t'] != 'blend-invite') return;
     final friend = Buddies.instance.byId(r.peer.id);
-    _c._ask((it) => it.blendIncoming(friend: friend?.state == 'yes', by: friend?.shown ?? '', envelope: jsonEncode(r.envelope.body)));
+    if (!core.blendNotice(kind: r.envelope.kind, notice: r.envelope.body['t']?.toString(), state: friend?.state)) return;
+    _c._ask((it) => it.blendIncoming(state: friend?.state, by: friend?.shown ?? '', envelope: jsonEncode(r.envelope.body)));
   }
 
   /// Why [guest] can't take [inv] up, in words; null where it can.
@@ -283,7 +289,8 @@ class CircleBlends {
   }
 
   void opened(HangoutRoom room) {
-    if (room.channel.blend) _c._ask((it) => it.blendOpened(room.channel.seed));
+    final seed = core.blendSwitchRoom(room.channel.blend, room.channel.seed);
+    if (seed != null) _c._ask((it) => it.blendOpened(seed));
   }
 
   void _clear() {

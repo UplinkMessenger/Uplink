@@ -35,7 +35,7 @@ class ApiRemote {
 
   /// How long a dial may take before it is given up on; a test makes it shorter.
   @visibleForTesting
-  static Duration connectTimeout = const Duration(seconds: 15);
+  static Duration connectTimeout = Duration(seconds: core.apiDialPlan(core.ApiPhase.off, false).waitSeconds);
 
   /// off, connecting, waiting (for a client), connected (a client is there), or a problem in words.
   final ValueNotifier<String> state = ValueNotifier('off');
@@ -81,11 +81,12 @@ class ApiRemote {
       core.ApiPhase.retry => 'Not connected (${link.why}); trying again in ${link.seconds} s',
       _ => link.phase.name,
     };
-    if (link.phase == core.ApiPhase.off || link.phase == core.ApiPhase.retry) {
+    final plan = core.apiDialPlan(link.phase, _line == link.line);
+    if (plan.close) {
       await _close();
       return;
     }
-    if (link.phase != core.ApiPhase.connecting || _line == link.line) return;
+    if (!plan.dial) return;
     await _close();
     if (!identical(_running, running)) return;
     final line = _line = link.line;
@@ -101,7 +102,7 @@ class ApiRemote {
       }
       _abortDial = null;
       _ws = ws;
-      ws.pingInterval = const Duration(seconds: 25);
+      ws.pingInterval = Duration(seconds: plan.pingSeconds);
       ws.add(dial.last);
       ws.listen(
         (data) => unawaited(_heard(running, line, ws, data)),

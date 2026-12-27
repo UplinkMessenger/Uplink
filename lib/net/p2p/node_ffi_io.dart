@@ -94,14 +94,15 @@ class _Core {
   static Future<String?>? _platform;
 
   Future<String?> platformReady() {
-    if (!PlatformInfo.isAndroid || ready() == 1) return Future<String?>.value();
+    if (!PlatformInfo.isAndroid || rust.nodeInstall(ready: ready(), attempted: false) == rust.NodeInstall.ready) return Future<String?>.value();
     return _platform ??= () async {
       const failed = 'The direct network could not be given the phone\'s network settings.';
       try {
         final installed = await const MethodChannel('ghost_messaging/p2p').invokeMethod<bool>('install').timeout(Duration(milliseconds: rust.nodeInstallWait()));
-        if (ready() == 1) return null;
+        final next = rust.nodeInstall(ready: ready(), attempted: true, installed: installed);
+        if (next == rust.NodeInstall.ready) return null;
         _platform = null;
-        return installed == true ? '$failed (They went to another copy of its core.)' : failed;
+        return next == rust.NodeInstall.another ? '$failed (They went to another copy of its core.)' : failed;
       } catch (_) {
         // No channel here (an isolate of the app's own making), or Kotlin could not: a later start asks again.
         _platform = null;
@@ -362,7 +363,6 @@ class IrohNode implements P2pNode, Finalizable {
     }
     final asks = ++_asks;
     var wrong = plan.wrong;
-    final id = wrong == null ? _idOf(config.secret) : null;
     _callOff();
     _Asked? mine;
     final wait = Duration(milliseconds: plan.waitMs);
@@ -404,7 +404,7 @@ class IrohNode implements P2pNode, Finalizable {
       _state.value = P2pState.down;
       return _fails(wrong!);
     }
-    _nodeId = id;
+    _nodeId = plan.node;
     _problem = null;
     _state.value = P2pState.starting;
     return done;
@@ -502,9 +502,9 @@ class IrohNode implements P2pNode, Finalizable {
       _streams.remove(id)?._ended(_closedBecause[4]);
     }
     if (result.cancel case final node?) {
-      for (final entry in _opening.entries.where((e) => e.value.nodeId == node).toList()) {
-        _opening.remove(entry.key);
-        entry.value.fail('This device no longer allows it.');
+      final opens = [for (final e in _opening.entries) (request: e.key, node: e.value.nodeId)];
+      for (final request in rust.nodeWithdraw(node, opens)) {
+        _opening.remove(request)?.fail('This device no longer allows it.');
       }
     }
     if (_number != null) _command(result.command);
@@ -711,16 +711,10 @@ class IrohNode implements P2pNode, Finalizable {
         final header = message[i];
         if (header is! Uint8List) continue;
         try {
-          final event = rust.nodeEvent(header, _state.value == P2pState.up);
-          if (event == null) continue;
-          Uint8List? frame;
-          if (event.kind == rust.NodeEventKind.frame) {
-            if (i + 1 >= message.length) break;
-            final next = message[++i];
-            if (next is! Uint8List || event.why != null) continue;
-            frame = next;
-          }
-          _on(event, frame);
+          final payload = i + 1 < message.length ? message[i + 1] : null;
+          final packet = rust.nodePacket(header: header, up: _state.value == P2pState.up, payload: payload is Uint8List);
+          if (packet.consume) i++;
+          if (packet.event case final event?) _on(event, packet.consume ? payload as Uint8List : null);
         } catch (error, stack) {
           // One event that could not be read does not stop the ones after it.
           FlutterError.reportError(
@@ -746,15 +740,21 @@ class IrohNode implements P2pNode, Finalizable {
         final answer = rust.nodeAnswer(kind: event.kind, pending: _asked.length, firstStart: first?.config != null, wanted: _wanted != null, same: _wanted == first?.config);
         final asked = answer.pop ? _asked.removeFirst() : null;
         if (answer.clear) _told = null;
-        if (answer.lost) {
-          _problem = event.why;
-          _whereabouts.value = null;
-          _endEverything('The direct network is down.');
-          _state.value = P2pState.down;
-        } else if (answer.publish) {
-          _problem = event.why;
-          if (event.why == null) _nodeId = event.node;
-          _state.value = event.why == null ? P2pState.up : P2pState.down;
+        switch (answer.show) {
+          case rust.NodeShow.none:
+            break;
+          case rust.NodeShow.lost:
+            _problem = event.why;
+            _whereabouts.value = null;
+            _endEverything('The direct network is down.');
+            _state.value = P2pState.down;
+          case rust.NodeShow.up:
+            _problem = null;
+            _nodeId = event.node;
+            _state.value = P2pState.up;
+          case rust.NodeShow.down:
+            _problem = event.why;
+            _state.value = P2pState.down;
         }
         asked?.say(event.why);
       case rust.NodeEventKind.whereabouts:
@@ -781,16 +781,12 @@ class IrohNode implements P2pNode, Finalizable {
       case rust.NodeEventKind.openFailed:
         _opening.remove(event.request)?.fail(event.why!);
       case rust.NodeEventKind.incoming:
-        if (!rust.nodePermits(access: _access, node: event.node, channel: event.channel, up: _state.value == P2pState.up)) {
+        if (!rust.nodeAccept(access: _access, node: event.node, channel: event.channel, up: _state.value == P2pState.up, listening: _opened.hasListener)) {
           _close(id);
           return;
         }
         final stream = _streams[id] = _IrohStream(this, id, event.node, event.channel, incoming: true);
-        if (_opened.hasListener) {
-          _opened.add(stream);
-        } else {
-          stream.close();
-        }
+        _opened.add(stream);
       case rust.NodeEventKind.frame:
         final stream = _streams[id];
         if (stream == null) {

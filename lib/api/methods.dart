@@ -55,9 +55,9 @@ Map<String, Object?> messageJson(Message m) => {
       'state': m.state,
       'read': m.read,
       'attachments': [for (final a in m.attachments) {'id': a.id, 'type': a.type, 'name': a.name}],
-      if (m.why != null) 'why': m.why,
-      if (m.via != null) 'via': m.via,
-      if (m.reactions.isNotEmpty) 'reactions': m.reactions,
+      'why': m.why,
+      'via': m.via,
+      'reactions': m.reactions,
     };
 
 Map<String, Object?> chatJson(InboxChat c) => {
@@ -82,7 +82,7 @@ Map<String, Object?> inboxMessageJson(InboxMessage m) => {
       'state': m.state,
       'media': [for (final x in m.media) {'kind': x.kind, 'fileId': x.fileId, 'name': x.name}],
       'reactions': [for (final r in m.reactions) {'emoji': r.emoji, 'count': r.count, 'mine': r.mine}],
-      if (m.replyTo != null) 'replyTo': m.replyTo,
+      'replyTo': m.replyTo,
     };
 
 Map<String, Object?>? presenceJson(InboxPresence? p) => p == null ? null : {'network': p.network, 'online': p.online, 'lastSeen': p.lastSeen, 'words': p.words()};
@@ -99,7 +99,7 @@ InboxNetwork _network(Map<String, Object?> p) {
   final id = _str(p, 'network');
   final n = Inbox.instance.named(id);
   final refusal = core.apiCheckNetwork(id: id, name: n?.name, ready: n?.state == InboxState.ready);
-  if (refusal != null) _refused(refusal);
+  _require(refusal);
   return n!;
 }
 
@@ -109,7 +109,15 @@ Never _refused(core.ApiRoute response) {
 }
 
 /// The app's shell, for the methods that change what is on the screen; fails while no screen is open.
-AppShellState _shell() => AppShellState.live ?? (throw const ApiError('failed', 'The app\'s screens are not open.'));
+AppShellState _shell() {
+  final shell = AppShellState.live;
+  _require(core.apiHostRefusal('shell', shell != null));
+  return shell!;
+}
+
+void _require(core.ApiRoute? refusal) {
+  if (refusal != null) _refused(refusal);
+}
 
 /// Every method, for the app [app].
 List<ApiMethod> appMethods(AppState app) {
@@ -118,7 +126,7 @@ List<ApiMethod> appMethods(AppState app) {
   GhostPlugin plugin(String id) {
     final found = plugins.plugins.where((x) => x.id == id).firstOrNull;
     final refusal = core.apiCheckPlugin(id: id, dev: false, present: found != null);
-    if (refusal != null) _refused(refusal);
+    _require(refusal);
     return found!;
   }
 
@@ -143,7 +151,7 @@ List<ApiMethod> appMethods(AppState app) {
       run: (p) async {
         final key = p['key'] as String?;
         if (key != null) return {key: app.choice(key, '')};
-        return app.withPrefix((p['prefix'] as String?) ?? '');
+        return app.withPrefix(_str(p, 'prefix'));
       },
     ),
     apiMethod(
@@ -300,7 +308,7 @@ List<ApiMethod> appMethods(AppState app) {
           final installed = InstalledPlugins.instance;
           final outcome = await installed.loadDev(bytes, const DevSource('api'), on: wanted);
           final refusal = core.apiPackError(ok: outcome.ok, code: outcome.code ?? '', message: outcome.message, remove: false);
-          if (refusal != null) _refused(refusal);
+          _require(refusal);
           final plugin = outcome.plugin;
           return {
             'ok': outcome.ok,
@@ -319,10 +327,10 @@ List<ApiMethod> appMethods(AppState app) {
           final id = _str(p, 'id');
           final installed = InstalledPlugins.instance;
           final refusal = core.apiCheckPlugin(id: id, dev: true, present: installed.devOf(id) != null);
-          if (refusal != null) _refused(refusal);
+          _require(refusal);
           final outcome = await installed.removeDev(id);
           final failed = core.apiPackError(ok: outcome.ok, code: outcome.code ?? '', message: outcome.message, remove: true);
-          if (failed != null) _refused(failed);
+          _require(failed);
           return null;
         },
       ),
@@ -497,7 +505,7 @@ List<ApiMethod> appMethods(AppState app) {
       'ui.toast',
       run: (p) async {
         final s = _shell();
-        if (!s.mounted) throw const ApiError('failed', 'The app\'s screens are not open.');
+        _require(core.apiHostRefusal('shell', s.mounted));
         toast(s.context, _str(p, 'text'));
         return null;
       },
@@ -531,10 +539,10 @@ Map<String, Object?> _agentRecordJson(LocalAgentRecord r, {bool includeToken = f
       'circles': r.delegation.circles,
       'spaces': r.delegation.spaces,
       'issuedAt': r.delegation.issuedAt,
-      if (r.delegation.expiresAt != null) 'expiresAt': r.delegation.expiresAt,
+      'expiresAt': r.delegation.expiresAt,
       'revoked': r.revoked,
-      if (r.revokedAt != null) 'revokedAt': r.revokedAt,
-      if (r.lastUsedAt != null) 'lastUsedAt': r.lastUsedAt,
+      'revokedAt': r.revokedAt,
+      'lastUsedAt': r.lastUsedAt,
       if (includeToken) 'token': r.token,
     };
 
@@ -544,9 +552,9 @@ Map<String, Object?> _spaceMessageJson(HangoutMessage m, {required String circle
       'name': m.name,
       'text': m.text,
       'at': m.at,
-      if (m.thread != null) 'thread': m.thread,
-      if (m.reply != null) 'replyTo': m.reply!.id,
-      if (m.edited != null) 'edited': m.edited,
+      'thread': m.thread,
+      'replyTo': m.reply?.id,
+      'edited': m.edited,
       if (m.agent != null)
         'agent': {
           'agentId': m.agent!.agentId,
@@ -568,7 +576,7 @@ LocalAgentRecord _resolveAgent(Map<String, Object?> p, AgentsManager mgr) {
   final id = p['agentId'] as String?;
   final rec = id == null ? null : mgr.byId(id);
   final refusal = core.apiCheckAgent(id, rec?.activeAt() ?? false);
-  if (refusal != null) _refused(refusal);
+  _require(refusal);
   return rec!;
 }
 
@@ -600,7 +608,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
               'spaceName': entry.space.name,
               'kind': entry.space.kind.name,
               'mode': entry.space.agentMode.name,
-              if (entry.space.section != null) 'section': entry.space.section,
+              'section': entry.space.section,
             },
         ];
       },
@@ -612,12 +620,10 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         final spaceId = _str(p, 'spaceId');
         final circleId = p['circleId'] as String?;
         final resolved = mgr().resolveSpace(rec, spaceId: spaceId, circleId: circleId);
-        if (resolved == null) {
-          throw const ApiError('unauthorized', 'Space is not accessible to this agent (it may be human-only, read-only, paid, or outside delegation scope).');
-        }
+        _require(core.apiHostRefusal('space', resolved != null));
         final msgs = mgr().readMessages(
           rec,
-          resolved,
+          resolved!,
           limit: _int(p, 'limit'),
           after: (p['after'] as num?)?.toInt(),
           afterId: p['afterId'] as String?,
@@ -639,12 +645,9 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         final cap = _int(p, 'limit');
         final excludeSelf = p['excludeSelf'] as bool;
         final onlySpace = p['spaceId'] as String?;
-        final targets = onlySpace != null && onlySpace.isNotEmpty
-            ? [?mgr().resolveSpace(rec, spaceId: onlySpace)]
-            : mgr().accessibleSpaces(rec);
-        if (onlySpace != null && onlySpace.isNotEmpty && targets.isEmpty) {
-          throw const ApiError('unauthorized', 'Space is not accessible to this agent.');
-        }
+        final space = core.apiPollTarget(onlySpace, true).space;
+        final targets = space == null ? mgr().accessibleSpaces(rec) : [?mgr().resolveSpace(rec, spaceId: space)];
+        _require(core.apiPollTarget(space, targets.isNotEmpty).refusal);
         final combined = <Map<String, Object?>>[];
         // Nothing may be awaited from here to the last read: that [targets] may be read was settled just now.
         for (final entry in targets) {
@@ -681,7 +684,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         final rec = _resolveAgent(p, mgr());
         final spaceId = _str(p, 'spaceId');
         final circleId = p['circleId'] as String?;
-        final cards = p['cards'] is List ? p['cards'] as List<Object?> : const <Object?>[];
+        final cards = p['cards'] as List<Object?>;
         final outcome = await mgr().sendAsAgent(
           rec,
           spaceId: spaceId,
@@ -691,9 +694,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
           thread: p['thread'] as String?,
           cards: cards,
         );
-        if (outcome.error != null || outcome.message == null) {
-          throw ApiError(core.apiAgentError(outcome.error ?? ''), outcome.error ?? 'Failed to send agent message.');
-        }
+        _require(core.apiSendResult(outcome.error, outcome.message != null));
         final resolved = mgr().resolveSpace(rec, spaceId: spaceId, circleId: circleId);
         final cSeed = resolved?.circle.seed ?? '';
         final sSeed = resolved?.space.seed ?? '';
@@ -708,8 +709,8 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
       'agents.create',
       run: (p) async {
         final ttlHours = p['ttlHours'] as int?;
-        final circlesScope = (p['circles'] as List?)?.cast<String>() ?? const <String>[];
-        final spacesScope = (p['spaces'] as List?)?.cast<String>() ?? const <String>[];
+        final circlesScope = (p['circles'] as List).cast<String>();
+        final spacesScope = (p['spaces'] as List).cast<String>();
         final allCircles = p['allCircles'] as bool?;
         try {
           final rec = await mgr().create(
@@ -744,7 +745,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
                   'name': s.name,
                   'kind': s.kind.name,
                   'mode': s.agentMode.name,
-                  if (s.section != null) 'section': s.section,
+                  'section': s.section,
                   'roomOpen': Voice.instance.hangoutFor(c.channelOf(s)) != null,
                 },
             ],
@@ -755,10 +756,10 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
       'circles.setAgentMode',
       run: (p) async {
         final c = mgr().circles.bySeed(_str(p, 'circleSeed'));
-        if (c == null) throw const ApiError('not_found', 'Circle not found.');
+        _require(core.apiHostRefusal('circle', c != null));
         final mode = SpaceAgentMode.of(_str(p, 'mode'));
-        final ok = await mgr().circles.setAgentMode(c, _str(p, 'spaceSeed'), mode);
-        if (!ok) throw const ApiError('failed', 'Could not update space participation mode.');
+        final ok = await mgr().circles.setAgentMode(c!, _str(p, 'spaceSeed'), mode);
+        _require(core.apiHostRefusal('mode', ok));
         return {'ok': true, 'mode': mode.name};
       },
     ),

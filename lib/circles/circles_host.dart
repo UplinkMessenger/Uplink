@@ -61,7 +61,6 @@ class _Rooms {
 
   /// By its name on the relay, the circle each is of, what lets into it, and whether this device is in it.
   final _open = <String, ({String seed, String token})>{};
-  final _in = <String>{};
 
   VoiceRoute? get route => _route;
   set route(VoiceRoute? next) {
@@ -72,7 +71,7 @@ class _Rooms {
     _subs.clear();
     for (final MapEntry(key: room, value: (:seed, token: _)) in _open.entries) {
       _route?.leave(room);
-      if (_in.remove(room)) _circles._ask((it) => it.circleRoomOut(seed));
+      unawaited(_circles._seat?.running.circleRouteEvent(seed: seed, closed: true).catchError(Circles._missed));
     }
     _route = next;
     if (next == null) return;
@@ -84,7 +83,6 @@ class _Rooms {
   /// A core that began again asks for its rooms anew, and is to be told of each that it is in.
   void open(String seed, String room, String token) {
     _open[room] = (seed: seed, token: token);
-    _in.remove(room);
     _join(room);
   }
 
@@ -94,7 +92,6 @@ class _Rooms {
     final room = _roomOf(seed);
     if (room == null) return;
     _open.remove(room);
-    _in.remove(room);
     _route?.leave(room);
   }
 
@@ -103,27 +100,16 @@ class _Rooms {
     if (route == null || at == null) return;
     try {
       final here = await route.join(room, at.token);
-      if (identical(route, _route) && _open[room] == at) _came(room, here);
+      if (identical(route, _route) && _open[room] == at) _moved(RoomEvent(room, members: here));
     } catch (_) {
       // The relay is away: it tells who is there once it is back.
     }
   }
 
-  /// The route tells it as an event too: one of the two is enough.
-  void _came(String room, List<String> here) {
-    if (_in.add(room)) _circles._ask((it) => it.circleRoomIn(_open[room]!.seed, here));
-  }
-
   void _moved(RoomEvent e) {
     final seed = _open[e.room]?.seed;
     if (seed == null) return;
-    if (e.closed) {
-      if (_in.remove(e.room)) _circles._ask((it) => it.circleRoomOut(seed));
-    } else if (e.members case final here?) {
-      _came(e.room, here);
-    } else if (e.came ?? e.went case final id?) {
-      _circles._ask((it) => it.circleRoomMoved(seed: seed, id: id, here: e.came != null));
-    }
+    _circles._ask((it) => it.circleRouteEvent(seed: seed, closed: e.closed, members: e.members, came: e.came, went: e.went));
   }
 
   void _heard(({String room, String from, Uint8List bytes}) p) {
@@ -144,7 +130,6 @@ class _Rooms {
     final room = _roomOf(seed), route = _route;
     if (room == null) return;
     if (route is HubVoiceRoute) route.askAllKept(room);
-    _in.remove(room);
     unawaited(_join(room));
   }
 

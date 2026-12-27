@@ -88,13 +88,13 @@ class MarketState extends ChangeNotifier {
   ({String code, DateTime at})? problem;
 
   /// Updates and changes of developer, as of the last change to the packs or listings.
-  List<({InstalledPack installed, ListingPlugin listing})> get updates => [
-    for (final pack in installed.store)
-      if (installed.updates.contains(pack.id))
-        if (_byId[pack.id] case final listing?) (installed: pack, listing: listing),
-  ];
+  List<({InstalledPack installed, ListingPlugin listing})> get updates {
+    final packs = installed.store;
+    final rows = core.marketUpdates(ids: [for (final p in packs) p.id], changed: installed.updates.toList(), listed: _byId.keys.toList());
+    return [for (final i in rows) (installed: packs[i], listing: _byId[packs[i].id]!)];
+  }
 
-  ListingPlugin? developerChanged(String packId) => installed.changedDevelopers.contains(packId) ? _byId[packId] : null;
+  ListingPlugin? developerChanged(String packId) => _byId[core.marketDeveloper(packId, installed.changedDevelopers.toList())];
 
   /// What a developer is told without opening My submissions (D.11's toasts), and nothing else of this state's.
   Stream<PackNotice> get notices => _notices.stream;
@@ -269,14 +269,13 @@ class MarketState extends ChangeNotifier {
     if (!identical(here, installed)) return;
     final shelf = await here.running.marketListings(_version);
     final parsed = await _read(fetched, _version);
-    final packs = {for (final (i, row) in fetched.indexed) row.$1.sha256: parsed[i]};
-    final entries = {for (final e in catalog.plugins) (e.id, e.version, e.sha256): e};
-    _listings = [
-      for (final row in shelf)
-        if (packs[row.sha256] case final pack?)
-          if (entries[(row.id, row.version, row.sha256)] case final entry?) ListingPlugin(entry, pack, this, needsNewerApp: row.newer),
-    ];
-    _byId = {for (final listing in _listings.reversed) listing.pack.id: listing};
+    final display = core.marketDisplay(
+      shelf: shelf,
+      entries: [for (final e in catalog.plugins) (id: e.id, version: e.version, sha256: e.sha256, newer: false)],
+      fetched: [for (final (i, row) in fetched.indexed) (sha256: row.$1.sha256, valid: parsed[i] != null)],
+    );
+    _listings = [for (final row in display) ListingPlugin(catalog.plugins[row.entry], parsed[row.pack]!, this, needsNewerApp: row.newer)];
+    _byId = {for (final (i, row) in display.indexed) if (row.first) _listings[i].pack.id: _listings[i]};
     _say();
   }
 
@@ -298,7 +297,9 @@ class MarketState extends ChangeNotifier {
 
   // --- the packages, kept -------------------------------------------------------------------------------------------
 
-  File _packageFile(String sha) => File('${cache.path}${PlatformInfo.pathSeparator}packages${PlatformInfo.pathSeparator}$sha');
+  core.MarketPaths get _paths => core.marketPaths(cache.path, PlatformInfo.pathSeparator);
+
+  File _packageFile(String sha) => File('${_paths.packages}${PlatformInfo.pathSeparator}$sha');
 
   /// [e]'s package: held, kept on disk, or fetched (and then kept, unless [keep] is false: the check keeps only what
   /// became a listing). Null where it couldn't be had (said in the log).
@@ -374,18 +375,25 @@ class MarketState extends ChangeNotifier {
   /// Hands [l]'s checked bytes and its approval to the installer, one at a time for each plugin ([adding]).
   Future<PackOutcome> _put(ListingPlugin l, {required bool on, String? approvedEffects, InstalledPack? replacing}) async {
     final id = l.pack.id;
-    if (_adding.contains(id)) return PackOutcome.failed('busy', '${l.name} is being added.');
+    if (core.marketAdd(busy: _adding.contains(id)) == 'busy') return PackOutcome.failed('busy', '${l.name} is being added.');
     _adding.add(id);
     _say();
     try {
       final here = installed;
       final bytes = await _packageOf(api, l.entry);
-      if (bytes == null || !await here.running.marketHold(key: l.entry.sha256, shot: false, bytes: bytes)) {
-        return PackOutcome.failed('fetch_failed', 'Couldn\'t fetch ${l.name}. Try again in a moment.');
+      final present = bytes != null && await here.running.marketHold(key: l.entry.sha256, shot: false, bytes: bytes);
+      switch (core.marketAdd(busy: false, present: present, current: identical(here, installed))) {
+        case 'fetch_failed':
+          return PackOutcome.failed('fetch_failed', 'Couldn\'t fetch ${l.name}. Try again in a moment.');
+        case 'changed':
+          return const PackOutcome.failed('changed', 'Your installed plugins changed. Review this plugin again.');
+        case 'install':
+          break;
+        default:
+          throw StateError('Unknown Marketplace action');
       }
-      if (!identical(here, installed)) return const PackOutcome.failed('changed', 'Your installed plugins changed. Review this plugin again.');
       return await here.installReviewed(
-        bytes,
+        bytes!,
         l.entry.approval,
         approvedEffects: approvedEffects,
         listing: {'listedAt': l.entry.listedAt},
@@ -402,7 +410,7 @@ class MarketState extends ChangeNotifier {
 
   // --- the developer's own --------------------------------------------------------------------------------------------
 
-  File get _mineFile => File('${cache.path}${PlatformInfo.pathSeparator}mine.json');
+  File get _mineFile => File(_paths.mine);
 
   Future<String> _readFile(File file) async {
     try {
@@ -470,7 +478,7 @@ class MarketState extends ChangeNotifier {
   /// leaving the Marketplace (Settings › Me, a notification's conversation) loses nothing. Null once it is sent.
   PluginPack? submitting;
 
-  Directory _draftDir(String packId) => Directory('${cache.path}${PlatformInfo.pathSeparator}drafts${PlatformInfo.pathSeparator}$packId');
+  Directory _draftDir(String packId) => Directory('${_paths.drafts}${PlatformInfo.pathSeparator}$packId');
 
   /// The draft kept for [packId], where there is one.
   SubmitDraft? draftOf(String packId) => _drafts[packId];
@@ -512,7 +520,7 @@ class MarketState extends ChangeNotifier {
         if (data != null && path != null) await _write(File(path), data);
       }
       if (_drafts[d.packId] == null) return;
-      await _write(File('${dir.path}${PlatformInfo.pathSeparator}draft.json'), utf8.encode(plan.text));
+      await _write(File('${dir.path}${PlatformInfo.pathSeparator}${_paths.draftName}'), utf8.encode(plan.text));
     } catch (_) {}
   }
 
@@ -537,19 +545,26 @@ class MarketState extends ChangeNotifier {
   /// The drafts kept on disk, read into memory (their screenshots' bytes with them).
   Future<void> loadDrafts() async {
     try {
-      final root = Directory('${cache.path}${PlatformInfo.pathSeparator}drafts');
+      final root = Directory(_paths.drafts);
       if (!await root.exists()) return;
       await for (final dir in root.list()) {
         if (dir is! Directory) continue;
         try {
-          final source = await File('${dir.path}${PlatformInfo.pathSeparator}draft.json').readAsString();
+          final source = await File('${dir.path}${PlatformInfo.pathSeparator}${_paths.draftName}').readAsString();
           final plan = core.marketDraft(raw: source, separator: PlatformInfo.pathSeparator, fresh: const []);
           if (plan == null) continue;
-          final d = SubmitDraft.fromJson(jsonDecode(plan.text) as Map);
-          final shots = <DraftShot>[
-            for (final s in d.shots)
-              if (s.keep != null) s else if (s.path != null && await File(s.path!).exists()) DraftShot(bytes: await File(s.path!).readAsBytes(), path: s.path),
-          ];
+          final d = SubmitDraft.fromCore(jsonDecode(plan.text) as Map);
+          final shots = <DraftShot>[];
+          for (final (i, path) in plan.files.indexed) {
+            final shot = d.shots[i];
+            final available = path != null && await File(path).exists();
+            switch (core.marketRestore(keep: shot.keep, path: path, available: available)) {
+              case 'keep':
+                shots.add(shot);
+              case 'read':
+                shots.add(DraftShot(bytes: await File(path!).readAsBytes(), path: path));
+            }
+          }
           _drafts[d.packId] ??= d.copyWith(shots: shots);
         } catch (_) {}
       }
@@ -558,8 +573,8 @@ class MarketState extends ChangeNotifier {
 
   // --- the catalog and the signatures, kept ---------------------------------------------------------------------------
 
-  File get _catalogFile => File('${cache.path}${PlatformInfo.pathSeparator}catalog.json');
-  File get _verifiedFile => File('${cache.path}${PlatformInfo.pathSeparator}verified.json');
+  File get _catalogFile => File(_paths.catalog);
+  File get _verifiedFile => File(_paths.verified);
 
   /// [file] written whole or not at all: to its .tmp, then renamed into place.
   static Future<void> _write(File file, List<int> bytes) async {

@@ -39,8 +39,11 @@ class GameActivity {
   const GameActivity(this.name, this.since, {this.music = false, this.artist = '', this.length = Duration.zero});
 
   /// A song, [title] by [artist], [length] long, at [at] into it now.
-  factory GameActivity.song(String title, {String artist = '', Duration length = Duration.zero, Duration at = Duration.zero, DateTime? now}) =>
-      GameActivity(title, (now ?? DateTime.now()).subtract(at), music: true, artist: artist, length: length);
+  factory GameActivity.song(String title, {String artist = '', Duration length = Duration.zero, Duration at = Duration.zero, DateTime? now}) {
+    final time = now ?? DateTime.now();
+    final start = core.gameSince(time.microsecondsSinceEpoch, at.inMicroseconds);
+    return GameActivity(title, DateTime.fromMicrosecondsSinceEpoch(start, isUtc: time.isUtc), music: true, artist: artist, length: length);
+  }
 
   /// The game, as its library or its app calls it; a song's title.
   final String name;
@@ -84,9 +87,9 @@ class GameActivity {
   /// "Listening to Bohemian Rhapsody · Queen".
   String words([DateTime? at]) {
     if (music) return artist.isEmpty ? 'Listening to $name' : 'Listening to $name · $artist';
-    final d = (at ?? DateTime.now()).difference(since);
-    if (d.inMinutes < 1) return 'Playing $name';
-    final h = d.inHours, m = d.inMinutes % 60;
+    final (:hours, :minutes) = core.gameElapsed((at ?? DateTime.now()).microsecondsSinceEpoch, since.microsecondsSinceEpoch);
+    if (hours == 0 && minutes == 0) return 'Playing $name';
+    final h = hours, m = minutes;
     return 'Playing $name · ${h > 0 ? '$h h${m > 0 ? ' $m min' : ''}' : '$m min'}';
   }
 
@@ -116,11 +119,7 @@ class GameActivities extends ChangeNotifier {
 
   GameActivity? mine;
 
-  GameActivity? of(String? id) {
-    final it = _theirs[id];
-    if (it == null || !core.gameFresh(it.heard, _clock().millisecondsSinceEpoch)) return null;
-    return GameActivity._from(it.game);
-  }
+  GameActivity? of(String? id) => GameActivity._from(core.gameCurrent(_theirs[id], _clock().millisecondsSinceEpoch));
 
   void heard(String id, Object? said) => _hear(id, said);
   void heardAll(Object? said) => _hear(null, said);
@@ -146,11 +145,15 @@ class GameActivities extends ChangeNotifier {
 
 /// Looks for this computer's game and tells it: see the top of the file.
 class GamePresence {
-  GamePresence({GameSense? sense, MusicSense? music, GameActivities? activities, this.every = const Duration(seconds: 30), this.first = const Duration(seconds: 20), this.again = const Duration(minutes: 5), this.tell})
-      : sense = sense ?? GameSense(),
+  GamePresence({GameSense? sense, MusicSense? music, GameActivities? activities, Duration? every, Duration? first, Duration? again, this.tell})
+      : every = every ?? Duration(milliseconds: _timing.interval),
+        first = first ?? Duration(milliseconds: _timing.opening),
+        again = again ?? Duration(milliseconds: _timing.repeat),
+        sense = sense ?? GameSense(),
         music = music ?? MusicSense(),
         activities = activities ?? GameActivities.instance;
 
+  static final _timing = core.gameTiming();
   static GamePresence instance = GamePresence();
 
   final GameSense sense;
@@ -204,7 +207,7 @@ class GamePresence {
   /// A switch of the plugin's moved: looked again at once, so turning it off is said at once.
   void _changed() {
     final now = _plan().key;
-    if (now == _switches) return;
+    if (!core.gameSwitch(_switches, now)) return;
     _switches = now;
     unawaited(look());
   }
@@ -236,22 +239,16 @@ class GamePresence {
       final plan = _plan();
       _switches = plan.key;
       final name = plan.look ? await sense.now(also: plan.also.toSet(), never: plan.never.toSet()) : null;
-      final song = name == null && plan.music ? await music.now() : null;
-      if (_plan().key != plan.key) {
+      final song = core.gameListen(plan.music, name) ? await music.now() : null;
+      final next = core.gameObserve((
+        plan: plan, current: _plan().key,
+        found: (game: name, title: song?.title, artist: song?.artist, length: song?.length.inMilliseconds, position: song?.position.inMilliseconds),
+        previous: activities.mine?._value, last: _last, again: again.inMilliseconds, now: DateTime.now().millisecondsSinceEpoch,
+      ));
+      if (next == null) {
         scheduleMicrotask(look);
         return;
       }
-      final now = DateTime.now();
-      final found = core.gameActivityNow(
-        game: name, title: song?.title, artist: song?.artist ?? '',
-        length: song?.length.inMilliseconds ?? 0, position: song?.position.inMilliseconds ?? 0, now: now.millisecondsSinceEpoch,
-      );
-      final next = core.gameNotice((
-        found: found, previous: activities.mine?._value,
-        gameFriends: plan.gameFriends, gameSpaces: plan.gameSpaces, musicFriends: plan.musicFriends, musicSpaces: plan.musicSpaces,
-        wasFriends: _last?.friends ?? false, wasSpaces: _last?.spaces ?? false, told: _last?.told,
-        again: again.inMilliseconds, now: now.millisecondsSinceEpoch,
-      ));
       final game = GameActivity._from(next.mine);
       _last = next;
       activities.setMine(game);

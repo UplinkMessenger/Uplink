@@ -76,21 +76,21 @@ class ClaudeFixSetup {
         asked: asked ?? this.asked,
       );
 
-  Map<String, Object> toJson() =>
-      (jsonDecode(core.circleFixSave(on: on, repo: repo, space: space, budget: budget, allowed: allowed, asked: jsonEncode(asked))) as Map)
-          .cast<String, Object>();
+  String get _saved => core.circleFixSave(on: on, repo: repo, space: space, budget: budget, allowed: allowed, asked: jsonEncode(asked));
+
+  Map<String, Object> toJson() => (jsonDecode(_saved) as Map).cast<String, Object>();
 
   static ClaudeFixSetup fromJson(Object? j) => _read(Assistant.claude, jsonEncode(j));
 
   static ClaudeFixSetup _read(Assistant assistant, String raw) {
-    final j = jsonDecode(core.circleFixSetup(assistant.who, raw));
+    final data = core.circleFixSettings(assistant.who, raw);
     return ClaudeFixSetup(
-      on: j['on'],
-      repo: j['repo'],
-      space: j['space'],
-      budget: (j['budget'] as num).toDouble(),
-      allowed: List<String>.from(j['allowed']),
-      asked: Map<String, String>.from(j['asked']),
+      on: data.on,
+      repo: data.repo,
+      space: data.space,
+      budget: data.budget,
+      allowed: data.allowed,
+      asked: {for (final row in data.asked) row.id: row.name},
     );
   }
 }
@@ -148,7 +148,13 @@ class ClaudeFixer extends ChangeNotifier {
   static final most = Duration(milliseconds: core.circleTools(false).limitMs);
 
   /// Whether this device can fix from chat at all: a computer, not a browser or phone.
-  static bool get canHere => !PlatformInfo.isWeb && (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows);
+  static bool get canHere => core.circleFixHere(web: PlatformInfo.isWeb, linux: PlatformInfo.isLinux, mac: PlatformInfo.isMacOS, windows: PlatformInfo.isWindows);
+
+  static core.FixEnvironment get _environment => core.circleFixEnvironment(
+    home: PlatformInfo.environment['HOME'],
+    profile: PlatformInfo.environment['USERPROFILE'],
+    shell: PlatformInfo.environment['SHELL'],
+  );
 
   String _name(String seed) => core.circleFixName(assistant.who, seed);
 
@@ -160,9 +166,11 @@ class ClaudeFixer extends ChangeNotifier {
     return ClaudeFixSetup._read(assistant, raw ?? '');
   }
 
-  Future<void> keep(String seed, ClaudeFixSetup s) async {
+  Future<void> keep(String seed, ClaudeFixSetup s) => _save(seed, s._saved);
+
+  Future<void> _save(String seed, String raw) async {
     try {
-      await store.write(_name(seed), jsonEncode(s.toJson()));
+      await store.write(_name(seed), raw);
     } catch (_) {}
     notifyListeners();
   }
@@ -215,31 +223,31 @@ class ClaudeFixer extends ChangeNotifier {
       return true;
     }
     final s = await setupFor(c.seed);
-    final plan = decide(jsonEncode(s.toJson()));
+    final plan = decide(s._saved);
     if (plan.action == 'off') {
       await say('Fixes from chat are off on $where. Its owner can turn them on there, in Circle settings › Plugins › $_who › Fixes from chat.');
       return true;
     }
     if (plan.action == 'space') {
-      final named = c.spaces.where((x) => x.seed == s.space).firstOrNull?.name;
+      final named = c.space(s.space)?.name;
       await say('I take fixes in ${named == null ? 'another space' : '#$named'} only.');
       return true;
     }
     if (plan.action == 'ask') {
-      await keep(c.seed, ClaudeFixSetup.fromJson(jsonDecode(plan.setup!)));
+      await _save(c.seed, plan.setup!);
       await say(
         'Only the circle\'s owner can ask me to change Uplink\'s code. If this is one of your own devices, allow it on $where, in Circle settings › Plugins › $_who › Fixes from chat.',
       );
       return true;
     }
-    if (plan.action == 'stop' || plan.action == 'idle') {
-      final now = _now;
-      if (now == null) {
-        await say('I\'m not working on anything.');
-      } else {
-        now.kill();
-        await say(now.branch == 'main' ? 'Stopping ${now.what}.' : 'Stopping. What I did so far is on `${now.branch}`.');
-      }
+    if (plan.action == 'idle') {
+      await say("I'm not working on anything.");
+      return true;
+    }
+    if (plan.action == 'stop') {
+      final now = _now!;
+      now.kill();
+      await say(now.branch == 'main' ? 'Stopping ${now.what}.' : 'Stopping. What I did so far is on `${now.branch}`.');
       return true;
     }
     if (plan.action == 'busy') {
@@ -335,7 +343,7 @@ class ClaudeFixer extends ChangeNotifier {
       request: request,
       who: assistant.who,
       repo: setup.repo,
-      home: PlatformInfo.environment['HOME'] ?? PlatformInfo.environment['USERPROFILE'] ?? '',
+      home: _environment.home,
       message: message?.id ?? '',
       asked: asked,
       quote: message?.reply?.text,
@@ -570,7 +578,7 @@ class ClaudeFixer extends ChangeNotifier {
     for (final p in core.circleFixPrograms(PlatformInfo.environment['HOME'] ?? '')) {
       if (await File(p).exists()) return _claude = p;
     }
-    return _claude = 'claude';
+    return _claude = _environment.program;
   }
 
   /// The person's own PATH, from their login shell, so claude finds flutter, dart and git as in their terminal.
@@ -578,8 +586,8 @@ class ClaudeFixer extends ChangeNotifier {
   static Future<String> _shellPath() async {
     if (_path != null) return _path!;
     try {
-      final shell = PlatformInfo.environment['SHELL'] ?? '/bin/zsh';
-      final r = await Process.run(shell, ['-lic', 'printf "__PATH__%s" "\$PATH"']).timeout(const Duration(seconds: 10));
+      final shell = _environment.shell;
+      final r = await Process.run(shell, ['-lic', 'printf "__PATH__%s" "\$PATH"']).timeout(Duration(milliseconds: _environment.wait));
       return _path = core.circleFixPath('${r.stdout}', PlatformInfo.environment['PATH']);
     } catch (_) {
       return _path = core.circleFixPath('', PlatformInfo.environment['PATH']);
@@ -643,7 +651,7 @@ class _CircleShell extends ClaudeShell {
     _kill = job.kill;
     try {
       final r = await job.done;
-      return (code: r.code, out: '${r.out}\n${r.err}'.trim());
+      return (code: r.code, out: core.circleFixOutput(r.out, r.err));
     } finally {
       _kill = null;
     }

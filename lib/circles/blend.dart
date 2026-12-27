@@ -87,7 +87,7 @@ class BlendCircle {
   final String to;
 
   String get id => blendIdOf(secret);
-  bool get pending => joined == 0;
+  bool get pending => core.blendPending(joined);
 
   /// Whether nobody took the invite up in [blendInviteLasts], at [now] (ms).
   bool lapsed(int now) => core.blendInviteAge(made: made, joined: joined, now: now).lapsed;
@@ -142,7 +142,10 @@ class BlendHost {
   int get room => core.blendRoomLeft(circles.length);
   bool get roomForMore => room > 0;
 
-  BlendCircle? byId(String id) => circles.where((c) => c.id == id).firstOrNull;
+  BlendCircle? byId(String id) {
+    final i = core.blendSeatAt(id, [for (final c in circles) c.secret]);
+    return i == null ? null : circles[i];
+  }
 
   Map<String, Object> toJson() => _record(core.blendHomeWrite((epoch: epoch, key: key, circles: _rows)));
 
@@ -305,16 +308,17 @@ class BlendOffer {
 
   static BlendOffer? fromJson(Object? j) {
     final it = core.blendWaitingRead(jsonEncode(j));
-    return it == null
-        ? null
-        : BlendOffer(
-            link: it.link,
-            invite: BlendInvite.of(it.invite)!,
-            from: it.from,
-            at: DateTime.fromMillisecondsSinceEpoch(it.at),
-            later: it.later,
-          );
+    return it == null ? null : BlendOffer.of(it);
   }
+
+  BlendOffer.of(core.BlendWaiting it, {bool fresh = false}) : this(
+    link: it.link,
+    invite: BlendInvite.of(it.invite)!,
+    from: it.from,
+    at: DateTime.fromMillisecondsSinceEpoch(it.at),
+    later: it.later,
+    fresh: fresh,
+  );
 }
 
 /// The circle someone speaks from in a blend: its place ([blendHostId] or a guest's id), and its name and colour as
@@ -399,29 +403,32 @@ class BlendRoster {
   final String raw;
   final String? by, byKey, grant, sig;
 
-  BlendMember? member(String id) => members.where((m) => m.id == id).firstOrNull;
+  BlendMember? member(String id) {
+    final i = core.blendRow(id, [for (final m in members) m.id]);
+    return i == null ? null : members[i];
+  }
   BlendMember get host => members.first;
 
   Map<String, Object?> toJson() => jsonDecode(core.blendRosterWrite(raw: raw, by: by, key: byKey, grant: grant, sig: sig));
 
   static BlendRoster? fromJson(Object? j) {
     final it = core.blendRosterRead(jsonEncode(j));
-    return it == null
-        ? null
-        : BlendRoster(
-            seed: it.seed,
-            epoch: it.epoch,
-            at: it.at,
-            members: it.members.map(BlendMember.of).toList(),
-            boxes: {for (final box in it.boxes) box.id: box.sealed},
-            raw: it.raw,
-            by: it.by,
-            byKey: it.key,
-            grant: it.grant,
-            sig: it.sig,
-            version: it.version,
-          );
+    return it == null ? null : BlendRoster.of(it);
   }
+
+  BlendRoster.of(core.BlendListRow it) : this(
+    seed: it.seed,
+    epoch: it.epoch,
+    at: it.at,
+    members: it.members.map(BlendMember.of).toList(),
+    boxes: {for (final box in it.boxes) box.id: box.sealed},
+    raw: it.raw,
+    by: it.by,
+    byKey: it.key,
+    grant: it.grant,
+    sig: it.sig,
+    version: it.version,
+  );
 }
 
 /// The keys this device holds for each blend it is in, by the space's seed and the key's number: what a blend's chat
@@ -481,7 +488,7 @@ class BlendKeys {
     int epoch = 0,
     List<int> key = const [],
     bool settle = false,
-    Object? incoming,
+    String? incoming,
     Map<String, int>? learned,
   }) {
     final changes = core.blendEditKeys((
@@ -492,17 +499,15 @@ class BlendKeys {
       key: _bytes(key),
       settle: settle,
       now: clock(),
-      incoming: jsonEncode(incoming),
+      incoming: incoming,
       learned: learned == null
           ? [for (final row in _rows.values) (seed: row.seed, at: row.newestAt)]
           : [for (final e in learned.entries) (seed: e.key, at: e.value)],
     ));
     _text = changes.text;
     _rows = {for (final row in changes.rows) row.seed: row};
-    if (changes.changed) {
-      if (edit == core.BlendEdit.settled) onSettled?.call(seed);
-      onChange?.call();
-    }
+    if (changes.settled) onSettled?.call(seed);
+    if (changes.changed) onChange?.call();
     changes.replaced.forEach(_replaced.add);
     changes.taken.forEach(_taken.add);
     return changes.changed;
@@ -511,7 +516,8 @@ class BlendKeys {
   bool settled(String seed) => _edit(core.BlendEdit.settled, seed);
   bool take(String seed, int epoch, List<int> key, {bool settle = false}) => _edit(core.BlendEdit.take, seed, epoch: epoch, key: key, settle: settle);
   void forget(String seed) => _edit(core.BlendEdit.forget, seed);
-  void show(Object? data, Map<String, int> learned) => _edit(core.BlendEdit.show, '', incoming: data, learned: learned);
+  void show(Object? data, Map<String, int> learned) => showText(jsonEncode(data), learned);
+  void showText(String data, Map<String, int> learned) => _edit(core.BlendEdit.show, '', incoming: data, learned: learned);
 
   static const _purposes = {
     'space': core.CirclePurpose.space,
@@ -541,7 +547,7 @@ class BlendKeys {
       core.blendEpochStale(kept: _of(seed), seed: seed, epoch: epoch, now: clock(), newestAt: _rows[seed]?.newestAt ?? 0);
 
   Map<String, Object> toJson() => _record(_text);
-  void load(Object? j) => _edit(core.BlendEdit.load, '', incoming: j);
+  void load(Object? j) => _edit(core.BlendEdit.load, '', incoming: jsonEncode(j));
   void clear() {
     _rows = const {};
     _text = '{}';

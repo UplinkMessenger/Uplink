@@ -55,7 +55,6 @@ class McpImageClient {
   McpImageClient(this.provider, this._token, {this.bridge, http.Client? client, this.pollInterval}) : _http = client ?? http.Client();
 
   final McpImageProvider provider;
-  static int get _limit => imageLimits.maxBytes;
   final McpImageTools? bridge;
   final String _token;
   final http.Client _http;
@@ -74,22 +73,23 @@ class McpImageClient {
     if (_closed.isCompleted) throw McpImageProblem.expired;
   }
 
-  static void _checkResponse(http.StreamedResponse r) {
-    if (core.pictureRefusal(r.statusCode) case final problem?) throw McpImageProblem.values.byName(problem.name);
-    if ((r.contentLength ?? 0) > _limit) throw McpImageProblem.invalid;
+  static core.PictureResponse _checkResponse(http.StreamedResponse r) {
+    final response = core.pictureResponse(
+      status: r.statusCode,
+      length: r.contentLength,
+      headers: [for (final e in r.headers.entries) (key: e.key, value: e.value)],
+    );
+    if (response.problem case final problem?) throw McpImageProblem.values.byName(problem.name);
+    return response;
   }
 
   static Stream<List<int>> _bounded(http.StreamedResponse r) async* {
     var size = 0;
     await for (final part in r.stream) {
-      size += part.length;
-      if (size > _limit) throw McpImageProblem.invalid;
+      size = core.pictureCount(size, part.length) ?? (throw McpImageProblem.invalid);
       yield part;
     }
   }
-
-  static String? _header(http.StreamedResponse response, String name) =>
-      response.headers[name] ?? response.headers.entries.where((e) => e.key.toLowerCase() == name).firstOrNull?.value;
 
   Future<core.PictureStep> _post(core.Core running, int id, core.PictureStep step) async {
     final headers = step.headers;
@@ -99,7 +99,7 @@ class McpImageClient {
       ..body = step.text;
     final response = await _http.send(req).timeout(Duration(seconds: imageLimits.post));
     _check();
-    _checkResponse(response);
+    final result = _checkResponse(response);
     if (step.action == core.PictureAction.notify) {
       await _bounded(response).drain<void>().timeout(Duration(seconds: imageLimits.chunk));
       return running.pictureNext(id, '{}');
@@ -108,8 +108,8 @@ class McpImageClient {
     Future<core.PictureStep> read() async {
       Future<core.PictureStep?> part(Uint8List bytes, bool done) => running.pictureRead(
         id: id,
-        contentType: _header(response, 'content-type') ?? '',
-        session: _header(response, 'mcp-session-id'),
+        contentType: result.contentType,
+        session: result.session,
         bytes: bytes,
         done: done,
       );
@@ -131,11 +131,15 @@ class McpImageClient {
 
   Future<Uint8List?> _run(McpImageKind? kind, String prompt) => AppCore.use((app) async {
     _check();
-    if (bridge case final backend?) {
-      _tools ??= jsonEncode(await backend.discover());
-      _check();
-    } else if (!core.pictureToken(_token)) {
-      throw McpImageProblem.auth;
+    switch (core.pictureTransport(bridge: bridge != null, known: _tools != null, token: _token)) {
+      case core.PictureTransport.discover:
+        _tools = jsonEncode(await bridge!.discover());
+        _check();
+      case core.PictureTransport.auth:
+        throw McpImageProblem.auth;
+      case core.PictureTransport.direct:
+      case core.PictureTransport.known:
+        break;
     }
     final running = app.running, id = provider.open();
     try {
@@ -182,7 +186,7 @@ class McpImageClient {
 /// Decode once, bound the pixel count before allocating a frame, and strip
 /// metadata. The bytes previewed are exactly the PNG attached to the chat.
 Future<Uint8List> normalizeImage(Uint8List bytes, McpImageKind kind) async {
-  if (bytes.isEmpty || bytes.length > imageLimits.maxBytes) throw McpImageProblem.invalid;
+  if (!core.pictureImageFits(bytes.length)) throw McpImageProblem.invalid;
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {
     final info = await ui.ImageDescriptor.encoded(buffer);
@@ -201,7 +205,7 @@ Future<Uint8List> normalizeImage(Uint8List bytes, McpImageKind kind) async {
             }
           }
           final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-          if (png == null || png.lengthInBytes > imageLimits.maxBytes) throw McpImageProblem.invalid;
+          if (png == null || core.pictureCount(0, png.lengthInBytes) == null) throw McpImageProblem.invalid;
           return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
         } finally {
           frame.image.dispose();

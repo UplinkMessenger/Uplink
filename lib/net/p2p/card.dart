@@ -92,7 +92,17 @@ class DeviceCard {
   /// milliseconds that would otherwise be done for every card held at every start.
   static DeviceCard? fromJson(Object? j, {required int now, bool known = false}) {
     try {
-      final card = rust.directCard(raw: jsonEncode(j), now: now, known: known);
+      return _read(jsonEncode(j), now, known);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static DeviceCard? kept(String raw, int now) => _read(raw, now, true);
+
+  static DeviceCard? _read(String raw, int now, bool known) {
+    try {
+      final card = rust.directCard(raw: raw, now: now, known: known);
       assert(() {
         if (!known) debugCardChecked?.call(card != null);
         return true;

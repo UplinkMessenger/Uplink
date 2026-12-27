@@ -56,24 +56,17 @@ class LiveChat {
     if (circle == null || space == null) return null;
     final chat = LiveChat._(room, circle, manager, now ?? DateTime.now().millisecondsSinceEpoch);
     final me = room.me, buddies = Buddies.instance;
-    final present = {...room.present.keys, ...manager.presentIn(circle)};
-    final friends = [for (final b in buddies.roomFriends) b.id];
-    final speaking = !channel.hasVoice
-        ? <String>[]
-        : chat.inCall
-        ? [me, ...Voice.instance.session!.members.keys]
-        : Voice.instance.inChannel(channel);
     final seen = manager.seenIn(circle);
-    final ids = {me, ...present, ...speaking};
+    final observed = <String>[];
     final lines = <rust.LiveLine>[];
     final polls = <rust.LivePoll>[];
     final slow = manager.slowModeFor(channel);
     final window = rust.liveWindow(chat.now, slow);
     for (final m in room.messages.reversed) {
       if (lines.length >= window.atLeast && m.at <= window.since) break;
-      ids.add(m.from);
+      observed.add(m.from);
       for (final mention in m.mentions) {
-        ids.add(mention.id);
+        observed.add(mention.id);
       }
       lines.add((
         id: m.id,
@@ -91,23 +84,35 @@ class LiveChat {
     }
     for (final m in room.gatheringPolls(chat.now)) {
       final votes = room.votesOn(m);
-      ids.add(m.from);
-      ids.addAll(votes.map((it) => it.voter));
+      observed.add(m.from);
+      observed.addAll(votes.map((it) => it.voter));
       polls.add((id: m.id, author: m.from, at: m.at, held: room.heldOwn.contains(m.id), thread: m.thread != null, poll: m.poll!.asked, votes: votes));
       chat._messages[m.id] = m;
     }
+    final attendees = rust.liveAttendees((
+      me: me,
+      voice: channel.hasVoice,
+      inCall: chat.inCall,
+      here: room.present.keys.toList(),
+      nearby: manager.presentIn(circle).toList(),
+      members: chat.inCall ? Voice.instance.session!.members.keys.toList() : Voice.instance.inChannel(channel),
+      mentioned: observed,
+    ));
     final people = <rust.LivePerson>[];
-    for (final id in ids) {
+    for (final id in attendees.ids) {
       final who = manager.sameAs(id), buddy = buddies.byId(id);
       final perms = circle.manifest.permsIn(who, channel.seed);
-      final username = who == manager.sameAs(me) ? room.username ?? Me.instance.username : buddies.byId(who)?.username ?? room.usernames[who];
-      if (who == manager.sameAs(me)) chat._mine.add(id);
+      final knownAs = room.usernames[id] ?? buddy?.username;
       people.add((
         id: id,
         movedTo: who,
-        username: username ?? '',
+        buddyUsername: buddies.byId(who)?.username,
+        roomUsername: room.usernames[who],
         out: manager.isOut(circle, id),
-        blocked: chat._blocked(id),
+        knownAs: knownAs,
+        blocked: buddies.isBlocked(id),
+        blockedNow: buddies.isBlocked(who),
+        blockedName: knownAs != null && buddies.blockedFor(knownAs) != null,
         banned: room.roster.banned.contains(id),
         write: perms.contains(CirclePerm.write),
         chat: room.roster.can(who, Perm.chat),
@@ -117,8 +122,8 @@ class LiveChat {
         mayInvite: room.roster.can(id, Perm.invite),
         silenced: Voice.instance.silenced(id),
         guest: room.present[id]?.guest == true,
-        friend: buddy != null,
-        unavailable: buddy != null && (buddy.state != 'yes' || buddies.beyond(buddy)),
+        friendState: buddy?.state,
+        beyond: buddy != null && buddies.beyond(buddy),
         presentName: room.present[id]?.name ?? '',
         seenName: seen[id] ?? '',
         friendName: buddy?.username ?? '',
@@ -127,11 +132,16 @@ class LiveChat {
     final view = rust.liveChat((
       space: (
         joined: true,
-        blend: channel.blend || circle.channelOf(space).blend,
+        meNow: manager.sameAs(me),
+        username: room.username,
+        account: Me.instance.username,
+        channelBlend: channel.blend,
+        channelWeb: channel.webOpen,
+        blend: circle.channelOf(space).blend,
         kindMatches: space.kind == channel.kind,
         odd: space.isOdd,
         files: channel.kind == SpaceKind.files,
-        web: space.webOpen || channel.webOpen,
+        web: space.webOpen,
         texted: space.extra['sms'] != null,
         paid: circle.manifest.asksPay,
         readOnly: manager.isReadOnly(channel),
@@ -149,9 +159,9 @@ class LiveChat {
       ),
       now: chat.now,
       people: people,
-      present: present.toList(),
-      friends: friends,
-      speaking: speaking,
+      present: attendees.present,
+      friends: [for (final b in buddies.roomFriends) b.id],
+      speaking: attendees.speaking,
       lines: lines.reversed.toList(),
       polls: polls,
     ));
@@ -161,26 +171,17 @@ class LiveChat {
   }
 
   final _messages = <String, HangoutMessage>{};
-  final _mine = <String>{};
   late final rust.LiveChatView _view;
   bool get connected => _view.connected;
   bool get snoozed => Snoozed.instance.hides(Snoozed.space(channel.room));
   bool get inCall => Voice.instance.session?.channel.room == channel.room;
-  bool _blocked(String id) {
-    final b = Buddies.instance;
-    final username = room.usernames[id] ?? b.byId(id)?.username;
-    return b.isBlocked(id) || b.isBlocked(circles.sameAs(id)) || (username != null && username.isNotEmpty && b.blockedFor(username) != null);
-  }
-
   bool eligible(String id) => _view.eligible.contains(id);
   bool get mayInvite => _view.mayInvite;
   bool get waiting => _view.waiting;
   String name(String id) {
-    if (_mine.contains(id)) return 'You';
-    final present = room.present[id]?.name;
-    if (present != null && present.isNotEmpty) return present;
-    final said = room.messages.reversed.where((m) => m.from == id && m.name.isNotEmpty).firstOrNull;
-    return said?.name ?? Voice.instance.nameOf(id);
+    final label = rust.liveName(id: id, mine: _view.mine.contains(id), present: room.present[id]?.name, past: const []);
+    if (label != null) return label;
+    return rust.liveName(id: id, mine: false, past: [for (final m in room.messages) (id: m.from, name: m.name)]) ?? Voice.instance.nameOf(id);
   }
 
   List<String> get voice => _view.voice;

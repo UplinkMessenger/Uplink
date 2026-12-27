@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -44,10 +43,11 @@ abstract class P2p extends ChangeNotifier {
       for (final name in names) {
         // Avoid creating entries on a device that never ran Direct. An unreadable
         // key can still exist, so a read error must not suppress the erase.
+        bool? empty;
         try {
-          if ((await store.read(name) ?? '').isEmpty) continue;
+          empty = (await store.read(name) ?? '').isEmpty;
         } catch (_) {}
-        await store.write(name, '');
+        if (rust.directErase(empty)) await store.write(name, '');
       }
     }
   }
@@ -63,13 +63,14 @@ class DirectNode extends P2p {
       _plain = plain {
     carrier = P2pCarrier(this);
     _opened = node.opened.listen((s) {
-      if (s.channel != P2pChannel.packets) return;
-      if (_host == null || _gone) {
-        s.close().ignore();
-        return;
+      switch (rust.directIncoming(s.channel, _attached)) {
+        case rust.DirectIncoming.ignore:
+          return;
+        case rust.DirectIncoming.close:
+          s.close().ignore();
+        case rust.DirectIncoming.accept:
+          _core.directOpened(generation: generation, line: register(s), node: s.nodeId).ignore();
       }
-      final line = register(s);
-      _core.directOpened(generation: generation, line: line, node: s.nodeId).ignore();
     }, onError: (Object _) {});
     _paths = node.paths.listen((_) {
       if (!_gone) notifyListeners();
@@ -91,15 +92,17 @@ class DirectNode extends P2p {
   rust.Core get _core => _host!.running;
   rust.CorePart? _part;
   rust.DirectNow? _now;
-  bool _gone = false, _wanted = false, _away = false, _invisible = false;
+  bool _gone = false;
+  bool get _attached => !_gone && _host != null;
+  rust.DirectMode _mode = rust.directMode();
   String get me => signer.id;
   bool get loaded => _now?.loaded ?? false;
   @override
   bool get on => _now?.on ?? false;
-  bool get inUse => !_away;
+  bool get inUse => !_mode.away;
   bool get failed => _now?.failed ?? false;
   @override
-  String? get nodeId => loaded ? _now!.node : null;
+  String? get nodeId => _now?.visibleNode;
   String? get problem => node.problem;
   @override
   List<String> get helpers => _now?.helpers ?? const [];
@@ -115,10 +118,7 @@ class DirectNode extends P2p {
   bool reaches(String account) => _now?.reachable.contains(account) ?? false;
   final _kept = <String, String>{};
   @visibleForTesting
-  DeviceCard? get card {
-    final raw = _kept[P2p.cardName];
-    return raw == null || raw.isEmpty ? null : DeviceCard.fromJson(jsonDecode(raw), now: DateTime.now().millisecondsSinceEpoch, known: true);
-  }
+  DeviceCard? get card => DeviceCard.kept(_kept[P2p.cardName] ?? '', DateTime.now().millisecondsSinceEpoch);
 
   @visibleForTesting
   Map<String, String> get keptForTest => Map.unmodifiable(_kept);
@@ -131,8 +131,8 @@ class DirectNode extends P2p {
   final streams = <int, P2pStream>{};
   final _listening = <int, StreamSubscription<Uint8List>>{};
   int register(P2pStream stream) {
-    if (_serial >= 0xffffffff) _serial = 0;
-    streams[++_serial] = stream;
+    _serial = rust.directHandle(_serial);
+    streams[_serial] = stream;
     return _serial;
   }
 
@@ -169,11 +169,11 @@ class DirectNode extends P2p {
   }
 
   void whereChanged() {
-    if (!_gone && _host != null) _core.directHere(generation, node.whereabouts.value?.wire ?? 'null').ignore();
+    if (_attached) _core.directHere(generation, node.whereabouts.value?.wire ?? 'null').ignore();
   }
 
   void _changed() {
-    if (!_gone && _host != null && node.state.value == P2pState.down) _core.directDown(generation).ignore();
+    if (_attached && node.state.value == P2pState.down) _core.directDown(generation).ignore();
   }
 
   void attach(Switchboard board) {
@@ -184,19 +184,7 @@ class DirectNode extends P2p {
       final was = _now;
       _now = v;
       carrier.restate();
-      if (was == null ||
-          was.loaded != v.loaded ||
-          was.on != v.on ||
-          was.up != v.up ||
-          was.failed != v.failed ||
-          was.node != v.node ||
-          was.helpersOnly != v.helpersOnly ||
-          was.friendDevices != v.friendDevices ||
-          was.ownDevices != v.ownDevices ||
-          !listEquals(was.helpers, v.helpers) ||
-          !listEquals(was.links, v.links)) {
-        notifyListeners();
-      }
+      if (rust.directRedraw(was, v)) notifyListeners();
     });
   }
 
@@ -205,12 +193,12 @@ class DirectNode extends P2p {
     _reading = null;
   });
   Future<bool> _read() async {
-    if (_gone || _host == null) return false;
+    if (!_attached) return false;
     if (loaded) return true;
     try {
       final key = await _secrets.read(P2p.keyName) ?? '';
       final places = await _secrets.read(P2p.whereName) ?? '';
-      for (final k in [...P2p.keptNames, P2p.helpersOnlyName]) {
+      for (final k in rust.directRules().read) {
         _kept[k] = await _plain.read(k) ?? '';
       }
       if (_gone) return false;
@@ -236,9 +224,9 @@ class DirectNode extends P2p {
               secret: key,
               places: places,
               computer: computer,
-              wanted: _wanted,
-              invisible: _invisible,
-              away: _away,
+              wanted: _mode.wanted,
+              invisible: _mode.invisible,
+              away: _mode.away,
             )).ignore();
           },
         ),
@@ -251,30 +239,20 @@ class DirectNode extends P2p {
   }
 
   Future<void> refresh() async {
-    if (!_gone && _host != null) await _core.directRefresh();
+    if (_attached) await _core.directRefresh();
   }
 
-  void setMode(String mode) {
-    _invisible = mode == 'invisible';
-    _apply();
-  }
+  void setMode(String mode) => _apply(mode: mode);
+  void setAway(bool value) => _apply(away: value);
+  void setOn(bool value) => _apply(wanted: value);
 
-  void setAway(bool value) {
-    _away = value;
-    _apply();
-  }
-
-  void setOn(bool value) {
-    _wanted = value;
-    _apply();
-  }
-
-  void _apply() {
-    if (!_gone && _host != null) _core.directSet(wanted: _wanted, invisible: _invisible, away: _away).ignore();
+  void _apply({String? mode, bool? away, bool? wanted}) {
+    _mode = rust.directMode(previous: _mode, wanted: wanted, mode: mode, away: away);
+    if (_attached) _core.directSet(wanted: _mode.wanted, invisible: _mode.invisible, away: _mode.away).ignore();
   }
 
   void setHelpers(List<String> helpers) {
-    if (!_gone && _host != null) _core.directHelpers(helpers).ignore();
+    if (_attached) _core.directHelpers(helpers).ignore();
   }
 
   void networkChanged() => _core.directChanged().ignore();
@@ -282,20 +260,32 @@ class DirectNode extends P2p {
   Future<void> setHelpersOnly(bool only) => _core.directHelpersOnly(only);
   @override
   void busy(bool yes) {
-    if (!_gone && _host != null) _core.directBusy(yes).ignore();
+    if (_attached) _core.directBusy(yes).ignore();
   }
 
   @override
   Future<void> up() async {
-    if (!loaded) await tryLoad();
-    if (!on) throw P2pError('Direct is off');
-    await _core.directNeeded();
-    if (_now?.up == true) return;
-    final started = await _core
-        .directNow()
-        .firstWhere((it) => rust.directSettled(up: it.up, failed: it.failed, on: it.on))
-        .timeout(Duration(milliseconds: rust.directRules().waitMs));
-    if (!started.up) throw P2pError(node.problem ?? 'Direct could not start');
+    var step = rust.directStep(_now, null);
+    while (true) {
+      switch (step) {
+        case rust.DirectStep.read:
+          await tryLoad();
+        case rust.DirectStep.need:
+          await _core.directNeeded();
+        case rust.DirectStep.waiting:
+          final state = await _core.directNow().firstWhere((it) => rust.directSettled(up: it.up, failed: it.failed, on: it.on))
+              .timeout(Duration(milliseconds: rust.directRules().waitMs));
+          step = rust.directStep(state, step);
+          continue;
+        case rust.DirectStep.off:
+          throw P2pError('Direct is off');
+        case rust.DirectStep.failed:
+          throw P2pError(node.problem ?? 'Direct could not start');
+        case rust.DirectStep.ready:
+          return;
+      }
+      step = rust.directStep(_now, step);
+    }
   }
 
   Future<void> wipe() async {

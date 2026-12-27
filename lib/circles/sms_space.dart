@@ -100,7 +100,7 @@ class SmsSpaces extends ChangeNotifier {
   static final SmsSpaces instance = SmsSpaces._();
   AppState? _app;
   StreamSubscription<int>? _sub;
-  final Set<String> _held = {};
+  final _rooms = <String, HangoutRoom>{};
   String? get me => Circles.instance.signer?.id;
   rust.Core? _core;
   rust.CorePart? _part;
@@ -134,25 +134,34 @@ class SmsSpaces extends ChangeNotifier {
     _core = null;
     _part = null;
     _app = null;
-    _held.clear();
+    _setRooms(const []);
     _threads.clear();
     _asked.clear();
     _answered.clear();
   }
 
   List<VoiceChannel> get mine {
-    final id = me;
-    if (id == null) return const [];
-    return [
-      for (final c in Circles.instance.all)
-        for (final s in c.spaces)
-          if (smsTexterOf(s) == id) c.channelOf(s),
-    ];
+    final rows = [for (final c in Circles.instance.all) for (final s in c.spaces) (c, s)];
+    final mine = rust.spaceTextMine(me, [for (final (_, s) in rows) (seed: s.seed, texter: smsTexterOf(s))]);
+    return [for (final i in mine) rows[i].$1.channelOf(rows[i].$2)];
   }
 
   void _hold() {
-    for (final c in mine) {
-      if (_held.add(c.seed)) unawaited(Voice.instance.hold(c));
+    if (_core != null) _setRooms(mine);
+  }
+
+  void _setRooms(List<VoiceChannel> channels) {
+    final plan = rust.spaceTextHold(_rooms.keys.toList(), [for (final c in channels) c.seed]);
+    for (final seed in plan.release) {
+      final room = _rooms.remove(seed)!;
+      unawaited(Voice.instance.release(room.channel));
+    }
+    for (final index in plan.open) {
+      final c = channels[index];
+      final room = Voice.instance.hangoutFor(c);
+      if (room == null) continue;
+      _rooms[c.seed] = room;
+      unawaited(Voice.instance.hold(c));
     }
   }
 
@@ -162,7 +171,10 @@ class SmsSpaces extends ChangeNotifier {
     return (seed: c.seed, name: c.name, circle: circle?.name, me: id ?? me ?? '', texter: s == null ? null : smsTexterOf(s));
   }
 
-  rust.TextRoster _list(String seed) => rust.spaceTextPeople(_app?.choice('sms_space_$seed', '[]') ?? '[]', _app?.choice('sms_space_stopped_$seed', '[]') ?? '[]');
+  rust.TextRoster _list(String seed) {
+    final keys = rust.spaceTextKeys(seed);
+    return rust.spaceTextPeople(_app?.choice(keys.people, '[]') ?? '[]', _app?.choice(keys.stopped, '[]') ?? '[]');
+  }
   List<TextedPerson> people(String seed) => _list(seed).people.map(_person).toList();
   Set<String> stopped(String seed) => _list(seed).stopped.toSet();
 
@@ -188,7 +200,11 @@ class SmsSpaces extends ChangeNotifier {
   @visibleForTesting
   Set<String> askedIn(String seed) => _asked.putIfAbsent(seed, () => {});
   @visibleForTesting
-  bool takesAnswer(String seed, String member) => askedIn(seed).contains(member) && _answered.putIfAbsent(seed, () => {}).add(member);
+  bool takesAnswer(String seed, String member) {
+    final answered = _answered.putIfAbsent(seed, () => {});
+    if (!rust.spaceTextCanTake(askedIn(seed).contains(member), answered.contains(member))) return false;
+    return answered.add(member);
+  }
   @visibleForTesting
   static List<TextedPerson>? makeRoomFor(List<TextedPerson> list, Set<String> stopped, String member, String number) => rust
       .spaceTextRoom(

@@ -31,16 +31,27 @@ class RelayOffers {
   final ValueNotifier<String?> switching = ValueNotifier(null);
   Future<void> _changes = Future.value();
 
+  Circle? _circle(String room) {
+    final rows = circles.all;
+    final i = core.circleRelayFind(room, rows.map(roomHashOf).toList());
+    return i == null ? null : rows[i];
+  }
+
+  core.CircleRelayTargets _targets(List<Circle> rows, Set<String> chosen) => core.circleRelayTargets(
+    [for (final c in rows) (room: roomHashOf(c), removed: circles.removed(c.seed))],
+    chosen.toList(),
+  );
+
   Future<String?> setLocalCircle(RelayHosting host, String room, bool enabled) {
     final change = _changes.then((_) async {
       switching.value = room;
       try {
-        final circle = circles.all.where((c) => roomHashOf(c) == room).firstOrNull;
+        final circle = _circle(room);
         final signer = circles.signer?.id;
         var wasOn = host.on;
         core.CircleOperationPlan next(core.CircleSwitch stage) => core.circleRelaySwitch(stage, (
           enabled: enabled, present: circle != null, signedIn: signer != null,
-          current: circles.signer?.id == signer && circle != null && circles.bySeed(circle.seed) != null,
+          current: core.circleRelayCurrent(saved: signer, signer: circles.signer?.id, member: circle != null && circles.bySeed(circle.seed) != null),
           away: host is SharedWithUplinkRelay && (host as SharedWithUplinkRelay).handedAway,
           on: host.on, wasOn: wasOn, empty: host.circlesChosen.isEmpty,
           failed: host.state == HostState.failed, circlesOnly: host.circlesOnly,
@@ -106,10 +117,8 @@ class RelayOffers {
     } else {
       return null;
     }
-    if (name == null) return null;
-    final v = core.circleRelayHub(via);
-    if (v == null) return null;
-    return GhostRelayAddress(relay: name, via: v);
+    final address = core.circleRelayAddress(name, via);
+    return address == null ? null : GhostRelayAddress(relay: address.relay, via: address.via);
   }
 
   /// What [host] offers the circle [room]: its share of the disk (the host's weights, evenly by default, everyone on
@@ -160,8 +169,8 @@ class RelayOffers {
     _known = circles.all;
     final host = _here?.call();
     if (host is! RelayHosting || host.circlesChosen.isEmpty) return;
-    for (final c in previous) {
-      if (!circles.removed(c.seed) || !host.circlesChosen.contains(roomHashOf(c))) continue;
+    for (final index in _targets(previous, host.circlesChosen).left) {
+      final c = previous[index];
       host.chooseCircle(roomHashOf(c), false, name: c.name);
       _stopIfUnused(host).ignore();
     }
@@ -246,24 +255,34 @@ class RelayOffers {
   Future<int> _syncNow(ManagedRelay host) async {
     final chosen = host.circlesChosen;
     if (host is RelayHosting) {
-      host.circleRooms({for (final c in circles.all) if (chosen.contains(roomHashOf(c))) roomHashOf(c): roomsOf(c)});
+      final rows = circles.all;
+      host.circleRooms({for (final i in _targets(rows, chosen).served) roomHashOf(rows[i]): roomsOf(rows[i])});
     }
     final a = addressOf(host);
     final me = circles.signer?.id;
-    if (a == null || host.limits == null || me == null) return 0;
+    if (!core.circleRelayReady(address: a != null, limits: host.limits != null, me: me)) return 0;
+    final address = a!;
     final relays = circles.relays;
-    final direct = host is RelayHosting ? GhostRelayAddress.parse(host.directUrl ?? '')?.node : null;
-    var done = 0;
+    final direct = host is RelayHosting ? host.directUrl : null;
+    final posted = <bool>[];
     for (final c in [...circles.all]) {
-      if (!relays.canPost(c)) continue;
-      final room = roomHashOf(c);
-      if (await relays.host(c, limitsFor(host, room), relay: a.relay, hub: a.via!, direct: direct, chosen: chosen.contains(room))) done++;
+      final next = core.circleRelayPost(
+        room: roomHashOf(c),
+        open: relays.canPost(c),
+        limits: host.limits?.record,
+        chosen: chosen.toList(),
+        sharing: host.circlesChosen.toList(),
+        direct: direct,
+      );
+      if (next == null) continue;
+      final limits = CircleRelayLimits(disk: next.disk, up: next.up, down: next.down, directWhenDown: next.direct != null);
+      posted.add(await relays.host(c, limits, relay: address.relay, hub: address.via!, direct: next.direct, chosen: next.chosen));
     }
     // The grants its circles signed for it, where the relay on this device reads them (stage 4): it shows them to the
     // official relay it stays linked to, which places those circles' Files chunks on it and counts its room in their
     // spaces' limits.
     final selected = core.circleHostGrants(
-      chosen: chosen.toList(), relay: a.relay, address: '$a', me: me, paid: host.limits!.storagePay,
+      chosen: chosen.toList(), relay: address.relay, address: '$address', me: me!, paid: host.limits!.storagePay,
       live: [
         for (final c in circles.all)
           for (final r in relays.liveOf(c))
@@ -273,10 +292,10 @@ class RelayOffers {
     final grants = [for (final text in selected.grants) jsonDecode(text) as Map<String, Object?>];
     // With them, where the host chose to be paid for the storage (docs/payments/circle-storage-pay.md), their keeper card: the
     // official relay pays the Stardust it counts for this relay to whoever it names.
-    final keeper = selected.keeper ? await circles.relays.keeperCard(a.relay, null) : null;
+    final keeper = selected.keeper ? await circles.relays.keeperCard(address.relay, null) : null;
     if (host is RelayHosting) await host.setGrants(grants, keeper: keeper);
     if (host is RemoteRelay) await host.setGrants(grants, keeper: keeper);
-    return done;
+    return core.circleRelayPosted(posted);
   }
 
   /// How the circle [room] stands with [host]: not offered yet, waiting for its owner or an admin, accepted, or
@@ -284,7 +303,7 @@ class RelayOffers {
   HostCircleState stateOf(ManagedRelay host, String room) {
     final a = addressOf(host);
     if (a == null) return HostCircleState.chosen;
-    final c = circles.all.where((c) => roomHashOf(c) == room).firstOrNull;
+    final c = _circle(room);
     if (c == null) return HostCircleState.chosen;
     final state = core.circleHostState(circles.relays.statusIn(c, a.relay), circles.relays.endedByModerator(c, a.relay));
     return HostCircleState.values.byName(state.name);
