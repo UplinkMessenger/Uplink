@@ -84,8 +84,11 @@ class TldrWeek extends ChangeNotifier {
   // InboxNetwork reuses each local list until its underlying setting changes.
   final _identities = <InboxNetwork, (String?, int?, Set<String>, Set<String>, Set<String>)>{};
   String _blocked = '';
-  int get total => chats.fold(0, (n, c) => n + c.card.count);
-  int get summarized => chats.fold(0, (n, c) => n + c.summarized);
+  core.RecapTally get _coverage => core.recapWeekTally([
+    for (final c in chats) (total: c.card.count, summarized: c.summarized),
+  ]);
+  int get total => _coverage.total;
+  int get summarized => _coverage.summarized;
   String _blockList() => Buddies.instance.blocked.map((b) => b.id).join(',');
   (String?, int?, Set<String>, Set<String>, Set<String>) _identity(InboxNetwork n) =>
       (n.account, n is AccountHelper ? n.accessEpoch : null, n.localList('blocked'), n.localList('deleted'), n.localList('archived'));
@@ -420,11 +423,8 @@ class _WeekSources {
             ),
           ]).firstOrNull;
           if (group == null) continue;
-          final lines = <TldrLine>[
-            for (final m in group.rows.map((i) => ordered[i]))
-              if (TldrDay._words(m) case final words when words.isNotEmpty)
-                  (at: m.date, who: m.outgoing ? 'You'.t : TldrDay._nameIn(m.address, c.people), mine: m.outgoing, text: words),
-          ];
+          final selected = group.rows.map((i) => ordered[i]).toList(growable: false);
+          final lines = [for (final row in TldrDay._phoneLines(c, selected)) row.line];
           if (lines.isEmpty) continue;
           add(
             WeekChat(
@@ -578,23 +578,8 @@ class _WeekSources {
         ),
       ]);
       for (final entry in groups) {
-        final rows = entry.rows.map((i) => messages[i]);
-        final lines = <TldrLine>[
-          for (final m in rows)
-            if (TldrDay._netWords(m) case final text when text.isNotEmpty)
-              (
-                at: m.date,
-                mine: m.mine,
-                who: m.mine
-                    ? 'You'.t
-                    : m.sender.isNotEmpty
-                    ? m.sender
-                    : c.group
-                    ? m.senderId
-                    : c.title,
-                text: text,
-              ),
-        ];
+        final rows = entry.rows.map((i) => messages[i]).toList(growable: false);
+        final lines = [for (final row in TldrDay._linkedLines(c, rows, weekly: true)) row.line];
         if (lines.isEmpty) continue;
         final root = entry.root;
         final title = root == null ? c.title : '${c.title} · ${'Thread'.t}';

@@ -44,7 +44,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   LinkCalls(this.link, this.store);
 
   final PhoneLink link;
-  late final Future<void> _texts = link.running.pairTexts(_prefs['read_waiting'] ?? '{}');
+  late Future<core.PairEpoch> _texts = link.running.pairMirrorStart(_prefs['read_waiting'] ?? '{}');
 
   final DeskStore store;
 
@@ -68,20 +68,22 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Asks the phone what it does. With no connection what is known stands; a phone that does not know the question
   /// does none. Where the answer has changed, the screens are told to draw again.
   Future<void> _askCaps() async {
-    String reply;
+    String? reply;
     try {
       reply = jsonEncode(await link.request('caps'));
     } on LinkDown {
-      return;
+      reply = null;
     } catch (_) {
       reply = 'null';
     }
-    final next = core.pairCapabilities(_caps.toList(), reply);
-    if (next != null) {
-      _caps = next.toSet();
-      // Bubbles drawn before the phone said it can translate were answered "unavailable": asked again now.
-      ShownStore.instance.askAll();
-      Sms.instance.changes.add(-1);
+    final change = core.pairCapabilityChange(_caps.toList(), reply);
+    if (change == null) return;
+    for (final effect in change.effects) {
+      switch (effect) {
+        case core.PairCapabilityEffect.assign: _caps = change.caps.toSet();
+        case core.PairCapabilityEffect.refresh: ShownStore.instance.askAll();
+        case core.PairCapabilityEffect.notify: Sms.instance.changes.add(-1);
+      }
     }
   }
 
@@ -100,40 +102,29 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// version in place beside this one, and installing it is a restart.
   Map<String, Object?> updateState() {
     final u = _updates;
-    final here = u?.installed;
-    if (u == null || here == null) return {'phase': 'disabled', 'current': link.app};
-    final view = core.pairUpdateView(u.phase.name, u.progress);
-    return {
-      'phase': view.phase,
-      'current': here.version,
-      'available': u.release?.version,
-      'progress': view.progress,
-      'error': u.problem,
-      'auto': true,
-      'canInstall': view.canInstall,
-      'source': u.feed.host,
-    };
+    return jsonDecode(core.pairUpdateSnapshot((
+      app: link.app, installed: u?.installed?.version, phase: u?.phase.name, progress: u?.progress,
+      available: u?.release?.version, error: u?.problem, source: u?.feed.host,
+    ))) as Map<String, dynamic>;
   }
 
   // The core owns the mirror. Only active requests, disk handles and a diagnostic
   // snapshot of resident ids remain here.
   static const residentThreads = 2 * ahead;
   final _resident = <int>{};
-  final _readers = <int, int>{};
-  int? _openThread;
 
   @visibleForTesting
   Set<int> get residentForTest => _resident.toSet();
 
   void _trimMessages() => unawaited(_trim());
 
-  Future<void> _trim() async {
-    final gen = _cacheGen;
-    await _texts;
-    if (gen != _cacheGen) return;
-    final busy = <int>{?_openThread, ..._reading.keys, ..._readers.keys};
-    final gone = await link.running.pairTrim(busy: busy.toList(), constrained: MemoryPolicy.constrained.value);
-    if (gen == _cacheGen) _resident.removeAll(gone);
+  Future<void> _trim({Future<core.PairEpoch>? mirror, int? release, core.PairCacheStamp? saved}) async {
+    final current = mirror ?? _texts;
+    final gone = await link.running.pairMirrorTrim(
+      epoch: await current, release: release, saved: saved,
+      pending: _reading.keys.toList(), constrained: MemoryPolicy.constrained.value,
+    );
+    if (identical(current, _texts)) _resident.removeAll(gone);
   }
 
   /// What is kept on this computer's disk, sealed with a key made from the pairing's (cache.dart).
@@ -156,8 +147,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   Future<void>? _listReading;
   Future<void>? _listDisk;
   Timer? _listSaving;
-  bool _fetchingAhead = false;
-  int _cacheGen = 0;
+  Future<core.PairEpoch>? _fetchingAhead;
 
   /// Whether two answers of the phone's say the same, compared structurally without serializing to JSON strings.
   /// Shared unchanged elements (such as the kept tail after [merged]) short-circuit immediately via [identical].
@@ -174,7 +164,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// conversation. The screens are told when what is kept changed, unless [quiet] (the caller tells them). The
   /// phone away, what is kept stands.
   Future<void> _read(int thread, {int? limit, bool quiet = false}) {
-    final next = (_reading[thread] ?? Future<void>.value()).catchError((_) {}).then((_) => _readNow(thread, limit: limit, quiet: quiet));
+    final mirror = _texts;
+    final next = (_reading[thread] ?? Future<void>.value()).catchError((_) {}).then((_) => _readNow(mirror, thread, limit: limit, quiet: quiet));
     _reading[thread] = next;
     return next.whenComplete(() {
       if (identical(_reading[thread], next)) _reading.remove(thread);
@@ -184,109 +175,93 @@ class LinkCalls implements SmsCalls, CapableCalls {
 
   /// The reading itself, behind [_read]'s queue. A conversation read whole before, and long enough, is asked only
   /// for its newest [window], joined to what is kept ([merged]); otherwise for as many as are wanted.
-  Future<void> _readNow(int thread, {int? limit, required bool quiet}) async {
-    final gen = _cacheGen;
-    await _texts;
-    if (gen != _cacheGen) return;
-    final plan = await link.running.pairRead(thread: thread, limit: limit ?? 0, local: false);
-    if (plan.limit == 0 || gen != _cacheGen) return;
-
-    core.PairFetched result;
+  Future<void> _readNow(Future<core.PairEpoch> mirror, int thread, {int? limit, required bool quiet}) async {
+    var job = await link.running.pairMirrorFetch(epoch: await mirror, thread: thread, limit: limit ?? 0, quiet: quiet);
     try {
-      var count = plan.limit;
-      var retried = false;
-      while (true) {
-        final items = await link.request('messages', {'thread': thread, 'limit': count}) as List;
-        if (gen != _cacheGen) return;
-        result = await link.running.pairFetched(thread: thread, read: plan, items: jsonEncode(items), retried: retried, quiet: quiet);
-        if (gen != _cacheGen) return;
-        final retry = result.retryLimit;
-        if (retry == null) break;
-        count = retry;
-        retried = true;
+      while (job != null && identical(mirror, _texts)) {
+        final items = await link.request('messages', {'thread': thread, 'limit': job.read.limit}) as List;
+        final next = await link.running.pairMirrorFetched(job, jsonEncode(items));
+        if (next == null || !identical(mirror, _texts)) return;
+        job = next.retry;
+        if (job != null) continue;
+        _resident.add(thread);
+        if (next.record case final record?) {
+          final stamp = (thread: thread, revision: next.revision);
+          unawaited(cache.saveRecord(thread, record, onSaved: () => _trim(mirror: mirror, saved: stamp)));
+        }
+        if (next.notify) Sms.instance.changes.add(thread);
       }
     } on LinkDown {
       return;
     } on PhoneError {
       return;
     }
-    if (!result.accepted) return;
-    _resident.add(thread);
-    final record = result.record;
-    if (record == null) return;
-    final revision = result.revision;
-    unawaited(cache.saveRecord(thread, record, onSaved: () async {
-      if (gen == _cacheGen && await link.running.pairSaved(thread, revision)) await _trim();
-    }));
-    if (result.notify) Sms.instance.changes.add(thread);
   }
 
-  Future<bool> _recall(int thread) async {
-    final gen = _cacheGen;
-    await _texts;
-    if (gen != _cacheGen) return false;
-    if (await link.running.pairResident(thread)) return true;
+  Future<bool> _recall(int thread, {Future<core.PairEpoch>? opening}) async {
+    final mirror = opening ?? _texts;
+    final epoch = await mirror;
+    final hit = await link.running.pairMirrorResident(epoch: epoch, thread: thread, opening: opening != null);
+    if (hit != false) return hit ?? false;
     final kept = await cache.messages(thread);
-    if (gen != _cacheGen || kept == null) return false;
-    await link.running.pairRows(thread: thread, items: jsonEncode(kept.items), want: kept.limit, window: false, kept: kept.ended);
-    if (gen != _cacheGen) return false;
+    if (kept == null) return false;
+    final restored = await link.running.pairMirrorRecall(
+      epoch: epoch, thread: thread, kept: (items: jsonEncode(kept.items), limit: kept.limit, ended: kept.ended),
+    );
+    if (!restored || !identical(mirror, _texts)) return false;
     _resident.add(thread);
-    await _trim();
+    await _trim(mirror: mirror);
     return true;
   }
 
   Future<void> _recallList() => _listDisk ??= _recallListNow();
 
   Future<void> _recallListNow() async {
-    final gen = _cacheGen;
+    final mirror = _texts;
     final kept = await cache.conversations();
-    await _texts;
-    if (gen != _cacheGen || kept == null || (await link.running.pairIndex()).loaded) return;
-    if (gen == _cacheGen) await link.running.pairList(jsonEncode(kept), true);
+    if (kept != null) await link.running.pairMirrorList(epoch: await mirror, items: jsonEncode(kept), disk: true);
   }
 
   void _saveListSoon() {
-    final gen = _cacheGen;
+    final mirror = _texts;
     _listSaving?.cancel();
     _listSaving = Timer(Duration(milliseconds: pairTimers.saveList), () async {
-      if (gen != _cacheGen) return;
       final record = await link.running.pairKeepList();
-      if (gen == _cacheGen && record != null) await cache.saveRecord(null, record);
+      if (identical(mirror, _texts) && record != null) await cache.saveRecord(null, record);
     });
   }
 
   /// Reads every conversation from the phone, a lot at a time, in place of the list kept. One that is gone from the
   /// phone is gone from here, with its messages. Throws [LinkDown] where the phone is away.
-  Future<void> _readList({bool quiet = false}) => _listReading ??= _readListNow(quiet: quiet).whenComplete(() => _listReading = null);
-
-  Future<void> _readListNow({required bool quiet}) async {
-    final gen = _cacheGen;
-    await _texts;
-    if (gen != _cacheGen) return;
-    var page = await link.running.pairPage(null);
-    while (page?.ask != null && gen == _cacheGen) {
-      final answer = await link.request('conversationsPage', jsonDecode(page!.ask!) as Map<String, dynamic>);
-      if (gen != _cacheGen) return;
-      page = await link.running.pairPage(jsonEncode(answer));
-    }
-    if (gen != _cacheGen) return;
-    if (page == null) throw const FormatException('Invalid conversation page');
-    for (final id in page.gone) {
-      _dropThread(id);
-    }
-    if (page.changed) {
-      _saveListSoon();
-      if (!quiet) Sms.instance.changes.add(-1);
-    }
-    unawaited(_fetchAhead());
+  Future<void> _readList({bool quiet = false}) {
+    final mirror = _texts;
+    return _listReading ??= _readListNow(mirror, quiet).whenComplete(() {
+      if (identical(mirror, _texts)) _listReading = null;
+    });
   }
 
-  Future<void> _heard(int thread, Map? c) async {
-    await _texts;
-    final action = await link.running.pairChanged(thread, c == null ? null : jsonEncode(c));
-    if (action == 'gone') _dropThread(thread);
-    if (action == 'read') DeskNotices.instance?.read(thread);
-    if (action != 'notify' || c == null) return;
+  Future<void> _readListNow(Future<core.PairEpoch> mirror, bool quiet) async {
+    final epoch = await mirror;
+    String? reply;
+    while (identical(mirror, _texts)) {
+      final page = await link.running.pairMirrorPage(epoch: epoch, reply: reply, quiet: quiet);
+      if (page == null || !identical(mirror, _texts)) return;
+      if (page.invalid) throw const FormatException('Invalid conversation page');
+      if (page.ask case final ask?) {
+        reply = jsonEncode(await link.request('conversationsPage', jsonDecode(ask) as Map<String, dynamic>));
+        continue;
+      }
+      for (final id in page.gone) {
+        _dropThread(id);
+      }
+      if (page.save) _saveListSoon();
+      if (page.notify) Sms.instance.changes.add(-1);
+      unawaited(_fetchAhead());
+      return;
+    }
+  }
+
+  void _heard(Map c) {
     // And said by the Mac's own notifications, where the app is not in front (lib/desktop/notices.dart): who wrote,
     // and the conversation's newest line. Until 2026-12-07 the sound and the dock's number were all there was.
     try {
@@ -301,11 +276,19 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Reads one conversation's line in the list from the phone again, and plays the message sound where a text came
   /// in; a conversation the phone no longer has is dropped from the list here.
   Future<void> _readOne(int thread) async {
-    final gen = _cacheGen;
+    final mirror = _texts;
     try {
       final c = await link.request('conversation', {'thread': thread});
-      if (gen != _cacheGen) return;
-      await _heard(thread, c is Map ? c : null);
+      final event = await link.running.pairMirrorChanged(epoch: await mirror, thread: thread, row: c is Map ? jsonEncode(c) : null);
+      if (!identical(mirror, _texts)) return;
+      switch (event) {
+        case core.PairRowEvent.gone: _dropThread(thread);
+        case core.PairRowEvent.read: DeskNotices.instance?.read(thread);
+        case core.PairRowEvent.notify: _heard(c as Map);
+        case core.PairRowEvent.all:
+        case core.PairRowEvent.silent: break;
+        case null: return;
+      }
       _saveListSoon();
     } on LinkDown {
       return;
@@ -323,16 +306,18 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// The conversations at the top of the list have their messages read behind the screens, one after another, so
   /// each opens at once: the ones kept get what is new, the ones never opened get what a conversation opens with.
   Future<void> _fetchAhead() async {
-    if (_fetchingAhead) return;
-    _fetchingAhead = true;
+    final mirror = _texts;
+    if (identical(_fetchingAhead, mirror)) return;
+    _fetchingAhead = mirror;
     try {
       for (final thread in await link.running.pairAhead()) {
-        if (!link.online) return;
+        if (!link.online || !identical(mirror, _texts)) return;
         await _recall(thread);
+        if (!identical(mirror, _texts)) return;
         await _read(thread);
       }
     } finally {
-      _fetchingAhead = false;
+      if (identical(_fetchingAhead, mirror)) _fetchingAhead = null;
     }
   }
 
@@ -365,16 +350,15 @@ class LinkCalls implements SmsCalls, CapableCalls {
   }
 
   /// Empties what is held in memory. The disk counts as read, so nothing old is brought back from it.
-  void _forgetKept() {
-    _cacheGen++;
-    unawaited(link.running.pairClearCache());
+  void _forgetKept({bool forget = false}) {
+    _texts = _texts.then((_) => link.running.pairMirrorClear(forget));
+    _listReading = null;
     _resident.clear();
     _listDisk = Future.value();
     _listSaving?.cancel();
   }
 
   int _waiting = 0;
-  bool _flushing = false;
   StreamSubscription<dynamic>? _events;
   StreamSubscription<void>? _connected;
 
@@ -394,14 +378,14 @@ class LinkCalls implements SmsCalls, CapableCalls {
     if (link.online) unawaited(_askCaps());
     if (!deferMirror) await _texts;
     _connected = link.connected.stream.listen((_) async {
+      final mirror = _texts;
       for (final step in core.pairReconnect()) {
         switch (step) {
           case core.PairReconnect.capabilities:
             await _askCaps();
           case core.PairReconnect.sends:
-            await _flush();
           case core.PairReconnect.reads:
-            await _flushRead();
+            await _flush(step, (await mirror).phone);
           case core.PairReconnect.invalidate:
             await link.running.pairStale(null);
           case core.PairReconnect.notify:
@@ -427,9 +411,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
 
   /// The pairing is gone: nothing of the old phone's is kept.
   void forget() {
-    _forgetKept();
+    _forgetKept(forget: true);
     unawaited(cache.clear());
-    unawaited(link.running.pairTexts('{}'));
     _prefs.remove('read_waiting');
     _waiting = 0;
     _videos.clear();
@@ -441,8 +424,6 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Google Messages on this computer (lib/desktop/gm_web.dart), where it is paired: its conversations are folded
   /// into the list, and what is asked of one of them is answered by it, not the phone.
   Future<dynamic> _call(String method, Map<String, dynamic> a) async {
-    // Read here: the Mac's own notification of the conversation goes (lib/desktop/notices.dart), whoever is told.
-    if (method == 'markRead' && a['thread'] is num) DeskNotices.instance?.read((a['thread'] as num).toInt());
     final gm = GmWeb.instance;
     final thread = (a['thread'] as num?)?.toInt();
     final send = method == 'send';
@@ -453,14 +434,19 @@ class LinkCalls implements SmsCalls, CapableCalls {
       await _texts;
       cached = await link.running.pairCached(thread);
     }
-    final route = core.gmRoute(method, (
-      paired: gm.paired, inactive: gm.inactive, owns: thread != null && gm.owns(thread),
-      part: method == 'part' && gm.ownsPart((a['id'] as num).toInt()), direct: direct != null,
-      group: gm.conversations[conv]?['group'] == true, cached: cached,
-      files: a['attachments'] is List && (a['attachments'] as List).isNotEmpty, selected: a['conv'] as String?,
-      offset: (a['offset'] as num?)?.toInt() ?? 0, local: a['localOnly'] == true,
-    ));
-    switch (route) {
+    final plan = core.pairProviderPlan(
+      method: method, thread: thread, archived: a['archived'] == true,
+      limit: method == 'messages' ? (a['limit'] as num?)?.toInt() : null,
+      facts: (
+        paired: gm.paired, inactive: gm.inactive, owns: thread != null && gm.owns(thread),
+        part: method == 'part' && gm.ownsPart((a['id'] as num).toInt()), direct: direct != null,
+        group: gm.conversations[conv]?['group'] == true, cached: cached,
+        files: a['attachments'] is List && (a['attachments'] as List).isNotEmpty, selected: a['conv'] as String?,
+        offset: (a['offset'] as num?)?.toInt() ?? 0, local: a['localOnly'] == true,
+      ),
+    );
+    if (plan.dismiss case final id?) DeskNotices.instance?.read(id);
+    switch (plan.route) {
       case core.GmRoute.phone:
         return _phoneCall(method, a);
       case core.GmRoute.phonePictures:
@@ -482,13 +468,13 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case core.GmRoute.pageEnd:
         return {'items': const [], 'next': null};
       case core.GmRoute.page:
-        final page = await _orNone(() async => (((await _phoneCall(method, {...a, 'limit': 0})) as Map)['items'] as List));
-        return {'items': gm.fold(page, archived: a['archived'] == true), 'next': null};
+        final page = await _orNone(() async => (((await _phoneCall(method, {...a, 'limit': plan.limit})) as Map)['items'] as List));
+        return {'items': gm.fold(page, archived: plan.archived), 'next': null};
       case core.GmRoute.row:
         final c = gm.conversations[conv];
         return c == null ? null : gm.row(c);
       case core.GmRoute.messages:
-        return gm.messages(thread!, limit: (a['limit'] as num?)?.toInt() ?? 50);
+        return gm.messages(thread!, limit: plan.limit);
       case core.GmRoute.empty:
         return const [];
       case core.GmRoute.people:
@@ -526,9 +512,10 @@ class LinkCalls implements SmsCalls, CapableCalls {
         try {
           switch (plan.fetch) {
             case core.PairListFetch.page:
+              final mirror = _texts;
               final page = await link.request(method, a) as Map;
-              await _remember(page['items'] as List);
-              unawaited(_readList(quiet: true).catchError((_) {}));
+              await link.running.pairMirrorList(epoch: await mirror, items: jsonEncode(page['items'] as List), disk: false);
+              if (identical(mirror, _texts)) unawaited(_readList(quiet: true).catchError((_) {}));
               return page;
             case core.PairListFetch.all:
               await _readList(quiet: true);
@@ -544,7 +531,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
         return plan.paged ? {'items': rows, 'next': null} : rows;
       case 'conversation' || 'archivedCount' || 'people':
         await _recallList();
-        await _texts;
+        final mirror = _texts;
+        final epoch = await mirror;
         final lookup = await link.running.pairLookup(
           method: method, thread: (a['thread'] as num?)?.toInt(), local: a['localOnly'] == true,
         );
@@ -552,8 +540,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
         try {
           final response = await link.request(method, lookup.noArgs ? null : a);
           if (lookup.remember && response is Map) {
-            await _remember([response]);
-            _saveListSoon();
+            await link.running.pairMirrorList(epoch: epoch, items: jsonEncode([response]), disk: false);
+            if (identical(mirror, _texts)) _saveListSoon();
           }
           return response;
         } on LinkDown {
@@ -561,9 +549,10 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
       case 'messages':
         final thread = (a['thread'] as num).toInt();
-        _readers[thread] = (_readers[thread] ?? 0) + 1;
+        final mirror = _texts;
         try {
-          await _recall(thread);
+          await _recall(thread, opening: mirror);
+          if (!identical(mirror, _texts)) return const [];
           final plan = await link.running.pairOpenRead(
             thread: thread, limit: (a['limit'] as num?)?.toInt(), local: a['localOnly'] == true, online: link.online,
           );
@@ -574,12 +563,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
           }
           return jsonDecode(await link.running.pairMessages(thread, plan.localLimit)) as List;
         } finally {
-          if (_readers[thread] == 1) {
-            _readers.remove(thread);
-          } else {
-            _readers[thread] = _readers[thread]! - 1;
-          }
-          _trimMessages();
+          unawaited(_trim(mirror: mirror, release: thread));
         }
       case 'send':
         return _send(a);
@@ -642,7 +626,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'markRead':
         final thread = (a['thread'] as num).toInt();
         await _texts;
-        final mark = await link.running.pairMarkHere(thread);
+        final mark = await link.running.pairMirrorMark(thread);
         if (mark.changed) _saveListSoon();
         await _initial(method, {'thread': thread}, mark: mark);
         if (mark.changed) Sms.instance.changes.add(-1);
@@ -727,7 +711,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
         return null;
       case 'setOpenThread':
-        _openThread = (a['thread'] as num?)?.toInt();
+        await _texts;
+        await link.running.pairMirrorFocus((a['thread'] as num?)?.toInt());
         _trimMessages();
         return null;
       default:
@@ -764,39 +749,10 @@ class LinkCalls implements SmsCalls, CapableCalls {
     }
   }
 
-  Future<void> _remember(List<dynamic> items) async {
-    final gen = _cacheGen;
-    await _texts;
-    if (gen == _cacheGen) await link.running.pairList(jsonEncode(items), false);
-  }
-
-  void _saveReadWaiting(String record) {
-    if (!core.pairSaveReads(_prefs['read_waiting'], record)) return;
+  void _saveReadWaiting(String? record) {
+    if (record == null || !core.pairSaveReads(_prefs['read_waiting'], record)) return;
     _prefs['read_waiting'] = record;
     unawaited(store.savePrefs(_prefs).catchError((_) {}));
-  }
-
-  Future<core.PairReplayPlan> _replay(Future<void> Function() request) async {
-    try {
-      await request();
-      return core.pairReplay(core.PairReplayStatus.accepted);
-    } on LinkDown {
-      return core.pairReplay(core.PairReplayStatus.offline);
-    } on PhoneError {
-      return core.pairReplay(core.PairReplayStatus.refused);
-    }
-  }
-
-  Future<void> _flushRead() async {
-    await _texts;
-    for (final id in await link.running.pairReadDebts()) {
-      final replay = await _replay(() async {
-        final c = await link.request('conversation', {'thread': id});
-        if (c is Map && await link.running.pairOweRead(id, jsonEncode(c))) await link.request('markRead', {'thread': id});
-      });
-      if (!replay.advance) break;
-      _saveReadWaiting(await link.running.pairReceipted(id));
-    }
   }
 
   /// The last few videos brought over, so the one a picture was just made of is not fetched again to be played.
@@ -982,16 +938,16 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Sends a text through the phone; answers the conversation it went into. With the phone away it is kept among
   /// those waiting, where the conversation is one already known.
   Future<int> _send(Map<String, dynamic> a) async {
-    final response = await _initial('send', _submission('send', _name(), a)) as Map;
+    final response = await _initial('send', _submission('send', _name(), a), send: _texts) as Map;
     return (response['thread'] as num).toInt();
   }
 
   /// The original call and a replay have different failure semantics.
   /// The host keeps transport errors intact when the core requests propagation.
-  Future<dynamic> _initial(String method, Map<String, dynamic> args, {core.PairReadMark? mark, int? draft}) async {
+  Future<dynamic> _initial(String method, Map<String, dynamic> args, {core.PairReadTicket? mark, int? draft, Future<core.PairEpoch>? send}) async {
     try {
       final response = await link.request(method, args);
-      if (mark != null) _saveReadWaiting(await link.running.pairReceipted(args['thread'] as int));
+      if (mark != null) _saveReadWaiting(await link.running.pairMirrorSettle(mark, true));
       return response;
     } catch (error) {
       final plan = core.pairInitialError(method, error is LinkDown);
@@ -999,7 +955,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
         case core.PairInitialAction.propagate:
           rethrow;
         case core.PairInitialAction.keepRead:
-          _saveReadWaiting(mark!.record);
+          _saveReadWaiting(await link.running.pairMirrorSettle(mark!, false));
           return null;
         case core.PairInitialAction.localDraft:
           await _texts;
@@ -1009,36 +965,42 @@ class LinkCalls implements SmsCalls, CapableCalls {
         case core.PairInitialAction.empty:
           return null;
         case core.PairInitialAction.queue:
-          await _texts;
-          final thread = await link.running.pairQueue(
+          final queued = await link.running.pairMirrorQueue(
+            phone: (await send!).phone,
             key: args['key'] as String, addresses: (args['addresses'] as List).cast<String>(), body: args['body'] as String,
           );
-          if (thread == null) throw const LinkDown("Your phone isn't reachable, and this would start a new conversation. Try again when it is back.");
-          _waiting = await link.running.pairWaitCount();
-          Sms.instance.changes.add(thread);
-          return {'thread': thread};
+          if (queued == null) throw const LinkDown("Your phone isn't reachable, and this would start a new conversation. Try again when it is back.");
+          _waiting = queued.waiting;
+          Sms.instance.changes.add(queued.thread);
+          return {'thread': queued.thread};
       }
     }
   }
 
-  /// The phone is back: what waited goes, oldest first.
-  Future<void> _flush() async {
-    if (_flushing) return;
-    _flushing = true;
-    try {
-      await _texts;
-      var item = await link.running.pairFlush(null, false);
-      while (item != null) {
-        final send = jsonDecode(item) as Map<String, dynamic>;
-        final key = send['key'] as String, thread = send['thread'] as int;
-        final replay = await _replay(() => link.request('send', send));
-        if (!replay.advance) return;
-        item = await link.running.pairFlush(key, replay.failed);
-        _waiting = await link.running.pairWaitCount();
-        Sms.instance.changes.add(thread);
+  /// The core owns the replay cursor, including the conversation probe
+  /// before a read receipt. Only the active phone can advance its cursor.
+  Future<void> _flush(core.PairReconnect phase, int phone) async {
+    var job = await link.running.pairReplayBegin(phase, phone);
+    while (job != null) {
+      var status = core.PairReplayStatus.accepted;
+      String? row;
+      try {
+        final reply = await link.request(job.method, jsonDecode(job.args) as Map<String, dynamic>);
+        if (job.inspect && reply is Map) row = jsonEncode(reply);
+      } on LinkDown {
+        status = core.PairReplayStatus.offline;
+      } on PhoneError {
+        status = core.PairReplayStatus.refused;
+      } catch (_) {
+        await link.running.pairReplayAbort(job.token);
+        rethrow;
       }
-    } finally {
-      _flushing = false;
+      final next = await link.running.pairReplayNext(token: job.token, status: status, row: row);
+      if (next == null) return;
+      _waiting = next.waiting;
+      if (next.changed case final thread?) Sms.instance.changes.add(thread);
+      _saveReadWaiting(next.save);
+      job = next.next;
     }
   }
 }

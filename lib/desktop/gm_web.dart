@@ -46,6 +46,16 @@ class GmWeb extends ChangeNotifier {
 
   /// Counts the stops for good ([stop]), so a start overtaken by one runs nothing.
   var _run = 0;
+  // Requests may finish after a different Google account takes over.
+  Object _session = Object();
+
+  void _forgetSession() {
+    _session = Object();
+    conversations.clear();
+    _thread.clear();
+    _conv.clear();
+    _part.clear();
+  }
 
   /// The sidecar is on this computer (built with the app), or this build can fetch it for this computer
   /// (lib/inbox/helper_store.dart); without it there is nothing to pair.
@@ -93,11 +103,13 @@ class GmWeb extends ChangeNotifier {
 
   /// Starts the sidecar with its session kept in [dir]; nothing where it is not on this computer.
   Future<void> start(Directory dir, {Map<String, String>? env}) async {
+    final run = _run;
     _binary = find(env ?? PlatformInfo.environment);
     _dir = Directory('${dir.path}${PlatformInfo.pathSeparator}gmessages');
     // Not beside the app: fetched, but only for a computer that paired before (its session is here). Anyone else's is
     // fetched when they start pairing ([_ready]), so nothing is downloaded for someone who never does.
     final saved = _binary == null && await _dir!.exists() && !await _dir!.list().isEmpty;
+    if (run != _run) return;
     await _prepare(saved: saved, requested: false);
   }
 
@@ -124,7 +136,11 @@ class GmWeb extends ChangeNotifier {
     if (dir == null || _process != null) return;
     final run = _run;
     // Looked for again at each start, the one after a stop as well: a file changed meanwhile is not run.
-    if (_fetched) _binary = await HelperStore.instance.locate('gm', beside: const []);
+    if (_fetched) {
+      final found = await HelperStore.instance.locate('gm', beside: const []);
+      if (run != _run) return;
+      _binary = found;
+    }
     final binary = _binary;
     if (binary == null) {
       problem = HelperStore.instance.error('gm') ?? problem;
@@ -133,14 +149,22 @@ class GmWeb extends ChangeNotifier {
       _later(missing: run);
       return;
     }
-    if (run != _run) return;
     try {
-      final p = await HelperSeal.start(binary, dir.path, key: await HelperSeal.keyFor('gmessages', dir.path));
+      final key = await HelperSeal.keyFor('gmessages', dir.path);
+      if (run != _run) return;
+      final p = await HelperSeal.start(binary, dir.path, key: key);
+      if (run != _run) {
+        p.kill();
+        return;
+      }
       _process = p;
-      p.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(_heard);
+      p.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+        if (_process == p) _heard(line);
+      });
       p.stderr.transform(utf8.decoder).listen((_) {});
       unawaited(p.exitCode.then((code) => _ended(p, code)));
     } catch (e) {
+      if (run != _run) return;
       problem = 'The Google Messages helper could not start ($e)';
       notifyListeners();
     }
@@ -174,6 +198,7 @@ class GmWeb extends ChangeNotifier {
   /// Stops the sidecar for good: its input is closed, and it is killed where it has not gone in three seconds.
   Future<void> stop() async {
     _run++;
+    _session = Object();
     _restart?.cancel();
     final p = _process;
     _process = null;
@@ -240,7 +265,7 @@ class GmWeb extends ChangeNotifier {
     paired = next.paired;
     connected = next.connected;
     inactive = next.inactive;
-    if (result.clear) conversations.clear();
+    if (result.clear) _forgetSession();
     if (result.conversation case final id?) {
       conversations[id] = jsonDecode(result.data!) as Map<String, dynamic>;
     } else if (result.message case final conv?) {
@@ -254,10 +279,12 @@ class GmWeb extends ChangeNotifier {
   }
 
   Future<void> _watch() async {
+    final session = _session;
     for (var i = 0; ; i++) {
       final delay = _plan(polls: i).watchMs;
       if (delay == 0) return;
       await Future<void>.delayed(Duration(milliseconds: delay));
+      if (_session != session) return;
       await refresh();
     }
   }
@@ -265,14 +292,23 @@ class GmWeb extends ChangeNotifier {
   /// How it stands, and its conversations, read again.
   Future<void> refresh() async {
     try {
-      final status = core.gmDesktopStatus(jsonEncode(await ask('status')));
+      final session = _session;
+      final answer = await ask('status');
+      if (session != _session) return;
+      final status = core.gmDesktopStatus(jsonEncode(answer), paired);
       if (status == null) return;
+      if (status.forget) {
+        _forgetSession();
+        changed.add(-1);
+      }
       paired = status.paired;
       connected = status.connected;
       phone = status.phone;
       notifyListeners();
-      if (!paired) return;
-      final list = await ask('conversations', {'count': _plan().conversations});
+      final count = status.refresh;
+      if (count == null) return;
+      final list = await ask('conversations', {'count': count});
+      if (session != _session) return;
       conversations.clear();
       final rows = core.gmDesktopChats(jsonEncode(list));
       if (rows == null) return;
@@ -283,22 +319,21 @@ class GmWeb extends ChangeNotifier {
   }
 
   /// Starts pairing by QR code: the code comes as [qr], then "paired" or why not.
-  Future<void> pair() async {
+  Future<void> pair() => _pair(null);
+
+  Future<void> _pair(Map<String, String>? cookies) async {
+    final request = core.gmPairing(cookies != null);
     problem = null;
+    if (request.clearEmoji) emoji = null;
     notifyListeners();
     await _ready();
-    await ask('pair');
+    await ask(request.op, {'cookies': ?cookies});
   }
 
-  /// Pairs by Google account, from a signed-in browser's cookies (lib/gm/google_signin.dart): an "emoji" to tap on
-  /// the phone follows, then "paired". The words of why not, or null once asked.
+  /// Pairs by Google account. The helper displays an emoji challenge on the phone.
   Future<String?> pairGoogle(Map<String, String> cookies) async {
-    problem = null;
-    emoji = null;
-    notifyListeners();
     try {
-      await _ready();
-      await ask('pair_google', {'cookies': cookies});
+      await _pair(cookies);
       return null;
     } catch (e) {
       return '$e';
@@ -310,14 +345,13 @@ class GmWeb extends ChangeNotifier {
     AccountHelper.onUnshare?.call('gmessages');
     await ask('unpair');
     paired = false;
-    conversations.clear();
+    connected = false;
+    _forgetSession();
     notifyListeners();
     changed.add(-1);
   }
 
   // --- folded into the desktop's conversations (remote.dart) -------------------------------------------------------
-
-  static int _hash(String s) => core.gmNumber(kind: core.GmNumber.cache, id: s, kept: null);
 
   /// The thread number a conversation of Google Messages' is shown under: [threadBase] less a number made from
   /// its id, so it is the same on every run.
@@ -348,7 +382,11 @@ class GmWeb extends ChangeNotifier {
   }
 
   List<dynamic> fold(List<dynamic> phone, {bool archived = false}) {
-    if (!paired || conversations.isEmpty) return phone;
+    final bindings = core.gmDesktopBindings(
+      paired: paired, present: conversations.isNotEmpty,
+      missing: [for (final id in conversations.keys) if (!_thread.containsKey(id)) id],
+    );
+    if (bindings == null) return phone;
     // Retain the phone's original objects, even if two rows share a thread
     // number. The core needs only their positions and the fields it compares.
     final list = core.gmFold(
@@ -360,8 +398,9 @@ class GmWeb extends ChangeNotifier {
       archived: archived,
     );
     if (list == null) return phone;
-    for (final id in conversations.keys) {
-      threadOf(id);
+    for (final binding in bindings) {
+      _thread[binding.conversation] = binding.thread;
+      _conv[binding.thread] = binding.conversation;
     }
     return [
       for (final row in (jsonDecode(list) as List).cast<Map>())
@@ -373,9 +412,10 @@ class GmWeb extends ChangeNotifier {
   Future<List<Map<String,dynamic>>> messages(int thread, {int limit = 50}) async {
     final conv = _conv[thread];
     if (conv == null) return const [];
+    final session = _session;
     final result = await ask('messages', {'conv': conv, 'count': _plan(count: limit).messages});
-    final raw = result['items'] as List? ?? const [];
-    final rendered = core.gmDesktopRows(jsonEncode(conversations[conv] ?? const {}), jsonEncode(raw));
+    if (session != _session) return const [];
+    final rendered = core.gmDesktopRows(jsonEncode(conversations[conv] ?? const {}), jsonEncode(result));
     if (rendered == null) return const [];
     for (final handle in rendered.handles) {
       _part[handle.id] = handle;
@@ -395,7 +435,7 @@ class GmWeb extends ChangeNotifier {
     final dir = _dir;
     if (p == null || dir == null) return null;
     final cache = Directory('${dir.path}${PlatformInfo.pathSeparator}media')..createSync(recursive: true);
-    final file = File('${cache.path}${PlatformInfo.pathSeparator}${_hash(p.media)}');
+    final file = File('${cache.path}${PlatformInfo.pathSeparator}${p.cache}');
     if (!file.existsSync()) {
       try {
         await ask('media', {'media': p.media, 'key': p.key, 'path': file.path});
@@ -434,10 +474,13 @@ class GmWeb extends ChangeNotifier {
     final conv = _conv[thread];
     if (conv == null) return;
     try {
+      final session = _session;
       final newest = await ask('messages', {'conv': conv, 'count': 1});
+      if (session != _session) return;
       final message = core.gmReadTo(jsonEncode(newest));
       if (message == null) return;
       await ask('read', {'conv': conv, 'msg': message});
+      if (session != _session) return;
       conversations[conv]?['unread'] = false;
       changed.add(-1);
     } catch (_) {}

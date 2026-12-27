@@ -42,21 +42,29 @@ class RelaySocket {
   Future<void> get done => _done.future;
 
   /// The relay took the token, and the phone is connected to the channel too.
-  bool joined = false;
-  bool peer = false;
-  bool closed = false;
-  bool _connecting = false;
-  bool _forgetting = false;
-  bool _forgetSent = false;
+  bool get joined => _flow.joined;
+  bool get peer => _flow.peer;
+  bool get closed => _flow.closed;
+  core.PairRelayFlow _flow = core.pairRelayNew();
 
-  core.PairRelayAction get _action => core.pairRelayAction(
-    closed: closed, dialing: _connecting, connected: _ws != null, forgetting: _forgetting, sent: _forgetSent,
-  );
+  core.PairRelayOp _step(core.PairRelaySignal signal, [String? message]) {
+    final next = core.pairRelayStep(flow: _flow, signal: signal, message: message);
+    _flow = next.flow;
+    if (next.action == core.PairRelayOp.greet) _ws!.add(core.pairRelayGreeting(token, temp));
+    if (next.delete case final delete?) {
+      try {
+        _ws!.add(delete);
+      } catch (_) {}
+    }
+    if (next.end) _transport?._end();
+    if (next.complete) _done.complete();
+    if (next.notify) onChange?.call();
+    return next.action;
+  }
 
   /// Dials the relay and names the token. Never throws: a relay that is not there leaves this [closed].
   Future<void> connect({Duration? timeout}) async {
-    if (!_action.dial) return;
-    _connecting = true;
+    if (_step(core.PairRelaySignal.dial) != core.PairRelayOp.dial) return;
     try {
       final connector = dial ?? (u) => WebSocket.connect(u, compression: CompressionOptions.compressionOff);
       final ws = await socketWithin(connector(url), timeout ?? Duration(milliseconds: pairTimers.hello), givenUp: _done.future, late: 'RelaySocket dial timed out');
@@ -65,49 +73,27 @@ class RelaySocket {
         return;
       }
       _ws = ws;
-      ws.add(core.pairRelayGreeting(token, temp));
-      _sendForget();
+      _step(core.PairRelaySignal.connected);
       ws.listen(_onMessage, onDone: _ended, onError: (_) => _ended(), cancelOnError: true);
     } catch (_) {
       final ws = _ws;
       _ws = null;
       if (ws != null) closeSocket(ws);
       _ended();
-    } finally {
-      _connecting = false;
     }
   }
 
   /// Bytes are a frame from the phone, for the session. Words are the relay's own: its answer to the token, the
   /// phone coming or going, a frame that reached nobody.
   void _onMessage(dynamic data) {
-    if (closed) return;
-    if (_forgetting) {
-      _sendForget();
-      return;
-    }
-    if (data is List<int>) {
+    if (data is String) {
+      _step(core.PairRelaySignal.text, data);
+    } else if (_flow.frames && data is List<int>) {
       _transport?._frames.add(data is Uint8List ? data : Uint8List.fromList(data));
-      return;
     }
-    if (data is! String) return;
-    final next = core.pairRelayState(message: data, joined: joined, peer: peer);
-    if (next == null) return;
-    joined = next.joined;
-    peer = next.peer;
-    if (next.end) _transport?._end();
-    onChange?.call();
   }
 
-  void _ended() {
-    if (closed) return;
-    closed = true;
-    joined = false;
-    peer = false;
-    _transport?._end();
-    if (!_done.isCompleted) _done.complete();
-    if (!_forgetting) onChange?.call();
-  }
+  void _ended() => _step(core.PairRelaySignal.end);
 
   /// A session's view of this connection: the frames from now until the phone leaves or the session is closed.
   FrameTransport transport() {
@@ -115,23 +101,13 @@ class RelaySocket {
     return _transport = _RelayTransport(this);
   }
 
-  void _sendForget() {
-    final message = _action.delete;
-    if (message == null) return;
-    _forgetSent = true;
-    try {
-      _ws!.add(message);
-    } catch (_) {}
-  }
-
   /// Tells the relay to forget the channel: the pairing was removed. If the join is still in flight, the delete is
   /// sent as soon as the connection opens, right behind the auth hello. This socket closes once the relay drops it
   /// (4410) or [timeout] elapses.
   Future<void> forgetAndClose({Duration? timeout}) async {
-    if (closed) return;
-    _forgetting = true;
-    if (_action.close) return close();
-    _sendForget();
+    final action = _step(core.PairRelaySignal.forget);
+    if (action == core.PairRelayOp.close) return close();
+    if (action != core.PairRelayOp.wait) return;
     try {
       await _done.future.timeout(timeout ?? Duration(milliseconds: pairTimers.flush), onTimeout: () {});
     } finally {

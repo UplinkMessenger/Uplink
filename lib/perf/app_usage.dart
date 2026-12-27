@@ -61,6 +61,7 @@ class AppUsage extends ChangeNotifier {
   static final _policy = core.meterPolicy();
   static final every = Duration(microseconds: _policy.seen);
   static final awayEvery = Duration(microseconds: _policy.away);
+  static final _period = {true: every, false: awayEvery};
 
   /// How often the log is given a line of what the time since the last came to.
   static final summaryEvery = Duration(microseconds: _policy.summary);
@@ -141,39 +142,29 @@ class AppUsage extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Since the last reading.
-  Duration? _used;
-  DateTime? _readAt;
-  int _frames = 0;
-  Duration _worst = Duration.zero;
-  DateTime? _slowSaid;
-
-  // A stretch of the processor at [spikeAt] or more: when it began, and its readings.
-  DateTime? _busySince;
-  double _busyTotal = 0;
-  int _busyCount = 0;
-
-  // Since the last line of what the time came to.
-  DateTime? _summaryAt;
-  Duration? _summaryUsed;
+  // Only the snapshot of OS thread counters stays here between minutes.
+  core.UsageWindow? _window;
+  core.UsageFrames? _counters;
   Map<String, Duration>? _summaryThreads;
-  double _summaryMax = 0;
-  int _summaryFrames = 0, _summarySlow = 0;
-  bool _summarySeen = false, _summaryAway = false;
+
+  core.UsageControl _control(core.UsageControlEvent event, {DateTime? at, Duration? used}) {
+    final next = core.usageControl(
+      prior: _window, event: event, at: at?.microsecondsSinceEpoch,
+      used: used?.inMicroseconds, seen: AppSeen.now.value,
+    );
+    _window = next.window;
+    return next;
+  }
 
   /// Begins reading. Safe to call again.
   void start() {
     if (_timer != null) return;
     final now = _now();
     _started = now;
-    _used = _source.used();
-    _readAt = now;
-    _summaryAt = now;
-    _summaryUsed = _used;
+    final used = _source.used();
     _summaryThreads = _source.threads();
-    _summarySeen = AppSeen.now.value;
-    _summaryAway = !AppSeen.now.value;
-    _say(now, 'Started. ${_used == null ? 'This device does not say how much of the processor the app uses: frames, memory and stalls only.' : 'Reading every ${every.inSeconds} s, every ${awayEvery.inSeconds} s while put away.'}');
+    _control(core.UsageControlEvent.start, at: now, used: used);
+    _say(now, 'Started. ${used == null ? 'This device does not say how much of the processor the app uses: frames, memory and stalls only.' : 'Reading every ${every.inSeconds} s, every ${awayEvery.inSeconds} s while put away.'}');
     try {
       SchedulerBinding.instance.addTimingsCallback(_drawn);
     } catch (_) {
@@ -205,27 +196,21 @@ class AppUsage extends ChangeNotifier {
     log.clear();
     history.clear();
     spikes = 0;
-    _busySince = null;
-    _busyCount = 0;
-    _busyTotal = 0;
+    _control(core.UsageControlEvent.clear);
     notifyListeners();
   }
 
   void _arm() {
     _timer?.cancel();
-    _timer = Timer.periodic(AppSeen.now.value ? every : awayEvery, (_) => sample());
+    // Following the platform or notifying listeners may have changed visibility.
+    _timer = Timer.periodic(_period[AppSeen.now.value]!, (_) => sample());
   }
 
   void _seenChanged() {
     if (_timer == null) return;
-    final seen = AppSeen.now.value;
-    if (!seen) finishProfile(ProfileEnd.hidden);
-    _say(_now(), seen ? 'Brought back.' : 'Put away.');
-    if (seen) {
-      _summarySeen = true;
-    } else {
-      _summaryAway = true;
-    }
+    final plan = _control(core.UsageControlEvent.visibility);
+    if (plan.finish case final reason?) finishProfile(ProfileEnd.values.byName(reason));
+    _say(_now(), AppSeen.now.value ? 'Brought back.' : 'Put away.');
     // A reading now, so that what was spent out of sight is not counted with what is spent in sight; and no stall is
     // read into the gap, since a phone holds a put-away app's timers back itself.
     sample(gap: true);
@@ -236,13 +221,9 @@ class AppUsage extends ChangeNotifier {
     final frames = [for (final t in timings) ProfileSession.timing(t)];
     _profile?.capture(timings, frames);
     final now = _now();
-    final batch = core.meterDrawn(frames: frames, now: now.microsecondsSinceEpoch, said: _slowSaid?.microsecondsSinceEpoch);
-    _frames += frames.length;
-    _summaryFrames += frames.length;
-    _summarySlow += batch.slow;
-    if (batch.worst > _worst.inMicroseconds) _worst = Duration(microseconds: batch.worst);
+    final batch = core.usageDrawn(prior: _counters, frames: frames, now: now.microsecondsSinceEpoch);
+    _counters = batch.counters;
     if (batch.spike case final i?) {
-      _slowSaid = now;
       final t = timings[i];
       final took = t.buildDuration + t.rasterDuration;
       _spike(now, 'A frame took ${took.inMilliseconds} ms (building ${t.buildDuration.inMilliseconds}, painting ${t.rasterDuration.inMilliseconds}).');
@@ -253,73 +234,46 @@ class AppUsage extends ChangeNotifier {
   /// brought back), so being late says nothing.
   void sample({bool gap = false}) {
     final now = _now();
-    final was = _readAt;
     final seen = AppSeen.now.value;
-    final period = seen ? every : awayEvery;
-    final passed = was == null ? period : now.difference(was);
-    // Held up: the reading came this much later than its time, and while the app is in sight nothing but the app's own
-    // thread being busy makes it late.
-    // So late that it was not the app at all: the computer slept, or the system set the app aside.
-    final used = _source.used();
-    final next = core.usageReading((
-      at: now.microsecondsSinceEpoch, elapsed: passed.inMicroseconds, gap: gap, seen: seen, summaryAt: _summaryAt?.microsecondsSinceEpoch,
-      used: used?.inMicroseconds, previous: _used?.inMicroseconds, since: _busySince?.microsecondsSinceEpoch,
-      total: _busyTotal, count: _busyCount,
+    final step = core.usageSample((
+      window: _window, counters: _counters, at: now.microsecondsSinceEpoch,
+      used: _source.used()?.inMicroseconds, gap: gap, seen: seen, history: history.length,
     ));
-    final asleep = next.sleep;
-    final late = Duration(microseconds: next.late);
-    if (asleep) {
-      _say(now, 'Nothing was read for ${_span(passed)}: the device slept, or the app was set aside.');
+    final next = step.reading;
+    if (next.sleep) {
+      _say(now, 'Nothing was read for ${_span(Duration(microseconds: step.elapsed))}: the device slept, or the app was set aside.');
     } else if (next.stall) {
-      _spike(now, 'The app was held up for ${late.inMilliseconds} ms: nothing else on its thread ran in that time.');
+      _spike(now, 'The app was held up for ${Duration(microseconds: next.late).inMilliseconds} ms: nothing else on its thread ran in that time.');
     }
+    _window = step.window;
+    _counters = step.counters;
     final cpu = next.cpu;
-    _used = used;
-    _readAt = now;
-    final reading = UsageSample(at: now, cpu: cpu, memory: _source.memory(), frames: _frames, worstFrame: _worst, seen: seen);
-    _frames = 0;
-    _worst = Duration.zero;
-    history.add(reading);
-    if (history.length > historyMost) history.removeRange(0, history.length - historyMost);
-    if (cpu != null) {
-      if (cpu > _summaryMax) _summaryMax = cpu;
-      _busySince = next.since == null ? null : DateTime.fromMicrosecondsSinceEpoch(next.since!);
-      _busyTotal = next.total;
-      _busyCount = next.count;
-      if (next.spike) _spike(now, 'The processor at ${cpu.round()}% of a core.');
-      if (next.mean case final mean?) {
-        _say(now, 'Back to ${cpu.round()}%, after ${_span(Duration(microseconds: next.lasted))} at ${mean.round()}% on average.');
-      }
+    history.add(UsageSample(at: now, cpu: cpu, memory: _source.memory(), frames: step.frames,
+        worstFrame: Duration(microseconds: step.worst), seen: seen));
+    if (step.drop != 0) history.removeRange(0, step.drop);
+    if (next.spike) _spike(now, 'The processor at ${cpu!.round()}% of a core.');
+    if (next.mean case final mean?) {
+      _say(now, 'Back to ${cpu!.round()}%, after ${_span(Duration(microseconds: next.lasted))} at ${mean.round()}% on average.');
     }
-    if (asleep) {
-      // The minute's line would average the sleep in: it begins again from here.
-      _summaryAt = now;
-      _summaryUsed = used;
-      _summaryThreads = _source.threads();
-      _summaryMax = 0;
-      _summaryFrames = 0;
-      _summarySlow = 0;
-    } else if (next.summary) {
-      _summary(now);
-    }
+    if (next.sleep) _summaryThreads = _source.threads();
+    if (step.minute case final minute?) _summary(now, minute);
     notifyListeners();
   }
 
-  void _summary(DateTime now) {
-    final since = _summaryAt!;
-    final wall = now.difference(since);
+  void _summary(DateTime now, core.UsageSummary minute) {
+    final wall = Duration(microseconds: minute.wall);
     final bytes = _source.memory(), threads = _source.threads();
     List<core.ThreadReading>? counters(Map<String, Duration>? values) =>
         values == null ? null : [for (final e in values.entries) (name: e.key, micros: e.value.inMicroseconds)];
     final totals = core.usageMinute((
-      wall: wall.inMicroseconds, cpu: _used?.inMicroseconds, before: _summaryUsed?.inMicroseconds,
-      memory: bytes, seen: _summarySeen, away: _summaryAway,
+      wall: minute.wall, cpu: _window?.used, before: minute.before,
+      memory: bytes, seen: minute.seen, away: minute.away,
       threads: counters(threads), earlier: counters(_summaryThreads),
     ));
     final parts = <String>[
-      if (totals.cpu case final cpu?) 'processor ${_pct(cpu)} of a core on average, ${_pct(_summaryMax)} at most',
+      if (totals.cpu case final cpu?) 'processor ${_pct(cpu)} of a core on average, ${_pct(minute.peak)} at most',
       if (totals.memory case final memory?) 'memory $memory MB',
-      if (_summaryFrames > 0) '$_summaryFrames frames${_summarySlow > 0 ? ' ($_summarySlow slow)' : ''}',
+      if (minute.frames > 0) '${minute.frames} frames${minute.slow > 0 ? ' (${minute.slow} slow)' : ''}',
       if (totals.busy.isNotEmpty) 'threads: ${totals.busy.map((t) => '${t.name} ${_pct(t.percent)}').join(', ')}',
     ];
     final where = switch (totals.visibility) {
@@ -328,14 +282,7 @@ class AppUsage extends ChangeNotifier {
       _ => '',
     };
     if (parts.isNotEmpty) _say(now, '$where${_span(wall)}: ${parts.join('; ')}.');
-    _summaryAt = now;
-    _summaryUsed = _used;
     _summaryThreads = threads;
-    _summaryMax = 0;
-    _summaryFrames = 0;
-    _summarySlow = 0;
-    _summarySeen = AppSeen.now.value;
-    _summaryAway = !AppSeen.now.value;
   }
 
   void _spike(DateTime at, String what) {

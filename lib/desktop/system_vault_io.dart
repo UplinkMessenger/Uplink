@@ -7,8 +7,11 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/aside.dart';
 import '../platform_info.dart';
+
+final _defaults = core.deskVaultDefaults();
 
 /// Secrets kept by the computer itself where it isn't a Mac (system_vault.dart): on Windows sealed with DPAPI for this
 /// person on this computer, in files of the app's own under %LOCALAPPDATA% (not the roaming profile); on Linux in the
@@ -85,7 +88,7 @@ class SystemVault {
   /// keyring first, which would hold the app's own thread for as long as that takes.
   static Future<T> _run<T>(T Function() job, T otherwise) async {
     try {
-      return await runAside(job).timeout(const Duration(minutes: 2));
+      return await runAside(job).timeout(Duration(seconds: _defaults.seconds));
     } catch (_) {
       return otherwise;
     }
@@ -111,17 +114,14 @@ class _Windows {
   static const _quiet = 0x1;
 
   /// Mixed into every seal, so a blob of another program's can't be opened as one of these.
-  static final _entropy = utf8.encode('Uplink system vault v1');
+  static final _entropy = _defaults.entropy;
 
   static DynamicLibrary? _crypt, _kernel;
 
-  static Directory get _dir {
-    final local = PlatformInfo.environment['LOCALAPPDATA'] ?? PlatformInfo.environment['APPDATA'] ?? Directory.systemTemp.path;
-    return Directory('$local\\Uplink\\vault');
-  }
-
-  /// One file an account: its name in hex, so any name is a file's.
-  static File _file(String account) => File('${_dir.path}\\${utf8.encode(account).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}.dpapi');
+  static core.DeskVaultFile _paths(String account) => core.deskVaultFile(
+    account: account, local: PlatformInfo.environment['LOCALAPPDATA'], roaming: PlatformInfo.environment['APPDATA'],
+    fallback: Directory.systemTemp.path,
+  );
 
   static bool works() {
     try {
@@ -172,7 +172,7 @@ class _Windows {
 
   static String? read(String account) {
     try {
-      final f = _file(account);
+      final f = File(_paths(account).path);
       if (!f.existsSync()) return null;
       final clear = _open(f.readAsBytesSync());
       return clear == null ? null : utf8.decode(clear);
@@ -185,8 +185,9 @@ class _Windows {
     try {
       final sealed = _seal(utf8.encode(value));
       if (sealed == null) return false;
-      _dir.createSync(recursive: true);
-      final f = _file(account), temp = File('${f.path}.new');
+      final paths = _paths(account);
+      Directory(paths.directory).createSync(recursive: true);
+      final f = File(paths.path), temp = File(paths.temp);
       temp.writeAsBytesSync(sealed, flush: true);
       temp.renameSync(f.path);
       return read(account) == value;
@@ -197,7 +198,7 @@ class _Windows {
 
   static bool delete(String account) {
     try {
-      final f = _file(account);
+      final f = File(_paths(account).path);
       if (f.existsSync()) f.deleteSync();
       return true;
     } catch (_) {
@@ -247,7 +248,7 @@ typedef _FreeD = void Function(Pointer<Utf8>);
 
 class _Linux {
   /// What every item is kept under: the app's schema, and the account's name in it.
-  static const _schemaName = 'im.satellite.uplink.Secret', _key = 'account';
+  static final _schemaName = _defaults.schema, _key = _defaults.attribute;
 
   static DynamicLibrary _secret() => DynamicLibrary.open('libsecret-1.so.0');
   static DynamicLibrary _glib() => DynamicLibrary.open('libglib-2.0.so.0');
@@ -255,7 +256,7 @@ class _Linux {
   /// Whether a Secret Service answers: a lookup of an item there is none of, with no error.
   static bool works() {
     try {
-      return _ask('uplink-vault-check', (secret, schema, table, err) {
+      return _ask(_defaults.probe, (secret, schema, table, err) {
         final found = secret.lookupFunction<_LookupC, _LookupC>('secret_password_lookupv_sync')(schema, table, nullptr, err);
         if (found != nullptr) secret.lookupFunction<_FreeC, _FreeD>('secret_password_free')(found);
         return err.value == nullptr;

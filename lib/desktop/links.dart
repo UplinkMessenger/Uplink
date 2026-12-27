@@ -63,40 +63,27 @@ class DeskLinks {
   /// [url] was opened into the app.
   static Future<void> opened(String url) async {
     final version = ++_version;
-    // A relay's link (`ghostmsg://relay?a=…`, a relay hosted from someone's app; lib/relay_host): asked whether to use
-    // it, once the app is set up; before that, there is no relay to switch from, and it is let go.
-    final to = core.openText(url, core.OpenFrom.desktop);
-    if (to.place == core.OpenPlace.relay) {
-      Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'relay_link'});
-      final shell = AppShellState.live;
-      if (shell != null && shell.mounted) await askToUseRelay(shell.context, url.trim());
-      return;
-    }
-    // Someone's add-me link (`ghostmsg://add/NAME#KEY`, from the page's Open in Uplink, website/public/add; GMFB-34):
-    // asked first, then the friend request, as on a phone. It was taken for a circle's link here, and answered "That
-    // circle link isn't complete". One that comes before the frame is up (the app started by the link, as a computer
-    // or an iPhone is when it wasn't running, or still at the welcome) is held until it is ([takeHeldAdd]).
-    if (to.place == core.OpenPlace.add) {
-      Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'add_link'});
-      final shell = AppShellState.live;
-      if (shell != null && shell.mounted) {
-        askToAdd(shell.context, url.trim());
-      } else {
-        await PendingAddLink.hold(url);
-      }
-      return;
-    }
-    // Any other of the app's own links (a computer's pairing link, ghostmsg://pair/…, read by an iPhone's camera) is
-    // not a circle's, and is let go rather than answered "That circle link isn't complete".
-    if (to.place == core.OpenPlace.ignore) return;
-    Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'circle_link'});
-    final link = normalise(url);
     final shell = AppShellState.live;
-    if (shell == null || !shell.mounted) {
-      // Not set up yet: once it is.
-      await PendingCircleLink.hold(link);
-      return;
+    final plan = core.deskExternal(url, shell != null && shell.mounted);
+    if (plan.event case final kind?) {
+      Analytics.instance.capture(UsageEvent.externalOpened, {'kind': kind});
     }
-    if (!openCircleLink(shell, link, current: () => version == _version) && shell.mounted) toast(shell.context, 'That circle link isn\'t complete. Ask for it again.');
+    switch (plan.action) {
+      case core.DeskExternalAction.ignore:
+        return;
+      case core.DeskExternalAction.relay:
+        await askToUseRelay(shell!.context, plan.link);
+      case core.DeskExternalAction.add:
+        askToAdd(shell!.context, plan.link);
+      case core.DeskExternalAction.holdAdd:
+        await PendingAddLink.hold(plan.link);
+      case core.DeskExternalAction.holdCircle:
+        await PendingCircleLink.hold(plan.link);
+      case core.DeskExternalAction.circle:
+        final live = shell!;
+        if (!openCircleLink(live, plan.link, current: () => version == _version) && live.mounted) {
+          toast(live.context, 'That circle link isn\'t complete. Ask for it again.');
+        }
+    }
   }
 }

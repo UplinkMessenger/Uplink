@@ -30,7 +30,7 @@ Future<int?> sizeOf(String path) async {
 /// model, and a model can be used before the rest of the app has started.
 Future<String?> selectedFile(String directory, {bool summaries = false}) async {
   final choice = File(core.recapChoiceFile(directory, summaries).path);
-  return await choice.exists() ? (await choice.readAsString()).trim() : null;
+  return await choice.exists() ? await choice.readAsString() : null;
 }
 
 Future<void> selectFile(String directory, String name, {bool summaries = false}) async {

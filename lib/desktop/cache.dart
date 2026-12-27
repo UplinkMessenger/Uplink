@@ -162,19 +162,18 @@ class DeskCache {
   /// How much is kept, for Settings: how many conversations' messages, and how many bytes in all.
   Future<({int conversations, int bytes})> size() async {
     await settled();
-    var count = 0, bytes = 0;
+    final lengths = <core.MirrorLength>[];
     try {
       if (await dir.exists()) {
         await for (final f in dir.list()) {
           if (f is! File) continue;
           final type = core.mirrorFile(f.uri.pathSegments.last);
           if (type == core.MirrorFile.ignore) continue;
-          bytes += await f.length();
-          if (type == core.MirrorFile.thread) count++;
+          lengths.add((kind: type, bytes: await f.length()));
         }
       }
     } catch (_) {}
-    return (conversations: count, bytes: bytes);
+    return core.mirrorSize(lengths);
   }
 
   /// Waits for all queued and in-flight cache operations to finish: before the app closes, and in tests.
@@ -219,6 +218,14 @@ class _CacheWorker {
   bool _stopWhenIdle = false;
   Completer<SendPort>? _ready;
 
+  void _event(core.MirrorEvent event) {
+    final next = core.mirrorWorker(
+      event: event, retire: _stopWhenIdle, pending: _pending.length, starting: _starting != null,
+    );
+    _stopWhenIdle = next.retire;
+    if (next.shutdown) _shutdownNow();
+  }
+
   Future<SendPort> _ensureStarted() {
     final existing = _send;
     if (existing != null) return Future.value(existing);
@@ -245,7 +252,7 @@ class _CacheWorker {
         return;
       }
       if (msg is List && msg.length == 1 && msg[0] == 'idle') {
-        if (_pending.isEmpty && _starting == null) _shutdownNow();
+        _event(core.MirrorEvent.idle);
         return;
       }
       if (msg is List && msg.length == 3) {
@@ -260,9 +267,7 @@ class _CacheWorker {
             c.completeError(StateError('$payload'));
           }
         }
-        if (_stopWhenIdle && _pending.isEmpty && _starting == null) {
-          _shutdownNow();
-        }
+        _event(core.MirrorEvent.done);
       }
     });
 
@@ -280,7 +285,7 @@ class _CacheWorker {
   }
 
   Future<Object?> _call(List<Object?> Function(int id) build) async {
-    _stopWhenIdle = false;
+    _event(core.MirrorEvent.call);
     final id = _nextId++;
     final completer = Completer<Object?>();
     _pending[id] = completer;
@@ -308,10 +313,7 @@ class _CacheWorker {
     await _call((id) => [id, 'clear', dirPath]);
   }
 
-  void stopWhenIdle() {
-    _stopWhenIdle = true;
-    if (_pending.isEmpty && _starting == null) _shutdownNow();
-  }
+  void stopWhenIdle() => _event(core.MirrorEvent.dispose);
 
   void _died(ReceivePort receive, String why) {
     if (!identical(_receive, receive)) return;
@@ -319,7 +321,7 @@ class _CacheWorker {
     _receive = null;
     _send = null;
     _starting = null;
-    _stopWhenIdle = false;
+    _event(core.MirrorEvent.died);
     final ready = _ready;
     if (ready != null && !ready.isCompleted) ready.completeError(StateError(why));
     final waiting = _pending.values.toList();
@@ -333,7 +335,6 @@ class _CacheWorker {
     final send = _send;
     _send = null;
     _starting = null;
-    _stopWhenIdle = false;
     send?.send('stop');
     _receive?.close();
     _receive = null;
@@ -419,8 +420,9 @@ void _cacheWorkerMain(SendPort mainPort) {
           final dirPath = msg[2] as String;
           final dir = Directory(dirPath);
           if (dir.existsSync()) {
-            for (final entry in dir.listSync(followLinks: false)) {
-              if (entry is File && core.pairCacheOwned(entry.uri.pathSegments.last)) entry.deleteSync();
+            final files = dir.listSync(followLinks: false).whereType<File>().toList();
+            for (final i in core.mirrorCleanup([for (final file in files) file.uri.pathSegments.last])) {
+              files[i].deleteSync();
             }
             if (dir.listSync(followLinks: false).isEmpty) dir.deleteSync();
           }

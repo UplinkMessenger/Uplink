@@ -68,42 +68,46 @@ class LocalAi {
     if (test != null) return test(method, args);
     final qwen = Qwen.instance;
     if (Qwen.deviceRunsIt) await qwen.look();
-    final provider = core.localProvider(method: method, inference: Qwen.deviceRunsIt, ollama: qwen.usingOllama,
-        general: qwen.ready, summaries: qwen.summaryReady, apple: appleDevice, remote: Sms.remote, wanted: wanted?.call() ?? true);
-    if (provider == 'skip') return null;
-    if (provider == 'ollama') return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
-    if (provider == 'model') {
-      return switch (method) {
-        'replies' => qwen.replies(transcript!, wanted: wanted),
-        'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted),
-        _ => 'available',
-      };
+    final route = core.recapRoute((
+      method: method, inference: Qwen.deviceRunsIt, ollama: qwen.usingOllama, general: qwen.ready,
+      summaries: qwen.summaryReady, apple: appleDevice, remote: Sms.remote, wanted: wanted?.call() ?? true,
+    ));
+    switch (route.backend) {
+      case core.RecapBackend.skip:
+        return null;
+      case core.RecapBackend.ollama:
+        return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
+      case core.RecapBackend.replies:
+        return qwen.replies(transcript!, wanted: wanted);
+      case core.RecapBackend.summarize:
+        return qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted);
+      case core.RecapBackend.available:
+        return 'available';
+      default:
+        if (!route.serial) return _profileSystem(route.backend, method, args);
+        final next = _turn.then((_) => wanted?.call() == false ? Future<Object?>.value() : _profileSystem(route.backend, method, args));
+        _turn = next.then<void>((_) {}, onError: (Object _) {});
+        return next;
     }
-    if (provider == 'serial') {
-      final next = _turn.then((_) => wanted?.call() == false ? Future<Object?>.value() : _profileSystem(method, args));
-      _turn = next.then<void>((_) {}, onError: (Object _) {});
-      return next;
-    }
-    return _profileSystem(method, args);
   }
 
-  Future<Object?> _profileSystem(String method, Map<String, Object?> args) async {
-    final native = method == 'summarize' ? ProfileSession.begin(ProfileTask.systemSummary) : null;
+  Future<Object?> _profileSystem(core.RecapBackend backend, String method, Map<String, Object?> args) async {
+    final native = backend == core.RecapBackend.platformSummary ? ProfileSession.begin(ProfileTask.systemSummary) : null;
     Object? answer;
     try {
-      answer = await _systemCall(method, args);
+      answer = await _systemCall(backend, method, args);
       return answer;
     } finally {
       native?.end(empty: answer == null || answer == '');
     }
   }
 
-  Future<Object?> _systemCall(String method, Map<String, Object?> args) async {
+  Future<Object?> _systemCall(core.RecapBackend backend, String method, Map<String, Object?> args) async {
     if (!Sms.remote) {
-      // The Android phone's own channel.
-      return switch (method) {
-        'replies' => Sms.instance.smartReplies(args['messages'] as List),
-        'summarize' => _androidSummary(args),
+      // Re-read the phone channel when a queued request reaches the front.
+      return switch (backend) {
+        core.RecapBackend.platformReplies => Sms.instance.smartReplies(args['messages'] as List),
+        core.RecapBackend.platformSummary => _androidSummary(args),
         _ => Sms.instance.summaryStatus(),
       };
     }
@@ -184,31 +188,24 @@ class LocalAi {
     }, wanted: live) as String?, refresh: refresh, wanted: wanted);
   }
 
-  Future<String?> _generate(String text, SummaryKind kind, ProfileTask task, bool Function()? wanted) =>
-    SummaryPacer.instance.run(task, () async {
-      final r = await _call('summarize', {
-        'text': text,
-        'kind': kind.name,
-        if (kind.isRecap) 'instructions': kind.instructions(text),
-        if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code,
-      }, wanted: wanted);
-      if (kind.isRecap) return SummaryKind.clean(r as String?);
-      final s = (r as String?)?.trim();
-      return s == null || s.isEmpty ? null : s;
-    }, wanted: wanted);
-
   /// Fixed inputs, through the usual model and pacing with no answer cache,
   /// conversation lookup, sync, model preparation or download.
   Future<ProfileEnd> benchmark(ProfileSession profile) async {
-    if (await status() != 'available') return ProfileEnd.unavailable;
+    final available = await status();
     bool current() => profile.running && profile.model == Qwen.instance.summaryModel && profile.ollama == Qwen.instance.usingOllama;
-    for (var i = 0; i < ProfileSession.trials; i++) {
-      if (!current()) return ProfileEnd.changedModel;
-      final chat = core.recapTrialMessage(i);
-      await _generate(chat, SummaryKind.tldr, ProfileTask.trial, current);
-      if (!current()) return ProfileEnd.changedModel;
+    for (var i = 0; ; i++) {
+      final trial = core.recapBenchmark(status: available, live: current(), completed: i);
+      if (trial.end case final end?) return ProfileEnd.values.byName(end);
+      final text = trial.message!;
+      await SummaryPacer.instance.run(ProfileTask.trial, () async {
+        const kind = SummaryKind.tldr;
+        final answer = await _call('summarize', {
+          'text': text, 'kind': kind.name, 'instructions': kind.instructions(text),
+          if (SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code,
+        }, wanted: current);
+        return SummaryKind.clean(answer as String?);
+      }, wanted: current);
     }
-    return ProfileEnd.completed;
   }
 
   /// [make]'s answer kept under [key]; a failed one is dropped so it can be asked again.

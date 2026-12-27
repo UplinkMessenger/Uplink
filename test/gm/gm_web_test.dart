@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -199,6 +200,33 @@ void main() {
     await gm.markRead(gm.threadOf('c1'));
     expect(asked, ['messages c1', 'read c1']);
     expect(gm.conversations['c1']!['unread'], isFalse);
+  });
+
+  test('a late refresh cannot restore the previous pairing or its media', () async {
+    final thread = gm.threadOf('c1');
+    final messages = await gm.messages(thread);
+    final part = ((messages[1]['parts'] as List).single as Map)['id'] as int;
+    expect(gm.ownsPart(part), isTrue);
+    final begun = Completer<void>();
+    final pending = Completer<Map<String, dynamic>>();
+    gm.standIn = (op, args) async {
+      if (op == 'status') return {'paired': true, 'connected': true};
+      if (op == 'conversations') {
+        begun.complete();
+        return pending.future;
+      }
+      return {};
+    };
+    final reading = gm.refresh();
+    await begun.future;
+    await gm.unpair();
+    pending.complete({'items': [conv('c1', [])]});
+    await reading;
+    expect(gm.paired, isFalse);
+    expect(gm.connected, isFalse);
+    expect(gm.convOf(thread), isNull);
+    expect(gm.ownsPart(part), isFalse);
+    expect(gm.conversations, isEmpty);
   });
 
   // The real sidecar (tool/build/build-gmsidecar.sh), asked how it stands and for a QR code: only where

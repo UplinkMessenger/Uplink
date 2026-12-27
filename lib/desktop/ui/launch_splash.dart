@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -286,15 +288,20 @@ Future<void> waitForDesktopSync(
   ValueNotifier<SplashStep> step, {
   required Future<void> local,
   required Future<void> account,
-  Duration limit = const Duration(seconds: 15),
+  Duration? limit,
 }) async {
   final pending = app.choice(Account.desktopSyncKey, '');
-  if (pending.isEmpty) return;
   final history = Completer<void>();
+  core.DeskSyncWait plan() => core.deskSyncWait(
+    pending: pending,
+    current: app.choice(Account.desktopSyncKey, ''),
+    history: history.isCompleted || app.flag('history_done', fallback: false),
+    limit: limit?.inMicroseconds,
+  );
+  final start = plan();
+  if (!start.begin) return;
   void checkHistory() {
-    if (!history.isCompleted && (pending != 'history' || app.flag('history_done', fallback: false))) {
-      history.complete();
-    }
+    if (!history.isCompleted && plan().ready) history.complete();
   }
 
   app.addListener(checkHistory);
@@ -302,22 +309,22 @@ Future<void> waitForDesktopSync(
   step.value = (words: 'Syncing your account…', progress: null);
   try {
     await Future.wait<void>([local, account]).then((_) {
-      if (!history.isCompleted && app.choice(Account.desktopSyncKey, '') == pending) {
+      if (plan().messages) {
         step.value = (words: 'Syncing messages…', progress: null);
       }
       return history.future;
-    }).timeout(limit, onTimeout: () {});
+    }).timeout(Duration(microseconds: start.limit), onTimeout: () {});
   } finally {
     app.removeListener(checkHistory);
     if (!history.isCompleted) history.complete();
-    if (app.choice(Account.desktopSyncKey, '') == pending) app.keep(Account.desktopSyncKey, '');
+    if (plan().clear) app.keep(Account.desktopSyncKey, '');
   }
 }
 
 /// Looks for an update while [step] says so: a few seconds for the look itself, as long as a download takes once one
 /// is found. A version put in place is restarted into; the app goes on loading if that fails or nothing is found.
 /// [updates] keeps looking every few hours afterwards, as it always has.
-Future<void> checkAtLaunch(MacUpdates updates, ValueNotifier<SplashStep> step, {Duration lookFor = const Duration(seconds: 8), Duration downloadFor = const Duration(minutes: 10), Duration restartWait = const Duration(seconds: 20)}) async {
+Future<void> checkAtLaunch(MacUpdates updates, ValueNotifier<SplashStep> step, {Duration? lookFor, Duration? downloadFor, Duration? restartWait}) async {
   // What the splash says for where the update stands, each time it moves.
   void said() {
     step.value = switch (updates.phase) {
@@ -330,20 +337,22 @@ Future<void> checkAtLaunch(MacUpdates updates, ValueNotifier<SplashStep> step, {
   step.value = (words: 'Checking for updates', progress: null);
   updates.addListener(said);
   try {
+    final limits = core.deskUpdateClock(look: lookFor?.inMicroseconds, download: downloadFor?.inMicroseconds, restart: restartWait?.inMicroseconds);
     final clock = Stopwatch()..start();
+    core.DeskUpdateWait plan() => core.deskUpdateWait(clock: limits, phase: updates.phase.name, elapsed: clock.elapsedMicroseconds, password: updates.asksPassword);
     final first = updates.startChecking().catchError((_) {});
     // The feed check may continue behind the shell. A download in
     // progress at that point keeps the original overall deadline.
-    await first.timeout(lookFor < downloadFor ? lookFor : downloadFor, onTimeout: () {});
-    if (updates.phase == MacUpdatePhase.downloading && clock.elapsed < downloadFor) {
-      await first.timeout(downloadFor - clock.elapsed, onTimeout: () {});
+    await first.timeout(Duration(microseconds: limits.look), onTimeout: () {});
+    if (plan().more case final micros?) {
+      await first.timeout(Duration(microseconds: micros), onTimeout: () {});
     }
     // Not where restarting would have the computer ask for a password (Linux from the .deb, GMFB-32): that window
     // comes only of a press, on the update's banner or in Settings, never of opening the app.
-    if (updates.phase == MacUpdatePhase.ready && !updates.asksPassword) {
+    if (plan().install) {
       await updates.restart();
       // The app quits as it restarts; still here, it couldn't, and opens as it is.
-      if (updates.phase == MacUpdatePhase.restarting) await Future<void>.delayed(restartWait);
+      if (plan().restart case final micros?) await Future<void>.delayed(Duration(microseconds: micros));
     }
   } finally {
     updates.removeListener(said);

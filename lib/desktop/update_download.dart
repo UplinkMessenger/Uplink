@@ -27,11 +27,11 @@ Future<void> downloadUpdate({
   bool allowRanges = true,
   core.UpdatePlan? partial,
 }) async {
-  Future<HttpClientResponse> get({int? start, int? end, String? validator}) async {
+  Future<HttpClientResponse> get({String? range, String? validator}) async {
     final request = await client.getUrl(url).timeout(_requestTimeout);
-    if (start != null) {
+    if (range != null) {
       request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-      request.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
+      request.headers.set(HttpHeaders.rangeHeader, range);
       if (validator != null) request.headers.set(HttpHeaders.ifRangeHeader, validator);
     }
     return request.close().timeout(_requestTimeout);
@@ -76,19 +76,29 @@ Future<void> downloadUpdate({
     );
   }
 
+  final ranges = plan.ranges;
+  core.DeskRangeStart start(bool rejected) => core.deskRangeStart(
+    incremental: plan.incremental, ranges: ranges.length, rejected: rejected,
+  );
   Future<void> startOver() async {
-    if (plan.incremental) throw const UpdateProblem('The server returned the wrong part of the update');
+    if (start(true) == core.DeskRangeStart.fail) throw const UpdateProblem('The server returned the wrong part of the update');
     await writeWhole(await get());
   }
 
-  final ranges = plan.ranges;
-  if (ranges.isEmpty) {
-    if (!plan.incremental) await writeWhole(await get());
-    return;
+  switch (start(false)) {
+    case core.DeskRangeStart.done:
+      return;
+    case core.DeskRangeStart.whole:
+      return writeWhole(await get());
+    case core.DeskRangeStart.fail:
+      throw const UpdateProblem('The server returned the wrong part of the update');
+    case core.DeskRangeStart.probe:
+      break;
   }
 
   // Reuse a probe that returned the entire file only for a full download.
-  final first = await get(start: ranges.first.start, end: ranges.first.end);
+  final probe = core.deskRangeCall(index: 0, attempt: 0, offset: ranges.first.start, end: ranges.first.end)!;
+  final first = await get(range: probe.header);
   final answer = responseTo(first, ranges.first, first: true);
   if (answer == core.UpdateResponse.useResponse) return writeWhole(first);
   if (answer != core.UpdateResponse.accept) {
@@ -114,9 +124,11 @@ Future<void> downloadUpdate({
   Future<void> fetchBlock(int index) async {
     final end = ranges[index].end;
     var offset = ranges[index].start;
-    for (var attempt = 0; offset <= end; attempt++) {
+    for (var attempt = 0;; attempt++) {
+      final request = core.deskRangeCall(index: index, attempt: attempt, offset: offset, end: end);
+      if (request == null) return;
       try {
-        final response = index == 0 && attempt == 0 ? first : await get(start: offset, end: end, validator: validator);
+        final response = request.probe ? first : await get(range: request.header, validator: validator);
         if (rejected || responseTo(response, (start: offset, end: end)) != core.UpdateResponse.accept) {
           rejected = true;
           await response.listen(null).cancel();

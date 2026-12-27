@@ -41,26 +41,28 @@ class SummarySync extends ChangeNotifier {
   );
   static const sendKey = 'send_phone_summaries', receiveKey = 'use_desktop_summaries';
   static String key(SummaryKind kind, String lines) {
-    final language = SummaryLanguage.code;
-    if (language != _keysIn) _keys.clear();
-    _keysIn = language;
-    final input = (kind, lines), kept = _keys.remove(input) ?? _hash(kind, lines);
-    _keys[input] = kept;
-    final drop = core.recapTrimCache(_keys.length, true);
-    if (drop != 0) _keys.remove(_keys.keys.first);
-    return kept;
+    final code = SummaryLanguage.code;
+    final input = (code, kind, lines);
+    if (_keys.remove(input) case final hit?) {
+      _keys[input] = hit;
+      return hit;
+    }
+    debugKeys++;
+    final plan = core.recapDigest(kind: kind.name, text: lines, code: code, previous: _keysIn, count: _keys.length);
+    if (plan.reset) _keys.clear();
+    _keysIn = code;
+    for (var i = 0; i < plan.drop; i++) {
+      _keys.remove(_keys.keys.first);
+    }
+    _keys[input] = plan.name;
+    return plan.name;
   }
 
   // The inputs lately hashed, the last asked for at the end. The dashboard and the map ask for the same ones again at
   // every change, and most say what they said. Room for more than a dashboard's cards and a chat's sections together:
   // with less, going through them in turn would let go of each just before it is asked for.
-  static final _keys = <(SummaryKind, String), String>{};
+  static final _keys = <(String, SummaryKind, String), String>{};
   static String? _keysIn;
-
-  static String _hash(SummaryKind kind, String lines) {
-    debugKeys++;
-    return core.recapName(kind: kind.name, text: lines, code: SummaryLanguage.code);
-  }
 
   /// How many inputs have been hashed ([key]), for a test to count.
   @visibleForTesting
@@ -69,6 +71,7 @@ class SummarySync extends ChangeNotifier {
   static final _kind = core.recapLocalSettings().batch;
   static final desktopGrace = Duration(milliseconds: core.recapLimits().grace);
   final bool desktop;
+  late final _preferences = core.recapPreferences(desktop);
   final AppCore? host;
 
   /// A barrier for the current account's reads, writes and feed notifications.
@@ -110,7 +113,7 @@ class SummarySync extends ChangeNotifier {
     _app = app;
     SummaryLanguage.bind(app);
     final names = [
-      for (final prefix in ['summary_', 'tldr_summaries_', 'tldr_week_', 'map_summaries_'])
+      for (final prefix in _preferences.retired)
         for (final entry in app.withPrefix(prefix).entries)
           if (entry.value.isNotEmpty) entry.key,
     ];
@@ -179,20 +182,15 @@ class SummarySync extends ChangeNotifier {
   void _refresh() {
     final app = _app, owner = _account();
     final code = SummaryLanguage.code;
-    final config = (
-      summaries: app?.flag('summaries') ?? true,
-      maps: app?.flag('chat_map_summaries') ?? true,
-      shared: app != null && (desktop ? app.flag(sendKey, fallback: false) : app.flag(receiveKey)),
-      rests: _pace.paced(),
-      code: code, language: Words.languages[code] ?? '',
-      model: Qwen.instance.summaryModel?.name ?? 'system',
-      front: _pace.mayRunAutomatic,
-    );
-    final connection = core.recapConnection((
-      old: _owner, owner: owner, attached: _seat != null, model: _config?.model, next: config.model, same: config == _config,
+    final (:config, :connection, :mailbox) = core.recapSetup((
+      old: _owner, owner: owner, attached: _seat != null, desktop: desktop, prior: _config,
+      summaries: app?.flag(_preferences.summaries),
+      maps: app?.flag(_preferences.maps),
+      shared: app?.flag(_preferences.share, fallback: _preferences.defaultShare),
+      rests: _pace.paced(), front: _pace.mayRunAutomatic,
+      code: code, language: Words.languages[code], model: Qwen.instance.summaryModel?.name,
     ));
     if (connection == core.RecapConnection.same) return;
-    final mailbox = core.recapMailbox(owner: owner ?? '', desktop: desktop, summaries: config.summaries, shared: config.shared);
     if (connection == core.RecapConnection.choose) {
       _mailbox = mailbox;
       _config = config;
@@ -327,7 +325,9 @@ class SummarySync extends ChangeNotifier {
     final running = _seat!.running;
     bool current() => job.session == _session && _current && _seat != null;
     final asking = _requests.entries.where((e) => e.value.name == job.name).toList();
-    core.RecapWaiters waiters() => core.recapWaiters([for (final item in asking) item.value.live]);
+    core.RecapDispatch waiters() => core.recapDispatch(
+      live: [for (final item in asking) item.value.live], pressed: job.pressed, pending: _requests.length,
+    );
     final plan = waiters();
     for (final index in plan.cancelled) {
       final entry = asking[index];
@@ -336,21 +336,22 @@ class SummarySync extends ChangeNotifier {
     }
     if (!current()) return;
     // A different widget may have closed while cancellation was in flight.
-    final selected = (plan.cancelled.isEmpty ? plan : waiters()).selected;
+    final turn = plan.cancelled.isEmpty ? plan : waiters();
+    final selected = turn.selected;
     if (selected == null) return;
     final request = asking[selected].value;
     for (final item in asking) {
       item.value.endWait(empty: true);
     }
-    final delay = job.pressed ? null : _pace.cpuDelay?.call();
+    final delay = turn.poll ? _pace.cpuDelay?.call() : null;
     if (delay != null) {
-      _pace.show(request.task, _requests.length, false, waiting: true);
+      _pace.show(request.task, turn.waiting, false, waiting: true);
       await running.recapAnswer(session: job.session, ticket: job.ticket, delay: delay.inMilliseconds);
       return;
     }
     _active = job.ticket;
     bool wanted() => current() && _active == job.ticket && asking.any((e) => e.value.live);
-    _pace.show(request.task, _requests.length - 1, true);
+    _pace.show(request.task, turn.queued, true);
     final span = ProfileSession.begin(request.task);
     ProfileSession.summaryChanged(request.task);
     String? answer;

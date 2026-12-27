@@ -143,7 +143,8 @@ class LinkSession {
   Timer? _wake;
   core.PairState? _state;
   bool _closed = false;
-  Map<String, dynamic> ready = const {};
+  String readyJson = '{}';
+  Map<String, dynamic> get ready => jsonDecode(readyJson) as Map<String, dynamic>;
 
   String? get code => _state?.code;
   bool get live => !_closed && _state?.live == true;
@@ -176,19 +177,17 @@ class LinkSession {
   }) async {
     _onNext = onNext;
     unawaited(_queue(() async {
-      if (own != null && (offer == null || !await _core.pairShow(own, offer))) throw const LinkDown();
-      final step = await _core.pairDial(
-        line: _line,
-        endpoint: (local: transport.via == 'local', name: name, app: app, how: mode),
-        key: pairKey,
-        link: link,
+      final step = await _core.pairSessionStart(
+        line: _line, endpoint: (local: transport.via == 'local', name: name, app: app, how: mode),
+        own: own, offer: offer, key: pairKey, link: link,
       );
+      if (step == null) throw const LinkDown();
       if (_closed) {
         await _core.pairClose(_line);
         return;
       }
       _sub = transport.frames.listen(
-        (frame) => _queue(() async => _apply(await _core.pairFrame(_line, frame))),
+        (frame) => _queue(() async => _apply(await _core.pairSessionFrame(_line, frame))),
         onDone: () => _queue(() async => _end()),
         onError: (_) => _queue(() async => _end()),
         cancelOnError: true,
@@ -204,82 +203,58 @@ class LinkSession {
     }
   }
 
-  Future<void> _apply(core.PairStep step, {Completer<dynamic>? request}) async {
+  Future<void> _apply(core.PairSessionPlan step, {Completer<dynamic>? request}) async {
     if (_closed) return;
     _wake?.cancel();
-    final before = _state;
     _state = step.state;
-    final state = _state;
-    if (request != null) {
-      final id = int.tryParse(step.message ?? '');
-      if (id == null) {
-        request.completeError(const LinkDown());
-      } else {
-        _waiting[id] = request;
-      }
-    }
-    for (final frame in step.frames) {
-      transport.send(frame);
-    }
-    for (final id in step.timedOut) {
-      _waiting.remove(id)?.completeError(const LinkDown('The phone did not answer'));
-    }
-    if (request == null && step.message != null) {
-      final m = jsonDecode(step.message!) as Map<String, dynamic>;
-      switch (core.pairDelivery(
-        kind: m['t'] is String ? m['t'] as String : null, error: m['err'] != null, opened: _opened.isCompleted, success: m['ok'] == true,
-      )) {
-        case core.PairDelivery.refused:
-          throw LinkRefused(m['err'].toString());
-        case core.PairDelivery.ready:
-          ready = m;
-        case core.PairDelivery.success:
-          _waiting.remove(m['id'])?.complete(m['r']);
-        case core.PairDelivery.failure:
-          _waiting.remove(m['id'])?.completeError(PhoneError('${m['e'] ?? 'The phone could not do that'}'));
-        case core.PairDelivery.event:
-          _events.add((name: m['m'] as String, args: (m['a'] as Map?)?.cast<String, dynamic>() ?? const {}));
-        case core.PairDelivery.skip:
-          break;
-      }
-    }
-    final effect = core.pairStepEffect(
-      save: state?.save, mine: state?.mine == true, theirs: state?.theirs == true, confirmed: before?.theirs == true,
-    );
-    if (effect.confirmed) _events.add((name: 'confirmed', args: const {}));
-    switch (effect.commit) {
-      case core.PairCommit.close:
-        await close();
-        return;
-      case core.PairCommit.forget:
-        _events.add((name: 'unpaired', args: const {}));
-        return;
-      case core.PairCommit.acknowledge:
-        return _apply(await _core.pairStored(_line, true));
-      case core.PairCommit.material:
-        final value = await _core.pairMaterial(_line);
-        if (value == null || _closed) throw const LinkDown();
-        var saved = false;
-        try {
-          if (state!.save == core.PairSave.link && _onNext != null) {
-            await _onNext!(value);
-            saved = true;
-          } else if (state.save == core.PairSave.paired) {
-            saved = await _save(this, value, state);
+    for (final action in step.actions) {
+      switch (action.op) {
+        case core.PairSessionOp.bind:
+          _waiting[action.number] = request!;
+        case core.PairSessionOp.unavailable:
+          request!.completeError(const LinkDown());
+        case core.PairSessionOp.write:
+          for (final frame in step.frames) {
+            transport.send(frame);
           }
-        } catch (_) {
-          await _core.pairStored(_line, false);
-          rethrow;
-        }
-        return _apply(await _core.pairStored(_line, saved));
-      case core.PairCommit.proceed:
-        break;
-    }
-    if (live && !_opened.isCompleted) _opened.complete();
-    if (step.wake case final at?) {
-      _wake = Timer(Duration(milliseconds: at - AppCore.clock().millisecondsSinceEpoch), () {
-        unawaited(_queue(() async => _apply(await _core.pairDue(_line))));
-      });
+        case core.PairSessionOp.timeout:
+          _waiting.remove(action.number)?.completeError(const LinkDown('The phone did not answer'));
+        case core.PairSessionOp.refuse:
+          throw LinkRefused(action.text);
+        case core.PairSessionOp.ready:
+          readyJson = action.json;
+        case core.PairSessionOp.resolve:
+          _waiting.remove(action.number)?.complete(jsonDecode(action.json));
+        case core.PairSessionOp.reject:
+          _waiting.remove(action.number)?.completeError(PhoneError(action.text));
+        case core.PairSessionOp.event:
+          _events.add((name: action.text, args: jsonDecode(action.json) as Map<String, dynamic>));
+        case core.PairSessionOp.close:
+          return close();
+        case core.PairSessionOp.savePair:
+        case core.PairSessionOp.saveLink:
+          final value = await _core.pairMaterial(_line);
+          if (value == null || _closed) throw const LinkDown();
+          var saved = false;
+          try {
+            if (action.op == core.PairSessionOp.savePair) {
+              saved = await _save(this, value, step.state!);
+            } else if (_onNext case final write?) {
+              await write(value);
+              saved = true;
+            }
+          } catch (_) {
+            await _core.pairSessionStored(_line, false);
+            rethrow;
+          }
+          return _apply(await _core.pairSessionStored(_line, saved));
+        case core.PairSessionOp.open:
+          _opened.complete();
+        case core.PairSessionOp.wake:
+          _wake = Timer(Duration(milliseconds: action.number - AppCore.clock().millisecondsSinceEpoch), () {
+            unawaited(_queue(() async => _apply(await _core.pairSessionDue(_line))));
+          });
+      }
     }
   }
 
@@ -287,7 +262,7 @@ class LinkSession {
     if (!live) return Future.error(const LinkDown());
     final reply = Completer<dynamic>();
     unawaited(_queue(() async {
-      final step = await _core.pairRequest(line: _line, method: method, args: args == null ? null : jsonEncode(args), timeout: timeout?.inMilliseconds ?? pairTimers.request);
+      final step = await _core.pairSessionRequest(line: _line, method: method, args: args == null ? null : jsonEncode(args), timeout: timeout?.inMilliseconds ?? pairTimers.request);
       await _apply(step, request: reply);
     }).then((_) {
       if (_closed && !reply.isCompleted) reply.completeError(const LinkDown());
@@ -297,10 +272,7 @@ class LinkSession {
 
   Future<void> event(String name, [Map<String, dynamic>? args]) => _queue(() async {
     if (!live) return;
-    final step = name == 'confirmed'
-        ? await _core.pairConfirm(_line)
-        : await _core.pairEvent(line: _line, name: name, args: args == null ? null : jsonEncode(args));
-    await _apply(step);
+    await _apply(await _core.pairSessionEvent(line: _line, name: name, args: args == null ? null : jsonEncode(args)));
   });
 
   void _end() {

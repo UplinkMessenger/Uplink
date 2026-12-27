@@ -47,8 +47,7 @@ class ProfileSession {
        _now = now,
        _screen = screen,
        _start = now() {
-    _initialCpu = _previousCpu = _boundaryCpu = source.used();
-    startMiB = peakMiB = core.profileMemory(_source.memory());
+    _window = core.profileWindow(source.used()?.inMicroseconds, _source.memory());
     _atStart = _summarizing;
     _active = this;
   }
@@ -77,20 +76,12 @@ class ProfileSession {
   }
 
   ProfileTask? _atStart, _atEnd;
-  Duration? _boundaryCpu;
-  Duration? _duringCpu = Duration.zero;
-  int _accounted = 0, _summaryMs = 0, _intervalSummary = 0;
+  late core.ProfileWindow _window;
+  core.ProfilePulse? _pulse;
 
-  // Measure the whole process at each summary boundary. This includes
-  // concurrent UI and other app work and must not be read as model-only CPU.
+  // Includes all app work concurrent with the summary, not only the model.
   void _accountSummary(int now, Duration? cpu) {
-    final part = core.profileSummary((now: now, accounted: _accounted, active: _summarizing != null,
-        cpu: cpu?.inMicroseconds, before: _boundaryCpu?.inMicroseconds, during: _duringCpu?.inMicroseconds));
-    _summaryMs += part.elapsed;
-    _intervalSummary += part.elapsed;
-    _duringCpu = part.during == null ? null : Duration(microseconds: part.during!);
-    _boundaryCpu = cpu;
-    _accounted = now;
+    _window = core.profileBoundary(prior: _window, now: now, active: _summarizing != null, used: cpu?.inMicroseconds);
   }
 
   final bool benchmark, paced, ollama;
@@ -109,22 +100,20 @@ class ProfileSession {
   final _finished = Completer<ProfileEnd>();
   Future<ProfileEnd> get finished => _finished.future;
   bool get running => _end == null;
-  int _lastBeat = 0, _lastSample = 0;
+  int get _lastSample => _pulse?.sample ?? 0;
   int get elapsedMs => running ? math.max(0, _now().difference(_start).inMilliseconds) : _lastSample;
-  Duration? _initialCpu, _previousCpu;
-  int? startMiB, peakMiB;
+  int? get startMiB => _window.startMemory;
+  int? get peakMiB => _window.peakMemory;
   core.ProfileCpus get _cpus => core.profileCpus(
-    after: _previousCpu?.inMicroseconds, before: _initialCpu?.inMicroseconds, ms: _lastSample,
-    busy: _summaryMs, during: _duringCpu?.inMicroseconds,
+    after: _window.previous, before: _window.initial, ms: _lastSample, busy: _window.busy, during: _window.during,
   );
   int? get averageCpu => _cpus.average;
 
-  int? _peakCpu;
-  int _hits = 0, _slow = 0, _stalls = 0, _maxLag = 0;
+  int _hits = 0, _slow = 0;
   final _build = <int>[], _raster = <int>[], _span = <int>[];
-  final _tasks = <ProfileTask, _Work>{};
-  final _loads = <QwenModel, _Work>{};
-  QwenModel? _lastModel;
+  final _tasks = <ProfileTask, core.ProfileCounts>{};
+  final _loads = <QwenModel, core.ProfileCounts>{};
+  String? _lastModel;
   int _switches = 0;
   final _trials = <int?>[];
   final _samples = <ProfileSample>[];
@@ -157,43 +146,29 @@ class ProfileSession {
   }
 
   void _record(ProfileTask task, int start, bool empty, QwenModel? engine) {
-    final work = core.profileWork(task: task.name, start: start, end: elapsedMs, empty: empty, model: engine?.name, prior: _lastModel?.name);
-    _tasks.putIfAbsent(task, _Work.new).add(work.ms, empty);
-    if (work.load) _loads.putIfAbsent(engine!, _Work.new).add(work.ms, empty);
-    if (work.switched) _switches++;
-    if (work.observed) _lastModel = engine;
-    if (work.trial) _trials.add(empty ? null : work.ms);
+    final update = core.profileAccumulate((
+      task: task.name, start: start, end: elapsedMs, empty: empty, model: engine?.name,
+      counts: _tasks[task], loads: engine == null ? null : _loads[engine], prior: _lastModel, switches: _switches,
+    ));
+    _tasks[task] = update.counts;
+    if (update.loads case final counts?) _loads[engine!] = counts;
+    _switches = update.switches;
+    _lastModel = update.model;
+    if (update.trial) _trials.add(update.trialMs);
   }
 
   /// Record a sample once a second. Only the heartbeat runs at 10 Hz.
   void tick({bool last = false}) {
     if (!running) return;
-    final now = elapsedMs;
-    final tick = core.profileBeat(now: now, beat: _lastBeat, sample: _lastSample, last: last);
-    final lag = tick.lag;
-    _lastBeat = now;
-    if (tick.stall) _stalls++;
-    _maxLag = math.max(_maxLag, lag);
-    _intervalLag = math.max(_intervalLag, lag);
-    final ms = now - _lastSample;
-    if (!tick.sample) return;
-    final used = _source.used();
-    final sample = core.profilePeak(
-      after: used?.inMicroseconds, before: _previousCpu?.inMicroseconds, ms: ms,
-      bytes: _source.memory(), peakCpu: _peakCpu, peakMemory: peakMiB,
+    final tick = _pulse = core.profileTick(prior: _pulse, now: elapsedMs, last: last);
+    if (!tick.due) return;
+    final sample = core.profileMeasure(
+      prior: _window, now: tick.beat, elapsed: tick.elapsed, active: _summarizing != null,
+      used: _source.used()?.inMicroseconds, bytes: _source.memory(), screen: _screen(),
     );
-    _peakCpu = sample.peakCpu;
-    peakMiB = sample.peakMemory;
-    final area = core.profileArea(_screen());
-    _accountSummary(now, used);
-    _samples.add(ProfileSample._(now, area, sample.cpu, sample.memory, _intervalLag, _intervalSummary));
-    _intervalSummary = 0;
-    _intervalLag = 0;
-    _lastSample = now;
-    _previousCpu = used;
+    _window = sample.window;
+    _samples.add(ProfileSample._(tick.beat, sample.area, sample.cpu, sample.memory, tick.lag, sample.summary));
   }
-
-  int _intervalLag = 0;
 
   void finish(ProfileEnd reason) {
     if (!running) return;
@@ -237,7 +212,7 @@ class ProfileSession {
       '${e.key.label}  ${e.value.count} ${e.value.count == 1 ? 'attempt' : 'attempts'} · ${e.value.total} ms total · ${e.value.empty} failed',
     if (_tasks[ProfileTask.generate] case final runs?)
       'Qwen generation  ${runs.total} ms across ${runs.count} ${runs.count == 1 ? 'request' : 'requests'}',
-    'Summary work  $_summaryMs ms · $_hits cache hits',
+    'Summary work  ${_window.busy} ms · $_hits cache hits',
     if (_tasks[ProfileTask.desktopWait] case final wait?)
       'Desktop matches while waiting  ${wait.count - wait.empty} of ${wait.count} · ${wait.total} ms total',
     if (_tasks[ProfileTask.systemSummary] case final native?)
@@ -246,7 +221,7 @@ class ProfileSession {
       'App CPU averaged $during% during summaries and $outside% otherwise. 100% represents one core.',
     if (_tasks[ProfileTask.summaryWait] case final wait?) 'Time waiting for summaries  ${wait.total} ms across ${wait.count} requests',
     if (_span.isNotEmpty) '95th percentile  ${_distribution(_build)[1]} ms build · ${_distribution(_raster)[1]} ms raster',
-    'Longest timer delay  $_maxLag ms',
+    'Longest timer delay  ${_pulse?.peak ?? 0} ms',
   ].join('\n');
 
   // Nearest-rank percentiles in milliseconds.
@@ -261,11 +236,11 @@ class ProfileSession {
       report: (
         version: FeedbackReport.thisVersion(version), platform: platform, release: kReleaseMode, profile: kProfileMode,
         cores: PlatformInfo.numberOfProcessors, benchmark: benchmark, duration: elapsedMs, end: _end!.name,
-        model: model?.label, paced: paced, ollama: ollama, average: cpus.average, peak: _peakCpu,
+        model: model?.label, paced: paced, ollama: ollama, average: cpus.average, peak: _window.peakCpu,
         during: cpus.during, outside: cpus.outside, startMemory: startMiB, peakMemory: peakMiB,
-        refresh: refreshHz, over: _slow, build: _build, raster: _raster, span: _span, stalls: _stalls, lag: _maxLag,
+        refresh: refreshHz, over: _slow, build: _build, raster: _raster, span: _span, stalls: _pulse?.stalls ?? 0, lag: _pulse?.peak ?? 0,
         hits: _hits, events: [for (final e in _summaryEvents.entries) (name: e.key.name, count: e.value)],
-        busy: _summaryMs, switches: _switches, loads: [for (final e in _loads.entries) (name: e.key.label, row: e.value.row)],
+        busy: _window.busy, switches: _switches, loads: [for (final e in _loads.entries) (name: e.key.label, row: e.value.row)],
         started: _atStart?.name, finished: _atEnd?.name, trials: _trials,
         work: [for (final e in _tasks.entries) (name: e.key.name, row: e.value.row)],
       ),
@@ -277,13 +252,8 @@ class ProfileSession {
   }
 }
 
-class _Work {
-  core.ProfileCounts _counts = (count: 0, total: 0, longest: 0, empty: 0);
-  int get count => _counts.count;
-  int get total => _counts.total;
-  int get empty => _counts.empty;
-  void add(int ms, bool failed) => _counts = core.profileCounts(prior: _counts, ms: ms, failed: failed);
-  List<int> get row => [count, total, _counts.longest, empty];
+extension on core.ProfileCounts {
+  List<int> get row => [count, total, longest, empty];
 }
 
 class ProfileSample {

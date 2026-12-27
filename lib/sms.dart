@@ -647,13 +647,11 @@ class UpdateState {
       source == other.source &&
       required == other.required;
 
-  factory UpdateState.from(Map m) {
-    final r = core.smsUpdateReply(jsonEncode(m))!;
-    return UpdateState(
+  factory UpdateState.from(Map m) => UpdateState._fromReply(core.smsUpdateReply(jsonEncode(m))!);
+  factory UpdateState._fromReply(core.SmsUpdateReply r) => UpdateState(
       phase: r.phase, current: r.current, available: r.available, progress: r.progress, error: r.error,
       auto: r.auto, canInstall: r.canInstall, source: r.source, required: r.minimum,
     );
-  }
 }
 
 /// What a notification or another app asked to open.
@@ -694,13 +692,11 @@ class OpenRequest {
     computers: computers, thread: thread, addressed: addresses.isNotEmpty, body: body != null,
   );
 
-  factory OpenRequest.from(Map m) {
-    final r = core.smsOpenReply(jsonEncode(m))!;
-    return OpenRequest(
+  factory OpenRequest.from(Map m) => OpenRequest._fromReply(core.smsOpenReply(jsonEncode(m))!);
+  factory OpenRequest._fromReply(core.SmsOpenReply r) => OpenRequest(
       homeWidget: r.homeWidget, thread: r.thread, addresses: r.addresses, body: r.body, computers: r.computers,
       pairing: r.pairing, inbox: r.inbox, circle: r.circle, add: r.add, relay: r.relay,
     );
-  }
 }
 
 /// A computer this phone is paired with (android/.../Desk.kt, docs/app/desktop.md).
@@ -827,12 +823,10 @@ class VoicePlayback {
   final Duration length;
   final bool playing;
 
-  factory VoicePlayback.from(Map m) {
-    final r = core.smsVoiceReply(jsonEncode(m))!;
-    return VoicePlayback(
+  factory VoicePlayback.from(Map m) => VoicePlayback._fromReply(core.smsVoiceReply(jsonEncode(m))!);
+  factory VoicePlayback._fromReply(core.SmsVoiceReply r) => VoicePlayback(
       part: r.part, position: Duration(milliseconds: r.position), length: Duration(milliseconds: r.length), playing: r.playing,
     );
-  }
 }
 
 /// The native side (android/.../MainActivity.kt): Android's SMS database, sending, the SMS role.
@@ -1090,19 +1084,20 @@ class Sms {
     _sub ??= _events.receiveBroadcastStream().listen((e) {
       final m = e as Map;
       final payload = core.smsEventPayload(jsonEncode({
-        'type': m['type'], 'do': m['do'], 'thread': m['thread'], 'text': m['text'], 'uris': m['uris'],
+        for (final entry in m.entries)
+          if (entry.key is String && entry.key != 'bytes') entry.key: entry.value,
       }), StoreBuild.on);
       if (payload == null) return;
       switch (payload.event) {
         case core.SmsEvent.changed: changes.add(payload.thread);
-        case core.SmsEvent.open: opens.add(OpenRequest.from(m));
-        case core.SmsEvent.update: updates.add(_heardUpdate(UpdateState.from(m)));
+        case core.SmsEvent.open: opens.add(OpenRequest._fromReply(payload.open!));
+        case core.SmsEvent.update: updates.add(_heardUpdate(UpdateState._fromReply(payload.update!)));
         case core.SmsEvent.widgets: widgetsChanged.add(null);
         case core.SmsEvent.prefs: prefsChanged.add(null);
         case core.SmsEvent.leaveCall: leaveCall.add(null);
         case core.SmsEvent.ringAction: ringAction.add(payload.action);
         case core.SmsEvent.desk: computersChanged.add(null);
-        case core.SmsEvent.voice: voice.add(VoicePlayback.from(m));
+        case core.SmsEvent.voice: voice.add(VoicePlayback._fromReply(payload.voice!));
         case core.SmsEvent.voiceFull: voiceFull.add(null);
         case core.SmsEvent.voiceStopped: voiceStopped.add(null);
         case core.SmsEvent.netSms: netSms.add((address: m['address'] as String, bytes: m['bytes'] as Uint8List));
@@ -1361,29 +1356,36 @@ class Sms {
   /// Asks again for the picture messages announced and never fetched; answers how many.
   Future<int> mmsRetry() => _count('mmsRetry');
 
-  Future<void> markRead(int thread) async {
-    await _calls.invokeMethod('markRead', {'thread': thread});
-    reads.add(thread);
+  late final _notifications = {for (final row in core.smsMutations()) row.method: row.effects};
+
+  Future<void> _write(String method, Map<String, Object?> args) async {
+    await _calls.invokeMethod(method, args);
+    for (final effect in _notifications[method] ?? const <core.SmsWriteEffect>[]) {
+      switch (effect) {
+        case core.SmsWriteEffect.read: reads.add(args['thread'] as int);
+        case core.SmsWriteEffect.change: changes.add(args['thread'] as int);
+        case core.SmsWriteEffect.deletion: deletions.value++;
+        case core.SmsWriteEffect.kept: KeptLists.instance.changed();
+      }
+    }
   }
+
+  Future<void> markRead(int thread) => _write('markRead', {'thread': thread});
 
   /// Takes away the notification shown for [thread] and leaves the conversation as it is: unread, and not muted, so
   /// the next text notifies as ever (MainActivity's cancelChat, Notifier.cancel; a computer's own calls take it too).
-  Future<void> cancelNotification(int thread) => _calls.invokeMethod('cancelChat', {'thread': thread});
+  Future<void> cancelNotification(int thread) => _write('cancelChat', {'thread': thread});
 
   /// Tries again to bring down a picture message that could not be ([Message.state] `pending_download`).
-  Future<void> retryDownload(Message m) => _calls.invokeMethod('retryDownload', {'id': m.id});
+  Future<void> retryDownload(Message m) => _write('retryDownload', {'id': m.id});
   // Deleted beside Google Messages, a conversation or text may be one Uplink only leaves out: that list is kept on the
   // account too (lib/chat/kept_lists.dart).
-  Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then(_wentAway);
-  Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then(_wentAway);
+  Future<void> deleteThread(int thread) => _write('deleteThread', {'thread': thread});
+  Future<void> deleteThreads(List<int> threads) => _write('deleteThreads', {'threads': threads});
 
   /// Moves as texts or conversations were deleted from here, which a phone's own store says nothing of on [changes]: the
   /// page they were on draws itself again, and what was made of them elsewhere is made again (lib/topics/topic_suggestions.dart).
   final deletions = ValueNotifier<int>(0);
-  void _wentAway(Object? _) {
-    deletions.value++;
-    KeptLists.instance.changed();
-  }
 
   /// Coming from another texting app: what can be seen (null where Android will not say), and the ways out.
   Future<Arriving> arriving() async {
@@ -1409,16 +1411,13 @@ class Sms {
   Future<void> openAppInfo() => _calls.invokeMethod('openAppInfo');
   Future<void> openDefaultApps() => _calls.invokeMethod('openDefaultApps');
   Future<void> openRcsOff() => _calls.invokeMethod('openRcsOff');
-  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id, 'address': m.address}).then(_wentAway);
-  Future<void> editMessage(Message m, String body) => _calls.invokeMethod('editMessage', {'kind': m.kind, 'id': m.id, 'body': body});
+  Future<void> deleteMessage(Message m) => _write('deleteMessage', {'kind': m.kind, 'id': m.id, 'address': m.address});
+  Future<void> editMessage(Message m, String body) => _write('editMessage', {'kind': m.kind, 'id': m.id, 'body': body});
   /// Archives [thread], or brings it back out, then says so on [changes], as a change to its flags is said: Android's
   /// own store says nothing of it (MainActivity's `archive`), and Messages, the archive and the conversation's settings
   /// each read it again (review, 2026-12-04: on Android, moved back out from the archive's page, or archived again by
   /// its Undo, Messages kept the old flag and the Archived row its old number).
-  Future<void> archive(int thread, bool archived) async {
-    await _calls.invokeMethod('archive', {'thread': thread, 'archived': archived});
-    changes.add(thread);
-  }
+  Future<void> archive(int thread, bool archived) => _write('archive', {'thread': thread, 'archived': archived});
   /// Gives the conversation a name on this phone, or takes it away with an empty one: a group's.
   Future<void> setThreadName(int thread, String name) => _calls.invokeMethod('threadName', {'thread': thread, 'name': name});
 

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -31,7 +33,7 @@ class PairWizard extends StatefulWidget {
 
 class _PairWizardState extends State<PairWizard> {
   /// How the two may connect: 'local', 'relay' or 'both'. Kept in the store's prefs with the relay's address.
-  String _mode = 'both';
+  String? _mode;
   late final TextEditingController _relay;
 
   /// Whether a relay answered at the address typed; null while it is being asked, or with no address.
@@ -45,6 +47,7 @@ class _PairWizardState extends State<PairWizard> {
   bool _copied = false;
   bool _saving = false;
 
+  core.DeskPairChoice get _choice => core.deskPairChoice(_mode, _relay.text);
   PhoneLink get _link => DeskScope.of(context).link;
 
   @override
@@ -58,7 +61,7 @@ class _PairWizardState extends State<PairWizard> {
       if (!mounted) return;
       final kept = p['relay'];
       if (kept != null) _relay.text = kept;
-      _mode = p['mode'] ?? 'both';
+      _mode = p['mode'];
       _ask();
     });
   }
@@ -74,12 +77,13 @@ class _PairWizardState extends State<PairWizard> {
   void _ask() {
     _probe?.cancel();
     setState(() => _relayThere = null);
-    final relay = _relay.text.trim();
-    if (relay.isEmpty) return;
-    _probe = Timer(const Duration(milliseconds: 500), () async {
-      final there = await relayAnswers(relay);
-      if (mounted && relay == _relay.text.trim()) setState(() => _relayThere = there);
-    });
+    final choice = _choice;
+    if (choice.probeMs case final delay?) {
+      _probe = Timer(Duration(milliseconds: delay), () async {
+        final there = await relayAnswers(choice.relay);
+        if (mounted && choice.relay == _choice.relay) setState(() => _relayThere = there);
+      });
+    }
   }
 
   /// Keeps the choice and starts a pairing attempt, which puts the code on the screen. With no relay address the
@@ -87,13 +91,12 @@ class _PairWizardState extends State<PairWizard> {
   Future<void> _show() async {
     if (_saving) return;
     final scope = DeskScope.of(context);
-    final relay = _relay.text.trim();
-    final mode = _mode;
+    final choice = _choice;
     setState(() => _saving = true);
     try {
       final prefs = await scope.store.prefs();
       if (!mounted) return;
-      await scope.store.savePrefs({...prefs, 'relay': relay, 'mode': mode});
+      await scope.store.savePrefs({...prefs, 'relay': choice.relay, 'mode': choice.mode});
     } catch (_) {
       if (mounted) toast(context, "Couldn't save pairing settings. Try again.", tone: GlacierToastTone.danger);
       return;
@@ -101,8 +104,8 @@ class _PairWizardState extends State<PairWizard> {
       if (mounted) setState(() => _saving = false);
     }
     // A slow write can finish after the page was closed or the address changed.
-    if (!mounted || mode != _mode || relay != _relay.text.trim()) return;
-    scope.link.beginPairing(mode: relay.isEmpty ? 'local' : mode, relay: relay);
+    if (!mounted || choice != _choice) return;
+    scope.link.beginPairing(mode: choice.via, relay: choice.relay);
   }
 
   @override
@@ -173,11 +176,12 @@ class _PairWizardState extends State<PairWizard> {
 
   /// The first step: how to connect, the relay's address and whether it answers.
   List<Widget> _choose(Tokens t) {
-    final relay = _relay.text.trim();
+    final choice = _choice;
+    final relay = choice.relay;
     return [
       _title(t, 'Your texts, on your $computerWord', 'Pair this $computerWord with Uplink on your Android phone to text from it. The phone stays the only thing that sends and receives texts; the $computerWord shows your conversations and sends through it. Everything between the two is sealed with a key only they hold. Friends, circles, Telegram and Signal work without it.', mark: true),
       ConnectionChoice(
-        value: relay.isEmpty ? 'local' : _mode,
+        value: choice.via,
         onChanged: (m) => setState(() => _mode = m),
         relay: relay,
         footer: Text(switch ((relay.isEmpty, _relayThere)) {

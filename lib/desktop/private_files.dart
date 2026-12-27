@@ -19,9 +19,6 @@ class VaultFiles {
   /// What the folder's file says where the vault holds the secret.
   static const marker = 'uplink-vault-v1';
 
-  /// Whether the folder's file holds a [marker] where the vault holds the secret: Windows and Linux.
-  static bool get _markers => markersForTest ?? (PlatformInfo.isWindows || PlatformInfo.isLinux);
-
   /// A test's stand-in for "this is Windows or Linux", which a test run on a Mac can't otherwise be.
   @visibleForTesting
   static bool? markersForTest;
@@ -34,7 +31,7 @@ class VaultFiles {
       case core.DeskVaultRead.stored:
         return kept;
       case core.DeskVaultRead.retire:
-        _retire(file);
+        await _apply(core.PrivateVaultOp.retire, file, account, vault);
         return kept;
       case core.DeskVaultRead.missing:
         return null;
@@ -42,7 +39,7 @@ class VaultFiles {
         throw VaultUnreadable(account);
       case core.DeskVaultRead.migrate:
         await writeVerified(account, inFile!);
-        _retire(file);
+        await _apply(core.PrivateVaultOp.retire, file, account, vault);
         return inFile;
       case core.DeskVaultRead.local:
         return inFile;
@@ -56,35 +53,37 @@ class VaultFiles {
     }
   }
 
-  static Future<void> keep(File file, String account, String value, {required bool vault}) async {
-    if (!vault) {
-      PrivateFiles.writeSync(file, value);
-      return;
-    }
-    await writeVerified(account, value);
-    if (_markers && _left(file)) {
-      // Marked already, as at every save but a secret's first: nothing is written again, and the folder alone is seen
-      // to be closed, as the writer sees to it each time. On Windows that takes a program, which the app goes on beside
-      // and which only looks. A folder found open is closed as the writer does it, with the app waiting: of two saves'
-      // programs changing its list at once, one could put back who the other had just taken off it.
-      if (await PrivateFiles.dirOpen(file.parent)) PrivateFiles.closeDirSync(file.parent);
-      return;
-    }
-    _retire(file);
-  }
-
-  static void _retire(File file) {
-    if (_markers) {
-      _leave(file);
-    } else if (file.existsSync()) {
-      _scrub(file);
-    }
-  }
+  static Future<void> keep(File file, String account, String value, {required bool vault}) =>
+      _apply(core.PrivateVaultOp.keep, file, account, vault, value);
 
   /// What is kept for [account] deleted, in the vault and the folder.
-  static Future<void> forget(File file, String account, {required bool vault}) async {
-    if (vault) await MacPlatform.keyDelete(account);
-    if (file.existsSync()) _scrub(file);
+  static Future<void> forget(File file, String account, {required bool vault}) =>
+      _apply(core.PrivateVaultOp.forget, file, account, vault);
+
+  static Future<void> _apply(core.PrivateVaultOp op, File file, String account, bool vault, [String? value]) async {
+    final plan = core.privateVaultPlan(
+      op: op, vault: vault, system: PlatformInfo.operatingSystem, markers: markersForTest,
+    );
+    for (final step in plan) {
+      switch (step) {
+        case core.PrivateVaultStep.local:
+          PrivateFiles.writeSync(file, value!);
+        case core.PrivateVaultStep.verify:
+          await writeVerified(account, value!);
+        case core.PrivateVaultStep.inspectFolder:
+          if (!_left(file)) continue;
+          // A fresh marker is unnecessary. Close an open folder synchronously
+          // so simultaneous ACL edits cannot undo one another.
+          if (await PrivateFiles.dirOpen(file.parent)) PrivateFiles.closeDirSync(file.parent);
+          return;
+        case core.PrivateVaultStep.marker:
+          _leave(file);
+        case core.PrivateVaultStep.scrub:
+          if (file.existsSync()) _scrub(file);
+        case core.PrivateVaultStep.deleteVault:
+          await MacPlatform.keyDelete(account);
+      }
+    }
   }
 
   /// [file] overwritten with the [marker] alone.
@@ -101,7 +100,7 @@ class VaultFiles {
       if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file) return false;
       final stat = file.statSync();
       return core.deskVaultMarker(
-        markers: _markers, posix: PrivateFiles.accessModel == PrivateAccessModel.posix,
+        markers: true, posix: PrivateFiles.accessModel == PrivateAccessModel.posix,
         mode: stat.mode, size: stat.size, marker: marker,
       ) && file.readAsStringSync() == marker;
     } catch (_) {

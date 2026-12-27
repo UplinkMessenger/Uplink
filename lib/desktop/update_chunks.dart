@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 import '../files/file_digest.dart';
 import 'update_download.dart';
 
@@ -82,8 +81,9 @@ class IncrementalOutcome {
   final bool retryWithoutRanges;
 }
 
-const _requestTimeout = Duration(seconds: 20);
-const _readTimeout = Duration(seconds: 60);
+final _timeouts = core.deskHttp();
+final _requestTimeout = Duration(seconds: _timeouts.request);
+final _readTimeout = Duration(seconds: _timeouts.read);
 
 /// Attempts to assemble the target artifact at [outFile] by reusing matching chunks from
 /// [baseFiles] and fetching only missing byte ranges from [artifactUrl].
@@ -100,11 +100,11 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
   required List<File> baseFiles,
   required File outFile,
   required void Function(int) onProgress,
-  int gapMergeBytes = 32768,
-  double minReuseRatio = 0.05,
+  int? gapMergeBytes,
+  double? minReuseRatio,
 }) async {
-  final targetSha = sha256.toLowerCase();
-  if (baseFiles.isEmpty) {
+  final settings = core.deskChunkSettings(bases: baseFiles.length, expected: sha256, gap: gapMergeBytes, least: minReuseRatio);
+  if (settings == null) {
     return const IncrementalOutcome.fallback('no local base package');
   }
 
@@ -123,9 +123,9 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
       out: outFile.path,
       bases: [for (final base in baseFiles) base.path],
       bytes: bytes,
-      sha256: targetSha,
-      gap: gapMergeBytes,
-      least: minReuseRatio,
+      sha256: settings.expected,
+      gap: settings.gap,
+      least: settings.least,
     );
   } catch (e) {
     return IncrementalOutcome.fallback('no pieces reused: $e');
@@ -134,37 +134,49 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
     return IncrementalOutcome.fallback('insufficient net reuse after range coalescing (${plan.reused}/$bytes bytes)');
   }
 
-  IncrementalOutcome fallback(String reason) => IncrementalOutcome.fallback(reason, retryWithoutRanges: plan.ranges.isNotEmpty);
+  core.DeskAssembled result({int? size, String? digest, String? failure}) => core.deskAssembled((
+    expected: settings.expected, bytes: bytes, reused: plan.reused, ranges: plan.ranges.length,
+    size: size, digest: digest, failure: failure,
+  ));
+
+  core.DeskAssembled outcome;
   try {
     await downloadUpdate(client: client, url: artifactUrl, bytes: bytes, file: outFile, onProgress: onProgress, partial: plan);
-    if (!outFile.existsSync() || outFile.lengthSync() != bytes) return fallback('assembled file size mismatch');
-    if (await shaOfFile(outFile.path) != targetSha) return fallback('assembled file SHA-256 mismatch');
-    return IncrementalOutcome.completed(reusedBytes: plan.reused, downloadedBytes: bytes - plan.reused);
+    final size = outFile.existsSync() ? outFile.lengthSync() : null;
+    outcome = result(size: size);
+    if (outcome.hash) outcome = result(size: size, digest: await shaOfFile(outFile.path));
   } catch (e) {
-    return fallback('incremental transfer failed: $e');
+    outcome = result(failure: '$e');
   }
+  if (outcome.reason case final reason?) {
+    return IncrementalOutcome.fallback(reason, retryWithoutRanges: outcome.retryWithoutRanges);
+  }
+  return IncrementalOutcome.completed(reusedBytes: plan.reused, downloadedBytes: outcome.downloaded);
 }
 
 Future<Uint8List> _fetchChunkMap(HttpClient client, ChunkMapRef ref) async {
   final request = await client.getUrl(ref.url).timeout(_requestTimeout);
   request.followRedirects = false;
   final response = await request.close().timeout(_requestTimeout);
-  if (response.statusCode != HttpStatus.ok) {
+  core.DeskMapRead check(int received, {bool finished = false}) => core.deskMapRead(
+    status: response.statusCode, declared: ref.bytes, received: received, finished: finished,
+  );
+  if (check(0) == core.DeskMapRead.rejected) {
     await response.listen(null).cancel();
     throw UpdateProblem('Chunk map answered ${response.statusCode}');
   }
   final out = BytesBuilder(copy: false);
   await for (final chunk in response.timeout(_readTimeout)) {
     out.add(chunk);
-    if (out.length > ref.bytes || out.length > UpdateChunkMap.maxMapBytes) {
+    if (check(out.length) == core.DeskMapRead.tooLong) {
       throw const UpdateProblem('Chunk map larger than declared');
     }
   }
   final bytes = out.takeBytes();
-  if (bytes.length != ref.bytes) {
+  if (check(bytes.length, finished: true) != core.DeskMapRead.verify) {
     throw const UpdateProblem('Chunk map stopped short');
   }
-  if (NetCrypto.hex(core.sha256(bytes)) != ref.sha256) {
+  if (!core.deskMapDigest(bytes, ref.sha256)) {
     throw const UpdateProblem('Chunk map SHA-256 mismatch');
   }
   return bytes;

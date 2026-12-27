@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -480,7 +479,7 @@ class PhoneLink extends ChangeNotifier {
     session.events.listen((e) => _onEvent(session, e.name, e.args));
     session.done.then((_) => _ended(session));
     final pairing = _pairing;
-    final ready = core.pairWelcome(ready: jsonEncode(session.ready), pairing: pairing, dirty: _modeDirty);
+    final ready = core.pairWelcome(ready: session.readyJson, pairing: pairing, dirty: _modeDirty);
     if (pairing) {
       final a = attempt!;
       a._advance(core.PairGesture.digits);

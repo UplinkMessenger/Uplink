@@ -180,13 +180,11 @@ Future<void> _startDesktop({
   final profile = store.profile;
   FilesStore.instance = FilesStore.forProfile(profile);
   FolderSync.useProfile(profile);
-  if (profile.isolated) {
-    _isolatedKeptBase = profile.keptCacheDir.path;
-    keptBase = _isolatedKeptBase;
-  } else if (keptBase == _isolatedKeptBase) {
-    keptBase = null;
-    _isolatedKeptBase = null;
-  }
+  final cache = core.deskCacheBase(
+    profile: profile.isolated ? profile.keptCacheDir.path : null, current: keptBase, previous: _isolatedKeptBase,
+  );
+  keptBase = cache.base;
+  _isolatedKeptBase = cache.previous;
   if (PlatformInfo.isMacOS) {
     MacQuit([TdJson.shutdown, store.flushPrefs]).attach();
   }
@@ -345,39 +343,39 @@ Future<VoidCallback> startDesktopServices(
   final (:desktop, :alone, :own, :ownDir, :step, :inset) = launch;
   final store = desktop.store, calls = desktop.calls, state = desktop.state, link = desktop.link;
   final macUpdates = desktop.updates;
-  // Google Messages on this computer (gm_web.dart): its helper started where this copy carries it, and what changes
-  // there told to the screens as the phone's changes are.
-  GmWeb.instance.changed.stream.listen(Sms.instance.changes.add);
-  // A failed sidecar read should leave the phone link and other inboxes usable.
-  unawaited(Future<void>.sync(() => (startMessages ?? GmWeb.instance.start)(store.dir)).catchError((Object error) {
-    debugPrint('Google Messages startup failed: ${error.runtimeType}');
-  }));
-  link.attach(AppCore.of(state));
-  await calls.openMirror();
-  await link.start();
-  // Voice channels (lib/voice): the computer's own connection to the hub, made once it has a channel.
-  // The interface sounds (lib/app/sounds.dart) read the person's choices from here.
-  Sounds.instance.start(state);
-  // Read this computer's model choice and the chat map switches before the first chat opens.
-  if (core.deskMachine(PlatformInfo.operatingSystem, macUpdates != null).cpu case final seconds?) {
-    SummaryPacer.instance.cpuDelay = SummaryCpu(startup: Duration(seconds: seconds)).delay;
+  final machine = core.deskMachine(PlatformInfo.operatingSystem, macUpdates != null);
+  for (final service in machine.boot) {
+    switch (service) {
+      case core.DeskBoot.messages:
+        GmWeb.instance.changed.stream.listen(Sms.instance.changes.add);
+        unawaited(Future<void>.sync(() => (startMessages ?? GmWeb.instance.start)(store.dir)).catchError((Object error) {
+          debugPrint('Google Messages startup failed: ${error.runtimeType}');
+        }));
+      case core.DeskBoot.attach:
+        link.attach(AppCore.of(state));
+      case core.DeskBoot.mirror:
+        await calls.openMirror();
+      case core.DeskBoot.link:
+        await link.start();
+      case core.DeskBoot.sounds:
+        Sounds.instance.start(state);
+      case core.DeskBoot.summaries:
+        if (machine.cpu case final seconds?) {
+          SummaryPacer.instance.cpuDelay = SummaryCpu(startup: Duration(seconds: seconds)).delay;
+        }
+        unawaited(Summaries.instance.start(state));
+      case core.DeskBoot.mapWarmup:
+        ChatMapWarmup.instance.start(state);
+      case core.DeskBoot.notices:
+        DeskNotices.start(state);
+      case core.DeskBoot.keys:
+        Keys.instance.start(state);
+      case core.DeskBoot.lists:
+        ChatLinks.instance.app = state;
+        KeptLists.instance.shares = (key) => key == ChatLinks.key || state.choice('acct_address', '').isNotEmpty;
+        KeptLists.instance.app = state;
+    }
   }
-  unawaited(Summaries.instance.start(state));
-  ChatMapWarmup.instance.start(state);
-  // A Mac's own notifications (lib/desktop/notices.dart): who wrote and what, said by Notification Center while the
-  // app is out of sight. Before anything that
-  // brings messages in is started, below.
-  DeskNotices.start(state);
-  // The keyboard's commands and push to talk (lib/app/keys.dart).
-  Keys.instance.start(state);
-  // Register linked chats before startPeople can receive the relay hello.
-  // The other inbox lists are the account's, where this computer is signed in to one.
-  ChatLinks.instance.app = state;
-  KeptLists.instance.shares = (key) => key == ChatLinks.key || state.choice('acct_address', '').isNotEmpty;
-  KeptLists.instance.app = state;
-  // And the circles, whose rooms ride Voice's connection (lib/circles/circles.dart).
-  // On its own it runs the app's network itself, as the phone does: the routes, friends, groups, then voice and circles
-  // (lib/friends/people.dart). Paired, those are the phone's, asked across the link.
   final schedule = core.deskSchedule((
     alone: alone, own: own != null, phone: Sms.phoneTexts, initial: state.choice(Account.desktopSyncKey, ''),
     mac: PlatformInfo.isMacOS, ios: PlatformInfo.isIOS, splash: inset > 0, motion: state.motion, username: state.choice('me_username', ''),
@@ -410,43 +408,38 @@ Future<VoidCallback> startDesktopServices(
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');
   });
-  // Register shared settings and navigation before the networks connect.
-  // The returning Mac session can bring its adapters up as the signal ends.
-  // Keep the first sync and launches without the animation prompt.
-  // Register all switches now so a manual connection still starts at once.
-  final networksUp = startAppInbox(state,
-      launchDelay: schedule.pace ? LaunchHandoff.settle + LaunchHandoff.signal : Duration.zero,
-      launchSpacing: Duration(milliseconds: schedule.spacing));
-  // The plugin scan below can take longer than a rejected adapter launch.
-  // Keep its failure for syncDesktopInbox without reporting it twice.
-  networksUp.ignore();
-  // First messages from someone new on the networks the Human check guards, held until they answer its question, as
-  // on the phone (lib/inbox/human_check.dart; GMFB-23).
-  startHumanCheck(state);
-  DeskNotices.instance?.watchInbox();
-  // The updates looked for at the splash, told to the phone's screens too, so its banner and its words are the
-  // computer's (remote.dart).
-  if (macUpdates != null) calls.attachUpdates(macUpdates);
-  // Plugins from the Marketplace and in development (lib/plugins/pack), read while the splash shows, from a plugins
-  // folder beside everything else this computer keeps: GHOST_DESK_DIR's when it is set, as the store's is.
-  await InstalledPlugins.instance.load(state, appVersion: appVersion);
-  // Usage events to PostHog under a pseudonym (lib/analytics), as the phone's start does (lib/main.dart).
-  Analytics.instance.start(state, appVersion: appVersion);
-  // Process held launch links once the user's usage preference and identity are loaded.
-  unawaited(DeskLinks.start());
-  // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
-  // person's switches heard from here on; the account's list is met once the relay is reached.
-  (syncPlugins ?? PluginSync.instance.start)(state);
-  // Keep the desktop and mobile startup sequences in sync.
-  await startAgentsGateway(state);
-  // Sign-ins synced across the account (the browser extension's, and those made on another device): never set up on a
-  // computer before, so none reached one.
-  CurlSync.instance.begin(state);
-  // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
-  // without the account), once its networks are up; and whenever the link to its phone comes up.
-  final inboxUp = syncDesktopInbox(link, networksUp, pullSignIns ?? CurlSync.instance.pull);
-  if (schedule.first) {
-    await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
+  late final Future<void> networksUp, inboxUp;
+  for (final service in schedule.connect) {
+    switch (service) {
+      case core.DeskConnect.inbox:
+        networksUp = startAppInbox(state,
+            launchDelay: schedule.pace ? LaunchHandoff.settle + LaunchHandoff.signal : Duration.zero,
+            launchSpacing: Duration(milliseconds: schedule.spacing));
+        // Preserve any failure until syncDesktopInbox can observe it.
+        networksUp.ignore();
+      case core.DeskConnect.humanCheck:
+        startHumanCheck(state);
+      case core.DeskConnect.watchInbox:
+        DeskNotices.instance?.watchInbox();
+      case core.DeskConnect.updates:
+        if (macUpdates != null) calls.attachUpdates(macUpdates);
+      case core.DeskConnect.plugins:
+        await InstalledPlugins.instance.load(state, appVersion: appVersion);
+      case core.DeskConnect.analytics:
+        Analytics.instance.start(state, appVersion: appVersion);
+      case core.DeskConnect.links:
+        unawaited(DeskLinks.start());
+      case core.DeskConnect.pluginSync:
+        (syncPlugins ?? PluginSync.instance.start)(state);
+      case core.DeskConnect.gateway:
+        await startAgentsGateway(state);
+      case core.DeskConnect.signIns:
+        CurlSync.instance.begin(state);
+      case core.DeskConnect.pull:
+        inboxUp = syncDesktopInbox(link, networksUp, pullSignIns ?? CurlSync.instance.pull);
+      case core.DeskConnect.initial:
+        await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
+    }
   }
   // Keep optional disk scans and process enumeration out of the first frame.
   return () {
@@ -488,29 +481,37 @@ Future<void> syncDesktopInbox(PhoneLink link, Future<void> networksUp, Future<vo
 /// handover.dart). A phone from before handovers is left as it is: the computer asks it for friends as before.
 /// Returns a callback to stop monitoring this phone.
 VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? own, Directory ownDir, bool keychain, AppState state, {Future<void> Function()? relaunch}) {
-  var busy = false;
-  // When friends were last exchanged: not again within five minutes, unless the person asks.
-  DateTime? synced;
-  // What the last whole exchange over this link left: the mark the phone gave its list (null from a phone that gives
-  // none), and this computer's list as the phone took it in. While both still stand neither list is sent again.
-  String? mark, settled;
+  core.DeskExchange? exchange;
+  // Keep the large immutable buffer here. The core owns its settlement
+  // and decides whether a later exchange can use the phone's stamp.
+  String? snapshot;
+  void event(core.DeskExchangeEvent event, {String? stamp, bool? unchanged}) {
+    final next = core.deskExchange(
+      prior: exchange!, event: event, stamp: stamp, now: DateTime.now().microsecondsSinceEpoch, unchanged: unchanged,
+    );
+    exchange = next;
+    if (!next.settled) snapshot = null;
+  }
+
   // The account's key as last kept here in this run ('' where it was let go of).
   String? keptKey;
   // Where the handover stands, for Settings › Me: waiting, old, asking, failed (with why), done.
   void say(String phase, [String? problem]) => DeskHandover.state.value = (phase: phase, problem: problem);
-  Future<void> go({bool asked = false}) async {
-    final step = core.handoverStep((
-      busy: busy, online: link.online, supported: calls.caps.contains('handover'), adopted: own != null,
-      asked: asked, since: synced == null ? null : DateTime.now().difference(synced!).inMilliseconds,
-      marked: mark != null, same: settled != null && settled == own?.buddyJson,
+  Future<void> go({bool asked = false, bool changed = false}) async {
+    final turn = core.deskMeet((
+      prior: exchange, online: link.online, changed: changed, supported: calls.caps.contains('handover'),
+      adopted: own != null, asked: asked, now: DateTime.now().microsecondsSinceEpoch,
+      same: snapshot == own?.buddyJson,
     ));
+    exchange = turn.state;
+    final step = turn.step;
     switch (step) {
       case core.HandoverStep.idle: return;
       case core.HandoverStep.waiting: return say('waiting');
       case core.HandoverStep.old: return say('old');
       default: break;
     }
-    busy = true;
+    var completed = false;
     try {
       if (own == null) {
         say('asking');
@@ -540,20 +541,19 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
         );
         return Sms.instance.handover((jsonDecode(request) as Map).cast<String, Object?>());
       }
-      var r = step == core.HandoverStep.check ? await ask(have: mark) : const <String, dynamic>{};
+      var r = step == core.HandoverStep.check ? await ask(have: turn.state.stamp) : const <String, dynamic>{};
       // Whole, both ways, unless the phone's list is the one it gave last and this computer's the one the phone took in:
       // the two are put together by each side, so one changed on either is put to the other's.
       if (!core.deskRoster(jsonEncode(r), const []).same) {
-        mark = settled = null;
-        final sent = own.buddyJson;
+        event(core.DeskExchangeEvent.flush);
+        final sent = snapshot = own.buddyJson;
         r = await ask(buddies: sent);
         final roster = core.deskRoster(jsonEncode(r), removed());
         if (roster.buddies case final theirs?) {
           await Buddies.instance.join(theirs, gone: {for (final e in roster.gone) e.id: e.at});
         }
         // Where it is another now, by what the phone said or by a friend made here meanwhile, it goes to the phone once more.
-        if (own.buddyJson == sent) settled = sent;
-        mark = roster.stamp;
+        event(core.DeskExchangeEvent.joined, stamp: roster.stamp, unchanged: own.buddyJson == sent);
       }
       // The phone's account, as it is now (a phone from before says nothing, and what was known stays).
       final copy = core.deskPhoneCopy(
@@ -587,13 +587,13 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
         case core.CatchUpWith.friends: Friends.instance.catchUpAgain();
         case core.CatchUpWith.nobody: break;
       }
-      synced = DateTime.now();
+      completed = true;
     } catch (e) {
       // Asked again as the link comes and goes, and every little while; why it failed is shown in Settings › Me
       // (DartAsk's words: most often "Open Uplink on your phone, then try again.").
       if (own == null) say('failed', core.deskHandoverProblem('$e'));
     } finally {
-      busy = false;
+      event(completed ? core.DeskExchangeEvent.synced : core.DeskExchangeEvent.finish);
     }
   }
 
@@ -603,8 +603,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   void changed() {
     supported = calls.caps.contains('handover');
     // Another phone, or another Uplink on the same one, may be at the other end when the link comes back.
-    if (!link.online) mark = null;
-    unawaited(go());
+    unawaited(go(changed: true));
   }
 
   DeskHandover.retry = retry;
@@ -893,12 +892,15 @@ class _DeskHomeState extends State<DeskHome> {
   /// Whether signing in to an account has been offered on this paired computer (AccountOffer); null until read.
   bool? _accountOffered;
 
+  core.DeskAccountOffer get _offer => core.deskAccountOffer(paired: Sms.paired, own: Sms.ownNetwork, prior: _accountOffered);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_accountOffered == null && Sms.paired && Sms.ownNetwork) {
+    final offer = _offer;
+    if (offer.read) {
       DeskScope.of(context).store.prefs().then((p) {
-        if (mounted) setState(() => _accountOffered = p['account_offered'] == '1');
+        if (mounted) setState(() => _accountOffered = p[offer.key] == offer.value);
       });
     }
   }
@@ -906,8 +908,9 @@ class _DeskHomeState extends State<DeskHome> {
   /// Signing in passed by, or taken up: not offered again (Settings › Me has it).
   void _accountPassedBy() {
     final store = DeskScope.of(context).store;
+    final offer = _offer;
     setState(() => _accountOffered = true);
-    unawaited(store.prefs().then((p) => store.savePrefs({...p, 'account_offered': '1'})));
+    unawaited(store.prefs().then((p) => store.savePrefs({...p, offer.key: offer.value})));
   }
 
   /// Opens the app again on its new footing, once.

@@ -129,7 +129,7 @@ class Qwen extends ChangeNotifier {
   String? get summaryFailure => _summaryFailure;
 
   void retrySummaries() {
-    _clearLoadFailure();
+    _retry = null;
     if (_summaryFailure == null) return;
     _summaryFailure = null;
     notifyListeners();
@@ -159,33 +159,31 @@ class Qwen extends ChangeNotifier {
     final changed = ollama != _usingOllama;
     _usingOllama = ollama;
     _summaryFailure = null;
-    _clearLoadFailure();
+    _retry = null;
     _selection.value = general;
     _summarySelection.select(summaries, changed);
   }
 
-  final _installed = <QwenModel>{};
+  core.RecapInventory _files = (supported: false, busy: false, installed: const [], downloading: null, failed: null, summary: null);
+  // Streaming byte counters stay beside the file handles.
   final _partial = <QwenModel, int>{};
   int partialBytes(QwenModel model) => _partial[model] ?? 0;
-  QwenModel? _downloading, _failed, _summaryDownload;
-  bool forSummaries(QwenModel model) => _summaryDownload == model;
-  bool _busy = false;
-  bool get busy => _busy;
-  bool _supported = false;
+  bool forSummaries(QwenModel model) => _files.summary == model.name;
+  bool get busy => _files.busy;
 
   QwenState stateOf(QwenModel model) => QwenState.values.byName(core.recapModelState(
-    supported: _supported && model.supportedHere, installed: _installed.contains(model),
-    downloading: _downloading == model, failed: _failed == model, individual: true,
+    supported: _files.supported && model.supportedHere, installed: _files.installed.contains(model.name),
+    downloading: _files.downloading == model.name, failed: _files.failed == model.name, individual: true,
   ));
 
   QwenState get state => QwenState.values.byName(core.recapModelState(
-    supported: _supported, installed: active != null, downloading: _downloading != null, failed: _failed != null, individual: false,
+    supported: _files.supported, installed: active != null, downloading: _files.downloading != null, failed: _files.failed != null, individual: false,
   ));
 
   int get got => _got;
   int _got = 0;
   String? get error => _error;
-  String? errorFor(QwenModel model) => _failed == model ? _error : null;
+  String? errorFor(QwenModel model) => _files.failed == model.name ? _error : null;
   String? _error;
 
   String? get _directory {
@@ -206,8 +204,7 @@ class Qwen extends ChangeNotifier {
   bool Function()? _activeWanted;
   bool _activeIsSummary = false;
   VoidCallback? _cancelActive;
-  QwenModel? _failedLoadModel;
-  DateTime? _loadRetryAfter;
+  core.RecapRetry? _retry;
 
   @visibleForTesting
   QwenModel? get debugLoadedModel => _loadedModel;
@@ -219,18 +216,6 @@ class Qwen extends ChangeNotifier {
 
   /// Cancels any in-flight generation immediately.
   void cancelGeneration() => _cancelActive?.call();
-
-  bool _loadCoolingDown(QwenModel model) {
-    final plan = core.recapLoadWait(model: model.name, failed: _failedLoadModel?.name,
-        until: _loadRetryAfter?.millisecondsSinceEpoch, now: clock.now().millisecondsSinceEpoch);
-    if (plan.clear) _clearLoadFailure();
-    return plan.cooling;
-  }
-
-  void _clearLoadFailure() {
-    _failedLoadModel = null;
-    _loadRetryAfter = null;
-  }
 
   // Local AI chat owns a separate Ollama client. Apple's background features
   // never select a downloaded weight, including on Macs with old choices.
@@ -253,12 +238,13 @@ class Qwen extends ChangeNotifier {
     final directory = _directory;
     if (directory == null) return;
     String? selected, summaries;
+    final installed = <String>[];
     try {
       if (deviceRunsIt) selected = await files.selectedFile(directory);
       for (final row in core.recapWeights(directory, PlatformInfo.operatingSystem)) {
         final model = QwenModel.values.byName(row.model);
         if (core.recapComplete(await files.sizeOf(row.file), row.bytes)) {
-          _installed.add(model);
+          installed.add(row.model);
         } else {
           _partial[model] = await files.sizeOf(core.recapPart(row.file)) ?? 0;
         }
@@ -267,32 +253,33 @@ class Qwen extends ChangeNotifier {
     } catch (_) {
       // An inaccessible file must not prevent startup or the system fallback.
     }
-    _supported = true;
-    if (!deviceRunsIt) {
-      notifyListeners();
-      return;
+    final found = core.recapDiscover(installed: installed, general: selected, summaries: summaries,
+        inference: deviceRunsIt, desktop: QwenModel.qwen35TwentySeven.supportedHere);
+    _files = found.files;
+    if (found.selected case final choice?) {
+      _selected(QwenModel.named(choice.general), QwenModel.named(choice.summaries), ollama: choice.ollama);
     }
-    final choice = core.modelSelected(installed: [for (final model in _installed) model.name], general: selected,
-        summaries: summaries, inference: deviceRunsIt, desktop: QwenModel.qwen35TwentySeven.supportedHere);
-    _selected(QwenModel.named(choice.general), QwenModel.named(choice.summaries), ollama: choice.ollama);
     notifyListeners();
+  }
+
+  void _fileEvent(QwenModel model, core.RecapFileEvent event) {
+    _files = core.recapFiles(prior: _files, event: event, model: model.name)!;
   }
 
   /// Serialize changes to the model files, including Stop while verifying.
   Future<void> _manage(QwenModel model, Future<void> Function() action, String failure) async {
     await look();
-    if (_busy || !_supported) return;
-    _busy = true;
-    _failed = null;
+    final reserved = core.recapFiles(prior: _files, event: core.RecapFileEvent.reserve, model: model.name);
+    if (reserved == null) return;
+    _files = reserved;
     _error = null;
     try {
       await action();
+      _fileEvent(model, core.RecapFileEvent.finished);
     } catch (e) {
-      _failed = model;
+      _fileEvent(model, core.RecapFileEvent.failed);
       _error = e is FormatException ? e.message : failure;
     } finally {
-      _downloading = null;
-      _busy = false;
       notifyListeners();
     }
   }
@@ -308,32 +295,37 @@ class Qwen extends ChangeNotifier {
   Future<void> delete([QwenModel model = QwenModel.qwen25]) => _change(model, 'delete', 'Couldn\'t delete the model');
 
   Future<void> _change(QwenModel model, String action, String failure) => _manage(model, () async {
-    final step = core.recapInstall((
-      name: model.name, action: action, installed: _installed.contains(model), inference: deviceRunsIt,
+    final step = core.recapFilePlan((
+      name: model.name, action: action, installed: _files.installed.contains(model.name), inference: deviceRunsIt,
       supported: model.supportedHere, busy: false, selected: _current,
       ollamaHere: core.recapModelProbeOllama(action: action, inference: deviceRunsIt, supported: model.supportedHere) && await hasOllamaModel(),
     ));
     if (step == null) return;
     final plan = step.change;
-    if (plan.action == 'download' && !await _fetch(model, plan.summaries)) return;
-    if (step.announce) notifyListeners();
-    if (plan.write case final file?) await files.selectFile(_directory!, file, summaries: plan.summaries);
-    if (step.switchModel) await _switchTo(plan.next);
-    if (plan.action == 'delete') {
-      await files.deleteModel(_path(model));
-      if (_summaryDownload == model) _summaryDownload = null;
-      _installed.remove(model);
-      _partial.remove(model);
-      _got = 0;
+    for (final op in step.ops) {
+      switch (op) {
+        case core.RecapFileOp.fetch:
+          if (!await _fetch(model, plan.summaries)) return;
+        case core.RecapFileOp.notify:
+          notifyListeners();
+        case core.RecapFileOp.write:
+          await files.selectFile(_directory!, plan.write!, summaries: plan.summaries);
+        case core.RecapFileOp.select:
+          await _switchTo(plan.next);
+        case core.RecapFileOp.delete:
+          await files.deleteModel(_path(model));
+          _fileEvent(model, core.RecapFileEvent.removed);
+          _partial.remove(model);
+          _got = 0;
+      }
     }
   }, failure);
 
   Future<bool> _fetch(QwenModel model, bool summaries) async {
-    _summaryDownload = summaries ? model : null;
+    _fileEvent(model, summaries ? core.RecapFileEvent.fetchSummaries : core.RecapFileEvent.fetch);
     final path = _path(model);
     _stop = false;
     _got = partialBytes(model);
-    _downloading = model;
     notifyListeners();
     var told = DateTime.fromMillisecondsSinceEpoch(0);
     await files.fetchInto(model.url, path, most: model.bytes, stop: () => _stop, got: (got, _) {
@@ -355,8 +347,7 @@ class Qwen extends ChangeNotifier {
     }
     await files.keepPart(path);
     _partial.remove(model);
-    _installed.add(model);
-    _summaryDownload = null;
+    _fileEvent(model, core.RecapFileEvent.kept);
     return true;
   }
 
@@ -403,12 +394,14 @@ class Qwen extends ChangeNotifier {
     final asked = _turn.then((_) async {
       waiting?.end();
       await look();
-      final selected = summary ? summaryModel : active;
-      final job = core.modelRun((
-        selected: _current, summary: summary, failed: _summaryFailure != null, cooling: selected != null && _loadCoolingDown(selected),
-        wanted: wanted?.call() ?? true, paced: SummaryPacer.instance.paced(), loaded: _loadedModel?.name,
+      final plan = core.recapInference((
+        selected: _current, summary: summary, failed: _summaryFailure != null,
+        retry: _retry, now: clock.now().millisecondsSinceEpoch, wanted: wanted?.call(),
+        paced: SummaryPacer.instance.paced(), loaded: _loadedModel?.name,
         loadedPaced: _loadedPaced, processors: PlatformInfo.numberOfProcessors, recap: recap, brief: brief, json: json,
       ));
+      _retry = plan.retry;
+      final job = plan.job;
       if (job == null) return null;
       final model = QwenModel.values.byName(job.model);
       final useOllama = job.ollama;
@@ -429,16 +422,16 @@ class Qwen extends ChangeNotifier {
       _activeWanted = wanted;
       _activeIsSummary = summary;
       _cancelActive = cancelNow;
-      if (wanted != null) {
+      if (plan.watch) {
         watchWanted = Timer.periodic(Duration(milliseconds: _settings.poll), (_) {
-          if (wanted() == false) cancelNow();
+          if (wanted!() == false) cancelNow();
         });
       }
       try {
         if (useOllama) {
           // Ollama runs out of process; never evict a resident llama.cpp engine.
           generating = ProfileSession.begin(ProfileTask.generate, model: model);
-          answer = await files.ollamaSummary(system, user, threads: paced ? job.threads : null);
+          answer = await files.ollamaSummary(system, user, threads: plan.threads);
           if (cancelled || wanted?.call() == false) return null;
           return answer;
         }
@@ -480,8 +473,7 @@ class Qwen extends ChangeNotifier {
         final failure = core.modelFailure(reason: error.toString(), ollama: useOllama, summary: summary,
             loaded: _engine != null, now: clock.now().millisecondsSinceEpoch);
         if (failure.retryAt case final at?) {
-          _failedLoadModel = model;
-          _loadRetryAfter = DateTime.fromMillisecondsSinceEpoch(at);
+          _retry = (model: model.name, until: at);
         }
         if (failure.hold) {
           _summaryFailure = _failureWords(failure);
@@ -496,7 +488,7 @@ class Qwen extends ChangeNotifier {
           _activeIsSummary = false;
         }
         generating?.end(empty: answer == null || answer.isEmpty);
-        if (!useOllama && _engine != null) {
+        if (plan.idle && _engine != null) {
           _letGo?.cancel();
           _letGo = Timer(idle, () => unawaited(_unload()));
         }
@@ -525,7 +517,7 @@ class Qwen extends ChangeNotifier {
       _engine = engine;
       _loadedModel = model;
       _loadedPaced = paced;
-      _clearLoadFailure();
+      _retry = null;
       return engine;
     } catch (_) {
       _loading = null;
@@ -571,18 +563,17 @@ class Qwen extends ChangeNotifier {
     _loading = null;
     if (engine != null) unawaited(engine.dispose());
     _unloading = Future.value();
-    _clearLoadFailure();
+    _retry = null;
     _resetOllama?.call();
     _turn = Future.value();
-    _supported = state != QwenState.unsupported;
-    _scan = _supported ? Future.value() : null;
-    _installed.clear();
+    _files = (
+      supported: state != QwenState.unsupported, busy: state == QwenState.downloading,
+      installed: [if (state == QwenState.ready) model.name],
+      downloading: state == QwenState.downloading ? model.name : null,
+      failed: state == QwenState.failed ? model.name : null, summary: null,
+    );
+    _scan = _files.supported ? Future.value() : null;
     _partial.clear();
-    if (state == QwenState.ready) _installed.add(model);
-    _downloading = state == QwenState.downloading ? model : null;
-    _failed = state == QwenState.failed ? model : null;
-    _summaryDownload = null;
-    _busy = _downloading != null;
     _got = got;
     _error = null;
     _stop = false;

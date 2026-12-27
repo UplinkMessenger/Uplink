@@ -127,39 +127,48 @@ class ReviewSync {
     if (plan == null) throw const FormatException('Invalid Review profile');
     final recovery = await profile.createTemp('before-resync-');
     await File('${local.path}/standalone.json').copy('${recovery.path}/standalone.json');
-    final undo = <Future<void> Function()>[];
+    final undo = <int, Future<void> Function()>{};
     try {
-      for (final name in plan.services) {
-        final file = File('${profile.path}/$name/chats.json');
-        if (!await file.exists()) continue;
-        final old = await file.rename('${recovery.path}/$name-chats.json');
-        undo.add(() => old.rename(file.path));
+      for (final (slot, move) in plan.writes.indexed) {
+        switch (move.action) {
+          case DeskReviewAction.service:
+            final name = move.service!;
+            final file = File('${profile.path}/$name/chats.json');
+            if (!await file.exists()) continue;
+            final old = await file.rename('${recovery.path}/$name-chats.json');
+            undo[slot] = () => old.rename(file.path);
+          case DeskReviewAction.spaces:
+            if (!await spaces.exists()) continue;
+            final old = await spaces.rename('${recovery.path}/spaces');
+            undo[slot] = () => old.rename(spaces.path);
+          case DeskReviewAction.current:
+          case DeskReviewAction.legacy:
+            final file = File(move.action == DeskReviewAction.current ? store.chatsFile : store.oldChatsFile);
+            if (!await file.exists()) continue;
+            final old = await file.rename('${recovery.path}/${file.uri.pathSegments.last}');
+            undo[slot] = () => old.rename(file.path);
+          case DeskReviewAction.trim:
+            final file = File(store.chatsFile);
+            if (!await file.exists()) continue;
+            // Closing the database checkpoints the file before the copy.
+            final chats = UsernameChats(buddies: () => const []);
+            await chats.open(file: store.chatsFile);
+            await chats.close();
+            final old = await file.copy('${recovery.path}/${file.uri.pathSegments.last}');
+            undo[slot] = () => old.copy(store.chatsFile);
+            await chats.open(file: store.chatsFile);
+            try {
+              await chats.seat.spaces.roomsForget();
+            } finally {
+              await chats.close();
+            }
+          case DeskReviewAction.commit:
+            await store.writeState(plan.text);
+        }
       }
-      if (await spaces.exists()) {
-        final old = await spaces.rename('${recovery.path}/spaces');
-        undo.add(() => old.rename(spaces.path));
-      }
-      for (final file in plan.moveChats ? [File(store.chatsFile), File(store.oldChatsFile)] : const <File>[]) {
-        if (!await file.exists()) continue;
-        final old = await file.rename('${recovery.path}/${file.uri.pathSegments.last}');
-        undo.add(() => old.rename(file.path));
-      }
-      if (!plan.moveChats && await File(store.chatsFile).exists()) {
-        // The rooms are beside the conversations, which stay. The file is all of it only once it was opened and closed.
-        final chats = UsernameChats(buddies: () => const []);
-        await chats.open(file: store.chatsFile);
-        await chats.close();
-        final old = await File(store.chatsFile).copy('${recovery.path}/${File(store.chatsFile).uri.pathSegments.last}');
-        undo.add(() => old.copy(store.chatsFile));
-        await chats.open(file: store.chatsFile);
-        await chats.seat.spaces.roomsForget();
-        await chats.close();
-      }
-      // Atomic rename is last. On failure the original profile is still active.
-      await store.writeState(plan.text);
     } catch (_) {
-      for (final restore in undo.reversed) {
-        await restore();
+      for (final slot in plan.rollback) {
+        await undo[slot]?.call();
       }
       rethrow;
     }

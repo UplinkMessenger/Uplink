@@ -50,15 +50,19 @@ class MacPlatform {
   static Future<bool> openLink(String url) async {
     // Exactly as given: an address with a space before it is refused rather than tidied (test/desktop/desk_link_test.dart).
     final uri = Uri.tryParse(url);
-    if (uri == null || !core.pageOpenLink(url: url, scheme: uri.scheme, host: uri.host)) return false;
-    if (PlatformInfo.isIOS) {
-      try {
-        return await _system.invokeMethod<bool>('openLink', {'url': uri.toString()}) ?? false;
-      } catch (_) {
+    if (uri == null) return false;
+    switch (core.deskWebTarget(url: url, scheme: uri.scheme, host: uri.host, system: PlatformInfo.operatingSystem)) {
+      case core.DeskWebTarget.rejected:
         return false;
-      }
+      case core.DeskWebTarget.desktop:
+        return _openDesktop(uri.toString());
+      case core.DeskWebTarget.system:
+        try {
+          return await _system.invokeMethod<bool>('openLink', {'url': uri.toString()}) ?? false;
+        } catch (_) {
+          return false;
+        }
     }
-    return _openDesktop(uri.toString());
   }
 
   /// A voice channel shortcut for Discord's own Go Live controls. Only the
@@ -69,16 +73,20 @@ class MacPlatform {
     Future<bool> Function(String)? openNative,
     Future<bool> Function(String)? openWeb,
   }) async {
-    final shortcut = core.deskChannelShortcut(guild: guild, channel: channel, system: PlatformInfo.operatingSystem);
-    if (shortcut == null) return false;
-    if (shortcut.app case final address?) {
-      if (await (openNative ?? _openDesktop)(address)) return true;
+    final attempts = core.deskChannelShortcut(guild: guild, channel: channel, system: PlatformInfo.operatingSystem);
+    for (final attempt in attempts) {
+      switch (attempt.target) {
+        case core.DeskChannelTarget.native:
+          if (await (openNative ?? _openDesktop)(attempt.url)) return true;
+        case core.DeskChannelTarget.browser:
+          try {
+            if (await (openWeb ?? Sms.instance.openLink)(attempt.url)) return true;
+          } catch (_) {
+            return false;
+          }
+      }
     }
-    try {
-      return await (openWeb ?? Sms.instance.openLink)(shortcut.web);
-    } catch (_) {
-      return false;
-    }
+    return false;
   }
 
   static Future<bool> _openDesktop(String address) async {
@@ -132,13 +140,15 @@ class MacPlatform {
   static Future<T?> _keychain<T>(String method, String account, {String? value, bool strict = false}) async {
     try {
       return await _system.invokeMethod<T>(method, {'account': account, 'value': ?value});
-    } on PlatformException catch (e) {
-      if (e.code == 'keychain_unavailable') throw const KeychainUnavailable();
-      if (strict) rethrow;
-    } on MissingPluginException {
-      if (strict) rethrow;
+    } catch (error) {
+      if (error is! PlatformException && error is! MissingPluginException) rethrow;
+      final code = error is PlatformException ? error.code : null;
+      switch (core.deskKeyError(code, strict)) {
+        case core.DeskKeyError.locked: throw const KeychainUnavailable();
+        case core.DeskKeyError.propagate: rethrow;
+        case core.DeskKeyError.absent: return null;
+      }
     }
-    return null;
   }
 
   /// The number on the Mac's dock icon: how many things are unread, or nothing where all are read.
@@ -336,20 +346,28 @@ class MacPlatform {
 
   /// Pauses the sound playing, to go on from there; [voiceHalt] stops it for good. [voiceLength] is how long a
   /// sound runs, in milliseconds as the phone gives it, or 0 where that cannot be told.
-  static Future<void> voicePause() async {
-    if (_dartPlayer || _oggPart != -1) return DeskPlayer.pause();
-    try {
-      await _system.invokeMethod('voicePause');
-    } catch (_) {}
-  }
+  static Future<void> voicePause() => _voiceControl(halt: false);
 
-  static Future<void> voiceHalt() async {
-    if (_dartPlayer) return DeskPlayer.halt();
-    if (_oggPart != -1) {
-      _oggPart = -1;
-      await DeskPlayer.halt();
+  static Future<void> voiceHalt() => _voiceControl(halt: true);
+
+  static Future<void> _voiceControl({required bool halt}) async {
+    for (final op in core.deskVoiceControls(media: _dartPlayer, ogg: _oggPart, halt: halt)) {
+      switch (op) {
+        case core.DeskVoiceControl.pauseMedia:
+          await DeskPlayer.pause();
+        case core.DeskVoiceControl.pauseNative:
+          try {
+            await _system.invokeMethod('voicePause');
+          } catch (_) {}
+        case core.DeskVoiceControl.haltMedia:
+          await DeskPlayer.halt();
+        case core.DeskVoiceControl.haltOgg:
+          _oggPart = -1;
+          await DeskPlayer.halt();
+        case core.DeskVoiceControl.haltNative:
+          await _nativeHalt();
+      }
     }
-    await _nativeHalt();
   }
 
   static Future<int> voiceLength(Uint8List bytes) async {

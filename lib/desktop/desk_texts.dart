@@ -57,52 +57,49 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   }
 
   Future<Object?> _answer(String method, Map a, Object? arguments) async {
-    final plan = core.pairDeskPlan(method);
-    if (plan == null) {
-      // Send only the routing fields. In particular an attachment or a secret
-      // stays in the device call, and is never serialized to make this choice.
-      final route = await own.chats.seat.running.pairRoute(method, jsonEncode({
-        for (final key in const ['thread', 'address', 'addresses'])
-          if (a.containsKey(key)) key: a[key],
-      }));
-      return route == 'own' ? own.invokeMethod<Object?>(method, arguments) : _phone(method, arguments);
+    // The core decides all owners against the same conversation snapshot.
+    // Attachment bytes, credentials and unrelated call arguments stay here.
+    final call = (await own.chats.seat.running.pairDeskCall(method, jsonEncode({
+      for (final key in const ['thread', 'address', 'addresses', 'threads', 'archived', 'offset'])
+        if (a.containsKey(key)) key: a[key],
+    })))!;
+    Object? result;
+    for (final step in call.steps) {
+      switch (step) {
+        case core.PairDeskStep.strictPhone:
+          result = await _phone(method, arguments);
+        case core.PairDeskStep.phone:
+          result = await _phoneOr(method, arguments, jsonDecode(call.plan.value));
+        case core.PairDeskStep.own:
+          result = await own.invokeMethod<Object?>(method, arguments);
+        case core.PairDeskStep.selectPeers:
+          result = FriendDirectory.phoneRecords(result as List?);
+        case core.PairDeskStep.appendOwn:
+          result = [...?(result as List?), ...?(await own.invokeMethod<List>(method, arguments))];
+        case core.PairDeskStep.copyPage:
+          result = Map<String, Object?>.from(result as Map);
+        case core.PairDeskStep.addPage:
+          final page = result as Map<String, Object?>;
+          page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await own.chats.sorted(archived: call.archived)) own.chats.conversation(chat)];
+        case core.PairDeskStep.addCount:
+          final count = (result as num).toInt();
+          final local = (await own.invokeMethod(method, arguments)) as num?;
+          result = count + (local ?? jsonDecode(call.plan.value) as num).toInt();
+        case core.PairDeskStep.delete:
+          for (final group in call.groups) {
+            await (group.own ? own : link).invokeMethod(method, {...a, 'threads': group.threads});
+          }
+        case core.PairDeskStep.notifyPhone:
+          unawaited(_phoneOr(method, arguments, null));
+          result = null;
+        case core.PairDeskStep.mergeStatus:
+          final mine = Map<String, Object?>.from((result as Map?) ?? const {});
+          result = {...mine, ...(jsonDecode(call.plan.value) as Map<String, dynamic>)};
+        case core.PairDeskStep.value:
+          result = jsonDecode(call.plan.value);
+      }
     }
-
-    final first = switch (plan.first) {
-      core.PairDeskSource.phone => await _phoneOr(method, arguments, jsonDecode(plan.value)),
-      core.PairDeskSource.own => await own.invokeMethod<Object?>(method, arguments),
-      core.PairDeskSource.skip => null,
-    };
-    switch (plan.finish) {
-      case core.PairDeskFinish.append:
-      case core.PairDeskFinish.appendPeers:
-        final rows = first as List?;
-        final phone = plan.finish == core.PairDeskFinish.appendPeers ? FriendDirectory.phoneRecords(rows) : rows;
-        return [...?phone, ...?(await own.invokeMethod<List>(method, arguments))];
-      case core.PairDeskFinish.page:
-        final page = Map<String, Object?>.from(first as Map);
-        if (core.pairOwnPage((a['offset'] as num?)?.toInt())) {
-          page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await own.chats.sorted(archived: a['archived'] == true)) own.chats.conversation(chat)];
-        }
-        return page;
-      case core.PairDeskFinish.count:
-        return (first as num).toInt() + (((await own.invokeMethod(method, arguments)) as num?)?.toInt() ?? 0);
-      case core.PairDeskFinish.divide:
-        final ids = [for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()];
-        final local = ids.where(own.chats.ownsThread).toList();
-        for (final group in core.pairDeleteGroups(ids, local)) {
-          await (group.own ? own : link).invokeMethod(method, {...a, 'threads': group.threads});
-        }
-        return null;
-      case core.PairDeskFinish.alsoPhone:
-        unawaited(_phoneOr(method, arguments, null));
-        return null;
-      case core.PairDeskFinish.status:
-        final mine = Map<String, Object?>.from((first as Map?) ?? const {});
-        return {...mine, ...(jsonDecode(plan.value) as Map<String, dynamic>)};
-      case core.PairDeskFinish.answer:
-        return jsonDecode(plan.value);
-    }
+    return result;
   }
 }
 

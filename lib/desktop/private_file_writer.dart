@@ -16,19 +16,7 @@ typedef PrivateEntityTypeSync = FileSystemEntityType Function(String path, {bool
 typedef PrivateEntityType = Future<FileSystemEntityType> Function(String path, {bool followLinks});
 
 /// How this operating system restricts access to files holding local secrets.
-enum PrivateAccessModel {
-  /// Linux, macOS, and other POSIX systems: owner-only mode bits (`0700` directories, `0600` files) enforced and
-  /// verified before secret content is written, after writing, and after atomic replacement.
-  posix,
-
-  /// Windows: NTFS ACLs (`icacls`, scoped to the current user's SID from `whoami /user`) enforced with inheritance
-  /// disabled and verified before secret content is written, after writing, and after atomic replacement.
-  windowsAcl,
-
-  /// iOS: the per-app sandbox container governs access rather than POSIX `chmod` or Windows `icacls`; symlink
-  /// rejection, exclusive temp files, type verification, and atomic replacement still apply.
-  iosSandbox,
-}
+typedef PrivateAccessModel = core.PrivateAccessModel;
 
 /// Thrown when private directory or file permissions or file types cannot be enforced and verified before writing or
 /// committing secrets.
@@ -79,13 +67,7 @@ class PrivateFileWriter {
   final PrivateEntityType? _entityType;
   final PrivateEntityTypeSync? _entityTypeSync;
 
-  PrivateAccessModel get accessModel {
-    final explicit = _accessModel;
-    if (explicit != null) return explicit;
-    final win = _isWindows;
-    if (win != null) return win ? PrivateAccessModel.windowsAcl : PrivateAccessModel.posix;
-    return PrivateFiles.defaultAccessModel;
-  }
+  PrivateAccessModel get accessModel => _accessModel ?? core.privateAccess(PlatformInfo.operatingSystem, _isWindows);
 
   bool get isWindows => accessModel == PrivateAccessModel.windowsAcl;
 
@@ -140,8 +122,11 @@ class PrivateFileWriter {
             _require(dir.path, _typeSync(dir.path), FileSystemEntityType.directory);
           case core.PrivateFileOp.secureDirectory:
             final before = _statPathSync(dir.path);
-            if (before.type == FileSystemEntityType.directory && core.privateMode(before.mode, true) == null) break;
-            _runChmodSync('700', dir.path);
+            final chmod = core.privateChmod(
+              path: dir.path, directory: true, prior: before.type == FileSystemEntityType.directory ? before.mode : null,
+            );
+            if (chmod == null) break;
+            _runChmodSync(chmod, dir.path);
             _require(dir.path, _typeSync(dir.path), FileSystemEntityType.directory);
             _verifyPosixMode(_statPathSync(dir.path), FileSystemEntityType.directory, dir.path);
           case core.PrivateFileOp.secureDirectoryAcl:
@@ -153,7 +138,7 @@ class PrivateFileWriter {
           case core.PrivateFileOp.checkFile:
             _require(path, _typeSync(path), FileSystemEntityType.file);
           case core.PrivateFileOp.chmod:
-            _runChmodSync('600', path);
+            _runChmodSync(core.privateChmod(path: path, directory: false)!, path);
           case core.PrivateFileOp.checkMode:
             _verifyPosixMode(_statPathSync(path), FileSystemEntityType.file, path);
           case core.PrivateFileOp.secureAcl:
@@ -198,8 +183,11 @@ class PrivateFileWriter {
             _require(dir.path, await _typeAsync(dir.path), FileSystemEntityType.directory);
           case core.PrivateFileOp.secureDirectory:
             final before = await _statPathAsync(dir.path);
-            if (before.type == FileSystemEntityType.directory && core.privateMode(before.mode, true) == null) break;
-            await _runChmodAsync('700', dir.path);
+            final chmod = core.privateChmod(
+              path: dir.path, directory: true, prior: before.type == FileSystemEntityType.directory ? before.mode : null,
+            );
+            if (chmod == null) break;
+            await _runChmodAsync(chmod, dir.path);
             _require(dir.path, await _typeAsync(dir.path), FileSystemEntityType.directory);
             _verifyPosixMode(await _statPathAsync(dir.path), FileSystemEntityType.directory, dir.path);
           case core.PrivateFileOp.secureDirectoryAcl:
@@ -211,7 +199,7 @@ class PrivateFileWriter {
           case core.PrivateFileOp.checkFile:
             _require(path, await _typeAsync(path), FileSystemEntityType.file);
           case core.PrivateFileOp.chmod:
-            await _runChmodAsync('600', path);
+            await _runChmodAsync(core.privateChmod(path: path, directory: false)!, path);
           case core.PrivateFileOp.checkMode:
             _verifyPosixMode(await _statPathAsync(path), FileSystemEntityType.file, path);
           case core.PrivateFileOp.secureAcl:
@@ -365,16 +353,16 @@ class PrivateFileWriter {
     if (problem != null) throw PrivateFileException(problem, path);
   }
 
-  void _runChmodSync(String modeArg, String path) {
+  void _runChmodSync(core.PrivateCommand command, String path) {
     final exe = _chmodExe(hasOverride: _runProcessSync != null);
-    final res = _runSync(exe, [modeArg, core.privateChmodArg(path)], contextPath: path, command: 'chmod $modeArg');
-    _checkCommand(res, 'chmod $modeArg', path);
+    final res = _runSync(exe, command.args, contextPath: path, command: command.label);
+    _checkCommand(res, command.label, path);
   }
 
-  Future<void> _runChmodAsync(String modeArg, String path) async {
+  Future<void> _runChmodAsync(core.PrivateCommand command, String path) async {
     final exe = _chmodExe(hasOverride: _runProcess != null);
-    final res = await _runAsync(exe, [modeArg, core.privateChmodArg(path)], contextPath: path, command: 'chmod $modeArg');
-    _checkCommand(res, 'chmod $modeArg', path);
+    final res = await _runAsync(exe, command.args, contextPath: path, command: command.label);
+    _checkCommand(res, command.label, path);
   }
 
   static void _verifyPosixMode(FileStat stat, FileSystemEntityType expectedType, String path) {
@@ -392,7 +380,9 @@ class PrivateFileWriter {
     final real = _runProcessSync == null;
     if (real && _identityKept != null) return _identityKept!;
     final exe = _windowsSystemExe('whoami', hasOverride: _runProcessSync != null);
-    final res = _runSync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, command: 'whoami /user');
+    final command = core.privateOwnerCommand();
+    final res = _runSync(exe, command.args, contextPath: contextPath, command: command.label);
+    _checkCommand(res, command.label, contextPath);
     final id = _decodeWindowsIdentity(res, contextPath);
     if (real) _identityKept = id;
     return id;
@@ -402,14 +392,15 @@ class PrivateFileWriter {
     final real = _runProcess == null;
     if (real && _identityKept != null) return _identityKept!;
     final exe = _windowsSystemExe('whoami', hasOverride: _runProcess != null);
-    final res = await _runAsync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, command: 'whoami /user');
+    final command = core.privateOwnerCommand();
+    final res = await _runAsync(exe, command.args, contextPath: contextPath, command: command.label);
+    _checkCommand(res, command.label, contextPath);
     final id = _decodeWindowsIdentity(res, contextPath);
     if (real) _identityKept = id;
     return id;
   }
 
   static core.PrivateOwner _decodeWindowsIdentity(ProcessResult res, String contextPath) {
-    _checkCommand(res, 'whoami /user', contextPath);
     final identity = core.privateOwner('${res.stdout}');
     if (identity == null) {
       throw PrivateFileException('Could not parse current Windows user SID from whoami output', contextPath);
@@ -462,11 +453,7 @@ class PrivateFiles {
   static const int dirMode = PrivateFileWriter.dirMode;
   static const int fileMode = PrivateFileWriter.fileMode;
 
-  static PrivateAccessModel get defaultAccessModel {
-    if (PlatformInfo.isWindows) return PrivateAccessModel.windowsAcl;
-    if (PlatformInfo.isIOS) return PrivateAccessModel.iosSandbox;
-    return PrivateAccessModel.posix;
-  }
+  static PrivateAccessModel get defaultAccessModel => core.privateAccess(PlatformInfo.operatingSystem, null);
 
   static PrivateAccessModel get accessModel => accessModelOverride ?? defaultAccessModel;
 

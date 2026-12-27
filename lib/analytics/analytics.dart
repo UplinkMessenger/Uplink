@@ -98,8 +98,7 @@ class Analytics {
   static DateTime? launchedAt;
   bool _launchSaid = false;
   static const buildNumber = int.fromEnvironment('GHOST_BUILD');
-  DateTime? _frontAt, _lastInput, _relayLost;
-  bool _relayUp = false;
+  core.UsageTimeline? _timeline;
   late core.UsageClock _clock = core.usageBegin();
   int get _generation => _clock.generation;
 
@@ -137,7 +136,7 @@ class Analytics {
     _app = app;
     _version = version;
     _unopened = !opened;
-    _awaySince = null;
+    _timeline = null;
     _named = _usernameKept;
     _queue.clear();
     _timer?.cancel();
@@ -149,10 +148,7 @@ class Analytics {
     _launchSaid = false;
     _clock = core.usageRevoke(_clock);
     _wasOn = sharing(app);
-    _frontAt = _lastInput = _relayLost = null;
-    _relayUp = false;
     screen = '';
-    _screenAt = null;
     _surface = null;
     _errors.clear();
     now = DateTime.now;
@@ -161,7 +157,15 @@ class Analytics {
   bool get _sharing => _app != null && sharing(_app!);
 
   /// Whether events go anywhere: a key in the build, the person's switch on, and not a CI machine's launch check.
-  bool get enabled => !_ci && (projectKey.isNotEmpty || sendWith != null) && _sharing;
+  bool get enabled => _access.enabled;
+  final _gates = <(bool, bool, bool, bool), core.UsageAccess>{};
+  core.UsageAccess get _access {
+    final custom = sendWith != null;
+    final sharing = _sharing;
+    return _gates[(_ci, custom, sharing, _unopened)] ??= core.usageAccess(
+      ci: _ci, project: projectKey.isNotEmpty, custom: custom, sharing: sharing, opened: !_unopened,
+    );
+  }
 
   /// Set where the app was started by a GitHub Actions job: glyph's Linux and Windows workflows launch each build to
   /// check it starts, and each launch came to PostHog as a new install that opened the app and left (found
@@ -199,11 +203,7 @@ class Analytics {
   /// Count each interruption once, from the first drop through reconnection.
   /// Switching the relay off ends the interval without reporting recovery.
   void relayStateChanged(CarrierState? state) {
-    final next = core.activityConnection(state: state?.name ?? '', enabled: enabled && !_unopened, up: _relayUp,
-        lost: _relayLost?.millisecondsSinceEpoch, now: now().millisecondsSinceEpoch);
-    _relayUp = next.up;
-    _relayLost = next.lost == null ? null : DateTime.fromMillisecondsSinceEpoch(next.lost!);
-    if (next.change case final change?) capture(UsageEvent.relayConnection, {'state': change, 'after_s': ?next.after});
+    _emit(_observe(core.UsageSignal.relay, name: state?.name ?? '').event);
   }
 
   /// Started with no screen and not opened since ([start]).
@@ -246,16 +246,14 @@ class Analytics {
     }
     if (launch.version) app.keep(_versionKey, _version);
     if (!enabled) return;
-    if (launch.installed) {
-      capture(UsageEvent.appInstalled, {
-        r'$set_once': {'first_app_version': _version, 'first_platform': _device.platform, 'first_seen': now().toUtc().toIso8601String()},
-      });
-    } else if (launch.updated) {
-      capture(UsageEvent.appUpdated, {'previous_version': ran});
-    }
+    final events = core.usageOpening(
+      launch: launch, environment: _environment, ran: ran, at: launch.installed ? now().toUtc().toIso8601String() : '',
+    );
     _launchSaid = true;
-    capture(UsageEvent.appOpened, {r'$set': _person, 'startup_ms': ?launch.elapsed});
-    _frontAt = now();
+    for (final event in events) {
+      _emit(event);
+    }
+    _observe(core.UsageSignal.begin);
     _beatStart();
     _relayChanged();
     _keepNow();
@@ -265,7 +263,7 @@ class Analytics {
   /// Called when the main UI replaces the splash. A desktop may still be syncing after [begin].
   void measureFirstFrame({Future<void>? splashGone}) {
     final began = launchedAt;
-    if (began == null || !enabled || _unopened) return;
+    if (began == null || !_access.recording) return;
     final generation = _generation;
     void ready() {
       if (_generation != generation || !enabled) return;
@@ -279,14 +277,11 @@ class Analytics {
     }
   }
 
-  /// What PostHog keeps of the person: their latest platform, version and how this install runs.
-  Map<String, Object?> get _person => {
-        'platform': _device.platform,
-        'app_version': _version,
-        'mode': _device.mode,
-        'language': Words.instance.language,
-        'country': ?country,
-      };
+  core.UsageEnvironment get _environment => (
+    hardware: _device, version: _version, language: Words.instance.language, country: country,
+    screen: screen, sheet: _surface?.sheet, osVersion: PlatformInfo.operatingSystemVersion,
+    offset: utcOffset, build: buildNumber,
+  );
 
   /// The country the device is set to (its region, as in "en-US"): where people are, without an address. App events
   /// reach PostHog through the relay, so PostHog's own lookup by address could only ever see the relay's. Null where
@@ -301,16 +296,19 @@ class Analytics {
   /// The device's offset from UTC in hours (5.5 in India): with [country], where in a wide country.
   static double get utcOffset => DateTime.now().timeZoneOffset.inMinutes / 60;
 
-  // Count each foreground interval once, capped at a beat if a platform suspended the timer.
-  core.ActivityBeat _readBeat(DateTime at, bool call) => core.activityBeat(
-    now: at.millisecondsSinceEpoch, since: _frontAt?.millisecondsSinceEpoch, input: _lastInput?.millisecondsSinceEpoch,
-    away: _awaySince != null, call: call, enabled: enabled, opened: !_unopened,
-  );
-  int _foregroundMs() {
-    final at = now();
-    final reading = _readBeat(at, false);
-    _frontAt = reading.front ? at : null;
-    return reading.elapsed;
+  core.UsageMoment _observe(core.UsageSignal signal, {DateTime? at, bool call = false, String name = '', String previous = '', String? label}) {
+    final next = core.usageTransition(_timeline, (
+      signal: signal, at: (at ?? now()).microsecondsSinceEpoch, enabled: enabled, opened: !_unopened,
+      call: call, failures: _clock.failures, name: name, previous: previous, label: label,
+    ));
+    _timeline = next.timeline;
+    return next;
+  }
+
+  void _emit(core.UsageOpening? event, [Map<String, Object?> extra = const {}]) {
+    if (event == null) return;
+    final props = jsonDecode(event.props) as Map<String, Object?>;
+    capture(event.event, props..addAll(extra));
   }
 
   /// The heartbeat started, once: every [activeEvery] it [beat]s.
@@ -320,14 +318,7 @@ class Analytics {
   /// app in the background and not in a call, or started with no screen and not opened since ([capture]).
   @visibleForTesting
   void beat() {
-    final call = inCall();
-    final at = now();
-    final reading = _readBeat(at, call);
-    if (!reading.capture) return;
-    _frontAt = reading.front ? at : null;
-    capture(UsageEvent.appActive, {
-      'in_call': call, 'in_front': reading.front, 'foreground_ms': reading.elapsed, 'recent_input': reading.recent,
-    });
+    _emit(_observe(core.UsageSignal.heartbeat, call: inCall()).event);
   }
 
   String? get _usernameKept {
@@ -336,11 +327,13 @@ class Analytics {
   }
 
   void permissions(bool granted, bool contacts, String from, {bool requested = true}) {
-    if (!enabled || _unopened) return;
+    if (!_access.recording) return;
     final props = {'granted': granted, 'contacts': contacts, 'from': from};
     if (requested) capture(UsageEvent.permissionRequest, props);
-    final pending = _queue.reversed.where((e) => e.event == UsageEvent.notificationPermission).firstOrNull;
-    if (core.usagePermissions(granted: granted, contacts: contacts, pending: pending?.body, previous: _app!.choice('analytics_permissions', ''))) {
+    if (core.usagePermissions(
+      granted: granted, contacts: contacts, pending: [for (final row in _queue) ?row.permission],
+      previous: _app!.choice('analytics_permissions', ''),
+    )) {
       capture(UsageEvent.notificationPermission, props);
     }
   }
@@ -377,7 +370,7 @@ class Analytics {
   Future<void> submitMessage(Map<String, Object?> props, Future<bool> Function() send) async {
     capture(UsageEvent.messageAttempted, props);
     final generation = _generation;
-    final tracking = enabled && !_unopened;
+    final tracking = _access.recording;
     final owner = _named;
     core.UsageDelivery delivery(bool accepted) => core.usageDelivery(
       tracking: tracking, current: generation == _generation, owner: owner == _named, accepted: accepted,
@@ -411,48 +404,29 @@ class Analytics {
   void capture(String event, [Map<String, Object?> props = const {}]) {
     heard?.call(event);
     // Started with no screen and not opened since ([start]): nobody is using the app, and nothing is said of it.
-    if (!enabled || _unopened) return;
-    final country = Analytics.country;
+    if (!_access.recording) return;
     final at = now();
-    final sheet = _surface?.sheet;
-    final device = _device;
     final item = core.usageAdd((
-      clock: _clock, name: event, props: jsonEncode(props),
-      device: jsonEncode({
-        if (screen.isNotEmpty) r'$screen_name': screen,
-        if (screen.isNotEmpty) 'screen_group': groupOf(screen),
-        'sheet': ?sheet,
-        'platform': device.platform,
-        'mode': device.mode,
-        'app_version': _version,
-        r'$app_version': _version,
-        r'$os': device.os,
-        if (PlatformInfo.operatingSystemVersion.isNotEmpty) r'$os_version': PlatformInfo.operatingSystemVersion,
-        r'$device_type': device.device,
-        'language': Words.instance.language,
-        'country': ?country,
-        'utc_offset': utcOffset,
-        if (buildNumber > 0) 'app_build': buildNumber,
-      }),
+      clock: _clock, name: event, props: jsonEncode(props), device: _environment,
       now: at.millisecondsSinceEpoch, timestamp: at.toUtc().toIso8601String(),
       owner: distinctId, id: uuid7(at), session: uuid7(at),
       acknowledged: jsonEncode(_app!.withPrefix('analytics_ack_')),
-      pending: [for (final row in _queue) if (row.event == event && row.urgent) row.body],
+      pending: [for (final row in _queue) ?row.pending],
       priorities: [for (final row in _queue) row.urgent],
     ));
     if (item == null) return;
     _clock = item.clock;
     _queue.add(item.row);
     if (item.remove case final index?) _queue.removeAt(index);
-    if (item.row.urgent) {
+    if (item.timers.save == 0) {
       _keepNow();
     } else {
-      _keepTimer ??= Timer(Duration(milliseconds: _options.keep), _keepNow);
+      _keepTimer ??= Timer(Duration(milliseconds: item.timers.save), _keepNow);
     }
-    if (item.flush) {
+    if (item.timers.flush) {
       unawaited(flush());
-    } else if (_clock.due case final due?) {
-      _flushIn(Duration(milliseconds: due - at.millisecondsSinceEpoch));
+    } else if (item.timers.send case final wait?) {
+      _flushIn(Duration(milliseconds: wait));
     }
   }
 
@@ -615,13 +589,12 @@ class Analytics {
         _activeTimer?.cancel();
         _activeTimer = null;
         _app?.keep(_installKey, '');
-        _frontAt = _lastInput = _relayLost = _screenAt = null;
-        _relayUp = false;
+        _observe(core.UsageSignal.revoke);
         _queue.clear();
         _keepNow();
       case core.UsageConsent.resume:
         // Start collecting from now, without manufacturing another launch or replaying the gap.
-        _frontAt = _screenAt = now();
+        _observe(core.UsageSignal.resume);
         _named = _usernameKept;
         _beatStart();
         _relayChanged();
@@ -635,43 +608,28 @@ class Analytics {
     browser: Sms.browser, paired: Sms.paired, texts: Sms.phoneTexts, standalone: Sms.standalone,
   );
 
-  DateTime? _awaySince;
-  core.UsageFocus _focus(bool front) => core.usageFocus(
-    front: front, opened: !_unopened, away: _awaySince != null, failures: _clock.failures,
-  );
+  /// A phone which started only to read the relay launches when first opened.
+  void cameBack() => _focus(core.UsageSignal.foreground);
 
-  /// The app left the front: said, and what waits is sent and kept, since it may never come back.
-  void wentAway() {
-    final action = _focus(false);
-    if (action == core.UsageFocus.stay) return;
-    _awaySince = now();
-    capture(UsageEvent.appBackgrounded, {'foreground_ms': _foregroundMs(), if (_screenAt != null) 'screen_s': now().difference(_screenAt!).inSeconds});
-    _keepNow();
-    if (action == core.UsageFocus.send) unawaited(flush());
-  }
+  void wentAway() => _focus(core.UsageSignal.background);
 
-  /// The app is in front again.
-  void cameBack() {
-    // In front for the first time, over a start with no screen: this is the launch.
-    final action = _focus(true);
-    if (action == core.UsageFocus.launch) {
-      _unopened = false;
-      _awaySince = null;
-      begin();
-      return;
+  void _focus(core.UsageSignal signal, {String name = ''}) {
+    final step = _observe(signal, name: name);
+    _emit(step.event);
+    switch (step.focus) {
+      case core.UsageFocus.launch:
+        _unopened = false;
+        begin();
+      case core.UsageFocus.leave:
+      case core.UsageFocus.send:
+        _keepNow();
+        if (step.focus == core.UsageFocus.send) unawaited(flush());
+      case core.UsageFocus.stay:
+      case core.UsageFocus.returnToApp:
+        break;
     }
-    if (action != core.UsageFocus.returnToApp) return;
-    final since = _awaySince!;
-    _awaySince = null;
-    _frontAt = now();
-    capture(UsageEvent.appForegrounded, {'away_s': now().difference(since).inSeconds});
-    // The page in front is looked at from now.
-    if (_screenAt != null) _screenAt = now();
   }
 
-  // --- which page, by what each layer shows -------------------------------------------------------------------------
-
-  DateTime? _screenAt;
   core.ActivitySurface? _surface;
 
   void _navigate(String action, UsageLayer layer, String? name) {
@@ -692,18 +650,10 @@ class Analytics {
 
   /// A page came to the front. Said with how long the one before it was there.
   void screenOpened(String name, [Map<String, Object?> props = const {}]) {
-    final at = now();
-    final event = core.activityScreen(name: name, prior: screen, since: _screenAt?.millisecondsSinceEpoch, now: at.millisecondsSinceEpoch);
-    if (!event.changed) return;
+    final event = _observe(core.UsageSignal.screen, name: name, previous: screen).event;
+    if (event == null) return;
     screen = name;
-    _screenAt = at;
-    capture(r'$screen', {
-      r'$screen_name': name,
-      'screen_group': event.group,
-      'previous_screen': ?event.previous,
-      'previous_screen_s': ?event.seconds,
-      ...props,
-    });
+    _emit(event, props);
   }
 
   static String groupOf(String name) => core.activityScreen(name: name, prior: '', now: 0).group;
@@ -718,10 +668,10 @@ class Analytics {
 
   void recordPress(BuildContext context, {required bool long}) {
     if (!enabled) return;
-    _lastInput = now();
+    final at = now();
     final label = labelOf(context);
     final where = controlId(context) ?? controlOf(context);
-    capture(long ? UsageEvent.longPress : UsageEvent.tap, {'where': where, 'label': ?label, 'control': label == null ? where : '$where: $label'});
+    _emit(_observe(long ? core.UsageSignal.longPress : core.UsageSignal.tap, at: at, name: where, label: label).event);
   }
 
   // Literal UI keys survive web minification. Never report arbitrary keys, which can include user data.
@@ -1157,10 +1107,6 @@ class _Lifecycle with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // A window that only lost the keyboard to another (inactive) is still in front of the person.
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached) {
-      analytics.wentAway();
-    } else if (state == AppLifecycleState.resumed) {
-      analytics.cameBack();
-    }
+    analytics._focus(core.UsageSignal.platform, name: state.name);
   }
 }

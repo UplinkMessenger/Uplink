@@ -165,11 +165,21 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     final plan = core.deskAdoption(jsonEncode(handover), chats.existsSync());
     if (plan == null) throw const FormatException('Invalid phone handover');
     final keys = NetKeys.fromScalar(NetCrypto.unhex(plan.scalar));
-    await VaultFiles.keep(File('${dir.path}/identity.key'), _account, plan.scalar, vault: keychain);
-    _storePhoneAccount(dir, plan.account);
-    File('${dir.path}/buddies.json').writeAsStringSync(plan.buddies);
-    if (plan.chats != null && !chats.existsSync()) chats.writeAsStringSync(plan.chats!);
-    File('${dir.path}/adopted.json').writeAsStringSync(core.deskAdopted(keys.id, DateTime.now().millisecondsSinceEpoch));
+    for (final step in plan.writes) {
+      switch (step) {
+        case core.DeskAdoptWrite.vault:
+          await VaultFiles.keep(File('${dir.path}/identity.key'), _account, plan.scalar, vault: keychain);
+        case core.DeskAdoptWrite.account:
+          _storePhoneAccount(dir, plan.account);
+        case core.DeskAdoptWrite.buddies:
+          File('${dir.path}/buddies.json').writeAsStringSync(plan.buddies);
+        case core.DeskAdoptWrite.history:
+          // A concurrent first chat may have created the file during the vault write.
+          if (!chats.existsSync()) chats.writeAsStringSync(plan.chats!);
+        case core.DeskAdoptWrite.marker:
+          File('${dir.path}/adopted.json').writeAsStringSync(core.deskAdopted(keys.id, DateTime.now().millisecondsSinceEpoch));
+      }
+    }
   }
 
   /// This computer's list, for the phone to take in.
@@ -189,21 +199,22 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   @override
   Future<Object?> answerOwn(String method, Map a) async {
     final keys = _keys;
-    switch (method) {
+    switch (core.deskOwnMethod(method, keys != null)) {
       // Who this computer is on the routes: the phone's identity, taken on.
-      case 'netIdentity' when keys != null:
-        return {'id': keys.id, 'key': base64Encode(keys.public)};
-      case 'netSign' when keys != null:
-        return NetCrypto.sign(keys, (a['message'] as List).cast<int>());
-      case 'netPeers' when keys != null:
-        return chats.friends.peers(keys);
+      case core.DeskOwnMethod.identity:
+        final local = keys!;
+        return {'id': local.id, 'key': base64Encode(local.public)};
+      case core.DeskOwnMethod.sign:
+        return NetCrypto.sign(keys!, (a['message'] as List).cast<int>());
+      case core.DeskOwnMethod.peers:
+        return chats.friends.peers(keys!);
       // An Uplink account on this computer ([accountCalls]): its identity, the account's words and password key kept
       // beside it (the Keychain, or this folder in a build of one's own, as the standalone computer keeps them), and a
       // clean start. None of these reaches the phone.
-      case 'identityExport':
+      case core.DeskOwnMethod.exportIdentity:
         if (keys == null) throw StateError('This computer has not taken on an identity yet');
         return keys.scalar;
-      case 'identityImport':
+      case core.DeskOwnMethod.importIdentity:
         final made = NetKeys.fromScalar((a['scalar'] as List).cast<int>());
         final hex = NetCrypto.hex(made.scalar);
         // The Keychain, or Windows' or Linux's vault; a key left in the folder from before is not read in its place.
@@ -211,10 +222,10 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         chats.friends.forgetPeers();
         _keys = made;
         return null;
-      case 'identityForget':
+      case core.DeskOwnMethod.forgetIdentity:
         await _forgetIdentity();
         return true;
-      case 'secretKeep':
+      case core.DeskOwnMethod.keepSecret:
         final name = '${a['name']}', value = '${a['value'] ?? ''}';
         final secret = core.deskOwnSecret(name, value.length);
         final file = File('${dir.path}/${secret.file}');
@@ -224,21 +235,21 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         }
         await VaultFiles.keep(file, secret.slot, value, vault: keychain);
         return null;
-      case 'secretRead':
+      case core.DeskOwnMethod.readSecret:
         final name = '${a['name']}';
         final secret = core.deskOwnSecret(name, null);
         return VaultFiles.read(File('${dir.path}/${secret.file}'), secret.slot, vault: keychain);
-      case 'restartApp':
+      case core.DeskOwnMethod.restart:
         // What an account changes here (the identity, the friends' list) is written as it is changed, before this.
         return restart();
       // Friends by username, kept here.
-      case 'buddiesKeep':
+      case core.DeskOwnMethod.keepBuddies:
         _keepBuddyJson((a['json'] as String?) ?? '[]', quiet: a['quiet'] == true);
         return null;
-      case 'buddiesKept':
+      case core.DeskOwnMethod.readBuddies:
         return _buddyJson;
       // Where encryption stands: the phone's for its numbers, these for friends by username.
-      case 'e2eList':
+      case core.DeskOwnMethod.encryption:
         List<Object?> phone;
         try {
           phone = FriendDirectory.phoneRecords(await inner.invokeMethod<List>('e2eList'));
@@ -247,17 +258,18 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         }
         return [...phone, ...chats.friends.states()];
       // The computer has no texts route of its own: what a friend is sent goes by the hub.
-      case 'netSmsAvailable':
+      case core.DeskOwnMethod.unavailable:
         return false;
-      case 'netSmsDrain':
+      case core.DeskOwnMethod.drain:
         return const [];
       // A new message from a friend: told of on this computer, not by the phone.
-      case 'notifyChat' || 'cancelChat':
+      case core.DeskOwnMethod.ignore:
         return null;
+      case core.DeskOwnMethod.reject:
+        throw StateError('$method is this computer\'s, not the phone\'s');
+      case core.DeskOwnMethod.pass:
+        return UsernameOverlay.pass;
     }
-    // Whatever is left of the account's calls (none should be) is refused rather than passed to the phone.
-    if (accountCalls.contains(method)) throw StateError('$method is this computer\'s, not the phone\'s');
-    return UsernameOverlay.pass;
   }
 
   @visibleForTesting

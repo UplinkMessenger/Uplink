@@ -49,8 +49,7 @@ class DeskNotices {
   /// conversation's sound over the last one's was a clatter.
   static const soundEvery = Duration(seconds: 2);
   final DateTime Function() _clock;
-  DateTime? _lastMessage;
-  DateTime? _lastActivity;
+  core.DeskChime? _clockState;
 
   /// Opens a conversation by its thread: a notification of it was pressed.
   final void Function(int thread)? open;
@@ -116,25 +115,16 @@ class DeskNotices {
   }
 
   void _chime({bool mention = false, Object? score}) {
-    final at = _clock();
-    // A muted mention must never consume a message's chime.
-    final previous = mention ? _lastActivity : _lastMessage;
+    final now = _clock().millisecondsSinceEpoch;
     final sign = mention ? null : CallSign.fromScore(score);
-    final soundToPlay = core.noticeChime(
-      now: at.millisecondsSinceEpoch, previous: previous?.millisecondsSinceEpoch, activity: mention,
-      previews: words(), score: sign != null && callsign != null,
+    final next = _clockState = core.deskChime(
+      prior: _clockState, now: now, mention: mention, previews: words(), score: sign != null && callsign != null,
     );
-    switch (soundToPlay) {
+    switch (next.play) {
       case core.Chime.silent: return;
-      case core.Chime.activity:
-        _lastActivity = at;
-        activity?.call();
-      case core.Chime.callsign:
-        _lastMessage = at;
-        callsign!(sign!);
-      case core.Chime.message:
-        _lastMessage = at;
-        sound?.call();
+      case core.Chime.activity: activity?.call();
+      case core.Chime.callsign: callsign!(sign!);
+      case core.Chime.message: sound?.call();
     }
   }
 
@@ -146,23 +136,23 @@ class DeskNotices {
       entries: [for (final l in (notice['lines'] as List?) ?? const []) if (l is Map) '${l['body'] ?? ''}'],
       body: '${notice['body'] ?? ''}', unread: (notice['unread'] as num?)?.toInt(),
     );
-    _show(keyOf(thread), '${notice['who'] ?? ''}', bodyOf(said.lines),
+    _show(keyOf(thread), '${notice['who'] ?? ''}', _body(said.lines),
         picture: notice['picture'] as Uint8List?, unread: said.unread);
   }
 
   void text(Conversation c) {
     _chime();
-    _show(keyOf(c.id), c.title, bodyOf([c.snippet]), people: c.people);
+    _show(keyOf(c.id), c.title, _body([c.snippet]), people: c.people);
   }
 
   void inbox(InboxAlert alert) {
     _chime();
-    _show('inbox:${alert.key}', '${alert.title} · ${alert.network}', bodyOf([alert.body]), unread: alert.count);
+    _show('inbox:${alert.key}', '${alert.title} · ${alert.network}', _body([alert.body]), unread: alert.count);
   }
 
   void mention(MentionAlert alert) {
     _chime(mention: true);
-    _show(alert.key, '${alert.title} · ${alert.where}', bodyOf([alert.body]));
+    _show(alert.key, '${alert.title} · ${alert.where}', _body([alert.body]));
   }
 
   void read(int thread) => dismiss(keyOf(thread));
@@ -172,21 +162,20 @@ class DeskNotices {
     unawaited(clear(key).catchError((_) {}));
   }
 
-  void _show(String key, String title, String body, {List<Person>? people, Uint8List? picture, int unread = 1}) {
+  void _show(String key, String title, core.DeskNoticeBody body, {List<Person>? people, Uint8List? picture, int unread = 1}) {
     if (banners?.call() ?? true) {
       IslandNotices.latest.value = IslandNotice(
-        key: key, thread: threadOf(key), who: title, said: body.split('\n').last, people: people, picture: picture, unread: unread,
+        key: key, thread: threadOf(key), who: title, said: body.latest, people: people, picture: picture, unread: unread,
       );
     }
-    unawaited(show(key, title: title, body: body).then((_) {}).catchError((_) {}));
+    unawaited(show(key, title: title, body: body.body).then((_) {}).catchError((_) {}));
   }
 
   /// What a notification says for [lines], oldest first: the newest [mostLines] of them without their formatting
   /// marks, one to a line; [hidden] where the words are not to be said, or there are none to say (a picture alone).
-  String bodyOf(List<String> lines) {
-    final said = core.desktopLines(lines, words());
-    return [for (final line in said) line.isEmpty ? hidden : line].join('\n');
-  }
+  String bodyOf(List<String> lines) => _body(lines).body;
+
+  core.DeskNoticeBody _body(List<String> lines) => core.deskNoticeBody(lines: lines, previews: words(), hidden: hidden);
 
   /// A notification was pressed: its conversation is opened.
   void pressed(String key) {

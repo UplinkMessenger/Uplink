@@ -196,28 +196,37 @@ class DeskProfile {
       throw DeskProfileUnavailable(path, 'Profile path must not be blank.');
     }
     try {
-      final type = await FileSystemEntity.type(path);
-      if (!_directory(type)) {
-        throw DeskProfileUnavailable(path, 'Path exists and is not a directory.');
-      }
-      await dataDir.create(recursive: true);
-      final afterType = await FileSystemEntity.type(path);
-      if (!_directory(afterType, after: true)) {
-        throw DeskProfileUnavailable(path, 'Path is not a directory.');
-      }
-      await dataDir.list(followLinks: false).take(1).drain<void>();
-      final probe = File('$path${PlatformInfo.pathSeparator}.uplink-profile-probe-$pid-${_probeSeq++}');
-      // Never remove a file that already existed when the exclusive create failed.
-      await probe.create(exclusive: true);
-      await probe.delete();
-      final cacheType = await FileSystemEntity.type(cacheDir.path);
-      if (!_directory(cacheType)) {
-        throw DeskProfileUnavailable(cacheDir.path, 'Cache path exists and is not a directory.');
-      }
-      if (stateDir.path != dataDir.path) {
-        final stateType = await FileSystemEntity.type(stateDir.path);
-        if (!_directory(stateType)) {
-          throw DeskProfileUnavailable(stateDir.path, 'State path exists and is not a directory.');
+      final plan = core.deskProfileProbe(
+        root: path, state: stateDir.path, separator: PlatformInfo.pathSeparator, process: pid,
+      );
+      for (final check in plan.checks) {
+        switch (check) {
+          case core.DeskProfileAction.check:
+            if (!_directory(await FileSystemEntity.type(path))) {
+              throw DeskProfileUnavailable(path, 'Path exists and is not a directory.');
+            }
+          case core.DeskProfileAction.create:
+            await dataDir.create(recursive: true);
+          case core.DeskProfileAction.verify:
+            if (!_directory(await FileSystemEntity.type(path), after: true)) {
+              throw DeskProfileUnavailable(path, 'Path is not a directory.');
+            }
+          case core.DeskProfileAction.list:
+            await dataDir.list(followLinks: false).take(1).drain<void>();
+          case core.DeskProfileAction.probe:
+            // Reserve a number only once preceding checks pass. Never
+            // delete a file whose exclusive creation failed.
+            final probe = File('${plan.prefix}${_probeSeq++}');
+            await probe.create(exclusive: true);
+            await probe.delete();
+          case core.DeskProfileAction.cache:
+            if (!_directory(await FileSystemEntity.type(cacheDir.path))) {
+              throw DeskProfileUnavailable(cacheDir.path, 'Cache path exists and is not a directory.');
+            }
+          case core.DeskProfileAction.state:
+            if (!_directory(await FileSystemEntity.type(stateDir.path))) {
+              throw DeskProfileUnavailable(stateDir.path, 'State path exists and is not a directory.');
+            }
         }
       }
     } on DeskProfileUnavailable {

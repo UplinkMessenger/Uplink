@@ -74,12 +74,13 @@ double pcmLevel(Uint8List samples) => core.deskPcmLevel(samples);
 /// The recorder: answers what the Mac's and Windows' answer over their channel ([MacPlatform.voiceStart] and the
 /// three beside it), so everything above it is the same on all three.
 class LinuxVoice {
-  LinuxVoice({Map<String, String>? env, bool Function(String path)? exists, Future<Process> Function(String program, List<String> args)? spawn, Future<ProcessResult> Function(String program, List<String> args)? run, Directory? dir, this.settle = const Duration(milliseconds: 250)})
+  LinuxVoice({Map<String, String>? env, bool Function(String path)? exists, Future<Process> Function(String program, List<String> args)? spawn, Future<ProcessResult> Function(String program, List<String> args)? run, Directory? dir, Duration? settle})
       : _env = env ?? PlatformInfo.environment,
         _exists = exists,
         _spawn = spawn ?? Process.start,
         _run = run ?? Process.run,
-        _dir = dir;
+        _dir = dir,
+        settle = settle ?? Duration(milliseconds: _config.settle);
 
   /// This computer's; a test puts its own here.
   static LinuxVoice instance = LinuxVoice();
@@ -128,16 +129,22 @@ class LinuxVoice {
   /// `{ok: false, error}` in words.
   Future<Map> start(int bytes) async {
     await cancel();
-    if (recorders.isEmpty) return const {'ok': false, 'error': 'This computer has nothing to record with. Install pipewire, pulseaudio-utils, alsa-utils or ffmpeg.'};
+    core.DeskRecorder advance(core.DeskRecorderResult result, [int previous = 0]) => core.deskRecorder(
+      count: recorders.length, previous: previous, result: result, at: DateTime.now().microsecondsSinceEpoch,
+    );
+    var plan = advance(core.DeskRecorderResult.begin);
+    if (plan.action == core.DeskRecorderAction.missing) return const {'ok': false, 'error': 'This computer has nothing to record with. Install pipewire, pulseaudio-utils, alsa-utils or ffmpeg.'};
     final limit = core.deskLinuxLimit(bytes, encodes);
     _folder.createSync(recursive: true);
-    for (final (tool, program) in recorders) {
-      final file = File('${_folder.path}/recording-${DateTime.now().microsecondsSinceEpoch}.wav');
+    while (plan.action == core.DeskRecorderAction.start) {
+      final (tool, program) = recorders[plan.index];
+      final file = File('${_folder.path}/${plan.name}');
       final command = linuxRecordCommand(tool, program, file.path);
       final Process process;
       try {
         process = await _spawn(command.first, command.sublist(1));
       } on ProcessException {
+        plan = advance(core.DeskRecorderResult.spawnFailed, plan.index);
         continue;
       }
       // What it says is not read; left unread it would stop a talkative one.
@@ -146,10 +153,9 @@ class LinuxVoice {
       var ended = false;
       unawaited(process.exitCode.then((_) => ended = true));
       await Future<void>.delayed(settle);
-      if (ended) {
-        _remove(file);
-        continue;
-      }
+      plan = advance(ended ? core.DeskRecorderResult.exited : core.DeskRecorderResult.running, plan.index);
+      if (plan.discard) _remove(file);
+      if (plan.action != core.DeskRecorderAction.keep) continue;
       _process = process;
       _file = file;
       _tool = tool;
@@ -199,15 +205,15 @@ class LinuxVoice {
       _remove(file);
     }
     if (wav == null) return null;
-    final ffmpeg = encoder;
-    if (ffmpeg == null) return wav;
-    // Made an .m4a. Should ffmpeg fail, the WAV goes as it would with none.
-    final from = File('${file.path}.in.wav'), to = File('${file.path}.m4a');
+    final encoding = core.deskEncoding(file.path, encoder);
+    if (encoding == null) return wav;
+    final from = File(encoding.input), to = File(encoding.output);
     try {
       await from.writeAsBytes(wav, flush: true);
-      final command = linuxEncodeCommand(ffmpeg, from.path, to.path);
+      final command = encoding.command;
       final done = await _run(command.first, command.sublist(1));
-      if (done.exitCode == 0 && to.existsSync() && to.lengthSync() > 0) return await to.readAsBytes();
+      final source = core.deskClipSource(done.exitCode, to.existsSync() ? to.lengthSync() : null);
+      if (source == core.DeskClipSource.aac) return await to.readAsBytes();
       return wav;
     } catch (_) {
       return wav;
@@ -225,7 +231,7 @@ class LinuxVoice {
     _tool = null;
     if (process == null) return null;
     process.kill(ProcessSignal.sigint);
-    await process.exitCode.timeout(const Duration(seconds: 2), onTimeout: () {
+    await process.exitCode.timeout(Duration(milliseconds: _config.interrupt), onTimeout: () {
       process.kill(ProcessSignal.sigkill);
       return -1;
     });

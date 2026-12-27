@@ -21,6 +21,7 @@ import '../ai/local_ai.dart';
 import '../chat/message_format.dart';
 import '../perf/profile.dart';
 import '../chat/scheduled.dart' show ScheduledMessage, Scheduling;
+import '../files/file_kinds.dart' show readsHeic;
 import '../files/files_store.dart' show SpaceFile;
 import '../sms.dart';
 import '../chat/snooze.dart';
@@ -400,38 +401,51 @@ class TldrDay extends ChangeNotifier {
   /// Each row withdraws its request when it leaves the viewport.
   void focusReplies(TldrCard? card, {Object? owner}) {
     final source = owner ?? this;
-    if (_gone || card == null || !_wantsReplies(card)) {
-      _focusedReplies.remove(source);
-      return;
-    }
-    final next = _replyKey(card);
-    if (_focusedReplies[source] == next) return;
-    _focusedReplies[source] = next;
-    if (!_replies.containsKey(next)) {
-      // A card can become selected during build.
-      scheduleMicrotask(() {
-        if (!_gone && _focusedReplies[source] == next) unawaited(_sum());
-      });
+    final next = card == null ? null : _replyKey(card);
+    final action = core.recapFocus(
+      gone: _gone, lastMine: card?.replyLines.lastOrNull?.mine,
+      same: _focusedReplies[source] == next, cached: _replies.containsKey(next),
+    );
+    switch (action) {
+      case core.RecapFocus.remove:
+        _focusedReplies.remove(source);
+      case core.RecapFocus.keep:
+        return;
+      case core.RecapFocus.remember:
+      case core.RecapFocus.request:
+        _focusedReplies[source] = next!;
+        if (action == core.RecapFocus.request) {
+          // Selection can change again before the widget finishes building.
+          scheduleMicrotask(() {
+            if (!_gone && _focusedReplies[source] == next) unawaited(_sum());
+          });
+        }
     }
   }
 
   /// How far the device's model has got through the cards it sums up, while it is making one's sentence; null at any
   /// other time: no model, nothing to sum up, only replies being made, all done or failed. TL;DR's card draws it.
   ({int done, int of})? get thinking {
-    if (_making == null || _model != true) return null;
+    if (_making == null) return null;
     final p = _progress;
-    return p.done == p.total ? null : (done: p.done, of: p.total);
+    return p.thinking ? (done: p.done, of: p.total) : null;
   }
 
   bool get thought => _progress.finished;
 
-  core.RecapProgress get _progress => core.recapProgress([
-    for (final c in _cards) (
-      worth: _worthSumming(c),
-      answered: _summaries.containsKey(_summaryKey(c)) || _desktopAnswer(c) != null,
-      replies: _focusedReplies.containsValue(_replyKey(c)) && !_replies.containsKey(_replyKey(c)),
-    )
-  ], _model == true);
+  core.RecapProgress get _progress => core.recapProgress(
+    cards: _cards.map((c) {
+      final summary = _summaryKey(c);
+      final reply = _replyKey(c);
+      final local = _summaries.containsKey(summary);
+      return (
+        worth: _worthSumming(c), local: local, desktop: !local && _desktopAnswer(c) != null,
+        focused: _focusedReplies.containsValue(reply), replied: _replies.containsKey(reply),
+        refresh: _refresh.contains(summary),
+      );
+    }).toList(),
+    model: _model == true, making: _making != null,
+  );
 
   // A draft or a pin can outlive the daily recap. Keep only the destination
   // for those chats, without adding anything to the brief or AI input.
@@ -563,14 +577,7 @@ class TldrDay extends ChangeNotifier {
   final _refresh = <String>{};
 
   /// A deliberate retry must also bypass LocalAi's per-transcript cache.
-  void resummarize() {
-    if (_gone || !Summaries.chosen(app)) return;
-    Qwen.instance.retrySummaries();
-    _refresh
-      ..clear()
-      ..addAll(_cards.where(_worthSumming).map(_summaryKey));
-    _summaryChanged();
-  }
+  void resummarize() => _reset(core.RecapModelChange.retry);
 
   /// The card whose sentence the device's model is making right now; null while it isn't making one.
   String? _making;
@@ -647,29 +654,29 @@ class TldrDay extends ChangeNotifier {
     var success = true;
     core.RecapReadStamp stamp(TldrCard c) => (key: c.key, unread: c.missed, at: c.last.microsecondsSinceEpoch);
     final chosen = cards.toList(growable: false);
-    final live = core.recapMark(_cards.map(stamp).toList(), chosen.map(stamp).toList());
-    for (final index in live) {
-      final card = chosen[index];
+    final live = core.recapMark(_cards.map(stamp).toList(), [
+      for (final c in chosen) (
+        stamp: stamp(c), text: c.opens is Conversation, chat: c.opens is InboxChat, space: c.opens is VoiceChannel,
+        helper: c.network is AccountHelper, thread: c.message?.thread != null, circle: c.circle != null,
+      ),
+    ]);
+    for (final task in live) {
+      final card = chosen[task.index];
       try {
-        switch (card.opens) {
-          case final Conversation conversation:
-            await Sms.instance.markRead(conversation.id);
-            _changed.add(conversation.id);
-          case final InboxChat chat:
-            final network = card.network!;
-            final message = card.message;
-            if (network is AccountHelper && message?.thread != null) {
-              await network.readThread(chat.id, message!.thread!, message.id);
-            } else {
-              await network.markRead(chat.id);
-            }
-          case final VoiceChannel space:
-            final circle = card.circle;
-            if (circle == null) {
-              Voice.instance.markRead(space);
-            } else {
-              Circles.instance.markRead(circle);
-            }
+        switch (task.receipt) {
+          case core.RecapReceipt.text:
+            final id = (card.opens as Conversation).id;
+            await Sms.instance.markRead(id);
+            _changed.add(id);
+          case core.RecapReceipt.thread:
+            final message = card.message!;
+            await (card.network as AccountHelper).readThread((card.opens as InboxChat).id, message.thread!, message.id);
+          case core.RecapReceipt.chat:
+            await card.network!.markRead((card.opens as InboxChat).id);
+          case core.RecapReceipt.space:
+            Voice.instance.markRead(card.opens as VoiceChannel);
+          case core.RecapReceipt.circle:
+            Circles.instance.markRead(card.circle!);
         }
       } catch (_) {
         success = false;
@@ -693,17 +700,20 @@ class TldrDay extends ChangeNotifier {
   void _touch(List<String> changed, [int? deadline]) {
     if (_gone) return;
     final now = deadline ?? _clock().millisecondsSinceEpoch;
-    final next = core.recapClock(previous: _pending, changed: changed, now: now);
+    final plan = core.recapWake(previous: _pending, changed: changed, now: now, texts: _changed.isNotEmpty);
+    final next = plan.clock;
     _soonTimer?.cancel();
     _pending = next;
     if (next.wake case final at?) {
       _soonTimer = Timer(Duration(milliseconds: at - now), () => _touch([], at));
     }
-    if (next.due.isEmpty) return;
-    if (_changed.isNotEmpty) {
-      unawaited(_queue(_readChanged));
-    } else {
-      _count();
+    switch (plan.task) {
+      case core.RecapDue.wait:
+        return;
+      case core.RecapDue.read:
+        unawaited(_queue(_readChanged));
+      case core.RecapDue.count:
+        _count();
     }
   }
 
@@ -797,12 +807,16 @@ class TldrDay extends ChangeNotifier {
         c = null;
       }
       if (_gone) return;
-      if (c != null && _visible(c)) {
-        _savedThreads[id] = c;
+      final plan = core.recapTextChange(
+        state: c == null ? null : RecapAccess.textState(c), unread: c?.unread ?? false,
+        at: c?.date.microsecondsSinceEpoch ?? 0, from: from.microsecondsSinceEpoch,
+      );
+      if (plan.keep) {
+        _savedThreads[id] = c!;
       } else {
         _savedThreads.remove(id);
       }
-      final card = c == null || !_wanted(c, from) ? null : await _textCard(c, from);
+      final card = plan.read ? await _textCard(c!, from) : null;
       if (_gone) return;
       if (card == null) {
         _texts.remove(id);
@@ -814,10 +828,6 @@ class TldrDay extends ChangeNotifier {
   }
 
   static bool _visible(Conversation c) => RecapAccess.text(c);
-
-  /// Whether [c] has a card: something in the day, or something missed however old, and not put away.
-  static bool _wanted(Conversation c, DateTime from) =>
-      core.recapWanted(visible: _visible(c), unread: c.unread, at: c.date.microsecondsSinceEpoch, from: from.microsecondsSinceEpoch);
 
   /// [c]'s card: its messages of the day, or its unread ones where none came in the day; null where it has none.
   Future<TldrCard?> _textCard(Conversation c, DateTime from) async {
@@ -838,26 +848,17 @@ class TldrDay extends ChangeNotifier {
         ),
       ])).firstOrNull;
     if (plan == null) return null;
-    String who(Message m) => m.outgoing ? 'You'.t : _nameIn(m.address, c.people);
+    final day = plan.rows.map((i) => rows[i]).toList(growable: false);
     final events = [
-      for (final m in plan.rows.map((i) => rows[i]))
-        if (_words(m) case final words when words.isNotEmpty)
-          TldrEvent(
-            (who: who(m), text: words, at: m.date, mine: m.outgoing),
-            id: m.key,
-            assets: [
-              for (final f in m.attachments)
-                TldrAsset(
-                  f.isImage
-                      ? 'photo'
-                      : f.isVideo
-                      ? 'video'
-                      : 'file',
-                  f.name ?? '',
-                  part: f.isImage ? f.id : null,
-                ),
-            ],
-          ),
+      for (final row in _phoneLines(c, day))
+        TldrEvent(
+          row.line, id: row.source.key,
+          assets: [
+            for (final (i, asset) in row.assets.indexed)
+              TldrAsset(asset.kind, row.source.attachments[i].name ?? '',
+                part: asset.part ? row.source.attachments[i].id : null),
+          ],
+        ),
     ];
     final lines = events.map((e) => e.line).toList();
     if (plan.snippet) {
@@ -986,27 +987,51 @@ class TldrDay extends ChangeNotifier {
     }
   }
 
+  static Iterable<({InboxMessage source, TldrLine line, core.RecapCredit credit})> _linkedLines(
+    InboxChat c, List<InboxMessage> messages, {String? me, bool weekly = false}
+  ) sync* {
+    final credits = core.recapCredits(
+      weekly: weekly, group: c.group, me: me,
+      rows: [
+        for (final m in messages) (
+          mine: m.mine, named: m.sender.isNotEmpty, mentioned: m.mentioned,
+          mentions: [if (me != null) for (final tag in m.mentions) tag.user],
+          media: [if (!weekly) for (final f in m.media) (kind: f.kind, thumb: f.thumbPath != null)],
+        ),
+      ],
+    );
+    for (final (i, credit) in credits.indexed) {
+      final m = messages[i];
+      final text = _netWords(m);
+      if (text.isEmpty) continue;
+      final who = switch (credit.byline) {
+        core.RecapByline.you => 'You'.t,
+        core.RecapByline.sender => m.sender,
+        core.RecapByline.address => m.senderId,
+        core.RecapByline.title => c.title,
+        core.RecapByline.blank => '',
+      };
+      yield (source: m, line: (who: who, text: text, at: m.date, mine: m.mine), credit: credit);
+    }
+  }
+
+  static TldrAsset _preview(InboxMedia f, core.RecapIllustration asset) =>
+      TldrAsset(asset.kind, f.name ?? '', path: switch (asset.image) {
+        core.RecapImage.thumb => f.thumbPath,
+        core.RecapImage.original => f.path,
+        core.RecapImage.none => null,
+      });
+
   TldrCard? _netCard(InboxNetwork n, InboxChat c, List<InboxMessage> messages, core.RecapSelection plan, bool direct) {
-    final day = plan.rows.map((i) => messages[i]);
+    final day = plan.rows.map((i) => messages[i]).toList(growable: false);
     final me = workspacesOf(n)?.workspaceOf(c.id)?.me;
     final events = [
-      for (final m in day)
-        if (_netWords(m) case final words when words.isNotEmpty)
-          TldrEvent(
-            (who: m.mine ? 'You'.t : (m.sender.isNotEmpty ? m.sender : (c.group ? '' : c.title)), text: words, at: m.date, mine: m.mine),
-            id: m.id,
-            replyTo: m.replyTo,
-            thread: m.thread,
-            tagged: m.mentioned || me != null && me.isNotEmpty && m.mentions.any((mention) => mention.user == me),
-            assets: [
-              for (final f in m.media)
-                TldrAsset(
-                  f.kind == 'sticker' ? 'photo' : f.kind,
-                  f.name ?? '',
-                  path: f.thumbPath ?? (f.kind == 'photo' || f.kind == 'sticker' ? f.path : null),
-                ),
-            ],
-          ),
+      for (final row in _linkedLines(c, day, me: me))
+        TldrEvent(
+          row.line, id: row.source.id, replyTo: row.source.replyTo, thread: row.source.thread,
+          tagged: row.credit.tagged,
+          assets: [for (final (i, asset) in row.credit.assets.indexed) _preview(row.source.media[i], asset)],
+        ),
     ];
     final lines = events.map((e) => e.line).toList();
     // Nothing held of it yet (a network that brings a chat's messages when it is opened): its last line.
@@ -1239,23 +1264,27 @@ class TldrDay extends ChangeNotifier {
       if (_access.spaces) for (final b in Buddies.instance.all) (id: b.id, state: b.state),
     ]).toSet();
     if (!setEquals(blocked, _blockedIds)) _blockedIds = blocked;
+    final texts = _access.home ? _texts.values.toList() : const <TldrCard>[];
+    final live = core.recapLiveTexts(
+      [for (final c in texts) (unread: c.missed, at: c.last.microsecondsSinceEpoch)], from.microsecondsSinceEpoch,
+    );
     final cards = TldrCard.order([
-      if (_access.home)
-        for (final c in _texts.values)
-          if (core.recapWanted(visible: true, unread: c.missed, at: c.last.microsecondsSinceEpoch, from: from.microsecondsSinceEpoch)) c,
+      for (final i in live) texts[i],
       if (_access.networks) ..._linkedCards(from),
       if (_access.spaces) ..._spaceCards(from),
       if (_access.home) ..._circleCards(from),
     ], sources: _cards.map((c) => c.sourceId), now: now);
-    final sign = [
-      ?scope?.name,
-      for (final c in cards)
-        '${_summaryKey(c)}|${_replyKey(c)}|${c.unread}|${c.count}|${c.mentioned}|${c.mention}|${c.title}|${_eventKey(c)}',
-    ].join('\n');
+    final snapshot = core.recapSnapshot(
+      scope: scope?.name, summaries: _summaries.keys.toList(), replies: _replies.keys.toList(),
+      rows: [for (final c in cards) (
+        summary: _summaryKey(c), reply: _replyKey(c), unread: c.unread, count: c.count, mentioned: c.mentioned,
+        mention: c.mention?.toString(), title: c.title, events: _eventKey(c),
+      )],
+    );
     refresh?.end();
     final sources = mapEquals(previous, _sources);
     core.RecapRefresh refreshAction([bool? matches]) => core.recapRefresh(
-      force: force, same: sign == _sign, sources: sources, reread: reread, matches: matches,
+      force: force, same: snapshot.signature == _sign, sources: sources, reread: reread, matches: matches,
     );
     var action = refreshAction();
     if (action == core.RecapRefresh.compare) action = refreshAction(_stands(cards));
@@ -1264,14 +1293,16 @@ class TldrDay extends ChangeNotifier {
       unawaited(_sum());
       return;
     }
-    _sign = sign;
+    _sign = snapshot.signature;
     _cards = cards;
     _destinations = null;
     // Sentences for cards that are gone, or whose messages have changed since, are let go.
-    final keys = {for (final c in cards) _summaryKey(c)};
-    _summaries.removeWhere((k, _) => !keys.contains(k));
-    final replyKeys = {for (final c in cards) _replyKey(c)};
-    _replies.removeWhere((k, _) => !replyKeys.contains(k));
+    for (final key in snapshot.forget) {
+      _summaries.remove(key);
+    }
+    for (final key in snapshot.withdraw) {
+      _replies.remove(key);
+    }
     notifyListeners();
     unawaited(_sum());
   }
@@ -1316,18 +1347,29 @@ class TldrDay extends ChangeNotifier {
   }
 
   /// Only discard results made with a model that changed.
-  void _modelChanged() {
-    _generation++;
-    _replies.clear();
-    notifyListeners();
-    unawaited(_sum());
-  }
+  void _modelChanged() => _reset(core.RecapModelChange.model);
+  void _summaryChanged() => _reset(core.RecapModelChange.summary);
 
-  void _summaryChanged() {
+  void _reset(core.RecapModelChange event) {
+    final cards = _cards;
+    final plan = core.recapReset(
+      event: event, gone: _gone, chosen: !_gone && Summaries.chosen(app),
+      worth: event == core.RecapModelChange.retry ? cards.map(_worthSumming).toList() : const [],
+    );
+    if (plan == null) return;
+    if (plan.refresh case final positions?) {
+      Qwen.instance.retrySummaries();
+      _refresh
+        ..clear()
+        ..addAll(positions.map((i) => _summaryKey(cards[i])));
+    }
     _generation++;
-    _summaries.clear();
-    _making = null;
-    _model = null;
+    if (plan.replies) _replies.clear();
+    if (plan.summaries) {
+      _summaries.clear();
+      _making = null;
+      _model = null;
+    }
     notifyListeners();
     unawaited(_sum());
   }
@@ -1359,7 +1401,7 @@ class TldrDay extends ChangeNotifier {
         if (sentence != null) {
           final key = _summaryKey(sentence);
           final cache = TldrCache(app, sentence.key, _input(sentence));
-          final saved = _refresh.contains(key) ? null : cache.read();
+          final saved = next.refresh ? null : cache.read();
           if (saved != null) {
             ProfileSession.cacheHit();
             _summaries[key] = saved;
@@ -1377,7 +1419,7 @@ class TldrDay extends ChangeNotifier {
           );
           try {
             said = await LocalAi.instance.summarize(sentence.transcript(), kind: SummaryKind.tldr,
-                refresh: _refresh.contains(key), task: ProfileTask.dashboard, wanted: wanted);
+                refresh: next.refresh, task: ProfileTask.dashboard, wanted: wanted);
           } catch (_) {
             said = null;
           }
@@ -1427,32 +1469,38 @@ class TldrDay extends ChangeNotifier {
     _news = true;
   }
 
-  /// Replies are suggested where someone else wrote last, in a conversation the person can write in from the card.
-  static bool _wantsReplies(TldrCard c) => core.recapOfferReplies(c.replyLines.lastOrNull?.mine);
-
   /// Enough to sum up, as the list has it (lib/ai/summaries.dart): a few lines, or one long one. Less is shown whole.
   static final _worth = Expando<bool>();
   static bool _worthSumming(TldrCard c) => _worth[c.lines] ??= core.recapWorth([for (final line in c.lines) line.text.length]);
 
-  /// [address]'s name among [people]; the one person's where there is one, else the address itself.
-  static String _nameIn(String address, List<Person> people) {
-    final index = core.recapPerson(address, [for (final p in people) p.address]);
-    return index == null ? address : people[index].label;
-  }
-
-  /// [m]'s words as a line, as its notification says them; a picture, a video, a sound or a file by its kind.
-  static String _words(Message m) {
-    final body = m.body.trim();
-    if (body.isNotEmpty) return _line(MessageFormat.plain(ChatNotice.words(body)));
-    if (m.missing != null) return m.missing!.t;
-    for (final a in m.attachments) {
-      if (a.isSticker) return 'Sticker'.t;
-      if (a.isImage) return 'Picture'.t;
-      if (a.isVideo) return 'Video'.t;
-      if (a.isAudio) return 'Audio'.t;
-      return 'File'.t;
+  static Iterable<({Message source, TldrLine line, List<core.RecapPhoneAsset> assets})> _phoneLines(
+    Conversation c, List<Message> rows,
+  ) sync* {
+    final lines = core.recapPhoneLines(
+      people: [for (final p in c.people) p.address], heic: readsHeic(),
+      rows: [
+        for (final m in rows) (
+          mine: m.outgoing, address: m.address, body: m.body.trim().isNotEmpty, missing: m.missing != null,
+          parts: [for (final f in m.attachments) (mime: f.type, name: f.name)],
+        ),
+      ],
+    );
+    for (final (i, plan) in lines.indexed) {
+      final m = rows[i];
+      final text = switch (plan.caption) {
+        core.RecapCaption.body => _line(MessageFormat.plain(ChatNotice.words(m.body.trim()))),
+        core.RecapCaption.missing => m.missing!.t,
+        core.RecapCaption.sticker => 'Sticker'.t,
+        core.RecapCaption.picture => 'Picture'.t,
+        core.RecapCaption.video => 'Video'.t,
+        core.RecapCaption.audio => 'Audio'.t,
+        core.RecapCaption.file => 'File'.t,
+        core.RecapCaption.empty => '',
+      };
+      if (text.isEmpty) continue;
+      final who = m.outgoing ? 'You'.t : plan.person == null ? m.address : c.people[plan.person!].label;
+      yield (source: m, line: (who: who, text: text, at: m.date, mine: m.outgoing), assets: plan.assets);
     }
-    return '';
   }
 
   /// Another network's message's words as a line, or what it carries.

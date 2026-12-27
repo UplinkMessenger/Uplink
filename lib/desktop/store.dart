@@ -141,12 +141,15 @@ class DeskStore implements LinkStore {
     if (plan == core.DeskPersist.delta) {
       final beside = await Bookkeeping.beside(revision: revision!, base: base!, kept: previous!, now: value);
       final overlays = beside?.map((name, text) => MapEntry(name, utf8.encode(text)));
-      final marks = overlays?['marks'];
-      if (overlays != null && !core.deskFold(marks: marks?.length ?? 0, record: _size, quitting: fold, marked: _marked, torn: _torn)) {
+      final delta = overlays == null ? null : core.deskOverlayWrite(
+        marks: overlays['marks']?.length, activity: overlays.containsKey('activity'),
+        record: _size, fold: fold, marked: _marked, torn: _torn,
+      );
+      if (delta != null) {
         _torn = true;
-        for (final MapEntry(key: name, value: bytes) in overlays.entries) {
-          await _replace(_overlay(name), bytes);
-          if (name == 'marks') _marked = true;
+        for (final name in delta.write) {
+          await _replace(_overlay(name), overlays![name]!);
+          _marked = delta.marked;
         }
         _torn = false;
         _committed = value;
@@ -154,18 +157,20 @@ class DeskStore implements LinkStore {
       }
     }
 
-    final next = core.deskRevision(
+    final snapshot = core.deskSnapshot(
       keys: value.keys.toList(), fold: fold, micros: DateTime.now().microsecondsSinceEpoch, process: pid, writes: _writes,
+      revision: revision != null,
     );
+    final next = snapshot.revision;
     final bytes = await core.settingsEncode(prefs: Bookkeeping.entries(value), revision: next, halves: _halves);
     await _replace(_prefs, bytes);
     _revision = next;
     _snapshot = _committed = value;
     _size = bytes.length;
     _marked = _torn = false;
-    for (final overlay in [if (revision != null) _activity, _marks]) {
+    for (final name in snapshot.retire) {
       try {
-        await overlay.delete();
+        await _overlay(name).delete();
       } on FileSystemException {
         // No overlay yet, or a stale one that the new revision already excludes.
       }
@@ -211,11 +216,22 @@ class DeskStore implements LinkStore {
         final text = await _pairing.readAsString();
         final plan = core.pairReadFile(text, keychain);
         if (plan == null) return null;
-        final key = plan.keySlot == null ? null : await MacPlatform.keyRead(plan.keySlot!);
-        if (plan.keySlot != null && key == null) throw const KeychainUnavailable();
-        if (plan.linkSlot == '') throw const KeychainUnavailable();
-        final link = plan.linkSlot == null ? null : await MacPlatform.keyRead(plan.linkSlot!);
-        if (plan.linkSlot != null && (link == null || link.isEmpty)) throw const KeychainUnavailable();
+        String? key, link;
+        var step = core.pairUnlock(plan, null);
+        while (step != core.PairUnlock.recover) {
+          switch (step) {
+            case core.PairUnlock.key:
+              key = await MacPlatform.keyRead(plan.keySlot!);
+              step = core.pairUnlock(plan, (step: step, length: key?.length));
+            case core.PairUnlock.link:
+              link = await MacPlatform.keyRead(plan.linkSlot!);
+              step = core.pairUnlock(plan, (step: step, length: link?.length));
+            case core.PairUnlock.refuse:
+              throw const KeychainUnavailable();
+            case core.PairUnlock.recover:
+              break;
+          }
+        }
         final row = core.pairRecoverFile(text: text, key: key, link: link);
         if (row == null) return null;
         final phone = PairedPhone(
@@ -240,27 +256,28 @@ class DeskStore implements LinkStore {
     final prior = keychain && await _pairing.exists() ? await _pairing.readAsString() : null;
     final record = core.pairWriteFile(phone: phone, vault: keychain, previous: prior);
     final slots = record.slots;
-    final account = slots.account;
-    final linkAccount = slots.link;
-    final link = record.link;
+    final publication = record.publication;
     try {
-      if (record.key case final key?) {
-        await VaultFiles.writeVerified(account, key);
-        if (gen != _pairingGen) return;
-        if (link != null) await VaultFiles.writeVerified(linkAccount, link);
-        if (gen != _pairingGen) return;
+      for (final step in publication.steps) {
+        switch (step) {
+          case core.PairSaveStep.key:
+            await VaultFiles.writeVerified(slots.account, record.key!);
+            if (gen != _pairingGen) return;
+          case core.PairSaveStep.link:
+            await VaultFiles.writeVerified(slots.link, record.link!);
+            if (gen != _pairingGen) return;
+          case core.PairSaveStep.publish:
+            await PrivateFiles.write(_pairing, record.text);
+        }
       }
-      await PrivateFiles.write(_pairing, record.text);
     } catch (_) {
-      if (keychain) {
-        await MacPlatform.keyDelete(account);
-        if (link != null) await MacPlatform.keyDelete(linkAccount);
+      for (final slot in publication.rollback) {
+        await MacPlatform.keyDelete(slot);
       }
       rethrow;
     }
-    if (slots.replacing) {
-      await MacPlatform.keyDelete(slots.oldAccount);
-      await MacPlatform.keyDelete(slots.oldLink);
+    for (final slot in publication.retire) {
+      await MacPlatform.keyDelete(slot);
     }
   }
 

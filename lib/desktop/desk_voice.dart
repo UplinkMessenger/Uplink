@@ -49,12 +49,13 @@ class DeskVoice {
       throw const FormatException('Invalid voice limit');
     }
     final began = await MacPlatform.voiceStart(limit.bytes);
-    if (began['ok'] == true) {
-      // Windows says how long fits in [bytes] at its own rate (desk_sound.cpp); the Mac stops itself at the size.
-      final own = (began['seconds'] as num?)?.toInt();
-      return {'ok': true, 'seconds': core.deskVoiceSeconds(limit.seconds, own)};
-    }
-    if (began['denied'] == true) return {'ok': false, 'denied': true};
+    final ok = began['ok'] == true;
+    final start = core.deskMicStart(
+      ok: ok, denied: began['denied'] == true, seconds: limit.seconds,
+      own: ok ? (began['seconds'] as num?)?.toInt() : null,
+    );
+    if (start.seconds case final seconds?) return {'ok': true, 'seconds': seconds};
+    if (start.denied) return {'ok': false, 'denied': true};
     throw VoiceProblem('${began['error'] ?? 'The microphone could not be started'}');
   }
 
