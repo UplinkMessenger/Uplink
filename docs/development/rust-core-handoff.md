@@ -116,6 +116,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 33 | Files on screen | `lib/files/ui`, `lib/drop` | `shared_files` | Core 5 | 2, 16 | **In the branch** |
 | 34 | Plugins and the marketplace on screen | `lib/plugins`, `lib/ui/plugins_page`, `lib/ui/market` | `packs/{shelf,browse}` | Core 5 | 1, 7, 9 | **In the branch** |
 | 35 | Submitting and reviewing plugins, and the authors' kit | `lib/ui/market`, `packages/uplink_plugin_sdk` | `packs/{author,compare,moderation,command}` | Core 5 | 34 | **In the branch** |
+| 36 | What plugins make of a message | `lib/plugins` | `strangers`, `list`, `text/offers` | Core 5 | 10, 34 | **In the branch** |
 | 38 | The assistant on screen, models and pictures | `lib/ui/assistant`, `lib/claude`, `lib/ai` | `assistant`, `assistant/models` | Core 5 | 4, 5, 11 | **In the branch** |
 | 39 | The assistant in a circle, and its browser | `lib/circles/claude*.dart` | `assistant`, `assistant/circle` | Core 5 | 38 | **In the branch** |
 | 40 | The TL;DR page, widgets, followed topics | `lib/ui/tldr`, Kotlin | `recaps` | Core 5 | 10, 11 | **In the branch** |
@@ -149,7 +150,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 49 | The phone's own texts | `lib/sms.dart`, Kotlin | `chats`, new `texts` | 19, 48 |
 | 37 | The call on screen, recordings, open spaces **In the branch** | `lib/ui/calls`, `lib/ui/space_designs`, `lib/voice` | `talk` | 3, 6, 8, 17 |
 | 44 | Signing in to the networks, on screen **In the branch** | `lib/ui/inbox` | `sign_ins` | 15 |
-| 36 | What plugins make of a message | `lib/plugins` | `strangers`, `list`, new `text/offers` | 10, 34 |
 | 43 | Hosting and managing a relay **In the branch** | `lib/relay_host`, `lib/ui/network` | new `hosting` | 42 |
 | 42 | App updates **In the branch** | `lib/desktop`, Kotlin, Swift | `update` | 1 |
 

@@ -221,14 +221,9 @@ class SpamPlugin extends UplinkPlugin {
   /// Adds [senders] to the list kept under [keep] and takes them out of the one under [drop]: a sender is always
   /// spam or never spam, not both.
   static void _learn(PluginPrefs prefs, List<String> senders, {required String keep, required String drop}) {
-    final kept = wordsOf(prefs, keep);
-    final dropped = wordsOf(prefs, drop);
-    for (final s in senders) {
-      if (!kept.contains(s)) kept.add(s);
-      dropped.remove(s);
-    }
-    prefs.set(keep, kept.join('\n'));
-    prefs.set(drop, dropped.join('\n'));
+    final learned = core.spamSenders(keep: wordsOf(prefs, keep), dropFrom: wordsOf(prefs, drop), senders: senders);
+    prefs.set(keep, learned.keep);
+    prefs.set(drop, learned.dropFrom);
   }
 
   @override
@@ -291,10 +286,10 @@ class SpamPlugin extends UplinkPlugin {
   /// read, where the person asked for that.
   @override
   List<IncomingRule> get incoming => [
-        (facts, tags, at, prefs) => [
-              if (at == section && prefs.flag('mute')) const MuteNotification(),
-              if (at == section && prefs.flag('read', fallback: false)) const MarkRead(),
-            ],
+        (facts, tags, at, prefs) {
+          final effect = core.incomingEffects(section: at, muteSpam: prefs.flag('mute'), readSpam: prefs.flag('read', fallback: false), quiet: false);
+          return [if (effect.mute) const MuteNotification(), if (effect.read) const MarkRead()];
+        },
       ];
 
   /// A section of its own in Settings, while the filter is on.

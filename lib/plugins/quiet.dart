@@ -7,6 +7,8 @@
 /// app as it sees them (an incoming rule), so their later texts arrive quietly too.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
@@ -46,7 +48,7 @@ class QuietPlugin extends UplinkPlugin {
 
   @override
   List<IncomingRule> get incoming => [
-        (facts, tags, at, prefs) => [if (at != null && hushed.contains(at) && prefs.flag('kinds')) const MuteNotification()],
+        (facts, tags, at, prefs) => [if (core.incomingEffects(section: at, muteSpam: false, readSpam: false, quiet: prefs.flag('kinds')).mute) const MuteNotification()],
       ];
 
   @override

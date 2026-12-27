@@ -20,96 +20,12 @@ import '../l10n/words.dart';
 
 /// The languages the phone's translation has models for (ML Kit's 59, as of translate 17.0.3): each one's tag, its
 /// name in English (the app's language) and its name in itself.
-const Map<String, (String, String)> translateLanguages = {
-  'af': ('Afrikaans', 'Afrikaans'),
-  'ar': ('Arabic', 'العربية'),
-  'be': ('Belarusian', 'Беларуская'),
-  'bg': ('Bulgarian', 'Български'),
-  'bn': ('Bengali', 'বাংলা'),
-  'ca': ('Catalan', 'Català'),
-  'cs': ('Czech', 'Čeština'),
-  'cy': ('Welsh', 'Cymraeg'),
-  'da': ('Danish', 'Dansk'),
-  'de': ('German', 'Deutsch'),
-  'el': ('Greek', 'Ελληνικά'),
-  'en': ('English', 'English'),
-  'eo': ('Esperanto', 'Esperanto'),
-  'es': ('Spanish', 'Español'),
-  'et': ('Estonian', 'Eesti'),
-  'fa': ('Persian', 'فارسی'),
-  'fi': ('Finnish', 'Suomi'),
-  'fr': ('French', 'Français'),
-  'ga': ('Irish', 'Gaeilge'),
-  'gl': ('Galician', 'Galego'),
-  'gu': ('Gujarati', 'ગુજરાતી'),
-  'he': ('Hebrew', 'עברית'),
-  'hi': ('Hindi', 'हिन्दी'),
-  'hr': ('Croatian', 'Hrvatski'),
-  'ht': ('Haitian Creole', 'Kreyòl ayisyen'),
-  'hu': ('Hungarian', 'Magyar'),
-  'id': ('Indonesian', 'Bahasa Indonesia'),
-  'is': ('Icelandic', 'Íslenska'),
-  'it': ('Italian', 'Italiano'),
-  'ja': ('Japanese', '日本語'),
-  'ka': ('Georgian', 'ქართული'),
-  'kn': ('Kannada', 'ಕನ್ನಡ'),
-  'ko': ('Korean', '한국어'),
-  'lt': ('Lithuanian', 'Lietuvių'),
-  'lv': ('Latvian', 'Latviešu'),
-  'mk': ('Macedonian', 'Македонски'),
-  'mr': ('Marathi', 'मराठी'),
-  'ms': ('Malay', 'Bahasa Melayu'),
-  'mt': ('Maltese', 'Malti'),
-  'nl': ('Dutch', 'Nederlands'),
-  'no': ('Norwegian', 'Norsk'),
-  'pl': ('Polish', 'Polski'),
-  'pt': ('Portuguese', 'Português'),
-  'ro': ('Romanian', 'Română'),
-  'ru': ('Russian', 'Русский'),
-  'sk': ('Slovak', 'Slovenčina'),
-  'sl': ('Slovenian', 'Slovenščina'),
-  'sq': ('Albanian', 'Shqip'),
-  'sv': ('Swedish', 'Svenska'),
-  'sw': ('Swahili', 'Kiswahili'),
-  'ta': ('Tamil', 'தமிழ்'),
-  'te': ('Telugu', 'తెలుగు'),
-  'th': ('Thai', 'ไทย'),
-  'tl': ('Tagalog', 'Tagalog'),
-  'tr': ('Turkish', 'Türkçe'),
-  'uk': ('Ukrainian', 'Українська'),
-  'ur': ('Urdu', 'اردو'),
-  'vi': ('Vietnamese', 'Tiếng Việt'),
-  'zh': ('Chinese', '中文'),
-};
+final Map<String, (String, String)> translateLanguages = Map.unmodifiable({
+  for (final lang in core.translationLanguages()) lang.tag: (lang.english, lang.nativeName),
+});
 
-/// A language's name in English by its tag ("es", "pt-BR"), or null for one the phone has no model for.
-String? languageName(String? tag) {
-  if (tag == null || tag.isEmpty) return null;
-  return translateLanguages[_base(tag)]?.$1;
-}
-
-/// The tag of a language named in English or in itself, or given by its tag ("French", "français", "fr"); null for
-/// one the phone cannot translate.
-String? languageTag(String said) {
-  final s = said.trim().toLowerCase();
-  if (s.isEmpty) return null;
-  if (translateLanguages.containsKey(_base(s))) return _base(s);
-  for (final e in translateLanguages.entries) {
-    if (e.value.$1.toLowerCase() == s || e.value.$2.toLowerCase() == s) return e.key;
-  }
-  return null;
-}
-
-/// A language tag without its region or script ("pt-BR" is "pt"), as the models name it ([languageAliases]).
-String _base(String tag) {
-  final base = tag.split(RegExp(r'[-_]')).first.toLowerCase();
-  return languageAliases[base] ?? base;
-}
-
-/// A device's language codes that are not the models' tags (Translate.kt has the same): Norwegian Bokmål and Nynorsk
-/// are both "no", Filipino is "tl", and the old codes for Hebrew, Indonesian and Yiddish. Without it a Norwegian phone
-/// read no language there is a model for, and Norwegian texts were translated into English.
-const Map<String, String> languageAliases = {'nb': 'no', 'nn': 'no', 'fil': 'tl', 'iw': 'he', 'in': 'id', 'ji': 'yi'};
+String? languageName(String? tag) => tag == null ? null : translateLanguages[core.translationTag(tag, false)]?.$1;
+String? languageTag(String said) => core.translationTag(said, true);
 
 class TranslatePlugin extends UplinkPlugin {
   const TranslatePlugin()
@@ -165,43 +81,22 @@ class TranslatePlugin extends UplinkPlugin {
   /// or twelve letters, once links, addresses, handles, :shortcodes:, numbers and codes are taken out; four
   /// characters of a script written without spaces (Chinese, Japanese, Korean, Thai); and letters at least half of
   /// what is left.
-  static bool worth(String text) {
-    final t = text.trim();
-    if (t.isEmpty || t.length > 4000) return false;
-    final s = t
-        .replaceAll(RegExp(r'(?:https?://|www\.)\S+', caseSensitive: false), ' ')
-        .replaceAll(RegExp(r'\S+@\S+\.\S+'), ' ')
-        .replaceAll(RegExp(r'[@#][\w.]+'), ' ')
-        .replaceAll(RegExp(r':[a-z0-9_+-]+:'), ' ')
-        // A token with a digit in it: a code ("G-482913", "AB12CD"), a time, a price.
-        .replaceAll(RegExp(r'\S*\d\S*'), ' ');
-    final visible = s.replaceAll(RegExp(r'\s+'), '').length;
-    final letters = RegExp(r'\p{L}', unicode: true).allMatches(s).length;
-    if (letters == 0 || letters * 2 < visible) return false;
-    final unspaced = RegExp(r'[぀-ヿ㐀-䶿一-鿿가-힯฀-๿]').allMatches(s).length;
-    if (unspaced >= 4) return true;
-    final words = RegExp(r'\p{L}{2,}', unicode: true).allMatches(s).length;
-    return words >= 3 || (words >= 2 && letters >= 8 && !RegExp(r'\d').hasMatch(t)) || letters >= 12;
-  }
+  static bool worth(String text) => core.translationWorth(text);
 
-  /// The language texts are translated into: the one chosen, else the device's own; English where neither has a model.
-  static String targetOf(PluginPrefs prefs, TextHost host) {
-    for (final t in [prefs.get('to'), host.language]) {
-      if (t != null && translateLanguages.containsKey(_base(t))) return _base(t);
-    }
-    return 'en';
-  }
+  static String targetOf(PluginPrefs prefs, TextHost host) => core.translationTarget(prefs.get('to'), host.language);
 
   /// The other languages the person reads, which are never translated.
   static List<String> knownOf(PluginPrefs prefs) => [for (final w in wordsOf(prefs, 'known')) ?languageTag(w)];
 
   /// The rule: what a message from someone else is shown as.
   static Future<ShownText?> shown(MessageFacts facts, PluginPrefs prefs, TextHost host) async {
-    if (facts.outgoing != false || !host.canTranslate) return null;
     final words = facts.text.trim();
     final byHand = asked.contains(ShownStore.keyOf(facts));
-    if (!byHand && (!prefs.flag('auto') || !worth(words))) return null;
-    if (words.isEmpty || (!byHand && core.signInCode(words) != null)) return null;
+    final decision = core.translationDecision(
+      text: words, outgoing: facts.outgoing, hasId: facts.id != null, canTranslate: host.canTranslate,
+      auto: prefs.flag('auto'), asked: byHand, held: false, translated: false, flipped: false,
+    );
+    if (!decision.request) return null;
     final answer = await host.translate(words, to: targetOf(prefs, host), known: knownOf(prefs), fetch: true, wifiOnly: prefs.flag('wifi'));
     return shownOf(words, answer, byHand: byHand, into: targetOf(prefs, host));
   }
@@ -209,32 +104,27 @@ class TranslatePlugin extends UplinkPlugin {
   /// What the message and its inline indicator show for what the device answered. [byHand]: the person asked for this one from its
   /// menu, so an answer of "nothing to do" is said rather than left unseen.
   static ShownText? shownOf(String words, DeviceTranslation answer, {bool byHand = false, String into = 'en'}) {
+    final view = core.translationView(original: words, state: answer.state, text: answer.text, asked: byHand);
+    if (view == null) return null;
+    final again = view.again == null ? null : Duration(milliseconds: view.again!);
     final from = languageName(answer.from);
-    switch (answer.state) {
-      case 'done':
-        final said = (answer.text ?? '').trim();
-        if (said.isEmpty || said == words) return null;
-        final to = languageName(into);
-        return ShownText(text: said, original: words, note: from == null ? 'Translated' : 'Translated from $from', flipNote: to == null ? 'Translation' : '$to translation', showShown: 'Swap back');
-      case 'fetching':
-        return ShownText(text: words, note: 'Getting ${from ?? 'the language'} ready…', busy: true, again: fetchingAgain);
-      case 'waiting-wifi':
-        return ShownText(text: words, note: '${from ?? 'This language'} will be ready on Wi-Fi', again: wifiAgain);
+    if (view.note == core.TranslationNote.done) {
+      final to = languageName(into);
+      return ShownText(text: view.words, original: words, note: from == null ? 'Translated' : 'Translated from $from', flipNote: to == null ? 'Translation' : '$to translation', showShown: 'Swap back');
     }
-    // Not now, but maybe soon: asked again in a little while rather than held as nothing for the session.
-    // 'unavailable', 'offline', 'failed': those settled for these words are 'same', 'und' and 'unsupported'.
-    final passing = !const {'same', 'und', 'unsupported', 'needs-model'}.contains(answer.state);
-    if (!byHand) return passing ? const ShownText.later(retryAgain) : null;
-    final note = switch (answer.state) {
-      'same' => 'Already in ${languageName(into) ?? 'your language'}',
-      'und' => 'Not sure which language this is',
-      'unsupported' => from == null ? 'This language can\'t be translated yet' : '$from can\'t be translated yet',
-      'unavailable' => 'Translation isn\'t available on this device',
-      'needs-model' => 'Download the translation languages in system settings',
-      'offline' => 'Your phone is out of reach',
-      _ => 'Couldn\'t translate this',
+    if (view.note == core.TranslationNote.retry) return ShownText.later(again!);
+    final note = switch (view.note) {
+      core.TranslationNote.fetching => 'Getting ${from ?? 'the language'} ready…',
+      core.TranslationNote.wifi => '${from ?? 'This language'} will be ready on Wi-Fi',
+      core.TranslationNote.same => 'Already in ${languageName(into) ?? 'your language'}',
+      core.TranslationNote.unknown => 'Not sure which language this is',
+      core.TranslationNote.unsupported => from == null ? "This language can't be translated yet" : "$from can't be translated yet",
+      core.TranslationNote.unavailable => "Translation isn't available on this device",
+      core.TranslationNote.needsModel => 'Download the translation languages in system settings',
+      core.TranslationNote.offline => 'Your phone is out of reach',
+      _ => "Couldn't translate this",
     };
-    return ShownText(text: words, note: note, again: passing ? retryAgain : null);
+    return ShownText(text: view.words, note: note, busy: view.note == core.TranslationNote.fetching, again: again);
   }
 
   @override
@@ -246,19 +136,22 @@ class TranslatePlugin extends UplinkPlugin {
   /// translation and the way round it is shown. "Show original" is the edit's own line (lib/ui/chat/thread.dart), so
   /// these say "untranslated".
   static List<PluginAction> menu(MessageFacts facts, PluginPrefs prefs) {
-    if (facts.outgoing != false || facts.id == null) return const [];
-    final id = facts.id!;
+    final id = facts.id;
+    if (id == null) return const [];
     final store = ShownStore.instance;
     final held = store.held(id);
-    if (held?.original != null && !held!.busy) {
-      final flipped = store.flipped(id);
+    final choice = core.translationDecision(
+      text: facts.text, outgoing: facts.outgoing, hasId: true, canTranslate: PluginRegistry.textHost.canTranslate,
+      auto: prefs.flag('auto'), asked: asked.contains(id), held: held != null,
+      translated: held != null && held.original != null && !held.busy, flipped: store.flipped(id),
+    ).menu;
+    if (choice == core.TranslationMenu.none) return const [];
+    if (choice != core.TranslationMenu.ask && held != null) {
       return [
         PluginAction(label: 'Copy translation', icon: Lucide.copy, run: (host) => host.copy(held.text, say: 'Copied')),
-        PluginAction(label: flipped ? 'Show translated' : 'Show untranslated', icon: LucideMore.languages, run: (_) => store.flip(id)),
+        PluginAction(label: choice == core.TranslationMenu.showTranslation ? 'Show translated' : 'Show untranslated', icon: LucideMore.languages, run: (_) => store.flip(id)),
       ];
     }
-    if (held != null || asked.contains(id) || facts.text.trim().isEmpty) return const [];
-    if (prefs.flag('auto') && worth(facts.text) && core.signInCode(facts.text.trim()) == null) return const [];
     return [
       PluginAction(label: 'Translate', icon: LucideMore.languages, run: (_) {
         asked.add(id);
@@ -327,7 +220,7 @@ class _YourLanguage extends StatelessWidget implements PaneRow {
   Widget build(BuildContext context) {
     final host = PluginRegistry.textHost;
     final to = TranslatePlugin.targetOf(prefs, host);
-    final own = translateLanguages.containsKey(_base(host.language)) ? _base(host.language) : 'en';
+    final own = core.translationTarget(null, host.language);
     // "Device language" is kept as an empty choice: that is not one chosen here.
     final chosenHere = (prefs.get('to') ?? '').isNotEmpty;
     return SettingRow(

@@ -8,11 +8,14 @@
 /// conversations go from the phone for every app.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../analytics/analytics.dart';
+import '../app_core.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
@@ -53,7 +56,7 @@ class CleanerPlugin extends UplinkPlugin {
   List<SlotFill> get slots => [
         Slots.listHeader.fill((place, prefs) {
           // Only while there is something to clean: a kind besides personal texts. Personal conversations alone are not cleaned in bulk.
-          if (place.section != null || !place.groups.any((g) => g.id != ListGroup.othersId) || !Sms.can('deleteThreads')) return const [];
+          if (!core.cleanerOffered(groups: [for (final g in place.groups) g.id], inSection: place.section != null, canDelete: Sms.can('deleteThreads'))) return const [];
           return [
             PluginAction(
               label: 'Clean up',
@@ -100,47 +103,74 @@ class CleanerSheetState extends State<CleanerSheet> {
   bool _stop = false;
   String? _now;
 
-  List<int> get _threads => [
-        for (final g in widget.groups)
-          if (_ticked.contains(g.id)) ...g.threads,
-      ];
+  List<core.CleanThread> _confirmed = const [];
+  List<core.CleanThread> get _selection => core.cleanerSelection(
+    [for (final group in widget.groups) (id: group.id, threads: group.threads)], _ticked.toList(),
+  );
+
+  void _confirm() => setState(() {
+    _confirmed = _selection;
+    step = CleanerStep.confirm;
+  });
 
   static String _count(int n) => n == 1 ? '1 conversation' : '$n conversations';
 
   /// Deletes the ticked groups' conversations one at a time, each once though two groups hold it, counting what went
   /// and what failed; stops where the person says so or the sheet closes.
   Future<void> _run() async {
-    final threads = _threads.toSet().toList();
-    final label = {for (final g in widget.groups) for (final t in g.threads) t: g.label};
+    if (step != CleanerStep.confirm || _confirmed.isEmpty) return;
+    final labels = [for (final group in widget.groups) group.label];
+    final delete = widget.delete, reload = widget.reload;
     setState(() {
       step = CleanerStep.deleting;
-      total = threads.length;
-      done = 0;
-      failed = 0;
+      total = _confirmed.length;
+      done = failed = 0;
       _stop = false;
     });
-    for (final t in threads) {
-      if (_stop || !mounted) break;
-      setState(() => _now = label[t]);
-      try {
-        await widget.delete(t);
-        done++;
-      } catch (_) {
-        failed++;
-      }
-      // The list behind catches up every so often, so what is gone goes from it as the bar moves.
-      if ((done + failed) % 10 == 0) await widget.reload();
-      if (mounted) setState(() {});
+    try {
+      await AppCore.use((seat) async {
+        final running = seat.running;
+        var progress = await running.cleanerStart(_confirmed, true);
+        if (progress == null) {
+          _stop = true;
+          return;
+        }
+        final job = progress.job;
+        try {
+          while (mounted && !_stop && progress?.next != null) {
+            final next = progress!.next!;
+            setState(() => _now = labels[next.group]);
+            var success = true;
+            try {
+              await delete(next.thread);
+            } catch (_) {
+              success = false;
+            }
+            progress = await running.cleanerTried(job: job, thread: next.thread, success: success);
+            if (progress == null) {
+              _stop = true;
+              break;
+            }
+            done = progress.done;
+            failed = progress.failed;
+            if (progress.reload && progress.next != null) await reload();
+            if (mounted) setState(() {});
+          }
+        } finally {
+          await running.cleanerStop(job);
+        }
+      });
+    } finally {
+      await reload();
+      if (mounted) setState(() => step = CleanerStep.done);
     }
-    await widget.reload();
-    if (mounted) setState(() => step = CleanerStep.done);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final pad = MediaQuery.paddingOf(context);
-    final n = _threads.toSet().length;
+    final n = step == CleanerStep.choose ? _selection.length : _confirmed.length;
     final red = t.danger;
     Text words(String s, {String size = 'sm', String weight = 'regular', Color? color, int lines = 4}) =>
         Text(s, maxLines: lines, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize(size), weight: weight, color: color ?? t.color('app-ink'), height: 1.35));
@@ -212,7 +242,7 @@ class CleanerSheetState extends State<CleanerSheet> {
           Row(children: [
             Expanded(child: button('Cancel', () => Navigator.of(context).pop(), quiet: true)),
             SizedBox(width: t.space(2)),
-            Expanded(child: button(n == 0 ? 'Delete' : 'Delete ${_count(n)}', n == 0 ? null : () => setState(() => step = CleanerStep.confirm), danger: true)),
+            Expanded(child: button(n == 0 ? 'Delete' : 'Delete ${_count(n)}', n == 0 ? null : _confirm, danger: true)),
           ]),
         ],
       CleanerStep.confirm => [

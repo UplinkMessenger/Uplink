@@ -32,102 +32,23 @@ class MessageAction {
   final bool allDay;
 }
 
-const _months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const _days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+/// Give the core the local calendar fields. Reconstruct dates in the device zone so daylight saving applies there.
+int pluginWallTime(DateTime at) => DateTime.utc(at.year, at.month, at.day, at.hour, at.minute, at.second, at.millisecond).millisecondsSinceEpoch;
 
-/// The first day and time [text] speaks of, from [now]: "tomorrow at 9:30am", "Friday at 7", "Nov 20", "11/5 3pm",
-/// "tonight at 8", "7:30 pm". A time alone needs am or pm, or "at"; a day alone is all day. Null where none is said.
+DateTime pluginLocalTime(int ms) {
+  final at = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  return DateTime(at.year, at.month, at.day, at.hour, at.minute, at.second, at.millisecond);
+}
+
 ({DateTime at, bool allDay})? whenIn(String text, DateTime now) {
-  final s = text.toLowerCase();
-  DateTime? day;
-  // The day.
-  final rel = RegExp(r'(?<![a-z])(today|tonight|tomorrow|tmrw|tmr)(?![a-z])').firstMatch(s);
-  final wk = RegExp(r'(?<![a-z])(?:this |next |on )?(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?(?![a-z])').firstMatch(s);
-  final md = RegExp(r'(?<![a-z])(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?(?![\d])').firstMatch(s);
-  final slash = RegExp(r'(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\d/])').firstMatch(s);
-  final today = DateTime(now.year, now.month, now.day);
-  if (rel != null) {
-    day = rel.group(1)!.startsWith('t') && (rel.group(1) == 'today' || rel.group(1) == 'tonight') ? today : today.add(const Duration(days: 1));
-  } else if (md != null) {
-    final m = _months.indexOf(md.group(1)!.substring(0, 3)) + 1;
-    final d = int.parse(md.group(2)!);
-    if (d >= 1 && d <= 31) {
-      day = DateTime(now.year, m, d);
-      if (day.isBefore(today.subtract(const Duration(days: 7)))) day = DateTime(now.year + 1, m, d);
-    }
-  } else if (slash != null) {
-    final m = int.parse(slash.group(1)!), d = int.parse(slash.group(2)!);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      final y = slash.group(3) == null ? now.year : (int.parse(slash.group(3)!) % 100) + 2000;
-      day = DateTime(y, m, d);
-      if (slash.group(3) == null && day.isBefore(today.subtract(const Duration(days: 7)))) day = DateTime(now.year + 1, m, d);
-    }
-  } else if (wk != null) {
-    final want = _days.indexOf(wk.group(1)!) + 1;
-    var ahead = (want - now.weekday) % 7;
-    if (ahead == 0 || (wk.group(0)!.startsWith('next'))) ahead = ahead == 0 ? 7 : ahead;
-    day = today.add(Duration(days: ahead));
-  }
-  // The time.
-  int? hour, minute;
-  final ampm = RegExp(r'(?<![\d:])(\d{1,2})(?::(\d{2}))? ?(am|pm|a\.m\.|p\.m\.)(?![a-z])').firstMatch(s);
-  final at = RegExp(r'(?<![a-z])(?:at|@) (\d{1,2})(?::(\d{2}))?(?![\d:/])').firstMatch(s);
-  final clock24 = RegExp(r'(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])').firstMatch(s);
-  if (ampm != null) {
-    hour = int.parse(ampm.group(1)!) % 12 + (ampm.group(3)!.startsWith('p') ? 12 : 0);
-    minute = int.parse(ampm.group(2) ?? '0');
-  } else if (at != null) {
-    final h = int.parse(at.group(1)!);
-    if (h >= 1 && h <= 12) {
-      // "at 7" is the evening's seven, as is anything up to then; eight to eleven are the morning's unless the words
-      // speak of the evening.
-      final evening = rel?.group(1) == 'tonight' || RegExp(r'(?<![a-z])(?:tonight|evening|dinner|night|drinks|pm)(?![a-z])').hasMatch(s);
-      hour = h < 8 || evening ? h % 12 + 12 : h;
-      minute = int.parse(at.group(2) ?? '0');
-    }
-  } else if (clock24 != null && (day != null)) {
-    hour = int.parse(clock24.group(1)!);
-    minute = int.parse(clock24.group(2)!);
-  }
-  if (minute != null && minute > 59) return null;
-  if (day == null && hour == null) return null;
-  if (hour == null) return (at: day!, allDay: true);
-  var when = DateTime((day ?? today).year, (day ?? today).month, (day ?? today).day, hour, minute ?? 0);
-  // A time alone that has gone today is tomorrow's.
-  if (day == null && when.isBefore(now)) when = when.add(const Duration(days: 1));
-  return (at: when, allDay: false);
+  final when = core.messageOffers(text, pluginWallTime(now)).event;
+  return when == null ? null : (at: pluginLocalTime(when.at), allDay: when.allDay);
 }
 
-/// The first street address [text] gives: "1647 Winston Ct", "3916 Shakespeare Dr, Hickory NC".
-String? addressIn(String text) {
-  final m = RegExp(
-    r'(?<![\w#])(\d{1,6} (?:[NSEW]\.? )?(?:[A-Za-z0-9.]+ ){0,4}(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Ln|Lane|Blvd|Boulevard|Ct|Court|Way|Pl|Place|Pkwy|Parkway|Hwy|Highway|Cir|Circle|Ter|Terrace|Trl|Trail)\.?)(?:,? (?:(?:Apt|Suite|Ste|Unit|#) ?[\w-]+,? )?([A-Z][a-zA-Z]+(?: [A-Z][a-zA-Z]+)?),? ?([A-Z]{2})?(?: (\d{5}))?)?(?![\w])',
-  ).firstMatch(text);
-  if (m == null) return null;
-  return m.group(0)!.trim().replaceAll(RegExp(r'[,.]$'), '');
-}
+String? addressIn(String text) => core.messageOffers(text, 0).address;
+({String carrier, String url})? trackingIn(String text) => core.messageOffers(text, 0).tracking;
+String? numberIn(String text) => core.messageOffers(text, 0).number;
 
-/// A tracking link for the first parcel number [text] gives: UPS's 1Z…, USPS's long numbers, FedEx's where the text
-/// says FedEx.
-({String carrier, String url})? trackingIn(String text) {
-  final ups = RegExp(r'(?<![A-Z0-9])1Z[0-9A-Z]{16}(?![A-Z0-9])', caseSensitive: false).firstMatch(text);
-  if (ups != null) return (carrier: 'UPS', url: 'https://www.ups.com/track?tracknum=${ups.group(0)!.toUpperCase()}');
-  final usps = RegExp(r'(?<!\d)9[2-5]\d{18,24}(?!\d)').firstMatch(text.replaceAll(' ', ''));
-  if (usps != null) return (carrier: 'USPS', url: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=${usps.group(0)}');
-  if (RegExp(r'fedex', caseSensitive: false).hasMatch(text)) {
-    final fx = RegExp(r'(?<!\d)(\d{12}|\d{15}|\d{20})(?!\d)').firstMatch(text);
-    if (fx != null) return (carrier: 'FedEx', url: 'https://www.fedex.com/fedextrack/?trknbr=${fx.group(1)}');
-  }
-  return null;
-}
-
-/// A phone number written in [text] (not the sender's own).
-String? numberIn(String text) {
-  final m = RegExp(r'(?<![\w/])(?:\+?1[ .-]?)?\(?(\d{3})\)?[ .-]?(\d{3})[ .-](\d{4})(?![\w/])').firstMatch(text);
-  return m?.group(0)?.trim();
-}
-
-/// A time as a chip says it, on a twelve-hour clock: "3 PM", "3:30 PM".
 String _clock(DateTime d) {
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
   return d.minute == 0 ? '$h ${d.hour < 12 ? 'AM' : 'PM'}' : '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
@@ -147,20 +68,19 @@ String whenLabel(DateTime at, bool allDay, DateTime now) {
 
 /// The things to do with [text], in the order their buttons stand.
 List<MessageAction> actionsIn(String text, DateTime now, {bool fromContact = true}) {
-  final out = <MessageAction>[];
-  final code = core.signInCode(text);
-  if (code != null) out.add(MessageAction('code', 'Copy $code', code));
-  final track = trackingIn(text);
-  if (track != null) out.add(MessageAction('track', 'Track ${track.carrier}', track.url));
-  final when = whenIn(text, now);
-  // Today with no time ("tonight", "today") is no day worth a calendar entry.
-  final vague = when != null && when.allDay && DateTime(when.at.year, when.at.month, when.at.day) == DateTime(now.year, now.month, now.day);
-  if (when != null && code == null && !vague) out.add(MessageAction('event', whenLabel(when.at, when.allDay, now), text, at: when.at, allDay: when.allDay));
-  final place = addressIn(text);
-  if (place != null) out.add(MessageAction('map', 'Open in Maps', place));
-  final number = numberIn(text);
-  if (number != null && code == null && track == null) out.add(MessageAction('call', 'Call $number', number));
-  return out;
+  final offers = core.messageOffers(text, pluginWallTime(now));
+  MessageAction calendar() {
+    final event = offers.event!;
+    final at = pluginLocalTime(event.at);
+    return MessageAction('event', whenLabel(at, event.allDay, now), text, at: at, allDay: event.allDay);
+  }
+  return [for (final button in offers.buttons) switch (button) {
+    core.QuickOffer.code => MessageAction('code', 'Copy ${offers.code}', offers.code!),
+    core.QuickOffer.track => MessageAction('track', 'Track ${offers.tracking!.carrier}', offers.tracking!.url),
+    core.QuickOffer.event => calendar(),
+    core.QuickOffer.map => MessageAction('map', 'Open in Maps', offers.address!),
+    core.QuickOffer.call => MessageAction('call', 'Call ${offers.number}', offers.number!),
+  }];
 }
 
 /// As much of a clock as [actionsIn] reads: the day it is, and whether a time written to the minute has gone. The

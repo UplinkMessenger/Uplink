@@ -4,10 +4,10 @@
 /// Developer log, so a bad plugin costs its own part and not the list.
 library;
 
-import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../analytics/analytics.dart';
 import '../app_state.dart';
@@ -17,6 +17,9 @@ import '../sms.dart';
 import '../store_build.dart';
 import 'bundled.dart';
 import 'catalog.dart' show FeaturePlacement, FeaturePages;
+import 'codes.dart' show CodesPlugin;
+import 'kinds.dart' show KindsPlugin;
+import 'spam.dart' show SpamPlugin, spamWhy;
 import 'pack/format.dart' show packMayAct;
 import 'pack/pack_plugin.dart' show PackPlugin;
 import 'plugin.dart';
@@ -496,32 +499,42 @@ class PluginRegistry with ChangeNotifier {
   // --- (a) tags -----------------------------------------------------------------------------------------------------
 
   /// What every classifier of the plugins that are on says of [facts]. Not kept: [TagStore] keeps it for the list.
-  TagSet classify(MessageFacts facts, PluginStore store) {
-    List<Tag>? found;
-    for (final e in _on(store)) {
-      for (final classifier in e.classifiers) {
-        final tags = _ask(e.plugin, const <Tag>[], () => classifier(facts));
-        if (tags.isNotEmpty) (found ??= []).addAll(tags);
-      }
-      if (e.tuned.isEmpty) continue;
-      final prefs = prefsOf(e.plugin, store);
-      for (final classifier in e.tuned) {
-        final tags = _ask(e.plugin, const <Tag>[], () => classifier(facts, prefs));
-        if (tags.isNotEmpty) (found ??= []).addAll(tags);
-      }
-    }
-    return found == null ? TagSet.none : TagSet(found);
+  TagSet classify(MessageFacts facts, PluginStore store) => classifyMany([facts], store).single;
+
+  /// Only the choices that apply to built-in classifiers leave the store.
+  core.ClassificationRules classificationRules(PluginStore store, [Iterable<GhostPlugin>? enabled]) {
+    final on = enabled ?? _on(store).map((e) => e.plugin);
+    return (
+      codes: on.any((p) => p is CodesPlugin), kinds: on.any((p) => p is KindsPlugin), spam: on.any((p) => p is SpamPlugin),
+      choices: [
+        for (final prefix in ['plugin_kinds_', 'plugin_spam_', 'filter_'])
+          for (final choice in store.withPrefix(prefix).entries) (name: choice.key, value: choice.value),
+      ],
+    );
   }
 
-  /// The conversations that the list is about to show. Built-ins keep their order and one slow pack stops alone.
+  /// Ask the built-ins for the whole batch before drawing the list, keeping the original dispatch order.
   List<TagSet> classifyMany(List<MessageFacts> facts, PluginStore store) {
-    if (facts.length < 2) return [for (final text in facts) classify(text, store)];
+    if (facts.isEmpty) return const [];
     final on = _on(store).toList();
-    if (!on.any((e) => e.plugin is PackPlugin && e.tuned.isNotEmpty)) {
-      return [for (final text in facts) classify(text, store)];
-    }
+    final rules = classificationRules(store, on.map((e) => e.plugin));
+    final results = rules.codes || rules.kinds || rules.spam ? core.classifyTexts(rules, [
+      for (final text in facts) (
+        thread: text.thread, text: text.text, senders: text.senders, group: text.group,
+        contact: text.contact, outgoing: text.outgoing,
+      ),
+    ]) : const <core.ClassifiedText>[];
     final found = [for (final _ in facts) <Tag>[]];
     for (final e in on) {
+      final plugin = e.plugin;
+      if (plugin is CodesPlugin || plugin is KindsPlugin || plugin is SpamPlugin) {
+        for (final (i, row) in results.indexed) {
+          if (plugin is CodesPlugin && row.code != null) found[i].add(Tag(CodesPlugin.tag, row.code!));
+          if (plugin is KindsPlugin && row.kind != null) found[i].add(Tag(KindsPlugin.tag, row.kind!.name));
+          if (plugin is SpamPlugin && row.spam != null) found[i].add(Tag(SpamPlugin.tag, spamWhy(row.spam!)));
+        }
+        continue;
+      }
       final prefs = prefsOf(e.plugin, store);
       if (e.plugin case final PackPlugin plugin when e.tuned.isNotEmpty) {
         final all = _ask(plugin, const <List<Tag>>[], () => plugin.classifyMany(facts, prefs));

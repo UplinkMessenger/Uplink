@@ -8,10 +8,13 @@
 /// round the person has swapped a message (the words as they came in the bubble) is held here too, for the session.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../app_core.dart';
 import 'plugin.dart';
 import 'registry.dart';
 
@@ -29,8 +32,52 @@ class ShownStore extends ChangeNotifier {
   /// The most messages held: past it, the one looked at longest ago goes.
   final int most;
 
-  final _held = <String, _Shown>{};
-  final Set<String> _flipped = {};
+  final _held = <String, ({String text, ShownText? shown})>{};
+  final _flipped = <String>{};
+  final _due = <String>{};
+  core.Core? _running, _local;
+  StreamSubscription<List<core.ShownChange>>? _watch;
+  int _generation = 0;
+
+  core.Core _connect(PluginStore store) {
+    final running = store is AppStore ? AppCore.of(store.app).running : (_local ??= AppCore().running);
+    if (!identical(running, _running)) {
+      unawaited(_watch?.cancel());
+      _running = running;
+      forget();
+      _watch = running.shownChanges().listen(_changes);
+    }
+    return running;
+  }
+
+  void _changes(List<core.ShownChange> changes) {
+    var refresh = false;
+    for (final change in changes) {
+      final key = change.id;
+      if (change.forget) {
+        _held.remove(key);
+        _flipped.remove(key);
+        _due.remove(key);
+        continue;
+      }
+      if (change.stale) {
+        if (_due.add(key)) refresh = true;
+      } else {
+        _due.remove(key);
+      }
+      if (change.flipped) {
+        _flipped.add(key);
+      } else {
+        _flipped.remove(key);
+      }
+    }
+    if (refresh) _refresh();
+  }
+
+  void _refresh() {
+    version++;
+    notifyListeners();
+  }
 
   /// Goes up whenever some message's answer changes.
   int version = 0;
@@ -42,39 +89,24 @@ class ShownStore extends ChangeNotifier {
   /// they are. Asks them where they have not been asked about these words with these choices.
   ShownText? of(MessageFacts facts, PluginStore store) {
     if (facts.outgoing != false || facts.text.trim().isEmpty) return null;
+    final running = _connect(store);
     final key = keyOf(facts);
-    final mark = registry.textMark(store);
-    final had = _held.remove(key);
-    if (had != null) _held[key] = had;
-    if (had != null && had.text == facts.text && (had.mark == mark || had.asking) && !had.stale) return had.shown;
-    // Nothing on: nothing to ask, and nothing held is worth showing.
     final rules = registry.textRules(store);
-    if (rules.isEmpty) {
-      if (had != null) _held.remove(key);
-      return null;
-    }
-    final keep = had != null && had.text == facts.text ? had.shown : null;
-    final next = _Shown(text: facts.text, mark: mark, shown: keep)..asking = true;
-    _held[key] = next;
-    while (_held.length > most) {
-      final gone = _held.keys.first;
-      _held.remove(gone)?.timer?.cancel();
-      _flipped.remove(gone);
-    }
-    had?.timer?.cancel();
-    unawaited(_ask(key, next, facts, rules));
-    return keep;
+    final had = _held[key];
+    if (rules.isEmpty && had == null) return null;
+    unawaited(_ask(running, _generation, key, facts, rules, registry.textMark(store)));
+    return rules.isNotEmpty && had?.text == facts.text ? had?.shown : null;
   }
 
-  /// What is held for the message [id], as last said: for a plugin's menu ("Copy translation").
   ShownText? held(String id) => _held[id]?.shown;
+  bool due(String id) => _due.contains(id);
 
-  /// Whether the message [id] is to be asked about again ([ShownText.again] has passed, or [again] was called).
-  bool due(String id) => _held[id]?.stale ?? false;
-
-  /// Asks [rules] in order and keeps the first answer; one that says "later" is passed over and asked again when its
-  /// wait is up.
-  Future<void> _ask(String key, _Shown entry, MessageFacts facts, List<BoundText> rules) async {
+  /// The core holds the most recent requests and owns their tickets and retry times.
+  Future<void> _ask(core.Core running, int generation, String key, MessageFacts facts, List<BoundText> rules, String mark) async {
+    final request = await running.shownRequest(id: key, text: facts.text, mark: mark, enabled: rules.isNotEmpty, most: most);
+    if (request == null || generation != _generation) return;
+    final keep = request.keep ? _held[key]?.shown : null;
+    _held[key] = (text: facts.text, shown: keep);
     ShownText? answer;
     // The soonest a plugin that answered "later" ([ShownText.later]) wants to be asked again.
     Duration? later;
@@ -92,96 +124,48 @@ class ShownStore extends ChangeNotifier {
       }
       if (answer != null) break;
     }
-    // Asked again meanwhile (the words or the choices changed): this answer is for what no longer stands.
-    if (!identical(_held[key], entry)) return;
-    entry.asking = false;
-    final changed = !(answer?.same(entry.shown) ?? entry.shown == null);
-    entry.shown = answer;
     final again = answer?.again ?? later;
-    if (again != null) {
-      entry.timer = Timer(again, () {
-        if (!identical(_held[key], entry)) return;
-        entry.stale = true;
-        version++;
-        notifyListeners();
-      });
-    }
-    if (changed) {
-      version++;
-      notifyListeners();
-    }
+    if (generation != _generation) return;
+    final current = await running.shownAnswer(id: key, ticket: request.ticket, again: again?.inMilliseconds);
+    if (!current || generation != _generation) return;
+    _held[key] = (text: facts.text, shown: answer);
+    if (!(answer?.same(keep) ?? keep == null)) _refresh();
   }
 
-  /// Asks about the message [id] again the next time it is drawn: a plugin's own action changed what it would say
-  /// ("Translate" chosen from its menu).
   void again(String id) {
-    final had = _held[id];
-    if (had == null) {
-      version++;
-      notifyListeners();
-      return;
-    }
-    had.timer?.cancel();
-    had.stale = true;
-    had.asking = false;
-    version++;
-    notifyListeners();
+    if (_held.containsKey(id)) _due.add(id);
+    unawaited(_running?.shownAgain(id));
+    _refresh();
   }
 
-  /// Asks about every message again the next time each is drawn, what is held standing meanwhile: what the device can
-  /// do changed (a computer heard what its phone can do, lib/desktop/remote.dart).
   void askAll() {
-    for (final e in _held.values) {
-      e.timer?.cancel();
-      e.stale = true;
-      e.asking = false;
-    }
-    version++;
-    notifyListeners();
+    _due.addAll(_held.keys);
+    unawaited(_running?.shownAgain(null));
+    _refresh();
   }
 
-  /// Whether the person has swapped the message [id]: the words as they came in the bubble, the plugin's in the card.
   bool flipped(String id) => _flipped.contains(id);
 
-  /// Swaps the message [id], or swaps it back.
   void flip(String id) {
     if (!_flipped.remove(id)) _flipped.add(id);
-    version++;
-    notifyListeners();
+    unawaited(_running?.shownFlip(id));
+    _refresh();
   }
 
-  /// Forgets everything held (a test).
   void forget() {
-    for (final e in _held.values) {
-      e.timer?.cancel();
-    }
+    _generation++;
     _held.clear();
     _flipped.clear();
+    _due.clear();
+    unawaited(_running?.shownBegin());
     version++;
   }
 
   @override
   void dispose() {
-    for (final e in _held.values) {
-      e.timer?.cancel();
-    }
+    _generation++;
+    unawaited(_watch?.cancel());
+    unawaited(_local?.end());
     super.dispose();
   }
-}
-
-/// What is held of one message: the answer, and what it was an answer to.
-class _Shown {
-  _Shown({required this.text, required this.mark, this.shown});
-
-  /// The words the answer is for.
-  final String text;
-
-  /// Which plugins were on, and their choices' stamp, when it was asked.
-  final String mark;
-  ShownText? shown;
-  bool asking = false;
-
-  /// Past its [ShownText.again]: asked again the next time it is drawn.
-  bool stale = false;
-  Timer? timer;
 }

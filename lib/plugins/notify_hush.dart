@@ -12,14 +12,14 @@
 /// choice, a filter choice or a filing changes ([AppState.choicesChanged]), and as the app starts.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 import 'dart:convert';
 import '../platform_info.dart';
 
 import '../app_state.dart';
-import 'kinds.dart';
 import 'registry.dart';
-import 'spam.dart';
 
 /// Writes the choices the phone's side hushes a text's notification by: [export] makes them, [start] keeps them written.
 class NotifyHush {
@@ -37,50 +37,12 @@ class NotifyHush {
 
   /// The choices, as the core reads them. Null parts are plugins that are off.
   static Map<String, Object?> export(PluginRegistry registry, PluginStore store) {
-    final sections = registry.sections(store);
-    final hidden = {for (final s in sections) if (s.section.filter && !shown(s, store)) s.id};
-    final ids = {for (final s in sections) s.id};
-
-    Map<String, Object?>? kinds;
-    Map<String, Object?>? spam;
-    for (final plugin in registry.plugins) {
-      if (!registry.isOn(plugin, store)) continue;
-      final prefs = registry.prefsOf(plugin, store);
-      if (plugin is KindsPlugin) {
-        final chosen = KindsPlugin.choicesOf(prefs);
-        kinds = {
-          'groups': prefs.flag('groups'),
-          'networks': prefs.flag('networks'),
-          'spamFirst': chosen.spamFirst,
-          'weakNeeded': chosen.lesser,
-          // Every kind that is on: the first that takes a text has it, and only a hidden one hushes it.
-          'list': [for (final k in chosen.on) {'id': k.kind.name, 'hide': hidden.contains(k.kind.name), 'words': k.words}],
-        };
-      } else if (plugin is SpamPlugin) {
-        final chosen = spamChoicesOf(prefs);
-        spam = {
-          'hide': hidden.contains(SpamPlugin.section),
-          'groups': prefs.flag('groups'),
-          'networks': prefs.flag('networks'),
-          'off': [for (final sign in chosen.off) sign.name],
-          'base': chosen.signs,
-          'codesLenient': chosen.spareCodes,
-          'shortLenient': chosen.spareShortCodes,
-          'strongDouble': chosen.strongDouble,
-          'alwaysWords': chosen.alwaysWords,
-          'neverWords': chosen.neverWords,
-          'alwaysSenders': chosen.alwaysSenders,
-          'neverSenders': chosen.neverSenders,
-        };
-      }
-    }
-    // Filed by hand: hushed where it was filed in a kind the filter hides, let through anywhere else (the main list,
-    // "Not …"; or a section that is shown). A filing whose section is gone is left to the rules, as the list leaves it.
-    final filed = <String, bool>{
-      for (final e in registry.filing(store).all.entries)
-        if (e.value == Filing.main || ids.contains(e.value)) '${e.key}': hidden.contains(e.value),
-    };
-    return {'v': 1, 'kinds': kinds, 'spam': spam, 'filed': filed};
+    final raw = core.notificationChoices(
+      rules: registry.classificationRules(store),
+      sections: [for (final s in registry.sections(store)) (id: s.id, filter: s.section.filter, hidden: s.section.hidden)],
+      filed: [for (final e in registry.filing(store).all.entries) (thread: e.key, section: e.value)],
+    );
+    return (jsonDecode(raw) as Map).cast<String, Object?>();
   }
 
   /// A write is waiting to run: further changes in the same run add nothing.

@@ -1,6 +1,8 @@
 /// Translation for every message source, through local Apple packs or local/linked Android ML Kit.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -9,7 +11,6 @@ import 'package:flutter/services.dart';
 import '../platform_info.dart';
 import '../sms.dart';
 import 'plugin.dart';
-import 'translate.dart' show languageAliases;
 
 class DeviceTextHost implements TextHost {
   const DeviceTextHost() : _appleOverride = null;
@@ -23,8 +24,7 @@ class DeviceTextHost implements TextHost {
   @override
   String get language {
     final code = PlatformDispatcher.instance.locale.languageCode.toLowerCase();
-    // Norwegian's "nb", Filipino's "fil" and the like, as the models name them ([languageAliases]).
-    return code.isEmpty || code == 'und' ? 'en' : (languageAliases[code] ?? code);
+    return code.isEmpty || code == 'und' ? 'en' : core.translationTag(code, false) ?? code;
   }
 
   static const _apple = MethodChannel('ghost/local_ai');
