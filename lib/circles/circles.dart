@@ -610,7 +610,7 @@ class Circles extends ChangeNotifier {
     (:final room, :final join) when _rules(space).guardChat => ReadOnlyRoom(room, join),
     _ => null,
   };
-  Map<String, Object?>? adminsOnlyJoinFor(VoiceChannel space) => switch (_spaceOf(space)?.said.call) {
+  Map<String, Object?>? adminsOnlyJoinFor(VoiceChannel space) => switch (_spaceOf(space)?.said.callValue) {
     (room: _, :final join) when _rules(space).guardCall => jsonDecode(join) as Map<String, Object?>,
     _ => null,
   };

@@ -28,7 +28,11 @@ const page0 = option('page', '/app/');
 const { chromium } = await import(pathToFileURL(process.env.GHOST_PLAYWRIGHT).href);
 
 const kept = mkdtempSync(join(tmpdir(), 'relay-'));
-const relay = spawn('dart', ['run', 'bin/relay.dart', '--port', port, '--web', resolve(args[0]), '--data', kept], { cwd: resolve('relay'), stdio: ['ignore', 'inherit', 'inherit'] });
+const relay = spawn('dart', ['run', 'bin/relay.dart', '--host', '127.0.0.1', '--port', port, '--web', resolve(args[0]), '--data', kept], {
+  cwd: resolve('services/relay'),
+  env: { PATH: process.env.PATH, HOME: process.env.HOME, GHOST_USAGE: 'off', GHOST_CHAIN: 'off' },
+  stdio: ['ignore', 'inherit', 'inherit'],
+});
 const wrong = [];
 let bytes = 0, files = 0;
 try {

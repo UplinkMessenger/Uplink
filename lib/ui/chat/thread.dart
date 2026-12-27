@@ -187,7 +187,7 @@ Buddy? callableFriend(List<Person> people, {bool group = false}) => _partners(pe
     buddies: [for (final b in buddies) (username: b.username, state: b.state, at: b.at)],
   );
   Buddy? at(int? index) => index == null ? null : buddies[index];
-  return (callable: at(pair.call), send: at(pair.send));
+  return (callable: at(pair.callValue), send: at(pair.send));
 }
 
 /// Rings [b] with a voice or a [video] call and goes to the call (GMFB-28). Where they couldn't be reached, says so
@@ -2141,7 +2141,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           IconTap(icon: Lucide.phone, label: 'Call', onPressed: () => const MethodChannel('ghost_messaging/sms').invokeMethod('dial', {'address': _people.first.address})),
         // A friend by username rung with a voice or a video call, as a phone would (GMFB-28, from the Uplink gap review:
         // "Ring one friend with a voice or video call, the way you would a phone, without making a space first").
-        if (header.call) ...[
+        if (header.callValue) ...[
           IconTap(key: const ValueKey('call-friend'), icon: LucideMore.phoneCall, label: 'Voice call', onPressed: () => _callFriend(video: false)),
           IconTap(key: const ValueKey('video-call-friend'), icon: Lucide.video, size: 22, label: 'Video call', onPressed: () => _callFriend(video: true)),
         ],

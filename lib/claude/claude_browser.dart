@@ -245,7 +245,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
   }
 
   Future<Map<String, Object?>> _cdp(String method, [Map<String, Object?> params = const {}, String? session, Duration? wait]) async {
-    final timeout = wait ?? Duration(milliseconds: _limits.call);
+    final timeout = wait ?? Duration(milliseconds: _limits.callValue);
     final ws = _ws;
     if (ws == null) throw const _Fail('The browser is not running.');
     final id = ++_id;

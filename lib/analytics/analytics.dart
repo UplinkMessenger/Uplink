@@ -299,7 +299,7 @@ class Analytics {
   core.UsageMoment _observe(core.UsageSignal signal, {DateTime? at, bool call = false, String name = '', String previous = '', String? label}) {
     final next = core.usageTransition(_timeline, (
       signal: signal, at: (at ?? now()).microsecondsSinceEpoch, enabled: enabled, opened: !_unopened,
-      call: call, failures: _clock.failures, name: name, previous: previous, label: label,
+      callValue: call, failures: _clock.failures, name: name, previous: previous, label: label,
     ));
     _timeline = next.timeline;
     return next;

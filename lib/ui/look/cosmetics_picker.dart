@@ -27,13 +27,13 @@ import '../../store_build.dart';
 /// Profile › Look (GMFB-34): what your profile wears, each kind a row opening its pieces, with how you look now at the
 /// top: your face dressed, your name in its effect, over your banner.
 class _Wardrobe {
-  _Wardrobe(CosmeticKind kind, Me me) {
+  _Wardrobe(CosmeticKind kind, Me me) : catalog = {for (final p in CosmeticCatalog.of(kind)) p.shopId: p} {
     plan = core.screenWardrobe(
       kind: kind.wire, held: me.held, catalog: catalog.keys.toList(), store: StoreBuild.on,
       wornId: me.cosmetics.of(kind), banner: me.banner, browser: Sms.browser,
     );
   }
-  final catalog = {for (final p in CosmeticCatalog.all) p.shopId: p};
+  final Map<String, Cosmetic> catalog;
   late final core.ScreenWardrobe plan;
   Cosmetic? get panel => catalog[plan.panel];
   List<Cosmetic> get listed => [for (final id in plan.listed) catalog[id]!];

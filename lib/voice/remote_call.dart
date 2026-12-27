@@ -209,11 +209,11 @@ class RemoteCall extends ChangeNotifier {
         RemoteCallState(
           device: it.device,
           deviceName: it.name.isEmpty ? 'other device' : it.name,
-          channel: VoiceChannel.of(it.call.channel),
-          muted: it.call.muted,
-          deafened: it.call.deafened,
-          volume: it.call.volume,
-          locked: it.call.locked,
+          channel: VoiceChannel.of(it.callValue.channel),
+          muted: it.callValue.muted,
+          deafened: it.callValue.deafened,
+          volume: it.callValue.volume,
+          locked: it.callValue.locked,
           heard: DateTime.fromMillisecondsSinceEpoch(it.heard),
         ),
     ]);

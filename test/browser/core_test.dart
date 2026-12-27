@@ -43,6 +43,17 @@ void main() {
     expect({for (final box in boxes) base64Encode(box!.once)}, hasLength(2));
   });
 
+  test('random byte requests can span multiple Web Crypto fills', () {
+    const block = 65536;
+    expect(core.randomBytes(0), isEmpty);
+    expect(core.randomBytes(block), hasLength(block));
+    final bytes = core.randomBytes(2 * block + 32);
+    expect(bytes, hasLength(2 * block + 32));
+    for (final start in [0, block, 2 * block]) {
+      expect(bytes.sublist(start, start + 32), isNot(everyElement(0)));
+    }
+  });
+
   // The account's own settings; the rest of native/core/vectors/argon2id.json is held in native/core/src/crypto/stretch.rs.
   test('a password is stretched in the worker, twice over, and the page goes on meanwhile', () async {
     var turns = 0;

@@ -54,11 +54,17 @@ void main() {
   // The profile stream and the screens must run on the same widget clock.
   // Start with the real kept handles, so the directory (not just its view)
   // knows which names can be imported, forgotten or unlinked.
-  Future<void> openProfile({Map<String, String> links = const {}, List<String> watch = const [], bool listed = false}) async {
+  Future<MemoryMeStore> openProfile({
+    Map<String, String> links = const {},
+    List<String> watch = const [],
+    List<Map<String, Object>> joined = const [],
+    bool listed = false,
+  }) async {
     final store = MemoryMeStore()
       ..set('me_links', jsonEncode(links))
       ..set('me_watch', jsonEncode(watch))
       ..setFlag('me_listed', listed);
+    if (joined.isNotEmpty) store.set('me_joined', jsonEncode(joined));
     final routes = ChangeNotifier();
     addTearDown(routes.dispose);
     await me.start(store, routes, () => null);
@@ -81,6 +87,7 @@ void main() {
     await me.seat.running.settled;
     expect(me.ready, isTrue);
     expect(me.links, links);
+    return store;
   }
 
   tearDown(() {
@@ -354,8 +361,7 @@ void main() {
   });
 
   testWidgets('a long watch list says how many were left off the page', (tester) async {
-    await openProfile();
-    me.watch = List.generate(407, (i) => Watched('telegram', 'handle$i'));
+    await openProfile(watch: List.generate(407, (i) => 'telegram:handle$i'));
     await drawSettings(tester, WatchListScreen(network: networkOf('telegram')));
     await tester.fling(find.byType(ListView).first, const Offset(0, -50000), 10000);
     await settle(tester);
@@ -363,10 +369,15 @@ void main() {
   });
 
   testWidgets('joined handles carry their network to the profile, clipboard and stop-watching menu', (tester) async {
-    await openProfile();
+    final store = await openProfile(
+      watch: ['telegram:alice'],
+      joined: [
+        {'p': 'telegram', 'h': 'alice', 'at': DateTime.now().millisecondsSinceEpoch, 'seen': false},
+      ],
+    );
+    expect(me.watch.single, const Watched('telegram', 'alice'));
+    expect(me.unseen, 1);
     interceptUrls(tester);
-    me.watch = [const Watched('telegram', 'alice')];
-    me.joined = [Joined('telegram', 'alice', DateTime.now())];
     await pane(tester);
     for (final action in ['Open their Telegram profile', 'Copy handle', 'Stop watching for them']) {
       await press(tester, find.textContaining('Telegram · joined'));
@@ -378,6 +389,9 @@ void main() {
     expect(phone.copied, ['alice']);
     expect(me.joined, isEmpty);
     expect(me.watch, isEmpty);
+    expect(me.unseen, 0);
+    expect(store.kept['me_joined'], '[]');
+    expect(store.kept['me_watch'], '[]');
   });
 
   testWidgets('importing follows handles an error, adds fresh names and deduplicates a second import', (tester) async {

@@ -14,6 +14,14 @@ import 'package:uplink_core/uplink_core.dart' as core;
 /// test/source_guards_test.dart). The app in a page, as far as it can be held without a browser, is
 /// test/web/web_start_test.dart; in real engines, tool/web/e2e.mjs.
 void main() {
+  test('the browser loads the core before starting the picture cache', () {
+    // Flutter's test harness opens the core before each suite. The first visit has no such setup.
+    final app = File('lib/web/app.dart').readAsStringSync();
+    final opened = app.indexOf('await core.open();');
+    expect(opened, isNonNegative);
+    expect(app.indexOf('PicturesAway.start();'), greaterThan(opened));
+  });
+
   test('the page names the app\'s icons, and they are there', () {
     final page = File('web/index.html').readAsStringSync();
     // What `flutter build web` fills in and writes: without either the built page loads nothing.

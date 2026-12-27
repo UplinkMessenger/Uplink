@@ -387,7 +387,9 @@ class Qwen extends ChangeNotifier {
   static final _repliesFormat = jsonDecode(_settings.schema) as Map<String, dynamic>;
 
   Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool brief = false, bool summary = false, bool Function()? wanted}) {
-    if (!deviceRunsIt) return Future.value(null);
+    // There is no local model store in a browser. Keep the native inference engine and its
+    // template parsers out of the page even though device capabilities come from the core.
+    if (kIsWeb || !deviceRunsIt) return Future.value(null);
     final test = debugAsk;
     if (test != null) return test(system, user, json: json);
     final waiting = ProfileSession.begin(ProfileTask.engineWait);

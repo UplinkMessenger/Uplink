@@ -703,7 +703,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
         id: p.id, name: p.name, owner: p.owner, admin: p.admin, guest: p.guest,
         here: includeVoice ? p.here : p.present, me: p.me, hue: p.hue, roleName: p.title, roleId: p.role,
         status: p.status, nameplate: p.plate, room: channels[p.room] == null ? null : Voice.instance.heldHangout(channels[p.room]!),
-        voice: !includeVoice || channels[p.call] == null || p.participant == null ? null : (channel: channels[p.call]!, id: p.participant!),
+        voice: !includeVoice || channels[p.callValue] == null || p.participant == null ? null : (channel: channels[p.callValue]!, id: p.participant!),
       ),
   ];
 }

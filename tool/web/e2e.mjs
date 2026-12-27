@@ -152,8 +152,8 @@ async function startRelay({ port: asked = '0', web = true, env = {} } = {}) {
   const data = mkdtempSync(join(tmpdir(), 'ghost-web-e2e-'));
   const child = spawn(dart, ['run', 'bin/relay.dart', '--host', '127.0.0.1', '--port', String(asked), '--data', data, ...(web ? ['--web', webDir] : [])], {
     cwd: join(root, 'services/relay'),
-    // Nothing of this computer's settings: the relay as anyone would first run it.
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+    // Keep this local relay's traffic here too, even where the app enables usage reporting.
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, GHOST_USAGE: 'off', GHOST_CHAIN: 'off', ...env },
   });
   const errors = [];
   child.stderr.on('data', (d) => errors.push(String(d)));
@@ -495,7 +495,7 @@ class Seat {
   }
 
   /// What this page receives in its calls now (calls), read as WebRTC itself says it: across every connection to another
-  /// person that went through (each made with ICE servers; the one-device meter is made with none), the sound's bytes
+  /// person that went through (excluding both ends of this page's microphone meter), the sound's bytes
   /// and energy received; and how many people's sounds are playing in an element of the page's, live and not muted.
   async hearing() {
     return this.page.evaluate(async () => {
@@ -635,17 +635,21 @@ async function run(engine) {
     const copies = () => {
       if (navigator.clipboard) navigator.clipboard.writeText = async (text) => { window.__ghostCopied = text; };
     };
-    // Every WebRTC connection the page makes, kept where the script can ask it for its numbers (calls): marked where
-    // it was made with ICE servers, as each to another person is (packages/uplink_voice/lib/rtc.dart; the meter is made with none).
+    // Calls and the local microphone meter both work without ICE servers. For the meter, both ends of
+    // the call are in this very page, so the remote SDP session id is one of our own local session ids.
     const connections = () => {
       const Made = window.RTCPeerConnection;
       if (!Made) return;
+      const session = (description) => description?.sdp.match(/^o=\S+ (\d+) /m)?.[1];
       window.__ghostPcs = [];
       window.RTCPeerConnection = class extends Made {
         constructor(config, ...rest) {
           super(config, ...rest);
-          this.__ghostToPeople = !!config?.iceServers?.length;
           window.__ghostPcs.push(this);
+        }
+        get __ghostToPeople() {
+          const remote = session(this.remoteDescription);
+          return !!remote && !window.__ghostPcs.some((pc) => session(pc.localDescription) === remote);
         }
       };
     };
@@ -716,7 +720,7 @@ async function run(engine) {
     });
     const hello = `Hello Sam, from ${engine}`, answer = `And hello Maya, from ${engine}`;
     await step('Maya opens Sam from Contacts and writes to him', async () => {
-      await m.press("Message on Uplink");
+      await m.press(`${sam.username}, Uplink`);
       await m.sees('Friend · encrypted');
       await m.write('Encrypted message', hello);
       await m.sees(hello);

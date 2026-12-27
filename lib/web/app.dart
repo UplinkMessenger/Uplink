@@ -66,7 +66,6 @@ import '../ui/motion/motion.dart' show ThemeWash;
 Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = startBrowserServices}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
-  PicturesAway.start();
   RightClick.watch();
   // A call's media (packages/uplink_voice) reads only while the page can be seen: told how to know that.
   AppSeen.lendToCalls();
@@ -79,6 +78,8 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
     debugPrint('Uplink\'s core did not open: $error (node native/core/web/build.mjs web builds it)');
     return runApp(WebNotice(words: 'Part of Uplink didn\'t load.', more: 'Check your connection, then try again.', action: 'Try again', onAction: () async => b.reload()));
   }
+  // Picture-cache policy asks the core for its sampling settings immediately.
+  PicturesAway.start();
   final hold = await b.holdTab(onAsked: letGo, onTaken: _taken);
   if (hold == null) {
     // Open in another tab already: said, with the way to have it here instead.
