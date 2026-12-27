@@ -350,7 +350,7 @@ class InstalledPlugins extends ChangeNotifier {
   void _save(String path, Uint8List bytes) {
     try {
       _write('${root.path}/$path', bytes);
-    } on FileSystemException {
+    } catch (_) {
       Sms.instance.devLog('plugin', 'Plugin file could not be saved');
     }
   }
@@ -386,9 +386,7 @@ class InstalledPlugins extends ChangeNotifier {
   static String _readText(String path) {
     try {
       return File(path).readAsStringSync();
-    } on FileSystemException {
-      return 'null';
-    } on FormatException {
+    } catch (_) {
       return 'null';
     }
   }
@@ -443,8 +441,9 @@ class InstalledPlugins extends ChangeNotifier {
   Future<void> _load(AppState app, String appVersion) async {
     _app = app;
     _appVersion = appVersion;
-    final scan = await (_prepared ?? _readFolder());
+    final prepared = _prepared;
     _prepared = null;
+    final scan = await (prepared != null && prepared.version == appVersion ? prepared.scan : _readFolder(appVersion));
     for (var i = 0; i < scan.plan.refresh; i++) {
       await team.refresh();
     }
@@ -465,7 +464,7 @@ class InstalledPlugins extends ChangeNotifier {
     _later();
   }
 
-  Future<_Folder>? _prepared;
+  ({String version, Future<_Folder> scan})? _prepared;
   _Folder? _scanAtStart;
   late Future<void> _began;
   final _copies = <(String, String), Uint8List>{};
@@ -474,65 +473,85 @@ class InstalledPlugins extends ChangeNotifier {
   /// Start after Tunnel.useForApp so the first roster lookup uses the app's connection settings.
   void prepare(String appVersion) {
     if (!core.packHostPreload(allowed: storeAllowed, loading: _loading != null, prepared: _prepared != null)) return;
-    final scan = _prepared = _readFolder();
+    final scan = _readFolder(appVersion);
+    _prepared = (version: appVersion, scan: scan);
     scan.then((folder) {
       if (core.packHostRoster(_loading != null, folder.plan.ask)) team.ask();
     }).ignore();
   }
 
-  Future<_Folder> _readFolder() {
+  Future<_Folder> _readFolder(String appVersion) {
     final path = root.path, store = storeAllowed, drafts = devAllowed, given = shipped;
-    _Folder scan() => _scan(path, store, drafts, given);
+    _Folder scan() => _scan(path, appVersion, store, drafts, given);
     return verifyInIsolate ? runAside(scan) : Future.value(scan());
   }
 
-  static _Folder _scan(String path, bool store, bool drafts, (List<Map<String, Object?>>, List<Map<String, Object?>>) given) {
+  static _Folder _scan(String path, String appVersion, bool store, bool drafts, (List<Map<String, Object?>>, List<Map<String, Object?>>) given) {
     final files = core.packHostFiles(store, drafts);
-    List<Directory> folders(String path) {
+    List<Directory>? folders(String path) {
       try {
-        return Directory(path).listSync(followLinks: false).whereType<Directory>().toList();
-      } on FileSystemException {
-        return const [];
+        final directory = Directory(path);
+        if (!directory.existsSync()) return const [];
+        return directory.listSync(followLinks: false).whereType<Directory>().toList();
+      } catch (_) {
+        return null;
       }
     }
 
+    List<Directory> selected(List<Directory>? dirs, {bool versions = false}) {
+      if (dirs == null || dirs.isEmpty) return const [];
+      final indices = core.packHostFolders(dirs.map(_nameOf).toList(), versions);
+      return [for (final i in indices) dirs[i]];
+    }
+
     Uint8List? read(String path) {
+      final File file;
+      final int length;
       try {
-        final file = File('$path/${files.package}');
-        if (core.packHostOversize(file.lengthSync()) case final rejected?) return Uint8List(rejected);
+        file = File('$path/${files.package}');
+        length = file.lengthSync();
+      } catch (_) {
+        return null;
+      }
+      if (core.packHostOversize(length) case final rejected?) return Uint8List(rejected);
+      try {
         return file.readAsBytesSync();
-      } on FileSystemException {
+      } catch (_) {
         return null;
       }
     }
 
     final copies = <core.PackCopy>[];
-    if (files.store case final folder?) {
-      for (final pack in folders('$path/$folder')) {
-        for (final version in folders(pack.path)) {
-          final dir = version.path;
-          copies.add((
-            id: _nameOf(pack),
-            version: _nameOf(version),
-            package: read(dir),
-            approval: _readText('$dir/${files.approval}'),
-            listing: _readText('$dir/${files.listing}'),
-            changed: _modified(dir).millisecondsSinceEpoch,
-          ));
-        }
+    final storeFolders = files.store == null ? const <Directory>[] : folders('$path/${files.store}');
+    for (final pack in selected(storeFolders)) {
+      for (final version in selected(folders(pack.path), versions: true)) {
+        final dir = version.path;
+        copies.add((
+          id: _nameOf(pack),
+          version: _nameOf(version),
+          package: read(dir),
+          approval: _readText('$dir/${files.approval}'),
+          listing: _readText('$dir/${files.listing}'),
+          changed: _modified(dir).millisecondsSinceEpoch,
+        ));
       }
     }
+    // Keep package bytes on this side unless the approval needs a roster.
+    // Stop at the first usable candidate, as a single lookup serves them all.
+    final candidates = core.pluginRosterCandidates([for (final copy in copies) copy.approval]);
     return (
       copies: copies,
       plan: core.pluginFolder(
         saved: _readText('$path/${files.revoked}'),
         shipped: jsonEncode({'revoked': given.$1, 'retired': given.$2}),
-        approvals: [for (final copy in copies) copy.approval],
+        copies: copies.isNotEmpty,
+        signed: candidates.any((i) => core.pluginRosterCopy(appVersion, copies[i])),
+        kept: storeFolders?.isNotEmpty,
       ),
       unverified: _readText('$path/${files.unverified}'),
       sources: [
         if (files.drafts case final folder?)
-          for (final dir in folders('$path/$folder'))
+          for (final dir in selected(folders('$path/$folder')))
             if (read(dir.path) case final bytes?)
               (
                 id: _nameOf(dir),
@@ -546,7 +565,7 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   void _begin(core.Core engine) {
-    final scan = _scanAtStart ?? _scan(root.path, storeAllowed, devAllowed, shipped);
+    final scan = _scanAtStart ?? _scan(root.path, _appVersion, storeAllowed, devAllowed, shipped);
     _scanAtStart = null;
     _copies.clear();
     _sources.clear();
@@ -852,11 +871,17 @@ class InstalledPlugins extends ChangeNotifier {
       }
       _copies[(approval.plugin, approval.version)] = plan.files.first.bytes;
       written = true;
-    } on FileSystemException {
+    } catch (_) {
+      // A host can interrupt a write without throwing a FileSystemException.
+      // Acknowledge the failed write so the next install can start.
       if (plan.undo case final folder?) _deleteFolder(folder);
     }
-    final why = await running.packWritten(written);
-    _copies.remove((approval.plugin, approval.version));
+    final String? why;
+    try {
+      why = await running.packWritten(written);
+    } finally {
+      _copies.remove((approval.plugin, approval.version));
+    }
     final item = _store[approval.plugin];
     final receipt = core.pluginReceipt(draft: false, problem: why, running: item?.running ?? false, written: written);
     if (receipt.rollback && plan.undo != null) _deleteFolder(plan.undo!);

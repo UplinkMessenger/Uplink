@@ -213,9 +213,6 @@ class PluginSync {
     return plan.action;
   }
 
-  // The latest retry returned by the core, keyed by artifact rather than plugin.
-  final _tried = <String, core.PluginRetry>{};
-
   /// Fetches and adds the Marketplace pack [packId], at [version] or newer, switched on.
   Future<PackFetch> fetch(String packId, String? version) async {
     final installed = InstalledPlugins.instance;
@@ -227,12 +224,13 @@ class PluginSync {
       catalog: catalog == null ? null : [for (final entry in catalog.plugins) entry.id],
     );
     final l = match.index == null ? null : listings[match.index!];
-    final plan = core.pluginSyncFetch(
+    final running = _core!;
+    final plan = await running.pluginSyncOffer((
       allowed: installed.storeAllowed, installed: installed.storeOf(packId) != null,
       listing: l == null ? null : (version: l.pack.version, portable: l.pack.portable, effects: l.pack.effects != null, newer: l.needsNewerApp),
       withdrawn: match.withdrawn, synced: version,
-      retry: _tried[l?.entry.sha256], now: DateTime.now().microsecondsSinceEpoch,
-    );
+      hash: l?.entry.sha256, now: DateTime.now().microsecondsSinceEpoch,
+    ));
     switch (_checked(plan)) {
       case 'refresh':
         unawaited(market.refresh());
@@ -240,13 +238,8 @@ class PluginSync {
       case 'install':
         final hash = l!.entry.sha256;
         final out = await market.install(l);
-        final result = core.pluginSyncReply(ok: out.ok, code: out.code ?? '', previous: plan.retry, now: DateTime.now().microsecondsSinceEpoch);
-        if (result.retry case final retry?) {
-          _tried[hash] = retry;
-        } else {
-          _tried.remove(hash);
-        }
-        return PackFetch.values.byName(result.action);
+        final result = await running.pluginSyncResult(hash: hash, ok: out.ok, code: out.code ?? '', now: DateTime.now().microsecondsSinceEpoch);
+        return PackFetch.values.byName(result);
       default:
         return PackFetch.values.byName(plan.action);
     }

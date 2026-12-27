@@ -958,7 +958,7 @@ class Sms {
     // The phone itself, straight by its channel or behind what keeps its friends by username (lib/standalone/overlay.dart):
     // everything. Missing the second hid Add an attachment, Stickers and the microphone on every Android phone from
     // 71d8d197e.
-    return core.smsCapability(_host, calls is CapableCalls && (calls as CapableCalls).caps.contains(what));
+    return core.smsCapabilityCheck(_host, calls is CapableCalls) ?? (calls as CapableCalls).caps.contains(what);
   }
 
   /// Let the core distinguish optional plugin errors from required calls
@@ -968,6 +968,7 @@ class Sms {
   Future<R?> _providerAs<T, R>(String method, Object? args, R Function(T) read) async {
     final plan = core.smsCall(method: method, host: _host, store: StoreBuild.on);
     if (plan.allowed) {
+      if (plan.waitForPrefs) await prefsWritten();
       try {
         final value = await _calls.invokeMethod<T>(method, args);
         if (value != null) return read(value);
@@ -1159,10 +1160,7 @@ class Sms {
 
   /// Starts the app again from nothing, with every choice written first; false where it cannot (an iPhone), and the
   /// person is asked to.
-  Future<bool> restartApp() async {
-    await prefsWritten();
-    return _answer('restartApp');
-  }
+  Future<bool> restartApp() => _answer('restartApp');
 
   /// Lets go of this install's identity where it has one to go back to: a computer paired with a phone forgets the
   /// phone's identity it took on, and takes it on again from the phone as it starts (lib/desktop/own_calls.dart), so
@@ -1322,7 +1320,12 @@ class Sms {
   Future<void> sendGmGroup(int thread, String conv, String body, {List<String> attachments = const []}) async {
     if (!core.smsGroupSelected(conv)) throw PlatformException(code: 'group', message: gmGroupUnavailable);
     final accepted = await _calls.invokeMethod('sendGmGroup', {'thread': thread, 'conv': conv, 'body': body, 'attachments': attachments});
-    if (!core.smsGroupReceipt(thread, jsonEncode(accepted))) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+    // A whole JavaScript number can satisfy both type checks.
+    final integer = accepted is int ? accepted : null;
+    final acknowledged = core.smsGroupAck(
+      thread: thread, integer: integer, decimal: integer == null && accepted is double ? accepted : null,
+    );
+    if (!acknowledged) throw PlatformException(code: 'group', message: gmGroupUnavailable);
   }
 
   /// Sends one of the app's stickers (lib/chat/stickers.dart) as a picture message: [picture] is its bytes, [name] its
@@ -1482,8 +1485,9 @@ class Sms {
 
   /// Up to three replies to the newest of [messages] (`{mine, who, text, at}`, oldest first) by the small model inside
   /// the app (android/.../SmartReplies.kt); empty where it has none.
-  Future<List<String>> smartReplies(List<Object?> messages) async =>
-      (await _provider<List<Object?>>('smartReplies', {'messages': messages}))!.whereType<String>().toList();
+  Future<List<String>> smartReplies(List<Object?> messages) => _decoded<List<Object?>, List<String>>(
+    'smartReplies', {'messages': messages}, (rows) => core.smsSuggestions([for (final row in rows) row is String ? row : null]),
+  );
 
   /// [text] translated into [to] on the phone (android/.../Translate.kt), for the Translate plugin
   /// The local or paired Android phone translates. Standalone desktops can still have a linked phone.
@@ -1497,7 +1501,7 @@ class Sms {
 
   /// Fetches a language's model for translation, or deletes it ([delete]) to give its room back.
   Future<bool> translateModel(String tag, {bool delete = false, bool wifiOnly = true}) =>
-      _answer('translateModel', {'tag': tag, 'action': delete ? 'delete' : 'fetch', 'wifiOnly': wifiOnly});
+      _answer('translateModel', {'tag': tag, 'action': core.smsModelAction(delete), 'wifiOnly': wifiOnly});
 
   /// Android's page for the "Paired with…" notification alone, where the person can turn it off.
   Future<void> deskNotificationSettings() => _calls.invokeMethod('deskNotificationSettings');
@@ -1528,7 +1532,7 @@ class Sms {
 
   Future<void> setAutoUpdate(bool on) => _provider<Object?>('setAutoUpdate', {'on': on});
   Future<void> allowInstalls() => _calls.invokeMethod('allowInstalls');
-  Future<void> setOpenThread(int? thread) => _calls.invokeMethod('setOpenThread', {'thread': thread ?? -1});
+  Future<void> setOpenThread(int? thread) => _calls.invokeMethod('setOpenThread', {'thread': core.smsOpenThread(thread)});
 
   Future<List<Map<String, String?>>> searchContacts(String query) async => [
         for (final c in await _list('searchContacts', {'query': query}))
@@ -1752,7 +1756,7 @@ class Sms {
   /// the app was closed: its path, name and size.
   Future<({String path, String name, int size})> keepFile(String uri) async {
     final m = (await _calls.invokeMethod<Map>('keepFile', {'uri': uri}))!;
-    return (path: m['path'] as String, name: m['name'] as String, size: (m['size'] as num).toInt());
+    return core.smsKeptFileReply(jsonEncode({'path': m['path'], 'name': m['name'], 'size': m['size']}))!;
   }
 
   /// Asks where to save the file at [path] (as [name]) and copies it there; false where the person put the page away.
@@ -1855,13 +1859,16 @@ class Sms {
   Future<PairingState> pairing() async => PairingState.from((await _calls.invokeMethod('deskState')) as Map);
 
   /// The name of the computer a pairing code is from, before anything is done with it. Throws when it is not one.
-  Future<String> pairingCodeName(String code) async => Computer.from((await _calls.invokeMethod('deskPeek', {'code': code})) as Map).name;
+  Future<String> pairingCodeName(String code) async {
+    final m = (await _calls.invokeMethod('deskPeek', {'code': code})) as Map;
+    return core.smsCodeName(m['name'] as String?);
+  }
 
   /// The camera, looking for a computer's QR code: its words, or null when the screen was left (or `denied`, when
   /// the camera was refused).
   Future<({String? text, bool denied})> scanPairingCode() async {
     final m = (await _calls.invokeMethod('deskScan')) as Map;
-    return (text: m['text'] as String?, denied: m['denied'] == true);
+    return core.smsScanReply(jsonEncode({'text': m['text'] as String?, 'denied': m['denied']}, toEncodable: (_) => null))!;
   }
 
   /// Starts pairing with the computer whose code this is. Throws when it is not a code of ours.
@@ -1874,7 +1881,8 @@ class Sms {
   Future<void> setComputerMode(String id, String mode) => _calls.invokeMethod('deskSetMode', {'id': id, 'mode': mode});
 
   /// Where this phone listens on the local network (`192.168.1.20:47811`), for a computer that cannot find it.
-  Future<List<String>> phoneAddresses() async => [for (final a in await _list('deskAddresses')) '$a'];
+  Future<List<String>> phoneAddresses() async =>
+      core.smsPhoneAddresses(jsonEncode(await _list('deskAddresses'), toEncodable: (value) => '$value'))!;
 
   /// Whether Android lets the app use the network in deep sleep (its battery setting is "Unrestricted").
   Future<bool> unrestrictedBattery() => _answer('deskUnrestricted');

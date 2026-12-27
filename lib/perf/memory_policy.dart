@@ -66,7 +66,7 @@ abstract final class MemoryPolicy {
   @visibleForTesting
   static void resetForTest({
     bool? forcedLowMemory,
-    MemoryPolicyConfig config = const MemoryPolicyConfig(),
+    MemoryPolicyConfig? config,
     DateTime Function()? now,
   }) {
     _controller.reset(

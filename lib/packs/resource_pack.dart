@@ -109,7 +109,7 @@ class ResourcePack {
         // A picture that is not one is left out: that piece is drawn flat.
       }
     }
-    if (sprites.isEmpty) throw const FormatException('This is not a resource pack: none of its pictures are in it.');
+    if (sprites.length < _limits.minimumSprites) throw const FormatException('This is not a resource pack: none of its pictures are in it.');
     final frame = await _frameOf(sprites);
     if (frame != null) sprites['button/frame'] = frame;
     final picked = await _coloursOf(sprites);
@@ -240,24 +240,27 @@ Directory packsRoot() {
 
 /// The packs on this device, the one in use, and the hub they come from.
 class ResourcePacks extends ChangeNotifier {
-  ResourcePacks({Directory? root, HttpClient Function()? http, this.listUrl = hubList, String Function(PackEntry e)? archiveUrl})
+  ResourcePacks({Directory? root, HttpClient Function()? http, String? listUrl, String Function(PackEntry e)? archiveUrl})
       : _root = root,
+        _listUrl = listUrl,
         _http = http ?? HttpClient.new,
         _archiveUrl = archiveUrl ?? archiveOf;
 
   /// Where the hub's list and a pack's archive are asked for: the hub's own, unless a test stands in for it.
-  final String listUrl;
+  final String? _listUrl;
+  String get listUrl => _listUrl ?? hubList;
   final String Function(PackEntry e) _archiveUrl;
 
   static ResourcePacks instance = ResourcePacks();
 
   /// The choice the pack in use is kept under, by its id; plain stone where empty, and [usual] where nothing was ever
   /// chosen ([chosen]).
-  static const pref = 'resource_pack';
+  static String get pref => ResourcePack._limits.preference;
 
   /// The pack Runestone is drawn with unless another is chosen: its branch in the hub, and its name for a row in
   /// Settings before the hub has been asked.
-  static const usual = 'pack-duckscape', usualName = 'Duckscape';
+  static String get usual => ResourcePack._limits.usual;
+  static const usualName = 'Duckscape';
 
   /// The pack [app] has chosen, by its id: [usual] until something is chosen, empty for plain stone.
   static String chosen(AppState app) => app.choice(pref, usual);
@@ -267,7 +270,7 @@ class ResourcePacks extends ChangeNotifier {
   static String nameOf(PackEntry entry) => entry.id == usual ? usualName : entry.name;
 
   /// The hub: its list, and a pack's archive at the commit the list names.
-  static const hubList = 'https://raw.githubusercontent.com/melkypie/resource-packs/github-actions/manifest.js';
+  static String get hubList => ResourcePack._limits.hub;
   static String archiveOf(PackEntry e) => core.resourceLinks(e.id, e.commit).archive;
   static String pageOf(PackEntry e) => core.resourceLinks(e.id, e.commit).page;
 
@@ -445,7 +448,7 @@ class ResourcePacks extends ChangeNotifier {
     try {
       final request = await client.getUrl(Uri.parse(url)).timeout(Duration(seconds: ResourcePack._limits.connect));
       final response = await request.close().timeout(Duration(seconds: ResourcePack._limits.wait));
-      if (response.statusCode != 200) throw HttpException('The hub answered ${response.statusCode}.', uri: Uri.parse(url));
+      if (response.statusCode != ResourcePack._limits.status) throw HttpException('The hub answered ${response.statusCode}.', uri: Uri.parse(url));
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(Duration(seconds: ResourcePack._limits.wait))) {
         bytes.add(chunk);

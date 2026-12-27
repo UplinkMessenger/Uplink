@@ -273,12 +273,15 @@ void main() {
     for (final dark in [false, true]) {
       // The wizard: how to connect, the code to scan, the six digits.
       await shoot('1-wizard', fresh(), dark: dark);
-      final showing = fresh()..beginPairing(mode: 'both', relay: 'wss://satellite.im/relay');
+      final showing = fresh();
+      addTearDown(showing.dispose);
+      await tester.runAsync(() => showing.beginPairing(mode: 'both', relay: 'wss://satellite.im/relay'));
       // The code as the examples have it, so the picture is the same from one run to the next.
       await shoot('2-code', showing, dark: dark);
       expect(find.text('Scan this with your phone'), findsOneWidget);
       final comparing = fresh();
-      comparing.beginPairing(mode: 'both', relay: 'wss://satellite.im/relay')
+      addTearDown(comparing.dispose);
+      (await tester.runAsync(() => comparing.beginPairing(mode: 'both', relay: 'wss://satellite.im/relay')))!
         ..phase = 'code'
         ..code = '874151'
         ..phoneName = 'Galaxy Z Fold8';

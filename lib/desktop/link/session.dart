@@ -168,7 +168,6 @@ class LinkSession {
     Uint8List? pairKey,
     Uint8List? link,
     Future<void> Function(Uint8List next)? onNext,
-    Uint8List? own,
     String? offer,
     required String name,
     required String mode,
@@ -179,7 +178,7 @@ class LinkSession {
     unawaited(_queue(() async {
       final step = await _core.pairSessionStart(
         line: _line, endpoint: (local: transport.via == 'local', name: name, app: app, how: mode),
-        own: own, offer: offer, key: pairKey, link: link,
+        offer: offer, key: pairKey, link: link,
       );
       if (step == null) throw const LinkDown();
       if (_closed) {

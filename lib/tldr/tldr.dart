@@ -18,7 +18,6 @@ import '../ai/recap_access.dart';
 import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, workspacesOf;
 import '../l10n/words.dart';
 import '../ai/local_ai.dart';
-import '../chat/message_format.dart';
 import '../perf/profile.dart';
 import '../chat/scheduled.dart' show ScheduledMessage, Scheduling;
 import '../files/file_kinds.dart' show readsHeic;
@@ -861,7 +860,7 @@ class TldrDay extends ChangeNotifier {
     ];
     final lines = events.map((e) => e.line).toList();
     if (plan.snippet) {
-      lines.add((who: c.group ? '' : c.title, text: _line(MessageFormat.plain(ChatNotice.words(c.snippet))), at: c.date, mine: false));
+      lines.add((who: c.group ? '' : c.title, text: core.recapPlain(ChatNotice.words(c.snippet)), at: c.date, mine: false));
     }
     if (lines.isEmpty) return null;
     return TldrCard(
@@ -1035,7 +1034,7 @@ class TldrDay extends ChangeNotifier {
     final lines = events.map((e) => e.line).toList();
     // Nothing held of it yet (a network that brings a chat's messages when it is opened): its last line.
     if (plan.snippet) {
-      lines.add((who: c.lastFromMe ? 'You'.t : (c.group ? '' : c.title), text: _line(MessageFormat.plain(c.snippet)), at: c.date, mine: c.lastFromMe));
+      lines.add((who: c.lastFromMe ? 'You'.t : (c.group ? '' : c.title), text: core.recapPlain(c.snippet), at: c.date, mine: c.lastFromMe));
     }
     if (lines.isEmpty) return null;
     final ping = plan.mention == null ? null : messages[plan.mention!];
@@ -1200,7 +1199,7 @@ class TldrDay extends ChangeNotifier {
       for (final (i, m) in day.indexed)
         if (prior != null && i < prior.sources.length && identical(m, prior.sources[i]))
           prior.events[i]
-        else if (_line(MessageFormat.plain(m.summary)) case final words when words.isNotEmpty)
+        else if (core.recapPlain(m.summary) case final words when words.isNotEmpty)
           TldrEvent(
             (
               who: m.from == me ? 'You'.t : (m.name.isNotEmpty ? m.name : voice.nameOf(m.from)),
@@ -1220,7 +1219,7 @@ class TldrDay extends ChangeNotifier {
     final ping = plan.mention == null ? null : messages[plan.mention!];
     final TldrLine? mention = ping == null ? null : (
       who: ping.name.isEmpty ? voice.nameOf(ping.from) : ping.name,
-      text: _line(MessageFormat.plain(ping.summary)),
+      text: core.recapPlain(ping.summary),
       at: DateTime.fromMillisecondsSinceEpoch(ping.at),
       mine: false,
     );
@@ -1488,7 +1487,7 @@ class TldrDay extends ChangeNotifier {
     for (final (i, plan) in lines.indexed) {
       final m = rows[i];
       final text = switch (plan.caption) {
-        core.RecapCaption.body => _line(MessageFormat.plain(ChatNotice.words(m.body.trim()))),
+        core.RecapCaption.body => core.recapPlain(ChatNotice.words(m.body.trim())),
         core.RecapCaption.missing => m.missing!.t,
         core.RecapCaption.sticker => 'Sticker'.t,
         core.RecapCaption.picture => 'Picture'.t,
@@ -1505,22 +1504,17 @@ class TldrDay extends ChangeNotifier {
 
   /// Another network's message's words as a line, or what it carries.
   static String _netWords(InboxMessage m) {
-    final text = m.text.trim();
-    if (text.isNotEmpty) return _line(MessageFormat.plain(text));
-    for (final f in m.media) {
-      return switch (f.kind) {
-        'photo' => 'Picture'.t,
-        'sticker' => 'Sticker'.t,
-        'video' => 'Video'.t,
-        'audio' => 'Audio'.t,
-        _ => 'File'.t,
-      };
-    }
-    return '';
+    final line = core.recapLinkedCaption(m.text, m.media.firstOrNull?.kind);
+    return switch (line.caption) {
+      core.RecapCaption.body => line.text,
+      core.RecapCaption.picture => 'Picture'.t,
+      core.RecapCaption.sticker => 'Sticker'.t,
+      core.RecapCaption.video => 'Video'.t,
+      core.RecapCaption.audio => 'Audio'.t,
+      core.RecapCaption.file => 'File'.t,
+      core.RecapCaption.empty || core.RecapCaption.missing => '',
+    };
   }
-
-  /// [s] on one line.
-  static String _line(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 /// What was said in a space, as its card has it, or its circle's.

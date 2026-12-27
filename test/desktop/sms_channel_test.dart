@@ -1,18 +1,21 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/sms.dart';
 
 class _Provider implements SmsCalls {
   final asked = <String>[];
+  final args = <Object?>[];
   final replies = <String, Object?>{};
   bool fails = false;
 
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     asked.add(method);
+    args.add(arguments);
     if (fails) throw StateError(method);
     final reply = replies[method];
     return (reply is Future ? await reply : reply) as T?;
@@ -20,6 +23,16 @@ class _Provider implements SmsCalls {
 }
 
 class _Phone extends _Provider implements PhoneSide {}
+
+class _Overlay extends _Phone implements CapableCalls {
+  @override
+  Set<String> get caps => throw StateError('local overlays have no paired capabilities');
+}
+
+class _Link extends _Provider implements CapableCalls {
+  @override
+  final caps = {'sendVoice'};
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -35,6 +48,116 @@ void main() {
     NativeClient.overrideForTest = NativeClient.android;
     Sms.standalone = false;
     Sms.phoneTexts = false;
+  });
+
+  test('only a linked provider needs to advertise its extra methods', () {
+    Sms.calls = _Overlay();
+    expect(Sms.can('sendVoice'), isTrue);
+    Sms.calls = _Provider();
+    expect(Sms.can('sendVoice'), isFalse);
+    Sms.calls = _Link();
+    expect(Sms.can('sendVoice'), isTrue);
+    expect(Sms.can('deleteMessage'), isFalse);
+  });
+
+  test('group receipts confirm the exact destination or return the group error without retrying', () async {
+    final phone = _Phone();
+    Sms.calls = phone;
+    final rejected = throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'group'));
+    await expectLater(sms.sendGmGroup(42, '  ', 'body'), rejected);
+    await expectLater(sms.send(['123', 'group@rcs.google.com'], 'body'), rejected);
+    expect(phone.asked, isEmpty);
+    for (final reply in [42, 42.0]) {
+      phone.replies['sendGmGroup'] = reply;
+      await sms.sendGmGroup(42, ' group ', '🌗', attachments: ['a', 'b']);
+    }
+    expect(phone.args.first, {
+      'thread': 42, 'conv': ' group ', 'body': '🌗', 'attachments': ['a', 'b'],
+    });
+    final failed = <Object?>[null, false, '42', 42.3, 43, double.nan, double.infinity, {1: 42}];
+    for (final reply in failed) {
+      phone.replies['sendGmGroup'] = reply;
+      await expectLater(sms.sendGmGroup(42, 'id', 'body'), rejected, reason: '$reply');
+    }
+    expect(phone.asked, List.filled(2 + failed.length, 'sendGmGroup'));
+    phone.fails = true;
+    await expectLater(sms.sendGmGroup(42, 'id', 'body'), throwsStateError);
+  });
+
+  test('resend, active thread and model commands preserve null, zero and explicit choices', () async {
+    final phone = _Phone();
+    Sms.calls = phone;
+    await sms.resendMms(17);
+    await sms.resendMms(17, body: '');
+    await sms.setOpenThread(null);
+    await sms.setOpenThread(0);
+    await sms.translateModel('fr');
+    await sms.translateModel('de', delete: true, wifiOnly: false);
+    expect(phone.asked, ['resendMms', 'resendMms', 'setOpenThread', 'setOpenThread', 'translateModel', 'translateModel']);
+    expect(phone.args, [
+      {'id': 17, 'body': null},
+      {'id': 17, 'body': ''},
+      {'thread': -1},
+      {'thread': 0},
+      {'tag': 'fr', 'action': 'fetch', 'wifiOnly': true},
+      {'tag': 'de', 'action': 'delete', 'wifiOnly': false},
+    ]);
+  });
+
+  test('restart waits for prior preferences to settle, including failures, without waiting for later writes', () async {
+    final phone = _Phone();
+    Sms.calls = phone;
+    final first = Completer<void>(), second = Completer<void>(), later = Completer<void>();
+    phone.replies['setPref'] = first.future;
+    final rejected = expectLater(sms.setPref('1', ''), throwsStateError);
+    phone.replies['setPref'] = second.future;
+    final written = sms.setPref('2', '');
+    phone.replies['restartApp'] = true;
+    final restart = sms.restartApp();
+    phone.replies['setPref'] = later.future;
+    final afterwards = sms.setPref('3', '');
+    second.complete();
+    await written;
+    await Future<void>.delayed(Duration.zero);
+    expect(phone.asked, ['setPref', 'setPref', 'setPref']);
+    first.completeError(StateError('write failed'));
+    await rejected;
+    await Future<void>.delayed(Duration.zero);
+    expect(phone.asked, ['setPref', 'setPref', 'setPref', 'restartApp']);
+    later.complete();
+    await afterwards;
+    expect(await restart, isTrue);
+  });
+
+  test('a pairing preview reads only the name and scans distinguish cancellation from denial', () async {
+    final phone = _Phone();
+    Sms.calls = phone;
+    phone.replies['deskPeek'] = {'name': 'phone', 'mode': 7, 'since': 'old'};
+    expect(await sms.pairingCodeName('code'), 'phone');
+    phone.replies['deskPeek'] = {'name': null};
+    expect(await sms.pairingCodeName('code'), 'A computer');
+    phone.replies['deskPeek'] = {'name': 7};
+    await expectLater(sms.pairingCodeName('code'), throwsA(isA<TypeError>()));
+    phone.replies['deskScan'] = {'denied': 1};
+    expect(await sms.scanPairingCode(), (text: null, denied: false));
+    phone.replies['deskScan'] = {'text': 'desk', 'denied': true};
+    expect(await sms.scanPairingCode(), (text: 'desk', denied: true));
+    phone.replies['deskScan'] = {'text': 1};
+    await expectLater(sms.scanPairingCode(), throwsA(isA<TypeError>()));
+  });
+
+  test('suggestions ignore non-text rows, addresses keep labels and uploads require full metadata', () async {
+    final phone = _Phone();
+    Sms.calls = phone;
+    final rows = ['a', 2, null, true, 1.8, '', 'a'];
+    phone.replies['smartReplies'] = rows;
+    expect(await sms.smartReplies([]), ['a', '', 'a']);
+    phone.replies['deskAddresses'] = rows;
+    expect(await sms.phoneAddresses(), ['a', '2', 'null', 'true', '1.8', '', 'a']);
+    phone.replies['keepFile'] = {'name': 'f', 'size': 4.8, 'path': '/local'};
+    expect(await sms.keepFile('uri'), (name: 'f', size: 4, path: '/local'));
+    phone.replies['keepFile'] = {'name': 'f', 'path': '/local'};
+    await expectLater(sms.keepFile('uri'), throwsA(isA<TypeError>()));
   });
 
   test('a linked phone translates even where the local model is absent', () async {

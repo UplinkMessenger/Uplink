@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 
 import '../files/file_kinds.dart' show readsHeic;
 import '../files/file_platform.dart';
@@ -110,6 +109,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
 
   // The core owns the mirror. Only active requests, disk handles and a diagnostic
   // snapshot of resident ids remain here.
+  static final _defaults = core.pairDeskDefaults();
   static const residentThreads = 2 * ahead;
   final _resident = <int>{};
 
@@ -371,7 +371,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     MemoryPolicy.constrained.addListener(_trimMessages);
     _prefs = await store.prefs();
     // On a computer Enter sends, as every desktop messenger has it; the choice can still be changed.
-    _prefs.putIfAbsent('enter_sends', () => 'on');
+    _prefs.putIfAbsent('enter_sends', () => _defaults.enterSends);
     _events = link.events.stream.listen((e) {
       if (core.pairChangedThread(e.name, jsonEncode(e.args['thread'])) case final thread?) unawaited(_changedOnPhone(thread));
     });
@@ -456,7 +456,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case core.GmRoute.desktopGroup:
         return gm.sendGroup(thread!, a['conv'] as String, a['body'] as String);
       case core.GmRoute.phoneGroup:
-        return _went(await link.request(method, {...a, 'key': _name()}) as Map);
+        return _went(await link.request(method, _submission(method, _name(), a)) as Map);
       case core.GmRoute.unverified:
         throw const PhoneError(gmGroupUnavailable);
       case core.GmRoute.directFiles:
@@ -577,7 +577,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       // Any file, not only pictures: the Mac's Open panel for every kind (lib/files/file_platform.dart), which a Files
       // space chooses with too.
       case 'pickFiles':
-        return FilePlatform.pickPaths(most: 10);
+        return FilePlatform.pickPaths(most: _defaults.files);
       case 'openFile':
         // Never a program, whoever asks (FilePlatform.open).
         await FilePlatform.open('${a['path']}', '${a['name'] ?? a['path']}');
@@ -717,12 +717,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
         return null;
       default:
         if (core.pairDesktopAnswer(method) case final answer?) return jsonDecode(answer);
-        if (core.pairPhoneEdit(method) case final edit?) {
-          final done = await link.request(edit.method, edit.batch ? {'threads': [a['thread']]} : a);
-          if (edit.refresh) _reread();
-          return edit.answer ? done : null;
-        }
-        final service = core.pairService(method, _caps.toList());
+        final service = core.pairPhoneCall(method: method, caps: _caps.toList(), args: jsonEncode(a));
         if (service == null) throw const PhoneError('That is done on the phone.');
         if (service.disabled) {
           if (service.unsupported case final answer?) return jsonDecode(answer);
@@ -736,9 +731,11 @@ class LinkCalls implements SmsCalls, CapableCalls {
             _ => 'That is done on the phone.',
           });
         }
-        final args = service.operation == null ? (service.noArgs ? null : a) : {'what': {...a, 'op': service.operation}};
+        final args = service.args == null ? null : jsonDecode(service.args!) as Map<String, dynamic>;
         try {
-          return await link.request(service.method, args, Duration(seconds: service.timeout));
+          final reply = await link.request(service.method, args, Duration(seconds: service.timeout));
+          if (service.refresh) _reread();
+          return service.answer ? reply : null;
         } on LinkDown {
           if (service.offline case final answer?) return jsonDecode(answer);
           rethrow;
@@ -858,12 +855,12 @@ class LinkCalls implements SmsCalls, CapableCalls {
   final List<Completer<void>> _partsWaiting = [];
 
   /// A name for something sent, so the phone sends it once however many times it is asked.
-  String _name() => NetCrypto.hex(NetCrypto.randomBytes(12));
+  String _name() => core.pairTransferId(false);
 
   /// Hands [bytes] over under one upload ID. A phone advertising putWindow
   /// can process two pieces at a time after accepting the first.
   Future<String> _handOver(Uint8List bytes) async {
-    final id = NetCrypto.hex(NetCrypto.randomBytes(8));
+    final id = core.pairTransferId(true);
     core.PairBatch? previous;
     var answers = <String>[];
     while (true) {
@@ -887,7 +884,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     }
   }
 
-  static const mostBytes = 12 * 1024 * 1024;
+  static int get mostBytes => _defaults.uploadBytes;
 
   /// Where what was sent went: read again, since it is in the conversation now.
   int _went(Map sent) {
@@ -910,7 +907,11 @@ class LinkCalls implements SmsCalls, CapableCalls {
   static String? pictureType(String name) => core.pairPicture(name);
 
   Map<String, dynamic> _submission(String method, String key, Map<String, dynamic> a, {String? upload, List<core.PairSentFile> files = const []}) {
-    final fields = jsonEncode({'addresses': a['addresses'], 'body': a['body'], 'thread': a['thread'], 'name': a['name']});
+    // A group send already has its wire fields. Other sends can also
+    // contain local bytes or file paths that must stay on the computer.
+    final fields = jsonEncode(method == 'sendGmGroup' ? a : {
+      'addresses': a['addresses'], 'body': a['body'], 'thread': a['thread'], 'name': a['name'],
+    });
     final request = core.pairSubmission(method: method, key: key, fields: fields, upload: upload, files: files);
     return jsonDecode(request!) as Map<String, dynamic>;
   }
@@ -953,6 +954,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       final plan = core.pairInitialError(method, error is LinkDown);
       switch (plan.action) {
         case core.PairInitialAction.propagate:
+          if (mark != null) _saveReadWaiting(await link.running.pairMirrorRefused(mark));
           rethrow;
         case core.PairInitialAction.keepRead:
           _saveReadWaiting(await link.running.pairMirrorSettle(mark!, false));
@@ -987,13 +989,13 @@ class LinkCalls implements SmsCalls, CapableCalls {
       try {
         final reply = await link.request(job.method, jsonDecode(job.args) as Map<String, dynamic>);
         if (job.inspect && reply is Map) row = jsonEncode(reply);
-      } on LinkDown {
-        status = core.PairReplayStatus.offline;
-      } on PhoneError {
-        status = core.PairReplayStatus.refused;
-      } catch (_) {
-        await link.running.pairReplayAbort(job.token);
-        rethrow;
+      } catch (error) {
+        final failure = core.pairReplayError(phase: phase, offline: error is LinkDown, refused: error is PhoneError);
+        if (failure == null) {
+          await link.running.pairReplayAbort(job.token);
+          rethrow;
+        }
+        status = failure;
       }
       final next = await link.running.pairReplayNext(token: job.token, status: status, row: row);
       if (next == null) return;

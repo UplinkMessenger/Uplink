@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' show pairTimers;
 
 /// AppKit asks Flutter before terminating, including after the last window
 /// closes. Keep the engine alive while TDLib finishes its last receive and
 /// the desktop store commits pending changes. Repeated Quit requests join it.
 class MacQuit {
-  MacQuit(this.tasks, {this.deadline = const Duration(seconds: 5)});
+  MacQuit(this.tasks, {Duration? deadline}) : deadline = deadline ?? Duration(milliseconds: pairTimers().quit);
   final List<Future<void> Function()> tasks;
   final Duration deadline;
   Future<AppExitResponse>? _pending;

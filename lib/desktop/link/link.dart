@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 
 import '../../analytics/analytics.dart';
 import '../../app_core.dart';
@@ -79,10 +78,9 @@ abstract class LinkStore {
 
 /// A pairing while it is being made: the QR code is on the screen, then the six digits, then it is done.
 class PairingAttempt {
-  PairingAttempt({required this.offer, required this.keyPair}) : started = DateTime.now();
-  /// What the QR code says, and the key pair whose public half is in it.
+  PairingAttempt({required this.offer}) : started = DateTime.now();
+  /// What the QR code says. The private key stays in the core.
   final DeskOffer offer;
-  final NetKeys keyPair;
   final DateTime started;
 
   /// showing (the QR code, waiting for the phone), code (both show six digits), done, failed.
@@ -219,6 +217,7 @@ class PhoneLink extends ChangeNotifier {
   /// from an earlier pairing can never overwrite a clear or a newer pairing.
   Future<void> _storeOp = Future.value();
   int _pairingGen = 0;
+  int _offerGen = 0;
 
   /// The most recent persistence error from saving or clearing the pairing, if any.
   Object? lastStoreError;
@@ -278,6 +277,7 @@ class PhoneLink extends ChangeNotifier {
     _relay = null;
     session?.close();
     relay?.close();
+    if (attempt case final a?) unawaited(_running?.pairDiscardOffer(a.offer.text));
     unawaited(_ownCore?.end());
     events.close();
     connected.close();
@@ -398,7 +398,7 @@ class PhoneLink extends ChangeNotifier {
     final session = LinkSession(transport, running, _paired);
     final a = attempt;
     if (_pairing) {
-      await session.open(own: a!.keyPair.scalar, offer: a.offer.text, mode: a.mode, name: name, app: app, timeout: helloTimeout);
+      await session.open(offer: a!.offer.text, mode: a.mode, name: name, app: app, timeout: helloTimeout);
     } else {
       final p = phone!;
       final gen = _pairingGen;
@@ -594,7 +594,7 @@ class PhoneLink extends ChangeNotifier {
 
   /// Asks the paired phone for [method]. Throws [LinkDown] when it is not connected, [PhoneError] with its words
   /// when it would not.
-  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) {
+  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration? timeout]) {
     final session = _session;
     if (!_client.request || session == null) return Future.error(const LinkDown());
     return session.request(method, args, timeout);
@@ -603,13 +603,19 @@ class PhoneLink extends ChangeNotifier {
   // --- pairing ----------------------------------------------------------------------------------------------------------
 
   /// Starts a pairing: what the QR code shows is in what it returns. The phone is then looked for, by [mode].
-  PairingAttempt beginPairing({required String mode, required String relay}) {
+  Future<PairingAttempt?> beginPairing({required String mode, required String relay}) async {
+    if (_disposed) return null;
+    final generation = ++_offerGen;
     _session?.close();
-    final keyPair = NetKeys.generate();
-    final a = PairingAttempt(
-      offer: DeskOffer(key: keyPair.public, secret: NetCrypto.randomBytes(16), name: name, mode: core.pairOfferMode(mode, relay), relay: relay.trim()),
-      keyPair: keyPair,
-    );
+    final device = running;
+    final shown = await device.pairDesktopOffer(name: name, how: mode, relay: relay);
+    if (shown == null) throw const FormatException('Invalid pairing mode');
+    final offer = DeskOffer(key: shown.key, secret: shown.secret, name: shown.name, mode: shown.mode, relay: shown.relay);
+    if (_disposed || generation != _offerGen) {
+      if (!_disposed || _ownCore == null) await device.pairDiscardOffer(offer.text);
+      return null;
+    }
+    final a = PairingAttempt(offer: offer);
     attempt = a;
     _backoff = core.pairBackoff(_backoff, false);
     _changed();
@@ -627,6 +633,7 @@ class PhoneLink extends ChangeNotifier {
 
   /// Gives the pairing up from here: the phone is told where it is already showing the digits.
   Future<void> cancelPairing() {
+    _offerGen++;
     final a = attempt;
     if (a == null) return Future.value();
     return _release(core.pairCancelOrder(a.phase), _session);
@@ -635,6 +642,9 @@ class PhoneLink extends ChangeNotifier {
   /// The wizard has shown how the pairing ended.
   void pairingShown() {
     if (_client.finished) {
+      // A successful pairing is still finishing its durable write. The
+      // core retires that offer as part of acknowledging the save.
+      if (attempt case final a? when a.phase == 'failed') unawaited(_running?.pairDiscardOffer(a.offer.text));
       attempt = null;
       _changed();
     }
@@ -750,13 +760,14 @@ class PhoneLink extends ChangeNotifier {
   /// still live must be rechecked after the preceding write.
   Future<void> _release(List<core.PairReleaseOp> steps, LinkSession? session, {PairedPhone? paired, RelaySocket? relay}) async {
     final closing = <Future<void>>[];
+    final shown = attempt;
     for (final step in steps) {
       switch (step) {
         case core.PairReleaseOp.cancel:
           await session?.event('cancel');
         case core.PairReleaseOp.dropOffer:
-          await _running?.pairCancel();
-          attempt = null;
+          if (shown != null) await _running?.pairDiscardOffer(shown.offer.text);
+          if (identical(attempt, shown)) attempt = null;
         case core.PairReleaseOp.close:
           await session?.close();
         case core.PairReleaseOp.notify:

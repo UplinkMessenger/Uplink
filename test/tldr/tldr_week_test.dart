@@ -14,8 +14,21 @@ import 'package:ghost_messaging/ai/summary_sync.dart';
 import '../ai/summary_storage.dart';
 import 'package:ghost_messaging/tldr/dashboard.dart';
 
+import '../inbox/human_check_test.dart' show GateNet;
 import '../inbox/inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import '../support/list_harness.dart' show ListPhone;
+
+class _OpeningNetwork extends GateNet {
+  _OpeningNetwork() : super('signal');
+  final opened = Completer<void>();
+  final feed = Completer<List<InboxMessage>>();
+
+  @override
+  Future<List<InboxMessage>> heldMessages(String chatId, {int? newest}) {
+    if (!opened.isCompleted) opened.complete();
+    return feed.future;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -232,6 +245,25 @@ void main() {
     discord.setSynced('100', false);
     expect(week.chats, isEmpty);
     expect(f.ops, isNot(contains('read')));
+  });
+
+  test('stopping while a local feed opens prevents a later network history request', () async {
+    var loads = 0;
+    final network = _OpeningNetwork()
+      ..listStore = app
+      ..loading = () => loads++;
+    addTearDown(network.dispose);
+    network.set([InboxChat(network: network.id, id: 'chat', title: 'Friends', group: true, date: now)]);
+    Inbox.instance = Inbox.of([network]);
+    final run = week.scan();
+    await network.opened.future.timeout(const Duration(seconds: 5));
+    week.stop();
+    network.feed.complete([]);
+    await run;
+    expect(loads, 0);
+    expect(week.chats, isEmpty);
+    expect(week.stopped, isTrue);
+    expect(week.running, isFalse);
   });
 
   test('switching off summaries invalidates in-flight work', () async {

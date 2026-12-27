@@ -62,6 +62,7 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
     final call = (await own.chats.seat.running.pairDeskCall(method, jsonEncode({
       for (final key in const ['thread', 'address', 'addresses', 'threads', 'archived', 'offset'])
         if (a.containsKey(key)) key: a[key],
+      if (method == 'deleteMessage') 'id': a['id'],
     })))!;
     Object? result;
     for (final step in call.steps) {

@@ -1,4 +1,4 @@
-import 'package:uplink_core/uplink_core.dart' show WakeClock, WakeLink, wakeLook;
+import 'package:uplink_core/uplink_core.dart' show WakeClock, WakeLink, pairTimers, wakeLook;
 import 'package:uplink_routes/carrier.dart';
 
 /// Sees that this computer slept, by its clock having run on while no timer of the app's did, and has the app come back
@@ -10,7 +10,9 @@ import 'package:uplink_routes/carrier.dart';
 /// [look] is called every [every] and as the window is shown again. On time it does nothing, however often; a clock set
 /// back is passed over.
 class WakeWatch {
-  WakeWatch({required this.resume, required this.hub, this.every = const Duration(seconds: 10), DateTime Function()? now}) : _now = now ?? DateTime.now;
+  WakeWatch({required this.resume, required this.hub, Duration? every, DateTime Function()? now})
+      : every = every ?? Duration(milliseconds: pairTimers().wake),
+        _now = now ?? DateTime.now;
 
   /// Has the app come back after this long.
   final void Function(Duration away) resume;
@@ -21,14 +23,6 @@ class WakeWatch {
   /// How often [look] comes while the computer is awake.
   final Duration every;
   final DateTime Function() _now;
-
-  /// How late a look comes where the computer slept: what a connection may be away for before it is asked whether it is
-  /// there (HubCarrier.nudge).
-  static const late = Duration(seconds: 45);
-
-  /// For how many looks after it woke a connection that is down is dialled at each. The network is often not back yet
-  /// as a computer wakes, and each dial that fails puts the next further off.
-  static const looksAfter = 6;
 
   WakeClock? _clock;
 

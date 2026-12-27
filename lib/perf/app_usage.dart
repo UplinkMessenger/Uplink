@@ -293,7 +293,7 @@ class AppUsage extends ChangeNotifier {
 
   void _say(DateTime at, String what) {
     log.add('${_clock(at)}  $what');
-    if (log.length > logMost) log.removeRange(0, log.length - logMost);
+    log.removeRange(0, core.usageLogDrop(log.length));
   }
 
   /// The log as words to copy: what it is of, when it began, how many spikes, then every line.

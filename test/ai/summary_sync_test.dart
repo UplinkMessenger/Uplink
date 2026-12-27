@@ -209,6 +209,64 @@ void main() {
     expect(phone.lookup(SummaryKind.tldr, '$lines edited'), isNull);
   });
 
+  test('a released desktop outbox survives an offline upgrade and keeps the offer time', () async {
+    sender.dispose();
+    final storage = await summaryStorage();
+    final at = DateTime.now().millisecondsSinceEpoch - 120000;
+    final row = ['tldr', 'ba' * 32, 'Meet at five.', 'system', at];
+    desk.setFlag(SummarySync.sendKey, true);
+    desk.keep('summary_outbox_account', jsonEncode({'rows': [row]}));
+    desk.keep('summary_outbox_other', 'other account');
+    online = false;
+    sender = SummarySync(desktop: true, account: () => owner, host: storage, send: (packet) async {
+      if (online) packets.add(packet);
+      return online;
+    })..start(desk);
+    await sender.flush();
+    expect(packets, isEmpty);
+    expect(desk.choice('summary_outbox_account', ''), isEmpty);
+    expect(desk.choice('summary_outbox_other', ''), 'other account');
+    sender.stop();
+    online = true;
+    sender.start(desk);
+    await sender.flush();
+    expect(packets.single.body, {'v': 1, 'rows': [row]});
+    sender.stop();
+    sender.start(desk);
+    await sender.flush();
+    expect(packets, hasLength(1));
+  });
+
+  test('a thrown send keeps the same batch available for a retry', () async {
+    sender.dispose();
+    var attempts = 0;
+    sender = SummarySync(desktop: true, account: () => owner, send: (packet) {
+      packets.add(packet);
+      if (++attempts == 1) throw StateError('disconnected');
+      if (attempts == 2) return Future<bool>.error(StateError('offline'));
+      return Future.value(true);
+    })..start(desk);
+    desk.setFlag(SummarySync.sendKey, true);
+    sender.publish(map, lines, text);
+    for (var i = 0; i < 4; ++i) {
+      await sender.flush();
+    }
+    expect(packets, hasLength(3));
+    expect(packets[1].body, packets.first.body);
+    expect(packets.last.body, packets.first.body);
+  });
+
+  test('a queued map section stays off after map sharing is turned off and back on', () async {
+    desk.setFlag(SummarySync.sendKey, true);
+    sender.publish(map, lines, text);
+    await sender.settled;
+    desk.setFlag('chat_map_summaries', false);
+    await sender.settled;
+    desk.setFlag('chat_map_summaries', true);
+    await sender.flush();
+    expect(packets, isEmpty);
+  });
+
   test('opt-in, retries across restart, deduplication, account checks and receiver controls', () async {
     // Use separate, persisted cores for the simulated desktop and phone.
     sender.dispose();

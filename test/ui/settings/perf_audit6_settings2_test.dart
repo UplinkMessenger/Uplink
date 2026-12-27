@@ -173,7 +173,7 @@ class _Link extends PhoneLink {
   Future<void> look() async {}
 
   @override
-  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) async {
+  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration? timeout]) async {
     asked.add(method);
     return switch (method) {
       'caps' => caps,

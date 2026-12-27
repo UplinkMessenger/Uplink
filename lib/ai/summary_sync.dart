@@ -194,6 +194,8 @@ class SummarySync extends ChangeNotifier {
     if (connection == core.RecapConnection.choose) {
       _mailbox = mailbox;
       _config = config;
+      final outbox = mailbox.outbox;
+      if (mailbox.forget && outbox != null && app?.choice(outbox, '') != '') app?.keep(outbox, '');
       unawaited(_seat!.running.recapChoose(_session, config));
       return;
     }
@@ -204,15 +206,16 @@ class SummarySync extends ChangeNotifier {
     _own = host == null && (app == null || !identical(this, _instance));
     final seat = _seat = host ?? (_own ? AppCore(now: () => clock.now()) : AppCore.of(app!));
     seat.recaps = this;
-    final old = mailbox.inbox;
-    var inbox = old == null ? '' : app?.choice(old, '') ?? '';
+    final old = mailbox.inbox ?? mailbox.outbox;
     seat.running.add(_part = core.CorePart(begin: (running) {
       _cancel();
       final session = _session = ++_next;
-      unawaited(running.recapOpen(session: session, owner: owner ?? '', desktop: desktop, config: _config!, inbox: inbox).then((_) {
-        if (session == _session && _current && old != null && inbox.isNotEmpty) {
-          app?.keep(old, '');
-          inbox = '';
+      final prior = old == null ? '' : app?.choice(old, '') ?? '';
+      unawaited(running.recapOpen(session: session, owner: owner ?? '', desktop: desktop, config: _config!, inbox: prior).then((remaining) {
+        // Only replace the exact payload that was imported. A newer session
+        // or a concurrent opt-out may already have changed this entry.
+        if (session == _session && _current && old != null && remaining != prior && app?.choice(old, '') == prior) {
+          app?.keep(old, remaining);
         }
       }).catchError((_) {}));
     }));
@@ -266,7 +269,6 @@ class SummarySync extends ChangeNotifier {
   void save(SummaryKind kind, String name, String? text) {
     if (text == null || text.isEmpty) return;
     _refresh();
-    if (_rows[name]?.answer == text) return;
     unawaited(_seat!.running.recapSave(session: _session, kind: kind.name, name: name, answer: text));
   }
 
@@ -284,7 +286,9 @@ class SummarySync extends ChangeNotifier {
   Future<bool> send(int session, String body) async {
     if (session != _session || !sending) return false;
     final packet = Envelope(kind: _kind, body: jsonDecode(body) as Map<String, Object?>, ack: false);
-    return await (_sending = _send(packet));
+    // The transport may throw before or after returning its future. Both
+    // mean the batch is still pending, including when flush awaits it.
+    return await (_sending = Future.sync(() => _send(packet)).catchError((_) => false));
   }
 
   void heard(Received packet) {

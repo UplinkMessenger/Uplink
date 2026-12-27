@@ -454,14 +454,13 @@ class Analytics {
     _timer?.cancel();
     _timer = null;
     _due = null;
-    if (_clock.sending || _queue.isEmpty) return;
-    final generation = _clock.generation;
     core.UsageFlight? sent;
     var status = 200;
-    while (_clock.generation == generation) {
+    while (true) {
       final next = core.usageSend(
         clock: _clock, waiting: _waiting, sent: sent, status: status, now: now().millisecondsSinceEpoch, enabled: enabled,
       );
+      if (next == null) return;
       _clock = next.clock;
       _queue..clear()..addAll(next.waiting);
       for (final entry in (jsonDecode(next.acknowledgements) as Map).entries) {

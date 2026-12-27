@@ -92,7 +92,9 @@ class TldrWeek extends ChangeNotifier {
   String _blockList() => Buddies.instance.blocked.map((b) => b.id).join(',');
   (String?, int?, Set<String>, Set<String>, Set<String>) _identity(InboxNetwork n) =>
       (n.account, n is AccountHelper ? n.accessEpoch : null, n.localList('blocked'), n.localList('deleted'), n.localList('archived'));
-  bool _active(int run) => !_disposed && run == _generation && Summaries.chosen(app);
+  core.RecapWeekCheck _check(int run, {bool desktop = false}) => core.recapWeekCheck(
+    disposed: _disposed, current: run == _generation, enabled: !_disposed && Summaries.chosen(app), desktop: desktop,
+  );
   void _invalidate() {
     if (_disposed) return;
     _watch(false);
@@ -185,7 +187,7 @@ class TldrWeek extends ChangeNotifier {
     model = '';
     notifyListeners();
     if (!running || run != _generation) return;
-    bool active() => _active(run);
+    bool active() => _check(run).active;
     try {
       if (Qwen.deviceRunsIt) await Qwen.instance.look();
       if (!active()) return;
@@ -227,6 +229,7 @@ class TldrWeek extends ChangeNotifier {
           ? 'Qwen 3.5 · 27B · Ollama'
           : Qwen.instance.summaryModel?.label ?? (available ? LocalAi.providerName : 'Desktop summaries'.t);
       notifyListeners();
+      final reads = core.recapWeekReads(refresh, available);
       final snapshot = chats.toList();
       final jobs = core.recapWeekJobs([
         for (final chat in snapshot) [for (final batch in chat.batches) batch.worthSummarizing],
@@ -247,9 +250,9 @@ class TldrWeek extends ChangeNotifier {
         ].join(' · ');
         final sync = SummarySync.instance;
         final digest = SummarySync.key(SummaryKind.tldr, batch.input);
-        final remote = sync.byKey(SummaryKind.tldr, digest);
+        final remote = reads.desktop ? sync.byKey(SummaryKind.tldr, digest) : null;
         final cache = TldrCache(app, '${chat.card.key}:$digest', digest, week: true);
-        final saved = cache.read();
+        final saved = reads.cacheIfMissing && remote == null ? cache.read() : null;
         final source = core.recapWeekAnswer(refresh: refresh, available: available, failed: Qwen.instance.summaryFailure != null,
             remote: remote != null, saved: saved != null, answered: batch.summary != null);
         switch (source) {
@@ -268,8 +271,9 @@ class TldrWeek extends ChangeNotifier {
             notifyListeners();
             final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr,
                 refresh: refresh, task: ProfileTask.week, wanted: active);
-            if (!active()) return;
-            if (!batch.desktop) {
+            final completion = _check(run, desktop: batch.desktop);
+            if (!completion.active) return;
+            if (completion.publish) {
               batch.summary = answer;
               cache.save(answer);
               sync.publish(SummaryKind.tldr, batch.input, answer);
@@ -286,7 +290,7 @@ class TldrWeek extends ChangeNotifier {
     } catch (_) {
       if (active()) gaps.add(current.isEmpty ? 'Weekly history'.t : current);
     } finally {
-      if (!_disposed && run == _generation) {
+      if (_check(run).finish) {
         _advance(core.RecapScanEvent.finish);
         current = '';
         notifyListeners();
@@ -336,7 +340,7 @@ class _WeekSources {
       for (final i in group.rows) {
         final m = messages[i];
         final at = DateTime.fromMillisecondsSinceEpoch(m.at);
-        final text = TldrDay._line(MessageFormat.plain(m.summary));
+        final text = core.recapPlain(m.summary);
         if (text.isEmpty) continue;
         lines.add((
           who: m.from == me
@@ -393,6 +397,7 @@ class _WeekSources {
         gap('Phone messages'.t);
         return;
       }
+      if (!active()) return;
       final plan = TldrDay._phonePage(page, from, seen, offset, weekly: true);
       seen = plan.seen;
       for (final index in plan.read) {
@@ -527,7 +532,19 @@ class _WeekSources {
       final workspace = locations[c.id] ?? ws?.workspaceOf(c.id)?.name;
       final place = workspace ?? (c.group ? 'Group'.t : 'Direct message'.t);
       final label = '${n.name} · $place · ${c.title}';
-      final held = await n.shownOnceHeld(c.id);
+      // A cold chat may wait for its local feed. Recheck access before
+      // requesting network history, even when its local read failed.
+      List<InboxMessage> held;
+      try {
+        held = await n.shownOnceHeld(c.id);
+      } catch (_) {
+        if (!active()) return;
+        if (!allowed(c)) continue;
+        gap(label);
+        held = n.shownMessages(c.id);
+      }
+      if (!active()) return;
+      if (!allowed(c)) continue;
       final fetch = core.recapFetch(network: helper?.id ?? '', chat: c.id, last: c.date.microsecondsSinceEpoch,
           from: from.microsecondsSinceEpoch, until: until.microsecondsSinceEpoch, roots: roots[c.id]?.toList() ?? const [],
           held: [for (final m in held) (
@@ -535,6 +552,7 @@ class _WeekSources {
           )]);
       if (!fetch.ask) continue;
       check(label);
+      if (!active()) return;
       var messages = [...held];
       try {
         if (helper != null) {

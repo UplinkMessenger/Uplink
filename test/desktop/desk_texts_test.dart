@@ -111,6 +111,16 @@ void main() {
     expect(own.chats.ownsThread(notes!), isFalse, reason: 'and the computer\'s own deleted here');
   });
 
+  test('deleteMessage checks the stored row when no thread is supplied', () async {
+    final id = await own.chats.textOut('@ann', 'Kept here');
+    await calls.invokeMethod('deleteMessage', {'id': id, 'address': '+15550100'});
+    expect(phone.asked, isEmpty, reason: 'the row was on this computer despite its stale address');
+
+    await calls.invokeMethod('deleteMessage', {'id': id, 'address': '@ann'});
+    await calls.invokeMethod('deleteMessage', {'id': 70});
+    expect(phone.asked, ['deleteMessage', 'deleteMessage'], reason: 'the deleted row no longer belongs to this computer');
+  });
+
   test('what only the phone does is asked of it; where it stands says texts are here', () async {
     expect(await calls.invokeMethod<Map>('update'), {'phase': 'idle'});
     await calls.invokeMethod('ownNumber');

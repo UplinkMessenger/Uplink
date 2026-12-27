@@ -15,6 +15,28 @@ import 'package:uplink_plugin_kit/sdk.dart' show starterTool, starterBoard, star
 
 import '../support/test_plugins.dart';
 
+final class _ReadCopies extends IOOverrides {
+  final folders = <String>[];
+
+  @override
+  File createFile(String path) {
+    final file = super.createFile(path);
+    if (path.endsWith('package.ghostplugin')) {
+      final names = file.uri.pathSegments;
+      folders.add(names[names.length - 2]);
+    }
+    return file;
+  }
+}
+
+final class _InterruptedApproval extends IOOverrides {
+  @override
+  File createFile(String path) {
+    if (path.endsWith('approval.json.tmp')) throw StateError('Write interrupted');
+    return super.createFile(path);
+  }
+}
+
 /// The packs on this device (lib/plugins/pack/installed.dart): installing a reviewed pack and every way it is
 /// refused, in order; each load checking them all again;
 /// pauses kept; plugins in development, by developer mode, their copies, links and consent; removing; withdrawals and
@@ -170,6 +192,26 @@ void main() {
   });
 
   group('installReviewed', () {
+    test('an interrupted write rolls back only a new version and releases the installer', () async {
+      final (bytes, approval) = await reviewed(billsAt());
+      final dir = Directory('${root.path}/store/bills/1.0.0');
+      Future<PackOutcome> stop() => IOOverrides.runWithIOOverrides(
+        () => installed.installReviewed(bytes, approval),
+        _InterruptedApproval(),
+      );
+
+      expect((await stop()).code, 'io');
+      expect(dir.existsSync(), isFalse);
+      expect(installed.storeOf('bills'), isNull);
+      expect(running('xbills'), isFalse);
+      expect((await installed.installReviewed(bytes, approval)).ok, isTrue);
+
+      expect((await stop()).code, 'io');
+      expect(File('${dir.path}/approval.json').existsSync(), isTrue);
+      expect(running('xbills'), isTrue);
+      expect((await installed.installReviewed(bytes, approval)).ok, isTrue);
+    });
+
     test('writes the files and the indexes, raises the floor, and puts it in the registry, on', () async {
       final (bytes, approval) = await reviewed(billsAt());
       final outcome = await installed.installReviewed(bytes, approval, listing: const {'listedAt': 1763000000000});
@@ -436,6 +478,16 @@ void main() {
       await again.load(app, appVersion: '0.10.1');
       return again;
     }
+
+    test('checks only pack folders, newest version first, before opening any files', () async {
+      for (final folder in ['store/github/9.0.0', 'dev/Upper', 'store/bills/backup', 'store/bills/1.2.1', 'store/bills/1.10.0']) {
+        Directory('${root.path}/$folder').createSync(recursive: true);
+      }
+      final reads = _ReadCopies();
+      final again = await IOOverrides.runWithIOOverrides(() => reload(), reads);
+      expect(reads.folders, ['1.10.0', '1.2.1']);
+      expect(again.storeOf('bills')!.version, '1.10.0');
+    });
 
     test('as it was: running, on', () async {
       await installBills();

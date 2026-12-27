@@ -16,6 +16,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/perf/memory_policy.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_relay/relay.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 
 import '../support/fake_phone.dart';
 
@@ -83,7 +84,7 @@ void main() {
   /// and "They match" on both.
   Future<void> pair(PhoneLink link, String mode, {String? phoneMode}) async {
     await link.start();
-    final attempt = link.beginPairing(mode: mode, relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: mode, relay: relayUrl))!;
     expect(attempt.phase, 'showing');
     phone.scan(attempt.offer.text, mode: phoneMode);
     if (mode != 'local') await phone.joinPairingRelay();
@@ -1002,10 +1003,29 @@ void main() {
     expect(again.online, isFalse);
   });
 
+  test('cancelling or replacing a pending offer cannot display it later', () async {
+    final link = mac(MemoryStore(), local: false);
+    final pending = link.beginPairing(mode: 'local', relay: '');
+    await link.cancelPairing();
+    expect(await pending, isNull);
+    expect(link.attempt, isNull);
+    expect(await link.running.pairPending(), isNull);
+
+    final old = link.beginPairing(mode: 'local', relay: '');
+    final fresh = link.beginPairing(mode: 'both', relay: '   ');
+    expect(await old, isNull);
+    final next = (await fresh)!;
+    expect(next.offer.mode, 'local');
+    expect(link.attempt, same(next));
+    expect(await link.running.pairPending(), isNotNull);
+    await link.cancelPairing();
+    expect(await link.running.pairPending(), isNull);
+  });
+
   test('a phone that scanned another code, or none, is not paired with', () async {
     final link = mac(MemoryStore());
     await link.start();
-    final attempt = link.beginPairing(mode: 'local', relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: 'local', relay: relayUrl))!;
     // The phone is listening and has scanned nothing: it knows no such pairing.
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(attempt.phase, 'showing');
@@ -1013,7 +1033,7 @@ void main() {
     // Another Mac's code.
     final other = PhoneLink(store: MemoryStore(), name: 'Another Mac');
     links.add(other);
-    phone.scan(other.beginPairing(mode: 'local', relay: '').offer.text);
+    phone.scan((await other.beginPairing(mode: 'local', relay: ''))!.offer.text);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(attempt.phase, 'showing');
     expect(link.phone, isNull);
@@ -1030,7 +1050,7 @@ void main() {
     var dialedPaired = 0;
 
     await link.start();
-    final attempt = link.beginPairing(mode: 'both', relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: 'both', relay: relayUrl))!;
     phone.scan(attempt.offer.text);
     await phone.joinPairingRelay();
     await until(() => attempt.phase == 'code', what: 'the two never met');
@@ -1116,7 +1136,7 @@ void main() {
     final pairedDialStarted = Completer<void>();
     final releasePairedDial = Completer<void>();
     await link.start();
-    final firstAttempt = link.beginPairing(mode: 'both', relay: relayUrl);
+    final firstAttempt = (await link.beginPairing(mode: 'both', relay: relayUrl))!;
     phone.scan(firstAttempt.offer.text);
     await phone.joinPairingRelay();
     await until(() => firstAttempt.phase == 'code');
@@ -1170,7 +1190,7 @@ void main() {
     await until(() => !second.online, what: 'Mac never closed forgotten session');
 
     // Pair anew while the old save + stale clear are still pending on the store queue.
-    final nextAttempt = second.beginPairing(mode: 'local', relay: relayUrl);
+    final nextAttempt = (await second.beginPairing(mode: 'local', relay: relayUrl))!;
     phone.scan(nextAttempt.offer.text);
     await until(() => nextAttempt.phase == 'code', what: 're-pairing never met');
     second.confirmPairing();
@@ -1219,7 +1239,7 @@ void main() {
   test('the phone saying the digits differ ends the pairing on the Mac', () async {
     final link = mac(MemoryStore());
     await link.start();
-    final attempt = link.beginPairing(mode: 'local', relay: relayUrl);
+    final attempt = (await link.beginPairing(mode: 'local', relay: relayUrl))!;
     phone.scan(attempt.offer.text);
     await until(() => attempt.phase == 'code');
     link.confirmPairing();

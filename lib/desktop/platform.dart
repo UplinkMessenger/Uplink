@@ -230,7 +230,8 @@ class MacPlatform {
   // --- the message field's own (macos/Runner/DeskChannels.swift, DeskSound.swift) --------------------------------
 
   /// The Mac's panel for choosing pictures: the paths chosen, none where it was put away.
-  static Future<List<String>> pickPictures({int most = 5}) async {
+  static Future<List<String>> pickPictures({int? most}) async {
+    most ??= core.pairDeskDefaults().pictures;
     // Linux: the desktop's own chooser (lib/desktop/linux_dialogs.dart).
     if (PlatformInfo.isLinux) return linuxPick(most: most, pictures: true);
     try {

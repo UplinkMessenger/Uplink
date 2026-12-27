@@ -313,7 +313,7 @@ class _Link extends PhoneLink {
   @override
   bool get online => true;
   @override
-  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) async => switch (method) {
+  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration? timeout]) async => switch (method) {
         'conversationsPage' => {'items': texts.conversations, 'next': null},
         'messages' => texts.texts[args!['thread']] ?? const [],
         _ => null,

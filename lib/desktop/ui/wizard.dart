@@ -97,15 +97,18 @@ class _PairWizardState extends State<PairWizard> {
       final prefs = await scope.store.prefs();
       if (!mounted) return;
       await scope.store.savePrefs({...prefs, 'relay': choice.relay, 'mode': choice.mode});
+      // The page or the address may have changed during either operation.
+      if (!mounted || choice != _choice) return;
+      final shown = await scope.link.beginPairing(mode: choice.via, relay: choice.relay);
+      if ((!mounted || choice != _choice) && shown != null && identical(scope.link.attempt, shown)) {
+        await scope.link.cancelPairing();
+      }
     } catch (_) {
       if (mounted) toast(context, "Couldn't save pairing settings. Try again.", tone: GlacierToastTone.danger);
       return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-    // A slow write can finish after the page was closed or the address changed.
-    if (!mounted || choice != _choice) return;
-    scope.link.beginPairing(mode: choice.via, relay: choice.relay);
   }
 
   @override
