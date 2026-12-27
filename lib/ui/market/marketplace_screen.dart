@@ -2,6 +2,7 @@
 /// Submission and review still go through their role-gated routes.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -68,17 +69,18 @@ const String _admin = 'Admin';
 
 /// Whether the section [id] is offered now, as the app's choices and this device stand ([current]: the section whose
 /// page is open, which an emptied Updates page stays for). On an iPhone no author tools are offered (SPEC G.5).
-bool marketOffered(String id, AppState app, {String? current}) => switch (id) {
-      'discover' || 'added' => true,
-      'updates' => MarketState.instance.updates.isNotEmpty || current == 'updates',
-      'submit' || 'mine' => !marketOnIphone,
-      'dev' => app.flag('dev_mode', fallback: false) && InstalledPlugins.instance.devAllowed && !marketOnIphone,
-      'review' => !marketOnIphone && adminOfferedFor(app) && MarketState.instance.api.signer != null,
-      _ => false,
-    };
+List<String> _tabs(AppState app, String? current) => core.pluginTabs(
+  updates: MarketState.instance.updates.isNotEmpty, readingUpdates: current == 'updates',
+  storeAllowed: !marketOnIphone, devMode: app.flag('dev_mode', fallback: false),
+  devAllowed: InstalledPlugins.instance.devAllowed, admin: !marketOnIphone && adminOfferedFor(app),
+  signer: MarketState.instance.api.signer != null,
+);
 
-/// The sections offered now, in order.
-List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (final s in marketSections) if (marketOffered(s.id, app, current: current)) s];
+bool marketOffered(String id, AppState app, {String? current}) => _tabs(app, current).contains(id);
+
+List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [
+  for (final id in _tabs(app, current)) marketSections.firstWhere((s) => s.id == id),
+];
 
 /// A section's second line, and whether it is something to act on (My submissions' changes asked for).
 ({String text, bool danger}) marketSummary(String id, AppState app) {

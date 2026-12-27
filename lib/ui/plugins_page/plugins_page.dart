@@ -56,7 +56,7 @@ import '../shell/shell.dart' show AppShell;
 
 /// The plugins featured at the head of the page, in this order, those the app has. The App Store build has no texts
 /// for Codes and Spam to read (lib/store_build.dart), so it features what calls and circles have.
-List<String> get featuredPlugins => StoreBuild.on ? const ['watch', 'soundboard', 'captions'] : const ['humancheck', 'voicechanger', 'discordcloner'];
+List<String> get featuredPlugins => core.pluginFeatured(StoreBuild.on);
 
 /// From this wide, a plugin's page stands beside the shelves rather than over them.
 const double pluginsWide = 720;
@@ -78,6 +78,7 @@ const String _store = 'store';
 const String _dev = 'dev';
 
 typedef _Results = ({
+  core.PluginShelves shelves, List<GhostPlugin> all,
   List<GhostPlugin> every, List<GhostPlugin> found, String? shelf,
   List<GhostPlugin> fromDevelopers, List<GhostPlugin> inDevelopment, List<GhostPlugin> circled,
 });
@@ -192,14 +193,42 @@ class _PluginsPageState extends State<PluginsPage> {
   List<GhostPlugin> _every() => widget.market == null ? _registry.plugins.toList() : marketPlugins(_registry, widget.market);
 
   /// The plugin [id] among all three kinds, a listing only where asked for one or none else has the id.
-  GhostPlugin? _find(String? id, {bool listing = false, List<GhostPlugin>? plugins}) {
-    if (id == null) return null;
-    final all = (plugins ?? _every()).where((p) => p.id == id).toList();
-    return (listing ? all.whereType<ListingPlugin>().firstOrNull : null) ?? all.where((p) => p is! ListingPlugin).firstOrNull ?? all.firstOrNull;
+  GhostPlugin? _find(String? id, {bool listing = false, List<GhostPlugin>? plugins, String? seek}) {
+    if (id == null && seek == null) return null;
+    final every = plugins ?? _every();
+    final position = core.pluginLink(
+      items: [for (final p in every) (
+        id: p.id, listing: p is ListingPlugin, name: p.name, page: p.settingsPage?.label,
+        settings: [if (seek != null) for (final setting in _registry.settingsOf(p)) setting.label],
+      )],
+      id: id, listing: listing, seek: seek,
+    );
+    return position == null ? null : every[position];
   }
 
-  /// Listings and stuck packs are never asked of the registry: a leftover switch must not make a listing read as added.
-  bool _isOn(GhostPlugin p, PluginStore store) => p.circleOnly || p is ListingPlugin || p is StuckPackPlugin ? false : _registry.isOn(p, store);
+  core.ShelfItem _item(GhostPlugin p, PluginStore store) => (
+    id: p.id, area: p.home.area, group: core.PluginGroup.values.byName(p.shelf.name),
+    source: switch (p) {
+      StuckPackPlugin() => core.ShelfSource.stuck,
+      ListingPlugin() => core.ShelfSource.listing,
+      _ when p.source == PluginSource.dev => core.ShelfSource.dev,
+      _ when p.source == PluginSource.reviewed => core.ShelfSource.store,
+      _ => core.ShelfSource.builtIn,
+    },
+    circle: p.scopes.contains(PluginScope.circle), device: p.scopes.contains(PluginScope.device),
+    on: p is! ListingPlugin && p is! StuckPackPlugin && _registry.isOn(p, store),
+  );
+
+  core.ShelfActions _actions(GhostPlugin p) {
+    final network = p is NetworkPlugin ? p.connection : null;
+    final id = packIdOf(p.id);
+    return core.pluginActions(
+      item: _item(p, AppStore(AppState.of(context))), available: p.availableHere,
+      blocked: p is ListingPlugin && listingWhyNot(p) != null, network: p is NetworkPlugin,
+      signedIn: network?.state == InboxState.ready || network?.state == InboxState.signingIn,
+      agreed: p.source != PluginSource.dev || (id != null && InstalledPlugins.instance.mayTurnOnDev(id)),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -210,14 +239,7 @@ class _PluginsPageState extends State<PluginsPage> {
     final seek = SettingsSeek.of(context);
     if (seek == null) return;
     final folded = seek.toLowerCase();
-    final every = _every();
-    bool named(GhostPlugin p) => p.name.toLowerCase() == folded || (p.settingsPage?.label ?? '').toLowerCase() == folded;
-    bool holds(GhostPlugin p) => _registry.settingsOf(p).any((s) => s.label.toLowerCase() == folded);
-    // The plugin the link names, where the hit is one of its own: two plugins share labels ("Signal and Telegram",
-    // "On this phone only"), and a hit in Spam filter's section opened Kinds of text's page, which comes first (review,
-    // 2026-11-20). Only a hit with no plugin of its own (the unlisted plugins section's) is looked for across them all.
-    final asked = _find(widget.open, listing: widget.openListing);
-    final plugin = (asked != null && (named(asked) || holds(asked)) ? asked : null) ?? every.where(named).firstOrNull ?? every.where(holds).firstOrNull;
+    final plugin = _find(widget.open, listing: widget.openListing, seek: seek);
     if (plugin == null) return;
     // Opened as [PluginsPage.open] is: beside the shelves with room, over them on a phone (the first layout).
     _open = plugin.id;
@@ -240,7 +262,9 @@ class _PluginsPageState extends State<PluginsPage> {
   /// Adds [p]: a built-in or a store pack that is off is its switch; a listing asks first; a dev pack asks the first
   /// time, and whenever it can do something new since it was agreed to.
   void _add(GhostPlugin p) {
-    if (p.circleOnly) {
+    final action = _actions(p).add;
+    if (action == core.ShelfAction.none) return;
+    if (action == core.ShelfAction.chooseCircle) {
       const section = CircleSettingsSection.plugins;
       final managed = Circles.instance.all.where((c) => circleSettingsShown(c).contains(section));
       if (managed.isEmpty) return toast(context, 'A circle admin can enable this in Circle settings → Plugins.');
@@ -251,38 +275,36 @@ class _PluginsPageState extends State<PluginsPage> {
       ]);
       return;
     }
-    if (p is NetworkPlugin && (p.connection?.enabled ?? false)) return _openPlugin(p);
+    if (action == core.ShelfAction.open) return _openPlugin(p);
     final store = AppStore(AppState.of(context));
-    if (p is ListingPlugin) return unawaited(addListing(context, p, market: widget.market));
-    if (p.source == PluginSource.dev) return unawaited(switchOnDev(context, p, _registry, store));
+    if (action == core.ShelfAction.install) return unawaited(addListing(context, p as ListingPlugin, market: widget.market));
+    if (action == core.ShelfAction.agreeDev) return unawaited(switchOnDev(context, p, _registry, store));
     _registry.setOn(p, store, true);
   }
 
-  /// Add on a card, or null where it can't be pressed: a stuck pack, or a listing this device can't take.
-  VoidCallback? _addOf(GhostPlugin p) {
-    if (p is StuckPackPlugin || !p.availableHere) return null;
-    if (p is ListingPlugin && listingWhyNot(p) != null) return null;
-    return () => _add(p);
-  }
+  VoidCallback? _addOf(GhostPlugin p) => _actions(p).add == core.ShelfAction.none ? null : () => _add(p);
 
   /// [p]'s switch from its page: a store pack's Remove asks and deletes it, a dev pack's Remove only switches it off
   /// (deleting it is Settings › Developer's), a built-in's is its switch.
   void _switch(GhostPlugin p, bool on) {
     if (on) return _add(p);
-    if (p is StuckPackPlugin || p.source == PluginSource.reviewed) return unawaited(removeStorePack(context, p));
+    final action = _actions(p).remove;
+    if (action == core.ShelfAction.none) return;
+    if (action == core.ShelfAction.remove) return unawaited(removeStorePack(context, p));
     switchPlugin(context, _registry, p, false);
   }
 
   /// A card held, or pressed with a mouse's other button: its page, Add or Remove as its page has them, and Report
   /// for one from the Marketplace.
   void _cardMenu(GhostPlugin p) {
-    final on = _isOn(p, AppStore(AppState.of(context)));
+    final actions = _actions(p);
+    final on = actions.added;
     final add = _addOf(p);
     showChoices(context, title: p.name, choices: [
       Choice('Open', Lucide.externalLink, () => _openPlugin(p)),
       if (!on && add != null) Choice(p.addLabel, Lucide.plus, add),
       if (on || p is StuckPackPlugin) Choice(p.removeLabel, Lucide.trash2, () => _switch(p, false), danger: true),
-      if (p is ListingPlugin || p.source == PluginSource.reviewed) Choice('Report', Lucide.flag, () => unawaited(reportPlugin(context, p, market: widget.market))),
+      if (actions.report) Choice('Report', Lucide.flag, () => unawaited(reportPlugin(context, p, market: widget.market))),
     ]);
   }
 
@@ -483,37 +505,27 @@ class _PluginsPageState extends State<PluginsPage> {
 
   /// Resolve the shelf and selection from the same set of live listings.
   _Results _results(PluginStore store) {
-    final every = _every();
-    final fromDevelopers = [for (final p in every) if (p.source == PluginSource.reviewed) p];
-    final inDevelopment = [for (final p in every) if (p.source == PluginSource.dev) p];
+    final all = _every();
     final query = _query.trim();
-    final circled = every.where(_forCircles).toList();
-    final shelf = switch (_shelf) {
-      _store when marketOnIphone => null,
-      _dev when widget.head && inDevelopment.isEmpty => null,
-      _circles when circled.isEmpty => null,
-      _ => _shelf,
-    };
-    bool chosen(GhostPlugin p) => switch (shelf) {
-          null => true,
-          _added => _isOn(p, store) || p is StuckPackPlugin,
-          _circles => _forCircles(p),
-          _store => p.source == PluginSource.reviewed,
-          _dev => p.source == PluginSource.dev,
-          final name => p.shelf.name == name,
-        };
-    final there = every.where(chosen);
-    final found = query.isEmpty ? there.toList() : pluginsAnswering(there, query);
-    return (every: every, found: found, shelf: shelf, fromDevelopers: fromDevelopers, inDevelopment: inDevelopment, circled: circled);
+    final shelves = core.pluginShelves(
+      items: [for (final item in all) _item(item, store)],
+      market: widget.market != null, appStore: StoreBuild.on, storeAllowed: !marketOnIphone,
+      head: widget.head, selected: _shelf,
+      matches: query.isEmpty ? null : pluginHits(all, query),
+    );
+    List<GhostPlugin> take(List<int> indices) => [for (final i in indices) all[i]];
+    return (
+      shelves: shelves, all: all, every: take(shelves.every), found: take(shelves.found), shelf: shelves.selected,
+      fromDevelopers: take(shelves.store), inDevelopment: take(shelves.dev), circled: take(shelves.circles),
+    );
   }
 
   List<Widget> _page(BuildContext context, Tokens t, PluginStore store, _Results results, {required bool wide, GhostPlugin? open}) {
-    final (:every, :found, :shelf, :fromDevelopers, :inDevelopment, :circled) = results;
-    final picks = widget.market == null ? const ['translate', 'codes', 'spam'] : featuredPlugins;
-    final featured = [for (final id in picks) ...every.where((p) => p.id == id && p.source == PluginSource.builtIn)];
-    final added = [for (final p in every) if (_isOn(p, store)) p];
-    final stuck = every.whereType<StuckPackPlugin>().toList();
-    final shelves = [for (final s in PluginShelf.values) if (every.any((p) => p.shelf == s)) s];
+    final (:every, :found, :shelf, :fromDevelopers, :inDevelopment, :circled, :all, shelves: shown) = results;
+    List<GhostPlugin> take(List<int> indices) => [for (final i in indices) all[i]];
+    final featured = take(shown.featured);
+    final added = take(shown.added);
+    final shelves = [for (final s in shown.groups) PluginShelf.values.byName(s.name)];
     final query = _query.trim();
     final searching = query.isNotEmpty;
     final m = widget.market;
@@ -525,7 +537,7 @@ class _PluginsPageState extends State<PluginsPage> {
     PluginCard card(GhostPlugin p) => PluginCard(
           plugin: p,
           compact: compact,
-          added: _isOn(p, store),
+          added: added.contains(p),
           onAdd: _addOf(p),
           onOpen: () => _openPlugin(p),
           onMenu: () => _cardMenu(p),
@@ -707,10 +719,10 @@ class _PluginsPageState extends State<PluginsPage> {
     if (catalog) {
       // Only the unfiltered Discover page promotes plugins. Keep each result
       // in one place, with the plugins for circles on a separate shelf.
-      final picks = shelf == null && !searching ? featured.where((p) => !_forCircles(p)).toList() : const <GhostPlugin>[];
-      final community = found.where((p) => p.source == PluginSource.reviewed).toList();
-      final personal = found.where((p) => p.source != PluginSource.reviewed && !_forCircles(p) && !picks.contains(p)).toList();
-      final circles = found.where((p) => p.source != PluginSource.reviewed && _forCircles(p)).toList();
+      final picks = take(shown.picks);
+      final community = take(shown.submitted);
+      final personal = take(shown.personal);
+      final circles = take(shown.forCircles);
       if (picks.isNotEmpty) {
         parts.add(Padding(
           key: const ValueKey('plugins-featured'),
@@ -769,9 +781,8 @@ class _PluginsPageState extends State<PluginsPage> {
       }
       // What is on this device, packs among them, and those that don't run after them with why; then what isn't,
       // listings among them ("More to add" in the Marketplace, where Discover is the whole page's name).
-      final mine = [for (final p in added) if (!_forCircles(p)) p, ...stuck];
-      final global = [for (final p in every) if (!_forCircles(p)) p];
-      final discover = [for (final p in global) if (!_isOn(p, store) && p is! StuckPackPlugin) p];
+      final mine = take(shown.mine);
+      final discover = take(shown.discover);
       if (mine.isNotEmpty) parts.add(shelfOf('Added', mine, key: const ValueKey('plugins-shelf-added')));
       if (discover.isNotEmpty) parts.add(shelfOf(m == null ? 'Discover' : 'More to add', discover, key: const ValueKey('plugins-shelf-discover')));
       if (circled.isNotEmpty) parts.add(circleShelf(circled));
@@ -863,13 +874,16 @@ class _CatalogFilter extends StatelessWidget {
 /// on an iPhone.
 List<GhostPlugin> marketPlugins(PluginRegistry registry, MarketState? market) {
   final here = InstalledPlugins.instance;
+  final listings = market?.listings ?? const <ListingPlugin>[];
+  final shelf = core.pluginOffers(
+    installed: [for (final p in here.store) (id: p.id, developer: p.developer, version: p.version, newerApp: false)],
+    listings: [for (final l in listings) (id: l.pack.id, developer: l.pack.developer, version: l.pack.version, newerApp: l.needsNewerApp)],
+    dev: [for (final d in here.dev) d.id], storeAllowed: here.storeAllowed,
+  );
   return [
     for (final p in registry.plugins) if (!p.home.inSettings) p,
-    for (final p in here.store)
-      if (!p.running) StuckPackPlugin(p),
-    if (market != null && here.storeAllowed)
-      for (final l in market.listings)
-        if (here.devOf(l.pack.id) == null && (here.storeOf(l.pack.id) == null || identical(market.developerChanged(l.pack.id), l))) l,
+    for (final p in here.store) if (!p.running) StuckPackPlugin(p),
+    for (final i in shelf.offered) listings[i],
   ];
 }
 
@@ -885,8 +899,11 @@ void switchPlugin(BuildContext context, PluginRegistry registry, GhostPlugin p, 
 /// tags by the names they are shown by. The Marketplace's own search reads the same.
 List<GhostPlugin> pluginsAnswering(Iterable<GhostPlugin> plugins, String query) {
   final all = plugins.toList();
-  return [for (final at in core.searchWords([for (final p in all) pluginSearchText(p)], query)) all[at]];
+  return [for (final at in pluginHits(all, query)) all[at]];
 }
+
+/// Positions in the supplied list, so the shelf and updates can reuse the same search in one batch.
+List<int> pluginHits(Iterable<GhostPlugin> plugins, String query) => core.searchWords([for (final p in plugins) pluginSearchText(p)], query);
 
 String pluginSearchText(GhostPlugin plugin) => [plugin.name, plugin.tagline, plugin.description, plugin.shelf.label, ...plugin.adds, plugin.settingsPage?.label ?? '', plugin.developer ?? '', for (final l in plugin.labels) packLabels[l] ?? l].join(' ');
 

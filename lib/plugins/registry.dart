@@ -4,6 +4,7 @@
 /// Developer log, so a bad plugin costs its own part and not the list.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -15,7 +16,7 @@ import '../mcp_images/session.dart';
 import '../sms.dart';
 import '../store_build.dart';
 import 'bundled.dart';
-import 'catalog.dart' show FeaturePlacement;
+import 'catalog.dart' show FeaturePlacement, FeaturePages;
 import 'pack/format.dart' show packMayAct;
 import 'pack/pack_plugin.dart' show PackPlugin;
 import 'plugin.dart';
@@ -106,7 +107,7 @@ class _Prefs implements PluginSession {
   void set(String key, String value) {
     if (store.read('$prefix$key') == value) return;
     store.write('$prefix$key', value);
-    if (tunes) store.write(PluginRegistry.tunedKey, '${(int.tryParse(store.read(PluginRegistry.tunedKey) ?? '') ?? 0) + 1}');
+    if (tunes) store.write(PluginRegistry.tunedKey, core.pluginTuned(store.read(PluginRegistry.tunedKey) ?? ''));
   }
 
   @override
@@ -128,12 +129,7 @@ class Filing {
 
   factory Filing.parse(String? raw) {
     if (raw == null || raw.isEmpty) return none;
-    final by = <int, String>{};
-    for (final part in raw.split(',')) {
-      final at = part.indexOf(':');
-      final thread = at < 0 ? null : int.tryParse(part.substring(0, at));
-      if (thread != null) by[thread] = part.substring(at + 1);
-    }
+    final by = {for (final item in core.pluginFiling(raw)) item.thread: item.section};
     return by.isEmpty ? none : Filing._(by);
   }
 
@@ -151,14 +147,6 @@ class Filing {
   /// Every conversation filed by hand, and where: for the phone's side, which hushes the notifications of a conversation
   /// filed in a kind the filter hides (lib/plugins/notify_hush.dart).
   Map<int, String> get all => Map.unmodifiable(_by);
-
-  Filing _with(int thread, String? section) {
-    final by = {..._by};
-    section == null ? by.remove(thread) : by[thread] = section;
-    return Filing._(by);
-  }
-
-  String _encode() => [for (final e in _by.entries) '${e.key}:${e.value}'].join(',');
 }
 
 /// A section, and the plugin whose it is.
@@ -221,16 +209,14 @@ class PluginRegistry with ChangeNotifier {
   /// Validates [plugins] and throws for a bad id or two of one name: the built-ins' and a test's, which are wrong in
   /// the code. A plugin that comes later goes through [install], which never throws.
   PluginRegistry(Iterable<GhostPlugin> plugins, {this.onError}) : _entries = [for (final p in plugins) _Entry(p)] {
-    final ids = <String>{};
-    final sections = <String>{};
-    for (final e in _entries) {
-      if (!_supported(e.plugin)) throw ArgumentError('Unsupported SDK version or scope for ${e.plugin.id}');
-      if (!_name.hasMatch(e.plugin.id)) throw ArgumentError('A plugin\'s id is lower-case letters and digits: "${e.plugin.id}"');
-      if (!ids.add(e.plugin.id)) throw ArgumentError('Two plugins are called "${e.plugin.id}"');
-      for (final s in e.sections) {
-        if (!_name.hasMatch(s.id)) throw ArgumentError('A section\'s id is lower-case letters and digits: "${s.id}"');
-        if (!sections.add(s.id)) throw ArgumentError('Two sections are called "${s.id}"');
-      }
+    final ids = <String>[];
+    final sections = <String>[];
+    for (final entry in _entries) {
+      final item = _registration(entry);
+      final why = core.pluginRefusal(what: core.PluginChange.builtIn, entry: item, ids: ids, taken: sections);
+      if (why != null) throw ArgumentError('Plugin ${item.id} ($why)');
+      ids.add(item.id);
+      sections.addAll(item.sections);
     }
   }
 
@@ -238,21 +224,29 @@ class PluginRegistry with ChangeNotifier {
   /// started (screens and the API hold this one), and adds packs to it with [install]. Its errors go to the Developer
   /// log from the start, not only once a list of conversations exists to say where they go.
   /// The App Store build ships fewer (lib/store_build.dart, [StoreBuild.leavesOutPlugin]).
-  static PluginRegistry instance = PluginRegistry([for (final p in shippedPlugins) if (!StoreBuild.leavesOutPlugin(p.id)) p], onError: logPluginError);
+  static PluginRegistry instance = PluginRegistry(shippedFor(StoreBuild.on), onError: logPluginError);
 
   /// The ids of the plugins the app ships with: never replaced or uninstalled, and never a pack's (a pack's start with
   /// x: lib/plugins/pack/format.dart).
   static final Set<String> shippedIds = {for (final p in shippedPlugins) p.id};
 
-  static bool _supported(GhostPlugin plugin) => plugin is! UplinkPlugin ||
-      (plugin.apiVersion == UplinkPlugin.currentApi && plugin.scopes.isNotEmpty && !plugin.scopes.contains(PluginScope.server));
+  static core.PluginEntry _registration(_Entry e) {
+    final plugin = e.plugin;
+    return (
+      id: plugin.id,
+      sdk: plugin is UplinkPlugin ? plugin.apiVersion : null,
+      hasScope: plugin.scopes.isNotEmpty,
+      server: plugin.scopes.contains(PluginScope.server),
+      sections: [for (final s in e.sections) s.id],
+    );
+  }
 
-  static final _name = RegExp(r'^[a-z0-9]+$');
-
-  // A plugin that comes later is held to more than the constructor's rule: an id no longer than a PluginChatNote may
-  // name (32), and no section called 'other', whose filter choice would be the list's own filter_other.
-  static final _installedName = RegExp(r'^[a-z0-9]{1,32}$');
-  static final _installedSection = RegExp(r'^[a-z0-9]{1,48}$');
+  String? _refusal(core.PluginChange what, core.PluginEntry entry) => core.pluginRefusal(
+    what: what,
+    entry: entry,
+    ids: [for (final e in _entries) e.plugin.id],
+    taken: [for (final e in _entries) if (e.plugin.id != entry.id) for (final s in e.sections) s.id],
+  );
 
   final List<_Entry> _entries;
 
@@ -286,68 +280,40 @@ class PluginRegistry with ChangeNotifier {
   /// Adds [plugin] after every plugin here now, and tells listeners. Never throws: null when it is in, else why not:
   /// 'bad_id' (not ^[a-z0-9]{1,32}$), 'id_taken', 'bad_section' (not ^[a-z0-9]{1,48}$, or 'other'),
   /// 'section_taken', 'unsupported_sdk', 'threw' (a getter threw while its lists were read).
-  String? install(GhostPlugin plugin) {
-    final String id;
+  String? install(GhostPlugin plugin) => _register(plugin, core.PluginChange.install);
+
+  /// Replace in place to preserve the order in which sections are asked.
+  String? replace(GhostPlugin plugin) => _register(plugin, core.PluginChange.replace);
+
+  String? _register(GhostPlugin plugin, core.PluginChange what) {
     final _Entry entry;
+    final core.PluginEntry item;
     try {
-      if (!_supported(plugin)) return 'unsupported_sdk';
-      id = plugin.id;
       entry = _Entry(plugin);
+      item = _registration(entry);
     } catch (_) {
       return 'threw';
     }
-    if (!_installedName.hasMatch(id)) return 'bad_id';
-    if (shippedIds.contains(id) || _entries.any((e) => e.plugin.id == id)) return 'id_taken';
-    final refused = _sectionsRefused(entry, besides: null);
+    final refused = _refusal(what, item);
     if (refused != null) return refused;
-    _entries.add(entry);
+    if (what == core.PluginChange.install) {
+      _entries.add(entry);
+    } else {
+      final at = _entries.indexWhere((e) => e.plugin.id == item.id);
+      _invalidate(_entries[at].plugin);
+      _entries[at] = entry;
+    }
     _changed();
     return null;
   }
 
-  /// Puts [plugin] where the plugin with its id is (an update), keeping its place and so its sections' precedence.
-  /// Never throws: null when done; 'missing', 'built_in' (a shipped id), or install's codes for its sections.
-  String? replace(GhostPlugin plugin) {
-    final String id;
-    final _Entry entry;
-    try {
-      if (!_supported(plugin)) return 'unsupported_sdk';
-      id = plugin.id;
-      entry = _Entry(plugin);
-    } catch (_) {
-      return 'threw';
-    }
-    if (shippedIds.contains(id)) return 'built_in';
-    final at = _entries.indexWhere((e) => e.plugin.id == id);
-    if (at < 0) return 'missing';
-    final refused = _sectionsRefused(entry, besides: _entries[at]);
-    if (refused != null) return refused;
-    _invalidate(_entries[at].plugin);
-    _entries[at] = entry;
-    _changed();
-    return null;
-  }
-
-  /// Takes the plugin [id] out and tells listeners; false for a shipped plugin or an id not here.
   bool uninstall(String id) {
-    if (shippedIds.contains(id)) return false;
+    if (_refusal(core.PluginChange.remove, (id: id, sdk: null, hasScope: false, server: false, sections: const <String>[])) != null) return false;
     final at = _entries.indexWhere((e) => e.plugin.id == id);
-    if (at < 0) return false;
     _invalidate(_entries[at].plugin);
     _entries.removeAt(at);
     _changed();
     return true;
-  }
-
-  /// Why [entry]'s sections can't be among the others here ([besides] is the entry it takes the place of), or null.
-  String? _sectionsRefused(_Entry entry, {required _Entry? besides}) {
-    final taken = {for (final e in _entries) if (!identical(e, besides)) for (final s in e.sections) s.id};
-    final own = <String>{};
-    for (final s in entry.sections) {
-      if (!_installedSection.hasMatch(s.id) || s.id == 'other') return 'bad_section';
-      if (taken.contains(s.id) || !own.add(s.id)) return 'section_taken';
-    }
-    return null;
   }
 
   void _changed() {
@@ -365,20 +331,32 @@ class PluginRegistry with ChangeNotifier {
   /// The choice a plugin's switch is kept under.
   // A legacy plugin_performance value may have come from another device.
   // Require fresh local consent for developer tools after upgrading.
-  static String switchKey(GhostPlugin plugin) =>
-      plugin.home == FeatureHome.developer ? 'plugin_local_${plugin.id}' : 'plugin_${plugin.id}';
+  static final _keys = Expando<String>();
+  static String switchKey(GhostPlugin plugin) => _keys[plugin] ??= core.pluginSwitchKey(plugin.id, plugin.home.area);
 
-  /// Whether the person has [plugin] switched on; as the plugin starts ([GhostPlugin.onByDefault]) where they never
-  /// chose.
-  bool isOn(GhostPlugin plugin, PluginStore store) {
-    if (plugin.home == FeatureHome.developer) {
-      return !StoreBuild.on && store.read('dev_mode') == 'on' && store.read(switchKey(plugin)) == 'on';
-    }
-    if (plugin is PackPlugin && plugin.pack.effects != null && !plugin.effectsGranted) return false;
-    if (plugin is OwnSwitch) return (plugin as OwnSwitch).on;
-    final value = store.read(switchKey(plugin));
-    return value == null ? plugin.onByDefault : value == 'on';
+  // The value behind a network's switch can change without the preference store changing.
+  final _last = Expando<({core.PluginSwitch choice, bool dev, bool store, core.PluginAccess access})>();
+
+  core.PluginAccess _access(GhostPlugin plugin, PluginStore store) {
+    final dev = store.read('dev_mode') == 'on';
+    final build = StoreBuild.on;
+    final pack = plugin is PackPlugin ? plugin : null;
+    final core.PluginSwitch choice = (
+      id: plugin.id, area: plugin.home.area,
+      device: plugin.scopes.contains(PluginScope.device), circle: plugin.scopes.contains(PluginScope.circle),
+      defaultOn: plugin.onByDefault, choice: store.read(switchKey(plugin)),
+      ownSwitch: plugin is OwnSwitch ? (plugin as OwnSwitch).on : null,
+      effects: pack?.pack.effects != null, approved: pack?.effectsGranted ?? false,
+      callTool: pack?.pack.tool?.usesCall ?? false, music: pack?.pack.tool?.music != null,
+    );
+    final last = _last[plugin];
+    if (last != null && last.choice == choice && last.dev == dev && last.store == build) return last.access;
+    final access = core.pluginAccess(switches: [choice], devMode: dev, appStore: build).single;
+    _last[plugin] = (choice: choice, dev: dev, store: build, access: access);
+    return access;
   }
+
+  bool isOn(GhostPlugin plugin, PluginStore store) => _access(plugin, store).on;
 
   final _scopeChanges = <String, int>{};
   void _invalidate(GhostPlugin plugin) {
@@ -405,7 +383,9 @@ class PluginRegistry with ChangeNotifier {
 
   /// Switches [plugin] on or off: its choice in [store], or its own switch where it keeps one ([OwnSwitch]).
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
-    if (on && plugin.home == FeatureHome.developer && (StoreBuild.on || store.read('dev_mode') != 'on')) return;
+    final access = _access(plugin, store);
+    final write = on ? access.enable : access.disable;
+    if (write == core.PluginWrite.refuse) return;
     if (!on) {
       _invalidate(plugin);
       if (plugin.id == 'github' && store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
@@ -414,12 +394,12 @@ class PluginRegistry with ChangeNotifier {
     try {
       switched?.call(plugin, on);
     } catch (_) {}
-    if (plugin is OwnSwitch) {
+    if (write == core.PluginWrite.network) {
       // Its own switch, which says so itself once it has moved (Inbox.notifyChange).
       unawaited((plugin as OwnSwitch).turn(on));
       return;
     }
-    store.write(switchKey(plugin), on ? 'on' : 'off');
+    store.write(access.key, on ? 'on' : 'off');
     // Stop a live broadcast immediately, even with a non-listening store.
     if (plugin is PackPlugin && plugin.pack.tool?.usesCall == true) notifyListeners();
   }
@@ -428,12 +408,8 @@ class PluginRegistry with ChangeNotifier {
   /// may hold ([PluginScope.circle]) is on as the circle says (null: the circle has said nothing, so off), whatever this
   /// device's switch; anywhere else, and for any other plugin, as this device's switch says.
   bool isOnIn(GhostPlugin plugin, PluginStore store, {bool inCircle = false, bool? circleOn}) {
-    // A circle grant may restrict a locally installed pack, never turn one on.
-    if (plugin is PackPlugin && plugin.pack.tool?.usesCall == true) {
-      return isOn(plugin, store) && (inCircle ? circleOn == true : plugin.pack.tool!.music == null);
-    }
-    if (inCircle && plugin.scopes.contains(PluginScope.circle)) return circleOn ?? false;
-    return isOn(plugin, store);
+    final access = _access(plugin, store);
+    return !inCircle ? access.personal : circleOn == true ? access.granted : access.denied;
   }
 
   /// What the plugins that are on in a call (or a circle) have to press at [slot]: [circleOn] says what the circle has
@@ -475,21 +451,21 @@ class PluginRegistry with ChangeNotifier {
   /// switch, so without it every conversation would keep the old copy's tags.
   /// Whether the phone's contacts can be read is in it too: a pack sees only strangers it can tell from contacts, so
   /// once that changes every conversation's tags are worked out again (lib/plugins/pack/format.dart packSees).
-  String switches(PluginStore store) => '$version:${SmsFacts.contactsReadable ? 'c' : 'n'}:${[for (final e in _entries) isOn(e.plugin, store) ? '1' : '0'].join()}:${store.read(tunedKey) ?? ''}';
+  String switches(PluginStore store) => core.pluginSwitches(
+    version: version, contacts: SmsFacts.contactsReadable, on: [for (final e in _entries) isOn(e.plugin, store)], tuned: store.read(tunedKey) ?? '',
+  );
 
   /// What the text rules' answers are worked out from: which of their plugins are on, and those plugins' own choices.
   /// Not [PluginStore.stamp], which goes up for every plugin's every choice (a conversation filed, Spam's strictness,
   /// Android's preferences read again): each of those asked every bubble on the screen again, on a computer one
   /// round trip to the phone each.
-  String textMark(PluginStore store) {
-    final parts = <String>[];
-    for (final e in _entries) {
-      if (e.text.isEmpty) continue;
-      final own = store.withPrefix('plugin_${e.plugin.id}_').entries.toList()..sort((a, b) => a.key.compareTo(b.key));
-      parts.add('${e.plugin.id}:${isOn(e.plugin, store) ? 1 : 0}:${[for (final c in own) '${c.key}=${c.value}'].join('&')}');
-    }
-    return parts.join('|');
-  }
+  String textMark(PluginStore store) => core.pluginTextMark([
+    for (final e in _entries)
+      if (e.text.isNotEmpty) (
+        id: e.plugin.id, on: isOn(e.plugin, store),
+        own: [for (final pair in store.withPrefix('plugin_${e.plugin.id}_').entries) (name: pair.key, value: pair.value)],
+      ),
+  ]);
 
   /// Bumped whenever a plugin's own choice changes, for [switches].
   static const tunedKey = 'plugins_tuned';
@@ -634,9 +610,8 @@ class PluginRegistry with ChangeNotifier {
   /// put it anyway, what was filed is forgotten and they decide again from then on.
   void move(MessageFacts facts, TagSet tags, String? section, PluginStore store) {
     final byRules = _taker(facts, tags, store, sections(store))?.id;
-    final filed = filing(store);
-    final next = filed._with(facts.thread, byRules == section ? null : (section ?? Filing.main));
-    store.write(Filing.key, next._encode());
+    final next = core.pluginFile(kept: store.read(Filing.key) ?? '', thread: facts.thread, section: section, automatic: byRules);
+    store.write(Filing.key, next);
   }
 
   /// How a section draws a conversation of its own, or null for the main list's row.

@@ -2,27 +2,20 @@
 /// IDs remain stable for sync, API clients and links from older releases.
 library;
 
-import 'bundled.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'networks.dart';
 import 'plugin.dart';
 
 export 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart' show FeatureHome;
 
-// The catalog follows the plugin's declaration. Use dispatch order for ties.
 final Map<String, FeatureHome> featureHomes = Map.unmodifiable({
-  for (final plugin in shippedPlugins)
-    if (plugin.home != FeatureHome.connections) plugin.id: plugin.home,
+  for (final plugin in core.pluginCatalog(false))
+    if (plugin.area != core.PluginArea.connections) plugin.id: FeatureHome.values.byName(plugin.area.name),
 });
 
 extension FeaturePages on FeatureHome {
-  Iterable<String> get pages {
-    final members = shippedPlugins.where((p) => p.home == this).indexed.toList()
-      ..sort((a, b) {
-        final order = a.$2.settingsOrder.compareTo(b.$2.settingsOrder);
-        return order == 0 ? a.$1.compareTo(b.$1) : order;
-      });
-    return members.map((e) => 'plugin-${e.$2.id}');
-  }
+  core.PluginArea get area => core.PluginArea.values.byName(name);
+  Iterable<String> get pages => core.pluginPages(area);
 }
 
 extension FeaturePlacement on GhostPlugin {

@@ -68,12 +68,12 @@ class CallMediaRuntime extends ChangeNotifier {
   }
 
   bool _eligible(PackPlugin plugin) {
-    if (_ended || !stillHere() || plugin.paused || plugin.pack.tool?.usesCall != true || !registry.isOn(plugin, store)) {
+    if (_ended || !stillHere() || plugin.paused || plugin.pack.tool?.usesCall != true) {
       return false;
     }
     if (plugin.source == PluginSource.dev && store.read('dev_mode') != 'on') return false;
-    if (session.channel.circle == null) return plugin.pack.tool!.music == null;
-    return circleAllows(plugin);
+    final inCircle = session.channel.circle != null;
+    return registry.isOnIn(plugin, store, inCircle: inCircle, circleOn: inCircle && circleAllows(plugin));
   }
 
   bool get hasPads => _grants.keys.any((p) => p.pack.permissions.contains(PackPermission.sounds) && _eligible(p));

@@ -6,6 +6,7 @@
 /// set has a page of its own in Settings too ([pluginPages]; GMFB-174), the same cards as its page in Discover.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -100,15 +101,14 @@ String? _summaryOf(BuildContext context, GhostPlugin p, PluginRegistry r) => p.s
 /// The group of Settings' list the plugins' own pages are in, at its foot under its own heading (GMFB-174).
 const pluginPagesGroup = 'plugin-pages';
 
-/// The Wallet plugin's settings are Settings › Wallet already, there whether the plugin is on or not
-/// (lib/ui/settings/settings_panes.dart): a second row of the same name would open the same thing.
-const _drawnByTheApp = {'wallet'};
+core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) => core.pluginPageRule(
+  id: p.id, area: p.home.area, circleOnly: p.circleOnly,
+  networkSoon: p is NetworkPlugin ? (p.connection?.soon ?? true) : null, settings: r.hasSettings(p),
+  on: app != null && r.isOn(p, AppStore(app)), devMode: app?.flag('dev_mode', fallback: false) ?? false,
+  callsHere: app != null && Sms.callsHere,
+);
 
-/// Whether [p] has a page of its own in Settings while it is on: anything to set ([PluginRegistry.hasSettings]), or a
-/// network to sign in to.
-bool hasPluginPage(GhostPlugin p, PluginRegistry r) =>
-    !_drawnByTheApp.contains(p.id) && !p.circleOnly &&
-    (p is NetworkPlugin ? !(p.connection?.soon ?? true) : p.home.inSettings || r.hasSettings(p));
+bool hasPluginPage(GhostPlugin p, PluginRegistry r) => _page(p, r).listed;
 
 /// A page of Settings for each plugin that is on and has something to set, a row each under Plugins at the foot of
 /// Settings' list, by name (Matt, 2026-12-12, GMFB-174: "There should be a section in the settings for plugins in the
@@ -129,12 +129,7 @@ List<SettingsSection> pluginPages([PluginRegistry? registry]) {
           icon: _icon(p),
           hue: p.hue,
           group: p.home.inSettings ? 'preferences' : pluginPagesGroup,
-          when: (m) {
-            if (!p.home.inSettings) return r.isOn(p, AppStore(m.app));
-            if (p.home == FeatureHome.developer) return m.app.flag('dev_mode', fallback: false);
-            if (p.home == FeatureHome.calls) return Sms.callsHere;
-            return true;
-          },
+          when: (m) => _page(p, r, m.app).shown,
           summary: (m) {
             if (!r.isOn(p, AppStore(m.app))) return 'Off';
             final n = p is NetworkPlugin ? p.connection : null;

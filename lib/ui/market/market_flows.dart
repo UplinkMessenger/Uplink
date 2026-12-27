@@ -4,6 +4,7 @@
 /// updating one, asking again where the new version can do more; reporting one; and the Updates page.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import '../../platform_info.dart';
 
@@ -29,7 +30,7 @@ import '../../voice/channels.dart' show Voice;
 import '../common/boned.dart';
 import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
-import '../plugins_page/plugins_page.dart' show pluginsHere, pluginsAnswering;
+import '../plugins_page/plugins_page.dart' show pluginsHere, pluginHits;
 import 'market_forms.dart' show MarketLengthLimit;
 import '../../plugins/plugin_sync.dart';
 import '../../l10n/words.dart';
@@ -43,11 +44,13 @@ bool get marketNoTexts => !Sms.texts && !PlatformInfo.isAndroid && !PlatformInfo
 const String marketNoTextsWords = 'This plugin sorts texts, which this computer doesn\'t have.';
 
 /// Why the listing [l] can't be added on this device, or null where it can.
-String? listingWhyNot(ListingPlugin l) {
-  if (marketNoTexts && l.pack.sortsTexts) return marketNoTextsWords;
-  if (l.needsNewerApp) return 'Needs a newer Uplink';
-  return null;
-}
+String? listingWhyNot(ListingPlugin l) => switch (core.pluginListingProblem(
+  texts: Sms.texts, mobile: PlatformInfo.isAndroid || PlatformInfo.isIOS, sorts: l.pack.sortsTexts, newerApp: l.needsNewerApp,
+)) {
+  core.ListingProblem.noTexts => marketNoTextsWords,
+  core.ListingProblem.newerApp => 'Needs a newer Uplink',
+  null => null,
+};
 
 /// Adds the listing [l] once its sheet is agreed to. A new version by another developer than the copy on this device
 /// replaces that copy and clears its choices only once installation succeeds (D.5).
@@ -59,7 +62,7 @@ Future<void> addListing(BuildContext context, ListingPlugin l, {MarketState? mar
   final original = here.storeOf(l.pack.id);
   final accepted = await showMarketConsent(context, pack: l.pack, plugin: l);
   if (!accepted || !context.mounted) return;
-  if (!identical(here, m.installed) || here.storeOf(l.pack.id)?.sha256 != original?.sha256) {
+  if (!core.pluginApproval(accepted: accepted, sameStore: identical(here, m.installed), before: original?.sha256, installed: here.storeOf(l.pack.id)?.sha256)) {
     return toast(context, 'Your installed plugins changed. Review this plugin again.', tone: GlacierToastTone.danger);
   }
   final out = await m.install(l, approvedEffects: l.entry.sha256, replacing: original);
@@ -109,8 +112,12 @@ Future<void> removeStorePack(BuildContext context, GhostPlugin plugin) async {
 /// read as on [here] (this device where null; the review screen asks for a phone's, where a pack does the most).
 ({List<PluginReach> reaches, List<String> adds}) packGrew(PluginPack now, PluginPack? before, {String? here}) {
   String line(PluginReach r) => r.hint == null ? r.label : '${r.label}: ${r.hint}';
-  final had = before == null ? const <String>{} : DevPack.consentLines(before, here: here).toSet();
-  return (reaches: [for (final r in packReaches(now, here: here)) if (!had.contains(line(r))) r], adds: [for (final a in packAdds(now, here: here)) if (!had.contains(a)) a]);
+  final reaches = packReaches(now, here: here);
+  final adds = packAdds(now, here: here);
+  final diff = core.pluginConsent(
+    reaches: reaches.map(line).toList(), adds: adds, previous: before == null ? const [] : DevPack.consentLines(before, here: here),
+  );
+  return (reaches: [for (final i in diff.reaches) reaches[i]], adds: [for (final i in diff.adds) adds[i]]);
 }
 
 /// Updates the store pack of [l]'s id to [l], keeping its switch as it is; first a sheet of only what the new version
@@ -303,7 +310,8 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
       builder: (context, _) {
         final t = context.tokens;
         final query = widget.query.trim();
-        final ups = m.updates.where((u) => query.isEmpty || pluginsAnswering([u.listing], query).isNotEmpty).toList();
+        final updates = m.updates;
+        final ups = query.isEmpty ? updates : [for (final i in pluginHits(updates.map((u) => u.listing), query)) updates[i]];
         final quiet = [for (final u in ups) if (() { final g = packGrew(u.listing.pack, u.installed.pack); return g.reaches.isEmpty && g.adds.isEmpty; }()) u];
         final list = ListView(
             key: const ValueKey('market-updates-list'),

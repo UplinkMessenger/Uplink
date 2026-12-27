@@ -91,7 +91,9 @@ class PackPlugin extends UplinkPlugin {
   final PluginPack pack;
   late final _program = PackProgram.of(pack);
   String get digest => _program.digest;
-  bool matchesCircle(Map? grant) => grant?['on'] == true && grant?['digest'] == digest;
+  bool matchesCircle(Map? grant) => core.pluginCircleGrant(
+    on: grant?['on'] == true, digest: grant?['digest'] is String ? grant!['digest'] as String : null, installed: digest,
+  );
   @override
   final PluginSource source; // reviewed or dev, never builtIn
   final PackApproval? approval; // non-null for a reviewed pack
