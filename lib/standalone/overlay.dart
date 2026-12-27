@@ -131,12 +131,20 @@ abstract class UsernameOverlay implements SmsCalls {
   /// with the app out of sight, where Android has cut it off or it has only now been started.
   Future<void> chatAction(String what, int thread, String text) async {
     final press = core.noticeButton(what, text);
+    core.ReplyTarget? target;
     var retried = false;
     while (true) {
       final chat = chats[thread];
       final step = core.chatButtonStep(
         action: press.action, thread: thread, available: shut == null && chats.isOpen, found: chat != null, retried: retried,
       );
+      if (step != core.ChatButtonStep.ignore && press.action == core.ButtonAction.reply && target == null) {
+        try {
+          target = await chats.seat.running.noticeReplyTarget(thread);
+        } catch (_) {
+          return _unsent(thread, null, press.reply);
+        }
+      }
       switch (step) {
         case core.ChatButtonStep.ignore:
           return;
@@ -145,13 +153,19 @@ abstract class UsernameOverlay implements SmsCalls {
           await load();
           continue;
         case core.ChatButtonStep.unsent:
-          return _unsent(thread, press.reply);
+          return _unsent(thread, target, press.reply);
         case core.ChatButtonStep.reply:
           try {
-            await chats.markRead(thread);
-            await chats.send(chat!.address, press.reply, tries: press.tries, every: replyEvery ?? Duration(milliseconds: press.everyMs));
+            final prepared = await chats.seat.running.noticePrepareReply(
+              target: target!,
+              tries: press.tries,
+              everyUs: (replyEvery ?? Duration(milliseconds: press.everyMs)).inMicroseconds,
+            );
+            if (prepared == null) throw StateError('The original conversation is no longer available');
+            target = prepared.target;
+            await chats.reply(prepared.offer, press.reply);
           } catch (_) {
-            await _unsent(thread, press.reply);
+            return _unsent(thread, target, press.reply);
           }
           return;
         case core.ChatButtonStep.read:
@@ -162,9 +176,9 @@ abstract class UsernameOverlay implements SmsCalls {
     }
   }
 
-  Future<void> _unsent(int thread, String words) async {
+  Future<void> _unsent(int thread, core.ReplyTarget? target, String words) async {
     try {
-      await chats.seat.running.noticeHoldReply(store: file.path, thread: thread, words: words);
+      if (target != null) await chats.seat.running.noticeHoldReply(store: file.path, target: target, words: words);
     } finally {
       // Never put the words in a notification or in the phone's action queue.
       await inner.invokeMethod<void>('chatReplyFailed', {'thread': thread});

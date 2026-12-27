@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
@@ -189,4 +191,121 @@ void main() {
       expect(offered, isEmpty);
     });
   }
+
+  group('interrupted delivery', () {
+    setUp(() async {
+      phone.closed = false;
+      UsernameOverlay.replyEvery = Duration.zero;
+      addTearDown(() => UsernameOverlay.replyEvery = null);
+      expect(await calls.load(), isTrue);
+    });
+
+    test('the caller learns that a retry was cut short by close', () async {
+      calls.chats.sendBy = (_, words) async {
+        offered.add(words);
+        await calls.chats.close();
+        return false;
+      };
+      await expectLater(calls.chats.send('@river', 'first try', tries: 2, every: Duration.zero), throwsStateError);
+      expect(offered, ['first try']);
+    });
+
+    test('a reply interrupted by reopening the original store becomes one failed row', () async {
+      calls.chats.sendBy = (_, words) async {
+        offered.add(words);
+        await calls.load();
+        return false;
+      };
+      await calls.chatAction('reply', thread, 'original only');
+      expect(offered, ['original only']);
+      expect(phone.failures, [{'thread': thread}]);
+      expect(calls.chats[thread]!.draft, 'previous draft');
+      final rows = await calls.chats.seat.running.chatRows(thread, 0);
+      expect(rows, hasLength(2));
+      expect(rows.first.state, ChatState.failed);
+      expect(rows.first.body, 'original only');
+    });
+
+    test('changing accounts without closing the store stops the next attempt', () async {
+      calls.chats.sendBy = (_, words) async {
+        offered.add(words);
+        await calls.chats.seat.running.signedIn('another');
+        return false;
+      };
+      await calls.chatAction('reply', thread, 'one account');
+      expect(offered, ['one account']);
+      expect(phone.failures, [{'thread': thread}]);
+      expect(await calls.load(), isTrue);
+      expect(calls.chats[thread]!.draft, 'previous draft');
+      expect(await calls.chats.seat.running.chatRows(thread, 0), hasLength(1));
+    });
+
+    test('closing during the retry wait reports once and recovers into the original store', () async {
+      final closed = Completer<void>();
+      calls.chats.sendBy = (_, words) async {
+        offered.add(words);
+        Timer.run(() => closed.complete(calls.chats.close()));
+        return false;
+      };
+      await calls.chatAction('reply', thread, 'cut short');
+      await closed.future;
+      expect(offered, ['cut short']);
+      expect(phone.failures, [{'thread': thread}]);
+      expect(await calls.load(), isTrue);
+      final rows = await calls.chats.seat.running.chatRows(thread, 0);
+      expect(rows, hasLength(2));
+      expect(rows.first.state, ChatState.failed);
+      expect(rows.first.body, 'cut short');
+      expect(offered, ['cut short']);
+    });
+
+    test('leaving the account interrupts offers before the identity label changes', () async {
+      calls.chats.sendBy = (_, words) async {
+        offered.add(words);
+        await AppCore.leaveAccount();
+        return false;
+      };
+      await calls.chatAction('reply', thread, 'old owner only');
+      expect(offered, ['old owner only']);
+      expect(phone.failures, [{'thread': thread}]);
+      expect(await calls.load(), isTrue);
+      expect(calls.chats[thread]!.draft, 'previous draft');
+      expect(await calls.chats.seat.running.chatRows(thread, 0), hasLength(1));
+    });
+
+    test('deleting and recreating the same conversation cannot inherit a retry', () async {
+      final original = await calls.chats.threadWith('@pine');
+      int? replacement;
+      calls.chats.sendBy = (_, words) async {
+        offered.add(words);
+        await calls.chats.delete([original]);
+        replacement = await calls.chats.threadWith('@pine');
+        return false;
+      };
+      await calls.chatAction('reply', original, 'previous conversation');
+      expect(replacement, original);
+      expect(offered, ['previous conversation']);
+      expect(phone.failures, [{'thread': original}]);
+      expect(calls.chats[original]!.draft, isNull);
+      expect(await calls.chats.seat.running.chatRows(original, 0), isEmpty);
+    });
+
+    for (final accepted in [false, true]) {
+      test('a new account reusing the id gets no words (accepted: $accepted)', () async {
+        calls.chats.sendBy = (_, words) async {
+          offered.add(words);
+          await calls.chats.close();
+          await calls.chats.seat.running.signedIn('another');
+          await calls.load();
+          return accepted;
+        };
+        await calls.chatAction('reply', thread, 'never duplicate');
+        expect(offered, ['never duplicate']);
+        expect(phone.failures, accepted ? isEmpty : [{'thread': thread}]);
+        expect(await calls.load(), isTrue);
+        expect(calls.chats[thread]!.draft, 'previous draft');
+        expect(await calls.chats.seat.running.chatRows(thread, 0), hasLength(1));
+      });
+    }
+  });
 }

@@ -558,7 +558,7 @@ class HangoutRoom extends ChangeNotifier {
     final plan = core.spaceNotifications(old: had, now: _state, delta: (
       first: isFirst, state: news.state != null, roles: news.roles != null, people: people.rows.isNotEmpty,
       drawn: people.redraw.isNotEmpty, heard: people.heard, all: messages.all, messages: messages.any,
-      said: news.said.isNotEmpty, fresh: messages.fresh.isNotEmpty, recent: messages.recent,
+      said: news.said.isNotEmpty, fresh: messages.fresh.isNotEmpty, activity: news.activity,
       circle: channel.circle != null, blend: channel.blend, webOpen: channel.webOpen,
     ));
     switch (plan.refresh) {
@@ -610,8 +610,8 @@ class HangoutRoom extends ChangeNotifier {
   List<T> _ordered<T>(List<T> items, HangoutMessage Function(T) message) =>
       [for (final i in core.spaceFeedOrder([for (final item in items) _row(message(item))])) items[i]];
 
-  ({bool any, bool all, bool gone, bool own, bool recent, List<HangoutMessage> fresh}) _takeMessages(core.RoomShows news) {
-    if (!news.whole && news.messages.isEmpty && news.gone.isEmpty) return (any: false, all: false, gone: false, own: false, recent: false, fresh: const []);
+  ({bool any, bool all, bool gone, bool own, List<HangoutMessage> fresh}) _takeMessages(core.RoomShows news) {
+    if (!news.whole && news.messages.isEmpty && news.gone.isEmpty) return (any: false, all: false, gone: false, own: false, fresh: const []);
     final incoming = news.messages.map(HangoutMessage.of).toList();
     final ids = news.whole ? _here.keys : {...news.gone, for (final it in incoming) it.id};
     final patch = core.spaceFeed((
@@ -656,7 +656,7 @@ class HangoutRoom extends ChangeNotifier {
     _threads = null;
     if (patch.remove.isNotEmpty) _keptOld = null;
     return (
-      any: true, all: patch.all, gone: patch.remove.isNotEmpty, own: patch.own, recent: patch.recent,
+      any: true, all: patch.all, gone: patch.remove.isNotEmpty, own: patch.own,
       fresh: [for (final i in patch.fresh) incoming[i]],
     );
   }

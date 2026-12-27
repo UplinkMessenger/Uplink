@@ -288,20 +288,35 @@ class UsernameChats {
     final part = _part;
     final offer = await _chats.chatOffer(address: address, empty: body.isEmpty, tries: tries, everyUs: every?.inMicroseconds);
     if (offer == null) throw StateError('Only words can be sent to a friend by username yet');
-    for (var attempt = 1; identical(part, _part); attempt++) {
+    return _deliver(part, offer, address, body);
+  }
+
+  /// A notification's offer was resolved and marked read together by the core.
+  Future<int> reply(core.UsernameOffer offer, String body) => _deliver(_part, offer, offer.address, body);
+
+  Future<int> _deliver(core.CorePart? part, core.UsernameOffer offer, String address, String body) async {
+    void attached() {
+      if (part == null || !identical(part, _part)) throw StateError('The conversations closed during delivery');
+    }
+
+    for (var attempt = 1; ; attempt++) {
+      attached();
+      if (!await _chats.chatOfferCurrent(offer)) throw StateError('The original conversation is no longer available');
+      attached();
       final sent = await sendBy(address, body);
-      if (!identical(part, _part)) break;
       switch (core.usernameDelivery(sent: sent, attempt: attempt, tries: offer.tries)) {
         case core.DeliveryStep.sent:
+          // A route already accepted it. A later close must not cause another copy.
           return offer.thread;
         case core.DeliveryStep.failed:
-          await _chats.chatNotSent(offer, body);
+          attached();
+          if (!await _chats.chatNotSent(offer, body)) throw StateError('The original conversation is no longer available');
           return offer.thread;
         case core.DeliveryStep.retry:
+          attached();
           await Future<void>.delayed(Duration(microseconds: offer.everyUs));
       }
     }
-    return offer.thread;
   }
 
   // --- what has been read --------------------------------------------------------------------------------------------

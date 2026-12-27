@@ -738,6 +738,7 @@ class Account extends ChangeNotifier {
 
   Future<void> _forgetHere() async {
     _left++;
+    if (identical(this, _instance)) await AppCore.leaveAccount();
     _waiting = (asks: [], answered: []);
     final owner = address ?? '';
     final plan = rust.accountCleanup(address: owner, current: identical(this, _instance), drive: profiles is AccountLeavesDrive);
@@ -827,6 +828,7 @@ class Account extends ChangeNotifier {
     for (final step in plan.actions) {
       switch (step) {
         case rust.ExitAction.leaveList:
+          if (identical(this, _instance)) await AppCore.leaveAccount();
           try {
             final leave = _roster(rust.RosterRequest.leave);
             await (plan.wait == null ? leave : leave.timeout(Duration(milliseconds: plan.wait!)));
@@ -847,6 +849,7 @@ class Account extends ChangeNotifier {
             return null;
           }
         case rust.ExitAction.stopAll:
+          if (identical(this, _instance)) await AppCore.leaveAccount();
           await profiles.stopAll();
         case rust.ExitAction.forgetAccount:
           await _forgetHere();

@@ -80,6 +80,13 @@ class AppCore
     }
   }
 
+  /// Android can keep the same chats open through account exit.
+  static Future<void> leaveAccount() async {
+    final device = UsernameChats.app?.seat ?? _active;
+    if (device == null || device._ended) return;
+    await device.running.noticeLeaveAccount().catchError((_) {});
+  }
+
   /// Complete the copy for the next process before it can choose a different database.
   static Future<void> beforeExit() async {
     final device = _active ?? UsernameChats.app?.seat;
