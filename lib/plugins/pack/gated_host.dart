@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../sms.dart';
 import '../plugin.dart';
@@ -12,12 +13,7 @@ import 'pack_plugin.dart';
 
 /// How often a pack has spoken and copied lately. One GatedHost is made per press, so these live with the pack's
 /// plugin, as an Expando keeps them, not with the host.
-class _Lately {
-  DateTime? said;
-  final copied = <DateTime>[];
-}
-
-final Expando<_Lately> _lately = Expando('pack lately');
+final Expando<core.PackRecent> _lately = Expando('pack lately');
 
 /// Made for one press of one button of [plugin]'s (PackPlugin._run): each verb goes on to [inner] only where the pack
 /// lists its permission, within its limits, and for the conversation the button was offered on.
@@ -28,10 +24,12 @@ class GatedHost implements PluginHost {
   final int thread;                                   // the conversation the action was offered on
   final Future<bool> Function(String url)? _openLink;
 
-  static const _sayEvery = Duration(milliseconds: 1500);
-  static const _copiesAMinute = 10;
-
-  _Lately get _seen => _lately[plugin] ??= _Lately();
+  bool _allow({required bool copy}) {
+    final next = core.packSpoke(had: _lately[plugin], copy: copy, now: plugin.clock().millisecondsSinceEpoch);
+    if (next == null) return false;
+    _lately[plugin] = next;
+    return true;
+  }
 
   bool _may(PackPermission p) => plugin.pack.permissions.contains(p);
 
@@ -48,21 +46,14 @@ class GatedHost implements PluginHost {
   /// Cut to 80; at most once every 1.5 s per pack, else dropped.
   @override
   void say(String words) {
-    final now = plugin.clock();
-    final said = _seen.said;
-    if (said != null && now.difference(said) < _sayEvery) return _refuse('say');
-    _seen.said = now;
+    if (!_allow(copy: false)) return _refuse('say');
     inner.say(_cut(words, 80));
   }
 
   /// Needs copy; cut to 200; at most 10 a minute per pack.
   @override
   void copy(String text, {String? say}) {
-    if (!_may(PackPermission.copy)) return _refuse('copy');
-    final now = plugin.clock();
-    final copied = _seen.copied..removeWhere((t) => now.difference(t) >= const Duration(minutes: 1));
-    if (copied.length >= _copiesAMinute) return _refuse('copy');
-    copied.add(now);
+    if (!_may(PackPermission.copy) || !_allow(copy: true)) return _refuse('copy');
     inner.copy(_cut(text, 200), say: say == null ? null : _cut(say, 80));
   }
 

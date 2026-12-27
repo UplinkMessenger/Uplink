@@ -559,10 +559,12 @@ void main() {
       expect(running('xbills'), isTrue);
       expect(pref('plugins_dev'), '["bills"]');
       app.set('dev_mode', 'off');
+      await installed.running.settled;
       expect(running('xbills'), isFalse);
       expect(installed.devOf('bills')!.problem, 'dev_mode_off');
       expect(File('${root.path}/dev/bills/package.ghostplugin').existsSync(), isTrue, reason: 'its files stay');
       app.set('dev_mode', 'on');
+      await installed.running.settled;
       expect(running('xbills'), isTrue);
       expect(pref('plugin_xbills'), 'on');
       // And at the next start.

@@ -11,39 +11,40 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import '../platform_info.dart';
-import 'package:uplink_crypto/aside.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/aside.dart';
 
+import '../analytics/analytics.dart';
+import '../app_version.dart' show appVersion;
 import '../net/net.dart';
+import '../platform_info.dart';
 import '../plugins/pack/pack.dart';
 import '../sms.dart';
-import '../app_version.dart' show appVersion;
 import 'listing_plugin.dart';
 import 'market_api.dart';
 import 'market_models.dart';
-import '../analytics/analytics.dart';
-
-/// One approval to check, as verifyApproval is asked it.
-typedef ApprovalCheck = ({PackApproval approval, String plugin, String version, String sha256, List<String> keys, Set<String> retired});
-
-/// How approvals are checked, a batch at once: [MarketState.verifyApprovals] unless a test wraps it, to count.
-typedef MarketVerify = Future<List<bool>> Function(List<ApprovalCheck> checks);
 
 /// What the Marketplace's screens listen to: the catalog, the listings that checked out, the developer's own
 /// submissions and drafts. It fetches and checks; installing is [InstalledPlugins]'s.
 class MarketState extends ChangeNotifier {
   /// Nothing is read or written here: [start] and [refresh] do it. [installed] and [cache] are read when first used, so
-  /// lib/desktop/main.dart can put its own InstalledPlugins in place at startup after this is made. [now], [verify] and
-  /// [appVersion] are a test's: its clock, the runtime's verifyApproval counted, the version its packs are read for.
-  MarketState({MarketApi Function()? api, Directory? cache, InstalledPlugins? installed, DateTime Function()? now, MarketVerify? verify, String? appVersion})
-      : _api = api,
-        _cache = cache,
-        _installed = installed,
-        _now = now ?? DateTime.now,
-        _verify = verify ?? verifyApprovals,
-        _appVersion = appVersion;
+  /// lib/desktop/main.dart can put its own InstalledPlugins in place at startup after this is made. [now], [verified] and
+  /// [appVersion] are a test's: its clock, the signatures checked, the version its packs are read for.
+  MarketState({
+    MarketApi Function()? api,
+    Directory? cache,
+    InstalledPlugins? installed,
+    DateTime Function()? now,
+    void Function(int)? verified,
+    String? appVersion,
+  }) : _api = api,
+       _cache = cache,
+       _installed = installed,
+       _now = now ?? DateTime.now,
+       _verified = verified,
+       _appVersion = appVersion;
 
   static MarketState instance = MarketState();
 
@@ -51,31 +52,12 @@ class MarketState extends ChangeNotifier {
   Directory? _cache;
   final InstalledPlugins? _installed;
   final DateTime Function() _now;
-  final MarketVerify _verify;
+  final void Function(int)? _verified;
   final String? _appVersion;
 
-  /// Whether approvals are checked on an isolate of their own, as they are in the app: a P-256 verification in pure
-  /// Dart costs milliseconds, and a catalog has many. A widget test's clock never lets an isolate's answer arrive, so
-  /// under flutter test they are checked in place, as InstalledPlugins checks its own, unless a test asks for the
-  /// isolate.
+  /// Build the author kit's view of checked packages away from the screen.
   @visibleForTesting
   static bool verifyInIsolate = !PlatformInfo.environment.containsKey('FLUTTER_TEST');
-
-  /// The runtime's verifyApproval for each of [checks], in order; one that throws is false. Not an async function, so
-  /// what goes to the isolate holds [checks] and nothing of an await's.
-  static Future<List<bool>> verifyApprovals(List<ApprovalCheck> checks) {
-    List<bool> all() => [
-          for (final c in checks)
-            () {
-              try {
-                return verifyMarketApproval(c.approval, plugin: c.plugin, version: c.version, sha256: c.sha256, keys: c.keys, retired: c.retired);
-              } catch (_) {
-                return false;
-              }
-            }(),
-        ];
-    return verifyInIsolate ? runAside(all) : Future.value(all());
-  }
 
   /// Asked each time: the identity and the relay can change while the app runs.
   MarketApi get api => (_api ?? MarketApi.live)();
@@ -106,39 +88,14 @@ class MarketState extends ChangeNotifier {
   /// keys); null otherwise.
   ({String code, DateTime at})? problem;
 
-  /// Each store pack on this device, running or not, whose checked listing is newer and by the same developer, and that
-  /// this app can install: one that needs a newer Uplink would be counted on the ring and refused at every
-  /// press until the app itself is updated (review, 2026-11-20), so it waits until then.
-  List<({InstalledPack installed, ListingPlugin listing})> get updates {
-    final out = <({InstalledPack installed, ListingPlugin listing})>[];
-    for (final p in installed.store) {
-      final l = _byId[p.id];
-      if (l == null || l.needsNewerApp || !_newer(l.pack.version, p.version)) continue;
-      // By the same developer as the copy here, as its pack, listing.json or file says: one nothing here can tell
-      // isn't the same (review, 2026-11-20: a stuck copy that no longer parsed was offered another developer's
-      // version as its update).
-      if (p.developer == null || p.developer != l.pack.developer) continue;
-      out.add((installed: p, listing: l));
-    }
-    return out;
-  }
+  /// Updates and changes of developer, as of the last change to the packs or listings.
+  List<({InstalledPack installed, ListingPlugin listing})> get updates => [
+    for (final pack in installed.store)
+      if (installed.updates.contains(pack.id))
+        if (_byId[pack.id] case final listing?) (installed: pack, listing: listing),
+  ];
 
-  /// The listing [packId] has, where it is by another developer than the store pack of that id on this device, or
-  /// nothing here can tell who made that copy: offered as a new plugin, never as an update (D.5).
-  ListingPlugin? developerChanged(String packId) {
-    final p = installed.storeOf(packId);
-    final l = _byId[packId];
-    return p != null && l != null && (p.developer == null || l.pack.developer != p.developer) ? l : null;
-  }
-
-  /// Whether version [a] is higher than [b]; false where either isn't a version.
-  static bool _newer(String a, String b) {
-    try {
-      return compareVersions(a, b) > 0;
-    } on FormatException {
-      return false;
-    }
-  }
+  ListingPlugin? developerChanged(String packId) => installed.changedDevelopers.contains(packId) ? _byId[packId] : null;
 
   /// What a developer is told without opening My submissions (D.11's toasts), and nothing else of this state's.
   Stream<PackNotice> get notices => _notices.stream;
@@ -165,7 +122,6 @@ class MarketState extends ChangeNotifier {
 
   // --- refreshing ---------------------------------------------------------------------------------------------------
 
-  Timer? _timer;
   bool _started = false;
   DateTime? _last;
   Future<void>? _refreshing;
@@ -176,10 +132,7 @@ class MarketState extends ChangeNotifier {
     if (_started || PlatformInfo.environment.containsKey('FLUTTER_TEST') || !installed.storeAllowed) return;
     _started = true;
     await loadDrafts();
-    _timer = Timer(const Duration(seconds: 8), () {
-      unawaited(refresh(force: true));
-      _timer = Timer.periodic(const Duration(hours: 6), (_) => unawaited(refresh(force: true)));
-    });
+    installed.followMarket(() => unawaited(refresh(force: true)));
   }
 
   /// The Marketplace opened: what is older than 10 minutes is read again. Nothing until [start] has run.
@@ -262,60 +215,39 @@ class MarketState extends ChangeNotifier {
   /// naming a pinned key and a package made to be slow to read) costs this device their checks and nothing more
   /// (review, 2026-11-20).
   Future<void> _check(MarketApi api, Catalog catalog) async {
-    final entries = [...catalog.plugins]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    final todo = entries.take(200).toList();
-    if (todo.any((e) => e.approval.v == 2)) await installed.team.refresh();
-    // Nothing is offered before it is known whether it was withdrawn.
-    if (installed.withdrawalsDue case final due?) await due;
-    final had = {for (final l in _listings) l.entry.sha256: l};
-    final kept = <String, ListingPlugin>{};
-    final fresh = <CatalogEntry>[];
-    for (final e in todo) {
-      final l = had[e.sha256];
-      // Kept as checked, unless it has been withdrawn since or its key is no longer trusted.
-      if (l != null && l.entry.id == e.id && l.entry.version == e.version && _markOf(l.entry.approval) == _markOf(e.approval) && !installed.isRevoked(e.id, e.sha256) && _approvalWords(e, installed.trustedReviewers, installed.retiredKeys) == null) {
-        kept[e.sha256] = ListingPlugin(e, l.pack, this, needsNewerApp: l.needsNewerApp);
-      } else {
-        fresh.add(e);
-      }
+    final here = installed;
+    if (here.withdrawalsDue case final due?) await due;
+    if (catalog.plugins.any((e) => e.approval.v == 2)) await here.team.refresh();
+    if (!here.loaded || !identical(here, installed)) return;
+    final known = await _verifiedKept();
+    final plan = await here.running.marketLook(catalog: jsonEncode(catalog.toJson()), verified: known.toList(), team: here.team.admins);
+    _verified?.call(plan.checked);
+    if (plan.verified.isNotEmpty) await _keepVerified(known..addAll(plan.verified));
+    for (final skip in plan.omitted) {
+      _log('${skip.id} left out: ${skip.reason}');
     }
-    final keys = installed.trustedReviewers;
-    final retired = installed.retiredKeys;
-    // Judged without a byte fetched: its words and its key, whether it was withdrawn, then its signature.
-    var tried = 0;
-    final candidates = <CatalogEntry>[];
-    for (final e in fresh) {
-      final why = _approvalWords(e, keys, retired);
-      if (why != null) {
-        tried++;
-        _leaveOut(e, why);
-      } else if (installed.isRevoked(e.id, e.sha256)) {
-        _leaveOut(e, 'revoked');
-      } else {
-        candidates.add(e);
-      }
-    }
-    checking = candidates.length;
-    _say();
-    final verified = await _verified(candidates, keys, retired);
-    tried += candidates.length;
-    checking = verified.length;
-    _say();
+    if (plan.problem case final why?) problem = (code: why, at: _now());
+    final byHash = {for (final e in catalog.plugins) e.sha256: e};
     final fetched = <(CatalogEntry, Uint8List)>[];
+    checking = plan.hashes.length;
+    _say();
     var next = 0;
     Future<void> worker() async {
-      while (next < verified.length) {
-        final e = verified[next++];
+      while (next < plan.hashes.length) {
+        final hash = plan.hashes[next++];
+        final entry = byHash[hash]!;
         try {
-          final bytes = await _packageOf(api, e, keep: false);
-          if (bytes == null) continue;
-          if (sha256Hex(bytes) != e.sha256) {
-            _leaveOut(e, 'sha_mismatch');
-            continue;
+          final bytes = await _packageOf(api, entry, keep: false);
+          if (await here.running.marketTake(hash, bytes) && bytes != null) {
+            fetched.add((entry, bytes));
+            _hold(hash, bytes);
+            final file = _packageFile(hash);
+            if (!await file.exists()) await _keepPackage(file, bytes);
+          } else if (bytes != null) {
+            _leaveOut(entry, 'listing_mismatch');
           }
-          fetched.add((e, bytes));
         } catch (err) {
-          _leaveOut(e, 'failed: $err');
+          _leaveOut(entry, 'failed');
         } finally {
           checking--;
           _say();
@@ -324,96 +256,26 @@ class MarketState extends ChangeNotifier {
     }
 
     await Future.wait([for (var i = 0; i < 4; i++) worker()]);
-    final packs = await _read(fetched, _version);
-    final checked = <String, (Uint8List, PluginPack)>{};
-    for (var i = 0; i < fetched.length; i++) {
-      final (e, bytes) = fetched[i];
-      final pack = i < packs.length ? packs[i] : null;
-      if (pack == null) {
-        _leaveOut(e, 'invalid');
-        continue;
-      }
-      if (pack.id != e.id || pack.version != e.version) {
-        _leaveOut(e, 'listing_mismatch');
-        continue;
-      }
-      checked[e.sha256] = (bytes, pack);
-      // Only a package that became a listing is kept on disk.
-      final file = _packageFile(e.sha256);
-      if (!await file.exists()) await _keepPackage(file, bytes);
-    }
-    final listings = <ListingPlugin>[];
-    for (final e in todo) {
-      final old = kept[e.sha256];
-      if (old != null) {
-        listings.add(old);
-        continue;
-      }
-      final got = checked[e.sha256];
-      if (got == null) continue;
-      final (bytes, pack) = got;
-      _hold(e.sha256, bytes);
-      listings.add(ListingPlugin(e, pack, this, needsNewerApp: pack.minApp != null && _newer(pack.minApp!, _version)));
-    }
-    _listings = listings;
-    // Keep the newest listing for each id, as the previous first match did.
-    _byId = {for (final listing in listings.reversed) listing.pack.id: listing};
-    checking = 0;
-    // Entries, and not one of them verifies with what this build trusts: an older build, or one that pins no key yet.
-    if (problem == null && todo.isNotEmpty && kept.isEmpty && verified.isEmpty && (tried > 0 || keys.isEmpty)) problem = (code: 'untrusted', at: _now());
+    if (!identical(here, installed)) return;
+    final shelf = await here.running.marketListings(_version);
+    final parsed = await _read(fetched, _version);
+    final packs = {for (final (i, row) in fetched.indexed) row.$1.sha256: parsed[i]};
+    final entries = {for (final e in catalog.plugins) (e.id, e.version, e.sha256): e};
+    _listings = [
+      for (final row in shelf)
+        if (packs[row.sha256] case final pack?)
+          if (entries[(row.id, row.version, row.sha256)] case final entry?) ListingPlugin(entry, pack, this, needsNewerApp: row.newer),
+    ];
+    _byId = {for (final listing in _listings.reversed) listing.pack.id: listing};
     _say();
   }
 
-  /// Why [e]'s approval can't verify without looking at its signature, or null: it names another plugin, version or
-  /// package than the entry, or a key this build doesn't trust.
-  static String? _approvalWords(CatalogEntry e, List<String> keys, Set<String> retired) {
-    final a = e.approval;
-    if ((a.v != 1 && a.v != 2) || a.plugin != e.id || a.version != e.version || a.sha256 != e.sha256) return 'bad_approval';
-    if (!keys.contains(a.key) || retired.contains(a.key)) return 'untrusted_key';
-    return null;
-  }
-
-  /// The entries of [entries] whose signatures verify, in order. A signature that verified once is kept in
-  /// verified.json (by the SHA-256 of its key, signature and words), so a refresh checks only what is new.
-  Future<List<CatalogEntry>> _verified(List<CatalogEntry> entries, List<String> keys, Set<String> retired) async {
-    if (entries.isEmpty) return const [];
-    final known = await _verifiedKept();
-    final ask = [for (final e in entries) if (!known.contains(_markOf(e.approval))) e];
-    final good = <CatalogEntry>{for (final e in entries) if (known.contains(_markOf(e.approval))) e};
-    if (ask.isNotEmpty) {
-      List<bool> ok;
-      try {
-        ok = await _verify([for (final e in ask) (approval: e.approval, plugin: e.id, version: e.version, sha256: e.sha256, keys: keys, retired: retired)]);
-      } catch (e) {
-        _log('verifying: $e');
-        ok = List.filled(ask.length, false);
-      }
-      var added = false;
-      for (var i = 0; i < ask.length; i++) {
-        final e = ask[i];
-        if (i < ok.length && ok[i]) {
-          good.add(e);
-          added = known.add(_markOf(e.approval)) || added;
-        } else {
-          _leaveOut(e, 'bad_approval');
-        }
-      }
-      if (added) await _keepVerified(known);
-    }
-    return [for (final e in entries) if (good.contains(e)) e];
-  }
-
-  /// Each of [fetched] read as a pack for an app at [version] (its minApp left for the listing to say), on an isolate of
-  /// its own in the app: a package is up to 256 KiB of phrases to compile. Null for one that isn't a pack.
   static Future<List<PluginPack?>> _read(List<(CatalogEntry, Uint8List)> fetched, String version) {
     if (fetched.isEmpty) return Future.value(const []);
     final all = [for (final (_, bytes) in fetched) bytes];
     List<PluginPack?> each() => [for (final bytes in all) parsePack(bytes, appVersion: version, checkMinApp: false).pack];
     return verifyInIsolate ? runAside(each) : Future.value(each());
   }
-
-  /// What a verified signature is kept under in verified.json: the SHA-256 of its key, its signature and its words.
-  static String _markOf(PackApproval a) => sha256Hex(utf8.encode('${a.v}\n${a.key}\n${a.sig}\n${approvalWords(a.plugin, a.version, a.sha256)}'));
 
   void _leaveOut(CatalogEntry e, String why) => _log('${e.id} left out: $why');
 
@@ -487,7 +349,10 @@ class MarketState extends ChangeNotifier {
       await file.parent.create(recursive: true);
       await _write(file, bytes);
       // At most 64 MiB on disk too, the least lately read going first.
-      final files = [for (final f in await file.parent.list().toList()) if (f is File && !f.path.endsWith('.tmp')) f];
+      final files = [
+        for (final f in await file.parent.list().toList())
+          if (f is File && !f.path.endsWith('.tmp')) f,
+      ];
       var total = 0;
       final sized = <(File, int, DateTime)>[];
       for (final f in files) {
@@ -546,9 +411,18 @@ class MarketState extends ChangeNotifier {
     try {
       final here = installed;
       final bytes = await _packageOf(api, l.entry);
-      if (bytes == null || sha256Hex(bytes) != l.entry.sha256) return PackOutcome.failed('fetch_failed', 'Couldn\'t fetch ${l.name}. Try again in a moment.');
+      if (bytes == null || sha256Hex(bytes) != l.entry.sha256) {
+        return PackOutcome.failed('fetch_failed', 'Couldn\'t fetch ${l.name}. Try again in a moment.');
+      }
       if (!identical(here, installed)) return const PackOutcome.failed('changed', 'Your installed plugins changed. Review this plugin again.');
-      return await here.installReviewed(bytes, l.entry.approval, approvedEffects: approvedEffects, listing: {'listedAt': l.entry.listedAt}, on: on, replacing: replacing);
+      return await here.installReviewed(
+        bytes,
+        l.entry.approval,
+        approvedEffects: approvedEffects,
+        listing: {'listedAt': l.entry.listedAt},
+        on: on,
+        replacing: replacing,
+      );
     } catch (e) {
       return PackOutcome.failed('failed', 'Couldn\'t add ${l.name}: $e');
     } finally {
@@ -562,39 +436,29 @@ class MarketState extends ChangeNotifier {
   File get _mineFile => File('${cache.path}${PlatformInfo.pathSeparator}mine.json');
 
   /// What mine.json last said: each submission's status by its sid, and each plugin's listing by its id.
-  Future<({Map<String, String> seen, Map<String, String> plugins})?> _mineKept() async {
+  Future<String> _mineKept() async {
     try {
-      final j = jsonDecode(await _mineFile.readAsString());
-      if (j is! Map || j['v'] != 1) return null;
-      Map<String, String> strings(Object? m) => {for (final e in (m is Map ? m : const {}).entries) if (e.key is String && e.value is String) e.key as String: e.value as String};
-      return (seen: strings(j['seen']), plugins: strings(j['plugins']));
-    } catch (_) {
-      return null;
+      return await _mineFile.readAsString();
+    } on FileSystemException {
+      return '';
     }
   }
 
-  /// Writes mine.json: what the next read is compared with, to tell what changed.
-  Future<void> _keepMine(Map<String, String> seen, Map<String, String> plugins) async {
+  Future<void> _keepMine(String text) async {
     try {
       await cache.create(recursive: true);
-      await _write(_mineFile, utf8.encode(jsonEncode({'v': 1, 'seen': seen, 'plugins': plugins})));
-    } catch (_) {}
+      await _write(_mineFile, utf8.encode(text));
+    } on FileSystemException {
+      return;
+    }
   }
 
-  /// Whether the developer has anything to hear of: a submission waiting, or a plugin listed.
-  Future<bool> _mineWanted() async {
-    final kept = await _mineKept();
-    if (kept == null) return false;
-    return kept.seen.values.any((s) => s == 'submitted' || s == 'in_review' || s == 'changes_requested') || kept.plugins.values.any((l) => l == 'listed');
-  }
+  Future<bool> _mineWanted() async => core.marketWanted(await _mineKept());
 
-  /// A submission just sent: kept as waiting, so its decision is heard of later.
   Future<void> submitted(SubmissionView s) async {
-    final kept = await _mineKept();
-    await _keepMine({...?kept?.seen, s.sid: s.status}, {...?kept?.plugins});
+    await _keepMine(core.marketSubmitted(kept: await _mineKept(), id: s.sid, status: s.status));
   }
 
-  /// Route 9: kept as [mine], and each change since it was last read told once as a notice (none the first time).
   Future<MyMarket?> readMine() async {
     final MyMarket got;
     try {
@@ -616,39 +480,21 @@ class MarketState extends ChangeNotifier {
   Future<void> _heardMine(MyMarket got, {required bool tell}) async {
     mine = got;
     _say();
-    final kept = tell ? await _mineKept() : null;
-    final seen = {for (final s in got.submissions) s.sid: s.status};
-    final plugins = {for (final p in got.plugins) p.id: p.listing};
-    if (kept != null) {
-      for (final s in got.submissions) {
-        final was = kept.seen[s.sid];
-        if (was == null || was == s.status) continue;
-        final words = _toldOf(s, got);
-        if (words != null) _notices.add(PackNotice('submission', s.plugin, words));
-      }
-      for (final p in got.plugins) {
-        final was = kept.plugins[p.id];
-        if (was == 'listed' && p.listing == 'unlisted' && p.by == 'admin') {
-          final name = got.submissions.where((s) => s.plugin == p.id).firstOrNull?.name ?? p.id;
-          _notices.add(PackNotice('submission', p.id, '$name was taken off the Marketplace.'));
-        }
-      }
-    }
-    await _keepMine(seen, plugins);
-    _say();
-  }
-
-  /// The toast's words for a submission's new status; null for a status nobody is told of.
-  static String? _toldOf(SubmissionView s, MyMarket mine) => switch (s.status) {
-        'changes_requested' => '${s.name} ${s.version}: changes asked for. See Settings › Plugins › My submissions.',
-        'approved' => s.listing == 'listed' || (s.listing == null && s.list == 'now')
-            ? '${s.name} ${s.version} was approved and is listed.'
-            : '${s.name} ${s.version} was approved. List it from My submissions when you\'re ready.',
-        'rejected' => '${s.name} ${s.version} wasn\'t accepted.',
+    final heard = core.marketHeard(tell ? await _mineKept() : '', jsonEncode(got.toJson()));
+    for (final news in heard.news) {
+      final words = switch (news.what) {
+        'changes_requested' => '${news.name} ${news.version}: changes asked for. See Settings › Plugins › My submissions.',
+        'listed' => '${news.name} ${news.version} was approved and is listed.',
+        'approved' => "${news.name} ${news.version} was approved. List it from My submissions when you're ready.",
+        'rejected' => "${news.name} ${news.version} wasn't accepted.",
+        'unlisted' => '${news.name} was taken off the Marketplace.',
         _ => null,
       };
-
-  // --- the submission form's drafts (D.8) -----------------------------------------------------------------------------
+      if (words != null) _notices.add(PackNotice('submission', news.plugin, words));
+    }
+    await _keepMine(heard.kept);
+    _say();
+  }
 
   final Map<String, SubmitDraft> _drafts = {};
 
@@ -708,7 +554,8 @@ class MarketState extends ChangeNotifier {
 
   /// The version of [packId] the Marketplace holds as current, as route 9 last said (its developer's own plugin), else
   /// as the catalog lists it; null where it has none.
-  String? currentVersionOf(String packId) => mine?.plugins.where((p) => p.id == packId).firstOrNull?.current ?? catalog?.plugins.where((e) => e.id == packId).firstOrNull?.version;
+  String? currentVersionOf(String packId) =>
+      mine?.plugins.where((p) => p.id == packId).firstOrNull?.current ?? catalog?.plugins.where((e) => e.id == packId).firstOrNull?.version;
 
   /// Deletes the draft for [packId]: sent for review. After any save still writing it, so none puts it back.
   Future<void> dropDraft(String packId) async {
@@ -737,10 +584,7 @@ class MarketState extends ChangeNotifier {
           if (!packIdPattern.hasMatch(d.packId)) continue;
           final shots = <DraftShot>[
             for (final s in d.shots)
-              if (s.keep != null)
-                s
-              else if (s.path != null && await File(s.path!).exists())
-                DraftShot(bytes: await File(s.path!).readAsBytes(), path: s.path),
+              if (s.keep != null) s else if (s.path != null && await File(s.path!).exists()) DraftShot(bytes: await File(s.path!).readAsBytes(), path: s.path),
           ];
           _drafts[d.packId] ??= d.copyWith(shots: shots);
         } catch (_) {}
@@ -772,11 +616,16 @@ class MarketState extends ChangeNotifier {
     }
   }
 
-  /// The marks ([_markOf]) of the signatures that verified before, read from and written to verified.json.
+  /// The marks of the signatures that verified before, read from and written to verified.json.
   Future<Set<String>> _verifiedKept() async {
     try {
       final j = jsonDecode(await _verifiedFile.readAsString());
-      if (j is Map && j['v'] == 1 && j['ok'] is List) return {for (final s in j['ok'] as List) if (s is String) s};
+      if (j is Map && j['v'] == 1 && j['ok'] is List) {
+        return {
+          for (final s in j['ok'] as List)
+            if (s is String) s,
+        };
+      }
     } catch (_) {}
     return {};
   }
@@ -797,7 +646,7 @@ class MarketState extends ChangeNotifier {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    if (_started) installed.followMarket(null);
     unawaited(_notices.close());
     super.dispose();
   }

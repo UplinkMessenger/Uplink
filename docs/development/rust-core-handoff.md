@@ -90,7 +90,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 
 | | Part | In the app | In the core | Who | After | State |
 | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | Plugin packs and the marketplace | `lib/plugins/pack`, `lib/market` | `packs` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/packs), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-packs) |
+| 1 | Plugin packs and the marketplace | `lib/plugins/pack`, `lib/market` | `packs` | Core | | **In the branch** |
 | 2 | Files, folder sync and Drop | `lib/files`, `lib/drop` | `shared_files` | Codex | | **In the branch** |
 | 3 | Calls | `lib/voice` | `talk` | Core | | **In the branch** |
 | 4 | The assistant | `lib/claude`, `lib/mcp_images` | `assistant` | Codex | | **In the branch** |

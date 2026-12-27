@@ -194,6 +194,10 @@ void main() {
     final open = source.indexOf('launch.open(GhostMessagingApp(');
     expect(up, greaterThan(0));
     expect(open, greaterThan(up));
+    final connected = source.indexOf('await Tunnel.instance.useForApp(');
+    expect(connected, greaterThan(up));
+    expect(source.indexOf('InstalledPlugins.instance.prepare('), inExclusiveRange(connected, source.indexOf('InstalledPlugins.instance.load(')),
+        reason: 'the plugin folder scan can start a roster lookup and must wait for the app connection settings');
     for (final read in ['await openStandalonePhone(StandaloneCalls.defaultDir())', 'await overlaySetup()', 'state.load()', 'AccentSheets.load()', 'InstalledPlugins.instance.load(', 'AppLock.start(']) {
       expect(source.indexOf(read), inExclusiveRange(up, open), reason: '$read is waited for under the splash');
     }

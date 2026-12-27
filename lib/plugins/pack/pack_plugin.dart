@@ -1,51 +1,65 @@
-/// A pack as a plugin: its rules compiled once into the classifier, sections, buttons, incoming rule and settings the
-/// app already asks its own plugins for (plugin.dart), so the registry, the list and the screens take a pack as they
-/// take a built-in. What it may see and do is bounded by format.dart's packSees and packMayAct and by its host
-/// (gated_host.dart), never by what it says of itself; and a pack that slows the app down is paused.
+/// Adapts a checked pack to the registry. Classification keeps the section, row and card with each text.
 library;
 
 import 'dart:typed_data';
 
-import '../../art/app_icon.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_plugin_kit/manifest.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
+
+import '../../art/app_icon.dart';
 import '../../sms.dart';
 import '../plugin.dart';
 import '../registry.dart';
 import 'call_media.dart';
-import 'package:uplink_plugin_kit/canonical.dart';
 import 'format.dart';
 import 'gated_host.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
-import 'package:uplink_plugin_kit/phrases.dart';
 import 'portable_ui.dart';
 import 'review.dart';
 
 /// Adapts checked modules to the same SDK contract as bundled plugins.
 /// Portable programs never receive a PluginHost, BuildContext or raw place.
 class PackPlugin extends UplinkPlugin {
-  PackPlugin(this.pack, {required this.source, this.approval, void Function(PackPlugin plugin, Object error)? onError, this.onTrouble, Future<bool> Function(String url)? openLink, DateTime Function()? now, bool paused = false})
-      : onError = onError ?? _toTheApp,
-        _openLink = openLink,
-        _now = now ?? DateTime.now,
-        _paused = paused,
-        super(
-          id: pack.registryId, name: pack.name, shelf: PluginShelf.values.byName(pack.shelf),
-          scopes: pack.tool?.usesCall == true ? const {PluginScope.device, PluginScope.circle} : const {PluginScope.device},
-          requirements: pack.tool?.usesCall == true ? 'Each member installs and enables this version. Circle admins approve the exact file in Circle settings → Plugins.' : null,
-        ) {
+  PackPlugin(
+    this.pack, {
+    required this.source,
+    this.approval,
+    void Function(PackPlugin plugin, Object error)? onError,
+    this.onTrouble,
+    Future<bool> Function(String url)? openLink,
+    DateTime Function()? now,
+    bool paused = false,
+  }) : onError = onError ?? _toTheApp,
+       _openLink = openLink,
+       _now = now ?? DateTime.now,
+       _paused = paused,
+       super(
+         id: pack.registryId,
+         name: pack.name,
+         shelf: PluginShelf.values.byName(pack.shelf),
+         scopes: pack.tool?.usesCall == true ? const {PluginScope.device, PluginScope.circle} : const {PluginScope.device},
+         requirements: pack.tool?.usesCall == true
+             ? 'Each member installs and enables this version. Circle admins approve the exact file in Circle settings → Plugins.'
+             : null,
+       ) {
     // Every list is made here, once: the registry reads a plugin's lists when it takes it and matches plugins with
     // identical(), so each getter hands back these same instances.
-    _settingsByKey = {for (final s in pack.settings) if (s.key != null) s.key!: s};
+
     _actionsById = {for (final a in pack.rules.actions) a.id: a};
-    _ownTabs = {for (final s in pack.rules.sections) if (s.kind == 'tab') sectionIdOf(pack.id, s.key)};
+    _ownTabs = {
+      for (final s in pack.rules.sections)
+        if (s.kind == 'tab') sectionIdOf(pack.id, s.key),
+    };
     _tuned = List.unmodifiable(<TunedClassifier>[if (pack.sortsTexts) _classify]);
     _sections = List.unmodifiable([for (final s in pack.rules.sections) _section(s)]);
     final named = {for (final a in pack.rules.actions) ...a.slots};
     _slots = List.unmodifiable(<SlotFill>[
-      if (pack.rules.card != null) Slots.underMessage.fill((_, place, prefs) {
-        final detail = cardFor(place.facts, place.tags);
-        return [if (detail != null) PortableCard(name: name, detail: detail)];
-      }),
+      if (pack.rules.card != null)
+        Slots.underMessage.fill((_, place, prefs) {
+          final detail = cardFor(place.facts, place.tags);
+          return [if (detail != null) PortableCard(name: name, detail: detail)];
+        }),
       for (final slot in pack.tool?.slots ?? const <ToolSlot>[])
         switch (slot) {
           ToolSlot.list => Slots.listHeader.fill(_toolActions),
@@ -55,9 +69,16 @@ class PackPlugin extends UplinkPlugin {
           ToolSlot.call => Slots.callControls.fill(_toolActions),
           ToolSlot.space => Slots.spaceHeader.fill((place, prefs) => place.voice && place.inCall ? _toolActions(place, prefs) : const []),
         },
-      if (named.contains('list.conversation.menu')) Slots.conversationMenu.fill((place, prefs) => _offered('list.conversation.menu', place.facts, place.tags, prefs, section: place.section, hasSection: true)),
-      if (named.contains('conversation.header')) Slots.conversationHeader.fill((place, prefs) => _offered('conversation.header', place.facts, place.tags, prefs, section: place.section, hasSection: true)),
-      if (named.contains('conversation.message.menu')) Slots.messageMenu.fill((place, prefs) => _offered('conversation.message.menu', place.facts, place.tags, prefs, hasSection: false)),
+      if (named.contains('list.conversation.menu'))
+        Slots.conversationMenu.fill(
+          (place, prefs) => _offered('list.conversation.menu', place.facts, place.tags, prefs, section: place.section, hasSection: true),
+        ),
+      if (named.contains('conversation.header'))
+        Slots.conversationHeader.fill(
+          (place, prefs) => _offered('conversation.header', place.facts, place.tags, prefs, section: place.section, hasSection: true),
+        ),
+      if (named.contains('conversation.message.menu'))
+        Slots.messageMenu.fill((place, prefs) => _offered('conversation.message.menu', place.facts, place.tags, prefs, hasSection: false)),
     ]);
     _incoming = List.unmodifiable(pack.rules.incoming.isEmpty ? const <IncomingRule>[] : <IncomingRule>[_incomingRule]);
     _settings = List.unmodifiable([for (final s in pack.settings) _setting(s)]);
@@ -68,11 +89,12 @@ class PackPlugin extends UplinkPlugin {
   static void _toTheApp(PackPlugin plugin, Object error) => PluginRegistry.instance.failed(plugin, error);
 
   final PluginPack pack;
-  late final String digest = sha256Hex(canonicalBytes(pack.json));
+  late final _program = PackProgram.of(pack);
+  String get digest => _program.digest;
   bool matchesCircle(Map? grant) => grant?['on'] == true && grant?['digest'] == digest;
   @override
-  final PluginSource source;                                   // reviewed or dev, never builtIn
-  final PackApproval? approval;                                // non-null for a reviewed pack
+  final PluginSource source; // reviewed or dev, never builtIn
+  final PackApproval? approval; // non-null for a reviewed pack
 
   /// Where what it throws, and what its host refuses, is told: the registry it is in. InstalledPlugins and tryPack pass
   /// `(p, e) => registry.failed(p, e)`; PluginRegistry.instance.failed where none is given.
@@ -89,7 +111,6 @@ class PackPlugin extends UplinkPlugin {
   /// The clock its time is measured by, and its host's limits (gated_host.dart): the injected one in a test.
   DateTime Function() get clock => _now;
 
-  late final Map<String, PackSetting> _settingsByKey;
   late final Map<String, PackAction> _actionsById;
   late final Set<String> _ownTabs;
   late final List<TunedClassifier> _tuned;
@@ -109,60 +130,12 @@ class PackPlugin extends UplinkPlugin {
   bool effectsGranted = false;
   bool _paused;
   var _compiled = false;
-  final _strikes = <DateTime>[];
-  DateTime? _second;
-  var _inSecond = Duration.zero;
-  var _runsInSecond = 0;
-  var _secondStruck = false;
-
-  /// It was slowing the app down: it gives nothing until [unpause].
+  core.PackCost? _cost;
   bool get paused => _paused;
 
-  /// Lets it run again, its strikes forgotten. Its owner keeps the pause itself (InstalledPlugins.unpause).
   void unpause() {
     _paused = false;
-    _strikes.clear();
-    _second = null;
-    _inSecond = Duration.zero;
-    _runsInSecond = 0;
-    _secondStruck = false;
-  }
-
-  // Every run's time goes into the second it is in; a second whose runs pass the budget, and took the pack
-  // [PackLimits.slowOnAverage] or more each on average, is a strike, once. The list asks every pack about every
-  // conversation it holds at once whenever a switch, a setting or the plugins themselves change (TagStore.bind), so a
-  // pack that takes some 40 µs a text was charged 120 ms for 3,000 conversations in one second, a strike at each change
-  // and a pause after five; its pause and its Turn it back on were changes too, a strike to every other heavy pack
-  // (review, 2026-11-20). A pack that is slow on each text is caught as before. And a second it spent more than half
-  // of classifying ([PackLimits.slowInASecondAlways]) is a strike whatever the average, so a pack just under a
-  // millisecond a text can't hold the app for seconds at every change and never be paused (review, 2026-11-20: 0.9 ms
-  // a text over 3,000 conversations was 2.7 s at each, and no strike ever).
-  void _count(DateTime start, Duration took) {
-    final second = _second;
-    if (second == null || start.difference(second) >= const Duration(seconds: 1)) {
-      _second = start;
-      _inSecond = Duration.zero;
-      _runsInSecond = 0;
-      _secondStruck = false;
-    }
-    _inSecond += took;
-    _runsInSecond++;
-    if (!_secondStruck && _inSecond > PackLimits.slowInASecond && (_inSecond >= PackLimits.slowOnAverage * _runsInSecond || _inSecond > PackLimits.slowInASecondAlways)) {
-      _secondStruck = true;
-      _strike(start);
-    }
-  }
-
-  // A strike at [at]: [PackLimits.strikes] of them within [PackLimits.strikeWindow] pause it, and its owner is told
-  // once.
-  void _strike(DateTime at) {
-    _strikes
-      ..add(at)
-      ..removeWhere((s) => at.difference(s) >= PackLimits.strikeWindow);
-    if (_strikes.length >= PackLimits.strikes && !_paused) {
-      _paused = true;
-      onTrouble?.call(this, 'paused');
-    }
+    _cost = null;
   }
 
   // --- what it is -------------------------------------------------------------------------------------------------
@@ -173,15 +146,15 @@ class PackPlugin extends UplinkPlugin {
   LucideIcon get icon => Lucide.all[pack.symbol] ?? pluginIcon;
 
   @override
-  List<TunedClassifier> get tuned => _tuned;                   // one classifier: A.8.2
+  List<TunedClassifier> get tuned => _tuned; // one classifier: A.8.2
   @override
-  List<ListSection> get sections => _sections;                 // A.8.3, A.8.4
+  List<ListSection> get sections => _sections; // A.8.3, A.8.4
   @override
   List<SlotFill> get slots => _slots;
   @override
-  List<IncomingRule> get incoming => _incoming;                // A.8.6: one rule
+  List<IncomingRule> get incoming => _incoming; // A.8.6: one rule
   @override
-  List<PluginSetting> get settings => _settings;               // A.7
+  List<PluginSetting> get settings => _settings; // A.7
   @override
   String get hue => pack.hue;
   @override
@@ -202,261 +175,142 @@ class PackPlugin extends UplinkPlugin {
   @override
   String toString() => 'PackPlugin($id ${pack.version}, ${source.name})';
 
-  // --- conditions (A.8.1) -----------------------------------------------------------------------------------------
+  final _answers = Expando<({bool contacts, List<core.PackTag> choices, core.PackResult result})>();
 
-  /// Whether [w] holds for [facts]: [has] says which of its own tags are there (the tags so far, in a tag rule);
-  /// [hasSection] and [section] are the place's, for a button's condition.
-  bool _holds(PackWhen? w, MessageFacts facts, PluginPrefs prefs, bool Function(String own) has, {String? section, bool hasSection = false}) {
-    if (w == null) return true;
-    // A sender with nothing to compare is no one's: neither the '' an entry of "(-)" compares as, nor any other.
-    if (w.from.isNotEmpty && !facts.senders.any((s) => packSenderOf(s).isNotEmpty && w.from.contains(packSenderOf(s)))) return false;
-    for (final t in w.tagged) {
-      if (!has(t)) return false;
-    }
-    for (final t in w.untagged) {
-      if (has(t)) return false;
-    }
-    final setting = w.setting;
-    if (setting != null && !_settingHolds(setting, w.settingIs, prefs)) return false;
-    final where = w.section;
-    if (where != null) {
-      // A message's menu is in no section.
-      if (!hasSection) return false;
-      if (section != (where == 'main' ? null : sectionIdOf(pack.id, where))) return false;
-    }
-    return true;
+  List<core.PackTag> _choices(PluginPrefs prefs) => [
+    for (final s in pack.settings)
+      if (s.key case final key?)
+        if (prefs.get(key) case final value?) (name: key, detail: value),
+  ];
+
+  List<core.PackResult> _ask(List<core.PackText> texts, List<core.PackTag> choices, {TagSet? given, String? menu, String? place}) {
+    final prefix = '$id.';
+    final tags = given == null
+        ? null
+        : <core.PackTag>[
+            for (final tag in given.names)
+              if (tag.startsWith(prefix)) (name: tag.substring(prefix.length), detail: given.detail(tag)),
+          ];
+    List<core.PackResult>? ask(Uint8List? bytes) =>
+        core.packRun(digest: digest, package: bytes, choices: choices, texts: texts, at: tags == null ? null : (tags: tags, menu: menu, place: place));
+    return ask(null) ?? ask(_program.bytes) ?? const [];
   }
 
-  /// A switch named alone must be on; with [value], a switch must be that ('on' or 'off') and a choice must be that
-  /// option. A setting never chosen counts as the pack's default.
-  bool _settingHolds(String key, String? value, PluginPrefs prefs) {
-    final s = _settingsByKey[key];
-    if (s == null) return false;
-    if (s.type == 'toggle') {
-      final on = prefs.flag(key, fallback: s.fallback);
-      return value == null ? on : (value == 'on') == on;
+  /// The list classifies its next slice together. Only the answer for the same text and choices is reused.
+  List<List<Tag>> classifyMany(List<MessageFacts> facts, PluginPrefs prefs) {
+    List<List<Tag>> empty() => List.filled(facts.length, const []);
+    if (_paused || facts.isEmpty) return empty();
+    if (!_compiled && facts.length > 1) {
+      return [_classify(facts.first, prefs), ...classifyMany(facts.sublist(1), prefs)];
     }
-    return (prefs.get(key) ?? s.choice) == value;
-  }
-
-  /// Whether one of its own tags, by the name the pack gives it, is among [tags], where it is kept under the pack's
-  /// id.
-  bool Function(String own) _in(TagSet tags) => (own) => tags.has(tagNameOf(pack.id, own));
-
-  // --- tags (A.8.2) -----------------------------------------------------------------------------------------------
-
-  /// Its one classifier: the tags its rules give [facts], and the time that took, counted toward a pause.
-  List<Tag> _classify(MessageFacts facts, PluginPrefs prefs) {
-    if (_paused || !packSees(facts)) return const [];
-    final text = PreparedText(facts.text);
-    final t0 = _now();
-    final got = _tag(text, facts, prefs);
-    final took = _now().difference(t0);
-    // The first run compiles its phrases (a RegExp compiles when first used), so it is never held against it.
+    final texts = facts.map(packText).toList(), choices = _choices(prefs);
+    final start = _now().microsecondsSinceEpoch;
+    final got = _ask(texts, choices);
+    final took = _now().microsecondsSinceEpoch - start;
+    if (got.length != facts.length) return empty();
+    final count = got.where((r) => r.seen).length;
+    if (count == 0) return empty();
     if (_compiled) {
-      _count(t0, took);
-      if (took >= PackLimits.slow && !_paused) {
-        // Slow once may be a garbage collection or a busy phone; slow again at once, on the same words, is the pack.
-        final t1 = _now();
-        _tag(text, facts, prefs);
-        final again = _now().difference(t1);
-        _count(t1, again);
-        if (again >= PackLimits.slow) _strike(t0);
+      var cost = core.packCost(had: _cost, at: start, took: took, count: count, again: null);
+      if (cost.again) {
+        final again = _now().microsecondsSinceEpoch;
+        _ask(texts, choices);
+        cost = core.packCost(had: cost, at: start, took: _now().microsecondsSinceEpoch - again, count: count, again: again);
+      }
+      _cost = cost;
+      if (cost.pause) {
+        _paused = true;
+        onTrouble?.call(this, 'paused');
+        return empty();
       }
     }
     _compiled = true;
-    if (_paused) return const [];
-    return [for (final e in got.entries) Tag(tagNameOf(pack.id, e.key), e.value)];
+    for (var i = 0; i < got.length; i++) {
+      _answers[facts[i]] = (contacts: texts[i].contacts, choices: choices, result: got[i]);
+    }
+    return [
+      for (final answer in got) [for (final tag in answer.tags) Tag(tag.name, tag.detail)],
+    ];
   }
 
-  /// The tag rules in order, each seeing the tags of those before it: its own tag names to their details. A phrase is
-  /// looked for once at most, and no further once `atLeast` is reached. A tag given twice keeps its first detail.
-  Map<String, String?> _tag(PreparedText text, MessageFacts facts, PluginPrefs prefs) {
-    final got = <String, String?>{};
-    for (final rule in pack.rules.tags) {
-      if (!_holds(rule.when, facts, prefs, got.containsKey)) continue;
-      final words = rule.wordsFrom == null ? const <Phrase>[] : _wordsOf(rule.wordsFrom!, prefs);
-      final a = words.isEmpty ? rule.any : [...rule.any, ...words];
-      final hits = List<PhraseHit?>.filled(a.length, null);
-      final tried = List<bool>.filled(a.length, false);
-      PhraseHit? hit(int i) {
-        if (!tried[i]) {
-          tried[i] = true;
-          hits[i] = a[i].find(text);
-        }
-        return hits[i];
-      }
+  List<Tag> _classify(MessageFacts facts, PluginPrefs prefs) => classifyMany([facts], prefs).single;
 
-      if (rule.anyGiven || rule.wordsFrom != null) {
-        var n = 0;
-        for (var i = 0; i < a.length && n < rule.atLeast; i++) {
-          if (hit(i) != null) n++;
-        }
-        if (n < rule.atLeast) continue;
-      }
-      if (rule.all.any((p) => !p.matches(text))) continue;
-      if (rule.none.any((p) => p.matches(text))) continue;
-      String? detail = rule.detail;
-      if (rule.detailFrom == 'token') {
-        for (var i = 0; i < a.length; i++) {
-          if (!a[i].hasToken) continue;
-          final h = hit(i);
-          if (h != null) {
-            detail = h.token;
-            break;
-          }
-        }
-      } else if (rule.detailFrom == 'match') {
-        for (var i = 0; i < a.length; i++) {
-          final h = hit(i);
-          if (h != null) {
-            detail = h.match;
-            break;
-          }
-        }
-      }
-      detail = _tidy(detail);
-      if (!got.containsKey(rule.tag)) {
-        got[rule.tag] = detail;
-      } else if (got[rule.tag] == null && detail != null) {
-        got[rule.tag] = detail;
+  core.PackResult? _show(MessageFacts facts, TagSet tags, PluginPrefs prefs, {String? menu, String? place}) {
+    if (_paused) return null;
+    final text = packText(facts), choices = _choices(prefs);
+    final cached = _answers[facts];
+    if (menu == null && place == null && cached != null && text.contacts == cached.contacts && listEquals(choices, cached.choices)) {
+      final own = cached.result.tags;
+      if (own.length == tags.names.where((tag) => tag.startsWith('$id.')).length &&
+          own.every((tag) => tags.has(tag.name) && tags.detail(tag.name) == tag.detail)) {
+        return cached.result;
       }
     }
-    if (pack.rules.compute.isNotEmpty && packMayAct(facts)) {
-      final inputs = <String, Object>{
-        'text': text.text,
-        for (final rule in pack.rules.tags) ...{
-          'tag.${rule.tag}': got[rule.tag] ?? '',
-          'has.${rule.tag}': got.containsKey(rule.tag),
-        },
-      };
-      for (final entry in pack.rules.compute.entries) {
-        final value = entry.value.run(inputs);
-        if (value is bool) {
-          if (value) got[entry.key] = null;
-        } else {
-          final detail = _tidy(value.toString());
-          if (detail != null && packTextOk(detail)) got[entry.key] = detail;
-        }
-      }
+    final result = _ask([text], choices, given: tags, menu: menu, place: place).firstOrNull;
+    if (result != null && menu == null && place == null) {
+      _answers[facts] = (contacts: text.contacts, choices: choices, result: result);
     }
-    return got;
+    return result;
   }
 
-  // A detail as a tag keeps it: trimmed, none where empty, and no longer than the format lets it be.
-  static String? _tidy(String? detail) {
-    if (detail == null) return null;
-    final t = detail.trim();
-    if (t.isEmpty) return null;
-    return t.length > PackLimits.detail ? _cut(t, PackLimits.detail) : t;
-  }
+  ListSection _section(PackSection s) => ListSection(
+    id: sectionIdOf(pack.id, s.key),
+    label: s.label,
+    icon: Lucide.all[s.icon]!,
+    takes: (facts, tags, prefs) => _show(facts, tags, prefs)?.sections.contains(s.key) ?? false,
+    leavesMain: s.leavesMain,
+    filter: s.kind == 'filter',
+    hidden: false,
+    row: s.row == null
+        ? null
+        : (facts, tags, prefs) {
+            final row = _show(facts, tags, prefs)?.rows.where((r) => r.section == s.key).firstOrNull;
+            if (row == null) return null;
+            PluginAction? button(core.PackOffer? offer) => offer == null ? null : _action(offer, facts, prefs);
+            return RowLook(
+              value: row.value,
+              caption: row.caption,
+              face: row.face == null ? null : RowFace(name: row.face!, color: row.color!),
+              end: button(row.end),
+              word: button(row.word),
+              tap: button(row.tap),
+            );
+          },
+  );
 
-  /// The person's own words for [key], each a literal phrase (A.10.10), kept while the setting's words stay.
-  final _words = <String, (String, List<Phrase>)>{};
-
-  /// The phrases of the words setting [key], compiled again only when its words change.
-  List<Phrase> _wordsOf(String key, PluginPrefs prefs) {
-    final raw = prefs.get(key) ?? '';
-    final had = _words[key];
-    if (had != null && had.$1 == raw) return had.$2;
-    final out = <Phrase>[];
-    for (final w in wordsOf(prefs, key).take(PackLimits.personWords)) {
-      try {
-        out.add(Phrase.literal(_cut(w, PackLimits.personWord).trim()));
-      } on PhraseError {
-        // One letter, a character a phrase can't hold: left out, as the docs say, with nothing to tell.
-      }
-    }
-    _words[key] = (raw, List.unmodifiable(out));
-    return _words[key]!.$2;
-  }
-
-  // --- sections and rows (A.8.3, A.8.4) ----------------------------------------------------------------------------
-
-  /// A pack's section as the list's: it takes nothing while the pack is paused, nor a conversation a pack may not act
-  /// on.
-  ListSection _section(PackSection s) {
-    final id = sectionIdOf(pack.id, s.key);
-    return ListSection(
-      id: id,
-      label: s.label,
-      // The icon's name was checked against Lucide.all when the pack was.
-      icon: Lucide.all[s.icon]!,
-      takes: (facts, tags, prefs) => packMayAct(facts) && !_paused && _holds(s.takes, facts, prefs, _in(tags)),
-      leavesMain: s.leavesMain,
-      filter: s.kind == 'filter',
-      hidden: false,
-      row: s.row == null ? null : (facts, tags, prefs) => _row(s.row!, id, facts, tags, prefs),
-    );
-  }
-
-  /// How a conversation's row looks in [section]; null, and the list draws its own, where the pack gives nothing.
-  RowLook? _row(PackRow r, String section, MessageFacts facts, TagSet tags, PluginPrefs prefs) {
-    if (_paused || !packMayAct(facts)) return null;
-    final value = r.value == null ? null : _expand(r.value!, tags, 24, ellipsis: true);
-    final caption = r.caption == null ? null : _expand(r.caption!, tags, 60, ellipsis: true);
-    final face = r.faceName == null || r.faceColor == null ? null : RowFace(name: r.faceName!, color: r.faceColor!);
-    PluginAction? button(String? id) {
-      final a = id == null ? null : _actionsById[id];
-      return a == null ? null : _action(a, facts, tags, prefs, section: section, hasSection: true);
-    }
-
-    final end = button(r.end), word = button(r.word), tap = button(r.tap);
-    if (value == null && caption == null && face == null && end == null && word == null && tap == null) return null;
-    return RowLook(value: value, caption: caption, face: face, end: end, word: word, tap: tap);
-  }
-
-  /// [template] with each `{tag:<name>}` its tag's detail (A.8.7); null where one has none, and the field is left out.
-  String? _expand(String template, TagSet tags, int limit, {bool ellipsis = false}) {
-    final out = StringBuffer();
-    var i = 0;
-    while (i < template.length) {
-      final c = template[i];
-      if ((c == '{' || c == '}') && i + 1 < template.length && template[i + 1] == c) {
-        out.write(c);
-        i += 2;
-        continue;
-      }
-      if (c == '{') {
-        final end = template.indexOf('}', i + 1);
-        final detail = tags.detail(tagNameOf(pack.id, template.substring(i + 1 + 'tag:'.length, end)));
-        if (detail == null) return null;
-        out.write(detail);
-        i = end + 1;
-        continue;
-      }
-      out.write(c);
-      i++;
-    }
-    final s = out.toString();
-    if (s.length <= limit) return s;
-    return ellipsis ? '${_cut(s, limit - 1)}…' : _cut(s, limit);
-  }
-
-  String? cardFor(MessageFacts facts, TagSet tags) {
-    final key = pack.rules.card;
-    if (key == null || _paused || !packMayAct(facts) || !pack.permissions.contains(PackPermission.card)) return null;
-    final text = tags.detail(tagNameOf(pack.id, key));
-    return text != null && text.isNotEmpty && packTextOk(text) ? text : null;
-  }
+  String? cardFor(MessageFacts facts, TagSet tags) => _show(facts, tags, PluginPrefs.none)?.card;
 
   List<PluginAction> _toolActions(Object place, PluginPrefs prefs) {
     if (_paused || prefs is! PluginSession || !pack.permissions.contains(PackPermission.tool)) return const [];
     final usesCall = pack.tool!.usesCall;
-    final space = switch (place) {CallPlace(:final space) || SpacePlace(:final space) => space, _ => ''};
+    final space = switch (place) {
+      CallPlace(:final space) || SpacePlace(:final space) => space,
+      _ => '',
+    };
     final grant = usesCall ? CallMediaRuntime.current?.bind(this, space, prefs) : null;
     if (usesCall && grant == null) return const [];
     bool active() => !_paused && prefs.deviceActive && (grant?.active() ?? true);
     return [
-      PluginAction(label: name, icon: icon, run: (host) {
-        if (!active()) return;
-        // Only this fixed host renderer may be presented. No pack can supply
-        // a WidgetBuilder or get the original host through its session.
-        final gated = GatedHost(host, plugin: this, thread: -1);
-        host.present((_) => PortableToolPage(pack: pack, media: grant, active: active, copy: (text) {
-          if (active()) gated.copy(text, say: 'Copied');
-        }));
-      }),
+      PluginAction(
+        label: name,
+        icon: icon,
+        run: (host) {
+          if (!active()) return;
+          // Only this fixed host renderer may be presented. No pack can supply
+          // a WidgetBuilder or get the original host through its session.
+          final gated = GatedHost(host, plugin: this, thread: -1);
+          host.present(
+            (_) => PortableToolPage(
+              pack: pack,
+              media: grant,
+              active: active,
+              copy: (text) {
+                if (active()) gated.copy(text, say: 'Copied');
+              },
+            ),
+          );
+        },
+      ),
     ];
   }
 
@@ -464,47 +318,46 @@ class PackPlugin extends UplinkPlugin {
 
   /// Its buttons for [slot] that are offered for [facts], in the pack's order.
   List<PluginAction> _offered(String slot, MessageFacts facts, TagSet tags, PluginPrefs prefs, {String? section, required bool hasSection}) {
-    if (_paused || !packSees(facts)) return const [];
+    final answer = _show(facts, tags, prefs, menu: slot, place: hasSection ? section ?? '' : null);
     return [
-      for (final a in pack.rules.actions)
-        if (a.slots.contains(slot)) ?_action(a, facts, tags, prefs, section: section, hasSection: hasSection),
+      if (answer != null)
+        for (final offer in answer.offers) ?_action(offer, facts, prefs),
     ];
   }
 
-  /// [a] as a button where it is offered for [facts], else null: its condition holds, and a copy's words fill.
-  PluginAction? _action(PackAction a, MessageFacts facts, TagSet tags, PluginPrefs prefs, {String? section, required bool hasSection}) {
-    if (!_holds(a.when, facts, prefs, _in(tags), section: section, hasSection: hasSection)) return null;
-    String? copied;
-    if (a.verb == 'copy') {
-      copied = _expand(a.text!, tags, 200);
-      if (copied == null) return null;
-    }
-    final thread = facts.thread;
-    return PluginAction(label: a.label, icon: Lucide.all[a.icon]!, run: (host) async {
-      if (_paused || (prefs is PluginSession && !prefs.deviceActive) || !packSees(facts)) return;
-      if ((a.verb == 'move' || a.verb == 'markread') && !packMayAct(facts)) return;
-      await _run(a, host, thread, copied);
-    });
+  PluginAction? _action(core.PackOffer offer, MessageFacts facts, PluginPrefs prefs) {
+    final a = _actionsById[offer.action];
+    if (a == null) return null;
+    return PluginAction(
+      label: a.label,
+      icon: Lucide.all[a.icon]!,
+      run: (host) async {
+        if (_paused || (prefs is PluginSession && !prefs.deviceActive)) return;
+        final text = packText(facts);
+        core.PackPress? check(Uint8List? bytes) => core.packButton(digest: digest, package: bytes, offer: offer, text: text);
+        final command = check(null) ?? check(_program.bytes);
+        if (command != null) await _run(command, host, facts.thread);
+      },
+    );
   }
 
-  /// A button pressed: its one verb, asked of the host through [GatedHost], which holds it to what the pack may do.
-  /// What that throws or refuses goes to [onError].
-  Future<void> _run(PackAction a, PluginHost host, int thread, String? copied) async {
+  Future<void> _run(core.PackPress command, PluginHost host, int thread) async {
     try {
       final gated = GatedHost(host, plugin: this, thread: thread, openLink: _openLink);
-      switch (a.verb) {
-        case 'say':
-          gated.say(a.text!);
-        case 'copy':
-          gated.copy(copied!, say: a.say ?? 'Copied');
-        case 'write':
-          gated.write(a.text!);
-        case 'markread':
+      final value = command.value;
+      switch (command.verb) {
+        case core.PackVerb.say:
+          gated.say(value);
+        case core.PackVerb.copy:
+          gated.copy(value, say: command.say ?? 'Copied');
+        case core.PackVerb.write:
+          gated.write(value);
+        case core.PackVerb.read:
           await gated.markRead(thread);
-        case 'move':
-          gated.move(thread, a.to == 'main' ? null : sectionIdOf(pack.id, a.to!));
-        case 'link':
-          await gated.openLink(a.url!);
+        case core.PackVerb.move:
+          gated.move(thread, value.isEmpty ? null : value);
+        case core.PackVerb.link:
+          await gated.openLink(value);
       }
     } catch (e) {
       onError(this, e);
@@ -516,17 +369,9 @@ class PackPlugin extends UplinkPlugin {
   /// Its one incoming rule: what to do with a text that landed in [section], from every rule of the pack's for that
   /// section whose switch is on and whose condition holds.
   List<IncomingAction> _incomingRule(MessageFacts facts, TagSet tags, String? section, PluginPrefs prefs) {
-    if (_paused || !packMayAct(facts)) return const [];
-    var read = false, mute = false;
-    for (final r in pack.rules.incoming) {
-      if (section != sectionIdOf(pack.id, r.section)) continue;
-      // Off until the person switches it on, whatever the pack said its switch starts as.
-      if (!prefs.flag(r.setting, fallback: false)) continue;
-      if (!_holds(r.when, facts, prefs, _in(tags))) continue;
-      read = read || r.verbs.contains('markread');
-      mute = mute || r.verbs.contains('mute');
-    }
-    return [if (read) const MarkRead(), if (mute) const MuteNotification()];
+    if (section == null) return const [];
+    final answer = _show(facts, tags, prefs, place: section);
+    return [if (answer?.read == true) const MarkRead(), if (answer?.mute == true) const MuteNotification()];
   }
 
   // --- its settings (A.7) ------------------------------------------------------------------------------------------
@@ -537,7 +382,9 @@ class PackPlugin extends UplinkPlugin {
       case 'toggle':
         var hint = s.hint;
         // A computer or a paired iPhone never runs a pack's incoming rules (ListPlugins._arrived): its switch says so.
-        if (Sms.remote && pack.rules.incoming.any((r) => r.setting == s.key)) hint = [?hint, 'Switch it on in Uplink on your phone: it does nothing here.'].join(' ');
+        if (Sms.remote && pack.rules.incoming.any((r) => r.setting == s.key)) {
+          hint = [?hint, 'Switch it on in Uplink on your phone: it does nothing here.'].join(' ');
+        }
         return PluginSetting.toggle(key: s.key!, label: s.label, hint: hint, fallback: s.fallback, icon: icon);
       case 'choice':
         return PluginSetting.choice(key: s.key!, label: s.label, hint: s.hint, icon: icon, options: s.options, choice: s.choice!);
@@ -549,11 +396,4 @@ class PackPlugin extends UplinkPlugin {
         return PluginSetting.note(label: s.label, hint: s.hint, icon: icon);
     }
   }
-}
-
-/// [s] cut to [n] code units, never through a character.
-String _cut(String s, int n) {
-  if (s.length <= n) return s;
-  final last = s.codeUnitAt(n - 1);
-  return s.substring(0, last >= 0xD800 && last <= 0xDBFF ? n - 1 : n);
 }

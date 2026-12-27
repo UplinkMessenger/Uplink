@@ -277,6 +277,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // How the app's connections leave this device, where the person chose a way (Settings › Privacy): started before
   // anything connects to the relay. Connections asked for before this wait for it.
   await Tunnel.instance.useForApp(state, install: false);
+  InstalledPlugins.instance.prepare(appVersion);
   final accents = loaded[0]! as AccentSheets;
   final sheet = accents.base;
   installSettingsStyles(sheet);

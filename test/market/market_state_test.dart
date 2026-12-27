@@ -15,6 +15,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/codes.dart';
+import 'package:ghost_relay/market.dart' show Market;
 
 import '../support/market_fakes.dart';
 
@@ -52,13 +53,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  /// The runtime's own check of each approval, counted.
-  Future<List<bool>> counted(List<ApprovalCheck> checks) {
-    verified += checks.length;
-    return MarketState.verifyApprovals(checks);
-  }
-
-  MarketState market({InstalledPlugins? on}) => marketOver(relay, Directory('${dir.path}/market'), installed: on ?? installed, verify: counted);
+  MarketState market({InstalledPlugins? on}) => marketOver(relay, Directory('${dir.path}/market'), installed: on ?? installed, verified: (count) => verified += count);
 
   test('a catalog of 9 MiB is too large, and the app keeps answering', () async {
     relay.catalogBytes = Uint8List(9 * 1024 * 1024)..fillRange(0, 9 * 1024 * 1024, 0x20);
@@ -109,6 +104,45 @@ void main() {
     expect([for (final r in installed.revocations) r.why], ['It copied texts it shouldn\'t have'], reason: 'only what a pinned key signed is kept');
     expect(installed.storeOf('bills')!.problem, 'revoked');
     expect(PluginRegistry.instance.plugins.any((p) => p.id == 'xbills'), isFalse, reason: 'withdrawn, it is off');
+  });
+
+  test('the app reads up to the relay limits on withdrawals, retirements and bytes', () async {
+    late Uint8List response;
+    late int requested;
+    final api = MarketApi(
+      hubUrl: 'https://relay.test',
+      transport: (method, url, headers, body, {required int most}) async {
+        requested = most;
+        return (status: 200, headers: const <String, String>{}, body: response);
+      },
+    );
+    // These are counted at the API boundary, before the installer checks individual signatures.
+    Uint8List list(int revoked, int retired) => utf8.encode(jsonEncode({
+      'ok': true,
+      'v': 1,
+      'at': 0,
+      'revoked': List.filled(revoked, const <String, Object?>{}),
+      'retired': List.filled(retired, const <String, Object?>{}),
+    }));
+    final tooLarge = throwsA(isA<MarketError>().having((e) => e.code, 'code', 'too_large'));
+    response = list(Market.revocationsMost, Market.retirementsMost);
+    final got = (await api.revoked())!;
+    expect(requested, Market.withdrawalsMost);
+    expect(got.revoked, hasLength(Market.revocationsMost));
+    expect(got.retired, hasLength(Market.retirementsMost));
+    response = list(Market.revocationsMost + 1, 0);
+    await expectLater(api.revoked(), tooLarge);
+    response = list(0, Market.retirementsMost + 1);
+    await expectLater(api.revoked(), tooLarge);
+
+    // Pad valid JSON with whitespace so only the response size changes.
+    final padded = Uint8List(Market.withdrawalsMost + 1)
+      ..fillRange(0, Market.withdrawalsMost + 1, 0x20)
+      ..setAll(0, list(0, 0));
+    response = Uint8List.sublistView(padded, 0, Market.withdrawalsMost);
+    expect((await api.revoked())!.revoked, isEmpty);
+    response = padded;
+    await expectLater(api.revoked(), tooLarge);
   });
 
   test('a withdrawals list longer than 1 MiB and 5,000 is read whole, and its newest withdrawal is taken', () async {

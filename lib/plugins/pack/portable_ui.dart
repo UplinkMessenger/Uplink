@@ -1,5 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_plugin_kit/manifest.dart';
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
@@ -8,7 +12,7 @@ import '../../ui/common/common.dart' show GhostPage, Choice, showChoices;
 import '../../voice/soundboard.dart';
 import '../../voice/spotify_queue.dart';
 import 'call_media.dart';
-import 'package:uplink_plugin_kit/manifest.dart';
+import 'format.dart' show PackProgram;
 
 /// Message content stays intact. The attribution, layout and typography
 /// belong to the app, including when a computed detail contains a URL.
@@ -58,8 +62,47 @@ class PortableToolPage extends StatefulWidget {
   State<PortableToolPage> createState() => _PortableToolPageState();
 }
 
+/// A mirror of this one page. Close it and its typed fields go with it.
+class _Page {
+  _Page(PluginPack pack) : tool = pack.tool!, _program = PackProgram.of(pack) {
+    _update();
+  }
+  final PluginTool tool;
+  final PackProgram _program;
+  core.PackPage? _view;
+  core.PackPlayer? _player;
+
+  void _update({core.PackField? edit, int? press}) {
+    core.PackPage? ask(Uint8List? bytes) => core.packPage(
+      digest: _program.digest,
+      package: bytes,
+      kept: _view?.kept ?? const [],
+      edit: edit,
+      press: press,
+      player: _player,
+    );
+    _view = ask(null) ?? ask(_program.bytes);
+  }
+
+  void updateMusic(MusicSnapshot s) {
+    final next = (title: s.title, artist: s.artist, playing: s.playing, live: s.live, waiting: s.waiting);
+    if (next == _player) return;
+    _player = next;
+    _update();
+  }
+
+  void edit(String key, String value) => _update(edit: (name: key, value: value));
+  String? press(int index) {
+    _update(press: index);
+    return _view?.copy;
+  }
+
+  String preview(int index) => _view?.previews[index] ?? '';
+  Map<String, String> get lines => {for (final line in _view?.lines ?? const <core.PackField>[]) line.name: line.value};
+}
+
 class _PortableToolPageState extends State<PortableToolPage> {
-  late final session = ToolSession(widget.pack.tool!);
+  late final session = _Page(widget.pack);
   String? preview;
   bool get active => widget.active?.call() ?? true;
 
@@ -76,12 +119,31 @@ class _PortableToolPageState extends State<PortableToolPage> {
     _changes?.addListener(_changed);
   }
 
+  final _edits = <String, String>{};
+
+  // Keep just the latest value for each field until the preview is due or a button uses it.
+  void _edit(String key, String text) {
+    if (_edits.isEmpty) {
+      WidgetsBinding.instance.scheduleFrameCallback((_) {
+        if (mounted && _edits.isNotEmpty) setState(_apply);
+      });
+    }
+    _edits[key] = text;
+  }
+
+  void _apply() {
+    if (active) _edits.forEach(session.edit);
+    _edits.clear();
+    preview = null;
+  }
+
   void _changed() {
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _edits.clear();
     _changes?.removeListener(_changed);
     super.dispose();
   }
@@ -117,7 +179,8 @@ class _PortableToolPageState extends State<PortableToolPage> {
   }
 
   void _enqueue(int index, String shown) {
-    if (!active || session.queueText(index) != shown) return;
+    if (_edits.isNotEmpty) setState(_apply);
+    if (!active || session.preview(index) != shown) return;
     final id = songIn(shown).id;
     if (id == null) return setState(() => notice = pasteASong);
     final grant = widget.media;
@@ -137,9 +200,14 @@ class _PortableToolPageState extends State<PortableToolPage> {
       context,
       title: 'Share Spotify audio with this call?',
       choices: [
-        Choice('Start sharing', Lucide.play, () {
-          if (mounted && grant.canStart) _request(grant.start, 'Sharing Spotify audio until you stop or leave');
-        }, hint: 'People in the call will hear the Spotify app on this computer and speakers can control playback.'),
+        Choice(
+          'Start sharing',
+          Lucide.play,
+          () {
+            if (mounted && grant.canStart) _request(grant.start, 'Sharing Spotify audio until you stop or leave');
+          },
+          hint: 'People in the call will hear the Spotify app on this computer and speakers can control playback.',
+        ),
         Choice('Cancel', Lucide.x, () {}),
       ],
     );
@@ -255,7 +323,9 @@ class _PortableToolPageState extends State<PortableToolPage> {
         SizedBox(height: gap),
         if (sound.live) ...[
           Text(
-            sound.title.isEmpty ? 'Waiting for a song' : [sound.title, if (sound.artist.isNotEmpty) sound.artist].join(' · '),
+            sound.title.isEmpty
+                ? 'Waiting for a song'
+                : [sound.title, if (sound.artist.isNotEmpty) sound.artist].join(' · '),
             style: caption,
           ),
           SizedBox(height: gap),
@@ -289,7 +359,8 @@ class _PortableToolPageState extends State<PortableToolPage> {
               ],
             ],
           ),
-          if (grant != null && !grant.canChoose) Text('Only people with permission to speak can choose music.', style: caption),
+          if (grant != null && !grant.canChoose)
+            Text('Only people with permission to speak can choose music.', style: caption),
           if (grant == null)
             for (final (i, id) in previewQueue.indexed) Text('${i + 1}. $id', style: caption)
           else
@@ -299,7 +370,12 @@ class _PortableToolPageState extends State<PortableToolPage> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text('${i + 1}. ${song.song.shown}', style: caption, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        '${i + 1}. ${song.song.shown}',
+                        style: caption,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     if (grant.mine && i > 0) _control('Up', Lucide.chevronUp, () => grant.moveUp(song)),
                     if (grant.mayRemove(song)) _control('Remove', Lucide.x, () => grant.remove(song)),
@@ -321,6 +397,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
 
   void _press(int index) {
     if (!active) return setState(() {});
+    if (_edits.isNotEmpty) _apply();
     final text = session.press(index);
     if (text != null) widget.copy?.call(text);
     setState(() => preview = widget.copy == null ? text : null);
@@ -333,7 +410,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
     if (tool.music != null && active) session.updateMusic(snapshot);
     final queueValues = {
       for (final (i, b) in tool.buttons.indexed)
-        if (b.enqueue) i: session.queueText(i),
+        if (b.enqueue) i: session.preview(i),
     };
     final caption = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
     final value = pageText(t, t.fontSize('md'), weight: 'semibold');
@@ -375,17 +452,17 @@ class _PortableToolPageState extends State<PortableToolPage> {
                     ariaLabel: field.value,
                     autoCorrect: false,
                     maxLength: ToolSession.inputLimit,
-                    onChange: (text) => setState(() {
-                      session.edit(field.key, text);
-                      preview = null;
-                    }),
+                    onChange: (text) => _edit(field.key, text),
                   ),
                 ],
                 SizedBox(height: t.space(4)),
                 if (tool.lines.isNotEmpty)
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-                    decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
+                    decoration: BoxDecoration(
+                      color: t.color('app-paper-2'),
+                      borderRadius: BorderRadius.circular(t.radius('lg')),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -417,7 +494,11 @@ class _PortableToolPageState extends State<PortableToolPage> {
                         ),
                         child: Row(
                           children: [
-                            AppIcon(button.target == null ? Lucide.copy : Lucide.play, size: 18, color: t.color('app-ink')),
+                            AppIcon(
+                              button.target == null ? Lucide.copy : Lucide.play,
+                              size: 18,
+                              color: t.color('app-ink'),
+                            ),
                             SizedBox(width: t.space(2)),
                             Expanded(
                               child: Column(
@@ -434,7 +515,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
                                   ],
                                   if (button.target == null && widget.copy != null) ...[
                                     Text('Copies to clipboard'.t, style: caption),
-                                    Text(session.copyText(index), style: caption, textDirection: TextDirection.ltr),
+                                    Text(session.preview(index), style: caption, textDirection: TextDirection.ltr),
                                   ],
                                 ],
                               ),
