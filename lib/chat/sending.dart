@@ -36,6 +36,7 @@ Future<void> sendTo(
   String words, {
   List<String> files = const [],
   bool friend = false,
+  Going? plan,
   int? thread,
   void Function(int thread)? wentTo,
   Future<void> Function()? resend,
@@ -46,7 +47,7 @@ Future<void> sendTo(
   bool same() => !named || friendDestination(to.first) == destination;
   String refusal(String otherwise) => Friends.instance.lastRefusal ?? otherwise;
   await _go(
-    core.sendToPeople(
+    plan ?? core.sendToPeople(
       asks: asks,
       to: to,
       friend: friend,
@@ -79,15 +80,15 @@ Future<void> sendTo(
 }
 
 /// Sends [words] to the group of friends [id]. [closed]: why nothing can be written there, where nothing can.
-Future<void> sendToFriends(Asks asks, String id, String words, {String? closed, Future<void> Function()? deleteOld}) => _go(
-  core.sendToGroup(asks: asks, google: false, open: closed == null, words: words.isNotEmpty, files: false),
+Future<void> sendToFriends(Asks asks, String id, String words, {Going? plan, String? closed, Future<void> Function()? deleteOld}) => _go(
+  plan ?? core.sendToGroup(asks: asks, google: false, open: closed == null, words: words.isNotEmpty, files: false),
   {SendStep.friendGroup: () => Groups.instance.sendText(id, words), SendStep.deleteOld: () => _done(deleteOld)},
   says: (why) => why == NoWay.closed ? closed! : 'no connection. A group of friends needs the internet',
 );
 
 /// Sends [words] with [files] to the group of Google Messages that [thread] is.
-Future<void> sendToGoogleGroup(Asks asks, int thread, String conv, String words, {List<String> files = const [], Future<void> Function()? deleteOld}) => _go(
-  core.sendToGroup(asks: asks, google: true, open: true, words: words.isNotEmpty, files: files.isNotEmpty),
+Future<void> sendToGoogleGroup(Asks asks, int thread, String conv, String words, {Going? plan, List<String> files = const [], Future<void> Function()? deleteOld}) => _go(
+  plan ?? core.sendToGroup(asks: asks, google: true, open: true, words: words.isNotEmpty, files: files.isNotEmpty),
   {
     SendStep.googleGroup: () => Sms.instance.sendGmGroup(thread, conv, words, attachments: files).then((_) => true),
     SendStep.deleteOld: () => _done(deleteOld),

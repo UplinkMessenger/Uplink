@@ -109,6 +109,9 @@ import '../../files/file_platform.dart';
 import '../../files/files_store.dart' show FilesStore;
 import '../../chat/stickers.dart' show stickerName;
 import '../../chat/mentions.dart';
+import '../../chat/open_chat.dart' show ChatControls;
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../../chat/message_format.dart';
 import '../../me/cosmetics.dart' show Cosmetics;
 import '../../me/me.dart' show Me;
 import '../../friends/buddies.dart' show Buddies;
@@ -941,6 +944,7 @@ class _HangoutChatState extends State<HangoutChat> {
   void _roomChanged({bool first = false}) {
     _read(now: !first);
     final room = widget.room;
+    MessageFormat.prepare<HangoutMessage>(room.messages, (m) => m.text, (m) => m.mentions);
     for (final p in room.present.values) {
       if (p.name.isNotEmpty) _names[p.id] = p.name;
     }
@@ -2171,7 +2175,23 @@ class _Message extends StatelessWidget {
     void menu() {
       HapticFeedback.mediumImpact();
       final mineSet = {for (final r in reacted) if (r.mine) r.emoji};
-      showMessageChoices(context, header: room.mayReact ? ReactionPickRow(emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices), mine: mineSet, onPick: (emoji) {
+      final offers = core.messageMenu(core.ChatKind.space, (
+        stage: core.Stage.sent,
+        facts: [
+          if (mine) core.MessageFact.mine,
+          if (inThread) core.MessageFact.inThread,
+          if (room.mayReact) core.MessageFact.react,
+          if (!room.mayWrite) core.MessageFact.readOnly,
+          if (onReply != null) core.MessageFact.reply,
+          if (m.thread == null && room.mayWriteIn(m.id)) core.MessageFact.thread,
+          if (room.canEdit(m) && onEdit != null) core.MessageFact.edit,
+          if (m.text.isNotEmpty) core.MessageFact.visible,
+          if (_canTip(m)) core.MessageFact.tip,
+          core.MessageFact.pin,
+          if (room.canDelete(m) && !(inThread && onDelete == null)) core.MessageFact.deleteEveryone,
+        ],
+      )).contains;
+      showMessageChoices(context, header: offers(core.MessageAction.react) ? ReactionPickRow(emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices), mine: mineSet, onPick: (emoji) {
         Navigator.of(context, rootNavigator: true).pop();
         react(emoji);
       }, onMore: () {
@@ -2179,16 +2199,16 @@ class _Message extends StatelessWidget {
         more();
       }) : null, sections: [
         [
-          if (room.mayWrite && onReply != null) Choice('Reply', LucideMore.reply, () => onReply!.call()),
+          if (offers(core.MessageAction.reply)) Choice('Reply', LucideMore.reply, () => onReply!.call()),
           // Not in the thread's own view, where the message it hangs from is at the top and the box below is the reply.
-          if (m.thread == null && !inThread && room.mayWriteIn(m.id)) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
-          if (room.canEdit(m) && onEdit != null) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
-          if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
+          if (offers(core.MessageAction.thread)) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
+          if (offers(core.MessageAction.edit)) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
+          if (offers(core.MessageAction.copy)) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
         ],
         [
           // Beside the reactions, a Stardust tip (GMFB-161).
-          if (_canTip(m)) StardustTipChoice(() => _tip(context, m, name)),
-          if (!inThread) ...pinChoice(room, m),
+          if (offers(core.MessageAction.tip)) StardustTipChoice(() => _tip(context, m, name)),
+          if (offers(core.MessageAction.pin)) ...pinChoice(room, m),
           // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
           snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.summary : m.text),
           ?followSpaceChoice(context, room.channel, m),
@@ -2196,9 +2216,9 @@ class _Message extends StatelessWidget {
         translateChoices(context, spaceFacts(m, mine: mine)),
         [
           // Report (GMFB-40): someone else's message.
-          if (!mine) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, room, m)),
+          if (offers(core.MessageAction.report)) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, room, m)),
           // In a thread's view only where the view deletes it: not the message the thread hangs from.
-          if (room.canDelete(m) && !(inThread && onDelete == null)) Choice('Delete for everyone', Lucide.trash2, () => onDelete?.call(), danger: true),
+          if (offers(core.MessageAction.deleteEveryone)) Choice('Delete for everyone', Lucide.trash2, () => onDelete?.call(), danger: true),
         ],
       ]);
     }
@@ -2237,6 +2257,7 @@ extension on _Message {
     // Changed under your eyes: light passes over the words once, so what is different does not go unseen.
     return wordsLanding(shown, also: message.edited, ink: ink, child: LinkedText(
         mark?.words ?? shown?.bubble ?? message.text,
+        source: message,
         ink: ink,
         style: style,
         before: [if (mark != null) noteIconSpan(t, mark, style)],
@@ -3731,35 +3752,54 @@ class SpaceComposerState extends State<SpaceComposer> {
       _stopEditing();
       return;
     }
-    if (_slowLeft > Duration.zero) return;
-    if (_picked.isNotEmpty) {
-      if (!_mayAttach) {
-        toast(context, 'Your role here can\'t send files.', tone: GlacierToastTone.danger);
-        return;
+    final plan = core.draftSend(
+      chat: _facts(_slowLeft), from: core.Sender.own, text: words,
+      quote: null, effect: null, named: Mention.names(mentions),
+    );
+    if (plan.going.why case final why?) {
+      if (why == core.NoWay.noFiles) {
+        toast(context, "Your role here can't send files.", tone: GlacierToastTone.danger);
       }
-      if (await _queueMessage(() => room.sendFiles(List.of(_picked), _uploads, text: words, mentions: mentions, reply: _replying, thread: widget.thread) != null, files: _picked.length)) {
-        if (!mounted) return;
+      return;
+    }
+    final written = _text.text, named = _text.mentions, reply = _replying, thread = widget.thread;
+    final files = List.of(_picked);
+    final withFiles = plan.going.step == core.SendStep.spaceFiles;
+    final sent = _queueMessage(
+      () => withFiles
+          ? room.sendFiles(files, _uploads, text: plan.body, mentions: mentions, reply: reply, thread: thread) != null
+          : room.send(plan.body, mentions: mentions, reply: reply, thread: thread),
+      files: files.length,
+    );
+    void clear() {
+      _text.clear();
+      if (reply != null || files.isNotEmpty) {
         setState(() {
           _picked.clear();
           _replying = null;
         });
-        _text.clear();
       }
-      return;
     }
-    if (_text.text.trim().isEmpty) return;
-    // The box is ready for the next words at once; these come back to it where the room doesn't take them.
-    final written = _text.text, named = _text.mentions, reply = _replying, thread = widget.thread;
-    final sent = _queueMessage(() => room.send(words, mentions: mentions, reply: reply, thread: thread));
-    _text.clear();
-    if (reply != null) setState(() => _replying = null);
+    if (plan.clear == core.ClearDraft.now) clear();
     final went = await sent;
-    if (!mounted || !identical(room, widget.room) || thread != widget.thread) return;
-    if (!went) {
-      if (_text.text.isNotEmpty) return;
+    if (!mounted) return;
+    final same = identical(room, widget.room) && thread == widget.thread;
+    final result = core.draftReturn(written: written, left: _text.text, outcome: (
+      clear: plan.clear, why: went ? null : core.NoWay.refused, files: files.length, accepted: 0,
+      linked: false, samePlace: same,
+      untouched: _editing == null && (withFiles
+          ? _replying == reply && _text.text == written && listEquals(_text.mentions, named) && listEquals(_picked, files)
+          : _replying == null && _picked.isEmpty),
+    ));
+    if (result.clear) clear();
+    if (result.back == core.GiveBack.all || result.back == core.GiveBack.words) {
       _text.load(written, named);
-      setState(() => _replying ??= reply);
-    } else if (room.heldOwn.isNotEmpty && room.messages.isNotEmpty && room.heldOwn.contains(room.messages.last.id)) {
+      setState(() => _replying = reply);
+    } else if (result.back == core.GiveBack.offer) {
+      toast(context, "Couldn't send the message.", tone: GlacierToastTone.danger,
+        action: GlacierToastAction(label: 'Copy unsent text', onPress: () => Clipboard.setData(ClipboardData(text: written))),
+      );
+    } else if (same && went && !withFiles && room.heldOwn.isNotEmpty && room.messages.isNotEmpty && room.heldOwn.contains(room.messages.last.id)) {
       toast(context, 'Sent, and held for a moderator: others see it once they let it through.'.t);
     }
   }
@@ -4085,23 +4125,46 @@ class SpaceComposerState extends State<SpaceComposer> {
     );
   }
 
+  final _controls = ChatControls();
+
+  core.ChatFacts _facts(Duration left) {
+    final room = widget.room;
+    final circles = widget.circles ?? Circles.instance;
+    return (kind: core.ChatKind.space, to: const [], files: _picked.length, facts: [
+      if (room.outOfBlend) core.ChatFact.outsideBlend,
+      if (!spaceMayWrite(room, circles: widget.circles, thread: widget.thread)) core.ChatFact.readOnly,
+      if (circles.agentModeOf(room.channel) == SpaceAgentMode.agents) core.ChatFact.agentOnly,
+      if (room.mayComment && circles.allows(room.channel, CirclePerm.write)) core.ChatFact.comments,
+      if (widget.thread != null) core.ChatFact.inThread,
+      if (_editing != null) core.ChatFact.editing,
+      if (_replying != null) core.ChatFact.replying,
+      if (_mayAttach) core.ChatFact.files,
+      if (Sms.canRecordVoice) core.ChatFact.voice,
+      if (left > Duration.zero) core.ChatFact.waiting,
+      if (vaultPlugin(AppState.of(context)) != null) core.ChatFact.vault,
+      if (_command) core.ChatFact.command,
+    ]);
+  }
+
   Widget _compose(BuildContext context) {
     final t = context.tokens;
     final room = widget.room;
     final circles = widget.circles ?? Circles.instance;
     // Its circle taken out of the blend: said in the box's place (lib/ui/circles/blend_ui.dart).
-    if (room.outOfBlend) return BlendOutFoot(channel: room.channel, circles: widget.circles);
+    final left = _slowLeft;
+    final view = _controls(_facts(left));
+    final offers = view.buttons.contains;
+    if (view.closed == core.ChatClosed.outsideBlend) return BlendOutFoot(channel: room.channel, circles: widget.circles);
     // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
     final readOnly = circles.isReadOnly(room.channel);
-    final agentMode = circles.agentModeOf(room.channel);
-    if (!spaceMayWrite(room, circles: widget.circles, thread: widget.thread)) {
+    if (view.closed != null) {
       final circle = circles.circleOf(room.channel);
-      if (agentMode == SpaceAgentMode.agents) return AgentsOnlyFoot(space: room.channel);
+      if (view.closed == core.ChatClosed.agentOnly) return AgentsOnlyFoot(space: room.channel);
       if (readOnly) return ReadOnlyFoot(space: room.channel, system: circle != null && circle.manifest.systemSpace == room.channel.seed);
       final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
       // A feed's member: they comment, in a post's thread, and only its leaders post (Perm.comment; the SDK's
       // <uplink-chat> says it the same way).
-      if (widget.thread == null && room.mayComment && circles.allows(room.channel, CirclePerm.write)) {
+      if (view.closed == core.ChatClosed.comments) {
         return Tr('You can reply in threads here, not post.', key: const ValueKey('space-comment-only'), textAlign: TextAlign.center, style: style);
       }
       return Text('Your role can\'t send messages here.', textAlign: TextAlign.center, style: style);
@@ -4110,19 +4173,17 @@ class SpaceComposerState extends State<SpaceComposer> {
     // The same buttons in the same places as every other conversation (lib/ui/chat/composer_box.dart): files,
     // stickers and, on the phone itself, voice messages, as in other chats. Files
     // only where the circle's roles let this person share them (spaceMayAttach).
-    final attach = _mayAttach;
     // Slow mode: how long until this person may write again here.
     final slow = _slowSeconds;
-    final left = _slowLeft;
-    final waiting = left > Duration.zero;
+    final waiting = view.waiting;
     if (waiting) _tickSlowMode();
     final ScheduleTarget schedule = (kind: 'space', target: room.channel.seed, who: room.channel.name);
-    final canPick = attach && FilePlatform.canPickPictures && _picked.length < HangoutMessage.mostFiles;
-    final polls = !waiting && widget.thread == null && room.mayWrite && _picked.isEmpty;
+    final canPick = offers(core.ChatButton.attach) && FilePlatform.canPickPictures;
+    final polls = offers(core.ChatButton.poll);
     final add = _editing == null ? _plusAction(canPick, polls: polls) : null;
     final buttons = composerButtons(
       t,
-      onVault: _editing == null && !waiting && vaultPlugin(AppState.of(context)) != null ? () {
+      onVault: offers(core.ChatButton.vault) ? () {
         final thread = widget.thread;
         openVault(context, chat: (
           destination: 'everyone in ${room.channel.name}',
@@ -4140,8 +4201,8 @@ class SpaceComposerState extends State<SpaceComposer> {
       hasSomething: _text.text.isNotEmpty || _picked.isNotEmpty,
       onAttach: add,
       attachmentMenu: polls || (canPick && mcpImagesEnabled(context)),
-      onSticker: _picked.isEmpty && !waiting && _editing == null ? _sticker : null,
-      onRecord: attach && Sms.canRecordVoice && _picked.isEmpty && !waiting && _editing == null ? _record : null,
+      onSticker: offers(core.ChatButton.sticker) ? _sticker : null,
+      onRecord: offers(core.ChatButton.voice) ? _record : null,
       // An edit is saved whenever, slow mode or not: it is no new message.
       onSend: _editing != null
           ? (_text.text.trim().isEmpty && _editing!.files.isEmpty ? null : _send)
@@ -4152,7 +4213,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       onEmoji: _emoji,
       // Send later (lib/ui/chat/schedule_ui.dart): words alone; mentions go as plain words then. To the space's own
       // chat only: a message kept for later is sent as one of the space's, in no thread.
-      onSendMenu: _command || _editing != null || widget.thread != null || _replying != null || _picked.isNotEmpty || !room.mayWrite || _text.text.trim().isEmpty
+      onSendMenu: !offers(core.ChatButton.later) || _text.text.trim().isEmpty
           ? null
           : () {
               openSendMenu(context, to: schedule, text: _text.text, onScheduled: _text.clear);
@@ -4212,7 +4273,7 @@ class SpaceComposerState extends State<SpaceComposer> {
         // A picture pasted on a computer goes with the message (lib/ui/chat/paste_images.dart).
         field: PasteImages(
           focusNode: _focus,
-          enabled: attach && _editing == null && _picked.length < HangoutMessage.mostFiles,
+          enabled: offers(core.ChatButton.attach),
           onImage: (path) => setState(() => _picked.add((path: path, owned: false))),
           child: ComposerField(
             onAttach: add,
@@ -4238,8 +4299,7 @@ Duration spaceSlowLeft(HangoutRoom room, {Circles? circles}) {
   final secs = spaceSlowSeconds(room, circles: circles);
   if (secs == 0) return Duration.zero;
   final last = room.messages.lastWhere((m) => m.from == room.me, orElse: () => const HangoutMessage(id: '', from: '', name: '', text: '', at: 0)).at;
-  final left = last + secs * 1000 - DateTime.now().millisecondsSinceEpoch;
-  return left > 0 ? Duration(milliseconds: left) : Duration.zero;
+  return Duration(milliseconds: core.spaceSlowLeft(seconds: secs, last: last, now: DateTime.now().millisecondsSinceEpoch));
 }
 
 /// A message with files on its way ([SpaceOutgoing]): at the right as your own are, or on the left under the

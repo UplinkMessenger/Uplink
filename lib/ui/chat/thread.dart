@@ -2,7 +2,6 @@
 // A space's chat is lib/ui/calls/hangout_screen.dart and another network's is in lib/ui/inbox/inbox_ui.dart.
 import 'dart:async';
 import '../assistant/mcp_image_panel.dart';
-import 'dart:convert' show utf8;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -13,8 +12,9 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_core/uplink_core.dart'
-    show Asks, ChatKind, GiveBack, NewDevices, NoWay, OpenNews, Reaction, RowStatus, answerQuote, answerText, correctionText, giveBack, messageLine, reactionText, readAnswer, tipText;
+    show Asks, ChatKind, GiveBack, NewDevices, NoWay, OpenNews, Reaction, RowStatus, answerQuote, correctionText, messageLine, reactionText, readAnswer, tipText;
 
 import '../../analytics/analytics.dart';
 import '../../app/app_seen.dart';
@@ -46,7 +46,6 @@ import '../../chat/mentions.dart';
 import '../../chat/message_format.dart';
 import '../../net/moves.dart';
 import '../../net/net.dart' show Net;
-import '../../chat/notes_to_self.dart';
 import '../../platform_info.dart';
 import '../../plugins/conversation.dart';
 import '../../plugins/plugin.dart' show MessageFacts;
@@ -312,7 +311,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool? _foldOn;
 
   /// More than one person here, or a group of friends: senders are named, and there is no encryption to read.
-  bool get _group => _people.length > 1 || _isGhost || _gmGroup != null;
+  bool get _group => _place.group;
   String? get _gmGroup => gmGroupOf(_people);
 
   /// The group of friends this conversation is (lib/friends/groups.dart), where it is one: as the phone's own
@@ -354,7 +353,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool get _friendAlone => !_isGhost && !_notes && _typingChat != null;
 
   /// Written to by username (`@name`, lib/standalone): words alone go that way, no pictures, stickers or voice yet.
-  bool get _byName => _gmGroup == null && _people.isNotEmpty && _people.every((p) => p.address.startsWith('@'));
+  bool get _byName => _place.byName;
 
   // Phone threads can also carry Uplink messages. Prefer each message's
   // actual route so an SMS fallback still looks like a text.
@@ -362,15 +361,73 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool _asLine(Message m) => _flatChat || m.kind == 'net' || m.via == 'net' || (m.kind == 'pending' && _friendId != null);
 
   /// Notes to self (GMFB-88, lib/chat/notes_to_self.dart): words, pictures and files, kept and on your other devices.
-  bool get _notes => !_group && _people.length == 1 && isNotes(_people.first.address);
+  bool get _notes => _place.notes;
 
   /// Why nothing can be written here, where nothing can: a group this phone has left, or one seen from a computer.
-  String? get _closed {
-    if (widget.earlier) return 'Written before Notes became one note. Write in Notes now.'.t;
-    if (!_isGhost) return null;
-    if (_ghost?.gone ?? false) return 'You are no longer in this group.';
-    if (Sms.remote) return 'Write in this group from your phone for now.';
-    return null;
+  String? get _closed => switch (_place.closed) {
+    core.ChatClosed.earlier => 'Written before Notes became one note. Write in Notes now.'.t,
+    core.ChatClosed.left => 'You are no longer in this group.',
+    core.ChatClosed.onPhone => 'Write in this group from your phone for now.',
+    _ => null,
+  };
+
+  final _controls = ChatControls();
+  Object? _viewOf;
+  late core.ChatView _view;
+
+  // Row builders read this same snapshot without asking the core for every row.
+  core.ChatView get _place {
+    final key = (_people, widget.earlier, _isGhost, _ghost?.gone, _gmGroup, Sms.remote);
+    if (_viewOf != key) {
+      _view = core.chatView(_route);
+      _viewOf = key;
+    }
+    return _view;
+  }
+
+  core.ChatFacts get _route => (
+    kind: ChatKind.texts,
+    to: [for (final p in _people) p.address],
+    files: _attachments.length,
+    facts: [
+      if (widget.earlier) core.ChatFact.earlier,
+      if (_isGhost) core.ChatFact.group,
+      if (_ghost?.gone ?? false) core.ChatFact.left,
+      if (_gmGroup != null) core.ChatFact.google,
+      if (Sms.remote) core.ChatFact.remote,
+      if (Sms.paired) core.ChatFact.paired,
+      if (Sms.texts) core.ChatFact.texts,
+      if (_editing != null) core.ChatFact.editing,
+      if (_replying != null) core.ChatFact.replying,
+      if (_sending) core.ChatFact.sending,
+      if (widget.validateDraft != null) core.ChatFact.checking,
+    ],
+  );
+
+  core.ChatView _buttons(Buddy? friend) {
+    final app = AppState.of(context), group = _gmGroup, route = _route;
+    return _controls((kind: route.kind, to: route.to, files: route.files, facts: [
+      ...route.facts,
+      if (group != null && group.isNotEmpty && !group.startsWith('gm:')) core.ChatFact.googleFiles,
+      if (friend != null) core.ChatFact.friend,
+      if ((friend != null || (_notes && Sms.ownNetwork)) && _friendChoices(friend).isNotEmpty) core.ChatFact.friendTools,
+      if (_e2e.on) core.ChatFact.encrypted,
+      if (_e2e.friend == 'invited') core.ChatFact.invited,
+      if (Friends.instance.offers(_e2e) && app.flag('friend_banner_${widget.thread}')) core.ChatFact.offeredFriend,
+      if (_e2e.friend == 'want' || _e2e.friend == 'asked') core.ChatFact.requestSent,
+      if (Sms.can('e2eOffer')) core.ChatFact.canEncrypt,
+      if (_e2e.offerable && app.flag('e2e_banner_${widget.thread}')) core.ChatFact.offerEncryption,
+      if (_e2e.plainWarning) core.ChatFact.plainWarning,
+      if (_e2e.state == 'pending') core.ChatFact.incomingKey,
+      if (_e2e.changed) core.ChatFact.newKey,
+      if (_e2e.state == 'offered' && _e2e.friend.isEmpty) core.ChatFact.waitingKey,
+      if (_mms?.obstacle != null) core.ChatFact.obstacle,
+      if (Sms.can('sendPictures')) core.ChatFact.files,
+      if (Sms.can('sendSticker')) core.ChatFact.stickers,
+      if (Sms.can('sendVoice') && Sms.canRecordVoice) core.ChatFact.voice,
+      if (Scheduled.instance.loaded) core.ChatFact.schedule,
+      if (vaultPlugin(app) != null) core.ChatFact.vault,
+    ]));
   }
 
   void _groupsChanged() {
@@ -489,8 +546,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       _draftSave = Timer(const Duration(milliseconds: 500), () => Sms.instance.setDraft(widget.thread, _text.text));
     });
     if (widget.draft == null) {
-      Sms.instance.draft(widget.thread).then((d) {
-        if (mounted && d != null && d.isNotEmpty && _text.text.isEmpty && _editing == null) _restoreDraft(d);
+      final thread = widget.thread;
+      Sms.instance.draft(thread).then((d) {
+        if (mounted && d != null && core.draftCanLoad(
+          enabled: widget.draft == null, same: thread == widget.thread,
+          empty: _text.text.isEmpty, editing: _editing != null, stillThere: d.isNotEmpty,
+        )) {
+          _restoreDraft(d);
+        }
       });
     }
   }
@@ -568,7 +631,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// Someone who can be tipped, where it is written to by username.
-  ChatKind get _chatKind => _byName ? ChatKind.friend : ChatKind.texts;
+  ChatKind get _chatKind => _place.kind;
 
   /// Tells the chat what this page finds out of it: what kind it is, by who is in it, and the lines among its messages.
   void _tellChat() {
@@ -623,11 +686,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (!Sms.paired && (s.on || s.offerable)) Friends.instance.look();
     } catch (_) {}
   }
-
-  /// Whether Add friend is offered here: one person, who has the app, nothing said yet about being friends, a
-  /// relay server known to answer, and the offer not put away.
-  bool _offersFriend(BuildContext context) =>
-      !Sms.paired && !_group && _people.isNotEmpty && Friends.instance.offers(_e2e) && AppState.of(context).flag('friend_banner_${widget.thread}');
 
   void _friendsChanged() {
     _tellChat();
@@ -843,6 +901,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (!mounted) return;
     if (news == null) return _quietly(() {});
     _tellChat();
+    final changed = _messages.where((m) => _hoverActions[m] == null).toList();
+    if (changed.isNotEmpty) {
+      final menus = core.messageMenus(_chatKind, [for (final m in changed) _messageFacts(m)]);
+      for (var i = 0; i < changed.length; i++) {
+        _hoverActions[changed[i]] = menus[i];
+      }
+    }
     final effects = AppState.of(context).effects;
     _quietly(() => _freshKey = effects && news.fresh != null ? news.fresh : _freshKey);
     if (!effects) return;
@@ -988,11 +1053,23 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
     // An answer (GMFB-93) goes with the start of the message it answers quoted over it; words are needed to answer.
     final replying = _replying;
-    final body = loudWords(replying != null && typed.isNotEmpty ? answerText(sentWith(replying.body).text, typed) : typed, typed.isEmpty ? null : loud);
-    if (googleGroup == null && replying != null) _quietly(() => _replying = null);
+    final plan = core.draftSend(
+      chat: _route,
+      from: !Sms.paired ? core.Sender.own : Sms.ownNetwork ? core.Sender.pairedWithAccount : core.Sender.paired,
+      text: typed, quote: replying?.body, effect: loud, named: const [],
+    );
+    final body = plan.body;
+    core.DraftReturn returned(NoWay? why) => core.draftReturn(
+      written: typed, left: _text.text, outcome: (
+        clear: plan.clear, why: why, files: files.length, accepted: 0, samePlace: sameDestination(), linked: false,
+        untouched: _editing == null && (plan.clear == core.ClearDraft.now
+            ? _replying == null && _attachments.isEmpty
+            : _text.text.trim() == typed && _replying == replying && listEquals(_attachments, files)),
+      ),
+    );
     final usage = {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length, 'reply': replying != null, 'acceptance': 'transport'};
     // Keep the draft and quote intact until the selected conversation accepts the reply.
-    final pending = googleGroup != null || (body.isEmpty && files.isEmpty) ? null : _showPending(body, files: files);
+    final pending = plan.pending ? _showPending(body, files: files) : null;
     _quietly(() => _sending = true);
     HapticFeedback.lightImpact();
     void clearDraft() {
@@ -1002,19 +1079,18 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       _draftSave?.cancel();
       if (widget.validateDraft == null) Sms.instance.setDraft(widget.thread, '');
     }
-    if (googleGroup == null) clearDraft();
+    if (plan.clear == core.ClearDraft.now) clearDraft();
     try {
       await Analytics.instance.submitMessage(usage, () async {
         // Which way they go is the core's to say (lib/chat/sending.dart). A friend by username has no number: what was
         // written to one is never handed to texting, whatever becomes of its own way.
         if (googleGroup != null) {
-          await sendToGoogleGroup(Asks.written, thread, googleGroup, body, files: files);
-          final unchanged = mounted && sameDestination() && _editing == null && _text.text.trim() == typed;
-          if (unchanged && _replying == replying && listEquals(_attachments, files)) clearDraft();
+          await sendToGoogleGroup(Asks.written, thread, googleGroup, body, files: files, plan: plan.going);
+          if (mounted && returned(null).clear) clearDraft();
         } else if (_isGhost) {
-          await sendToFriends(Asks.written, _ghost?.id ?? _groupId!, body, closed: _closed);
+          await sendToFriends(Asks.written, _ghost?.id ?? _groupId!, body, closed: _closed, plan: plan.going);
         } else {
-          await sendTo(Asks.written, to, body, files: files, thread: thread, wentTo: _follow);
+          await sendTo(Asks.written, to, body, files: files, thread: thread, wentTo: _follow, plan: plan.going);
           // The files went as a card, and the words as a message of their own.
           if (friend != null && files.isNotEmpty) unawaited(_chat.drop(pending!));
         }
@@ -1027,13 +1103,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (mounted) {
         // The keyboard stays up during a send. Never replace a new draft or
         // an edit with the failed one, or attach its quote to the new words.
-        final back = giveBack(
-          written: typed,
-          why: e is NotSent ? e.why : NoWay.refused,
-          left: _text.text,
-          samePlace: googleGroup == null && sameDestination(),
-          inUse: _editing != null || _replying != null || _attachments.isNotEmpty,
-        );
+        final back = returned(e is NotSent ? e.why : NoWay.refused).back;
         if (back == GiveBack.all || back == GiveBack.words) {
           _text.text = typed;
           setState(() {
@@ -1219,7 +1289,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
         return;
       }
-      if (_attachments.length < 5) setState(() => _attachments.addAll(uris.take(5 - _attachments.length)));
+      final left = _place.mostFiles - _attachments.length;
+      if (left > 0) setState(() => _attachments.addAll(uris.take(left)));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add the attachment: ${saidOf(e)}', tone: GlacierToastTone.danger);
     }
@@ -1283,8 +1354,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     createImageChoice(context, () => _createImage(McpImageKind.image)),
   ]);
 
-  /// Your own words, once they have left the composer for good: not while sending, nor one still coming down.
-  bool _canEdit(Message m) => m.outgoing && m.body.isNotEmpty && m.state != 'sending' && m.state != 'pending_download' && m.state != 'downloading';
+  bool _canEdit(Message m) {
+    final actions = _hoverActions[m];
+    return actions != null && (actions.contains(core.MessageAction.edit) || actions.contains(core.MessageAction.editAndRetry));
+  }
 
   /// Makes the next message an answer to [m] (GMFB-93), in place of any edit under way, and puts the cursor in the box.
   void _startReply(Message m) {
@@ -1437,46 +1510,76 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (mounted) _load();
   }
 
-  /// A long press on [m]. [at] is where its bubble is on the screen: the reactions, the screen effects and what else
-  /// can be done come up beside it (lib/ui/chat/message_popover.dart). With no [at], a line that is no bubble (a key, a
-  /// background), it is the sheet from the foot of the screen.
-  bool _canInteract(Message m) => m.kind != 'pending' && m.notice == null &&
-      !const {'sending', 'waiting', 'failed', 'pending_download', 'downloading'}.contains(m.state);
+  // Prepare hover actions as the page changes, even for rows still off screen.
+  final _hoverActions = Expando<List<core.MessageAction>>();
 
+  core.MessageFacts _messageFacts(Message m, {String? visible}) => (
+    stage: switch (m.state) {
+      'failed' => core.Stage.failed,
+      'sending' => core.Stage.sending,
+      'waiting' => core.Stage.waiting,
+      _ => core.Stage.sent,
+    },
+    facts: [
+      if (m.kind == 'pending') core.MessageFact.pending,
+      if (m.outgoing) core.MessageFact.mine,
+      if (m.body.isNotEmpty) core.MessageFact.hasBody,
+      if (m.notice != null) core.MessageFact.notice,
+      if (m.state == 'pending_download' || m.state == 'downloading') core.MessageFact.download,
+      if (visible == null || Sms.can('editMessage')) core.MessageFact.edit,
+      if (visible != null) ...[
+        if (visible.isNotEmpty) core.MessageFact.visible,
+        if (_people.isNotEmpty) core.MessageFact.people,
+        if (_isGhost) core.MessageFact.group,
+        if (_notes) core.MessageFact.notes,
+        if (_canTip(m)) core.MessageFact.tip,
+        if (m.edited && m.original != null) core.MessageFact.original,
+        if (m.state == 'failed' && _canRetry(m)) core.MessageFact.retry,
+        if (effectFor(m.body) != null) core.MessageFact.effect,
+        if (Snoozed.instance.loaded) core.MessageFact.snooze,
+        if (Sms.can('deleteMessage')) core.MessageFact.delete,
+      ],
+    ],
+  );
+
+  bool _canInteract(Message m) => _hoverActions[m]?.contains(core.MessageAction.react) ?? false;
+
+  /// A long press on [m]. With no bubble the menu opens in a sheet.
   void _messageMenu(Message m, [Rect? at]) {
-    final canReact = _canInteract(m);
     final visible = m.notice == 'undecryptable' ? '' : FileCard.preview(messageLine(m.body));
+    final offers = core.messageMenu(_chatKind, _messageFacts(m, visible: visible)).contains;
+    final canReact = offers(core.MessageAction.react);
     // Local echo has no stable id for commands on the phone.
     if (m.kind == 'pending') {
-      if (visible.isNotEmpty) showMessageChoices(context, sections: [[copyChoice('Copy text', visible)]]);
+      if (offers(core.MessageAction.copy)) showMessageChoices(context, sections: [[copyChoice('Copy text', visible)]]);
       return;
     }
     final mine = {for (final r in _reactionsOf(m)) if (r.by.isEmpty) r.emoji};
     final pointer = RightClick.pending;
-    final tip = canReact && _canTip(m) ? StardustTipChoice(() => _tip(m)) : null;
+    final tip = offers(core.MessageAction.tip) ? StardustTipChoice(() => _tip(m)) : null;
     final primary = [
       // Answer it, as in circles (GMFB-93): its start quoted over what is written next.
-      if (canReact && _people.isNotEmpty) Choice('Reply', LucideMore.reply, () => _startReply(m)),
+      if (offers(core.MessageAction.reply)) Choice('Reply', LucideMore.reply, () => _startReply(m)),
       if (!pointer) ?tip,
-      if (visible.isNotEmpty)
+      if (offers(core.MessageAction.copy))
         Choice('Copy text', Lucide.copy, () => copyWithFeedback(context, visible, 'Copied')),
-      if (_canEdit(m) && Sms.can('editMessage')) Choice(m.state == 'failed' ? 'Edit and send again' : 'Edit', Lucide.pencil, () => _startEdit(m)),
-      if (m.edited && m.original != null) Choice('Show original', Lucide.clock, () => _showOriginal(m)),
-      if (m.state == 'failed' && _canRetry(m)) Choice('Send again', Lucide.rotateCcw, () => _retry(m)),
+      if (offers(core.MessageAction.edit) || offers(core.MessageAction.editAndRetry)) Choice(offers(core.MessageAction.editAndRetry) ? 'Edit and send again' : 'Edit', Lucide.pencil, () => _startEdit(m)),
+      if (offers(core.MessageAction.original)) Choice('Show original', Lucide.clock, () => _showOriginal(m)),
+      if (offers(core.MessageAction.retry)) Choice('Send again', Lucide.rotateCcw, () => _retry(m)),
     ];
     final tools = [
       if (pointer) ?tip,
-      if (effectFor(m.body) != null) Choice('Play effect', Lucide.sparkles, () => _effects.currentState?.play(effectFor(m.body)!, text: sentWith(m.body).text)),
+      if (offers(core.MessageAction.play)) Choice('Play effect', Lucide.sparkles, () => _effects.currentState?.play(effectFor(m.body)!, text: sentWith(m.body).text)),
       // The plugins' own lines (remind me about this, and the like).
-      if (m.notice == null) ..._plugins.message(context, m),
+      if (offers(core.MessageAction.tools)) ..._plugins.message(context, m),
       // Snooze this one message (GMFB-36): back pinned at the top of this conversation at its time.
-      if (m.notice == null && Snoozed.instance.loaded) snoozeMessageChoice(context, chat: Snoozed.text(widget.thread), id: m.key, title: _titleNow, words: m.body.isEmpty ? 'A picture or a file' : FileCard.preview(m.body)),
+      if (offers(core.MessageAction.snooze)) snoozeMessageChoice(context, chat: Snoozed.text(widget.thread), id: m.key, title: _titleNow, words: m.body.isEmpty ? 'A picture or a file' : FileCard.preview(m.body)),
       ?followTextChoice(context, widget.thread, m),
     ];
     final moderation = [
       // Report (GMFB-40): someone else's message, in a chat by username or a group of friends.
-      if (_reportable && !m.outgoing && m.notice == null) Choice('Report', Lucide.flag, () => _report(m)),
-      if (Sms.can('deleteMessage'))
+      if (offers(core.MessageAction.report)) Choice('Report', Lucide.flag, () => _report(m)),
+      if (offers(core.MessageAction.delete))
         // At once, nothing asked: the bubble goes in a puff (Poof), then the message is deleted (_gone).
         Choice('Delete message', Lucide.trash2, () {
           HapticFeedback.lightImpact();
@@ -1547,10 +1650,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       child: child,
     );
   }
-
-  /// Whether a message here can be reported (GMFB-40): a chat by username, or a group of friends, both on Uplink. Texts
-  /// and the other networks have their own ways to report.
-  bool get _reportable => _byName || _isGhost;
 
   /// Who wrote [m], by address: the person of a chat with one, else the address the message carries.
   String _fromOf(Message m) => m.address.isNotEmpty ? m.address : (_people.length == 1 ? _people.first.address : '');
@@ -2643,6 +2742,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   bool _restoringDraft = false;
 
+  (String, bool)? _counted;
+  late int _parts;
+
   Widget _composer(Tokens t) {
     final editing = _editing != null;
     // The field's own tokens for what is typed in it (lib/ui/chat/composer_box.dart): a look may write on another ground there.
@@ -2651,17 +2753,18 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final line = composerLine(context);
     final composerStrut = StrutStyle.fromTextStyle(composerText, forceStrutHeight: true, leadingDistribution: TextLeadingDistribution.even);
     final canSend = editing ? _text.text.trim().isNotEmpty : (_text.text.trim().isNotEmpty || _attachments.isNotEmpty) && !_sending;
-    final isMms = !_isGhost && _gmGroup == null && (_group || _attachments.isNotEmpty);
-    // A sealed text goes as `ghost:e1:` and base64 of its bytes with 28 more (E2eCrypto.seal): longer than what was
-    // typed, and plain letters whatever was typed.
-    final sealed = _e2e.on && !isMms;
-    final len = sealed ? 9 + ((28 + utf8.encode(_text.text.trim()).length) * 4 / 3).ceil() : _text.text.length;
-    // An SMS is 160 GSM characters (70 with an emoji or other Unicode), and 153 / 67 a part once it is split.
-    final unicode = !sealed && _text.text.runes.any((r) => r > 0x7F);
+    final friend = _soulsFriend;
+    final view = _buttons(friend);
+    final banner = view.banners.contains, offers = view.buttons.contains;
+    final isMms = view.picture;
+    final sealed = view.encrypted;
+    final key = (_text.text, sealed);
+    if (_counted != key) {
+      _parts = core.textParts(_text.text, sealed);
+      _counted = key;
+    }
+    final len = _text.text.length, parts = _parts;
     final enterSends = AppState.of(context).enterSends;
-    final per = unicode ? 67 : 153;
-    final single = unicode ? 70 : 160;
-    final parts = len <= single ? 1 : (len / per).ceil();
     return _FootGround(
       child: Padding(
         padding: composerFootPadding(t),
@@ -2672,7 +2775,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // Both phones have Uplink and nothing has been exchanged: encryption is offered, until it is
           // turned on or the banner is dismissed.
           // They asked to be friends: said here until it is answered.
-          if (!Sms.paired && !_group && _people.isNotEmpty && _e2e.on && _e2e.friend == 'invited')
+          if (banner(core.ChatBanner.invited))
             _E2eBar(
               icon: Lucide.userPlus,
               text: '${_people.first.label} wants to add you as a friend. Friends chat over the internet, encrypted, not by text.',
@@ -2683,7 +2786,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // Both have Uplink and nothing has been said about being friends: offered where a relay server
           // answers, until it is asked or put away. It stands in for the offer of encryption below, which adding a
           // friend turns on.
-          if (_offersFriend(context))
+          if (banner(core.ChatBanner.add))
             _E2eBar(
               icon: Lucide.userPlus,
               text: '${_people.first.label} has Uplink too. Friends chat over the internet, encrypted, not by text.',
@@ -2691,12 +2794,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onAction: _addFriend,
               onDismiss: () => AppState.of(context).setFlag('friend_banner_${widget.thread}', false),
             ),
-          if (_e2e.friend == 'want' || _e2e.friend == 'asked')
+          if (banner(core.ChatBanner.requested))
             _E2eBar(
               icon: Lucide.userCheck,
               text: 'Friend request sent. Waiting for ${_people.isEmpty ? 'them' : _people.first.label} to accept.',
             ),
-          if (!_offersFriend(context) && Sms.can('e2eOffer') && !_group && _people.isNotEmpty && _e2e.offerable && AppState.of(context).flag('e2e_banner_${widget.thread}'))
+          if (banner(core.ChatBanner.encrypt))
             _E2eBar(
               text: '${_people.first.label} has Uplink too. Encrypt this conversation for better security?',
               action: 'Turn on',
@@ -2708,7 +2811,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // off beside it. Put away, it comes back with their next plain text; it goes by itself when one comes sealed.
           // Where encryption cannot be turned off from here (a computer whose phone has an older app) it is said and
           // not offered.
-          if (!_group && _people.isNotEmpty && _e2e.plainWarning)
+          if (banner(core.ChatBanner.plain))
             _E2eBar(
               warning: true,
               text: '${_people.first.label}\'s ${_e2e.plain == 1 ? 'last text' : 'last ${_e2e.plain} texts'} came without encryption. '
@@ -2718,7 +2821,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onPress: Sms.can('e2eOff') ? () => showEncryptionChoices(context, _people.first, _e2e, _e2eChanged) : null,
               onDismiss: Sms.can('e2ePlainSeen') ? () => Sms.instance.e2ePlainSeen(_people.first.address).then((_) => _e2eChanged()).catchError((_) {}) : null,
             ),
-          if (Sms.can('e2eOffer') && !_group && _people.isNotEmpty && (_e2e.state == 'pending' || (_e2e.state == 'offered' && _e2e.friend.isEmpty)))
+          if (banner(core.ChatBanner.incomingKey) || banner(core.ChatBanner.newKey) || banner(core.ChatBanner.waitingKey))
             _E2eBar(
               text: switch (_e2e.state) {
                 'pending' => _e2e.changed ? '${_people.first.label} sent a NEW encryption key' : '${_people.first.label} wants to encrypt this conversation',
@@ -2730,13 +2833,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onPress: () => showEncryptionChoices(context, _people.first, _e2e, _e2eChanged),
             ),
           // What would stop a picture message going from this phone, said before it is tried.
-          if (isMms && !editing && _mms?.obstacle != null)
+          if (banner(core.ChatBanner.obstacle))
             Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(3), bottom: t.space(2)),
               child: Text('${_mms!.obstacle}.', style: pageText(t, t.fontSize('xs'), color: t.danger)),
             ),
           // Not to a friend by username, whose pictures go sealed as files do (lib/friends/file_card.dart).
-          if (_e2e.on && !_byName && _attachments.isNotEmpty)
+          if (banner(core.ChatBanner.plainPictures))
             Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(3), bottom: t.space(2)),
               child: Text('Pictures aren\'t encrypted. This goes as an ordinary picture message.', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
@@ -2817,14 +2920,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             final typing = _text.text.isNotEmpty || editing;
             // An iPhone or a computer of its own sends no texts (unless a phone is linked for them, Sms.texts): a conversation not (or no longer) sealed there is a
             // plain "Message", never "Text message".
-            final hint = _gmGroup != null || _isGhost || (!Sms.texts && !sealed) ? 'Message' : isMms ? 'Picture message' : (sealed ? 'Encrypted message' : 'Text message');
-            // Notification replies are text only. Only the phone's paired web connection accepts group files.
-            final group = _gmGroup;
-            final canAttach = group == null || (!Sms.remote && group.isNotEmpty && !group.startsWith('gm:'));
-            final picker = canAttach && Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5;
-            // Read once for all the buttons, which are made again at every letter: a pass over the friends each time.
-            final friend = _soulsFriend;
-            final more = !editing && (friend != null || (_notes && Sms.ownNetwork)) && _friendChoices(friend).isNotEmpty;
+            final hint = switch (view.hint) {
+              core.ChatHint.message => 'Message',
+              core.ChatHint.picture => 'Picture message',
+              core.ChatHint.encrypted => 'Encrypted message',
+              core.ChatHint.text => 'Text message',
+            };
+            final picker = offers(core.ChatButton.attach);
+            final more = offers(core.ChatButton.friendMenu);
             final create = picker && _canCreate && mcpImagesEnabled(context);
             final attach = create ? _pictureMenu : picker ? _attach : more ? _plusForFriend : null;
             Future<void> emoji() async {
@@ -2899,26 +3002,24 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                     ));
             // The same buttons in the same places as every other conversation (lib/ui/chat/composer_box.dart), each greyed out
             // where this one can't do it.
-            final reach = _gmGroup == null && !_isGhost && !_byName && !editing && _people.isNotEmpty;
             final buttons = composerButtons(
               t,
               hasSomething: _text.text.isNotEmpty || _attachments.isNotEmpty || editing,
               // To a friend by username, where pictures can't go yet, the + offers what can: Send souls (GMFB-39).
               onAttach: attach,
               attachmentMenu: create || (!picker && more),
-              onSticker: Sms.can('sendSticker') && reach && !_sending && _attachments.isEmpty ? _sticker : null,
-              onRecord: Sms.can('sendVoice') && Sms.canRecordVoice && reach && !_sending && _attachments.isEmpty ? _record : null,
+              onSticker: offers(core.ChatButton.sticker) ? _sticker : null,
+              onRecord: offers(core.ChatButton.voice) ? _record : null,
               onSend: canSend ? _send : null,
               emoji: Sms.remote,
               // The app's own picker (lib/ui/chat/emoji_picker.dart), into the box where the cursor is.
               onEmoji: emoji,
               send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: composerButtonSize(t), onPressed: canSend ? _saveEdit : null) : null,
-              onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || !Scheduled.instance.loaded || _text.text.trim().isEmpty ? null : _sendMenu,
+              onSendMenu: offers(core.ChatButton.later) && _text.text.trim().isNotEmpty ? _sendMenu : null,
               // To friends on Uplink alone: another phone would show the note it goes with.
-              loud: (_byName || _isGhost) && !_notes && _attachments.isEmpty && _text.text.trim().isNotEmpty ? (() => _text.text.trim(), (e) => _send(loud: e)) : null,
+              loud: offers(core.ChatButton.loud) && _text.text.trim().isNotEmpty ? (() => _text.text.trim(), (e) => _send(loud: e)) : null,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
-              onVault: !editing && !_notes && !_sending && _scheduleTarget != null &&
-                  (_isGhost || !_byName || friend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
+              onVault: offers(core.ChatButton.vault) ? _shareVault : null,
               extra: [
                 if (friend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
                   IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
@@ -3263,6 +3364,7 @@ class _Bubble extends StatelessWidget {
                 ])
               : wordsLanding(shown, ink: ink, child: LinkedText(
                   body,
+                  source: m,
                   ink: ink,
                   style: loud == 0
                       ? pageText(t, t.chatTextSize * (t.graphite ? 1.0 : size), color: ink, height: 1.35)
@@ -3729,7 +3831,7 @@ class _Sticker extends StatelessWidget {
 /// and mentions work inside formatting as outside it, and nothing in code is a link. A list's items ("- ", "1. ")
 /// each have their bullet or number at the left and their lines hanging beside it.
 class LinkedText extends StatefulWidget {
-  const LinkedText(this.text, {super.key, required this.ink, required this.style, this.before = const [], this.after = const [], this.mentions = const [], this.mentionStyle, this.onMention});
+  const LinkedText(this.text, {super.key, this.source, required this.ink, required this.style, this.before = const [], this.after = const [], this.mentions = const [], this.mentionStyle, this.onMention});
   final String text;
   final Color ink;
   final TextStyle style;
@@ -3746,6 +3848,8 @@ class LinkedText extends StatefulWidget {
 
   @override
   State<LinkedText> createState() => _LinkedTextState();
+
+  final Object? source;
 }
 
 class _LinkedTextState extends State<LinkedText> {
@@ -3753,7 +3857,7 @@ class _LinkedTextState extends State<LinkedText> {
   final List<TapGestureRecognizer> _taps = [];
   List<Mention> _mentions = const [];
   final List<TapGestureRecognizer> _mentionTaps = [];
-  MessageFormat _format = MessageFormat.parse('');
+  late MessageFormat _format;
   final List<TapGestureRecognizer> _spoilerTaps = [];
 
   /// The spoilers pressed open.
@@ -3768,7 +3872,7 @@ class _LinkedTextState extends State<LinkedText> {
   @override
   void didUpdateWidget(LinkedText old) {
     super.didUpdateWidget(old);
-    if (old.text != widget.text || !listEquals(old.mentions, widget.mentions) || (old.onMention == null) != (widget.onMention == null)) _read();
+    if (old.source != widget.source || old.text != widget.text || !listEquals(old.mentions, widget.mentions) || (old.onMention == null) != (widget.onMention == null)) _read();
   }
 
   /// Finds the links and mentions in the words and makes a tap for each; a link inside a mention is left to the
@@ -3781,10 +3885,9 @@ class _LinkedTextState extends State<LinkedText> {
     _mentionTaps.clear();
     _spoilerTaps.clear();
     _revealed.clear();
-    _mentions = Mention.checked(widget.mentions, widget.text, channelLinks: true);
-    bool inMention(MessageLink l) => _mentions.any((m) => l.start < m.end && l.end > m.start);
-    _links = [for (final l in MessageLink.find(widget.text)) if (!inMention(l)) l];
-    _format = MessageFormat.parse(widget.text, keep: [for (final m in _mentions) (m.start, m.end)], links: [for (final l in _links) (l.start, l.end)]);
+    _format = MessageFormat.of(widget.text, widget.mentions, source: widget.source);
+    _mentions = _format.mentions;
+    _links = _format.links;
     for (final link in _links) {
       _taps.add(TapGestureRecognizer()
         ..onTap = (() => _open(link.address))
@@ -3854,32 +3957,16 @@ class _LinkedTextState extends State<LinkedText> {
     return lo;
   }
 
-  /// The words from [from] to [to] as they are drawn, given the links and mentions in the order they come ([marks]):
-  /// all of them, or one list item's, or the lines between two.
-  List<InlineSpan> _spans(int from, int to, List<(int, int, bool, int)> marks) {
+  /// A list item or the words between items. Each run already has all its tap targets.
+  List<InlineSpan> _spans(int from, int to) {
     final text = widget.text;
     final ink = widget.ink;
     final runs = _format.runs;
     final spans = <InlineSpan>[];
-    var ri = _firstAfter(runs.length, (i) => runs[i].end, from), mi = _firstAfter(marks.length, (i) => marks[i].$2, from);
-    // Cut where a formatted stretch, a link or a mention begins or ends; each piece drawn as all three say.
-    final cuts = <int>{
-      from,
-      to,
-      for (var i = ri; i < runs.length && runs[i].start < to; i++) ...[runs[i].start, runs[i].end],
-      for (var i = mi; i < marks.length && marks[i].$1 < to; i++) ...[marks[i].$1, marks[i].$2],
-    }.where((c) => c >= from && c <= to).toList()
-      ..sort();
-    for (var c = 0; c + 1 < cuts.length; c++) {
-      final a = cuts[c], b = cuts[c + 1];
+    for (var ri = _firstAfter(runs.length, (i) => runs[i].end, from); ri < runs.length && runs[ri].start < to; ri++) {
+      final r = runs[ri];
+      final a = r.start < from ? from : r.start, b = r.end > to ? to : r.end;
       if (b <= a) continue;
-      while (ri < runs.length && runs[ri].end <= a) {
-        ri++;
-      }
-      while (mi < marks.length && marks[mi].$2 <= a) {
-        mi++;
-      }
-      final r = ri < runs.length ? runs[ri] : FormatRun(a, b, 0);
       if (r.marker || r.item) continue;
       if (r.bar) {
         // A quote's "> " as a bar at the line's start.
@@ -3887,7 +3974,6 @@ class _LinkedTextState extends State<LinkedText> {
         continue;
       }
       final words = text.substring(a, b);
-      final mark = mi < marks.length && marks[mi].$1 <= a && marks[mi].$2 >= b ? marks[mi] : null;
       final hidden = r.spoiler >= 0 && !_revealed.contains(r.spoiler);
       var style = _look(r);
       if (r.spoiler >= 0) {
@@ -3898,21 +3984,17 @@ class _LinkedTextState extends State<LinkedText> {
         spans.add(TextSpan(text: words, style: style, recognizer: _spoilerTaps[r.spoiler], mouseCursor: SystemMouseCursors.click, semanticsLabel: 'Spoiler, tap to reveal'));
         continue;
       }
-      // Nothing in code is a link.
-      final code = r.has(Fmt.code);
-      if (mark != null && mark.$3) {
-        final m = _mentions[mark.$4];
+      if (r.named case final index?) {
+        final m = _mentions[index];
         final press = widget.onMention != null;
         spans.add(TextSpan(
           text: words,
           style: (style ?? const TextStyle()).merge(widget.mentionStyle ?? const TextStyle(fontWeight: FontWeight.w600)),
-          recognizer: press ? _mentionTaps[mark.$4] : null,
+          recognizer: press ? _mentionTaps[index] : null,
           mouseCursor: press ? SystemMouseCursors.click : null,
           semanticsLabel: a == m.start && b == m.end ? 'Mention: ${words.substring(1)}' : null,
         ));
-      } else if ((mark != null && !code) || r.link >= 0) {
-        // A link as written, or the words of a [words](address) one.
-        final i = r.link >= 0 ? r.link : mark!.$4;
+      } else if (r.address case final i?) {
         // A blend's invite written out whole is some two hundred letters: what it is an invite into stands for them (its
         // card under the words has the rest).
         final invite = r.link < 0 && a == _links[i].start && b == _links[i].end ? blendLinkLabel(_links[i].address) : null;
@@ -3945,12 +4027,7 @@ class _LinkedTextState extends State<LinkedText> {
   /// The words themselves, with their links, mentions and formatting.
   Widget _words(BuildContext context) {
     final text = widget.text;
-    // Links and mentions in the order they come in the words (none over another: a link in a mention was left out).
-    final marks = <(int, int, bool, int)>[
-      for (var i = 0; i < _links.length; i++) (_links[i].start, _links[i].end, false, i),
-      for (var i = 0; i < _mentions.length; i++) (_mentions[i].start, _mentions[i].end, true, i),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
-    if (!_format.hasItems) return Text.rich(TextSpan(children: [...widget.before, ..._spans(0, text.length, marks), ...widget.after]), style: widget.style, textDirection: ownDirection(text));
+    if (!_format.hasItems) return Text.rich(TextSpan(children: [...widget.before, ..._spans(0, text.length), ...widget.after]), style: widget.style, textDirection: ownDirection(text));
     // A list (GMFB-35): the words in parts one under another, each either the lines between two items, drawn as ever,
     // or an item, with its bullet or number (null for lines) and how far in it stands. A paragraph has no hanging
     // indent, so an item is its mark and its words side by side.
@@ -3959,14 +4036,14 @@ class _LinkedTextState extends State<LinkedText> {
     for (final r in _format.runs) {
       if (!r.item) continue;
       // The lines before it, without the line break that ends them.
-      if (r.start > at) parts.add((null, 0, _spans(at, r.start - 1, marks)));
+      if (r.start > at) parts.add((null, 0, _spans(at, r.start - 1)));
       var end = text.indexOf('\n', r.end);
       if (end < 0) end = text.length;
-      final (mark, depth) = MessageFormat.itemMark(text.substring(r.start, r.end));
-      parts.add((mark, depth, _spans(r.end, end, marks)));
+      final (mark, depth) = (r.mark!.mark, r.mark!.depth);
+      parts.add((mark, depth, _spans(r.end, end)));
       at = end + 1;
     }
-    if (at <= text.length) parts.add((null, 0, _spans(at, text.length, marks)));
+    if (at <= text.length) parts.add((null, 0, _spans(at, text.length)));
     // Dial-Up's "Name: " stays on the first line where that is words, and has a line of its own above a list.
     if (widget.before.isNotEmpty) {
       if (parts.first.$1 == null) {

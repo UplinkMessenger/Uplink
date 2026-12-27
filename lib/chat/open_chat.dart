@@ -5,14 +5,60 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:uplink_core/uplink_core.dart';
 
 import '../app/calendar.dart';
 import '../app_core.dart';
+import 'message_format.dart';
 import '../app_state.dart';
 import '../sms.dart';
 import '../standalone/chats.dart';
 import '../topics/chat_map_data.dart' show ChatMapData;
+
+/// A repaint and the next letter normally leave every button as it was.
+/// Reuse that answer until a capability or the state of the draft changes.
+class ChatControls {
+  ChatFacts? _chat;
+  late ChatView _view;
+
+  ChatView call(ChatFacts chat) {
+    final was = _chat;
+    if (was == null || was.kind != chat.kind || was.files != chat.files ||
+        !listEquals(was.to, chat.to) || !listEquals(was.facts, chat.facts)) {
+      _view = chatView(chat);
+      _chat = chat;
+    }
+    return _view;
+  }
+}
+
+/// Batches each page change, keeping the same list for unchanged hover bars.
+class ChatMenus {
+  ChatMenus(this.kind);
+  final ChatKind kind;
+  final _rows = <String, (MessageFacts, List<MessageAction>)>{};
+
+  List<MessageAction> operator [](String key) => _rows[key]?.$2 ?? const [];
+
+  void update(Iterable<(String, MessageFacts)> messages) {
+    final current = <String>{};
+    final changed = <(String, MessageFacts)>[];
+    for (final (key, message) in messages) {
+      current.add(key);
+      final was = _rows[key]?.$1;
+      if (was == null || was.stage != message.stage || !listEquals(was.facts, message.facts)) {
+        changed.add((key, message));
+      }
+    }
+    _rows.removeWhere((key, _) => !current.contains(key));
+    if (changed.isEmpty) return;
+    final menus = messageMenus(kind, [for (final row in changed) row.$2]);
+    for (final (i, row) in changed.indexed) {
+      _rows[row.$1] = (row.$2, menus[i]);
+    }
+  }
+}
 
 /// A message as it is drawn.
 class ShownRow {
@@ -261,7 +307,9 @@ class OpenChat {
       while (next.length < r.index) {
         next.add(kept[from++]);
       }
-      next.add(ShownRow(r.key, _messageOf(r, was[r.key]), r.look));
+      final message = _messageOf(r, was[r.key]);
+      MessageFormat.remember(message, ChatMapData.said(message).text, r.formatted);
+      next.add(ShownRow(r.key, message, r.look));
     }
     next.addAll(kept.skip(from));
     rows = next;

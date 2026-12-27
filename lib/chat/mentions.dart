@@ -13,8 +13,6 @@
 /// writes them and lib/ui/mention_text.dart draws them.
 library;
 
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
@@ -37,8 +35,12 @@ class Mention {
   static const most = 30;
   static const longest = 81;
 
-  /// What an id may be made of: nothing else is taken from the wire as one.
-  static final _id = RegExp(r'^[0-9A-Za-z_.:-]{1,64}$');
+  static List<core.Named> names(Iterable<Mention> all) => [
+    for (final m in all)
+      if (m.start >= 0 && m.length >= 0) (start: m.start, length: m.length, id: m.id),
+  ];
+
+  static List<Mention> _from(List<core.Named> names) => [for (final m in names) Mention(m.start, m.length, m.id)];
 
   /// The same mention [by] code units further on in the words (earlier, where [by] is below zero).
   Mention moved(int by) => Mention(start + by, length, id);
@@ -53,31 +55,11 @@ class Mention {
   ///
   /// Only the workspace renderer opts into [channelLinks]. A #channel received
   /// from the account helper is a link, never a person to notify on the wire.
-  static List<Mention> checked(Iterable<Mention> mentions, String text, {bool channelLinks = false}) {
-    final sorted = [...mentions]..sort((a, b) => a.start != b.start ? a.start.compareTo(b.start) : a.length.compareTo(b.length));
-    final kept = <Mention>[];
-    var from = 0;
-    for (final m in sorted) {
-      if (kept.length >= most) break;
-      if (m.start < from || m.length < 2 || m.length > longest || m.end > text.length || !_id.hasMatch(m.id)) continue;
-      final prefix = text.codeUnitAt(m.start);
-      if (prefix != 0x40 && !(channelLinks && prefix == 0x23 && m.id.startsWith('n:channel:') && m.id.length > 'n:channel:'.length)) continue;
-      if (m.end < text.length && _lowHalf(text.codeUnitAt(m.end)) && _highHalf(text.codeUnitAt(m.end - 1))) continue;
-      final words = text.substring(m.start, m.end);
-      if (words.contains('\n') || words.trim().length != words.length) continue;
-      kept.add(m);
-      from = m.end;
-    }
-    return kept;
-  }
+  static List<Mention> checked(Iterable<Mention> mentions, String text, {bool channelLinks = false}) =>
+      mentions.isEmpty ? const [] : _from(core.namesInWords(text: text, names: names(mentions), channels: channelLinks, trim: false));
 
-  /// [mentions], written against [text] as the composer holds it, against its words as they are sent: without the
-  /// space at either end ([String.trim], which the sending does too).
-  static List<Mention> trimmed(Iterable<Mention> mentions, String text) {
-    final words = text.trim();
-    final lead = text.length - text.trimLeft().length;
-    return checked([for (final m in mentions) m.moved(-lead)], words);
-  }
+  static List<Mention> trimmed(Iterable<Mention> mentions, String text) =>
+      mentions.isEmpty ? const [] : _from(core.namesInWords(text: text, names: names(mentions), channels: false, trim: true));
 
   @override
   bool operator ==(Object other) => other is Mention && other.start == start && other.length == length && other.id == id;
@@ -88,10 +70,6 @@ class Mention {
   @override
   String toString() => 'Mention($start+$length $id)';
 }
-
-/// The two halves of a character outside the basic plane (an emoji), as UTF-16 writes it: a surrogate pair.
-bool _highHalf(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
-bool _lowHalf(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
 
 /// Someone who can be mentioned in a space, as the list offers them.
 @immutable
@@ -114,14 +92,7 @@ class MentionPerson {
   final Object? role;
 
   /// The name as it is written into a message: on one line, no space at its ends, not longer than a mention may be.
-  static String written(String name) {
-    final one = name.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (one.length <= Mention.longest - 1) return one;
-    var cut = Mention.longest - 1;
-    // Not between the two halves of a character.
-    if (_lowHalf(one.codeUnitAt(cut)) && _highHalf(one.codeUnitAt(cut - 1))) cut--;
-    return one.substring(0, cut).trimRight();
-  }
+  static String written(String name) => core.nameInWords(name);
 }
 
 /// The people of [people] that [query] (what is written after the "@") finds, best first, [most] at the most. An empty query
@@ -154,45 +125,14 @@ class MentionEdit {
   /// words, and only the cursor says which. Otherwise it is whatever lies between what the two have in common at
   /// each end.
   static ({int start, int oldEnd, int newEnd}) region(String was, String now, {int? wasStart, int? wasEnd, int? nowCursor}) {
-    if (wasStart != null && wasEnd != null && nowCursor != null && wasStart >= 0 && wasEnd >= wasStart && wasEnd <= was.length && nowCursor >= 0 && nowCursor <= now.length) {
-      final start = math.min(wasStart, nowCursor);
-      if (now.length - nowCursor == was.length - wasEnd && now.substring(0, start) == was.substring(0, start) && now.substring(nowCursor) == was.substring(wasEnd)) {
-        return (start: start, oldEnd: wasEnd, newEnd: nowCursor);
-      }
-      final gone = was.length - now.length;
-      if (wasStart == wasEnd && nowCursor == wasStart && gone > 0 && now.substring(0, wasStart) == was.substring(0, wasStart) && now.substring(wasStart) == was.substring(wasStart + gone)) {
-        return (start: wasStart, oldEnd: wasStart + gone, newEnd: wasStart);
-      }
-    }
-    final most = math.min(was.length, now.length);
-    var head = 0;
-    while (head < most && was.codeUnitAt(head) == now.codeUnitAt(head)) {
-      head++;
-    }
-    var tail = 0;
-    while (tail < most - head && was.codeUnitAt(was.length - 1 - tail) == now.codeUnitAt(now.length - 1 - tail)) {
-      tail++;
-    }
-    return (start: head, oldEnd: was.length - tail, newEnd: now.length - tail);
+    return core.changeRegion(was: was, now: now, start: _at(wasStart), end: _at(wasEnd), cursor: _at(nowCursor));
   }
 
-  /// [mentions], written against [was], as they are once the words are [now].
+  static int? _at(int? value) => value == null || value < 0 ? null : value;
+
   static MentionEdit of(List<Mention> mentions, {required String was, required String now, int? wasStart, int? wasEnd, int? nowCursor}) {
     if (mentions.isEmpty || was == now) return MentionEdit(mentions);
-    final r = region(was, now, wasStart: wasStart, wasEnd: wasEnd, nowCursor: nowCursor);
-    bool touched(Mention m) => m.start < r.oldEnd && m.end > r.start;
-    final hit = [for (final m in mentions) if (touched(m)) m];
-    // Only a deletion: where it stops part way into a mention, the whole mention goes with it.
-    if (r.newEnd == r.start && r.oldEnd > r.start && hit.any((m) => m.start < r.start || m.end > r.oldEnd)) {
-      final from = hit.fold(r.start, (int at, m) => math.min(at, m.start));
-      final to = hit.fold(r.oldEnd, (int at, m) => math.max(at, m.end));
-      return MentionEdit(
-        [for (final m in mentions) if (m.end <= from) m else if (m.start >= to) m.moved(from - to)],
-        text: was.substring(0, from) + was.substring(to),
-        cursor: from,
-      );
-    }
-    final by = now.length - was.length;
-    return MentionEdit([for (final m in mentions) if (m.end <= r.start) m else if (m.start >= r.oldEnd) m.moved(by)]);
+    final edit = core.namesEdited(was: was, now: now, names: Mention.names(mentions), start: _at(wasStart), end: _at(wasEnd), cursor: _at(nowCursor));
+    return MentionEdit(Mention._from(edit.names), text: edit.text, cursor: edit.cursor);
   }
 }

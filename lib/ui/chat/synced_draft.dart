@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show draftCanLoad;
 
 import '../../art/app_icon.dart';
 import '../../kit/graphite.dart';
@@ -140,12 +141,13 @@ class _SyncedDraftState extends State<SyncedDraft> {
         choices: [
           for (final d in drafts) ...[
             Choice(d.text, Lucide.pencil, () {
-              if (!mounted ||
-                  !identical(sync, owner) ||
-                  widget.editing() ||
-                  _last.isNotEmpty ||
-                  chat != widget.chat ||
-                  !sync.draftsFor(chat).contains(d)) {
+              if (!mounted || !draftCanLoad(
+                enabled: sync.enabled(PortableTopic.drafts),
+                same: identical(sync, owner) && chat == widget.chat && _account == sync.account,
+                editing: widget.editing(),
+                empty: _last.isEmpty,
+                stillThere: sync.draftsFor(chat).contains(d),
+              )) {
                 return;
               }
               _copy = _Copy(d);

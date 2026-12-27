@@ -33,7 +33,7 @@
 library;
 
 import 'dart:async' show Timer, unawaited;
-import 'dart:convert' show jsonEncode;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -538,7 +538,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     if (_foldRaw == raw) return;
     _foldRaw = raw;
     _collapsed.removeWhere((key, _) => _remembered.containsKey(key));
-    _remembered = ChatMapStore.folds(raw);
+    _remembered = {for (final group in core.mapFolds(raw)) group.first: group};
     _ticksOf = null;
   }
 
@@ -547,18 +547,11 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     if (app == null || widget.chat.isEmpty) return;
     // Start with the stored set so changing a visible fold never drops an
     // older page or a choice made in another pane.
-    final saved = ChatMapStore.foldsFor(app, widget.chat);
-    if (id == null) {
-      saved.clear();
-    } else if (id is String) {
-      final members = _collapsed[id];
-      if (members == null) {
-        saved.remove(id);
-      } else if (members.every((m) => m is String && m.isNotEmpty)) {
-        saved[id] = List<String>.from(members);
-      }
-    }
-    ChatMapStore.saveFolds(app, widget.chat, saved);
+    if (id != null && id is! String) return;
+    final members = _collapsed[id] ?? const [];
+    if (members.any((m) => m is! String)) return;
+    final key = ChatMapStore.foldKey(widget.chat);
+    app.keep(key, core.mapFold(kept: app.choice(key, ''), id: id as String?, members: members.cast<String>()));
   }
   bool _outline = false;
   bool _mapOpen = false;
@@ -734,13 +727,14 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     if (_saved == saved) return;
     _saved = saved;
     _ticksOf = null;
-    _bookmarks = ChatMapData.bookmarks(app, widget.chat);
+    _bookmarks = core.mapBookmarks(saved).toSet();
   }
 
   void _bookmark(AppState app, String id) {
     setState(() {
-      if (!_bookmarks.remove(id)) _bookmarks.add(id);
-      app.keep(_bookmarkKey, jsonEncode(_bookmarks.toList()));
+      final saved = core.mapBookmark(app.choice(_bookmarkKey, ''), id);
+      _bookmarks = core.mapBookmarks(saved).toSet();
+      app.keep(_bookmarkKey, saved);
     });
   }
 

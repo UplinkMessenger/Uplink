@@ -238,7 +238,9 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     InboxAlerts.showingThread = _key;
-    _had = _replies().length;
+    final replies = _replies();
+    prepareInboxWords(_n, [widget.root, ...replies]);
+    _had = replies.length;
     _scroll.addListener(_visible);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -267,6 +269,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
   /// A reply came: the list goes to its foot where it was there already, or where the reply is this account's own.
   void _changed() {
     final replies = _replies();
+    prepareInboxWords(_n, [widget.root, ...replies]);
     final more = replies.length > _had;
     final mine = more && replies.last.mine;
     // Opening at an older reply normally hides later ones. A new local send
@@ -284,7 +287,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     _n,
     widget.chatId,
     m,
-    onEdit: m.mine && _n.canEdit(widget.chatId, m) && workspaceCanWrite(_n, widget.chatId) ? () => _composer.currentState?.edit(m) : null,
+    onEdit: () => _composer.currentState?.edit(m),
     // In the thread a reply is what its box sends: no line for it here.
     onDelete: (forEveryone) => deleteInboxMessage(context, _n, widget.chatId, m.id, forEveryone: forEveryone),
   );

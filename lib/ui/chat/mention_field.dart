@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../app/finding.dart' show Writing;
@@ -84,37 +85,34 @@ class MentionController extends MarkdownController {
 
   /// [p] in [q]'s place: "@Name" and a space, the cursor after it.
   void pick(Writing q, MentionPerson p, {String prefix = '@'}) {
-    final name = MentionPerson.written(p.name);
-    if (name.isEmpty || q.end > text.length) return;
-    final words = '$prefix$name';
-    final before = text.substring(0, q.start), after = text.substring(q.end);
-    final space = after.startsWith(' ') ? '' : ' ';
-    final by = words.length + space.length - (q.end - q.start);
-    final kept = [
-      for (final m in _mentions)
-        if (m.end <= q.start) m else if (m.start >= q.end) m.moved(by),
-      Mention(q.start, words.length, p.id),
-    ]..sort((a, b) => a.start.compareTo(b.start));
-    // Set as one change, with the mentions as they will be: the edit rule is not asked about it.
-    _mentions = const [];
-    super.value = TextEditingValue(text: '$before$words$space$after', selection: TextSelection.collapsed(offset: q.start + words.length + space.length));
-    _mentions = kept;
-    notifyListeners();
+    _pick(p, q.start, q.end, prefix: prefix, insert: false);
   }
 
-  /// [p] put in at the cursor, as if "@" had been written there and they were picked: the menu on someone's mention.
+  /// Insert a mention at the cursor, as if "@" had been typed and a person picked there.
   void mention(MentionPerson p) {
     final s = selection.isValid ? selection : TextSelection.collapsed(offset: text.length);
-    final at = s.start;
-    final before = text.substring(0, at);
-    final lead = before.isEmpty || before.endsWith(' ') || before.endsWith('\n') ? '' : ' ';
-    super.value = TextEditingValue(text: '$before$lead@${text.substring(s.end)}', selection: TextSelection.collapsed(offset: at + lead.length + 1));
-    final q = Writing(at + lead.length, '');
-    _mentions = [for (final m in _mentions) if (m.end <= s.start) m else if (m.start >= s.end) m.moved(lead.length + 1 - (s.end - s.start))];
-    pick(q, p);
+    _pick(p, s.start, s.end, prefix: '@', insert: true);
   }
 
-  // Drawn by MarkdownController, with the formatting markers dimmed (GMFB-35).
+  void _pick(MentionPerson p, int start, int end, {required String prefix, required bool insert}) {
+    final edit = core.namePick(
+      text: text,
+      names: Mention.names(_mentions),
+      start: start,
+      end: end,
+      prefix: prefix,
+      id: p.id,
+      display: p.name,
+      insert: insert,
+    );
+    if (edit == null) return;
+    _mentions = [for (final n in edit.names) Mention(n.start, n.length, n.id)];
+    super.value = TextEditingValue(
+      text: edit.text!,
+      selection: TextSelection.collapsed(offset: edit.cursor!),
+    );
+  }
+
   @override
   List<Mention> get drawnMentions => _mentions;
 

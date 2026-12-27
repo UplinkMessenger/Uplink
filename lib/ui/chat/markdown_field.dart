@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-import '../../chat/links.dart';
 import '../../chat/chat.dart';
 
 /// The composer's words drawn as they will be when sent, as they are typed (GMFB-35, lib/chat/message_format.dart): the
@@ -23,51 +23,39 @@ class MarkdownController extends TextEditingController {
   /// [before] and [after] put round the selection (Bold, Italic, Code and the rest in the selection's menu), the selection kept on
   /// the same words; at a cursor, the two with the cursor between them.
   void wrapSelection(String before, [String? after]) {
-    final close = after ?? before;
+    _mark(before, after ?? before, quote: false);
+  }
+
+  /// Quote or unquote the selected lines.
+  void quoteSelection() => _mark('', '', quote: true);
+
+  void _mark(String open, String close, {required bool quote}) {
     final s = selection.isValid ? selection : TextSelection.collapsed(offset: text.length);
-    final words = text.substring(s.start, s.end);
+    final marked = core.markSelection(text: text, start: s.start, end: s.end, open: open, close: close, quote: quote);
+    if (marked == null) return;
     value = TextEditingValue(
-      text: text.replaceRange(s.start, s.end, '$before$words$close'),
-      selection: s.isCollapsed ? TextSelection.collapsed(offset: s.start + before.length) : TextSelection(baseOffset: s.start + before.length, extentOffset: s.start + before.length + words.length),
+      text: marked.text,
+      selection: marked.start == marked.end
+          ? TextSelection.collapsed(offset: marked.start)
+          : TextSelection(baseOffset: marked.start, extentOffset: marked.end),
     );
   }
 
-  /// "> " put before each line the selection touches, or the line the cursor is on (Quote, GMFB-35); taken off again
-  /// where every one of them has it already. The selection stays on the same words.
-  void quoteSelection() {
-    final s = selection.isValid ? selection : TextSelection.collapsed(offset: text.length);
-    final from = s.start == 0 ? 0 : text.lastIndexOf('\n', s.start - 1) + 1;
-    final lines = text.substring(from, s.end).split('\n');
-    final off = lines.every((l) => l.startsWith('> '));
-    // Where each of those lines starts: a place in the words moves by two for every line that starts at or before it
-    // (taken off: by as much of the "> " as stood before it).
-    final starts = <int>[];
-    var at = from;
-    for (final l in lines) {
-      starts.add(at);
-      at += l.length + 1;
-    }
-    int moved(int p) {
-      var q = p;
-      for (final ls in starts) {
-        if (ls <= p) q += off ? -(p - ls).clamp(0, 2) : 2;
-      }
-      return q;
-    }
-
-    value = TextEditingValue(
-      text: text.replaceRange(from, s.end, [for (final l in lines) off ? l.substring(2) : '> $l'].join('\n')),
-      selection: s.isCollapsed ? TextSelection.collapsed(offset: moved(s.start)) : TextSelection(baseOffset: moved(s.start), extentOffset: moved(s.end)),
-    );
-  }
+  MessageFormat? _format;
+  List<Mention>? _names;
 
   @override
   TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
     final words = text;
     final look = mentionLook;
-    final mentions = look == null ? const <Mention>[] : Mention.checked(drawnMentions, words);
+    final names = look == null ? const <Mention>[] : drawnMentions;
     final dim = dims?.call() ?? true;
-    final format = dim ? MessageFormat.parse(words, keep: [for (final m in mentions) (m.start, m.end)], links: [for (final l in MessageLink.find(words)) (l.start, l.end)]) : null;
+    if (dim && (_format?.text != words || !identical(_names, names))) {
+      _format = MessageFormat.of(words, names);
+      _names = names;
+    }
+    final format = dim ? _format : null;
+    final mentions = format?.mentions ?? Mention.checked(names, words);
     final runs = format?.runs ?? const <FormatRun>[];
     if ((format?.isPlain ?? true) && mentions.isEmpty) return super.buildTextSpan(context: context, style: style, withComposing: withComposing);
     final ink = style?.color ?? const Color(0xFF000000);
@@ -82,8 +70,7 @@ class MarkdownController extends TextEditingController {
       for (final r in runs) ...[r.start, r.end],
       for (final m in mentions) ...[m.start, m.end],
       if (composing != null) ...[composing.start, composing.end],
-    }.where((c) => c >= 0 && c <= words.length).toList()
-      ..sort();
+    }.where((c) => c >= 0 && c <= words.length).toList()..sort();
     final spans = <InlineSpan>[];
     var ri = 0, mi = 0;
     for (var c = 0; c + 1 < cuts.length; c++) {
@@ -100,9 +87,9 @@ class MarkdownController extends TextEditingController {
       if (mi < mentions.length && mentions[mi].start <= a) s = look;
       if (composing != null && a >= composing.start && b <= composing.end) {
         final decoration = s?.decoration;
-        s = (s ?? const TextStyle()).copyWith(decoration: decoration == null
-            ? TextDecoration.underline
-            : TextDecoration.combine([decoration, TextDecoration.underline]));
+        s = (s ?? const TextStyle()).copyWith(
+          decoration: decoration == null ? TextDecoration.underline : TextDecoration.combine([decoration, TextDecoration.underline]),
+        );
       }
       spans.add(TextSpan(text: words.substring(a, b), style: s));
     }
@@ -120,7 +107,11 @@ class MarkdownController extends TextEditingController {
       fontStyle: r.has(Fmt.italic) ? FontStyle.italic : null,
       decoration: r.has(Fmt.strike) ? TextDecoration.lineThrough : null,
       fontFamily: r.has(Fmt.code) ? 'JetBrains Mono Variable' : null,
-      backgroundColor: r.has(Fmt.code) ? ink.withValues(alpha: 0.1) : r.has(Fmt.spoiler) ? ink.withValues(alpha: 0.18) : null,
+      backgroundColor: r.has(Fmt.code)
+          ? ink.withValues(alpha: 0.1)
+          : r.has(Fmt.spoiler)
+          ? ink.withValues(alpha: 0.18)
+          : null,
     );
   }
 }

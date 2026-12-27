@@ -15,6 +15,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../kit/resting_ticker.dart';
 import '../kit/settings_type.dart';
@@ -39,29 +40,37 @@ class Typing extends ChangeNotifier {
   static String groupChat(String id) => 'group:$id';
   static String roomChat(String room) => 'room:$room';
 
-  final Map<String, Map<String, DateTime>> _until = {};
+  final _until = <String, List<core.WhoTypes>>{};
   Timer? _sweep;
 
-  /// [id] said, in [chat], that they are typing ([on]) or stopped; [at] is when by their clock (ms), where known.
+  /// [id] said, in [chat], that they are typing ([on]) or stopped.
   void heard(String chat, String id, {required bool on, int? at}) {
-    final now = _now();
-    if (on && at != null && (now.millisecondsSinceEpoch - at).abs() > stale.inMilliseconds) return;
-    final people = _until[chat] ??= {};
-    final had = people.containsKey(id);
-    if (on) {
-      people[id] = now.add(_life);
+    final people = _until[chat] ?? const <core.WhoTypes>[];
+    final next = core.typingActive(
+      people: people, signal: (who: id, on: on, at: at),
+      now: _now().millisecondsSinceEpoch, life: _life.inMilliseconds,
+    );
+    if (next.isEmpty) {
+      _until.remove(chat);
     } else {
-      people.remove(id);
+      _until[chat] = next;
     }
-    if (people.isEmpty) _until.remove(chat);
-    if (on != had || !on) _changed();
+    if (next.length != people.length || !on || !people.any((p) => p.who == id) && next.any((p) => p.who == id)) {
+      notifyListeners();
+    }
     _plan();
   }
 
-  /// Who is typing in [chat] now, in the order they began.
+  /// Who is typing in [chat] now, in the order they began. Use the cached
+  /// list while the timer is pending, also with a test's own clock.
   List<String> inChat(String chat) {
-    final now = _now();
-    return [for (final e in (_until[chat] ?? const <String, DateTime>{}).entries) if (e.value.isAfter(now)) e.key];
+    final now = _now().millisecondsSinceEpoch;
+    final people = _until[chat];
+    if (people == null) return const [];
+    final active = people.any((p) => p.until <= now)
+        ? core.typingActive(people: people, signal: null, now: now, life: _life.inMilliseconds)
+        : people;
+    return [for (final p in active) p.who];
   }
 
   /// Forgets everyone, for a test.
@@ -73,34 +82,37 @@ class Typing extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _changed() => notifyListeners();
-
-  // One timer, for whoever runs out first.
+  // One device timer for the next deadline the core supplied.
   void _plan() {
     _sweep?.cancel();
     _sweep = null;
-    DateTime? first;
+    int? first;
     for (final people in _until.values) {
-      for (final u in people.values) {
-        if (first == null || u.isBefore(first)) first = u;
+      for (final p in people) {
+        if (first == null || p.until < first) first = p.until;
       }
     }
     if (first == null) return;
-    final wait = first.difference(_now());
-    _sweep = Timer(wait.isNegative ? Duration.zero : wait + const Duration(milliseconds: 20), _expire);
+    final wait = first - _now().millisecondsSinceEpoch;
+    _sweep = Timer(Duration(milliseconds: wait < 0 ? 0 : wait + 20), _expire);
   }
 
   void _expire() {
     _sweep = null;
-    final now = _now();
+    final now = _now().millisecondsSinceEpoch;
     var gone = false;
-    _until.removeWhere((_, people) {
-      final n = people.length;
-      people.removeWhere((_, u) => !u.isAfter(now));
-      gone |= people.length != n;
-      return people.isEmpty;
-    });
-    if (gone) _changed();
+    for (final chat in _until.keys.toList()) {
+      final people = _until[chat]!;
+      if (!people.any((p) => p.until <= now)) continue;
+      final next = core.typingActive(people: people, signal: null, now: now, life: _life.inMilliseconds);
+      if (next.isEmpty) {
+        _until.remove(chat);
+      } else {
+        _until[chat] = next;
+      }
+      gone = true;
+    }
+    if (gone) notifyListeners();
     _plan();
   }
 }
@@ -111,32 +123,22 @@ class TypingOut {
   TypingOut(this.say, {DateTime Function()? now}) : _now = now ?? DateTime.now;
   final void Function(bool on) say;
   final DateTime Function() _now;
-  bool _on = false;
-  DateTime? _last;
+  int? _last;
 
   /// Whether it was last said to be so.
-  bool get on => _on;
+  bool get on => _last != null;
 
   /// The box's words are now [text].
   void changed(String text) {
-    final has = text.trim().isNotEmpty;
-    if (has) {
-      final now = _now();
-      if (!_on || _last == null || now.difference(_last!) >= Typing.every) {
-        _on = true;
-        _last = now;
-        say(true);
-      }
-    } else if (_on) {
-      _on = false;
-      _last = null;
-      say(false);
-    }
+    final now = _now().millisecondsSinceEpoch;
+    final signal = core.typingSay(hasWords: text.trim().isNotEmpty, lastOn: _last, now: now);
+    if (signal == null) return;
+    _last = signal ? now : null;
+    say(signal);
   }
 
   void dispose() {
-    if (_on) say(false);
-    _on = false;
+    if (on) changed('');
   }
 }
 

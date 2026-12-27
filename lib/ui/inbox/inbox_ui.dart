@@ -4,6 +4,8 @@ import '../shell/sidebar_typing.dart';
 import '../../vault/host.dart' show vaultPlugin;
 import '../../vault/vault_screen.dart' show openVault;
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
+import '../../chat/open_chat.dart' show ChatControls, ChatMenus;
 import '../assistant/mcp_image_panel.dart';
 import '../command_palette/command_palette.dart' show ChatSearch;
 import '../chat/media_menu.dart';
@@ -55,6 +57,7 @@ import '../../kit/settings_kit.dart';
 import '../../kit/graphite.dart';
 import '../../me/me.dart' as me;
 import '../../me/me.dart' show Me;
+import '../../chat/message_format.dart';
 import '../../chat/mentions.dart' show Mention, MentionPerson, matchMentions;
 import '../../sms.dart';
 import '../chat/link_cards.dart';
@@ -327,13 +330,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// The [_unreadAtOpen]th newest message from someone else, in [list] (newest first).
   String? _findFirstNew(List<InboxMessage> list) {
     if (_unreadAtOpen <= 0) return null;
-    var seen = 0;
-    for (final m in list) {
-      if (m.mine) continue;
-      if (++seen == _unreadAtOpen) return m.id;
-    }
-    // Fewer of theirs held than were unread: the oldest held.
-    return list.lastWhere((m) => !m.mine, orElse: () => list.last).id;
+    final at = core.unreadLine([for (final m in list) m.mine], _unreadAtOpen);
+    return at == null ? null : list[at].id;
   }
 
   @override
@@ -343,6 +341,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (previous != null && previous._opened.network != _n) previous._opened.network.watching = null;
     _openChats.add(this);
     _watch();
+    _prepareRows();
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
     _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
@@ -401,6 +400,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         _n,
         widget.chatId,
         m,
+        menu: _menus[m.rowId].isEmpty ? null : _menus[m.rowId],
         // Where the chat has threads a reply goes into the message's thread, opened beside the chat to write it in;
         // a reply already in one (shown here because its thread's first message is not held) into the thread it is in.
         onThread: _n.threadsIn(widget.chatId) ? () => _openThread(_rootOf(m), write: true) : null,
@@ -414,17 +414,16 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// lib/ui/chat/message_hover_bar.dart): three of the network's reactions, Reply, Reply in thread where the chat has
   /// threads, and … for the menu a right click opens.
   Widget _hover(InboxMessage m, Widget child, {required List<String> Function() quick}) {
-    final sent = inboxMessageSent(m);
-    final writable = workspaceCanWrite(_n, widget.chatId);
-    final threads = writable && _n.threadsIn(widget.chatId);
+    final offers = _menus[m.rowId].contains;
+    final react = offers(core.MessageAction.react);
     return MessageHoverBar(
       onMore: () => _messageMenu(m),
-      quickNow: _n.canReact && sent ? quick : null,
-      onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
-      onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji), onCreate: _reactionImage(m)) : null,
-      onReply: writable && _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
-      onThread: threads && sent ? () => _openThread(_rootOf(m), write: true) : null,
-      onEdit: writable && sent && m.mine && _n.canEdit(widget.chatId, m) ? () => _composer.currentState?.edit(m) : null,
+      quickNow: react ? quick : null,
+      onReact: react ? (emoji) => _react(m, emoji) : null,
+      onMoreReactions: react && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji), onCreate: _reactionImage(m)) : null,
+      onReply: offers(core.MessageAction.reply) ? () => _startReply(m) : null,
+      onThread: offers(core.MessageAction.thread) ? () => _openThread(_rootOf(m), write: true) : null,
+      onEdit: offers(core.MessageAction.edit) ? () => _composer.currentState?.edit(m) : null,
       child: child,
     );
   }
@@ -476,7 +475,20 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       toast(context, 'Couldn\'t mark as read: $e', tone: GlacierToastTone.danger);
     }
   }
+
+  final _menus = ChatMenus(core.ChatKind.network);
+
+  void _prepareRows() {
+    final messages = _n.shownMessages(widget.chatId);
+    prepareInboxWords(_n, messages);
+    final threads = _n.threadsIn(widget.chatId), writable = workspaceCanWrite(_n, widget.chatId);
+    _menus.update(messages.map((m) => (m.rowId, _inboxMessageFacts(
+      _n, widget.chatId, m, writable: writable, reply: true, thread: threads, edit: true,
+    ))));
+  }
+
   void _changed() {
+    _prepareRows();
     // Read as it arrives, while the chat is open.
     if (!_asked || !_active || !AppSeen.inFront) return;
     final messages = _n.messagesOf(widget.chatId);
@@ -931,10 +943,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final talk = !newDay || (older == null && _hasOlder) ? null : DayTalk.of(i, (k) => list[k].date.millisecondsSinceEpoch, quiet: (k) => list[k].event);
                     final focused = _focusMessage == m.id;
                     final poofing = _poofing.containsKey(m.id);
-                    final sent = inboxMessageSent(m);
-                    final writable = workspaceCanWrite(_n, widget.chatId);
-                    final hasThreads = _n.threadsIn(widget.chatId);
-                    final canEdit = writable && sent && m.mine && _n.canEdit(widget.chatId, m);
+                    final menu = _menus[m.rowId];
                     final childThread = _n is AccountHelper ? (_n as AccountHelper).childThread(widget.chatId, m.id) : null;
                     final thread = threads.lineOf(m.id);
                     final threadOpen = thread != null && openThreadId == m.id;
@@ -942,7 +951,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final of = <Object?>[
                       _n, widget.chatId, app, InboxSaid(m, stamp), flat, asLine, group, chat?.title, t,
                       _n.account, _n.canReact, _n.anyReaction, _n.canReply, _n.replyIsThread, _n.hasProfiles,
-                      writable, hasThreads, canEdit,
+                      menu,
                       newDay,
                       m.id == newAt,
                       focused, poofing, childThread,
@@ -1028,7 +1037,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         open: threadOpen,
                         onOpen: () => _openThread(m),
                         onJump: () => _jump(m.id),
-                        onWrite: sent && writable && hasThreads
+                        onWrite: menu.contains(core.MessageAction.thread)
                             ? () => _openThread(m, write: true) : null,
                       )),
                       ],
@@ -1166,11 +1175,36 @@ Future<void> inboxReact(BuildContext context, InboxNetwork network, String chatI
 bool inboxMessageSent(InboxMessage message) =>
     message.state != 'sending' && message.state != 'failed';
 
+/// Rows of an open inbox or thread change together.
+void prepareInboxWords(InboxNetwork network, Iterable<InboxMessage> messages) =>
+    MessageFormat.prepare<InboxMessage>(messages, (m) => m.text, (m) => _mentionsIn(m, m.text, network));
+
+core.MessageFacts _inboxMessageFacts(InboxNetwork network, String chatId, InboxMessage m, {
+  required bool writable, required bool reply, required bool thread, required bool edit,
+}) => (
+    stage: switch (m.state) {
+      'failed' => core.Stage.failed, 'sending' => core.Stage.sending, _ => core.Stage.sent,
+    },
+    facts: [
+      if (!writable) core.MessageFact.readOnly,
+      if (network.canReact) core.MessageFact.react,
+      if (network.canReply && reply) core.MessageFact.reply,
+      if (network.replyIsThread) core.MessageFact.replyIsThread,
+      if (thread) core.MessageFact.thread,
+      if (m.shownText.isNotEmpty) core.MessageFact.visible,
+      if (m.mine) core.MessageFact.mine,
+      if (edit && m.mine && network.canEdit(chatId, m)) core.MessageFact.edit,
+      if (m.edited) core.MessageFact.original,
+      if (network.canDeleteForEveryone(chatId, m)) core.MessageFact.deleteEveryone,
+    ],
+  );
+
 void showInboxMessageMenu(
   BuildContext context,
   InboxNetwork network,
   String chatId,
   InboxMessage m, {
+  List<core.MessageAction>? menu,
   VoidCallback? onThread,
   VoidCallback? onCreateReaction,
   VoidCallback? onReply,
@@ -1180,9 +1214,12 @@ void showInboxMessageMenu(
   HapticFeedback.mediumImpact();
   late final choices = ReactionUsage.ordered(AppState.of(context), network.reactionChoices, any: network.anyReaction);
   final given = {for (final r in m.reactions) if (r.mine) bareEmoji(r.emoji)};
-  final sent = inboxMessageSent(m);
-  final writable = workspaceCanWrite(network, chatId);
-  showMessageChoices(context, header: network.canReact && sent
+  final actions = menu ?? core.messageMenu(core.ChatKind.network, _inboxMessageFacts(
+    network, chatId, m, writable: workspaceCanWrite(network, chatId),
+    reply: onReply != null, thread: onThread != null, edit: onEdit != null,
+  ));
+  final offers = actions.contains;
+  showMessageChoices(context, header: offers(core.MessageAction.react)
       ? InboxReactionRow(
           choices: choices,
           mine: {for (final e in choices) if (given.contains(bareEmoji(e))) e},
@@ -1200,21 +1237,21 @@ void showInboxMessageMenu(
       : null, sections: [
     [
       // A reply and a thread are one thing on some networks (Slack), which then offer the thread alone.
-      if (writable && network.canReply && sent && onReply != null && (onThread == null || !network.replyIsThread)) Choice('Reply', LucideMore.reply, onReply),
-      if (writable && onThread != null && sent) Choice('Reply in thread', Lucide.messageSquare, onThread),
-      if (m.shownText.isNotEmpty) copyChoice('Copy', m.shownText),
-      if (sent) ?followInboxChoice(context, network, chatId, m),
-      if (writable && onEdit != null && sent && m.mine && network.canEdit(chatId, m)) Choice('Edit', Lucide.penLine, onEdit),
+      if (offers(core.MessageAction.reply)) Choice('Reply', LucideMore.reply, onReply!),
+      if (offers(core.MessageAction.thread) && onThread != null) Choice('Reply in thread', Lucide.messageSquare, onThread),
+      if (offers(core.MessageAction.copy)) copyChoice('Copy', m.shownText),
+      if (offers(core.MessageAction.follow)) ?followInboxChoice(context, network, chatId, m),
+      if (offers(core.MessageAction.edit)) Choice('Edit', Lucide.penLine, onEdit!),
     ],
     [
       // A workspace's own lines (lib/ui/workspace/workspace_pages.dart): pin, and plugins' (Slots.workspaceMessage).
-      if (sent) ...workspaceMessageChoices(context, network, chatId, m),
-      if (m.edited) Choice('Show original', Lucide.clock, () => showInboxOriginal(context, network, m)),
+      if (offers(core.MessageAction.tools)) ...workspaceMessageChoices(context, network, chatId, m),
+      if (offers(core.MessageAction.original)) Choice('Show original', Lucide.clock, () => showInboxOriginal(context, network, m)),
     ],
     translateChoices(context, inboxFacts(network, chatId, m)),
     [
-      if (sent && network.canDeleteForEveryone(chatId, m)) Choice('Delete for everyone', Lucide.trash2, () => onDelete(true), danger: true),
-      Choice(sent && m.mine && network.canDeleteForEveryone(chatId, m) ? 'Delete for me' : 'Delete', Lucide.trash2, () => onDelete(false), danger: true),
+      if (offers(core.MessageAction.deleteEveryone)) Choice('Delete for everyone', Lucide.trash2, () => onDelete(true), danger: true),
+      Choice(offers(core.MessageAction.deleteMine) ? 'Delete for me' : 'Delete', Lucide.trash2, () => onDelete(false), danger: true),
     ],
   ]);
 }
@@ -1297,6 +1334,7 @@ class _InboxWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) => wordsLanding(shown, ink: ink, child: LinkedText(
         text,
+        source: message,
         ink: ink,
         style: style,
         after: after,
@@ -3339,12 +3377,18 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
 
   (InboxNetwork, String, String)? _bound;
-  Object? _identity;
+  core.DraftPlace? _identity;
   String? _replyDestination;
-  Object? _accountOf((InboxNetwork, String, String)? source) {
+
+  core.DraftPlace? _accountOf((InboxNetwork, String, String)? source) {
     if (source == null) return null;
-    final (n, chat, _) = source;
-    return (n.account, n is AccountHelper ? (n.accessEpoch, n.selfFor(chat), n.workspaceOf(chat)?.id) : null);
+    final (n, chat, target) = source;
+    final helper = n is AccountHelper ? n : null;
+    return (
+      network: n.id, account: jsonEncode([n.account, helper?.selfFor(chat)]),
+      epoch: helper?.accessEpoch ?? 0, chat: chat, target: target,
+      destination: helper?.workspaceOf(chat)?.id,
+    );
   }
 
   void _bind(String target) {
@@ -3423,6 +3467,29 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     ));
   }
 
+  final _controls = ChatControls();
+
+  core.ChatFacts _facts(InboxNetwork? route) => (
+    kind: widget.thread == null ? core.ChatKind.network : core.ChatKind.thread,
+    to: const [], files: _files.length,
+    facts: [
+      if (!workspaceCanWrite(_n, widget.chatId)) core.ChatFact.readOnly,
+      if (_editing != null) core.ChatFact.editing,
+      if (_replying != null) core.ChatFact.replying,
+      if (route?.canSendFiles == true) core.ChatFact.files,
+      if (_n.canSendFilesInThreads) core.ChatFact.threadFiles,
+      if (route is AccountHelper) core.ChatFact.accountHelper,
+      if (route is AccountHelper && route.workspaceMessaging) core.ChatFact.workspace,
+      if (_n.canSendVoice && Sms.canRecordVoice) core.ChatFact.voice,
+      if (_n.canSendStickers) core.ChatFact.stickers,
+      if (_n is ClaudeNetwork) core.ChatFact.assistant,
+      if (_sendingFiles) core.ChatFact.sending,
+      if (_text.mentions.isNotEmpty) core.ChatFact.hasMentions,
+      if (widget.validateDraft != null) core.ChatFact.checking,
+      if (vaultPlugin(AppState.of(context)) != null) core.ChatFact.vault,
+    ],
+  );
+
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
@@ -3457,10 +3524,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
     final replying = _replying;
     final editing = _editing;
-    final groups = [
-      for (final m in _text.mentions)
-        if (m.id.startsWith('role:')) text.substring(m.start, m.end),
-    ];
+    core.DraftPlan prepare(InboxNetwork? route) => core.draftSend(
+      chat: _facts(route), from: core.Sender.own, text: text, quote: null, effect: null,
+      named: Mention.names(_text.mentions),
+    );
+    final initial = prepare(replying == null ? _n : _bound?.$1);
+    final groups = initial.groups;
     if (groups.isNotEmpty) {
       if (_checkingDraft) return;
       _checkingDraft = true;
@@ -3471,7 +3540,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       var approved = false;
       await showChoices(
         context,
-        title: 'Notify ${groups.toSet().join(', ')} in ${widget.title}?',
+        title: 'Notify ${groups.join(', ')} in ${widget.title}?',
         choices: [Choice('Send with group mentions', Lucide.bell, () => approved = true)],
       );
       _checkingDraft = false;
@@ -3528,7 +3597,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           target == null ||
           bound == null ||
           _source(target) != bound ||
-          _accountOf(bound) != identity ||
+          identity == null || !core.draftSame(identity, _accountOf(bound)!) ||
           target != (_replying?.id ?? widget.thread)) {
         throw StateError('The original conversation changed. Select the message again.');
       }
@@ -3549,6 +3618,13 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     // Capture the outgoing draft once. The next keystroke belongs to a new
     // message, even when it happens to have exactly the same text.
     final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
+    final plan = groups.isEmpty && widget.thread == null ? initial : prepare(network);
+    if (plan.going.why case final why?) {
+      if (why != core.NoWay.empty) {
+        toast(context, why == core.NoWay.noFiles ? 'Files cannot be sent with this reply' : 'Cannot send to this chat', tone: GlacierToastTone.danger);
+      }
+      return;
+    }
     final original = target == null ? null : destination!;
     final inThread = widget.thread != null;
     final tags = _text.mentions;
@@ -3563,7 +3639,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final sticker = files.length == 1 && _generated.containsKey(files.single) &&
         _generated[files.single]!.kind != McpImageKind.image && target == null && text.trim().isEmpty && network.canSendStickers;
     _uploading.addAll(files.where(_generated.containsKey));
-    final trackFiles = network is AccountHelper || target != null;
+    final trackFiles = plan.trackFiles;
+    core.NoWay? failure;
     var done = 0;
     _text.clear();
     _broadcast = _notify = false;
@@ -3580,7 +3657,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     try {
       await _submit(
         () async {
-          if (files.isEmpty) {
+          if (plan.going.step == core.SendStep.network) {
             if (network is AccountHelper && network.workspaceMessaging) {
               return network.compose(chat, text, target: original, entities: entities,
                   notify: notify && replying != null, broadcast: broadcast);
@@ -3592,7 +3669,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             return network.sendFiles(
               chat,
               files,
-              caption: network.workspaceMessaging ? text.trim() : text,
+              caption: plan.body,
               sticker: sticker,
               entities: entities,
               notify: notify && replying != null,
@@ -3612,20 +3689,22 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       done = files.length;
       if (mounted && files.isNotEmpty && replying != null && _replying == replying) _endReply();
     } catch (e) {
-      if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
-      // A linked file can arrive before the separate caption fails. Retrying
-      // that caption must not send a second copy of the attachment.
       final delivered = e is LinkedCaptionFailed;
-      // Restore only into the untouched composer for this destination. Never
-      // overwrite a later draft, edit, reply or explicit choice to clear it.
-      final restore = _draftRevision == revision && _text.text.isEmpty && _editing == null &&
-          _replying == (files.isEmpty ? null : replying) &&
-          (trackFiles ? listEquals(_files, files) : _files.isEmpty) &&
-          _recording == null && !_broadcast && !_notify &&
-          (target == null ? sentTo == _mediaDestination : _source(target) == bound && _accountOf(bound) == identity);
+      failure = delivered ? core.NoWay.captionLeft : core.NoWay.refused;
+      if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
+      final same = target == null ? sentTo == _mediaDestination
+          : _source(target) == bound && identity != null && core.draftSame(identity, _accountOf(bound)!);
+      final back = core.draftReturn(written: text, left: _text.text, outcome: (
+        clear: plan.clear, why: failure, files: files.length, accepted: done, linked: true, samePlace: same,
+        untouched: _draftRevision == revision && _editing == null &&
+            _replying == (files.isEmpty ? null : replying) &&
+            (trackFiles ? listEquals(_files, files) : _files.isEmpty) &&
+            _recording == null && !_broadcast && !_notify,
+      )).back;
+      final restore = back == core.GiveBack.all || back == core.GiveBack.words;
       if (restore) {
         setState(() {
-          if (!trackFiles && !delivered) _files.addAll(files);
+          if (!trackFiles && back == core.GiveBack.all) _files.addAll(files);
           _replying = replying;
           _notify = notify;
           _broadcast = broadcast;
@@ -3638,7 +3717,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final generic = files.isEmpty && target == null && _helper == null;
       toast(context, delivered ? 'Files sent. The caption could not be sent.' : generic ? "Couldn't send the message." : "Couldn't send: $reason",
         tone: GlacierToastTone.danger,
-        action: restore || text.isEmpty ? null : GlacierToastAction(
+        action: back != core.GiveBack.offer ? null : GlacierToastAction(
           label: 'Copy unsent text',
           onPress: () => copyWithFeedback(context, text, null),
         ),
@@ -3649,7 +3728,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (trackFiles) {
             // The account or linked route can change on the same widget.
             // Keep failed files for retry only at their original destination.
-            final remove = sentTo == _mediaDestination ? done : files.length;
+            final remove = core.draftReturn(written: text, left: _text.text, outcome: (
+              clear: plan.clear, why: failure, files: files.length, accepted: done, linked: true,
+              samePlace: sentTo == _mediaDestination, untouched: false,
+            )).dropFiles;
             for (final path in files.take(remove)) {
               _files.remove(path);
             }
@@ -3710,11 +3792,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         // (InboxNetwork.canSendFilesInThreads, the Claude chat's): what it can't send is greyed out there, as it is
         // wherever a network can't send it. Stickers and voice messages go to the chat itself alone.
         final route = _replying == null ? _n : _bound?.$1;
-        final files = _editing == null && route?.canSendFiles == true && (widget.thread == null || _n.canSendFilesInThreads) &&
-            (_replying == null || route is AccountHelper && route.workspaceMessaging);
+        final offers = _controls(_facts(route)).buttons.contains;
+        final files = offers(core.ChatButton.attach);
         final canSend = (_text.text.trim().isNotEmpty || (_editing == null && _files.isNotEmpty)) && !_sendingFiles;
         // The phone's microphone, or a computer's own (GMFB-32).
-        final voice = files && _replying == null && widget.thread == null && _n.canSendVoice && Sms.canRecordVoice;
+        final voice = offers(core.ChatButton.voice);
         if (_recording != null) {
           return VoiceRoom(recorder: VoiceRecorder(limit: _recording!.seconds, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
         }
@@ -3728,13 +3810,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         final create = files && _canCreate && mcpImagesEnabled(context);
         final buttons = composerButtons(
           t,
-          onVault: _editing == null && _replying == null && widget.thread == null && !_sendingFiles && _n is! ClaudeNetwork &&
-              vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
+          onVault: offers(core.ChatButton.vault) ? _shareVault : null,
           hasSomething: _text.text.isNotEmpty || _files.isNotEmpty,
-          onAttach: files && _files.length < 10 ? (create ? _attachmentMenu : _attach) : null,
+          onAttach: files ? (create ? _attachmentMenu : _attach) : null,
           attachmentMenu: create,
-          onSticker: files && _replying == null && widget.thread == null && _n.canSendStickers && _files.isEmpty && !_sendingFiles ? _sticker : null,
-          onRecord: voice && _files.isEmpty ? _record : null,
+          onSticker: offers(core.ChatButton.sticker) ? _sticker : null,
+          onRecord: voice ? _record : null,
           onSend: canSend ? _send : null,
           // A chat that reads words alone (the Claude chat's) has no emoji, stickers or voice to offer at all.
           emoji: Sms.remote && _n.canSendEmoji,
@@ -3757,7 +3838,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           onEmoji: emoji,
           // Send later (lib/ui/chat/schedule_ui.dart): words alone, as a new message in this chat.
           // To the chat itself only: a message kept for later is sent as one of the chat's, in no thread.
-          onSendMenu: _text.mentions.isNotEmpty || widget.validateDraft != null || widget.thread != null || _editing != null || _replying != null || _files.isNotEmpty || _text.text.trim().isEmpty ? null : () {
+          onSendMenu: !offers(core.ChatButton.later) || _text.text.trim().isEmpty ? null : () {
             openSendMenu(context, to: schedule, text: _text.text, onScheduled: () {
               _text.clear();
               setState(() => _replying = null);
