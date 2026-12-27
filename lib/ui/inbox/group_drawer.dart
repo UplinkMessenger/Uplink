@@ -5,6 +5,8 @@
 /// change is shown and not offered.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -159,16 +161,15 @@ class _GroupDrawerState extends State<GroupDrawer> {
 
   /// A member's menu: only what the network and the group's rules let this person do to them, and copying their
   /// number. Nothing opens where there is nothing to offer.
-  void _person(GroupPerson p) {
-    final g = _g!;
+  void _person(GroupPerson p, List<String> actions) {
     final choices = [
-      if (g.can(GroupFeature.admins) && g.canSetAdmins && !p.me && !p.owner)
-        p.admin
+      if (actions.contains('admin') || actions.contains('unadmin'))
+        actions.contains('unadmin')
             ? Choice('Remove as admin', Lucide.userMinus, () => _change(GroupChange(unadmin: [p.id]), '${p.name} is no longer an admin'))
             : Choice('Make admin', Lucide.crown, () => _change(GroupChange(admin: [p.id]), '${p.name} is an admin')),
-      if (g.can(GroupFeature.removePeople) && g.canRemovePeople && !p.me && !p.owner)
+      if (actions.contains('remove'))
         Choice('Remove from the group', Lucide.userX, () => _change(GroupChange(remove: [p.id]), '${p.name} removed'), danger: true),
-      if (p.number != null) Choice('Copy ${p.number}', Lucide.copy, () => Clipboard.setData(ClipboardData(text: p.number!))),
+      if (actions.contains('copy')) Choice('Copy ${p.number}', Lucide.copy, () => Clipboard.setData(ClipboardData(text: p.number!))),
     ];
     if (choices.isEmpty) return;
     showChoices(context, title: p.name, choices: choices);
@@ -177,8 +178,11 @@ class _GroupDrawerState extends State<GroupDrawer> {
   /// Add people: the network's contacts who are neither in the group nor already asked into it.
   void _add() {
     final g = _g!;
-    final inIt = {for (final p in [...g.people, ...g.pending]) p.id};
-    final can = [for (final c in widget.network.contacts) if (!inIt.contains(c.id)) c];
+    final contacts = {for (final c in widget.network.contacts) c.id: c};
+    final ids = core.workspaceInvite(
+      contacts: contacts.keys.toList(), members: [for (final p in g.people) p.id], pending: [for (final p in g.pending) p.id],
+    );
+    final can = [for (final id in ids) ?contacts[id]];
     if (can.isEmpty) {
       toast(context, 'Everyone in your ${widget.network.name} contacts is in this group already');
       return;
@@ -251,6 +255,13 @@ class _GroupDrawerState extends State<GroupDrawer> {
   List<Widget> _sections(BuildContext context, GroupDetails g) {
     final t = context.tokens;
     final edit = g.canEditInfo;
+    final page = core.workspacePeople(
+      people: [for (final p in g.people) (id: p.id, me: p.me, owner: p.owner, admin: p.admin, phone: p.number)],
+      features: [for (final feature in GroupFeature.values) if (g.can(feature)) feature.name],
+      canAdmin: g.canSetAdmins, canRemove: g.canRemovePeople, drawer: true,
+    );
+    final byId = {for (final p in g.people) p.id: p};
+    final actions = {for (final row in page) row.id: row.actions};
     Widget person(GroupPerson p) {
       final about = [if (p.owner) 'Owner'.t else if (p.admin) 'Admin'.t, ?p.number].join(' · ');
       return SettingRow(
@@ -258,11 +269,11 @@ class _GroupDrawerState extends State<GroupDrawer> {
         label: p.me ? '${p.name} (you)' : p.name,
         hint: about.isEmpty ? null : Text(about),
         pressIsMenu: true,
-        onPress: g.canSetAdmins || g.canRemovePeople || p.number != null ? () => _person(p) : null,
+        onPress: actions[p.id]!.isNotEmpty ? () => _person(p, actions[p.id]!) : null,
       );
     }
 
-    final admins = [...g.people.where((p) => p.owner || p.admin), ...g.people.where((p) => !p.owner && !p.admin)];
+    final admins = [for (final row in page) ?byId[row.id]];
     return [
       // The face and the name.
       Center(

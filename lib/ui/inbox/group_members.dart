@@ -10,6 +10,8 @@
 /// their profile, or that drawer where the network has none.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -38,14 +40,21 @@ Future<void> showGroupMembers(BuildContext context, InboxNetwork network, String
 }
 
 /// [people] as the list heads them: the owner, the admins, everyone else, each group in the network's order.
-List<({String title, List<GroupPerson> people})> groupMemberGroups(List<GroupPerson> people) => [
-      for (final g in [
-        (title: 'Owner', people: [for (final p in people) if (p.owner) p]),
-        (title: 'Admins', people: [for (final p in people) if (p.admin && !p.owner) p]),
-        (title: 'Members', people: [for (final p in people) if (!p.admin && !p.owner) p]),
-      ])
-        if (g.people.isNotEmpty) g,
-    ];
+List<({String title, List<GroupPerson> people})> groupMemberGroups(List<GroupPerson> people) {
+  final rows = core.workspacePeople(
+    people: [for (final p in people) (id: p.id, me: p.me, owner: p.owner, admin: p.admin, phone: p.number)],
+    features: const [], canAdmin: false, canRemove: false, drawer: false,
+  );
+  final names = {for (final p in people) p.id: p};
+  final groups = <String, List<GroupPerson>>{};
+  for (final row in rows) {
+    (groups[row.role] ??= []).add(names[row.id]!);
+  }
+  return [
+    for (final group in groups.entries)
+      (title: switch (group.key) {'owner' => 'Owner', 'admin' => 'Admins', _ => 'Members'}, people: group.value),
+  ];
+}
 
 /// The group's people, read from the network as the drawer opens: bones while they are read, the network's reason
 /// where it could not say.

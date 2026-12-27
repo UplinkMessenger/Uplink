@@ -12,6 +12,8 @@
 /// Messages' filter menu opens; the work is lib/inbox/human_check.dart. Off until added.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
@@ -105,7 +107,7 @@ class HumanCheckPlugin extends UplinkPlugin {
     if (plugin == null || !registry.isOn(plugin, store)) return null;
     final prefs = registry.prefsOf(plugin, store);
     return HumanCheckChoices(
-      networks: {for (final (id, _) in networks) if (prefs.flag(netKey(id), fallback: false)) id},
+      networks: core.workspaceGuarded(true, [for (final (id, _) in networks) if (prefs.flag(netKey(id), fallback: false)) id]).toSet(),
       groups: prefs.flag('groups', fallback: false),
     );
   }

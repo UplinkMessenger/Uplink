@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -73,37 +74,46 @@ class _SpacesPageState extends State<SpacesPage> {
     setState(() => mode = field);
   }
 
-  void save(void Function() change) {
-    if (!active || previous != app.choice(key, '[]')) return;
+  bool save(core.WorkspaceEditKind action, {int row = 0, String value = ''}) {
+    final index = selected == null ? 0 : spaces.indexOf(selected!);
+    if (index < 0 || previous == null) return false;
+    final next = core.workspaceEdit(
+      previous: previous!, current: app.choice(key, '[]'), active: active,
+      features: plugin.pack.spaces.toList(),
+      change: (action: action, space: index, row: row, value: value),
+    );
+    if (next == null) return false;
     setState(() {
-      change();
-      previous = WorkspaceCollection.serialize(spaces);
-      app.set(key, previous!);
+      previous = next;
+      app.set(key, next);
+      spaces = WorkspaceCollection.read(app, plugin);
+      selected = switch (action) {
+        core.WorkspaceEditKind.create => spaces.last,
+        core.WorkspaceEditKind.remove => null,
+        core.WorkspaceEditKind.earlier => spaces[index - 1],
+        _ => spaces[index],
+      };
+      if (action == core.WorkspaceEditKind.remove) mode = '';
+      if (action == core.WorkspaceEditKind.pin) pinned = true;
     });
+    return true;
   }
 
   void submit() {
-    final value = input.text.trim();
-    final max = mode == 'New space' || mode == 'Rename' ? 40 : 2000;
-    if (value.isEmpty || value.length > max) {
+    final action = switch (mode) {
+      'New space' => core.WorkspaceEditKind.create,
+      'Rename' => core.WorkspaceEditKind.rename,
+      'Note' => core.WorkspaceEditKind.note,
+      'Task' => core.WorkspaceEditKind.task,
+      _ => null,
+    };
+    if (action == null || !save(action, value: input.text)) {
+      final max = mode == 'New space' || mode == 'Rename' ? 40 : 2000;
       toast(context, 'Enter 1–$max characters.');
       return;
     }
-    save(() {
-      switch (mode) {
-        case 'New space':
-          selected = WorkspaceCollection(value);
-          spaces.add(selected!);
-        case 'Rename':
-          selected!.name = value;
-        case 'Note':
-          selected!.notes.add(value);
-        case 'Task':
-          selected!.tasks.add((value, false));
-      }
-      mode = '';
-      input.clear();
-    });
+    mode = '';
+    input.clear();
   }
 
   void pin(AccountHelper network, WorkspaceRef ref, String label) {
@@ -119,11 +129,7 @@ class _SpacesPageState extends State<SpacesPage> {
           WorkspaceResult.completed) {
         return false;
       }
-      save(() {
-        selected!.pins.add(ref.handle);
-        pinned = true;
-      });
-      return true;
+      return save(core.WorkspaceEditKind.pin, value: ref.handle);
     });
     if (result != WorkspaceResult.completed) {
       toast(
@@ -311,7 +317,7 @@ class _SpacesPageState extends State<SpacesPage> {
                     for (final icon in icons)
                       button(
                         icon,
-                        () => save(() => s.icon = icon),
+                        () => save(core.WorkspaceEditKind.icon, value: icon),
                         primary: s.icon == icon,
                       ),
                   ]),
@@ -320,7 +326,7 @@ class _SpacesPageState extends State<SpacesPage> {
                     for (final (i, c) in colours.indexed)
                       WorkspaceButton(
                         small: true,
-                        onPressed: () => save(() => s.colour = i),
+                        onPressed: () => save(core.WorkspaceEditKind.colour, row: i),
                         child: Text(
                           '●',
                           style: TextStyle(color: Color(c), fontSize: 22),
@@ -333,16 +339,12 @@ class _SpacesPageState extends State<SpacesPage> {
                     if (spaces.first != s)
                       button(
                         'Move up',
-                        () => save(() {
-                          final index = spaces.indexOf(s);
-                          spaces.removeAt(index);
-                          spaces.insert(index - 1, s);
-                        }),
+                        () => save(core.WorkspaceEditKind.earlier),
                       ),
                     if (has('quiet'))
                       button(
                         s.quiet ? 'Resume alerts' : 'Silence alerts',
-                        () => save(() => s.quiet = !s.quiet),
+                        () => save(core.WorkspaceEditKind.quiet),
                       ),
                     button('Delete space', () => edit('Delete')),
                     button('Done', () => edit('')),
@@ -358,11 +360,7 @@ class _SpacesPageState extends State<SpacesPage> {
                   group([
                     button(
                       'Confirm delete',
-                      () => save(() {
-                        spaces.remove(s);
-                        selected = null;
-                        mode = '';
-                      }),
+                      () => save(core.WorkspaceEditKind.remove),
                     ),
                     button('Cancel', () => edit('')),
                   ]),
@@ -447,9 +445,7 @@ class _SpacesPageState extends State<SpacesPage> {
           if (e.value.label.toLowerCase().contains(search.text.toLowerCase()))
             line(
               '${s.channels.contains(e.key) ? '✓' : '＋'}  ${e.value.label}',
-              tap: () => save(() {
-                if (!s.channels.remove(e.key)) s.channels.add(e.key);
-              }),
+              tap: () => save(core.WorkspaceEditKind.channel, value: e.key),
             ),
       ];
     }
@@ -468,12 +464,12 @@ class _SpacesPageState extends State<SpacesPage> {
           line(
             '${dest.label}${dest.unread > 0 ? ' · ${dest.unread} unread' : ''}',
             tap: () => open(dest),
-            remove: () => save(() => s.channels.remove(id)),
+            remove: () => save(core.WorkspaceEditKind.channel, value: id),
           )
         else
           line(
             'Unavailable channel',
-            remove: () => save(() => s.channels.remove(id)),
+            remove: () => save(core.WorkspaceEditKind.channel, value: id),
           ),
       if (has('pins')) ...[
         heading('Pinned messages'),
@@ -485,7 +481,7 @@ class _SpacesPageState extends State<SpacesPage> {
           line(
             pins[id]?.label ?? 'Unavailable or expired',
             tap: pins[id] == null ? null : () => open(pins[id]!),
-            remove: () => save(() => s.pins.remove(id)),
+            remove: () => save(core.WorkspaceEditKind.unpin, value: id),
           ),
       ],
       if (has('tasks') && s.tasks.isNotEmpty) ...[
@@ -493,14 +489,14 @@ class _SpacesPageState extends State<SpacesPage> {
         for (final (i, t) in s.tasks.indexed)
           line(
             '${t.$2 ? '✓' : '○'}  ${t.$1}',
-            tap: () => save(() => s.tasks[i] = (t.$1, !t.$2)),
-            remove: () => save(() => s.tasks.removeAt(i)),
+            tap: () => save(core.WorkspaceEditKind.toggleTask, row: i),
+            remove: () => save(core.WorkspaceEditKind.removeTask, row: i),
           ),
       ],
       if (has('notes') && s.notes.isNotEmpty) ...[
         heading('Notes'),
         for (final (i, n) in s.notes.indexed)
-          line(n, remove: () => save(() => s.notes.removeAt(i))),
+          line(n, remove: () => save(core.WorkspaceEditKind.removeNote, row: i)),
       ],
     ];
   }

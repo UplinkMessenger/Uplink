@@ -1,6 +1,6 @@
 // Groups of workspace channels (Slack, Discord) a person makes for themselves, with notes, tasks and a quiet switch.
 // Kept on this device only. Drawn by lib/ui/workspace/workspace_collections.dart.
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../inbox/inbox.dart';
@@ -30,49 +30,22 @@ class WorkspaceCollection {
   final notes = <String>[];
   final tasks = <(String, bool)>[];
 
-  Map<String, Object> encode() => {
-    'name': name,
-    'colour': colour,
-    'icon': icon,
-    'quiet': quiet,
-    'channels': channels.toList(),
-    'pins': pins.toList(),
-    'notes': notes,
-    'tasks': [
-      for (final task in tasks) [task.$1, task.$2],
-    ],
-  };
-  WorkspaceCollection.decode(Map data)
-    : name = data['name'],
-      colour = data['colour'],
-      icon = data['icon'],
-      quiet = data['quiet'] {
-    channels.addAll(List<String>.from(data['channels']));
-    pins.addAll(List<String>.from(data['pins']));
-    notes.addAll(List<String>.from(data['notes']));
-    for (final task in data['tasks']) {
-      tasks.add((task[0], task[1]));
-    }
+  core.WorkspaceCollection get record => (
+    name: name, colour: colour, icon: icon, quiet: quiet, channels: channels.toList(), pins: pins.toList(),
+    notes: notes, tasks: [for (final task in tasks) (title: task.$1, done: task.$2)],
+  );
+  WorkspaceCollection._read(core.WorkspaceCollection data)
+      : name = data.name, colour = data.colour, icon = data.icon, quiet = data.quiet {
+    channels.addAll(data.channels);
+    pins.addAll(data.pins);
+    notes.addAll(data.notes);
+    tasks.addAll(data.tasks.map((task) => (task.title, task.done)));
   }
-  static String key(PackPlugin p) => 'local_spaces_${p.source.name}_${p.id}';
-  static List<WorkspaceCollection> read(AppState app, PackPlugin p) {
-    final items = <WorkspaceCollection>[];
-    try {
-      for (final value in jsonDecode(app.choice(key(p), '[]')) as List) {
-        try {
-          items.add(WorkspaceCollection.decode(value));
-        } catch (_) {
-          continue;
-        }
-      }
-    } catch (_) {
-      return [];
-    }
-    return items;
-  }
-
+  static String key(PackPlugin p) => core.workspaceLocalKey(p.source.name, p.id);
+  static List<WorkspaceCollection> read(AppState app, PackPlugin p) =>
+      core.workspaceCollections(app.choice(key(p), '[]')).map(WorkspaceCollection._read).toList();
   static String serialize(List<WorkspaceCollection> spaces) =>
-      jsonEncode([for (final s in spaces) s.encode()]);
+      core.workspaceSerialize([for (final s in spaces) s.record]);
 }
 
 /// Only user-selected channels are silenced. A quiet space wins on overlap.
@@ -80,13 +53,8 @@ bool spaceQuiet(AppState app, InboxNetwork n, String chat) {
   if (n.id != 'discord' && n.id != 'slack') return false;
   final ref = WorkspaceRef.capture(n, chat);
   if (ref == null) return false;
-  final handle = ref.handle;
-  return spacePacks(app)
-      .where((p) => p.pack.spaces.contains('quiet'))
-      .any(
-        (p) => WorkspaceCollection.read(
-          app,
-          p,
-        ).any((s) => s.quiet && s.channels.contains(handle)),
-      );
+  return core.workspaceQuiet([
+    for (final p in spacePacks(app))
+      if (p.pack.spaces.contains('quiet')) app.choice(WorkspaceCollection.key(p), '[]'),
+  ]).contains(ref.handle);
 }

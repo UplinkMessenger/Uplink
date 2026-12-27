@@ -2,6 +2,8 @@
 /// it, adding and taking out.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/services.dart' show TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -69,21 +71,26 @@ class _TextedPeopleScreenState extends State<TextedPeopleScreen> {
     final circle = Circles.instance.circleOf(widget.space);
     final s = smsSpaceOf(widget.space);
     final texter = s == null ? null : smsTexterOf(s);
-    final mine = texter != null && texter == SmsSpaces.instance.me;
     final texted = {for (final p in SmsSpaces.instance.people(widget.space.seed)) if (p.member != null) p.member!: p.number};
     final myNumber = Me.instance.number ?? '';
     final people = circle == null ? const <CirclePerson>[] : circlePeople(circle);
     final out = <({String id, String name, bool me, String? byText, String how})>[];
-    for (final p in [...people.where((p) => p.me), ...people.where((p) => !p.me)]) {
-      if (p.me) {
-        final how = mine
+    final names = {for (final p in people) p.id: p};
+    final rows = core.workspaceTexted(
+      people: [for (final p in people) (id: p.id, me: p.me, owner: false, admin: false, phone: texted[p.id])],
+      sender: texter, mine: SmsSpaces.instance.me ?? '', number: myNumber,
+    );
+    for (final row in rows) {
+      final p = names[row.id]!;
+      if (row.me) {
+        final how = row.texter
             ? (myNumber.isNotEmpty ? 'Your phone texts for this space from $myNumber. You see everything here.' : 'Your phone texts for this space. You see everything here.')
             : (myNumber.isNotEmpty ? '$myNumber is linked: its messages come to you by text, as well as here.' : 'In the app. Link your number in Settings › Me to get its messages by text too.');
-        out.add((id: p.id, name: p.name, me: true, byText: myNumber.isEmpty ? null : myNumber, how: how));
-      } else if (p.id == texter) {
+        out.add((id: p.id, name: p.name, me: true, byText: row.number, how: how));
+      } else if (row.texter) {
         out.add((id: p.id, name: p.name, me: false, byText: null, how: 'Their phone texts for this space'));
       } else {
-        final number = mine ? texted[p.id] : null;
+        final number = row.number;
         out.add((id: p.id, name: p.name, me: false, byText: number, how: number != null ? 'By text, $number, and in the app' : 'In the app'));
       }
     }

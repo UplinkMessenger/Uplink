@@ -5,6 +5,8 @@
 /// Slots.workspaceAboveComposer, Slots.workspaceMessage).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -69,10 +71,17 @@ void askNewChannel(BuildContext context, InboxNetwork n, String workspace, {bool
 }
 
 /// [words] as Slack takes a channel's name: lower case, words joined by dashes, nothing but letters, digits, - and _.
-String slackChannelName(String words) {
-  final s = words.trim().toLowerCase().replaceFirst(RegExp(r'^#'), '').replaceAll(RegExp(r'\s+'), '-').replaceAll(RegExp(r'[^a-z0-9_\-À-￿]'), '');
-  return s.length > 80 ? s.substring(0, 80) : s;
-}
+String slackChannelName(String words) => core.workspaceChannelName(words);
+
+core.LinkedChannel linkedWorkspaceChannel(WorkspaceChannel c) => (
+  chat: c.chatId, name: c.name, topic: c.topic, purpose: c.purpose, private: c.private,
+  archived: c.archived, member: c.member, members: c.members, unread: c.unread, mentions: c.mentions,
+  at: c.last?.millisecondsSinceEpoch, category: c.category, categoryId: c.categoryId,
+  categoryPosition: c.categoryPosition, position: c.position, canSend: c.canSend,
+  canStartThread: c.canStartThread, canStartPrivateThread: c.canStartPrivateThread,
+  canBrowseThreads: c.canBrowseThreads, slowmode: c.slowmode, nsfw: c.nsfw, announce: c.announce,
+  muted: c.muted, thread: c.thread, parent: c.parent, parentName: c.parentName,
+);
 
 /// A channel's menu, from its row or its name: its details, members and pins, its topic and purpose, leaving it.
 /// [more]: the list's own lines for it (Move to, lib/ui/workspace/workspace_screen.dart).
@@ -81,30 +90,35 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
   final ch = w?.channelOf(chatId);
   if (w == null || ch == null) return;
   final ws = w.workspaceOf(chatId);
+  final actions = core.workspaceMenu(
+    network: n.id, channel: linkedWorkspaceChannel(ch),
+    features: [for (final feature in WorkspaceFeature.values) if (w.offers(feature)) feature.name],
+    threads: n is AccountHelper && n.discordThreadActions, connected: ws?.connected ?? false,
+  );
   showChoices(context, anchor: anchor, title: '#${ch.name}', choices: [
-    if (n is AccountHelper && n.id == 'slack' && ch.member && !ch.archived && ch.unread > 0)
+    if (n is AccountHelper && actions.contains('read'))
       Choice('Mark as read', Lucide.checkCheck, () => n.markSlackChatRead(chatId)),
-    if (n is AccountHelper && n.discordThreadActions && !ch.thread && ch.member && !ch.archived) ...[
-      if (n.canStartThread(chatId) && !ch.announce)
+    if (n is AccountHelper) ...[
+      if (actions.contains('thread') && n.canStartThread(chatId))
         Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId)),
-      if (n.canStartThread(chatId, private: true))
+      if (actions.contains('privateThread') && n.canStartThread(chatId, private: true))
         Choice('Start private thread', Lucide.lock, () => _askDiscordThread(context, n, chatId, private: true)),
-      if (ch.canBrowseThreads)
+      if (actions.contains('archives'))
         Choice('Archived threads', Lucide.archive, () => openWorkspacePage(context,
           DiscordArchivePage(network: n, parent: chatId, title: ch.name, includePrivate: !ch.announce), 'archives:$chatId')),
     ],
-    if (w.offers(WorkspaceFeature.people)) Choice('Members', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws?.id ?? '', channel: chatId), 'members:$chatId')),
-    if (w.offers(WorkspaceFeature.pins)) Choice('Pinned messages', Lucide.pin, () => openWorkspacePage(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
-    if (w.offers(WorkspaceFeature.topic) && !ch.thread) Choice('Change the topic', Lucide.pencil, () => askCircleWords(context, title: 'Topic of #${ch.name}', initial: ch.topic, hint: 'No topic', then: (topic) => w.setTopic(chatId, topic).catchError((Object e) {
+    if (actions.contains('people')) Choice('Members', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws?.id ?? '', channel: chatId), 'members:$chatId')),
+    if (actions.contains('pins')) Choice('Pinned messages', Lucide.pin, () => openWorkspacePage(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
+    if (actions.contains('topic')) Choice('Change the topic', Lucide.pencil, () => askCircleWords(context, title: 'Topic of #${ch.name}', initial: ch.topic, hint: 'No topic', then: (topic) => w.setTopic(chatId, topic).catchError((Object e) {
           if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
-    if (w.offers(WorkspaceFeature.purpose)) Choice('Change what it\'s for', Lucide.info, () => askCircleWords(context, title: 'What #${ch.name} is for', initial: ch.purpose, hint: 'Nothing said', then: (purpose) => w.setPurpose(chatId, purpose).catchError((Object e) {
+    if (actions.contains('purpose')) Choice('Change what it\'s for', Lucide.info, () => askCircleWords(context, title: 'What #${ch.name} is for', initial: ch.purpose, hint: 'Nothing said', then: (purpose) => w.setPurpose(chatId, purpose).catchError((Object e) {
           if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
     // Discord's channels have no joining: a channel is the server's, there to read where it may be seen.
     ...more,
     if (ws != null && ws.url.isNotEmpty && n.id == 'discord') Choice('Open in Discord', Lucide.externalLink, () => Sms.instance.openLink('${ws.url}/${chatId.split(':').last}')),
-    if (w.offers(WorkspaceFeature.browse) && ch.member)
+    if (actions.contains('leave'))
       Choice('Leave #${ch.name}', Lucide.logOut, () async {
         try {
           await w.leave(chatId);
@@ -112,7 +126,7 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
           if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }
       }, danger: true)
-    else if (w.offers(WorkspaceFeature.browse))
+    else if (actions.contains('join'))
       Choice('Join #${ch.name}', Lucide.doorOpen, () => _join(context, n, chatId)),
   ]);
 }
@@ -205,6 +219,8 @@ class WorkspaceChannelsPage extends StatefulWidget implements UsagePage {
 class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
   final _query = TextEditingController();
   List<WorkspaceChannel>? _all;
+  Object? _browseKey;
+  Future<List<String>>? _browse;
   String? _error;
   bool _archived = false;
   final Set<String> _joining = {};
@@ -283,12 +299,11 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
     final t = context.tokens;
     final q = _query.text.trim().toLowerCase().replaceFirst('#', '');
     final all = _all;
-    final shown = all == null
-        ? const <WorkspaceChannel>[]
-        : ([
-            for (final c in all)
-              if ((_archived || !c.archived) && (q.isEmpty || c.name.toLowerCase().contains(q) || c.topic.toLowerCase().contains(q) || c.purpose.toLowerCase().contains(q))) c,
-          ]..sort((a, b) => b.members.compareTo(a.members)));
+    final key = (all, q, _archived);
+    if (all != null && _browseKey != key) {
+      _browseKey = key;
+      _browse = core.workspaceBrowse(channels: all.map(linkedWorkspaceChannel).toList(), query: q, archived: _archived);
+    }
     return _Page(
       title: 'Channels'.t,
       subtitle: all == null ? null : '${all.where((c) => !c.archived).length} channels',
@@ -304,13 +319,18 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
           ? _Said(_error!, danger: true)
           : all == null
               ? BonedList(label: 'Loading', count: 14, fill: true, row: (context, i) => _row(WorkspaceChannel(chatId: 'bone-$i', name: boneWords(12, i), purpose: boneWords(26, i + 3), members: 10 + i, member: i % 3 != 2)))
-              : shown.isEmpty
+              : FutureBuilder<List<String>>(future: _browse, builder: (context, result) {
+                if (!result.hasData) return const SizedBox.shrink();
+                final byId = {for (final c in all) c.chatId: c};
+                final shown = [for (final id in result.data!) ?byId[id]];
+                return shown.isEmpty
                   ? _Said(q.isEmpty ? 'No channels'.t : 'No channel has "$q" in it')
                   : ListView.builder(
                       padding: EdgeInsets.only(bottom: t.space(6) + MediaQuery.paddingOf(context).bottom),
                       itemCount: shown.length,
                       itemBuilder: (context, i) => _row(shown[i]),
-                    ),
+                    );
+              }),
     );
   }
 }
@@ -1403,7 +1423,7 @@ class WorkspaceChatBar extends StatelessWidget {
 /// one it may only read.
 bool workspaceCanWrite(InboxNetwork n, String chatId) {
   final ch = workspacesOf(n)?.channelOf(chatId);
-  return ch == null || (ch.member && !ch.archived && ch.canSend);
+  return core.workspaceWrite(ch == null ? null : linkedWorkspaceChannel(ch));
 }
 
 /// A slowmode's wait in words: "10 seconds", "5 minutes", "1 hour".
@@ -1543,7 +1563,7 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   Future<WorkspaceResult> previewDraft(String text) async {
     final ref = selected;
     final before = draft?.call();
-    if (ref==null || before==null || insert==null || text.trim().isEmpty || text.length>1800) return WorkspaceResult.denied;
+    if (ref==null || before==null || insert==null || !core.workspaceDraft(text, true)) return WorkspaceResult.denied;
     final next = before.isEmpty ? text : '$before\n$text';
     return _confirm(ref,WorkspaceEffect.draft,'Insert draft',()=>insert!(before,next),preview:next);
   }

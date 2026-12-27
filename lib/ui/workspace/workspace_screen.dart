@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core show WorkspaceRow, LinkedKind, workspacePage;
 import 'package:uplink_core/uplink_core.dart' show ChannelGroup, PlacedChannel;
 
 import '../../kit/gradient_fill.dart';
@@ -270,69 +271,73 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   /// The list [_page] draws, as last worked out, and what it was worked out from.
-  _Listed? _listed;
+  Future<_Listed>? _listed;
   Object? _listedFrom;
 
   /// The workspace's channels as they are arranged, and its direct messages: worked out again only where something it
   /// comes from is another, so the chat beside the list chosen, or a call joined, draws the page again from the same
   /// list. Everything a network says raises its [InboxNetwork.stamp]; the chats archived, deleted or blocked in Uplink
   /// are in [InboxNetwork.shownChats], the same list until they change.
-  _Listed _listNow(InboxWorkspace ws, WorkspaceLayouts layouts) {
+  Future<_Listed> _listNow(InboxWorkspace ws, WorkspaceLayouts layouts) {
     final voiced = _voiceHelper?.voiceChannels(ws.id);
     final from = (_n, _n.stamp, _n.shownChats, _joined, voiced, ws.id, ws.mutedNow, layouts, layouts.version);
     if (_listed case final kept? when _listedFrom == from) return kept;
+    _listedFrom = from;
+    return _listed = _arranged(ws, layouts, voiced);
+  }
+
+  Future<_Listed> _arranged(InboxWorkspace ws, WorkspaceLayouts layouts, List<DiscordVoiceChannel>? voiced) async {
     workspaceListsMade++;
     final chats = _chats();
 
     // Channels: those listed as chats, and those the service says this account is in that are not yet (no message has
     // come since signing in). By name, as Slack's own sidebar has them; Discord's under their categories, in its order.
-    final channelIds = <String>{};
-    final channels = <({String id, String name, bool private, int unread, int mentions, bool muted, WorkspaceChannel? ch})>[];
+    final rows = <core.WorkspaceRow>[];
+    final candidates = <String, _Chan>{};
     for (final c in chats) {
-      final kind = _w.kindOf(c.id);
-      if (kind != WorkspaceChatKind.channel && kind != WorkspaceChatKind.private) continue;
       final ch = _w.channelOf(c.id);
-      if (ch != null && !ch.member) continue;
-      channelIds.add(c.id);
-      channels.add((id: c.id, name: ch?.name ?? c.title.replaceFirst('#', ''), private: kind == WorkspaceChatKind.private, unread: c.unread, mentions: ch?.mentions ?? 0, muted: c.muted || (ch?.muted ?? false), ch: ch));
+      final kind = _w.kindOf(c.id);
+      final name = ch?.name ?? c.title.replaceFirst('#', '');
+      rows.add((
+        id: c.id, name: name, at: c.date.millisecondsSinceEpoch, directory: false, revoked: false,
+        channel: ch == null ? null : linkedWorkspaceChannel(ch),
+        kind: switch (kind) {
+          WorkspaceChatKind.dm => core.LinkedKind.direct,
+          WorkspaceChatKind.group => core.LinkedKind.group,
+          WorkspaceChatKind.private => core.LinkedKind.private,
+          _ => core.LinkedKind.channel,
+        },
+      ));
+      candidates[c.id] = (id: c.id, name: name, private: kind == WorkspaceChatKind.private, unread: c.unread, mentions: ch?.mentions ?? 0,
+          muted: c.muted || (ch?.muted ?? false), ch: ch);
     }
     for (final ch in _joined) {
-      if (channelIds.contains(ch.chatId) || ch.archived) continue;
-      if (_n case final AccountHelper helper when helper.accessRevoked(ch.chatId)) continue;
-      // A leave, archive or mute event supersedes the list taken when the page opened.
       final current = _w.channelOf(ch.chatId) ?? ch;
-      if (!current.member || current.archived) continue;
-      final muted = current.muted || ws.mutedNow;
-      channels.add((id: ch.chatId, name: ch.name, private: ch.private, unread: current.unread, mentions: current.mentions, muted: muted, ch: current));
-    }
-    final categorised = WorkspaceChannel.categorised([for (final c in channels) if (c.ch != null) c.ch!]);
-    if (categorised) {
-      // A chat said before the server's list came has no place yet: it goes after those that have.
-      const none = WorkspaceChannel(chatId: '', name: '', categoryPosition: 1 << 30);
-      channels.sort((a, b) => WorkspaceChannel.channelOrder(a.ch ?? none, b.ch ?? none));
-    } else {
-      channels.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    }
-    final listed = {for (final c in channels) c.id};
-    // Arranged as the person put them, over the service's order (lib/inbox/workspace_layout.dart): a thread stays under
-    // its channel, so it is not arranged itself where its channel is listed.
-    final threads = <String, List<_Chan>>{};
-    final arranged = <String, _Chan>{};
-    for (final c in channels) {
-      if (c.ch?.thread == true && listed.contains(c.ch!.parent)) {
-        threads.putIfAbsent(c.ch!.parent, () => []).add(c);
-      } else {
-        arranged[c.id] = c;
-      }
+      final network = _n;
+      rows.add((
+        id: ch.chatId, name: current.name, at: current.last?.millisecondsSinceEpoch ?? 0, directory: true,
+        revoked: network is AccountHelper && network.accessRevoked(ch.chatId),
+        channel: linkedWorkspaceChannel(current), kind: current.private ? core.LinkedKind.private : core.LinkedKind.channel,
+      ));
+      candidates.putIfAbsent(ch.chatId, () => (id: current.chatId, name: current.name, private: current.private, unread: current.unread,
+          mentions: current.mentions, muted: current.muted || ws.mutedNow, ch: current));
     }
     final voice = {for (final v in voiced ?? const <DiscordVoiceChannel>[]) v.id: v};
     final layout = layouts.layoutOf(ws.key);
+    final page = await core.workspacePage(
+      layout: layout.kept, rows: rows,
+      voice: [for (final v in voice.values)
+        (id: v.id, name: v.name, category: v.category, categoryId: v.categoryId, categoryPosition: v.categoryPosition, position: v.position)],
+    );
+    final threads = {for (final entry in page.children) entry.parent: [for (final id in entry.threads) candidates[id]! ]};
+    final List<ChannelGroup> drawn = page.groups;
+    final arranged = {for (final group in drawn) for (final id in group.channels) id: ?candidates[id]};
+    final categorised = WorkspaceChannel.categorised([for (final c in arranged.values) ?c.ch]);
     final items = [
       for (final c in arranged.values)
         (id: c.id, group: categorised ? (c.ch?.categoryId ?? '') : '', groupName: c.ch?.category ?? '', groupPosition: c.ch?.categoryPosition ?? -1, position: c.ch?.position ?? (1 << 30), name: c.name, voice: false),
       for (final v in voice.values) (id: v.id, group: v.categoryId, groupName: v.category, groupPosition: v.categoryPosition, position: v.position, name: v.name, voice: true),
     ];
-    final drawn = layout.arrange(items);
     final arrange = _Arrangement(
       items: items,
       workspace: ws.key,
@@ -345,21 +350,28 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         for (final v in voice.values) v.id: v.stage ? Lucide.megaphone : Lucide.volume2,
       },
     );
-    final dms = [
-      for (final c in chats)
-        if (_w.kindOf(c.id) == WorkspaceChatKind.dm || _w.kindOf(c.id) == WorkspaceChatKind.group) c,
-    ]..sort((a, b) => b.date.compareTo(a.date));
-    _listedFrom = from;
-    return _listed = (arranged: arranged, threads: threads, voice: voice, arrange: arrange, dms: dms);
+    final byId = {for (final c in chats) c.id: c};
+    final dms = [for (final id in page.direct) ?byId[id]];
+    return (arranged: arranged, threads: threads, voice: voice, arrange: arrange, dms: dms);
   }
 
-  Widget _page(BuildContext context, InboxWorkspace ws) {
+  Widget _page(BuildContext context, InboxWorkspace ws) => FutureBuilder<_Listed>(
+    key: ValueKey(ws.key),
+    future: _listNow(ws, WorkspaceLayouts.of(AppState.of(context))),
+    builder: (context, result) {
+      final listed = result.data;
+      if (listed == null || result.connectionState != ConnectionState.done) return const SizedBox.shrink();
+      return _workspace(context, ws, listed);
+    },
+  );
+
+  Widget _workspace(BuildContext context, InboxWorkspace ws, _Listed listed) {
     final t = context.tokens;
     final shown = AppShell.maybeOf(context)?.paneShowing;
     bool selected(String chatId) => shown == 'inbox:${_n.id}:$chatId';
     final app = AppState.of(context);
     final folding = SidebarGroupFolding.workspace(app, ws.key);
-    final (:arranged, :threads, :voice, :arrange, :dms) = _listNow(ws, WorkspaceLayouts.of(app));
+    final (:arranged, :threads, :voice, :arrange, :dms) = listed;
     final drawn = arrange.drawn;
     final place = WorkspacePlace(network: _n.id, workspace: ws.id, name: ws.name, url: ws.url, me: ws.me);
     final plugins = PluginRegistry.instance.widgetsIn(Slots.workspaceSidebar, context, place, AppStore(app));
