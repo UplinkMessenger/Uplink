@@ -130,8 +130,10 @@ class TopicSource {
 
   String get destination => '$title · $via';
   String get fromAccount => workspace?.account ?? network?.account ?? network?.name ?? Account.instance.address ?? Net.instance.id ?? '';
-  bool get canDraft =>
-      mine && direct && (workspace == null || workspace!.check(network!, WorkspaceEffect.draft) == WorkspaceResult.completed);
+  bool get canDraft => core.topicCanDraft(
+    mine: mine, direct: direct,
+    workspace: workspace == null ? null : workspace!.check(network!, WorkspaceEffect.draft) == WorkspaceResult.completed,
+  );
 
   static bool eligibleText(Message m) => core.topicEligibleText(
     kind: m.kind, notice: m.notice != null, missing: m.missing != null, state: m.state,
@@ -332,11 +334,13 @@ class FollowedTopics {
   bool _edit(String action, String name, List<TopicRef> refs, {bool flag = false,
       Iterable<TopicSource?> visible = const [], TopicChange? change}) {
     if (!active) return false;
-    final next = core.recapEditTopics(raw: snapshot, action: action, name: name, refs: jsonEncode(refs),
-      visible: jsonEncode([for (final source in visible) if (source != null) source.ref]),
-      flag: flag, earlier: change?.earlier ?? '', later: change?.later ?? '');
+    final next = core.recapEditTopics(snapshot, (
+      action: action, name: name, refs: [for (final r in refs) r.value],
+      visible: [for (final source in visible) if (source != null) source.ref.value],
+      flag: flag, earlier: change?.earlier ?? '', later: change?.later ?? '',
+    ));
     if (next == null) return false;
-    if (action != 'destination' && next != snapshot) app.set(_key, next);
+    if (next.save case final value?) app.set(_key, value);
     return true;
   }
 
@@ -352,7 +356,7 @@ class FollowedTopics {
   static Future<Map<String, TopicSource?>> _readThread(int thread, Set<String> keys) async {
     try {
       final c = await Sms.instance.conversation(thread, localOnly: true);
-      if (c == null || c.archived || Summaries.ignored(c)) return {};
+      if (c == null || !TopicSource.readable(c)) return {};
       final messages = await Sms.instance.messages(thread, limit: textLimit, localOnly: true);
       return {
         for (final m in messages)
@@ -427,9 +431,9 @@ class FollowedTopics {
   void undoChange(String name) => _edit('undo', name, []);
 
   Future<TopicSource?> destination(String name, TopicChange change, {required TopicRef to}) async {
-    final topic = named(name);
-    if (topic == null || topic.change != change) return null;
-    final rows = await resolveAll([to, ...topic.refs.where((r) => r.version == change.earlier || r.version == change.later)]);
+    final refs = core.topicDestinationRefs(raw: snapshot, name: name, change: change, to: to.value);
+    if (refs == null) return null;
+    final rows = await resolveAll(refs.map(TopicRef.fromCore).toList());
     final target = rows[to.id];
     if (target == null || !target.canDraft) return null;
     return _edit('destination', name, [to], visible: rows.values, change: change) ? target : null;

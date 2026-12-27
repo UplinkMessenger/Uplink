@@ -44,30 +44,22 @@ class Ollama {
   final DateTime Function() _clock;
   HttpClient? _client;
   int _generation = 0;
-  Set<String>? _installedTags;
-  DateTime? _installedAt;
-  String? _verifiedTag;
-  DateTime? _verifiedAt;
+  static final _limits = core.assistantLocalLimits();
+  static const core.DeskModelCache _empty = (listed: null, tag: null, checked: null);
+  core.DeskModelCache _cache = _empty;
+  List<String> _installedTags = const [];
 
   HttpClient _http() => _client ??= HttpClient()
-    ..connectionTimeout = const Duration(seconds: 4)
-    ..idleTimeout = const Duration(seconds: 30)
+    ..connectionTimeout = Duration(milliseconds: _limits.connect)
+    ..idleTimeout = Duration(milliseconds: _limits.idle)
     ..findProxy = (_) => 'DIRECT';
 
   void _invalidateMetadataCache() {
-    _installedTags = null;
-    _installedAt = null;
-    _verifiedTag = null;
-    _verifiedAt = null;
+    _installedTags = const [];
+    _cache = _empty;
   }
 
-  void cancel() {
-    _generation++;
-    _invalidateMetadataCache();
-    final client = _client;
-    _client = null;
-    client?.close(force: true);
-  }
+  void cancel() => close(force: true);
 
   void close({bool force = false}) {
     _generation++;
@@ -92,28 +84,27 @@ class Ollama {
         req.headers.contentType = ContentType.json;
         req.write(body);
       }
-      final res = await req.close().timeout(const Duration(seconds: 30));
+      final res = await req.close().timeout(Duration(milliseconds: _limits.headers));
       if (_generation != gen) {
         throw StateError('Cancelled');
       }
       var sawLine = false;
-      await for (final line in res.transform(utf8.decoder).transform(const LineSplitter()).timeout(const Duration(minutes: 5))) {
+      await for (final line in res.transform(utf8.decoder).transform(const LineSplitter()).timeout(Duration(milliseconds: _limits.receive))) {
         if (_generation != gen) {
           throw StateError('Cancelled');
         }
-        if (line.trim().isEmpty) continue;
+        final reply = core.assistantLocalReply(res.statusCode, line);
+        if (!reply.valid) throw const FormatException();
+        if (reply.error case final error?) throw StateError(error);
+        if (reply.skip) continue;
         sawLine = true;
-        final data = jsonDecode(line) as Map;
-        if (data['error'] != null || res.statusCode != 200) {
-          throw StateError(data['error']?.toString() ?? 'HTTP ${res.statusCode}');
-        }
         yield line;
       }
       if (_generation != gen) {
         throw StateError('Cancelled');
       }
-      if (!sawLine && res.statusCode != 200) {
-        throw StateError('HTTP ${res.statusCode}');
+      if (!sawLine) {
+        if (core.assistantLocalReply(res.statusCode, null).error case final error?) throw StateError(error);
       }
       completed = true;
     } catch (e) {
@@ -133,19 +124,17 @@ class Ollama {
 
   Future<Set<String>> installed() async {
     final data = await _request('tags').single;
-    final tags = core.localInstalled(data).toSet();
-    if (metadataTtl > Duration.zero) {
-      _installedTags = tags;
-      _installedAt = _clock();
-    }
-    return tags;
+    _installedTags = core.localInstalled(data);
+    _cache = (listed: _clock().microsecondsSinceEpoch, tag: _cache.tag, checked: _cache.checked);
+    return _installedTags.toSet();
   }
 
   Future<void> pull(String tag, ValueChanged<String> progress) async {
-    if (!core.localKnown(tag)) throw ArgumentError.value(tag);
+    final body = core.assistantModelPull(tag);
+    if (body == null) throw ArgumentError.value(tag);
     _invalidateMetadataCache();
     try {
-      await for (final line in _request('pull', jsonEncode({'model': tag, 'stream': true}))) {
+      await for (final line in _request('pull', body)) {
         final part = core.localDownload(line);
         if (part == null) break;
         if (part.done) return;
@@ -169,40 +158,30 @@ class Ollama {
     wanted: wanted,
   );
 
-  Future<void> _verifyLocal(String tag, {bool Function()? wanted}) async {
-    if (!core.localKnown(tag)) {
-      throw StateError('Choose an installed model first.'.t);
-    }
-    final now = _clock();
-    if (metadataTtl > Duration.zero && _verifiedTag == tag && _verifiedAt != null && now.difference(_verifiedAt!) < metadataTtl) {
-      return;
-    }
+  Future<void> _verifyLocal(String body, {bool Function()? wanted}) async {
+    final check = core.assistantModelCheck(
+      body: body, cache: _cache, now: _clock().microsecondsSinceEpoch, ttl: metadataTtl.inMicroseconds,
+    );
+    if (check == null) throw StateError('Choose an installed model first.'.t);
+    if (check.verified) return;
     if (wanted?.call() == false) throw StateError('Cancelled');
-    final cachedTags =
-        metadataTtl > Duration.zero && _installedTags != null && _installedAt != null && now.difference(_installedAt!) < metadataTtl
-        ? _installedTags
-        : null;
-    final tags = cachedTags ?? await installed();
-    if (!tags.contains(tag)) {
+    final tags = check.fetch ? (await installed()).toList() : _installedTags;
+    if (!core.assistantModelInstalled(tags, check.tag)) {
       _invalidateMetadataCache();
       throw StateError('Choose an installed model first.'.t);
     }
     if (wanted?.call() == false) throw StateError('Cancelled');
-    final show = await _request('show', jsonEncode({'model': tag})).single;
+    final show = await _request('show', check.show).single;
     if (!core.localVerified(show)) {
       _invalidateMetadataCache();
       throw StateError('Cloud models are not supported.'.t);
     }
-    if (metadataTtl > Duration.zero) {
-      _verifiedTag = tag;
-      _verifiedAt = _clock();
-    }
+    _cache = (listed: _cache.listed, tag: check.tag, checked: _clock().microsecondsSinceEpoch);
   }
 
-  /// Only send the question once the model has been verified on this computer.
   Future<String> answer(String body, {bool Function()? wanted}) async {
     if (wanted?.call() == false) throw StateError('Cancelled');
-    await _verifyLocal(jsonDecode(body)['model'] as String, wanted: wanted);
+    await _verifyLocal(body, wanted: wanted);
     if (wanted?.call() == false) throw StateError('Cancelled');
     final answer = StringBuffer();
     await for (final line in _request('chat', body)) {
@@ -213,7 +192,9 @@ class Ollama {
       final part = core.localToken(line);
       if (part == null) break;
       answer.write(part.text);
-      if (part.done && answer.toString().trim().isNotEmpty) return answer.toString().trim();
+      if (part.done) {
+        if (core.assistantLocalAnswer(answer.toString()) case final result?) return result;
+      }
     }
     throw StateError('No complete answer received.'.t);
   }
@@ -244,7 +225,7 @@ class ModelLibrary extends ChangeNotifier {
         });
       }
       installed = await api.installed();
-      if (tag != null && !installed.contains(tag)) {
+      if (tag != null && !core.assistantModelInstalled(installed.toList(), tag)) {
         error = 'Download interrupted'.t;
       }
     } catch (e) {

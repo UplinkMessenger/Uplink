@@ -38,7 +38,7 @@ class ChatMapWarmup {
   AppState? _app;
   Listenable? _changes;
   Timer? _timer;
-  bool _enabled = false;
+  bool get _enabled => _state.enabled;
   final _running = <bool>{};
   late core.MapWarmState _state = core.mapWarmOpen(_phone, _blockedNow());
   Object _session = Object();
@@ -79,7 +79,6 @@ class ChatMapWarmup {
     _app?.removeListener(_settings);
     Summaries.instance.removeListener(_settings);
     Qwen.instance.summaryChanges.removeListener(_resetModel);
-    _enabled = false;
     _app = null;
     _texts.clear();
     _state = core.mapWarmOpen(_phone, _blockedNow());
@@ -119,7 +118,6 @@ class ChatMapWarmup {
     );
     if (changed == null) return;
     _state = changed;
-    _enabled = changed.enabled;
     _cancel();
     _schedule();
   }
@@ -264,15 +262,19 @@ class ChatMapWarmup {
         }
       };
     }
-    final keys = chosen.keys.toSet();
-    _pending.removeWhere((key, _) => key.startsWith('inbox:') && !keys.contains(key));
-    _history.removeWhere((key, _) => !keys.contains(key));
+    final stale = core.mapWarmPrune(chosen: chosen.keys, pending: _pending.keys.toList(), history: _history.keys.toList());
+    stale.pending.forEach(_pending.remove);
+    stale.history.forEach(_history.remove);
     final voice = Voice.instance;
     final channels = voice.channels.toList();
-    final spaces = core.mapWarmSpaces(_state, [
-      for (final v in channels)
-        (room: v.room, hangout: v.hangout, archived: voice.archived(v), at: v.hangout && !voice.archived(v) && (!_phone || _state.spaces.contains(v.room)) ? voice.lastMessage(v)?.at : null),
-    ]);
+    final rooms = <core.MapSpace>[
+      for (final v in channels) (room: v.room, hangout: v.hangout, archived: voice.archived(v), at: null),
+    ];
+    for (final i in core.mapWarmProbe(_state, rooms)) {
+      final r = rooms[i];
+      rooms[i] = (room: r.room, hangout: r.hangout, archived: r.archived, at: voice.lastMessage(channels[i])?.at);
+    }
+    final spaces = core.mapWarmSpaces(_state, rooms);
     _state = spaces.state;
     for (final index in spaces.rows) {
       final v = channels[index];
@@ -309,15 +311,17 @@ class ChatMapWarmup {
         final page = await Sms.instance.messages(c.id, limit: window.page);
         if (!allowed()) return;
         _state = core.mapWarmText(state: _state, id: id, stamp: stamp, read: true) ?? _state;
-        final byKey = {for (final m in page) m.key: m};
+        final people = core.mapWarmPeople(
+          [for (final person in c.people) (address: person.address, label: person.label)],
+          [for (final m in page) m.address],
+        );
+        final byKey = {for (final (i, m) in page.indexed) m.key: (m, people.labels[i])};
         final shown = core.withRows(
-          kind: c.people.isNotEmpty && c.people.every((p) => p.address.startsWith('@')) ? core.ChatKind.friend : core.ChatKind.texts,
+          kind: people.friend ? core.ChatKind.friend : core.ChatKind.texts,
           folds: app.foldReactions,
           said: [for (final m in page.reversed) OpenChat.said(m, flat: false)],
         );
-        String sender(Message m) => c.people.where((p) => p.address == m.address).firstOrNull?.label ??
-            (c.people.length == 1 ? c.people.first.label : m.address);
-        _prepare(key, [for (final key in shown) if (byKey[key] case final m?) ChatMapData.text(m, sender(m))], allowed);
+        _prepare(key, [for (final key in shown) if (byKey[key] case final row?) ChatMapData.text(row.$1, row.$2)], allowed);
       };
     }
     unawaited(_drain(history: false));

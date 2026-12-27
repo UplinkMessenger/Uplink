@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 
 import '../circles/circles.dart';
 import '../wallet/wallet.dart' show Wallet;
@@ -27,7 +26,7 @@ core.RoomFacts factsFrom(Circles all, VoiceChannel space) {
     paid: all.billsIn(space, _stranger) != null,
     canPay: pay == null || (own != null && all.paid.mayPost(pay, me!, own.address)),
     circles: blend == null ? const [] : [for (final it in blend.membersOf(space.seed)) (id: it.id, moderators: it.mods)],
-    host: host.isEmpty ? '' : NetCrypto.idOf(NetCrypto.unhex(host)),
+    host: core.spaceOwnerId(host),
     tag: switch (blend?.tagFor(space)) {
       final it? => (id: it.id, name: it.name, hue: it.hue),
       null => null,
@@ -40,7 +39,7 @@ core.RoomFacts factsFrom(Circles all, VoiceChannel space) {
 const _stranger = '-';
 
 /// Whether people may write in a space, and those of whom the opposite holds; and who runs its circle, or was put out.
-typedef _Rights = ({bool open, List<String> but, List<String> removed, List<String> admins, List<String> moderators});
+typedef _Rights = core.SpacePostRights;
 const _Rights _none = (open: true, but: [], removed: [], admins: [], moderators: []);
 
 /// They are the same for as long as the circle's list is, and who is who.
@@ -51,21 +50,17 @@ _Rights _rightsIn(VoiceChannel space, CircleManifest list, Circles all) {
   var known = _known[list];
   if (known == null || !identical(known.moved, moved)) _known[list] = known = (moved: moved, spaces: {});
   return known.spaces[space.seed] ??= () {
-    final named = {
-      ...list.named,
-      for (final plugin in list.plugins.values)
-        if (plugin['ci'] case final String id) id,
-    };
-    named.addAll([for (final MapEntry(key: was, value: now) in moved.entries) if (named.contains(now)) was]);
-    final open = all.mayPostIn(space, _stranger);
-    final granted = {list.ownerId, ...list.admins}.difference(list.removed);
-    bool runs(String id) => list.permsOf(id).contains(CirclePerm.circle);
-    return (
-      open: open,
-      but: [for (final id in named) if (id.isNotEmpty && all.mayPostIn(space, id) != open) id],
-      removed: [...list.removed],
-      admins: [for (final id in granted) if (id.isNotEmpty && runs(id)) id],
-      moderators: [for (final id in granted) if (id.isNotEmpty && !runs(id)) id],
+    final people = core.spaceCandidates(
+      named: list.named.toList(),
+      plugins: [for (final plugin in list.plugins.values) if (plugin['ci'] case final String id) id],
+      moved: [for (final e in moved.entries) (was: e.key, now: e.value)],
+      owner: list.ownerId, admins: list.admins.toList(), removed: list.removed.toList(),
+    );
+    return core.spacePostRights(
+      open: all.mayPostIn(space, _stranger),
+      post: [for (final id in people.named) (id: id, yes: all.mayPostIn(space, id))],
+      run: [for (final id in people.granted) (id: id, yes: list.permsOf(id).contains(CirclePerm.circle))],
+      removed: list.removed.toList(),
     );
   }();
 }

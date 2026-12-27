@@ -50,35 +50,22 @@ class ClaudeMessage {
 
   bool get isTask => root == null;
 
-  Map<String, Object?> toJson() => {
-    'i': id,
-    'b': by.name,
-    't': text,
-    'at': at,
-    if (root != null) 'r': root,
-    if (progress) 'p': 1,
-    'f': ?files,
-    if (model.isNotEmpty) 'mo': model,
-    if (effort.isNotEmpty) 'ef': effort,
-  };
+  Map<String, Object?> toJson() => jsonDecode(core.assistantLineJson(id, (
+    mine: by == ClaudeBy.me, text: text, at: at, root: root, progress: progress,
+    files: files == null ? null : jsonEncode(files), model: model, effort: effort,
+  ))) as Map<String, Object?>;
 
   static ClaudeMessage? fromJson(Object? j) {
     if (j is! Map) return null;
-    final id = j['i'], t = j['t'], at = j['at'];
-    if (id is! String || t is! String || at is! int) return null;
-    final f = j['f'];
-    return ClaudeMessage(
-      id: id,
-      by: j['b'] == 'claude' ? ClaudeBy.claude : ClaudeBy.me,
-      text: t,
-      at: at,
-      root: j['r'] is String ? j['r'] as String : null,
-      progress: j['p'] == 1,
-      files: f is Map ? f.cast<String, Object?>() : null,
-      model: j['mo'] is String ? j['mo'] as String : '',
-      effort: j['ef'] is String ? j['ef'] as String : '',
-    );
+    final item = core.assistantReadLine(jsonEncode(j));
+    return item == null ? null : ClaudeMessage._row(item.id, item.message);
   }
+
+  factory ClaudeMessage._row(String id, core.AssistantMessage m) => ClaudeMessage(
+    id: id, by: m.mine ? ClaudeBy.me : ClaudeBy.claude, text: m.text, at: m.at, root: m.root,
+    progress: m.progress, model: m.model, effort: m.effort,
+    files: m.files == null ? null : jsonDecode(m.files!) as Map<String, Object?>,
+  );
 }
 
 /// Where a task stands.
@@ -95,7 +82,8 @@ enum ClaudeTaskStatus {
   failed,
   stopped;
 
-  bool get open => this == waiting || this == running;
+  static final _open = core.TaskStatus.values.map(core.assistantTaskOpen).toList(growable: false);
+  bool get open => _open[index];
 }
 
 /// What is known of one task: its status, the computer working on it, Claude Code's session for it, what it has cost.
@@ -148,16 +136,11 @@ class ClaudeTaskState {
         heard: heard ?? this.heard,
       );
 
-  Map<String, Object?> toJson() => {
-    'k': task,
-    's': status.name,
-    'at': at,
-    if (runner.isNotEmpty) 'w': runner,
-    if (session.isNotEmpty) 'x': session,
-    if (cost > 0) 'c': cost,
-    if (doing.isNotEmpty) 'd': doing,
-    if (heard > 0) 'h': heard,
-  };
+  String get encoded => core.assistantStandingJson(task, (
+    status: kind, at: at, runner: runner, session: session, cost: cost, doing: doing, heard: heard, seen: null,
+  ));
+
+  Map<String, Object?> toJson() => jsonDecode(encoded) as Map<String, Object?>;
 }
 
 /// How the chat reaches the account's other devices and is kept here. The app's is lib/claude/claude_network.dart's;
@@ -184,11 +167,11 @@ class ClaudeDm extends ChangeNotifier {
   }) : who = assistant.who,
        seat = app ?? AppCore(now: () => DateTime.fromMillisecondsSinceEpoch(port.now())),
        _own = app == null {
-    final name = '${assistant.name}_dm';
+    final name = assistant.keys.messages;
     seat.assistants[who] = this;
     running.add(
       _part = core.CorePart(
-        kept: {name: port.read(), '${name}_read': read},
+        kept: {name: port.read(), assistant.keys.read: read},
         keep: (key, value) {
           if (key == name) {
             port.write(value);
@@ -263,20 +246,7 @@ class ClaudeDm extends ChangeNotifier {
       if (row.removed) {
         _messages.remove(id);
       } else if (m != null) {
-        _messages.putIfAbsent(
-          id,
-          () => ClaudeMessage(
-            id: id,
-            by: m.mine ? ClaudeBy.me : ClaudeBy.claude,
-            text: m.text,
-            at: m.at,
-            root: m.root,
-            progress: m.progress,
-            model: m.model,
-            effort: m.effort,
-            files: m.files == null ? null : jsonDecode(m.files!) as Map<String, Object?>,
-          ),
-        );
+        _messages.putIfAbsent(id, () => ClaudeMessage._row(id, m));
       }
       if (s == null) {
         _states.remove(id);
@@ -316,10 +286,11 @@ class ClaudeDm extends ChangeNotifier {
   }
 
   bool archived(String task) => _views[task] == core.TaskView.archived;
-  bool inView(String task, String view) => core.assistantInView(_views[task], view);
+  Iterable<ClaudeMessage> inView(core.AssistantView view) =>
+      messages.where((m) => view.visible.contains(_views[m.root ?? m.id]));
   Future<void> markRead() => running.assistantMark(who);
 
-  Future<void> readElsewhere(int at) => running.changed(_part, '${who.name}_dm_read', '$at');
+  Future<void> readElsewhere(int at) => running.changed(_part, core.assistantKeys(who).read, '$at');
 
   /// Put this part after the reopened conversations, including on the next core restart.
   void reopen() {
@@ -337,7 +308,7 @@ class ClaudeDm extends ChangeNotifier {
   Future<void> ask() => running.assistantAsk(who);
   Future<void> retryOwed() => running.assistantRetry(who);
   Future<void> heard(Map<String, Object?> body) => running.assistantHeard(who, jsonEncode(body));
-  Future<void> say(ClaudeTaskState s, {bool live = false}) => running.assistantSay(who: who, state: jsonEncode(s.toJson()), live: live);
+  Future<void> say(ClaudeTaskState s, {bool live = false}) => running.assistantSay(who: who, state: s.encoded, live: live);
   Future<String> write(
     String text, {
     String? root,

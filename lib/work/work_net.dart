@@ -146,8 +146,9 @@ class WorkAsk {
 
   /// GraphQL's own way, as Linear and Expo have it: what went wrong is told in the answer, not by its status.
   Future<Map<String, Object?>> graph(String path, String words, [Map<String, Object?> variables = const {}]) async {
-    final answer = await map('POST', path, body: {'query': words, 'variables': variables});
-    final result = core.workGraph(words, jsonEncode(answer));
+    final body = core.workGraphBody(words, jsonEncode(variables));
+    final answer = await _request('POST', path, null, body);
+    final result = core.workGraph(words, answer);
     if (result.error case final failure?) throw WorkError(WorkTrouble.values.byName(failure));
     return jsonDecode(result.body!) as Map<String, Object?>;
   }
@@ -222,8 +223,10 @@ DateTime? workTime(core.WorkMoment? value) {
 
 /// How long something took, in the two largest parts: "41 s", "6 min", "1 h 5 min".
 String workSpan(Duration d) {
-  if (d.inSeconds < 60) return '{n} s'.tf({'n': d.inSeconds < 1 ? 1 : d.inSeconds});
-  if (d.inMinutes < 60) return '{n} min'.tf({'n': d.inMinutes});
-  final left = d.inMinutes % 60, hours = '{n} h'.tf({'n': d.inHours});
-  return left == 0 ? hours : '$hours ${'{n} min'.tf({'n': left})}';
+  final span = core.workDuration(d.inSeconds);
+  return [
+    if (span.hours > 0) '{n} h'.tf({'n': span.hours}),
+    if (span.minutes > 0) '{n} min'.tf({'n': span.minutes}),
+    if (span.seconds > 0) '{n} s'.tf({'n': span.seconds}),
+  ].join(' ');
 }

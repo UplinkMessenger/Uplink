@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -26,6 +27,7 @@ import '../platform_info.dart';
 /// - **Over the link** ([ManageOverLink]): the official relay hands a request on as `{"t":"manage","h":n,"m":<request>}`
 ///   and takes back `{"t":"manage-said","h":n,"m":<answer>}`, `h` its own handle for the device that asked.
 abstract final class ManageOp {
+  static final rules = core.hostingManageRules();
   static const pair = 'pair', getLimits = 'get-limits', setLimits = 'set-limits', stats = 'stats', pause = 'pause', resume = 'resume', setGrants = 'set-grants';
   static const all = {pair, getLimits, setLimits, stats, pause, resume, setGrants};
 }
@@ -86,14 +88,11 @@ class ManageAnswer {
 
 /// The pairing code, and the link that carries it with the relay's name.
 abstract final class RelayPairing {
-  /// Crockford's base32: no I, L, O or U, so nothing typed is misread.
-  static const _letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-
-  /// Twelve letters, 60 bits, shown as `ABCD-EFGH-JKMN`.
+  /// Draw the same twelve independent indices, including for a seeded test.
   static String newCode([Random? random]) {
     final r = random ?? Random.secure();
-    final c = List.generate(12, (_) => _letters[r.nextInt(32)]).join();
-    return '${c.substring(0, 4)}-${c.substring(4, 8)}-${c.substring(8)}';
+    final rules = ManageOp.rules;
+    return core.hostingNewCode(Uint8List.fromList(List.generate(rules.draws, (_) => r.nextInt(rules.symbols))))!;
   }
 
   /// [typed] as the code is compared: upper case, without dashes and spaces, O read as 0 and I and L as 1.
@@ -206,21 +205,19 @@ class ManagersBook {
 
   Future<List<RelayManager>> all() async => core.hostingDevices(await _read()).map(RelayManager._from).toList();
 
-  Future<bool> has(String id, String key) async => core.hostingDevices(await _read()).any((d) => d.id == id && d.key == key);
+  Future<bool> has(String id, String key) async => core.hostingHasManager(raw: await _read(), id: id, key: key);
 
   Future<bool> add(RelayManager m) async {
-    final text = core.hostingManagers(record: await _read(), add: m.record);
+    final text = core.hostingAddManager(await _read(), m.record);
     if (text == null) return false;
     await _save(text);
     return true;
   }
 
   Future<int> remove(String idPrefix) async {
-    final raw = await _read();
-    final kept = core.hostingManagers(record: raw, remove: idPrefix)!;
-    final count = core.hostingDevices(raw).length - core.hostingDevices(kept).length;
-    if (count > 0) await _save(kept);
-    return count;
+    final change = core.hostingRemoveManager(await _read(), idPrefix);
+    if (change.removed > 0) await _save(change.kept);
+    return change.removed;
   }
 
   Future<void> _save(String text) async {
@@ -281,50 +278,48 @@ class ManageServer {
 
   Future<Map<String, Object?>> handle(Map<String, Object?> request) async {
     final now = _now();
-    final why = ManageRequest.check(request, relay: name, now: now);
-    if (why != null) return _no(request, why);
-    final n = request['n'] as String, by = request['by'] as String, key = request['key'] as String, op = request['op'] as String;
-    final kept = core.hostingSeen(raw: _seen, nonce: n, now: now.millisecondsSinceEpoch);
-    if (kept == null) return _no(request, 'replayed');
-    _seen = kept;
-    final body = (request['body'] as Map).cast<String, Object?>();
-    if (op == ManageOp.pair) {
-      final code = body['code'];
-      if (code is! String || !await pairing.take(code)) {
+    final plan = core.hostingDispatch(raw: jsonEncode(request), relay: name, seen: _seen, now: now.millisecondsSinceEpoch);
+    if (plan.op == core.HostManageOp.reject) return _no(request, plan.error!);
+    _seen = plan.seen;
+    final manager = RelayManager._from(plan.manager!);
+    if (plan.op == core.HostManageOp.pair) {
+      final code = plan.payload;
+      if (code == null || !await pairing.take(code)) {
         relay.said('A pairing was tried with a wrong or spent code.');
         return _no(request, 'wrong code');
       }
-      final device = core.hostingDeviceName(body['name'] is String ? body['name'] as String : '');
-      if (!await managers.add(RelayManager(id: by, key: key, name: device, since: now))) return _no(request, 'eight devices are paired already');
-      relay.said('Paired with ${device.isEmpty ? 'a device' : device} (${by.substring(0, 8)}).');
+      if (!await managers.add(manager)) return _no(request, 'eight devices are paired already');
+      relay.said('Paired with ${manager.name.isEmpty ? 'a device' : manager.name} (${manager.id.substring(0, 8)}).');
       return _yes(request, {'relay': name});
     }
-    if (!await managers.has(by, key)) return _no(request, 'not paired');
-    switch (op) {
-      case ManageOp.getLimits:
+    if (!await managers.has(manager.id, manager.key)) return _no(request, 'not paired');
+    if (plan.error case final problem?) return _no(request, problem);
+    Map<String, Object?> payload() => jsonDecode(plan.payload!) as Map<String, Object?>;
+    switch (plan.op) {
+      case core.HostManageOp.limits:
+      case core.HostManageOp.writeLimits:
+        if (plan.op == core.HostManageOp.writeLimits) {
+          final problem = await relay.setLimits(payload());
+          if (problem != null) return _no(request, problem);
+        }
         return _yes(request, {'limits': await relay.limits(), 'paused': relay.paused});
-      case ManageOp.setLimits:
-        final l = body['limits'];
-        if (l is! Map) return _no(request, 'no limits');
-        final problem = await relay.setLimits(l.cast<String, Object?>());
-        return problem == null ? _yes(request, {'limits': await relay.limits(), 'paused': relay.paused}) : _no(request, problem);
-      case ManageOp.stats:
-        // As the dashboard reads a relay on this device: on, and up, unless paused (lib/relay_host/remote_relay.dart).
-        return _yes(request, {'stats': await relay.stats(), 'paused': relay.paused, 'on': !relay.paused, 'state': relay.paused ? 'off' : 'up', 'via': 'stays', 'drives': await relay.drives()});
-      case ManageOp.pause:
+      case core.HostManageOp.stats:
+        final data = core.hostingDashboardBody(stats: jsonEncode(await relay.stats()), paused: relay.paused, drives: jsonEncode(await relay.drives()));
+        return _yes(request, jsonDecode(data) as Map<String, Object?>);
+      case core.HostManageOp.pause:
         await relay.pause();
         return _yes(request, {'paused': relay.paused});
-      case ManageOp.resume:
+      case core.HostManageOp.resume:
         await relay.resume();
         return _yes(request, {'paused': relay.paused});
-      case ManageOp.setGrants:
-        final payload = core.hostingGrants(jsonEncode(body));
-        if (payload == null) return _no(request, 'no grants');
-        final checked = jsonDecode(payload) as Map<String, Object?>;
+      case core.HostManageOp.grants:
+        final checked = payload();
         await relay.setGrants((checked['grants'] as List).cast<Map<String, Object?>>(), keeper: checked['keeper'] as Map<String, Object?>?);
         return _yes(request, const {});
+      case core.HostManageOp.pair:
+      case core.HostManageOp.reject:
+        throw StateError('Already handled');
     }
-    return _no(request, 'unknown op');
   }
 
   Map<String, Object?> _yes(Map<String, Object?> r, Map<String, Object?> body) => ManageAnswer.make(keys, r, body: body, now: _now());
@@ -348,10 +343,20 @@ class ManageOverLink {
 
   void start() {
     _sub ??= link.heard.listen((f) {
-      if (f['t'] != 'manage') return;
-      final m = f['m'];
-      if (m is! Map) return;
-      unawaited(server.handle(m.cast<String, Object?>()).then((a) => link.send({'t': 'manage-said', 'h': f['h'], 'm': a})).catchError((Object _) {}));
+      // This stream also carries replica chunks. Only serialize management frames.
+      if (f['t'] != ManageOp.rules.request) return;
+      final core.HostForwarded? frame;
+      try {
+        frame = core.hostingForwarded(jsonEncode(f));
+      } on JsonUnsupportedObjectError {
+        return;
+      }
+      if (frame == null) return;
+      final handle = frame.handle;
+      final request = jsonDecode(frame.request) as Map<String, Object?>;
+      unawaited(server.handle(request).then((answer) {
+        link.send(jsonDecode(core.hostingReturned(handle, jsonEncode(answer))) as Map<String, Object?>);
+      }).catchError((Object _) {}));
     });
   }
 

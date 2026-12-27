@@ -20,6 +20,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:uplink_plugin_sdk/plugin_manifest.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../circles/circles.dart';
@@ -31,13 +32,14 @@ import 'voice.dart';
 
 /// The largest clip a circle keeps, the longest a sound plays, and how many sounds of its own a circle has: each is
 /// named in the circle's manifest, which has to fit a packet.
-const boardClipMost = 1024 * 1024;
-const boardPlayMost = Duration(seconds: 10);
-const boardCircleMost = 16;
+final _board = core.boardLimits();
+final boardClipMost = _board.clip;
+final boardPlayMost = Duration(seconds: _board.play);
+final boardCircleMost = _board.pads;
 
 /// How many sounds one person may play in how long; more are not said (this device's) or not played (another's).
-const boardBurst = 6;
-const boardWindow = Duration(seconds: 10);
+final boardBurst = _board.burst;
+final boardWindow = Duration(microseconds: _board.window);
 
 /// One pad.
 @immutable
@@ -60,7 +62,7 @@ class BoardSound {
   String get asset => 'assets/soundboard/$id.wav';
 
   /// The longest a circle's sound's name is kept; a longer one is cut.
-  static const nameMost = 32;
+  static final nameMost = _board.name;
 
   /// A circle's sound as its manifest keeps it (never one of the app's own, which has no file).
   Map<String, Object?> toJson() => {'n': name, 'e': emoji, 'f': file!.withoutThumb().toJson()};
@@ -70,9 +72,9 @@ class BoardSound {
     if (j is! Map) return null;
     final f = SpaceFile.fromJson(j['f'], by: by);
     final n = j['n'], e = j['e'];
-    if (f == null || n is! String || n.trim().isEmpty || f.size > boardClipMost) return null;
-    final name = n.trim();
-    return BoardSound(id: f.id, name: name.length > nameMost ? name.substring(0, nameMost) : name, emoji: e is String && e.isNotEmpty && e.length <= 16 ? e : '🔊', file: f);
+    if (f == null) return null;
+    final label = core.boardLabel(name: n is String ? n : '', emoji: e is String ? e : '', size: f.size);
+    return label == null ? null : BoardSound(id: f.id, name: label.name, emoji: label.emoji, file: f);
   }
 
   @override
@@ -105,9 +107,9 @@ List<BoardSound> circleSounds(Circle c) {
   final out = <BoardSound>[];
   for (final j in list) {
     final s = BoardSound.fromJson(j, by: c.manifest.by ?? '');
-    if (s != null && out.length < boardCircleMost && !out.any((o) => o.id == s.id)) out.add(s);
+    if (s != null) out.add(s);
   }
-  return out;
+  return [for (final slot in core.boardSlots([for (final pad in out) pad.id])) out[slot]];
 }
 
 /// Who played what, for the line a call shows of it.
@@ -143,29 +145,28 @@ class Soundboard extends ChangeNotifier {
 
   /// How many have been shown there, so one after another is told from one.
   int shown = 0;
-  static const shownFor = Duration(seconds: 4);
+  static final shownFor = Duration(seconds: _board.shown);
   Timer? _gone;
 
   /// When each person last played sounds, for [_allowed] ('me' is this device).
-  final Map<String, List<DateTime>> _recent = {};
+  final Map<String, List<int>> _recent = {};
 
   /// How many sounds are playing here now, and the most that may at once: one more is not played.
   int _playing = 0;
-  static const _atOnce = 4;
 
   // --- this device's choices -----------------------------------------------------------------------------------------
 
   static const volumeKey = 'soundboard_volume', quietKey = 'soundboard_quiet';
 
   /// How loud the soundboard is here, 0 to 100.
-  int get volume => (int.tryParse(_app?.choice(volumeKey, '70') ?? '70') ?? 70).clamp(0, 100);
+  int get volume => core.callVolume(_app?.choice(volumeKey, '') ?? '', 70);
 
   /// This device hears none of it.
   bool get quiet => _app?.choice(quietKey, '') == 'on';
 
   // Kept without telling the whole app (AppState.keep): only the soundboard's own pages show them.
   void setVolume(int to) {
-    _app?.keep(volumeKey, '${to.clamp(0, 100)}');
+    _app?.keep(volumeKey, core.callVolume('$to', 70).toString());
     notifyListeners();
   }
 
@@ -205,7 +206,7 @@ class Soundboard extends ChangeNotifier {
   /// A developer or reviewer taps Listen in an isolated preview. It never
   /// touches the room, last-played banner or another device.
   void audition(SoundPad pad) {
-    if (_session?.deafened == true || quiet) return;
+    if (!core.boardAudible(portable: true, mine: true, quiet: quiet, deafened: _session?.deafened ?? false)) return;
     unawaited(_play(BoardSound(id: 'preview', name: pad.label, emoji: '🔊', pad: pad), null));
   }
 
@@ -225,7 +226,7 @@ class Soundboard extends ChangeNotifier {
     if (!_allowed('me')) return 'Give it a moment.';
     sess.saySound(s.id);
     _show((by: 'me', sound: s, at: DateTime.now()));
-    if (!sess.deafened && (s.pad == null || !quiet)) unawaited(_play(s, sess.channel, by: sess.route.me));
+    if (core.boardAudible(portable: s.pad != null, mine: true, quiet: quiet, deafened: sess.deafened)) unawaited(_play(s, sess.channel, by: sess.route.me));
     return null;
   }
 
@@ -237,22 +238,21 @@ class Soundboard extends ChangeNotifier {
   void _heard(String from, String id) {
     final sess = _session;
     if (sess == null) return;
-    final portable = id.startsWith('pad:');
-    if (portable ? !sess.members.containsKey(from) : !isOn()) return;
+    final portable = core.boardSource(id: id, member: sess.members.containsKey(from), on: isOn());
+    if (portable == null) return;
     if (!_allowed(from)) return;
     final s = portable ? resolvePad?.call(from, id) : soundsOf(sess.channel).where((x) => x.id == id).firstOrNull;
     if (s == null) return;
     _show((by: from, sound: s, at: DateTime.now()));
-    if (quiet || sess.deafened) return;
+    if (!core.boardAudible(portable: portable, mine: false, quiet: quiet, deafened: sess.deafened)) return;
     unawaited(_play(s, sess.channel, by: from));
   }
 
   /// Whether [who] may play another now: no more than [boardBurst] in [boardWindow].
   bool _allowed(String who) {
-    final now = DateTime.now();
-    final had = _recent.putIfAbsent(who, () => [])..removeWhere((t) => now.difference(t) > boardWindow);
-    if (had.length >= boardBurst) return false;
-    had.add(now);
+    final recent = core.boardPermit(_recent[who] ?? const [], DateTime.now().microsecondsSinceEpoch);
+    if (recent == null) return false;
+    _recent[who] = recent;
     return true;
   }
 
@@ -270,12 +270,12 @@ class Soundboard extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Plays [s] here at the soundboard's own loudness; not at all where that is nothing or [_atOnce] are playing.
+  /// Plays [s] here at the soundboard's own loudness; not at all where that is nothing or too many are playing.
   Future<void> _play(BoardSound s, VoiceChannel? space, {String? by}) async {
     final session = _session;
     Directory? temporary;
-    final loud = volume / 100;
-    if (loud <= 0 || _playing >= _atOnce) return;
+    final loud = core.boardGain(volume, _playing);
+    if (loud == null) return;
     _playing++;
     try {
       // A clip that is not here in a moment is not played late, out of nowhere; it goes on coming down for next time.
@@ -287,11 +287,14 @@ class Soundboard extends ChangeNotifier {
         path = (await File('${temporary.path}/pad.wav').writeAsBytes(pad.wave())).path;
       } else {
         final stock = pad == null ? s : builtInSounds.firstWhere((sound) => sound.id == pad.stock);
-        path = await locate(stock, space).timeout(const Duration(seconds: 4));
+        path = await locate(stock, space).timeout(Duration(seconds: _board.locate));
       }
       if (pad != null) {
-        if (quiet || _session?.deafened == true || !identical(session, _session)) return;
-        if (by != null && (session == null || resolvePad?.call(by, s.id) == null)) return;
+        final current = core.boardCurrent(
+          quiet: quiet, deafened: _session?.deafened ?? false, same: identical(session, _session), audition: by == null,
+        );
+        if (!current.play) return;
+        if (current.resolve && (session == null || resolvePad?.call(by!, s.id) == null)) return;
       }
       await player(path, loud);
     } catch (_) {
@@ -322,44 +325,56 @@ class Soundboard extends ChangeNotifier {
   Future<String?> add(Circle c, {required String path, required String name, required String emoji}) async {
     final file = File(path);
     final have = circleSounds(c);
-    if (!Circles.instance.can(c, CirclePerm.circle)) return 'Only whoever may change ${c.name} adds its sounds.';
-    if (have.length >= boardCircleMost) return 'A circle has at most $boardCircleMost sounds of its own. Take one away first.';
-    if (!file.existsSync()) return 'That file isn\'t there any more.';
-    final size = file.lengthSync();
-    if (size == 0) return 'That file is empty.';
-    if (size > boardClipMost) return 'That clip is too big: a sound is at most 1 MB. A few seconds is plenty.';
-    final ending = path.contains('.') ? path.substring(path.lastIndexOf('.')).toLowerCase() : '';
-    if (!clipEndings.contains(ending)) return 'A sound is an audio file: ${clipEndings.map((e) => e.substring(1)).join(', ')}.';
+    final refusal = core.boardUpload(Circles.instance.can(c, CirclePerm.circle), have.length);
+    final plan = core.boardFile(
+      path: path, size: refusal == null && file.existsSync() ? file.lengthSync() : null, name: name,
+    );
+    switch (refusal ?? plan.error) {
+      case core.BoardError.denied:
+        return 'Only whoever may change ${c.name} adds its sounds.';
+      case core.BoardError.full:
+        return 'A circle has at most $boardCircleMost sounds of its own. Take one away first.';
+      case core.BoardError.missing:
+        return 'That file isn\'t there any more.';
+      case core.BoardError.empty:
+        return 'That file is empty.';
+      case core.BoardError.large:
+        return 'That clip is too big: a sound is at most 1 MB. A few seconds is plenty.';
+      case core.BoardError.format:
+        return 'A sound is an audio file: ${clipEndings.map((e) => e.substring(1)).join(', ')}.';
+      case null:
+        break;
+    }
     final SpaceFile up;
     try {
       final put = upload;
       if (put == null) throw StateError('soundboard upload unavailable');
-      up = await put(c, file, 'sound$ending');
+      up = await put(c, file, 'sound${plan.ending}');
     } catch (e) {
       return 'Couldn\'t upload it: $e';
     }
-    final s = BoardSound(id: up.id, name: name.trim().isEmpty ? 'Sound' : name.trim(), emoji: emoji, file: up);
+    final s = BoardSound(id: up.id, name: plan.name.isEmpty ? 'Sound' : plan.name, emoji: emoji, file: up);
     return await _keep(c, [...circleSounds(Circles.instance.bySeed(c.seed) ?? c), s]) ? null : 'Couldn\'t add it: the circle has no room left for another.';
   }
 
   /// Takes [s] from [c]'s sounds. Its sealed file stays on the relay until the relay clears it, as a replaced banner's does.
-  Future<bool> remove(Circle c, BoardSound s) {
-    final current = Circles.instance.bySeed(c.seed) ?? c;
-    final sounds = circleSounds(current);
-    if (!sounds.any((x) => x.id == s.id)) return Future.value(false);
-    return _keep(current, [for (final x in sounds) if (x.id != s.id) x]);
-  }
+  Future<bool> remove(Circle c, BoardSound s) => _edit(c, s, remove: true);
 
   /// Names [s] again in [c].
-  Future<bool> rename(Circle c, BoardSound s, {String? name, String? emoji}) {
-    // The editor can outlive a change to another pad, or the removal of this one.
+  Future<bool> rename(Circle c, BoardSound s, {String? name, String? emoji}) =>
+      _edit(c, s, remove: false, name: name, emoji: emoji);
+
+  Future<bool> _edit(Circle c, BoardSound s, {required bool remove, String? name, String? emoji}) {
     final current = Circles.instance.bySeed(c.seed) ?? c;
     final sounds = circleSounds(current);
-    if (!sounds.any((x) => x.id == s.id)) return Future.value(false);
-    final nextName = name?.trim() ?? '';
+    final plan = core.boardEdit(
+      pads: [for (final pad in sounds) (id: pad.id, name: pad.name, emoji: pad.emoji)],
+      id: s.id, remove: remove, name: name, emoji: emoji,
+    );
+    if (plan == null) return Future.value(false);
     return _keep(current, [
-      for (final x in sounds)
-        if (x.id == s.id) BoardSound(id: x.id, name: nextName.isEmpty ? x.name : nextName, emoji: emoji ?? x.emoji, file: x.file) else x,
+      for (final slot in plan)
+        BoardSound(id: sounds[slot.at].id, name: slot.name, emoji: slot.emoji, file: sounds[slot.at].file),
     ]);
   }
 
@@ -377,7 +392,7 @@ class Soundboard extends ChangeNotifier {
   Future<String> Function(VoiceChannel channel, SpaceFile file)? fetch;
 
   /// What a clip may be: what every device's player reads.
-  static const clipEndings = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.opus', '.flac'];
+  static final clipEndings = List<String>.unmodifiable(_board.endings);
 
   /// Where a sound's file is on this device: one of the app's own written out of the app once, a circle's brought down
   /// from where the circle keeps it.
@@ -404,7 +419,7 @@ class Soundboard extends ChangeNotifier {
   static Future<void> playClip(String path, double volume) async {
     final e = VideoEngine.make();
     try {
-      await e.open(path).timeout(const Duration(seconds: 5));
+      await e.open(path).timeout(Duration(seconds: _board.open));
       if (!e.value.ready) return;
       await e.setVolume(volume.clamp(0, 1).toDouble());
       final done = Completer<void>();
@@ -412,8 +427,9 @@ class Soundboard extends ChangeNotifier {
       // Done when the player says it ended or failed, or stops after having started.
       void tick() {
         final v = e.value;
-        if (v.playing) started = true;
-        if ((v.error != null || v.ended || (started && !v.playing)) && !done.isCompleted) done.complete();
+        final state = core.boardTick(started: started, playing: v.playing, error: v.error != null, ended: v.ended);
+        started = state.started;
+        if (state.done && !done.isCompleted) done.complete();
       }
 
       e.addListener(tick);

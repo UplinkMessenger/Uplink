@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:ghost_relay/automod/automod.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 
 import '../agents/agents.dart' show AgentAttribution, AgentRevocation, AgentsManager;
 import '../analytics/analytics.dart';
@@ -98,15 +96,16 @@ class HangoutRoom extends ChangeNotifier {
   /// Keeps the space as an earlier version of the app does, where that was not done for a while ([after]) or something is
   /// gone since.
   Future<void> keepOld(Duration after) async {
-    final now = DateTime.now();
-    if (!_isBegun || !store.keeps || !_isGone && now.difference(_keptOld) < after) return;
-    _isGone = false;
-    _keptOld = now;
-    await store.giveOld(channel.chatRoom).catchError((_) => _isGone = true);
+    final at = core.spaceKeepOld(begun: _isBegun, keeps: store.keeps, previous: _keptOld,
+        now: DateTime.now().microsecondsSinceEpoch, after: after.inMicroseconds);
+    if (at == null) return;
+    _keptOld = at;
+    await store.giveOld(channel.chatRoom).catchError((_) {
+      _keptOld = null;
+    });
   }
 
-  DateTime _keptOld = DateTime.utc(0);
-  bool _isGone = false;
+  int? _keptOld = DateTime.utc(0).microsecondsSinceEpoch;
 
   // --- the space ------------------------------------------------------------------------------------------------------
 
@@ -121,17 +120,7 @@ class HangoutRoom extends ChangeNotifier {
     notifyListeners();
   }
 
-  core.RoomSpace get _space => (
-    room: channel.chatRoom,
-    owner: channel.owner,
-    files: channel.kind == SpaceKind.files,
-    blend: channel.blend,
-    web: channel.web == null
-        ? core.RoomWeb.never
-        : channel.webOpen
-        ? core.RoomWeb.open
-        : core.RoomWeb.shut,
-  );
+  core.RoomSpace get _space => core.spaceRoomData(channel: channel.wire, room: channel.chatRoom, web: channel.web);
 
   /// What the circles know of the space (space_facts.dart), asked for each time it may have changed ([tellFacts]).
   core.RoomFacts Function() facts = () => openToAll;
@@ -195,15 +184,16 @@ class HangoutRoom extends ChangeNotifier {
   /// Makes this a read-only space's chat, or an ordinary one again: into the other room where it is open; the relay told of
   /// a new admin list where only that changed.
   Future<void> setReadOnly(ReadOnlyRoom? to) async {
-    if (to == _readOnly) return;
-    final moves = (to?.room ?? channel.chatRoom) != hubRoom;
+    final plan = core.spaceRetune(changed: to != _readOnly, opened: opened, old: hubRoom,
+        next: to?.room ?? channel.chatRoom, anchor: to != null && route is ReadOnlyRoute);
+    if (plan == core.SpaceRetune.same) return;
     _readOnly = to;
-    if (!opened) return;
-    if (moves) {
+    if (plan == core.SpaceRetune.remember) return;
+    if (plan == core.SpaceRetune.reopen) {
       await close();
       await open();
-    } else if (to != null && route is ReadOnlyRoute) {
-      (route as ReadOnlyRoute).anchor(to.room, to.grantsJson);
+    } else if (plan == core.SpaceRetune.anchor) {
+      (route as ReadOnlyRoute).anchor(to!.room, to.grantsJson);
     }
     notifyListeners();
   }
@@ -293,10 +283,8 @@ class HangoutRoom extends ChangeNotifier {
     if (to is HubVoiceRoute) {
       if (all) to.askAllKept(at);
       to.hub.localReplay[at] = _isAllKept;
-      final circle = channel.circle;
-      if (circle != null && !channel.blend && RegExp(r'^[0-9a-f]{64}$').hasMatch(circle)) {
-        final parent = NetCrypto.hex(NetCrypto.derive(NetCrypto.unhex(circle), 'circle room').sublist(0, 16));
-        to.hub.circleClaims[at] = NetCrypto.hex(NetCrypto.sha256(utf8.encode(parent)));
+      if (core.spaceCircleClaim(channel.circle, channel.blend) case final claim?) {
+        to.hub.circleClaims[at] = claim;
       }
     }
     return switch ((_readOnly, to)) {
@@ -319,51 +307,44 @@ class HangoutRoom extends ChangeNotifier {
       _askForKey();
       return core.RoomSent.locked;
     }
-    if (to != null && by is OneRoute && (by as OneRoute).takesOne) {
-      (by as OneRoute).sendTo(at, to, sealed);
-    } else if (way == core.RoomWay.reaction && by is ReactionRoute && (by as ReactionRoute).takesReactions) {
-      (by as ReactionRoute).sendReaction(at, sealed);
-    } else if (way == core.RoomWay.passing || by is! HubVoiceRoute) {
-      by.send(at, sealed);
-    } else if (!by.hub.confirmsRoom(at)) {
-      by.sendKept(at, sealed);
-    } else if (!await by.hub.keepRoom(at, sealed, within: const Duration(seconds: 10))) {
-      return core.RoomSent.away;
+    final plan = core.spaceDispatch((
+      direct: to != null && by is OneRoute && (by as OneRoute).takesOne,
+      reactions: by is ReactionRoute && (by as ReactionRoute).takesReactions,
+      way: way, hub: by is HubVoiceRoute, confirms: by is HubVoiceRoute && by.hub.confirmsRoom(at),
+    ));
+    switch (plan.route) {
+      case core.SpaceRoute.direct:
+        (by as OneRoute).sendTo(at, to!, sealed);
+      case core.SpaceRoute.reaction:
+        (by as ReactionRoute).sendReaction(at, sealed);
+      case core.SpaceRoute.passing:
+        by.send(at, sealed);
+      case core.SpaceRoute.kept:
+        (by as HubVoiceRoute).sendKept(at, sealed);
+      case core.SpaceRoute.confirm:
+        if (!await (by as HubVoiceRoute).hub.keepRoom(at, sealed, within: Duration(milliseconds: plan.withinMs))) return core.RoomSent.away;
     }
     return core.RoomSent.gone;
   }
 
   Future<Uint8List> sign(String by, Uint8List words) {
     final who = [signer, _former].nonNulls.firstWhere((it) => it.id == by, orElse: () => throw const core.CoreRefusal('Nobody here signs with that key'));
-    return who.sign(words).timeout(const Duration(seconds: 10));
+    return who.sign(words).timeout(Duration(milliseconds: core.spaceSignLimit()));
   }
 
   /// What came and the core was not told of yet, in lots of a few hundred at the most.
   final _heard = <core.RoomPacket>[];
-  static const _lot = 300;
   bool _isHearing = false;
 
   void _came(String from, Uint8List bytes, {bool reaction = false}) {
     final it = _keys.open(bytes);
     if (it.isMissing) return _keepLocked(from, bytes, reaction);
     if (it.words == null) return;
-    final String said;
-    var member = false;
-    try {
-      said = utf8.decode(it.words!);
-      if (it.key == core.RoomKey.page && said.contains('"im"')) {
-        final Map<String, dynamic> message = jsonDecode(said);
-        switch (message['im'] == null ? false : _keys.proves(message['im'], '${message['id']}', from)) {
-          case final shown?:
-            member = shown;
-          case null:
-            return _keepLocked(from, bytes, reaction);
-        }
-      }
-    } catch (_) {
-      return;
-    }
-    _heard.add((from: from, said: said, key: it.key, reaction: reaction, member: member));
+    final read = core.spaceOpened(it.words!, it.key);
+    if (read == null) return;
+    final member = read.proof == null ? false : _keys.proves(read.proof, read.id, from);
+    if (member == null) return _keepLocked(from, bytes, reaction);
+    _heard.add((from: from, said: read.said, key: it.key, reaction: reaction, member: member));
     unawaited(_hear());
   }
 
@@ -393,7 +374,7 @@ class HangoutRoom extends ChangeNotifier {
 
   Future<void> _hearLot() {
     tellFacts();
-    final lot = _heard.sublist(0, math.min(_lot, _heard.length));
+    final lot = _heard.sublist(0, core.spaceQueue(_heard.length, _locked.length).take);
     _heard.removeRange(0, lot.length);
     return _core.roomHeard(_number, lot).catchError((_) {});
   }
@@ -458,14 +439,13 @@ class HangoutRoom extends ChangeNotifier {
 
   /// What came under a key that is not here yet.
   final _locked = <({String from, Uint8List bytes, bool reaction})>[];
-  static const _lockedMost = 200;
 
   void _keepLocked(String from, Uint8List bytes, bool reaction) {
     _locked.add((from: from, bytes: bytes, reaction: reaction));
-    if (_locked.length > _lockedMost) _locked.removeAt(0);
+    final plan = core.spaceQueue(_heard.length, _locked.length);
+    _locked.removeRange(0, plan.discard);
     _askForKey();
-    // The screen says that it waits.
-    if (_locked.length == 1) notifyListeners();
+    if (plan.first) notifyListeners();
   }
 
   void _tellLocked() {
@@ -485,6 +465,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// A blend's key was replaced by the one the host's record names: what this device said under the other reached nobody.
   Future<void> _keySettled() async {
+    // Querying settled consumes the event. Keep it until the route is ready.
     if (reached && blendKeys.settled(channel.seed)) await _core.roomSayAgain(_number);
   }
 
@@ -558,7 +539,7 @@ class HangoutRoom extends ChangeNotifier {
   Cosmetics wornBy(String id) => worn[id] ?? Cosmetics.none;
 
   /// What the messages were last drawn with of each person.
-  final _drawn = <String, (String, String, String?, String?, core.RoomTag?)>{};
+  final _drawn = <String, core.RoomPerson>{};
 
   void _show(core.RoomShows news) {
     final isFirst = !isRead, had = _state;
@@ -574,53 +555,52 @@ class HangoutRoom extends ChangeNotifier {
       _said[it.message] = it;
     }
 
-    if (news.state != null || news.roles != null || people.drawn || messages.all) {
-      notifyListeners();
-    } else if (people.any) {
-      _tell(shape: true);
-    } else if (messages.any || news.said.isNotEmpty) {
-      _tellOf([for (final it in news.said) it.message], gone: messages.gone);
+    final plan = core.spaceNotifications(old: had, now: _state, delta: (
+      first: isFirst, state: news.state != null, roles: news.roles != null, people: people.rows.isNotEmpty,
+      drawn: people.redraw.isNotEmpty, heard: people.heard, all: messages.all, messages: messages.any,
+      said: news.said.isNotEmpty, fresh: messages.fresh.isNotEmpty, recent: messages.recent,
+      circle: channel.circle != null, blend: channel.blend, webOpen: channel.webOpen,
+    ));
+    switch (plan.refresh) {
+      case core.SpaceRefresh.all:
+        notifyListeners();
+      case core.SpaceRefresh.shape:
+        _tell(shape: true);
+      case core.SpaceRefresh.messages:
+        _tellOf([for (final it in news.said) it.message], gone: messages.gone);
+      case core.SpaceRefresh.none:
+        break;
     }
     if (messages.own) _ownSaid.say();
-    if (!isFirst && messages.fresh.isNotEmpty) {
-      final circle = channel.circle;
-      if (circle != null && !channel.blend && !channel.webOpen && messages.recent) circleKeys?.noteSaid(circle);
-      onFresh?.call(messages.fresh);
-    }
-    if (news.roles != null || people.heard || had.out != _state.out) onRoster?.call(roster);
-    if (_state.opened && (_state.reached || _state.dropped)) _isIn();
-    if (_state.reached && !had.reached) onOpened?.call();
+    if (plan.noteSaid) circleKeys?.noteSaid(channel.circle!);
+    if (plan.fresh) onFresh?.call(messages.fresh);
+    if (plan.roster) onRoster?.call(roster);
+    if (plan.enter) _isIn();
+    if (plan.opened) onOpened?.call();
   }
 
-  /// Whether anything of somebody is another thing now, whether messages are drawn with it, and whether it is who may be
-  /// heard in the call.
-  ({bool any, bool drawn, bool heard}) _takePeople(core.RoomShows news) {
-    var any = false, drawn = false, heard = false;
-    if (news.roles case final now?) {
-      _stranger = now.stranger;
-      final gone = _people.keys.toSet().difference({for (final it in news.people) it.id});
-      for (final all in [_people, present, usernames, worn, blendTags, _drawn]) {
-        gone.forEach(all.remove);
-      }
+  core.SpacePeople _takePeople(core.RoomShows news) {
+    if (news.roles case final now?) _stranger = now.stranger;
+    final plan = core.spacePeople(
+      previous: news.roles != null ? _people.values.toList() : [for (final it in news.people) ?_people[it.id]],
+      incoming: news.people, stranger: _stranger, drawn: [for (final it in news.people) ?_drawn[it.id]], whole: news.roles != null,
+    );
+    for (final all in [_people, present, usernames, worn, blendTags, _drawn]) {
+      plan.remove.forEach(all.remove);
     }
-    for (final it in news.people) {
-      final id = it.id, had = _people[id];
-      if (had == it) continue;
-      any = true;
-      final before = had ?? _stranger;
-      heard = heard || before?.speaks != it.speaks || before?.muted != it.muted;
+    for (final i in plan.rows) {
+      final it = news.people[i], id = it.id;
       _people[id] = it;
       it.here ? present[id] = HangoutPerson.of(it) : present.remove(id);
       _set(usernames, id, it.username);
       _set(worn, id, it.worn == null ? null : HangoutPerson.wornIn(it.worn));
       _set(blendTags, id, tagOf(it.circle));
-      final now = (it.name, it.picture, it.username, it.worn, it.circle);
-      if (it.heard && _drawn[id] != now) {
-        _drawn[id] = now;
-        drawn = true;
-      }
     }
-    return (any: any, drawn: drawn, heard: heard);
+    for (final i in plan.redraw) {
+      final it = news.people[i];
+      _drawn[it.id] = it;
+    }
+    return plan;
   }
 
   static void _set<T>(Map<String, T> all, String id, T? now) => now == null ? all.remove(id) : all[id] = now;
@@ -634,7 +614,7 @@ class HangoutRoom extends ChangeNotifier {
     if (!news.whole && news.messages.isEmpty && news.gone.isEmpty) return (any: false, all: false, gone: false, own: false, recent: false, fresh: const []);
     final incoming = news.messages.map(HangoutMessage.of).toList();
     final ids = news.whole ? _here.keys : {...news.gone, for (final it in incoming) it.id};
-    final patch = core.spaceFeed(
+    final patch = core.spaceFeed((
       whole: news.whole,
       incoming: [
         for (final (i, it) in news.messages.indexed) (row: _row(incoming[i]), held: it.held, elsewhere: it.heldElsewhere),
@@ -643,7 +623,7 @@ class HangoutRoom extends ChangeNotifier {
       previous: [for (final id in ids) if (_here[id] case final message?) _row(message)],
       last: _messages.isEmpty ? null : _row(_messages.last),
       held: _held.keys.toList(), elsewhere: heldOwn.toList(), me: me, now: DateTime.now().millisecondsSinceEpoch,
-    );
+    ));
     final kept = patch.held.toSet();
     _held.removeWhere((id, _) => !kept.contains(id));
     heldOwn
@@ -674,7 +654,7 @@ class HangoutRoom extends ChangeNotifier {
     _timeline = null;
     _gatherings = null;
     _threads = null;
-    _isGone = _isGone || patch.remove.isNotEmpty;
+    if (patch.remove.isNotEmpty) _keptOld = null;
     return (
       any: true, all: patch.all, gone: patch.remove.isNotEmpty, own: patch.own, recent: patch.recent,
       fresh: [for (final i in patch.fresh) incoming[i]],
@@ -737,7 +717,7 @@ class HangoutRoom extends ChangeNotifier {
   /// Told of the words between an SMS space's texting phone and its members' phones (lib/circles/sms_space.dart).
   void Function(String from, Map<String, dynamic> said)? onSignal;
 
-  /// Told of a blend's own words heard here ([blendWords]), with who said them.
+  /// Told of a blend's own words heard here, with who said them.
   void Function(String from, Map<String, dynamic> said)? onBlend;
 
   // --- how it is ------------------------------------------------------------------------------------------------------
@@ -746,9 +726,16 @@ class HangoutRoom extends ChangeNotifier {
   bool get reached => opened && _state.reached;
 
   /// Whether its messages are still coming in, with none shown yet.
-  bool get receivingHistory => opened && putOut == null && !outOfBlend && _state.receiving;
-  bool get loadingHistory => receivingHistory || (opened && !_state.dropped && putOut == null && messages.isEmpty && waitingForKey);
-  bool get historyUnavailable => opened && _state.dropped && messages.isEmpty;
+  bool get receivingHistory => _history.receiving;
+  bool get loadingHistory {
+    final plan = _history;
+    return plan.checkKey ? _keys.isMissing : plan.loading;
+  }
+  bool get historyUnavailable => _history.unavailable;
+  core.SpaceHistoryPlan get _history => core.spaceHistory((
+    opened: opened, out: _state.out != null, outside: outOfBlend, dropped: _state.dropped,
+    receiving: _state.receiving, empty: messages.isEmpty, waiting: _state.waiting,
+  ));
 
   /// Why someone with the right to put this device out of the space, where they did.
   String? get putOut => switch (_state.out) {
@@ -761,8 +748,8 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether this device may write here at all, and whether it may comment: write in a thread, under a post, as a feed's
   /// members do where only its leaders post. Files and stickers are part of writing.
-  bool get mayWrite => _state.writes && putOut == null && !outOfBlend;
-  bool get mayComment => _state.comments && putOut == null && !outOfBlend;
+  bool get mayWrite => core.spaceWrites(granted: _state.writes, out: _state.out != null, outside: outOfBlend);
+  bool get mayComment => core.spaceWrites(granted: _state.comments, out: _state.out != null, outside: outOfBlend);
 
   /// Whether this device may write in [thread], or in the chat itself where it is null.
   bool mayWriteIn(String? thread) => thread == null ? mayWrite : mayComment;
@@ -797,7 +784,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// The song someone in the call plays to it, as they last said; null for none.
-  String? get musicInCall => present.values.where((it) => it.inVoice && it.music.isNotEmpty).firstOrNull?.music;
+  String? get musicInCall => core.spaceDj([for (final p in present.values) p.inVoice ? p.music : null]);
 
   // --- the chat -------------------------------------------------------------------------------------------------------
 
@@ -819,12 +806,18 @@ class HangoutRoom extends ChangeNotifier {
 
   /// The polls that may still call people together, the newest first.
   List<HangoutMessage> gatheringPolls(int now) {
-    if (_gatherings case final held?) return held;
+    final held = _gatherings;
+    if (held != null && (held.window.since == null || now >= held.window.since!) &&
+        (held.window.until == null || now < held.window.until!)) {
+      return held.items;
+    }
     final rows = layout(messages).gatherings;
-    final count = core.spaceRecentPolls(now, [for (final i in rows) messages[i].at]);
-    return _gatherings = [for (final i in rows.take(count)) messages[i]];
+    final window = core.spaceRecentPolls(now, [for (final i in rows) messages[i].at]);
+    final items = [for (final i in rows.take(window.count)) messages[i]];
+    _gatherings = (window: window, items: items);
+    return items;
   }
-  List<HangoutMessage>? _gatherings;
+  ({core.SpacePollWindow window, List<HangoutMessage> items})? _gatherings;
 
   /// Whether [message] is from someone in the circle: always, but in a space open to websites, where it may be a page's.
   bool fromCircle(HangoutMessage message) => message.member;
@@ -852,10 +845,13 @@ class HangoutRoom extends ChangeNotifier {
   List<core.RoomVote> votesOn(HangoutMessage poll) => _said[poll.id]?.votes ?? const [];
 
   /// Only current participants' timely votes count.
-  PollTally gatheringTally(HangoutMessage poll, int now, bool Function(String) eligible) => _tally(poll, [
-    for (final it in _said[poll.id]?.votes ?? const <core.RoomVote>[])
-      if (it.at >= poll.at && it.at <= now && it.at < poll.poll!.gathering!.until && eligible(it.voter)) it,
-  ]);
+  PollTally gatheringTally(HangoutMessage poll, int now, bool Function(String) eligible) {
+    final votes = votesOn(poll);
+    if (votes.isEmpty) return _tally(poll, votes);
+    final timely = core.spaceVotingTimes(times: [for (final vote in votes) vote.at],
+        at: poll.at, now: now, until: poll.poll!.gathering!.until);
+    return _tally(poll, [for (final i in timely) if (eligible(votes[i].voter)) votes[i]]);
+  }
 
   PollTally _tally(HangoutMessage poll, List<core.RoomVote> votes) => PollTally.of(core.pollTally(poll: poll.poll!.asked, votes: votes, me: me, person: _state.person));
 
@@ -871,12 +867,12 @@ class HangoutRoom extends ChangeNotifier {
   bool canDelete(HangoutMessage message) => _actions(message).delete;
   bool _has(String id) => _here.containsKey(id);
 
-  core.SpaceActions _actions(HangoutMessage message) => core.spaceActions(
+  core.SpaceActions _actions(HangoutMessage message) => core.spaceActions((
     react: mayReact, own: samePerson(message.from, me), out: outOfBlend, here: _has(message.id),
     editable: message.editable, writable: mayWriteIn(message.thread), local: message.from == me,
     delegated: message.agent != null && samePerson(message.agent!.principalId, me),
     manages: _person(message.from)?.deletable ?? false,
-  );
+  ));
 
   // --- what waits for a moderator ------------------------------------------------------------------------------------
 
@@ -892,11 +888,7 @@ class HangoutRoom extends ChangeNotifier {
   final heldOwn = <String>{};
 
   /// Why the automod would block [words] this device writes; null where they go.
-  core.Verdict? automodRefuses(String words) {
-    if (_state.moderates) return null;
-    final verdict = core.roomVerdict(words, _rules);
-    return verdict.action == core.Action.block ? verdict : null;
-  }
+  core.Verdict? automodRefuses(String words) => core.spaceBlockedWords(words: words, rules: _rules, moderates: _state.moderates);
 
   // --- what this person does -----------------------------------------------------------------------------------------
 
@@ -935,21 +927,19 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Says [what] for another part of the app: with `to`, to that one person's devices alone. [keep]: for those who come
   /// later too.
-  Future<void> signal(Map<String, Object?> what, {bool keep = false}) => _turn((core) => core.roomTell(room: _number, packet: jsonEncode(what), keep: keep));
+  Future<void> signal(Map<String, Object?> what, {bool keep = false}) => _signal(jsonEncode(what), keep: keep);
 
-  /// What a blend says sealed with the seed's key alone: its list, a circle saying it came or went, and asking for the
-  /// list (lib/circles/blends.dart). Each is checked by its signature or its circle's secret, not by the seal.
-  static const blendWords = {'blend', 'blend?', 'blend-hi', 'blend-bye'};
+  Future<void> _signal(String packet, {bool keep = false}) => _turn((core) => core.roomTell(room: _number, packet: packet, keep: keep));
 
-  /// Tells the room this device is typing or stopped (lib/chat/typing.dart).
-  void sayTyping(bool on) => unawaited(signal({'t': 'typing', 'on': on}));
+  void sayTyping(bool on) => unawaited(_signal(core.spaceTyping(on)));
 
   /// This room's chat, as lib/chat/typing.dart keys it.
   String get typingChat => Typing.roomChat(hubRoom);
 
   /// Has members stop accepting messages from an agent whose person took their word for it back.
   void sendAgentRevocation(AgentRevocation revocation) {
-    if (revocation.verify()) unawaited(signal({'t': 'agrev', 'r': revocation.toJson()}, keep: true));
+    if (!revocation.verify()) return;
+    if (core.spaceRevoke(null, jsonEncode(revocation.toJson())) case final packet?) unawaited(_signal(packet, keep: true));
   }
 
   /// When a message written now is said to be: after the last that is here, where that came in the same moment.
@@ -971,21 +961,23 @@ class HangoutRoom extends ChangeNotifier {
   /// [cards]: as an app says them with the SDK (lib/voice/message_card.dart), which is how the core reads them.
   /// [agent]: signed delegation attribution when writing as a delegated agent (lib/agents/agent.dart).
   Future<bool> sendWith({String text = '', List<SpaceFile> files = const [], String? sticker, bool voice = false, VoiceShape? shape, String? id, int? at, List<Mention> mentions = const [], PluginChatNote? note, SpaceReply? reply, String? thread, String? byName, AgentAttribution? agent, List<Object?> cards = const [], PollSpec? poll}) async {
-    final parts = core.spaceDraftParts(
+    final parts = core.spaceDraftParts((
       text: text, files: files.length, sticker: sticker != null, voice: voice, cards: cards.isNotEmpty,
       poll: poll != null, shown: poll?.shown ?? false, writable: mayWriteIn(thread), agent: agent != null,
-    );
+    ));
     if (parts == null) return false;
     id ??= core.spaceMessageId();
-    final draft = core.spaceDraft(parts, jsonEncode({
-      'id': id, 'at': ?at,
-      'n': ?byName ?? (agent == null ? null : AgentAttribution.fallbackDisplayName(agent.agentName, agent.principalName)),
-      if (parts.files > 0) 'a': files.take(parts.files).toList(),
-      'st': ?sticker, if (parts.voice) 'wf': ?shape?.said,
-      if (mentions.isNotEmpty) 'mn': Mention.trimmed(mentions, text),
-      'pl': ?poll, if (!parts.more) 'pn': ?note,
-      'rp': ?reply, 'th': ?thread, if (parts.cards) 'em': cards, 'ag': ?agent, 'im': ?_keys.proof(id, me),
-    }));
+    String? encoded(Object? it) => it == null ? null : jsonEncode(it);
+    final draft = core.spaceDraft(parts, (
+      id: id, at: at,
+      name: encoded(byName ?? (agent == null ? null : AgentAttribution.fallbackDisplayName(agent.agentName, agent.principalName))),
+      files: [for (final file in files.take(parts.files)) jsonEncode(file)],
+      sticker: sticker, shape: parts.voice ? encoded(shape?.said) : null,
+      mentions: mentions.isEmpty ? null : jsonEncode(Mention.trimmed(mentions, text)),
+      poll: encoded(poll), note: parts.more ? null : encoded(note),
+      reply: encoded(reply), thread: thread, cards: parts.cards ? jsonEncode(cards) : null,
+      agent: encoded(agent), proof: _keys.proof(id, me),
+    ));
     if (draft == null) return false;
     var sending = draft;
     if (stamp case final stamp? when facts().paid) {
@@ -1084,30 +1076,17 @@ class HangoutRoom extends ChangeNotifier {
 
   // --- who this is ----------------------------------------------------------------------------------------------------
 
-  bool _inVoice = false;
-  String _music = '';
-  bool _camera = false, _screen = false;
+  core.SpaceMusic _presence = (inVoice: false, song: '', camera: false, screen: false);
 
-  /// Said again when this device goes in or out of the call, or its name changes.
-  void sayMe({bool? inVoice}) {
-    _inVoice = inVoice ?? _inVoice;
+  void sayMe({bool? inVoice}) => _broadcast(voice: inVoice);
+  void sayMusic(String song) => _broadcast(song: song);
+  void sayPicture({required bool camera, required bool screen}) => _broadcast(camera: camera, screen: screen);
+
+  void _broadcast({String? song, bool? camera, bool? screen, bool? voice}) {
+    final now = core.spaceMusic(was: _presence, song: song, camera: camera, screen: screen, voice: voice);
+    if (now == null) return;
+    _presence = now;
     if (_isBegun) _core.roomWho(_number, _who).ignore();
-  }
-
-  /// The song this device plays to the space's call as its DJ (lib/voice/spotify.dart); '' for none.
-  void sayMusic(String song) {
-    final cut = String.fromCharCodes(song.runes.take(120));
-    if (cut == _music) return;
-    _music = cut;
-    sayMe();
-  }
-
-  /// What this device shows the space's call, for whoever is not in it.
-  void sayPicture({required bool camera, required bool screen}) {
-    if (camera == _camera && screen == _screen) return;
-    _camera = camera;
-    _screen = screen;
-    sayMe();
   }
 
   core.RoomWho get _who {
@@ -1115,10 +1094,10 @@ class HangoutRoom extends ChangeNotifier {
     return (
       name: name,
       username: username,
-      inCall: _inVoice,
-      music: _music,
-      camera: _camera,
-      screen: _screen,
+      inCall: _presence.inVoice,
+      music: _presence.song,
+      camera: _presence.camera,
+      screen: _presence.screen,
       status: me?.status ?? '',
       picture: me == null || me.picture.isEmpty ? '' : ProfilePictures.ownHashOf(me.picture),
       game: game == null ? null : jsonEncode(game.toJson()),
@@ -1132,15 +1111,15 @@ class HangoutRoom extends ChangeNotifier {
   /// [id]'s profile picture: the one kept here where it is theirs now, else asked of them; null where they have none, or no
   /// answer comes within a few seconds.
   Future<String?> pictureOf(String id) async {
-    final hash = present[id]?.pictureHash ?? '';
-    // Here and saying no picture: none, whatever was kept from before.
-    if (present.containsKey(id) && hash.isEmpty) return null;
-    final kept = ProfilePictures.instance.of(id, hash: hash.isEmpty ? null : hash);
-    if (kept != null || hash.isEmpty) return kept;
+    final request = core.spacePhotoRequest(id, present[id]?.pictureHash);
+    if (request.clear) return null;
+    final kept = ProfilePictures.instance.of(id, hash: request.hash);
+    final packet = request.packet;
+    if (kept != null || packet == null) return kept;
     final asked = _askedPictures[id] ??= Completer<String?>();
-    unawaited(signal({'t': 'pic?', 'to': id}));
+    unawaited(_signal(packet));
     try {
-      return await asked.future.timeout(const Duration(seconds: 6));
+      return await asked.future.timeout(Duration(milliseconds: request.waitMs));
     } on TimeoutException {
       return null;
     } finally {
@@ -1157,47 +1136,52 @@ class HangoutRoom extends ChangeNotifier {
   /// Whether a post pays its way (its receipt checked against the chain). Null: every post does.
   Future<bool> Function(HangoutMessage message)? pays;
 
-  Future<List<bool>> admits(List<core.RoomMessage> messages, {required bool past}) => Future.wait([for (final it in messages) _admits(HangoutMessage.of(it), past)]);
-
-  Future<bool> _admits(HangoutMessage message, bool past) async {
-    final may = mayPostMessage?.call(message, isHistory: past) ?? _facts.but.contains(message.from) != _facts.open;
-    try {
-      return may && (await pays?.call(message) ?? true);
-    } catch (_) {
-      return false;
+  Future<List<bool>> admits(List<core.RoomMessage> messages, {required bool past}) {
+    final check = mayPostMessage;
+    final allowed = check == null
+        ? core.spacePostDefaults(ids: [for (final it in messages) it.from], open: _facts.open, exceptions: _facts.but)
+        : null;
+    Future<bool> admit(int i, HangoutMessage message) async {
+      final may = check?.call(message, isHistory: past) ?? allowed![i];
+      try {
+        return may && (await pays?.call(message) ?? true);
+      } catch (_) {
+        return false;
+      }
     }
+    return Future.wait([for (final (i, it) in messages.indexed) admit(i, HangoutMessage.of(it))]);
   }
 
   /// Something somebody said is for another part of the app.
   void passed(String from, String packet) {
     if (_isOver) return;
-    final said = (jsonDecode(packet) as Map).cast<String, dynamic>();
-    switch (said['t']) {
-      case 'typing':
-        Typing.instance.heard(typingChat, from, on: said['on'] == true);
-      case 'pic?':
-        // `p` is the small one, for builds that know no other; `pp` the sharp one.
-        final mine = bare ? '' : Me.instance.picture, sharp = Me.instance.pictureSharp;
-        if (mine.isNotEmpty) unawaited(signal({'t': 'pic', 'to': from, 'p': mine, if (sharp != mine) 'pp': sharp}));
-      case 'pic':
-        final small = said['p'], sharp = said['pp'];
-        if (small is! String) return;
-        ProfilePictures.instance.keep(from, sharp is String && sharp.isNotEmpty ? sharp : small, markOf: small);
+    final plan = core.spaceSignal(from, packet);
+    if (plan == null) return;
+    switch (plan.kind) {
+      case core.SpaceSignal.typing:
+        Typing.instance.heard(typingChat, from, on: plan.typing);
+      case core.SpaceSignal.askPicture:
+        final reply = core.spacePhotoReply(to: from, small: bare ? '' : Me.instance.picture, sharp: Me.instance.pictureSharp);
+        if (reply != null) unawaited(_signal(reply));
+      case core.SpaceSignal.picture:
+        ProfilePictures.instance.keep(from, plan.picture, markOf: plan.small);
         if (_askedPictures[from] case final asked? when !asked.isCompleted) asked.complete(ProfilePictures.instance.of(from));
-      case 'sms?' || 'sms#':
-        onSignal?.call(from, said);
-      case 'sync?':
+      case core.SpaceSignal.sms:
+        onSignal?.call(from, jsonDecode(packet) as Map<String, dynamic>);
+      case core.SpaceSignal.sync:
         unawaited(AgentsManager.instance.told().then((revoked) {
-          if (!_isOver && revoked.isNotEmpty) unawaited(signal({'t': 'agrevs', 'to': from, 'r': [for (final it in revoked) it.toJson()]}));
+          if (_isOver) return;
+          final reply = core.spaceRevoke(from, jsonEncode([for (final it in revoked) it.toJson()]));
+          if (reply != null) unawaited(_signal(reply));
         }));
-      case 'agrev' || 'agrevs':
-        final all = said['r'] is List ? said['r'] as List : [said['r']];
-        final revoked = [for (final it in all.take(100)) ?AgentRevocation.fromJson(it)];
-        unawaited(Future.wait(revoked.where((it) => said['t'] == 'agrevs' || it.principalId == from).map(AgentsManager.instance.hearRevocation)).then((news) {
+      case core.SpaceSignal.revoked:
+        final revoked = [for (final raw in plan.revoked) ?AgentRevocation.fromJson(jsonDecode(raw))];
+        final accepted = revoked.where((it) => plan.principal == null || it.principalId == plan.principal);
+        unawaited(Future.wait(accepted.map(AgentsManager.instance.hearRevocation)).then((news) {
           if (!_isOver && news.contains(true)) notifyListeners();
         }));
-      case final word when blendWords.contains(word):
-        onBlend?.call(from, said);
+      case core.SpaceSignal.blend:
+        onBlend?.call(from, jsonDecode(packet) as Map<String, dynamic>);
     }
   }
 

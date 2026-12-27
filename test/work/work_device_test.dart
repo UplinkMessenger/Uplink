@@ -9,6 +9,14 @@ import 'package:ghost_messaging/work/work_reader.dart';
 import 'package:ghost_messaging/work/work_link.dart';
 
 void main() {
+  test('elapsed time keeps the original whole units and minimum', () {
+    expect(workSpan(Duration.zero), '1 s');
+    expect(workSpan(const Duration(seconds: 59)), '59 s');
+    expect(workSpan(const Duration(minutes: 1)), '1 min');
+    expect(workSpan(const Duration(hours: 1)), '1 h');
+    expect(workSpan(const Duration(seconds: 3661)), '1 h 1 min');
+  });
+
   test('service turns, reusable reads, and error retries match Dart', () async {
     final events = <Object>[];
     final turns = WorkTurns(2);

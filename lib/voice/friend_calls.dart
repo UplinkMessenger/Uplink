@@ -152,7 +152,7 @@ class FriendCalls {
   void _show(core.CallRings state) {
     final top = state.top, waiting = state.waiting;
     final buddy = waiting == null ? null : Buddies.instance.byId(waiting.friend);
-    ringingOut = waiting != null && waiting.ringing && waiting.number.isNotEmpty ? waiting.number : null;
+    ringingOut = state.outgoing;
     rung.value = waiting == null || buddy == null
         ? null
         : (buddy: buddy, channel: _channel(waiting.channel), video: waiting.video, ringing: waiting.ringing);
@@ -169,11 +169,10 @@ class FriendCalls {
     _voice.offers = [for (final it in state.offers) ring(it)];
     final before = _voice.ringing;
     final next = top == null ? null : ring(top);
-    _channels.removeWhere((key, _) => key != top?.channel.seed && key != waiting?.channel.seed && !state.offers.any((it) => it.channel.seed == key));
-    if (before?.callId != next?.callId) {
-      if (before?.callId != null) Sms.instance.ringEnded().ignore();
-      if (next != null && next.callId != null) Sms.instance.ringIncoming(next.from, video: next.video).ignore();
-    }
+    _channels.removeWhere((key, _) => !state.keep.contains(key));
+    final notification = core.ringNotice(before?.callId, next?.callId);
+    if (notification.end) Sms.instance.ringEnded().ignore();
+    if (notification.begin && next != null) Sms.instance.ringIncoming(next.from, video: next.video).ignore();
     _voice.showRing(next);
   }
 
@@ -248,11 +247,12 @@ class FriendCalls {
   }
 
   Future<bool> received(Received r, {required bool mine, String? group}) async {
-    final b = r.envelope.body;
-    if (b['t'] != 'channel' && b['t'] != 'ring' && b['i'] is! String) return false;
+    final packet = jsonEncode(r.envelope.body);
     final buddy = Buddies.instance.byId(r.peer.id);
-    final friend = buddy != null && buddy.state == 'yes' && (_me.isNotEmpty || b['t'] == 'channel') ? _friend(buddy) : null;
-    await _core.ringHeard((me: _me, from: r.peer.id, mine: mine, time: r.envelope.at, packet: jsonEncode(b), friend: friend, group: group));
+    final known = core.ringReceive(packet: packet, me: _me, state: buddy?.state);
+    if (known == null) return false;
+    final friend = known && buddy != null ? _friend(buddy) : null;
+    await _core.ringHeard((me: _me, from: r.peer.id, mine: mine, time: r.envelope.at, packet: packet, friend: friend, group: group));
     return true;
   }
 
@@ -300,7 +300,7 @@ class FriendCalls {
       core.CallLine.declined => 'Declined · $kind',
       core.CallLine.cancelled => 'Cancelled $kind',
     };
-    final out = line != core.CallLine.missed && line != core.CallLine.otherRelay;
+    final out = core.ringOutgoing(line);
     _notes.note('@${buddy.username}', words, out: out);
     if (out) Analytics.instance.capture(UsageEvent.callUnanswered, {'reason': line == core.CallLine.noAnswer ? 'timeout' : line.name, 'video': video});
     if (line == core.CallLine.noAnswer) ended.value = "${buddy.shown} didn't answer";

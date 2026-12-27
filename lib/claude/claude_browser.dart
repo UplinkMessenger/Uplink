@@ -114,6 +114,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
     return null;
   }
 
+  static final _limits = core.driverLimits();
   late final _config = _settings(PlatformInfo.environment);
   Process? _process;
   Directory? _profile;
@@ -155,7 +156,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
     final ws = _ws;
     if (ws != null) {
       try {
-        await _cdp('Browser.close', const {}, null, const Duration(seconds: 3));
+        await _cdp('Browser.close', const {}, null, Duration(milliseconds: _limits.close));
       } catch (_) {}
       try {
         await ws.close();
@@ -201,7 +202,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
 
   /// How long a browser has to say it listens.
   @visibleForTesting
-  static Duration startWait = const Duration(seconds: 20);
+  static Duration startWait = Duration(milliseconds: _limits.start);
 
   Future<void> _launch() async {
     final exe = executable ?? find();
@@ -219,7 +220,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
     final portFile = File('${profile.path}/DevToolsActivePort');
     final until = DateTime.now().add(startWait);
     String? url;
-    while (!_closed && DateTime.now().isBefore(until)) {
+    while (core.driverPoll(open: !_closed, waiting: true, leftUs: until.difference(DateTime.now()).inMicroseconds)) {
       if (await portFile.exists()) {
         url = core.driverEndpoint(await portFile.readAsString());
         if (url != null) break;
@@ -243,7 +244,8 @@ class ClaudeBrowser implements ClaudeBrowsing {
     if (_registry.pages.isEmpty) await _newTab();
   }
 
-  Future<Map<String, Object?>> _cdp(String method, [Map<String, Object?> params = const {}, String? session, Duration timeout = const Duration(seconds: 30)]) async {
+  Future<Map<String, Object?>> _cdp(String method, [Map<String, Object?> params = const {}, String? session, Duration? wait]) async {
+    final timeout = wait ?? Duration(milliseconds: _limits.call);
     final ws = _ws;
     if (ws == null) throw const _Fail('The browser is not running.');
     final id = ++_id;
@@ -261,24 +263,19 @@ class ClaudeBrowser implements ClaudeBrowsing {
 
   void _heard(dynamic data) {
     if (data is! String) return;
-    final Map j;
-    try {
-      j = jsonDecode(data) as Map;
-    } catch (_) {
-      return;
-    }
-    final id = j['id'];
-    if (id is int) {
-      final c = _pending[id];
+    final frame = core.driverFrame(_registry, data);
+    if (frame == null) return;
+    final signal = frame.signal;
+    if (signal == null) {
+      final c = _pending[frame.id];
       if (c == null || c.isCompleted) return;
-      if (j['error'] is Map) {
-        c.completeError(_Fail('${(j['error'] as Map)['message']}'));
+      if (frame.error case final message?) {
+        c.completeError(_Fail(message));
       } else {
-        c.complete(((j['result'] as Map?) ?? const {}).cast<String, Object?>());
+        c.complete(_map(frame.result));
       }
       return;
     }
-    final signal = core.driverSignal(_registry, data);
     _registry = signal.registry;
     if (signal.saw case final key?) _events.putIfAbsent(signal.session, _Events.new).saw(key);
     if (signal.accept case final args?) {
@@ -350,6 +347,10 @@ class ClaudeBrowser implements ClaudeBrowsing {
     }
   }
 
+  bool _poll(DateTime end, {bool waiting = true}) => core.driverPoll(
+    open: _ws != null, waiting: waiting, leftUs: end.difference(DateTime.now()).inMicroseconds,
+  );
+
   Future<Object?> _execute(String session, core.DriverCommand op) async {
     final delay = Duration(milliseconds: op.delay);
     switch (op.op) {
@@ -372,14 +373,14 @@ class ClaudeBrowser implements ClaudeBrowsing {
       case core.DriverOp.repeatKey:
         final end = DateTime.now().add(Duration(milliseconds: op.limit));
         await Future<void>.delayed(delay);
-        while (DateTime.now().isBefore(end) && _ws != null) {
+        while (_poll(end)) {
           await _cdp('Input.dispatchKeyEvent', _map(op.data), session);
           await Future<void>.delayed(Duration(milliseconds: op.interval));
         }
       case core.DriverOp.settle:
         await Future<void>.delayed(delay);
         final end = DateTime.now().add(Duration(milliseconds: op.limit));
-        while (_page(session)?.loading == true && DateTime.now().isBefore(end) && _ws != null) {
+        while (_poll(end, waiting: _page(session)?.loading == true)) {
           await Future<void>.delayed(Duration(milliseconds: op.interval));
         }
       case core.DriverOp.sync:

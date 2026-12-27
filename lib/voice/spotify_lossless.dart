@@ -9,7 +9,6 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:uplink_voice/flac.dart';
@@ -17,7 +16,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'music_sink.dart';
 
 /// The label of the channel it goes on.
-const losslessLabel = 'music';
+final losslessLabel = core.musicTransport().label;
 
 /// Frames a second.
 const losslessRate = 48000;
@@ -49,8 +48,7 @@ class MusicChunk {
   /// Its samples, interleaved; null where they are broken.
   Int16List? samples() {
     if (flac) return Flac.read(payload, frames);
-    final d = ByteData.sublistView(payload);
-    return Int16List.fromList([for (var i = 0; i < frames * 2; i++) d.getInt16(i * 2, Endian.little)]);
+    return core.musicSamples(payload) as Int16List;
   }
 }
 
@@ -98,11 +96,9 @@ class LosslessEar {
 
   /// How loud what plays now is, 0 to 1.
   double level() {
-    final at = written - (_buffer.waiting + _buffer.flying);
-    while (_peaks.length > 1 && _peaks.first.to < at) {
-      _peaks.removeAt(0);
-    }
-    return _buffer.priming || _peaks.isEmpty ? 0 : _peaks.first.peak;
+    final step = core.musicMeterAt(written: written, buffer: _buffer, ends: [for (final p in _peaks) p.to]);
+    _peaks.removeRange(0, step.discard);
+    return step.silent ? 0 : _peaks.first.peak;
   }
 
   /// A message of the channel's. Decode the PCM locally, leaving its timing to the core.
@@ -111,7 +107,7 @@ class LosslessEar {
     final c = MusicChunk.read(bytes);
     if (c == null) {
       final v = MusicChunk.version(bytes);
-      return _step(v != null && v != MusicChunk.now ? core.MusicBufferEvent.unsupported : core.MusicBufferEvent.broken);
+      return _step(core.musicInvalid(v));
     }
     final lr = c.samples();
     _step(lr == null ? core.MusicBufferEvent.corrupt : core.MusicBufferEvent.data, at: c.at, frames: c.frames, samples: lr);
@@ -174,19 +170,12 @@ class LosslessEar {
   }
 
   void _give(Int16List lr) {
-    final n = lr.length ~/ 2;
+    final step = core.musicStereo(lr, _peaks.length);
+    final n = step.frames;
     written += n;
-    var peak = 0;
-    for (final v in lr) {
-      peak = math.max(peak, v.abs());
-    }
-    _peaks.add((to: written, peak: peak / 32768));
-    if (_peaks.length > 200) _peaks.removeAt(0);
-    final bytes = ByteData(lr.length * 2);
-    for (var i = 0; i < lr.length; i++) {
-      bytes.setInt16(i * 2, lr[i], Endian.little);
-    }
-    unawaited(sink.write(bytes.buffer.asUint8List()).then<void>((now) {
+    _peaks.removeRange(0, step.discard);
+    _peaks.add((to: written, peak: step.peak));
+    unawaited(sink.write(step.pcm).then<void>((now) {
       _step(now == null ? core.MusicBufferEvent.failed : core.MusicBufferEvent.report, frames: n, report: now);
     }, onError: (Object _) => _step(core.MusicBufferEvent.failed)));
   }
@@ -205,7 +194,8 @@ class LosslessEar {
   }
 
   void _tune({bool closing = false}) {
-    if (_buffer.opened && (!_buffer.closed || closing)) unawaited(sink.set(volume: _volume, silent: _silent || !heard).catchError((_) {}));
+    final silent = core.musicSink(buffer: _buffer, silent: _silent, closing: closing);
+    if (silent != null) unawaited(sink.set(volume: _volume, silent: silent).catchError((_) {}));
   }
 
   void output(String to) {

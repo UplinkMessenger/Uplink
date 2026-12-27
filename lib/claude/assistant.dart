@@ -20,6 +20,9 @@ enum Assistant {
   core.Assistant get who => core.Assistant.values.byName(name);
   bool accepts(String key) => core.assistantAccepts(who, key);
 
+  static final _keys = <Assistant, core.DeskKeys>{};
+  core.DeskKeys get keys => _keys.putIfAbsent(this, () => core.assistantKeys(who));
+
   static final _options = <Assistant, core.AssistantOptions>{};
   core.AssistantOptions get options => _options.putIfAbsent(this,
       () => core.assistantOptions(who: who, settings: '{}', enabled: false, desktop: false));

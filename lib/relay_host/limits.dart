@@ -22,7 +22,11 @@ class HostLimits {
   static const leastDisk = 1000000000;
 
   /// One budget shared by every selected circle. These are also choices in the limits editor.
-  static const quick = HostLimits(disk: leastDisk, up: 1000000, down: 1000000, month: 100 * leastDisk);
+  static final quick = _quickLimits();
+  static HostLimits _quickLimits() {
+    final limits = HostLimits.fromRecord(core.hostingQuick(false));
+    return limits.copyWith(shares: Map.unmodifiable(limits.shares));
+  }
 
   /// File names in the relay's folder: the limits, and the month's count beside them.
   static const fileName = 'limits.json', usageFileName = 'usage.json';
@@ -66,20 +70,23 @@ class HostLimits {
   /// The key of the public's share.
   static const publicShare = 'public';
 
+  static final _missingWeight = core.hostingDefaults().missingWeight;
+
   /// The weight of [key]'s share.
-  int weightOf(String key) => shares[key] ?? 1;
+  int weightOf(String key) => shares[key] ?? _missingWeight;
 
   /// What each of [keys] (the public, where shared, and each circle that accepted it) may keep: [disk] divided by
   /// their weights, whatever is left over by rounding going to the first.
   Map<String, int> shareBytes(Iterable<String> keys) {
     final all = keys.toList();
-    final shares = core.hostingBudget(disk, [for (final key in all) weightOf(key)]).shares;
+    final shares = core.hostingAllocation(disk: disk, shares: record.shares, keys: all);
     return {for (final (i, key) in all.indexed) key: shares[i]};
   }
 
   static Map<String, int> sharesOf(Object? j) {
     if (j is! Map) return const {};
-    final text = jsonEncode({for (final e in j.entries) if (e.key is String && e.value is num && (e.value as num).isFinite) e.key: e.value});
+    // Drop only things the JSON codec cannot carry. The core validates the weights.
+    final text = jsonEncode(_encodable(j));
     return {for (final item in core.hostingWeights(text)) item.room: item.weight};
   }
 
@@ -102,20 +109,30 @@ class HostLimits {
   Map<String, Object?> toJson() => jsonDecode(encode()) as Map<String, Object?>;
   String encode() => core.hostingWrite(record);
 
+  static Map<String, Object?> _encodable(Map source) => {
+    for (final e in source.entries)
+      if (e.key is String && (e.value is String || e.value is bool || (e.value is num && (e.value as num).isFinite)))
+        e.key as String: e.value,
+  };
+
   static HostLimits? fromJson(Object? j) {
     if (j is! Map) return null;
     try {
       return decode(jsonEncode(j));
     } on JsonUnsupportedObjectError {
-      return decode(jsonEncode({for (final e in j.entries) if (e.key is String && (e.value is String || e.value is bool || (e.value is num && (e.value as num).isFinite))) e.key: e.value, 'shares': sharesOf(j['shares'])}));
+      return decode(jsonEncode({..._encodable(j), 'shares': sharesOf(j['shares'])}));
     }
   }
 
   static HostLimits? decode(String text) {
     final x = core.hostingLimits(text);
-    if (x == null) return null;
+    return x == null ? null : HostLimits.fromRecord(x);
+  }
+
+  factory HostLimits.fromRecord(core.HostingLimits x) {
     return HostLimits(disk: x.disk, up: x.up, down: x.down, month: x.month, resetDay: x.resetDay, wifiOnly: x.wifiOnly, drive: x.drive,
-      directWhenDown: x.directWhenDown, public: x.public, storagePay: x.storagePay, shares: {for (final w in x.shares) w.room: w.weight});
+      directWhenDown: x.directWhenDown, public: x.public, storagePay: x.storagePay,
+      shares: {for (final w in x.shares) w.room: w.weight});
   }
 
   HostLimits copyWith({int? disk, int? up, int? down, int? month, int? resetDay, bool? wifiOnly, String? drive, bool? directWhenDown, bool? public, Map<String, int>? shares, bool? storagePay}) =>

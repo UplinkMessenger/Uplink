@@ -150,15 +150,18 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     _foreground = state == AppLifecycleState.resumed;
     _settings();
     // A phone's messages may change while the app is put away, and nobody tell of it.
-    if (state == AppLifecycleState.paused) _invalidate('text');
-    if (_foreground == was || _texts == null) return;
-    _tell();
-    if (_foreground) {
-      // A computer keeps a conversation of its phone's from when it is first opened there, and nobody is told.
-      if (Sms.paired || Sms.phoneTexts) _invalidate('text', revisit: true);
+    final wake = core.topicScanWake(
+      was: was, front: _foreground, paused: state == AppLifecycleState.paused,
+      attached: _texts != null, paired: Sms.paired, phone: Sms.phoneTexts,
+    );
+    if (wake.invalidate) _invalidate('text');
+    if (wake.tell) _tell();
+    if (wake.texts) _invalidate('text', revisit: true);
+    if (wake.revisit) {
       _groups.forEach(_told);
       if (core.topicScanPending(_state)) _schedule();
-    } else {
+    }
+    if (wake.cancel) {
       _timer?.cancel();
       _timer = null;
     }
@@ -287,8 +290,9 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _schedule() {
-    if (_busy || _timer != null || _texts == null || !_foreground) return;
-    _timer = Timer(Duration(milliseconds: _limits.delay), () {
+    final delay = core.topicScanDelay(busy: _busy, scheduled: _timer != null, attached: _texts != null, front: _foreground);
+    if (delay == null) return;
+    _timer = Timer(Duration(milliseconds: delay), () {
       _timer = null;
       unawaited(_scan());
     });
@@ -351,12 +355,9 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       _batch = (read: const [], results: const []);
       _busy = false;
       if (_current(handle)) notifyListeners();
-      final same = handle == _scanHandle;
-      final more = !same || core.topicScanPending(_state);
-      if (same && (remaining.isNotEmpty || threads.isNotEmpty)) {
-        _state = core.topicScanInterrupted(state: _state, providers: remaining, threads: threads);
-      }
-      if (more) _schedule();
+      final end = core.topicScanEnd((state: _state, providers: remaining, threads: threads), handle == _scanHandle);
+      _state = end.state;
+      if (end.again) _schedule();
     }
   }
 
@@ -369,7 +370,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   /// the matched ids remain distinct from what is currently allowed to show.
   void _page<T>(core.TopicScan handle, String provider, String chat, List<T> page,
       ({String message, int at, String words}) Function(T) words, TopicSource? Function(T) source,
-      {int? stamp, Set<String>? previous}) {
+      {int? stamp, List<String>? previous}) {
     assert((debugRead += page.length) >= 0);
     final rows = page.map(words).toList();
     final fits = core.topicScanWords(
@@ -378,7 +379,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     );
     _batch = core.topicScanNamed(
       batch: _batch, topics: handle.topics, stamp: stamp == null ? null : (chat: chat, stamp: stamp),
-      previous: previous?.toList() ?? const [],
+      previous: previous ?? const [],
       rows: [for (final it in fits)
         (message: rows[it.position].message, source: source(page[it.position])?.ref.value, matches: it.matches)],
     );
@@ -390,6 +391,12 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     return {for (final row in core.topicScanChats(_state, group)) row.chat: row};
   }
 
+  List<T> _recent<T>(List<T> messages, String Function(T) id, List<String>? previous) {
+    final page = messages.reversed.take(recent).toList();
+    final indices = core.topicScanPositions(page.map(id).toList(), previous);
+    return [for (final i in indices) page[i]];
+  }
+
   Future<void> _linked(InboxNetwork n, core.TopicScan handle) async {
     final budget = Stopwatch()..start();
     final stamps = _chats(n.id);
@@ -398,16 +405,14 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       if (!_current(handle) || n.state != InboxState.ready) return;
       final row = stamps[c.id];
       if (row == null) continue;
-      final stamp = row.stamp, fits = row.previous?.toSet();
-      if (fits != null && fits.isEmpty) {
+      final stamp = row.stamp, fits = row.previous;
+      if (!row.fetch) {
         _remember(c.id, stamp);
         continue;
       }
       final messages = await n.shownOnceHeld(c.id, newest: recent);
       if (!_current(handle)) return;
-      _page(handle, n.id, c.id, [
-        for (final m in messages.reversed.take(recent)) if (fits == null || fits.contains(m.id)) m,
-      ], (m) => (message: m.id, at: m.date.millisecondsSinceEpoch, words: m.shownText),
+      _page(handle, n.id, c.id, _recent(messages, (m) => m.id, fits), (m) => (message: m.id, at: m.date.millisecondsSinceEpoch, words: m.shownText),
           (m) => TopicSource.linked(n, c.id, m, visible: c), stamp: stamp, previous: fits);
       if (budget.elapsedMilliseconds >= _limits.slice) {
         await Future<void>.delayed(Duration.zero);
@@ -423,15 +428,13 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       if (!c.hangout) continue;
       final row = stamps[c.chatRoom];
       if (row == null) continue;
-      final stamp = row.stamp, fits = row.previous?.toSet();
-      if (fits != null && fits.isEmpty) {
+      final stamp = row.stamp, fits = row.previous;
+      if (!row.fetch) {
         _remember(c.chatRoom, stamp);
         continue;
       }
       final blocked = ChatMapData.blockedIds();
-      _page(handle, 'space', c.chatRoom, [
-        for (final m in Voice.instance.messagesIn(c).reversed.take(recent)) if (fits == null || fits.contains(m.id)) m,
-      ], (m) => (message: m.id, at: m.at, words: m.text), (m) => TopicSource.inSpace(c, m, blocked: blocked), stamp: stamp, previous: fits);
+      _page(handle, 'space', c.chatRoom, _recent(Voice.instance.messagesIn(c), (m) => m.id, fits), (m) => (message: m.id, at: m.at, words: m.text), (m) => TopicSource.inSpace(c, m, blocked: blocked), stamp: stamp, previous: fits);
       await Future<void>.delayed(Duration.zero);
     }
   }
@@ -444,12 +447,12 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       if (read == null) continue;
       final transcript = CallScribe.instance.of(recording);
       if (transcript == null) continue;
-      for (var start = 0; start < transcript.lines.length; start += _limits.lines) {
+      for (final part in core.topicScanChunks(transcript.lines.length)) {
         if (!_current(handle)) return;
-        final lines = transcript.lines.skip(start).take(_limits.lines).toList();
+        final lines = transcript.lines.sublist(part.start, part.end);
         _page(handle, 'call', recording.id, lines,
             (line) => (message: '', at: recording.at.add(line.start).millisecondsSinceEpoch, words: line.text), read);
-        if (lines.length == _limits.lines) await Future<void>.delayed(Duration.zero);
+        if (part.pause) await Future<void>.delayed(Duration.zero);
       }
     }
   }
@@ -481,17 +484,21 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     var offset = 0;
     while (_current(handle)) {
       final page = await Sms.instance.conversationsPage(limit: recent, offset: offset, localOnly: true);
-      for (final c in page.items) {
+      final step = core.topicScanPage(
+        rows: [for (final c in page.items) (id: c.id, seen: seen.contains(c.id))], offset: offset, next: page.next,
+      );
+      for (final i in step.positions) {
         if (!_current(handle)) return;
-        if (!seen.add(c.id)) continue;
+        final c = page.items[i];
+        seen.add(c.id);
         try {
           await _thread(c, handle);
         } catch (_) {
           continue;
         }
       }
-      final next = page.next;
-      if (next == null || next <= offset) break;
+      final next = step.next;
+      if (next == null) break;
       offset = next;
     }
   }

@@ -174,7 +174,7 @@ class RemoteCall extends ChangeNotifier {
   final DateTime Function()? _now;
   final AppCore? _given;
   @visibleForTesting
-  static const stale = Duration(seconds: 55);
+  static final stale = Duration(milliseconds: core.remoteStale());
 
   bool _watching = false, _own = false;
   final bool _probe;
@@ -217,7 +217,7 @@ class RemoteCall extends ChangeNotifier {
           heard: DateTime.fromMillisecondsSinceEpoch(it.heard),
         ),
     ]);
-    shown = elsewhere.where((it) => it.device == state.shown).firstOrNull;
+    shown = state.shown == null ? null : elsewhere[state.shown!];
     notifyListeners();
   }
 
@@ -237,9 +237,10 @@ class RemoteCall extends ChangeNotifier {
 
   bool? _in;
   void _routes() {
-    final own = Net.instance.own, now = own?.joined ?? false;
-    if (now && _in == false && own!.siblings) _core.remoteBack().ignore();
-    if (now || _in != null) _in = now;
+    final own = Net.instance.own;
+    final step = core.remoteRoute(previous: _in, joined: own?.joined ?? false, siblings: own?.siblings ?? false);
+    if (step.probe) _core.remoteBack().ignore();
+    _in = step.known;
   }
 
   void _changed() {
@@ -270,11 +271,7 @@ class RemoteCall extends ChangeNotifier {
   Future<void> ask(RemoteCallState s, String command, [Object? value]) => _core.remoteAsk(
     device: s.device,
     command: core.RemoteCommand.values.byName(command),
-    value: value is num
-        ? value.toInt()
-        : value == true
-        ? 1
-        : 0,
+    value: core.remoteValue(value is num ? value.toInt() : null, value == true),
   );
 
   Future<void> switchHere(RemoteCallState s) async {

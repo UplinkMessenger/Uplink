@@ -26,6 +26,7 @@ import '../platform_info.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../desktop/profile.dart' show DeskProfile;
 import '../plugins/voice_changer.dart' show VoiceChangerPlugin;
@@ -43,26 +44,16 @@ class ChangerVoice {
   /// A short sample of it, to hear before choosing.
   final String? preview;
 
-  /// What a voice's id may be. It goes into the request's path, so anything else is not taken for a voice.
-  static final _idShape = RegExp(r'^[A-Za-z0-9_-]{8,64}$');
-
   Map<String, Object?> toJson() => {'id': id, 'n': name, 'a': about, 'p': ?preview};
 
-  static ChangerVoice? fromJson(Object? j) {
-    if (j is! Map || j['id'] is! String || j['n'] is! String || !_idShape.hasMatch(j['id'] as String)) return null;
-    final p = j['p'];
-    return ChangerVoice(id: j['id'] as String, name: j['n'] as String, about: j['a'] is String ? j['a'] as String : '', preview: p is String && p.startsWith('https://') ? p : null);
+  factory ChangerVoice._of(core.ChangerOption v) => ChangerVoice(id: v.id, name: v.name, about: v.about, preview: v.preview);
+  static ChangerVoice? _read(Object? j, bool api) {
+    final voice = core.changerOption(jsonEncode(j), api);
+    return voice == null ? null : ChangerVoice._of(voice);
   }
 
-  /// From ElevenLabs' list.
-  static ChangerVoice? fromApi(Object? j) {
-    if (j is! Map || j['voice_id'] is! String || !_idShape.hasMatch(j['voice_id'] as String)) return null;
-    final labels = j['labels'] is Map ? j['labels'] as Map : const {};
-    final words = [for (final k in const ['gender', 'age', 'accent', 'descriptive']) if (labels[k] is String && (labels[k] as String).isNotEmpty) (labels[k] as String).replaceAll('_', ' ')];
-    final name = j['name'] is String && (j['name'] as String).trim().isNotEmpty ? (j['name'] as String).trim() : 'Voice';
-    final p = j['preview_url'];
-    return ChangerVoice(id: j['voice_id'] as String, name: name.length > 60 ? name.substring(0, 60) : name, about: words.join(' · '), preview: p is String && p.startsWith('https://') ? p : null);
-  }
+  static ChangerVoice? fromJson(Object? j) => _read(j, false);
+  static ChangerVoice? fromApi(Object? j) => _read(j, true);
 
   @override
   bool operator ==(Object other) => other is ChangerVoice && other.id == id && other.name == name;
@@ -127,15 +118,16 @@ class VoiceChanger extends ChangeNotifier {
   bool Function() isOn = VoiceChangerPlugin.isOn;
 
   /// The model: speech to speech in any language the recording is in.
-  static const model = 'eleven_multilingual_sts_v2';
+  static final _config = core.changerConfig();
+  static final model = _config.model;
 
   /// What comes back: MP3, which every app a message may be read in plays (ElevenLabs gives no AAC, which is what a
   /// recording here is; an iPhone does not play Ogg).
-  static const format = 'mp3_44100_64';
+  static final format = _config.format;
 
   /// The largest recording sent to be changed, and how long ElevenLabs is waited for.
-  static const most = 20 * 1024 * 1024;
-  static const patience = Duration(seconds: 90);
+  static final most = _config.most;
+  static final patience = Duration(seconds: _config.patience);
 
   String _key = '';
   ChangerVoice? _voice;
@@ -161,14 +153,16 @@ class VoiceChanger extends ChangeNotifier {
       final j = jsonDecode(_file.readAsStringSync());
       if (j is! Map) return;
       _key = j['key'] is String ? j['key'] as String : '';
-      _voice = ChangerVoice.fromJson(j['voice']);
-      _voices = [for (final v in (j['voices'] is List ? j['voices'] as List : const [])) ?ChangerVoice.fromJson(v)];
-      _clean = j['clean'] != false;
-      _paused = j['paused'] == true;
-      _live = j['live'] == true;
-      // On this device unless ElevenLabs was chosen: the default since 2026-11-21.
-      _way = j['way'] == 'elevenlabs' ? CallVoiceWay.elevenlabs : CallVoiceWay.device;
-      _effect = VoiceEffect.named(j['effect'] as String?) ?? VoiceEffect.deeper;
+      j.remove('key');
+      final saved = core.changerSaved(jsonEncode(j));
+      if (saved == null) return;
+      _voice = saved.voice == null ? null : ChangerVoice._of(saved.voice!);
+      _voices = saved.voices.map(ChangerVoice._of).toList();
+      _clean = saved.clean;
+      _paused = saved.paused;
+      _live = saved.live;
+      _way = CallVoiceWay.values.byName(saved.way);
+      _effect = VoiceEffect.values.byName(saved.effect);
     } catch (_) {
       // Nothing kept yet.
     }
@@ -263,16 +257,23 @@ class VoiceChanger extends ChangeNotifier {
 
   /// Everything a call's voice needs to be changed: nothing more for an effect made here; a key and a voice for
   /// ElevenLabs.
-  bool get callReady => way == CallVoiceWay.device || ready;
+  core.ChangerState _state(bool on) {
+    _load();
+    return core.changerState(
+      key: _key.isNotEmpty, voice: _voice != null, on: on, paused: _paused, live: _live, device: _way == CallVoiceWay.device,
+    );
+  }
+
+  bool get callReady => _state(false).callReady;
 
   /// A call's voice is changed live now.
-  bool get liveActive => isOn() && callReady && live && !(way == CallVoiceWay.elevenlabs && paused);
+  bool get liveActive => _state(isOn()).liveActive;
 
   /// Everything it needs is there.
-  bool get ready => hasKey && voice != null;
+  bool get ready => _state(false).ready;
 
   /// The next voice message is changed.
-  bool get active => isOn() && ready && !paused;
+  bool get active => _state(isOn()).active;
 
   /// The line under a recording while it is being made: null where the message goes as it is.
   String? get note => active ? 'Sent in ${_voice!.name}\'s voice, changed by ElevenLabs.' : null;
@@ -302,13 +303,13 @@ class VoiceChanger extends ChangeNotifier {
   Future<String?> setKey(String key) async {
     final k = key.trim();
     if (k.isEmpty) return 'Paste your ElevenLabs API key.';
-    if (k.length > 200 || k.contains(RegExp(r'\s'))) return 'That doesn\'t look like an API key.';
+    if (!core.changerKey(k)) return 'That doesn\'t look like an API key.';
     _load();
     try {
       final list = await _list(k);
       _key = k;
       _voices = list;
-      if (_voice == null || !list.any((v) => v.id == _voice!.id)) _voice = null;
+      if (!core.changerRetain(_voice?.id, [for (final v in list) v.id])) _voice = null;
       _save();
       notifyListeners();
       return null;
@@ -345,7 +346,7 @@ class VoiceChanger extends ChangeNotifier {
 
   // --- ElevenLabs ----------------------------------------------------------------------------------------------------
 
-  HttpClient _client() => HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  HttpClient _client() => HttpClient()..connectionTimeout = Duration(seconds: _config.connect);
 
   /// The voices of the account [key] opens, as ElevenLabs lists them. Throws a [VoiceChangerProblem] where it could
   /// not be read, or the account has none.
@@ -356,16 +357,17 @@ class VoiceChanger extends ChangeNotifier {
       final out = <ChangerVoice>[];
       String? next;
       // A few pages at most: an account with hundreds of voices shows its first three hundred.
-      for (var page = 0; page < 3; page++) {
-        final req = await client.getUrl(base.replace(path: '/v2/voices', queryParameters: {'page_size': '100', 'next_page_token': ?next}));
-        req.headers.set('xi-api-key', key);
-        final res = await req.close().timeout(const Duration(seconds: 30));
-        final body = await utf8.decodeStream(res).timeout(const Duration(seconds: 30));
+      for (var page = 0; ; page++) {
+        final req = await client.getUrl(base.replace(path: _config.path, queryParameters: {'page_size': _config.size, 'next_page_token': ?next}));
+        req.headers.set(_config.header, key);
+        final res = await req.close().timeout(Duration(seconds: _config.wait));
+        final body = await utf8.decodeStream(res).timeout(Duration(seconds: _config.wait));
         if (res.statusCode != 200) throw VoiceChangerProblem(_why(res.statusCode, body));
-        final j = jsonDecode(body);
-        if (j is! Map || j['voices'] is! List) throw const VoiceChangerProblem('ElevenLabs answered with something that isn\'t a list of voices.');
-        out.addAll([for (final v in j['voices'] as List) ?ChangerVoice.fromApi(v)]);
-        next = j['has_more'] == true && j['next_page_token'] is String ? j['next_page_token'] as String : null;
+        final result = core.changerPage(body, page);
+        if (result == null) throw const FormatException();
+        if (result.invalid) throw const VoiceChangerProblem('ElevenLabs answered with something that isn\'t a list of voices.');
+        out.addAll(result.voices.map(ChangerVoice._of));
+        next = result.next;
         if (next == null) break;
       }
       if (out.isEmpty) throw const VoiceChangerProblem('That account has no voices to choose from.');
@@ -396,32 +398,8 @@ class VoiceChanger extends ChangeNotifier {
     _busy(true);
     final client = _client();
     try {
-      // A multipart form written by hand: the model, the noise choice, then the recording as the `audio` file.
-      final boundary = 'ghost-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
-      final name = path.split(PlatformInfo.pathSeparator).last.split('/').last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      List<int> field(String n, String value) => utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="$n"\r\n\r\n$value\r\n');
-      final body = BytesBuilder(copy: false)
-        ..add(field('model_id', model))
-        ..add(field('remove_background_noise', _clean ? 'true' : 'false'))
-        ..add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="audio"; filename="$name"\r\nContent-Type: application/octet-stream\r\n\r\n'))
-        ..add(bytes)
-        ..add(utf8.encode('\r\n--$boundary--\r\n'));
-      final req = await client.postUrl(base.replace(path: '/v1/voice-changer/${v.id}', queryParameters: {'output_format': format}));
-      req.headers
-        ..set('xi-api-key', _key)
-        ..set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
-      final sent = body.takeBytes();
-      req.contentLength = sent.length;
-      req.add(sent);
-      final res = await req.close().timeout(patience);
-      final got = BytesBuilder(copy: false);
-      await for (final chunk in res.timeout(patience)) {
-        got.add(chunk);
-        if (got.length > most) throw const VoiceChangerProblem('ElevenLabs sent back more than a voice message.');
-      }
-      final back = got.takeBytes();
-      if (res.statusCode != 200) throw VoiceChangerProblem(_why(res.statusCode, utf8.decode(back, allowMalformed: true)));
-      if (back.length < 200) throw const VoiceChangerProblem('ElevenLabs sent back nothing to play.');
+      final name = path.split(PlatformInfo.pathSeparator).last.split('/').last;
+      final back = await _upload(client, v, bytes, name);
       final dot = path.lastIndexOf('.');
       final out = File('${dot > path.lastIndexOf(PlatformInfo.pathSeparator) ? path.substring(0, dot) : path}-changed.mp3');
       await out.writeAsBytes(back, flush: true);
@@ -439,7 +417,34 @@ class VoiceChanger extends ChangeNotifier {
   }
 
   /// The rate the changed voice of a live phrase comes back at ([convertPhrase]).
-  static const liveRate = 24000;
+  static final liveRate = _config.liveRate;
+
+  Future<Uint8List> _upload(HttpClient client, ChangerVoice voice, Uint8List bytes, String? name) async {
+    final form = core.changerForm(id: voice.id, file: name, clean: _clean, micros: DateTime.now().microsecondsSinceEpoch);
+    final wait = Duration(seconds: form.wait);
+    final req = await client.postUrl(base.replace(path: form.path, queryParameters: {'output_format': form.format}));
+    req.headers
+      ..set(_config.header, _key)
+      ..set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=${form.boundary}');
+    final head = utf8.encode(form.head), tail = utf8.encode(form.tail);
+    req.contentLength = head.length + bytes.length + tail.length;
+    req
+      ..add(head)
+      ..add(bytes)
+      ..add(tail);
+    final res = await req.close().timeout(wait);
+    final got = BytesBuilder(copy: false);
+    await for (final chunk in res.timeout(wait)) {
+      got.add(chunk);
+      if (got.length > most) {
+        throw VoiceChangerProblem(name == null ? 'ElevenLabs sent back more than a phrase.' : 'ElevenLabs sent back more than a voice message.');
+      }
+    }
+    final back = got.takeBytes();
+    if (res.statusCode != 200) throw VoiceChangerProblem(_why(res.statusCode, utf8.decode(back, allowMalformed: true)));
+    if (back.length < form.minimum) throw const VoiceChangerProblem('ElevenLabs sent back nothing to play.');
+    return back;
+  }
 
   /// One phrase said in a call ([wav]: what the microphone heard, as a WAV file's bytes) in the voice chosen: raw
   /// 16-bit mono at [liveRate] to play into the call. Throws a [VoiceChangerProblem] where it could not be done.
@@ -449,30 +454,7 @@ class VoiceChanger extends ChangeNotifier {
     if (_key.isEmpty || v == null) throw const VoiceChangerProblem('Choose a voice first, in Settings › Voice changer.');
     final client = _client();
     try {
-      final boundary = 'ghost-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
-      List<int> field(String n, String value) => utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="$n"\r\n\r\n$value\r\n');
-      final body = BytesBuilder(copy: false)
-        ..add(field('model_id', model))
-        ..add(field('remove_background_noise', 'false'))
-        ..add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="audio"; filename="phrase.wav"\r\nContent-Type: audio/wav\r\n\r\n'))
-        ..add(wav)
-        ..add(utf8.encode('\r\n--$boundary--\r\n'));
-      final req = await client.postUrl(base.replace(path: '/v1/voice-changer/${v.id}', queryParameters: {'output_format': 'pcm_$liveRate'}));
-      req.headers
-        ..set('xi-api-key', _key)
-        ..set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
-      final sent = body.takeBytes();
-      req.contentLength = sent.length;
-      req.add(sent);
-      final res = await req.close().timeout(const Duration(seconds: 20));
-      final got = BytesBuilder(copy: false);
-      await for (final chunk in res.timeout(const Duration(seconds: 20))) {
-        got.add(chunk);
-        if (got.length > most) throw const VoiceChangerProblem('ElevenLabs sent back more than a phrase.');
-      }
-      final back = got.takeBytes();
-      if (res.statusCode != 200) throw VoiceChangerProblem(_why(res.statusCode, utf8.decode(back, allowMalformed: true)));
-      return back;
+      return await _upload(client, v, wav, null);
     } on VoiceChangerProblem {
       rethrow;
     } on TimeoutException {
@@ -506,24 +488,14 @@ class VoiceChanger extends ChangeNotifier {
 
   /// ElevenLabs' refusal in words: its own where it gave some that are short and plain.
   static String _why(int status, String body) {
-    String? said, kind;
-    try {
-      final j = jsonDecode(body);
-      final d = j is Map ? j['detail'] : null;
-      if (d is Map) {
-        said = d['message'] is String ? d['message'] as String : null;
-        kind = d['status'] is String ? d['status'] as String : null;
-      } else if (d is String) {
-        said = d;
-      }
-    } catch (_) {}
-    // By what it says first: ElevenLabs answers 401 for a plan that has run out as it does for a bad key.
-    if (kind == 'quota_exceeded') return 'Your ElevenLabs plan has nothing left this month for a recording this long.';
-    if (kind == 'voice_not_found') return 'That voice isn\'t in your ElevenLabs account any more. Choose another.';
-    if (status == 401 || kind == 'invalid_api_key') return 'ElevenLabs didn\'t accept that key. Check it, and that it may use Voice Changer and read voices.';
-    if (status == 404) return 'That voice isn\'t in your ElevenLabs account any more. Choose another.';
-    if (status == 429) return 'ElevenLabs is busy or you\'ve asked too often. Try again in a moment.';
-    if (said != null && said.length <= 160) return 'ElevenLabs: $said';
-    return 'ElevenLabs couldn\'t do it (error $status).';
+    final failure = core.changerFailure(status, body);
+    return switch (failure.kind) {
+      core.ChangerIssue.quota => 'Your ElevenLabs plan has nothing left this month for a recording this long.',
+      core.ChangerIssue.missing => 'That voice isn\'t in your ElevenLabs account any more. Choose another.',
+      core.ChangerIssue.key => 'ElevenLabs didn\'t accept that key. Check it, and that it may use Voice Changer and read voices.',
+      core.ChangerIssue.busy => 'ElevenLabs is busy or you\'ve asked too often. Try again in a moment.',
+      core.ChangerIssue.message => 'ElevenLabs: ${failure.message}',
+      core.ChangerIssue.other => 'ElevenLabs couldn\'t do it (error $status).',
+    };
   }
 }

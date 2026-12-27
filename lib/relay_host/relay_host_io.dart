@@ -27,7 +27,6 @@ import '../net/p2p/node.dart';
 import '../net/p2p/p2p.dart';
 import '../platform_info.dart';
 import '../sms.dart';
-import 'address.dart';
 import 'direct_link.dart' show DirectFrames, CircleBridge;
 import 'handover.dart';
 import 'pass_policy.dart';
@@ -70,16 +69,22 @@ class _HostedFilesConfig extends FilesConfig {
   _HostedFilesConfig(int budget, this.otherBytes)
       : super(maxFile: hostingAvailable(total: budget, used: 0, other: 0, ceiling: const FilesConfig().maxFile), spaceQuota: budget, total: budget, roomy: const {});
 
-  final int Function() otherBytes;
+  final (int, int) Function() otherBytes;
   @override
-  int get total => hostingAvailable(total: super.total, used: otherBytes(), other: 0, ceiling: null);
+  int get total {
+    final (circles, public) = otherBytes();
+    return hostingAvailable(total: super.total, used: circles, other: public);
+  }
 }
 
 class _HostedPublicStore extends PublicStore {
   _HostedPublicStore({required super.capacity, super.dir, required this.available});
-  final int Function() available;
+  final (int, int, int) Function() available;
   @override
-  int get capacity => hostingAvailable(total: available(), used: 0, other: 0, ceiling: super.capacity);
+  int get capacity {
+    final (budget, files, circles) = available();
+    return hostingAvailable(total: budget, used: files, other: circles, ceiling: super.capacity);
+  }
 }
 
 /// Chunks arrive over the outgoing federation link, outside the LAN door.
@@ -97,10 +102,13 @@ class _HostedCircleStore extends CircleStore {
     if (room is! String || !keys.contains(room)) return {'t': 'chunk-ans', 'id': frame['id'], 'a': 'gone'};
     final result = await super.answerAsync(frame, live: live);
     final down = frame['bytes'] ?? frame['frame'], up = result?['bytes'];
-    final received = down is String ? down.length : 0, sent = up is String ? up.length : 0;
-    if (received + sent > 0) {
-      traffic.countFor(room, up: sent, down: received);
-      traffic.kind(frame['t'] == 'history-put' ? TrafficKind.history : TrafficKind.files, received + sent);
+    final charge = hostingChunkCharge(
+      op: frame['t'] is String ? frame['t'] as String : null,
+      received: down is String ? down.length : 0, sent: up is String ? up.length : 0,
+    );
+    if (charge != null) {
+      traffic.countFor(room, up: charge.sent, down: charge.received);
+      traffic.kind(charge.history ? TrafficKind.history : TrafficKind.files, charge.total);
     }
     return result;
   }
@@ -227,20 +235,26 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   /// The other side runs it now, as the person chose ([handover]): not a problem, so not [HostState.failed].
   @override
-  bool get handedAway => _handedAway;
-  bool _handedAway = false;
+  bool get handedAway => _life.elsewhere;
 
   @override
-  bool get otherSideRuns => _handedAway && _otherRuns;
-  bool _otherRuns = false;
+  bool get otherSideRuns => _life.elsewhere && _life.otherRuns;
 
-  /// Whether Uplink Relay holds the lock now, noted at each look while it has the relay.
-  Future<void> _lookAtRunner(RelayHandover seat) async {
-    final runs = await seat.runner() == seat.side.other;
-    if (runs != _otherRuns) {
-      _otherRuns = runs;
-      notifyListeners();
+  late HostLifecycle _life = hostingInitial();
+
+  HostTransition _advance(HostSignal signal, {bool? home, bool? runner, bool? online, bool? away, bool missingPass = false, bool enabled = false}) {
+    final step = hostingAdvance(_life, (
+      signal: signal, home: home, runner: runner, online: online, away: away,
+      seat: handover != null, missingPass: missingPass, phone: phone,
+      enabled: enabled, running: _hub != null, starting: _starting != null, wifiOnly: _limits?.wifiOnly,
+    ));
+    _life = step.state;
+    if (step.event case final event?) _log(RelayEvent.values.byName(event));
+    if (step.delay case final ms? when step.action != HostingAction.pauseLater) {
+      _lookAgain(Duration(milliseconds: ms));
     }
+    if (step.notify) notifyListeners();
+    return step;
   }
 
   static final _timings = hostingTimings();
@@ -321,7 +335,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   static Future<List<String>> lanAddresses() async {
     try {
       final all = await NetworkInterface.list(includeLoopback: false, type: InternetAddressType.IPv4);
-      return [for (final i in all) for (final a in i.addresses) if (lanAddressOk(i.name, a)) a.address].take(_bounds.addresses).toList();
+      return hostingInterfaces([
+        for (final i in all) for (final a in i.addresses) (name: i.name, address: a.address, bytes: a.rawAddress),
+      ]);
     } catch (_) {
       return const [];
     }
@@ -342,7 +358,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   HttpServer? _server;
   LanDoor? _lanDoor;
   Future<void>? _starting;
-  HostState _state = HostState.off;
+  HostState get _state => HostState.values.byName(_life.phase.name);
   String? _problem, _lanProblem;
   String? _pass;
   List<String> _lanUrls = const [];
@@ -353,8 +369,12 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   final Set<_DirectSocket> _directSockets = {};
   final Set<_MemoryPair> _pairs = {};
 
+  HostAccess _access([RelaySide? home]) => hostingAccess(
+    power: _read(onKey), configured: _limits != null, phone: phone, side: handover?.side.name, home: home?.name,
+  );
+
   @override
-  bool get on => hostingEnabled(HostSetting.power, _read(onKey));
+  bool get on => _access().enabled;
   @override
   HostState get state => _state;
   @override
@@ -407,7 +427,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   /// made with Direct on, but its route starts only with someone to reach: a relay with no friends of its keeper's
   /// still takes joiners; found in the fourth review, 2026-11-23).
   HostingRoutes _routes(P2p? p2p) => hostingRoutes((
-    quick: _quick, lan: lan, inUse: inUse, shared: _sharePublic, public: _limits?.public == true, handedAway: handedAway,
+    quick: _quick, lan: _read(lanKey), live: _fed?.id, saved: _read(idKey), current: _hubUrl(),
+    shared: _sharePublic, public: _limits?.public == true, handedAway: handedAway,
     directWhenDown: _limits?.directWhenDown == true, built: p2p != null, directOn: p2p?.on == true, routeOn: p2p != null && !p2p.on && _routesDirect(),
   ));
 
@@ -468,20 +489,17 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   }
 
   @override
-  String? get ownUrl {
-    final id = relayId;
-    return id == null ? null : '${GhostRelayAddress(relay: id, via: canonicalVia)}';
-  }
+  String? get ownUrl => _published().own;
 
-  /// [via] as hubs' addresses are compared.
-  String get canonicalVia => relayCanonical(via) ?? via;
+  HostPublication _published({String? node, String? current}) => hostingPublication((
+    live: _fed?.id, saved: _read(idKey), via: _read(viaKey), fallback: _defaultVia,
+    node: node, up: _state == HostState.up, current: current,
+  ));
+
+  String get canonicalVia => _published().canonical;
 
   @override
-  String? get directUrl {
-    final id = relayId, node = _directNode;
-    if (id == null || node == null || _state != HostState.up) return null;
-    return '${GhostRelayAddress(relay: id, node: node, via: canonicalVia)}';
-  }
+  String? get directUrl => _published(node: _directNode).direct;
 
   String? get _directNode {
     final p2p = _direct;
@@ -494,10 +512,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   }
 
   @override
-  bool isMine(String url) {
-    final id = relayId;
-    return id != null && GhostRelayAddress.parse(url)?.relay == id;
-  }
+  bool isMine(String url) => _published(current: url).mine;
 
   @override
   bool get inUse => isMine(_hubUrl());
@@ -534,18 +549,21 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     try {
       final home = await seat.home() == seat.side;
       if (!home) {
-        _handedAway = true;
-        _lookAgain();
-        await _lookAtRunner(seat);
+        _advance(HostSignal.moved, home: home);
+        _advance(HostSignal.runner, runner: await seat.runner() == seat.side.other);
       }
-      final at = !home && _hub == null && _starting == null ? await seat.homeAt() : 0;
-      var step = hostingMove((
-        home: home, running: _hub != null, starting: _starting != null, away: _handedAway, holding: seat.holding,
+      HostMove move(int? at) => hostingMove((
+        home: home, running: _hub != null, starting: _starting != null, away: handedAway, holding: seat.holding,
         used: _read(idKey).isNotEmpty, at: at, sent: _read(givenKey),
       ));
+      var step = move(null);
+      int? at;
+      if (step == HostMove.readTime) {
+        at = await seat.homeAt();
+        step = move(at);
+      }
       if (step == HostMove.takeBack) {
-        _handedAway = false;
-        notifyListeners();
+        _advance(HostSignal.returnHome);
         step = hostingResumed(enabled: on, running: _hub != null, holding: seat.holding);
       }
       switch (step) {
@@ -568,13 +586,14 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
             await _stop();
             await _start();
           }
+        case HostMove.readTime:
         case HostMove.takeBack:
         case HostMove.wait:
           return;
       }
     } catch (_) {
       await _stop();
-      _state = HostState.failed;
+      _advance(HostSignal.failed);
       _problem = 'Relay transfer failed. Restore the pass phrase and check storage permissions, then retry.';
       notifyListeners();
     } finally {
@@ -589,7 +608,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   Timer? _awayLook;
 
   HostProbe _probe([bool? transfer]) => hostingProbe(
-    away: _handedAway, enabled: on, failed: _state == HostState.failed, seat: handover != null, transfer: transfer,
+    away: handedAway, enabled: on, failed: _state == HostState.failed, seat: handover != null, transfer: transfer,
   );
 
   void _lookAgain([Duration? after]) {
@@ -626,8 +645,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   }
 
   Future<bool> _takeHanded(RelayHandover seat) async {
-    final handed = await seat.receive(commit: (h) async {
-      final choices = {for (final k in movedKeys) if (h.settings.containsKey(k)) k: h.settings[k]!};
+    final handed = await seat.receive(choicesOnly: true, commit: (h) async {
+      final choices = h.settings;
       if (commitChoices != null) {
         await commitChoices!(choices);
       } else {
@@ -644,7 +663,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   }
 
   Future<void> _startNow() async {
-    _state = HostState.starting;
+    _advance(HostSignal.begin);
     _problem = null;
     notifyListeners();
     try {
@@ -652,16 +671,13 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       if (dir != null) await dir.create(recursive: true);
       final seat = handover;
       if (seat != null) {
-        if (await seat.home() != seat.side) {
-          // The person chose the other side: it runs it, or will once it is opened.
-          _handedAway = true;
-          _lookAgain();
-          _state = HostState.off;
+        final plan = _advance(HostSignal.seat, home: await seat.home() == seat.side);
+        final wait = plan.wait;
+        if (wait == null) {
           notifyListeners();
           return;
         }
-        _handedAway = false;
-        if (!await seat.takeWithin(handoverWait)) {
+        if (!await seat.takeWithin(Duration(milliseconds: wait))) {
           throw _StillThere(seat.side.other);
         }
         await _takeHanded(seat);
@@ -670,16 +686,14 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       final limits = _limits;
       // Check before the first outbound dial as well as while running.
       final plan = hostingStartPlan(limits: limits?.record, folder: dir?.path, phone: phone);
-      if (plan.watch && (await _addresses()).isEmpty) {
-        if (!_offNetwork) _log(RelayEvent.offNetwork);
-        _offNetwork = true;
+      final check = _advance(HostSignal.address, online: plan.watch ? (await _addresses()).isNotEmpty : null);
+      if (check.action == HostingAction.pause) {
         _watchNetwork();
         await handover?.release();
-        _state = HostState.off;
+        _advance(HostSignal.stop);
         notifyListeners();
         return;
       }
-      _offNetwork = false;
       // A circle relay keeps its history and files on the drive its host chose, its own folder unless another.
       final data = plan.data == null ? null : Directory(plan.data!);
       if (data != null) await data.create(recursive: true);
@@ -742,9 +756,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
           traffic: traffic!,
           dir: Directory('${data.path}${PlatformInfo.pathSeparator}circles'),
           disk: () => hostingAvailable(total: plan.files!, used: files?.used ?? 0, other: fed.publicStore?.used ?? 0, ceiling: null),
-          circles: () => _quick ? fed.ownGrantRooms.where(circlesChosen.contains) : fed.ownGrantRooms,
+          circles: () => hostingGrantRooms(rooms: fed.ownGrantRooms.toList(), quick: _quick, chosen: _read(circlesKey)),
           keepGranted: hub.keepGranted,
-          diskOk: () => !traffic.diskLow && !traffic.capped && !hub.persistenceDegraded,
+          diskOk: () => hostingAccepting(low: traffic.diskLow, capped: traffic.capped, degraded: hub.persistenceDegraded),
           shares: () => _limits?.shares ?? const {},
           public: () => _sharePublic,
         );
@@ -756,7 +770,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         fed.publicStore = _HostedPublicStore(
           capacity: capacity,
           dir: dir == null ? null : Directory('${dir.path}/public'),
-          available: () => (plan.files ?? capacity) - (files?.used ?? 0) - (fed.circleStore?.used ?? 0),
+          available: () => (plan.files ?? capacity, files?.used ?? 0, fed.circleStore?.used ?? 0),
         );
       }
       _sharePublic = share;
@@ -764,7 +778,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       if (data != null) {
         files = Files(
           dir: Directory('${data.path}${PlatformInfo.pathSeparator}files'),
-          config: _HostedFilesConfig(plan.files!, () => (fed.circleStore?.used ?? 0) + (fed.publicStore?.used ?? 0)),
+          config: _HostedFilesConfig(plan.files!, () => (fed.circleStore?.used ?? 0, fed.publicStore?.used ?? 0)),
           traffic: traffic,
         );
         await files.start();
@@ -776,18 +790,16 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       _files = files;
       _traffic = traffic;
       _since = DateTime.now();
-      _log(RelayEvent.started);
+      _advance(HostSignal.started);
       if (plan.watch) _watchNetwork();
       if (_read(idKey) != fed.id) _write(idKey, fed.id);
-      _state = HostState.up;
+      _advance(HostSignal.published);
       if (lan) await _openLan();
       _openDirect();
       _watch();
     } catch (e) {
       await _teardown();
-      _state = HostState.failed;
-      final retry = hostingRetryAfter(handover != null, e is StateError && e.message == RelayPassPolicy.unavailable);
-      if (retry != null) _lookAgain(Duration(milliseconds: retry));
+      _advance(HostSignal.failed, missingPass: e is StateError && e.message == RelayPassPolicy.unavailable);
       _problem = 'It couldn\'t start: ${'$e'.split('\n').first}';
     }
     notifyListeners();
@@ -806,9 +818,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     _away = null;
     final starting = _starting;
     if (starting != null) await starting;
-    if (_hub != null) _log(RelayEvent.paused);
+    _advance(HostSignal.stopping);
     await _teardown();
-    _state = HostState.off;
+    _advance(HostSignal.stop);
     _problem = null;
     _lanProblem = null;
     notifyListeners();
@@ -861,11 +873,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       _lanDoor = door;
       server.listen((r) => unawaited(_door(r).catchError((Object _) {})), onError: (Object _) {});
       final found = await _addresses();
-      _doorAt = found.toSet();
-      _lanUrls = [for (final a in found) relayLocalHub(a, server.port)];
-      for (final url in _lanUrls) {
-        hub.names.add(linkHost(url));
-      }
+      _advertise(hub, server, found);
       _lanProblem = null;
     } catch (e) {
       final taken = hostingPortTaken(e is SocketException ? e.osError?.errorCode : null);
@@ -1000,17 +1008,15 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   String? _circleTarget(String room, String target) {
     final node = _directNode;
-    final enabled = hostingCanForward(
+    final circles = Circles.instance.all.toList();
+    final index = hostingForwardIndex((
       open: _channelOpen, running: _hub != null, on: _direct?.on == true,
       helpersOnly: _direct?.helpersOnly ?? true, directWhenDown: limits?.directWhenDown == true,
-    );
-    if (!enabled || node == null) return null;
-    for (final c in Circles.instance.all) {
-      if (roomHashOf(c.room) != room) continue;
-      return hostingTarget(enabled: enabled, selected: circlesChosen.contains(room), own: relayId, node: node, target: target,
-        grants: [for (final g in Circles.instance.relaysOf(c)) (relay: g.relay, direct: g.direct)]);
-    }
-    return null;
+      room: room, names: [for (final c in circles) c.room], chosen: _read(circlesKey), node: node,
+    ));
+    if (index == null) return null;
+    return hostingTarget(own: relayId, node: node, target: target,
+      grants: [for (final g in Circles.instance.relaysOf(circles[index])) (relay: g.relay, direct: g.direct)]);
   }
 
   void _takeHop(P2pStream s, P2p p2p) {
@@ -1108,15 +1114,16 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     if (hub == null || server == null) return;
     final found = await _addresses();
     if (!identical(hub, _hub) || !identical(server, _server)) return;
-    final urls = [for (final a in found) relayLocalHub(a, server.port)];
-    if (listEquals(urls, _lanUrls)) return;
+    _advertise(hub, server, found, refresh: true);
+  }
+
+  void _advertise(Hub hub, HttpServer server, List<String> found, {bool refresh = false}) {
+    final plan = hostingAddresses(found: found, port: server.port, before: refresh ? _lanUrls : null);
+    if (plan == null) return;
     _doorAt = found.toSet();
-    _lanUrls = urls;
-    // A sign-in bound to a new address is taken there; the old ones stay names of its, which nobody else is reached by.
-    for (final url in urls) {
-      hub.names.add(linkHost(url));
-    }
-    _notifyIfChanged();
+    _lanUrls = plan.urls;
+    hub.names.addAll(plan.names);
+    if (refresh) _notifyIfChanged();
   }
 
   void _notifyIfChanged() {
@@ -1158,7 +1165,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
           }
           await _edit(HostSetting.savedPass);
         case HostEffect.fail:
-          _state = HostState.failed;
+          _advance(HostSignal.failed);
           _problem = RelayPassPolicy.unavailable;
         case HostEffect.passChanged:
           if (inUse) _passChanged();
@@ -1194,16 +1201,15 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   @override
   void appAway(bool away) {
     if (!phone) return;
-    _background = away;
     _away?.cancel();
     _away = null;
-    final step = hostingBackground(away: away, running: _hub != null, starting: _starting != null, on: on);
-    if (step == HostingAction.pauseLater) {
-      _away = _timer(awayFor, () {
+    final step = _advance(HostSignal.away, away: away, enabled: on);
+    if (step.action == HostingAction.pauseLater) {
+      _away = _timer(Duration(milliseconds: step.delay!), () {
         _away = null;
         unawaited(_stop());
       });
-    } else if (step == HostingAction.start) {
+    } else if (step.action == HostingAction.start) {
       unawaited(_start());
     }
   }
@@ -1214,7 +1220,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     // Its pass phrase is the person's: forgotten with them. Its folder stays, as when it is switched off.
     _pass = null;
     try {
-      if (handover == null || await handover!.home() == handover!.side) {
+      final seat = handover;
+      final home = seat == null ? null : await seat.home();
+      if (_access(home).clearShared) {
         await _savePass('');
       } else {
         await _secretKeep(passKey, '');
@@ -1247,7 +1255,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   HostLimits? get limits => _limits;
 
   @override
-  bool get setUp => _limits != null || on;
+  bool get setUp => _access().setUp;
 
   @override
   ValueListenable<RelayStats> get stats => _stats;
@@ -1277,7 +1285,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     notifyListeners();
   }
 
-  bool get _quick => _read(_quickKey) == 'on';
+  String get _quick => _read(_quickKey);
 
   @override
   bool get circlesOnly => _routes(null).circlesOnly;
@@ -1285,12 +1293,25 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   @override
   Future<String?> prepareForCircles() async {
     await _loadLimits();
-    final dir = _limits == null && !handedAway ? await _folder() : null;
-    final unreadable = dir != null && relayLimitsFile(dir).existsSync() && _limits == null;
-    final own = _limits == null && !handedAway && !unreadable ? (await drives()).where((d) => d.own).firstOrNull : null;
-    final plan = hostingPrepare(configured: _limits != null, elsewhere: handedAway, unreadable: unreadable,
-      free: own?.free, total: own?.total ?? 0, fresh: !on && relayId == null);
-    switch (plan) {
+    bool? file;
+    List<HostCapacity>? volumes;
+    HostSetupPlan setup() => hostingPrepare((
+      configured: _limits != null, elsewhere: handedAway, file: file, drives: volumes, enabled: on, id: relayId, phone: phone,
+    ));
+    var plan = setup();
+    if (plan.stage == HostPreparation.inspectFile) {
+      final dir = await _folder();
+      file = dir != null && relayLimitsFile(dir).existsSync();
+      plan = setup();
+    }
+    if (plan.stage == HostPreparation.inspectDrive) {
+      volumes = [for (final d in await drives()) (own: d.own, free: d.free, total: d.total)];
+      plan = setup();
+    }
+    switch (plan.stage) {
+      case HostPreparation.inspectFile:
+      case HostPreparation.inspectDrive:
+        throw StateError('Relay setup requested an already completed probe.');
       case HostPreparation.configured:
         return null;
       case HostPreparation.elsewhere:
@@ -1303,12 +1324,11 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       case HostPreparation.existing:
         break;
     }
-    final fresh = plan == HostPreparation.fresh;
-    final problem = await setLimits(HostLimits.quick.copyWith(wifiOnly: phone));
-    if (problem == null && fresh) {
-      _write(_quickKey, 'on');
-      _write(lanKey, 'off');
-      _write(placeKey, 'off');
+    final problem = await setLimits(HostLimits.fromRecord(plan.limits!));
+    if (problem == null) {
+      for (final choice in plan.choices) {
+        _write(choice.key, choice.value);
+      }
     }
     return problem;
   }
@@ -1316,7 +1336,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   // --- Uplink Relay ---------------------------------------------------------------------------------------------------
 
   @override
-  bool get mayHandOver => handover != null && handover!.side == RelaySide.app && !phone;
+  bool get mayHandOver => _access().mayHandOver;
 
   @override
   Future<void> runIn({required bool uplinkRelay}) async {
@@ -1380,8 +1400,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   Future<String?> setLimits(HostLimits limits) async {
     await _loadLimits();
     final was = _limits;
-    HostAdjustment adjustment() => hostingAdjust(before: was?.record, after: limits.record, running: _hub != null, metered: _traffic != null, quick: _quick);
-    if (adjustment() == HostAdjustment.same) return null;
+    HostLimitsChange adjustment() => hostingAdjust(before: was?.record, after: limits.record, running: _hub != null, metered: _traffic != null, quick: _quick);
+    if (adjustment().change == HostAdjustment.same) return null;
     try {
       final dir = await _folder();
       if (dir != null) {
@@ -1393,11 +1413,12 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       return 'Its limits couldn\'t be kept: ${'$e'.split('\n').first}';
     }
     _limits = limits;
-    if (was != null) _log(RelayEvent.limitsChanged);
+    final plan = adjustment();
+    if (plan.event case final event?) _log(RelayEvent.values.byName(event));
     // Rates, the month's cap and its day change in place; the disk and the drive are the hub's and Files' own from their
     // start, so a running relay starts again with them (and one running with no limits at all, to take them).
     final traffic = _traffic;
-    final change = adjustment();
+    final change = plan.change;
     if (change == HostAdjustment.restart) {
       await _stop();
       await _start();
@@ -1459,15 +1480,16 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   }
 
   // What happened lately ([activity]): kept with the app's choices, the newest first.
+  String? _activityText;
   List<RelayActivity>? _activity;
-
+  String get _savedActivity => _activityText ??= _read(activityKey);
   @override
-  List<RelayActivity> get activity => _activity ??= RelayActivity.readAll(_read(activityKey));
+  List<RelayActivity> get activity => _activity ??= RelayActivity.readAll(_savedActivity);
 
   void _log(RelayEvent e, [String? circle]) {
-    final all = [RelayActivity(DateTime.now(), e, circle), ...activity];
-    final saved = RelayActivity.writeAll(all);
-    _activity = RelayActivity.readAll(saved);
+    final saved = hostingAppendActivity(_savedActivity, (at: DateTime.now().millisecondsSinceEpoch, event: e.name, circle: circle));
+    _activityText = saved;
+    _activity = null;
     _write(activityKey, saved);
   }
 
@@ -1478,8 +1500,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   void chooseCircle(String room, bool on, {required String name}) {
     final saved = hostingSelect(raw: _read(circlesKey), room: room, on: on);
     if (saved == null) return;
-    _write(circlesKey, saved);
-    _log(on ? RelayEvent.circleOn : RelayEvent.circleOff, name);
+    _write(circlesKey, saved.value);
+    _log(RelayEvent.values.byName(saved.event), name);
     notifyListeners();
   }
 
@@ -1500,7 +1522,6 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   // Only on Wi-Fi or Ethernet (always, on a phone): with no address on a local network it pauses, and starts again
   // once it has one, while it is still switched on.
   Timer? _netWatch;
-  bool _offNetwork = false, _background = false;
 
   void _watchNetwork() {
     _netWatch ??= Timer.periodic(addressesEvery, (_) => unawaited(_lookAtNetwork()));
@@ -1508,26 +1529,18 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   Future<void> _lookAtNetwork() async {
     final l = _limits;
-    HostingAction probe(bool? online) => hostingNetwork((
-      configured: l != null, phone: phone, wifiOnly: l?.wifiOnly ?? false, on: on, background: _background,
-      running: _hub != null, away: _offNetwork, online: online,
-    ));
+    HostingAction probe(bool? online) => _advance(HostSignal.network, online: online, enabled: on).action;
     if (probe(null) == HostingAction.stopWatching) {
       _netWatch?.cancel();
       _netWatch = null;
-      _offNetwork = false;
       return;
     }
     final found = await _addresses();
     if (_netWatch == null || _limits != l) return;
     final next = probe(found.isNotEmpty);
     if (next == HostingAction.pause) {
-      _offNetwork = true;
-      _log(RelayEvent.offNetwork);
       await _stop();
     } else if (next == HostingAction.start) {
-      _offNetwork = false;
-      _log(RelayEvent.backOnNetwork);
       await _start();
     }
   }
@@ -1555,10 +1568,13 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     if (_stats.watched) unawaited(traffic.lookIfOld());
     final u = traffic.usage, l = traffic.limits, k = traffic.kinds, d = traffic.drive;
     final next = (capped: traffic.capped, low: traffic.diskLow, month: u.month);
-    for (final event in hostingActions(_counters, next)) {
+    final readings = hostingReadings(before: _counters, after: next, rooms: [
+      for (final e in u.byRoom.entries) (key: e.key, disk: e.value.disk, up: e.value.up, down: e.value.down),
+    ]);
+    for (final event in readings.events) {
       _log(RelayEvent.values.byName(event));
     }
-    _counters = next;
+    _counters = readings.counters;
     final (up, down) = traffic.rate;
     _stats.value = RelayStats(
       up: up,
@@ -1580,8 +1596,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       filesBytes: kept.total,
       heldBytes: hub.heldNow,
       oldestKept: hub.oldestKept,
-      diskByRoom: {for (final e in u.byRoom.entries) if (e.value.disk > 0) e.key: e.value.disk},
-      trafficByRoom: {for (final e in u.byRoom.entries) if (e.value.up + e.value.down > 0) e.key: e.value.up + e.value.down},
+      diskByRoom: {for (final e in readings.disk) e.key: e.bytes},
+      trafficByRoom: {for (final e in readings.traffic) e.key: e.bytes},
       hopsNow: traffic.hopsNow,
       hopsAll: traffic.hopsAll,
       driveFree: d?.free,
@@ -1728,8 +1744,8 @@ class _DirectSocket implements HubSocket {
   @override
   void add(Object data) {
     if (_closed) return;
-    final frame = DirectFrames.encode(data);
-    if (hostingEnqueue(waiting: 0, size: frame.length, limit: P2pNode.maxFrame) == null) return;
+    final frame = DirectFrames.outbound(data);
+    if (frame == null) return;
     if (!_hold.queued(frame.length)) return;
     _out.add(frame);
     unawaited(_send());

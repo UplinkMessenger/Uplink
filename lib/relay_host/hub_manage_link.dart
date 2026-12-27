@@ -25,16 +25,18 @@ const relayDefaultVia = 'wss://deepspaceshipping.co/hub';
 
 /// The official relay to ask a relay through, by what was typed to pair with it: the one its link names; where only
 /// its name and code were typed, the one relays dial unless told another.
-String? pairingVia(String typed) => RelayPairing.viaOf(typed) ?? (RelayPairing.parse(typed) != null ? relayDefaultVia : null);
+String? pairingVia(String typed) => hostingPairRoute(typed, relayDefaultVia).via;
 
 class HubManageLink implements RelayManageLink {
   HubManageLink({
     HubCarrier? Function()? own,
     NetSigner? Function()? signer,
-    this.wait = const Duration(seconds: 20),
-    this.connectWait = const Duration(seconds: 10),
+    Duration? wait,
+    Duration? connectWait,
     @visibleForTesting HubCarrier Function(String url, NetSigner signer)? makeHub,
-  })  : _own = own ?? (() => Net.instance.hub),
+  })  : wait = wait ?? Duration(milliseconds: _times.wait),
+        connectWait = connectWait ?? Duration(milliseconds: _times.connect),
+        _own = own ?? (() => Net.instance.hub),
         _signer = signer ?? (() => Net.instance.hub?.signer),
         _makeHub = makeHub ?? ((url, signer) => HubCarrier(url: url, signer: signer, core: Net.instance.hub?.core));
 
@@ -48,7 +50,8 @@ class HubManageLink implements RelayManageLink {
   final Map<String, HubCarrier> _others = {};
   final Map<String, int> _active = {};
   final Map<String, Timer> _idle = {};
-  static const idle = Duration(minutes: 2);
+  static final _times = ManageOp.rules.times;
+  static final idle = Duration(milliseconds: _times.idle);
 
   /// How many extra relay connections are currently held open, for tests.
   @visibleForTesting
@@ -59,10 +62,11 @@ class HubManageLink implements RelayManageLink {
 
   @override
   Future<({String relay, String label})> pair(String code) async {
-    final p = RelayPairing.parse(code);
+    final route = hostingPairRoute(code, relayDefaultVia);
+    final p = route.pair;
     if (p == null) throw const RelayManageError(badCode);
-    final a = await _ask(p.$1, ManageOp.pair, {'code': p.$2, 'name': 'Uplink'}, pairingVia(code) ?? '');
-    if (a.ok) return (relay: p.$1, label: 'Relay ${p.$1.substring(0, 6)}');
+    final a = await _ask(p.relay, ManageOp.pair, {'code': p.code, 'name': 'Uplink'}, route.via!);
+    if (a.ok) return (relay: p.relay, label: 'Relay ${p.relay.substring(0, 6)}');
     throw RelayManageError(a.err);
   }
 
@@ -70,8 +74,6 @@ class HubManageLink implements RelayManageLink {
   Future<Map<String, Object?>> manage(String relay, String op, [Map<String, Object?> body = const {}, String via = '']) async {
     final a = await _ask(relay, op, body, via);
     if (a.ok) return a.body;
-    // What the screens read as a problem with the limits given, not as the relay out of reach.
-    if (op == ManageOp.setLimits) return {'problem': a.err};
     throw RelayManageError(a.err);
   }
 
@@ -86,21 +88,24 @@ class HubManageLink implements RelayManageLink {
     try {
       final req = await ManageRequest.makeSigned(signer.sign, id: signer.id, publicKey: signer.publicKey, relay: relay, op: op, body: body);
       final n = req['n'] as String;
-      final done = Completer<String>();
+      final done = Completer<HostResponse>();
       sub = hub.handles.listen((m) {
-        if (done.isCompleted || m['dir'] != 'relay-manage') return;
-        final text = jsonEncode(m);
-        if (hostingMatched(text: text, relay: relay, nonce: n)) done.complete(text);
+        if (done.isCompleted || m['dir'] != ManageOp.rules.direction) return;
+        final HostResponse? answer;
+        try {
+          answer = hostingAnswered(text: jsonEncode(m), relay: relay, nonce: n, op: op, unreached: RemoteRelay.unreached);
+        } on JsonUnsupportedObjectError {
+          return;
+        }
+        if (answer != null) done.complete(answer);
       });
       final frame = hostingEnvelope(relay, jsonEncode(req))!;
       if (!hub.sayHandles(jsonDecode(frame) as Map<String, dynamic>)) throw const RelayManageError(RemoteRelay.unreached);
-      final text = await done.future.timeout(wait, onTimeout: () => throw const RelayManageError(RemoteRelay.unreached));
-      final response = hostingResponse(text: text, relay: relay, nonce: n);
-      if (response == null) throw const RelayManageError(RemoteRelay.unreached);
+      final response = await done.future.timeout(wait, onTimeout: () => throw const RelayManageError(RemoteRelay.unreached));
       return (ok: response.ok, body: jsonDecode(response.body) as Map<String, Object?>, err: response.error ?? RemoteRelay.unreached);
     } finally {
       await sub?.cancel();
-      if (otherKey != null) _releaseOther(otherKey);
+      if (otherKey != null) _change(otherKey, hub, HostLeaseEvent.release);
     }
   }
 
@@ -113,19 +118,19 @@ class HubManageLink implements RelayManageLink {
     }
     _idle.remove(key)?.cancel();
     final hub = _others[key] ??= _makeHub(via, signer);
-    _active[key] = (_active[key] ?? 0) + 1;
+    _change(key, hub, HostLeaseEvent.acquire);
     try {
       if (hub.state.value != CarrierState.up) {
         unawaited(hub.start());
         await _waitUp(hub, connectWait);
       }
       if (hub.state.value != CarrierState.up) {
-        _dropOther(key, hub);
+        _change(key, hub, HostLeaseEvent.failed);
         return (hub: null, otherKey: null);
       }
       return (hub: hub, otherKey: key);
     } catch (_) {
-      _dropOther(key, hub);
+      _change(key, hub, HostLeaseEvent.failed);
       rethrow;
     }
   }
@@ -147,37 +152,23 @@ class HubManageLink implements RelayManageLink {
     }
   }
 
-  void _dropOther(String key, HubCarrier hub) {
-    final left = (_active[key] ?? 1) - 1;
-    if (left > 0) {
-      _active[key] = left;
-      return;
+  void _change(String key, HubCarrier hub, HostLeaseEvent event) {
+    final attached = identical(_others[key], hub);
+    if (!attached) return;
+    final plan = hostingLease(event: event, active: _active[key] ?? 0, present: attached);
+    _active[key] = plan.active;
+    if (plan.dispose) {
+      _idle.remove(key)?.cancel();
+      _active.remove(key);
+      _others.remove(key);
+      unawaited(hub.dispose());
+    } else if (plan.idle case final after?) {
+      _idle.remove(key)?.cancel();
+      _idle[key] = Timer(Duration(milliseconds: after), () {
+        _idle.remove(key);
+        _change(key, hub, HostLeaseEvent.idle);
+      });
     }
-    _active.remove(key);
-    _idle.remove(key)?.cancel();
-    if (identical(_others[key], hub)) _others.remove(key);
-    unawaited(hub.dispose());
-  }
-
-  void _releaseOther(String key) {
-    final left = (_active[key] ?? 1) - 1;
-    if (left > 0) {
-      _active[key] = left;
-      return;
-    }
-    _active.remove(key);
-    if (!_others.containsKey(key)) return;
-    _rest(key);
-  }
-
-  void _rest(String key) {
-    _idle.remove(key)?.cancel();
-    _idle[key] = Timer(idle, () {
-      _idle.remove(key);
-      if ((_active[key] ?? 0) > 0) return;
-      final hub = _others.remove(key);
-      if (hub != null) unawaited(hub.dispose());
-    });
   }
 
   /// Stops all extra relay connections held by this link and cancels their idle timers.

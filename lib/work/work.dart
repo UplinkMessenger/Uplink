@@ -269,23 +269,28 @@ class Work extends ChangeNotifier {
     if (!current || _closed) throw const WorkError(WorkTrouble.cancelled);
   }
 
-  Future<void> _answer(WorkLink link, int version, int i, WorkTrouble? failure) async {
-    final expired = await _core!.workAnswered(seat: _seat, url: link.source, version: version, index: i, error: failure?.name);
-    if (expired == null || _closed || version != _version) throw const WorkError(WorkTrouble.cancelled);
-    if (expired) {
-      _expired.add(_accounts[i].key);
+  Future<core.WorkAttempt> _answer(WorkLink link, int version, int i, WorkTrouble? failure, {List<int> remaining = const []}) async {
+    final next = await _core!.workAnswered(
+      seat: _seat, url: link.source, version: version, index: i, error: failure?.name, remaining: remaining,
+    );
+    if (next == null || _closed || version != _version) throw const WorkError(WorkTrouble.cancelled);
+    if (next.expired case final key?) {
+      _expired.add(key);
       scheduleMicrotask(notifyListeners);
     }
+    return next;
   }
 
   Future<WorkItem> _find(WorkLink link, core.WorkRead request) async {
     final reader = workReader(link.service);
     if (reader == null) throw const WorkError(WorkTrouble.hidden);
-    var trouble = WorkTrouble.values.byName(request.error ?? 'hidden');
-    for (final i in request.order) {
+    var step = request.attempt;
+    while (step.index != null) {
+      final i = step.index!;
       if (_closed || request.version != _version) throw const WorkError(WorkTrouble.cancelled);
       final account = _accounts[i];
       WorkItem? item;
+      WorkTrouble? trouble;
       try {
         item = await _turnsOf(link.service).run(() => reader.read(_askAs(reader, account), account, link));
       } on WorkError catch (e) {
@@ -293,10 +298,10 @@ class Work extends ChangeNotifier {
       } catch (_) {
         trouble = WorkTrouble.odd;
       }
-      await _answer(link, request.version, i, item == null ? trouble : null);
+      step = await _answer(link, request.version, i, trouble, remaining: step.remaining);
       if (item != null) return item.of(account.id, account.name);
     }
-    throw WorkError(trouble);
+    throw WorkError(WorkTrouble.values.byName(step.error!));
   }
 
   WorkAsk _askAs(WorkReader reader, WorkAccount account) => reader.ask(_send, account.token)..memo = _memos.putIfAbsent(account.key, () => {});

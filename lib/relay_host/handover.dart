@@ -163,7 +163,7 @@ class RelayHandover {
   Future<RelaySide?> runner() async {
     if (holding) return side;
     if (await free()) return null;
-    return RelaySide.parse((await _seat(runnerName)).runner) ?? side.other;
+    return RelaySide.values.byName(core.hostingRunner(await _readRecord(runnerName), side.name));
   }
 
   /// Which side the person wants the relay run by: Uplink, until they choose.
@@ -184,7 +184,7 @@ class RelayHandover {
 
   /// Keep the transfer until the receiver has durably saved it. Invalid data
   /// must never be interpreted as an intentional absence of a pass phrase.
-  Future<Handed?> receive({required Future<void> Function(Handed) commit}) async {
+  Future<Handed?> receive({required Future<void> Function(Handed) commit, bool choicesOnly = false}) async {
     final file = await _file(handedName);
     if (file == null) return null;
     late final String text;
@@ -196,7 +196,7 @@ class RelayHandover {
     }
     late final Handed handed;
     try {
-      final transfer = core.hostingReceive(text, side.name);
+      final transfer = core.hostingReceive(raw: text, side: side.name, choicesOnly: choicesOnly);
       if (transfer == null) throw const FormatException();
       if (!transfer.mine) return null;
       handed = Handed(from: side.other, settings: Map<String, String>.from(jsonDecode(transfer.settings) as Map), pass: transfer.pass, at: DateTime.fromMillisecondsSinceEpoch(transfer.at));
@@ -217,13 +217,15 @@ class RelayHandover {
 
   // --- files -------------------------------------------------------------------------------------------------------
 
-  Future<core.HostSeatRecord> _seat(String name) async {
+  Future<core.HostSeatRecord> _seat(String name) async => core.hostingSeat(await _readRecord(name));
+
+  Future<String> _readRecord(String name) async {
     final f = await _file(name);
     String? raw;
     try {
       raw = await f?.readAsString();
     } catch (_) {}
-    return core.hostingSeat(raw ?? '');
+    return raw ?? '';
   }
 
   int _writes = 0;

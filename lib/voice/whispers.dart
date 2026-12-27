@@ -7,7 +7,10 @@ class Whispers extends ChangeNotifier with WidgetsBindingObserver {
   WhisperAudio? get _audio => _call.whisperAudio;
   bool get _able {
     final route = _call.route;
-    return route is OneRoute && (route as OneRoute).takesOne && _audio != null && _call.whisperSigner?.id == route.me;
+    return rust.whisperAvailable(
+      one: route is OneRoute && (route as OneRoute).takesOne,
+      audio: _audio != null, signer: _call.whisperSigner?.id, me: route.me,
+    );
   }
 
   bool _observing = false, _closingMic = false;
@@ -56,50 +59,30 @@ class Whispers extends ChangeNotifier with WidgetsBindingObserver {
     _call._core.callWhisper(call: _call._number, gesture: token, action: action, person: id, able: _able).ignore();
   }
 
-  int? press(String id) {
-    if (!_call.joined || interrupted || id == _call.route.me) return null;
-    if (_press != null || handsFree) {
-      interrupt();
-      return null;
-    }
-    _close();
-    _closingMic = true;
-    final token = _press = ++_next;
-    _gesture(rust.WhisperAction.press, id: id, token: token);
-    return token;
+  int? _finger(rust.WhisperAction action, {String id = '', int token = 0}) {
+    final step = rust.whisperFinger(
+      finger: (
+        held: _press, serial: _next, closing: _closingMic, joined: _call.joined,
+        interrupted: interrupted, blocked: blocked, free: handsFree, target: target != null, own: id == _call.route.me,
+      ),
+      action: action,
+      token: token,
+    );
+    if (step.close) _close();
+    _press = step.held;
+    _next = step.serial;
+    _closingMic = step.closing;
+    if (step.send case final send?) _gesture(send, id: id, token: step.token);
+    return step.send == rust.WhisperAction.press ? step.token : null;
   }
 
+  int? press(String id) => _finger(rust.WhisperAction.press, id: id);
   void hold(int token) => _gesture(rust.WhisperAction.hold, token: token);
-  void release(int token) {
-    if (_press == token) {
-      _press = null;
-      _close();
-    }
-    _gesture(rust.WhisperAction.release, token: token);
-  }
-
-  void cancel(int token) {
-    if (_press == token) {
-      _press = null;
-      _close();
-    }
-    _gesture(rust.WhisperAction.cancel, token: token);
-  }
-
-  void interrupt() {
-    if (blocked) _close();
-    _press = null;
-    _gesture(rust.WhisperAction.interrupt);
-  }
-
+  void release(int token) => _finger(rust.WhisperAction.release, token: token);
+  void cancel(int token) => _finger(rust.WhisperAction.cancel, token: token);
+  void interrupt() => _finger(rust.WhisperAction.interrupt);
   void resumeRoom() => _gesture(rust.WhisperAction.resume);
-  void toggle(String id) {
-    if (target == null && _call.joined && !interrupted && id != _call.route.me) {
-      _close();
-      _closingMic = true;
-    }
-    _gesture(rust.WhisperAction.toggle, id: id);
-  }
+  void toggle(String id) => _finger(rust.WhisperAction.toggle, id: id);
 
   void check() => _call.relink();
 

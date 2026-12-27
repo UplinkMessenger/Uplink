@@ -140,12 +140,12 @@ class ChatTopics extends ChangeNotifier {
     _hadMap = change.desktop;
     if (!change.publish && !change.notify) return;
     for (final adapter in _adapters.values) {
-      final result = core.chatMapSynced(adapter.panel, change);
+      final result = core.chatMapSynced(
+        panel: adapter.panel, change: change, allowed: change.publish && adapter.allowed?.call() == true,
+      );
       adapter.panel = result.panel;
       for (final answer in result.answers) {
-        if (answer.visible || adapter.allowed?.call() == true) {
-          sync.publish(SummaryKind.chatMap, answer.lines, answer.name);
-        }
+        sync.publish(SummaryKind.chatMap, answer.lines, answer.name);
       }
     }
     if (change.notify) notifyListeners();
@@ -288,18 +288,15 @@ class ChatTopics extends ChangeNotifier {
         final chat = core.chatMapNext(_order);
         if (chat == null) break;
         final adapter = _adapters[chat]!;
-        final next = core.chatMapPop(adapter.panel, _now);
+        final next = core.chatMapPop(
+          panel: adapter.panel, now: _now, permitted: adapter.panel.waiting.isNotEmpty || adapter.allowed?.call() == true,
+        );
         adapter.panel = next.panel;
         final request = next.request;
         if (request == null) continue;
-        if (request.background && adapter.allowed?.call() != true) {
-          adapter.panel = core.chatMapDenied(adapter.panel);
-          continue;
-        }
         bool wanted() => _adapters[chat] == adapter && core.chatMapWanted(
           panel: adapter.panel, request: request, local: canGenerate,
-          desktop: recap(_lookup(request.lines), request.lines) != null,
-          allowed: !request.background || adapter.allowed?.call() == true,
+          desktop: _lookup(request.lines), allowed: !request.background || adapter.allowed?.call() == true,
         );
         if (!wanted()) continue;
         final response = await LocalAi.instance.summarize(request.lines, kind: SummaryKind.chatMap,

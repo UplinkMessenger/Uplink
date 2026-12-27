@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as rust;
 
-import 'package:uplink_crypto/crypto.dart';
 import 'voice.dart' show SpaceKind;
 
 /// Roles and permissions in a hangout, as Discord has them.
@@ -108,43 +107,23 @@ class Role {
 
   /// As written into a roster. The order is fixed (unknown fields first, permissions in the enum's order, then the
   /// unknown ones), since a roster's signature covers these bytes.
-  Map<String, Object> toJson() => {
-    for (final e in rest.entries)
-      if (e.value != null) e.key: e.value!,
-    'id': id,
-    'n': name,
-    'p': [
-      for (final p in Perm.values)
-        if (perms.contains(p)) p.name,
-      ...extra,
-    ],
-    'r': rank,
-    'c': ?color,
-  };
+  Map<String, Object> toJson() => (jsonDecode(rust.spaceRoleWrite(_data)) as Map<String, dynamic>).cast<String, Object>();
 
-  static final _hex = RegExp(r'^#[0-9a-fA-F]{6}$');
+  rust.SpaceRoleData get _data => (
+    id: id, nameJson: jsonEncode(name), rank: rank, color: color, permissions: [for (final p in perms) p.name],
+    extra: extra, rest: jsonEncode(rest),
+  );
 
-  /// A role from a roster's JSON; null where a field it needs is missing. Unknown permissions and fields are kept in
-  /// [extra] and [rest]; a colour that isn't `#rrggbb` is dropped.
+  factory Role._of(rust.SpaceRoleData role) => Role(
+    id: role.id, name: jsonDecode(role.nameJson) as String, rank: role.rank, color: role.color,
+    perms: role.permissions.map(Perm.values.byName).toSet(), extra: role.extra,
+    rest: jsonDecode(role.rest) as Map<String, dynamic>,
+  );
+
   static Role? fromJson(Object? j) {
-    if (j is! Map || j['id'] is! String || j['n'] is! String || j['r'] is! int || j['p'] is! List) return null;
-    final names = [for (final p in j['p'] as List) '$p'];
-    final c = j['c'];
-    return Role(
-      id: j['id'] as String,
-      name: j['n'] as String,
-      rank: j['r'] as int,
-      perms: {for (final p in names) ?Perm.named(p)},
-      extra: [
-        for (final p in names)
-          if (Perm.named(p) == null) p,
-      ],
-      color: c is String && _hex.hasMatch(c) ? c.toLowerCase() : null,
-      rest: {
-        for (final e in j.entries)
-          if (!const {'id', 'n', 'p', 'r', 'c'}.contains(e.key)) '${e.key}': e.value,
-      },
-    );
+    if (j is! Map) return null;
+    final role = rust.spaceRoleRead(jsonEncode(j));
+    return role == null ? null : Role._of(role);
   }
 
   /// The three a voice or texting space starts with.
@@ -216,7 +195,7 @@ class Roster {
   /// The owner's id on the hub, from their key; empty where there is no owner.
   /// Worked out once for a key and kept: every row of a space asks whose it is as it is drawn, and a hash in pure
   /// Dart for each was a tenth of what a space's page cost to build (docs/reports/performance-audit.md, "Calls").
-  String get ownerId => owner.isEmpty ? '' : (_ownerIds[owner] ??= NetCrypto.idOf(NetCrypto.unhex(owner)));
+  String get ownerId => _ownerIds[owner] ??= rust.spaceOwnerId(owner);
   static final Map<String, String> _ownerIds = {};
 
   bool get hasOwner => owner.isNotEmpty;
@@ -239,53 +218,42 @@ class Roster {
   rust.SpaceRights _right(String id) {
     final saved = _rights[this] ??= {};
     if (saved.length > 4096) saved.clear();
-    return saved[id] ??= rust.spaceRights(text: jsonEncode(toJson()), actor: '', ids: [id]).single;
+    return saved[id] ??= rust.spaceRights(text: _encoded, actor: '', ids: [id]).single;
   }
 
   Role roleOf(String id) => Role.fromJson(jsonDecode(_right(id).role))!;
   bool isOwner(String id) => _right(id).owner;
   bool can(String id, Perm p) => _right(id).perms.contains(p.name);
   bool canManage(String id) => _right(id).manages;
-  bool outranks(String actor, String target) => rust.spaceRights(text: jsonEncode(toJson()), actor: actor, ids: [target]).single.outranked;
+  bool outranks(String actor, String target) => rust.spaceRights(text: _encoded, actor: actor, ids: [target]).single.outranked;
   static List<int> grantMessage(String owner, String id) => rust.spaceGrantWords(owner, id);
 
-  Map<String, Object?> _body() => {
-    'o': owner,
-    'v': version,
-    'roles': [for (final r in roles) r.toJson()],
-    'a': Map.fromEntries(assigned.entries.toList()..sort((a, b) => a.key.compareTo(b.key))),
-    'g': Map.fromEntries(adminGrants.entries.toList()..sort((a, b) => a.key.compareTo(b.key))),
-    'b': banned.toList()..sort(),
-    'm': muted.toList()..sort(),
-    'n': newcomer,
-  };
+  String get _encoded => rust.spaceRosterWrite((
+    owner: owner, version: version, roles: [for (final role in roles) role._data],
+    assigned: [for (final e in assigned.entries) (id: e.key, value: e.value)],
+    grants: [for (final e in adminGrants.entries) (id: e.key, value: e.value)],
+    banned: banned.toList(), muted: muted.toList(), newcomer: newcomer,
+    by: by, key: byKey, signature: sig,
+  ));
 
-  /// The bytes a signature covers: everything but the signature, in one order.
-  List<int> get signed => rust.spaceRosterWords(jsonEncode(toJson()))!;
+  List<int> get signed => rust.spaceRosterWords(_encoded)!;
+  Map<String, Object?> toJson() => jsonDecode(_encoded) as Map<String, dynamic>;
 
-  Map<String, Object?> toJson() => {..._body(), 'by': by, 'k': byKey, 's': sig};
-
-  /// A roster as it was sent or kept; null where the owner or version is missing. Reading it proves nothing: check
-  /// [trustedFor] before believing it.
+  /// Reading a roster proves nothing. Check [trustedFor] before believing it.
   static Roster? fromJson(Object? j) {
-    if (j is! Map || j['o'] is! String || j['v'] is! int) return null;
-    final roles = <Role>[for (final r in (j['roles'] as List? ?? const [])) ?Role.fromJson(r)];
+    if (j is! Map) return null;
+    final r = rust.spaceRosterRead(jsonEncode(j));
+    if (r == null) return null;
     return Roster(
-      owner: j['o'] as String,
-      version: j['v'] as int,
-      roles: roles,
-      assigned: (j['a'] as Map? ?? const {}).map((k, v) => MapEntry('$k', '$v')),
-      adminGrants: (j['g'] as Map? ?? const {}).map((k, v) => MapEntry('$k', '$v')),
-      banned: {for (final b in (j['b'] as List? ?? const [])) '$b'},
-      muted: {for (final m in (j['m'] as List? ?? const [])) '$m'},
-      newcomer: j['n'] is String ? j['n'] as String : Role.member,
-      by: j['by'] as String?,
-      byKey: j['k'] as String?,
-      sig: j['s'] as String?,
+      owner: r.owner, version: r.version, roles: r.roles.map(Role._of).toList(),
+      assigned: {for (final e in r.assigned) e.id: e.value},
+      adminGrants: {for (final e in r.grants) e.id: e.value},
+      banned: r.banned.toSet(), muted: r.muted.toSet(), newcomer: r.newcomer,
+      by: r.by, byKey: r.key, sig: r.signature,
     );
   }
 
   /// Whether this roster is one to believe for a hangout whose owner key is [owner]: for that owner, signed by the key
   /// it names, by the owner or an admin the owner made, making no admin the owner didn't, with the owner still owner.
-  bool trustedFor(String owner) => rust.spaceRosterTrusted(jsonEncode(toJson()), owner);
+  bool trustedFor(String owner) => rust.spaceRosterTrusted(_encoded, owner);
 }

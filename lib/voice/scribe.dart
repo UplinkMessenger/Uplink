@@ -34,8 +34,8 @@ class SaidLine {
   Map<String, Object> toJson() => {'who': who, 'start': start.inMilliseconds, 'end': end.inMilliseconds, 'text': text};
 
   static SaidLine? fromJson(Object? j) {
-    if (j is! Map || j['who'] is! String || j['text'] is! String || j['start'] is! int || j['end'] is! int) return null;
-    return SaidLine(who: j['who'] as String, start: Duration(milliseconds: j['start'] as int), end: Duration(milliseconds: j['end'] as int), text: j['text'] as String);
+    final line = core.spokenLine(jsonEncode(j));
+    return line == null ? null : SaidLine.fromCore(line);
   }
 }
 
@@ -48,11 +48,13 @@ class Transcript {
   /// One line on what the call was about, by the phone's own model; null where there is none.
   final String? summary;
 
-  Map<String, Object?> toJson() => {'lines': [for (final l in lines) l.toJson()], 'summary': summary};
+  core.SpokenTranscript get wire => (lines: [for (final line in lines) line.wire], summary: summary);
+  Map<String, Object?> toJson() => jsonDecode(core.spokenSave(wire)) as Map<String, Object?>;
+  static Transcript? fromJson(Object? j) => _read(jsonEncode(j));
 
-  static Transcript? fromJson(Object? j) {
-    if (j is! Map || j['lines'] is! List) return null;
-    return Transcript(lines: [for (final l in j['lines'] as List) ?SaidLine.fromJson(l)], summary: j['summary'] as String?);
+  static Transcript? _read(String json) {
+    final saved = core.spokenRead(json);
+    return saved == null ? null : Transcript(lines: saved.lines.map(SaidLine.fromCore).toList(), summary: saved.summary);
   }
 
   String get text => core.spokenText(lines: lines.map((l) => l.wire).toList(), summary: summary, subtitles: false);
@@ -103,7 +105,7 @@ class CallScribe extends ChangeNotifier {
   /// Dashboard reads should never start transcription or block on file I/O.
   Future<Transcript?> readSaved(Recording r) async {
     try {
-      return Transcript.fromJson(jsonDecode(await _file(r, 'transcript.json').readAsString()));
+      return Transcript._read(await _file(r, 'transcript.json').readAsString());
     } catch (_) {
       return null;
     }
@@ -112,7 +114,7 @@ class CallScribe extends ChangeNotifier {
   /// [r]'s words, where they were written out already.
   Transcript? of(Recording r) {
     try {
-      return Transcript.fromJson(jsonDecode(_file(r, 'transcript.json').readAsStringSync()));
+      return Transcript._read(_file(r, 'transcript.json').readAsStringSync());
     } catch (_) {
       return null;
     }
@@ -145,12 +147,10 @@ class CallScribe extends ChangeNotifier {
       }
       final lines = mergeLines(per);
       // Newly transcribed calls use the same on-device language as message recaps.
-      String? summary;
-      if (lines.isNotEmpty && (PlatformInfo.isAndroid || LocalAi.appleDevice)) {
-        summary = await LocalAi.instance.summarize([for (final l in lines) '${l.who}: ${l.text}'].join('\n'));
-      }
+      final text = core.spokenSummary([for (final line in lines) line.wire], PlatformInfo.isAndroid || LocalAi.appleDevice);
+      final summary = text == null ? null : await LocalAi.instance.summarize(text);
       final t = Transcript(lines: lines, summary: summary);
-      _file(r, 'transcript.json').writeAsStringSync(jsonEncode(t.toJson()));
+      _file(r, 'transcript.json').writeAsStringSync(core.spokenSave(t.wire));
       _file(r, 'txt').writeAsStringSync(t.text);
       _file(r, 'srt').writeAsStringSync(t.srt);
       return (t, null);

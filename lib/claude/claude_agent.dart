@@ -213,7 +213,7 @@ class ClaudeAgent {
     try {
       final turns = isLong(messages) ? await _turnsAside(messages) : utf8.encode(jsonEncode(messages));
       final began = await engine.assistantWork(who, (
-        settings: jsonEncode(setup.toJson()),
+        settings: setup.encoded,
         turns: turns,
         model: model,
         effort: effort,
@@ -249,29 +249,24 @@ class ClaudeAgent {
     return true;
   }
 
-  /// The kinds of picture Claude reads, by their file's ending: as they are, or turned into a JPEG first (HEIC).
-  static const pictureEndings = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'bmp', 'tif', 'tiff'};
-
-  /// The picture at [path] as an image block for Claude: no larger than Claude reads, and light enough to send. Null
-  /// where it isn't a picture this can read.
+  @visibleForTesting
   static Future<Map<String, Object?>?> pictureBlock(String path) async {
+    final contents = await pictureContent(path);
+    return contents == null ? null : jsonDecode(contents) as Map<String, Object?>;
+  }
+
+  static Future<String?> pictureContent(String path, {bool caption = false}) async {
     var file = path;
     String? made;
-    final lower = path.toLowerCase();
     try {
-      if ((lower.endsWith('.heic') || lower.endsWith('.heif') || lower.endsWith('.tif') || lower.endsWith('.tiff')) && PlatformInfo.isMacOS) {
+      if (core.assistantConvertImage(path, PlatformInfo.isMacOS)) {
         // The Mac's own converter: the core reads no HEIC.
         made = '${Directory.systemTemp.path}/uplink-claude-${DateTime.now().microsecondsSinceEpoch}.jpg';
         final r = await Process.run('sips', ['-s', 'format', 'jpeg', path, '--out', made]);
         if (r.exitCode != 0) return null;
         file = made;
       }
-      final ready = await core.assistantPicture(file);
-      if (ready == null) return null;
-      return {
-        'type': 'image',
-        'source': {'type': 'base64', 'media_type': ready.mime, 'data': base64Encode(ready.picture)},
-      };
+      return await core.assistantPictureContent(file, caption ? path : null);
     } catch (_) {
       return null;
     } finally {
@@ -283,24 +278,13 @@ class ClaudeAgent {
     }
   }
 
-  static Future<Map<String, Object?>?> pdfBlock(String path) async {
-    final block = await core.assistantPdf(path);
-    return block == null ? null : jsonDecode(block) as Map<String, Object?>;
-  }
-
   /// The core confines each edit to the code folder. The device prepares pictures for the model.
   static Future<core.TaskEdit> edit(String root, String input) async {
     final edit = await core.assistantEdit(root, input);
     final path = edit.picture;
     if (path == null) return edit;
-    final block = await pictureBlock(path);
-    final content = block == null
-        ? 'The picture at $path could not be read.'
-        : [
-            block,
-            {'type': 'text', 'text': 'The picture at $path.'},
-          ];
-    return (content: jsonEncode(content), picture: null, failed: block == null);
+    final content = await pictureContent(path, caption: true);
+    return (content: content ?? jsonEncode('The picture at $path could not be read.'), picture: null, failed: content == null);
   }
 
   static String doingOf(String tool, Map<String, Object?> input, [String root = '', bool browser = false]) =>
@@ -524,23 +508,7 @@ class ClaudeShell {
   static Future<void> killTree(int pid, {bool self = true}) async {
     if (PlatformInfo.isWindows) return;
     final r = await Process.run('ps', ['-A', '-o', 'pid=,ppid=']);
-    final kids = <int, List<int>>{};
-    for (final line in '${r.stdout}'.split('\n')) {
-      final f = line.trim().split(RegExp(r'\s+'));
-      if (f.length < 2) continue;
-      final c = int.tryParse(f[0]), parent = int.tryParse(f[1]);
-      if (c != null && parent != null) (kids[parent] ??= []).add(c);
-    }
-    final order = <int>[];
-    void walk(int p) {
-      for (final c in kids[p] ?? const <int>[]) {
-        walk(c);
-        order.add(c);
-      }
-    }
-
-    walk(pid);
-    if (self) order.add(pid);
+    final order = core.assistantChildOrder(pid: pid, listing: r.stdout as String, includeTask: self);
     for (final p in order) {
       Process.killPid(p, ProcessSignal.sigkill);
     }

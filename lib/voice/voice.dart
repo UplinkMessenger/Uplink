@@ -54,15 +54,11 @@ enum SpaceKind {
   /// Its word on the wire: `voice`, `text`, `files`, `open`.
   String get wire => name;
 
-  bool get hasVoice => this == voice || this == open;
+  bool get hasVoice => _voiceKinds.contains(this);
+  static final _voiceKinds = {for (final k in rust.SpaceKind.values) if (rust.callAvailable(k)) values.byName(k.name)};
 
   /// From its word; voice for anything else (missing, or a kind from a newer build).
-  static SpaceKind of(Object? wire) {
-    for (final k in values) {
-      if (k.name == wire) return k;
-    }
-    return voice;
-  }
+  static SpaceKind of(Object? wire) => values.byName(rust.callKind(wire is String ? wire : '').name);
 }
 
 /// Voice and video channels.
@@ -390,7 +386,7 @@ class VoiceMember implements RecordedMember {
 
   /// Whether their picture may be in the recording [id]: they said yes to voice and video, and haven't taken it back.
   @override
-  bool picturedIn(String id) => pictured.contains(id) && agreed.contains(id) && !declined.contains(id);
+  bool picturedIn(String id) => rust.callPictureConsent(pictured: pictured.contains(id), agreed: agreed.contains(id), declined: declined.contains(id));
 
   /// They want the call's words as captions ('cw'): each device that can then writes out its own voice.
   final bool captions;
@@ -573,14 +569,22 @@ class VoiceSession extends ChangeNotifier {
   bool recordingVideo = false;
   final Set<String> agreed = {}, declined = {}, pictured = {};
   List<String> unanswered = const [];
-  String? destinationOf(String id) =>
-      id == recording ? _recordingDestination : members.values.where((m) => m.recording == id).firstOrNull?.recordingDestination;
-  Map<String, String> get recordingsByOthers => {
-    for (final m in members.values)
-      if (m.recording != null) m.recording!: m.id,
-  };
-  bool takesVideo(String id) => recording == id ? recordingVideo : members.values.any((m) => m.recording == id && m.recordsVideo);
-  bool get anyoneWantsCaptions => wantsCaptions || members.values.any((m) => m.captions);
+  rust.CallRecordings _recordings([String? id]) => rust.callRecordings(
+    id: id,
+    mine: (member: route.me, recording: recording, video: recordingVideo, destination: _recordingDestination, captions: wantsCaptions),
+    others: [
+      for (final m in members.values)
+        (member: m.id, recording: m.recording, video: m.recordsVideo, destination: m.recordingDestination, captions: m.captions),
+    ],
+  );
+
+  String? destinationOf(String id) => _recordings(id).destination;
+  Map<String, String> get recordingsByOthers {
+    final other = _recordings();
+    return Map.fromIterables(other.ids, other.members);
+  }
+  bool takesVideo(String id) => _recordings(id).video;
+  bool get anyoneWantsCaptions => _recordings().captions;
 
   void Function(String from, Map<String, dynamic> what)? onWatch, onMusic, onPlace, onShareSound;
   void Function(String from, String words, bool done)? onCaption;
@@ -798,10 +802,16 @@ class VoiceSession extends ChangeNotifier {
       );
       _subs.add(route.events.where((e) => e.room == room).listen(_event));
       final circle = channel.circle, keys = circleKeys;
-      if (circle != null && keys != null && !channel.blend) {
+      final r = route, only = adminsOnly;
+      final plan = rust.callRoutePlan(
+        circle: circle != null, keys: keys != null, blend: channel.blend,
+        restricted: only != null, readOnly: r is ReadOnlyRoute,
+        supported: r is AdminsOnlyRoute && (r as AdminsOnlyRoute).takesAdminsOnly,
+      );
+      if (plan.circle && keys != null && circle != null) {
         _subs.add(keys.taken.where((it) => it == circle && !keys.lacking(circle)).listen((_) => _room(rust.CallEvent.keyCame)));
       }
-      if (channel.blend) {
+      if (plan.blend) {
         _subs.add(
           blendKeys.taken.where((it) => it == channel.seed).listen((_) {
             if (_gone) return;
@@ -810,10 +820,9 @@ class VoiceSession extends ChangeNotifier {
           }),
         );
       }
-      final r = route, only = adminsOnly;
       _askedRoom = true;
-      final there = await (only != null && r is ReadOnlyRoute && r is AdminsOnlyRoute && (r as AdminsOnlyRoute).takesAdminsOnly
-          ? (r as ReadOnlyRoute).joinReadOnly(room, channel.token, only)
+      final there = await (plan.readOnly
+          ? (r as ReadOnlyRoute).joinReadOnly(room, channel.token, only!)
           : r.join(room, channel.token));
       // A later attempt may already have asked for the same room.
       if (!current() || !_askedRoom) return;
@@ -829,23 +838,16 @@ class VoiceSession extends ChangeNotifier {
 
   void _event(RoomEvent e) {
     if (_gone) return;
-    if (e.putOut) return _room(rust.CallEvent.putOut);
-    if (e.closed) return _room(e.replaced ? rust.CallEvent.replaced : rust.CallEvent.lost);
-    if (e.members case final ids?) {
-      _known
-        ..clear()
-        ..addAll(ids);
-      _tell();
-      return _room(rust.CallEvent.back, there: ids);
-    }
-    if (e.came case final id?) {
-      _known.add(id);
-      _tell();
-      _room(rust.CallEvent.came, person: id);
-    } else if (e.went case final id?) {
-      _known.remove(id);
-      _room(rust.CallEvent.went, person: id);
-    }
+    final step = rust.callRoomUpdate((
+      putOut: e.putOut, closed: e.closed, replaced: e.replaced,
+      members: e.members, came: e.came, went: e.went,
+    ), _known.toList());
+    if (step == null) return;
+    _known
+      ..clear()
+      ..addAll(step.known);
+    if (step.tell) _tell();
+    _room(step.event, person: step.person, there: step.there);
   }
 
   void _room(rust.CallEvent event, {String person = '', List<String> there = const []}) {
@@ -865,24 +867,19 @@ class VoiceSession extends ChangeNotifier {
 
   void _tell() {
     if (_gone || _seat == null) return;
-    final next = (
-      refused: _known.where((id) => refuse?.call(id) ?? false).toList(),
-      listening: {route.me, ..._known}.where((id) => listens?.call(id) ?? false).toList(),
-      direct: _known.where(mayGoDirect).toList(),
-      unheard: _known.where((id) => (whisperVolume?.call(id) ?? 1) <= 0).toList(),
-      locked: locked,
-      videoLocked: videoLocked,
+    final me = route.me;
+    final next = rust.callPolicy(
+      previous: _told, me: me, listening: listens?.call(me) ?? false,
+      members: [
+        for (final id in _known)
+          (
+            id: id, refuse: refuse?.call(id), listen: id == me ? null : listens?.call(id),
+            direct: directWith?.call(id), volume: whisperVolume?.call(id),
+          ),
+      ],
+      locked: locked, videoLocked: videoLocked,
     );
-    final was = _told;
-    if (was != null &&
-        was.locked == next.locked &&
-        was.videoLocked == next.videoLocked &&
-        listEquals(was.direct, next.direct) &&
-        listEquals(was.refused, next.refused) &&
-        listEquals(was.listening, next.listening) &&
-        listEquals(was.unheard, next.unheard)) {
-      return;
-    }
+    if (next == null) return;
     _told = next;
     _core.callRights(_number, next).ignore();
   }
@@ -961,7 +958,6 @@ class VoiceSession extends ChangeNotifier {
   // Connection commands for one person wait for the previous command, including close.
   final _lines = <int, String>{};
   final _peers = <int, VoicePeer>{};
-  final _early = <int, List<Map<String, dynamic>>>{};
   final _ways = <int, rust.CallLink>{};
   final _after = <String, Future<void>>{};
 
@@ -972,7 +968,6 @@ class VoiceSession extends ChangeNotifier {
     if (step == rust.PeerStep.close) {
       _lines.remove(line);
       _ways.remove(line);
-      _early.remove(line);
     }
     final before = _after[id];
     late final Future<void> done;
@@ -984,7 +979,7 @@ class VoiceSession extends ChangeNotifier {
             if (_gone || !_lines.containsKey(line)) return;
             await _act(line, id, step, words);
           } catch (_) {
-            if (step != rust.PeerStep.candidate) _way(line, rust.CallLink.failed);
+            if (step != rust.PeerStep.candidate) _failed(line);
           }
         }().whenComplete(() {
           if (identical(_after[id], done)) _after.remove(id);
@@ -994,22 +989,17 @@ class VoiceSession extends ChangeNotifier {
   Future<void> _act(int line, String id, rust.PeerStep step, String words) async {
     final call = _number, m = media;
     void candidate(Map<String, dynamic> way) {
-      // WebRTC can report candidates before makeOffer has returned the description they belong to.
-      if (_early[line] case final pending?) {
-        pending.add(way);
-        return;
-      }
+      // The core queues candidates until this line has a description.
       if (!_gone && call == _number && _lines.containsKey(line)) _core.callCandidate(call: call, line: line, candidate: jsonEncode(way)).ignore();
     }
 
     void failed() {
-      if (call == _number) _way(line, rust.CallLink.failed);
+      if (call == _number) _failed(line);
     }
 
     switch (step) {
       case rust.PeerStep.direct || rust.PeerStep.relay:
         if (route case final SessionRoute local) local.beginPeer(id);
-        _early[line] = [];
         _peers[line] = m is FallbackMedia
             ? m.peerWith(id, onCandidate: candidate, onFailed: failed, relayOnly: step == rust.PeerStep.relay)
             : m.peer(id, onCandidate: candidate);
@@ -1018,7 +1008,6 @@ class VoiceSession extends ChangeNotifier {
         final description = await (step == rust.PeerStep.offer ? peer.makeOffer() : peer.takeOffer(words));
         if (!_gone && _lines.containsKey(line)) {
           await _core.callDescribed(call: call, line: line, words: description);
-          _early.remove(line)?.forEach(candidate);
         }
       case rust.PeerStep.take:
         await _peers[line]?.takeAnswer(words);
@@ -1030,31 +1019,28 @@ class VoiceSession extends ChangeNotifier {
     _paths();
   }
 
-  void _way(int line, rust.CallLink way) {
-    if (_gone || !_lines.containsKey(line) || _ways[line] == way) return;
-    _ways[line] = way;
-    _core.callPaths(call: _number, paths: [(line: line, way: way)], checked: false).ignore();
+  void _failed(int line) {
+    if (_gone || !_lines.containsKey(line)) return;
+    _report([(line: line, up: null, before: _ways[line])], false);
   }
 
   void _paths({bool checked = false}) {
     if (_gone || _seat == null) return;
-    final m = media, changes = <rust.CallPath>[];
-    for (final MapEntry(key: line, value: id) in _lines.entries) {
-      if (!_peers.containsKey(line)) continue;
-      final up = m is LinkedMedia ? (m as LinkedMedia).linkUp(id) : true;
-      final way = switch (up) {
-        true => rust.CallLink.through,
-        false => rust.CallLink.finding,
-        null => rust.CallLink.failed,
-      };
-      if (_ways[line] != way) {
-        _ways[line] = way;
-        changes.add((line: line, way: way));
-      }
+    final m = media;
+    _report([
+      for (final MapEntry(key: line, value: id) in _lines.entries)
+        if (_peers.containsKey(line))
+          (line: line, up: m is LinkedMedia ? (m as LinkedMedia).linkUp(id) : true, before: _ways[line]),
+    ], checked);
+  }
+
+  void _report(List<rust.CallLinkReading> readings, bool checked) {
+    final changes = rust.callLinkChanges(readings, checked);
+    if (changes == null) return;
+    for (final c in changes) {
+      _ways[c.line] = c.way;
     }
-    // The periodic check makes its repair decision once the current sample is in, including
-    // when all the connections are still in the same state.
-    if (checked || changes.isNotEmpty) _core.callPaths(call: _number, paths: changes, checked: checked).ignore();
+    _core.callPaths(call: _number, paths: changes, checked: checked).ignore();
   }
 
   void _reset() {
@@ -1224,6 +1210,17 @@ class VoiceSession extends ChangeNotifier {
 
   void sayCaption(String words, {required bool done}) {
     if (joined && _seat != null) _core.callCaption(call: _number, words: words, done: done).ignore();
+  }
+
+  void audioSignal(rust.AudioSignalKind kind, {bool screen = false, String to = '', String mark = '', String value = '', bool relay = false, Map<String, dynamic>? candidate}) {
+    if (!joined || _seat == null) return;
+    try {
+      _core.callAudioSignal(_number, (
+        kind: kind, screen: screen, to: to, mark: mark, relay: relay, value: candidate == null ? value : jsonEncode(candidate),
+      )).ignore();
+    } on JsonUnsupportedObjectError {
+      // As with other call messages, an invalid device value cannot be sent.
+    }
   }
 
   void sayShareSound(Map<String, Object?> what) => _say({'t': 'ss', ...what});

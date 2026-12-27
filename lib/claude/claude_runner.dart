@@ -108,41 +108,26 @@ class ClaudeDeskSetup {
     release: release ?? this.release,
   );
 
-  Map<String, Object> toJson() => {
-    'run': runHere,
-    'folder': folder,
-    'model': model,
-    'effort': effort,
-    'budget': budget,
-    'most': most,
-    'push': push,
-    'prs': prs,
-    'merge': merge,
-    'release': release,
-  };
+  String get encoded => core.assistantSetupJson((
+    who: assistant.who, run: runHere, folder: folder, model: model, effort: effort, budget: budget,
+    most: most, push: push, prs: prs, merge: merge, release: release,
+  ));
+
+  Map<String, Object> toJson() => (jsonDecode(encoded) as Map).cast<String, Object>();
 
   static ClaudeDeskSetup fromJson(Object? j, {Assistant assistant = Assistant.claude}) => read(jsonEncode(j), assistant);
 
   static ClaudeDeskSetup read(String text, Assistant assistant) {
-    final j = jsonDecode(core.assistantSettings(assistant.who, text)) as Map<String, Object?>;
+    final s = core.assistantSetupChoice(assistant.who, text);
     return ClaudeDeskSetup(
-      assistant: assistant,
-      runHere: j['run'] as bool,
-      folder: j['folder'] as String,
-      model: j['model'] as String,
-      effort: j['effort'] as String,
-      budget: (j['budget'] as num).toDouble(),
-      most: j['most'] as int,
-      push: j['push'] as bool,
-      prs: j['prs'] as bool,
-      merge: j['merge'] as bool,
-      release: j['release'] as bool,
+      assistant: assistant, runHere: s.run, folder: s.folder, model: s.model, effort: s.effort,
+      budget: s.budget, most: s.most, push: s.push, prs: s.prs, merge: s.merge, release: s.release,
     );
   }
 
   /// Why [command] may not run here, where Settings › Claude turned off what it does; null where it may. Told to
   /// Claude as the tool's answer, so it says what is ready instead.
-  String? refusal(String command) => core.assistantRefusal(who: assistant.who, settings: jsonEncode(toJson()), command: command);
+  String? refusal(String command) => core.assistantRefusal(who: assistant.who, settings: encoded, command: command);
 }
 
 /// Where each task's conversation is kept on this computer, so a reply carries it on.
@@ -168,13 +153,12 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
     : dir = dir ?? (profile ?? DeskProfile.current).taskLogsDir(assistant.name);
   final Directory dir;
 
-  static String _safe(String task) => core.assistantLogName(task);
-
-  File _file(String task) => File('${dir.path}/${_safe(task)}.json');
-  File _toolsFile(String task) => File('${dir.path}/${_safe(task)}.tools.json');
+  File _file(String task) => File('${dir.path}/${core.assistantLogPaths(task).messages}');
+  File _toolsFile(String task) => File('${dir.path}/${core.assistantLogPaths(task).tools}');
+  File _systemFile(String task) => File('${dir.path}/${core.assistantLogPaths(task).system}');
 
   @override
-  Directory filesOf(String task) => Directory('${dir.path}/${_safe(task)}.files');
+  Directory filesOf(String task) => Directory('${dir.path}/${core.assistantLogPaths(task).files}');
 
   Future<List<Map<String, Object?>>?> _rows(File file) async {
     try {
@@ -196,8 +180,6 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
 
   @override
   Future<List<Map<String, Object?>>?> read(String task) => _rows(_file(task));
-
-  File _systemFile(String task) => File('${dir.path}/${_safe(task)}.system.txt');
 
   @override
   Future<String?> readSystem(String task) async {
@@ -278,7 +260,7 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
   }
 
   Future<void> _write(String task, Object messages) async {
-    final path = _file(task).path, tmp = '$path.$pid-${++_writes}.tmp';
+    final path = _file(task).path, tmp = core.assistantSaving(path: path, process: pid, sequence: ++_writes);
     try {
       if (messages is Uint8List) {
         await dir.create(recursive: true);
@@ -335,7 +317,7 @@ class ClaudeTaskMemory implements ClaudeTaskLog {
   /// Where its tasks' files are kept: a folder of the system's for things kept a while.
   final Directory files;
   @override
-  Directory filesOf(String task) => Directory('${files.path}/${ClaudeTaskFiles._safe(task)}');
+  Directory filesOf(String task) => Directory('${files.path}/${core.assistantLogName(task)}');
   @override
   Future<List<Map<String, Object?>>?> readTools(String task) async => tools[task];
   @override
@@ -590,7 +572,7 @@ class ClaudeRunner extends ChangeNotifier {
     await dm.running.assistantDesk(
       who: dm.who,
       device: device,
-      settings: jsonEncode(s.toJson()),
+      settings: s.encoded,
       hasKey: hasKey,
       times: (claim: claimWait.inMilliseconds, doing: doingEvery.inMilliseconds, beat: beat.inMilliseconds, ready: readyEvery?.inMilliseconds),
     );
@@ -635,13 +617,21 @@ class ClaudeRunner extends ChangeNotifier {
   Future<void> _job(core.TaskJob job) async {
     final task = job.id.task;
     final work = _running[task];
+    final action = core.assistantJobAction((
+      step: job.step, end: job.end, enabled: _on, live: work != null && !work.stopped, closed: dm.closed,
+    ));
     try {
+      if (action == core.DeskJobAction.ignore) return;
+      if (action == core.DeskJobAction.interrupted) {
+        await dm.running.assistantUsed(id: job.id, content: jsonEncode('Stopped by the person.'), error: true);
+        return;
+      }
       switch (job.step) {
         case core.TaskStep.begin:
           _opening[task] = job.id.number;
           await _begin(job);
         case core.TaskStep.over:
-          if (job.end == core.TaskEnd.noKey && _on) {
+          if (action == core.DeskJobAction.checkKey) {
             _opening[task] = job.id.number;
             final hasKey = (await _key()).isNotEmpty;
             if (_opening[task] != job.id.number) return;
@@ -670,21 +660,16 @@ class ClaudeRunner extends ChangeNotifier {
           final files = [for (final id in job.args) await _bring(dm.message(id)?.files, dir)];
           if (work != null && !work.stopped) await dm.running.assistantBrought(job.id, files);
         case core.TaskStep.ask:
-          if (work == null || work.stopped) return;
-          work.request = job.id.number;
+          work!.request = job.id.number;
           await work.ready;
           if (work.request == job.id.number) await _answer(job, work);
         default:
-          if (work == null || work.stopped) {
-            if (!dm.closed) await dm.running.assistantUsed(id: job.id, content: jsonEncode('Stopped by the person.'), error: true);
-          } else {
-            await work.use(dm.running, job, (paths, caption) async {
-              final card = await putFiles!(paths).timeout(fileWait);
-              if (work.stopped || dm.closed) throw StateError('Stopped');
-              await dm.write(caption, root: task, by: ClaudeBy.claude, progress: true, files: card);
-              return core.assistantSentFiles(paths);
-            });
-          }
+          await work!.use(dm.running, job, (paths, caption) async {
+            final card = await putFiles!(paths).timeout(fileWait);
+            if (work.stopped || dm.closed) throw StateError('Stopped');
+            await dm.write(caption, root: task, by: ClaudeBy.claude, progress: true, files: card);
+            return core.assistantSentFiles(paths);
+          });
       }
     } catch (e) {
       if (dm.closed || work != null && work.stopped) return;
@@ -709,11 +694,15 @@ class ClaudeRunner extends ChangeNotifier {
         if (_notes != null) {
           notes = await _notes(dir);
         } else {
-          notes = await core.assistantNotes(who: s.assistant.who, folder: dir, home: _home, most: 60000);
+          notes = await core.assistantNotes(who: s.assistant.who, folder: dir, home: _home, most: ClaudeAgent.limits.notes);
         }
       } catch (_) {}
     }
-    if (!_on || dm.closed || _opening[task] != job.id.number || dm.stateOf(task).status != ClaudeTaskStatus.running) return;
+    if (!core.assistantBeginCurrent(
+      enabled: _on, closed: dm.closed, current: _opening[task], number: job.id.number, status: dm.stateOf(task).kind,
+    )) {
+      return;
+    }
     final available = _canBrowse;
     final encoded = tools == null ? null : jsonEncode(tools);
     final browser = core.assistantBrowses(tools: encoded, bytes: bytes.length, available: available);
@@ -797,19 +786,19 @@ class ClaudeRunner extends ChangeNotifier {
     if (card == null) return brought;
     for (final (i, file) in card.files.indexed) {
       String? path;
-      Map<String, Object?>? shown;
+      String? shown;
       try {
         final fetch = fetchFile;
         if (fetch != null) path = await _keep(await fetch(files!, i).timeout(fileWait), dir, file.name);
         if (path != null) {
           shown = switch (core.assistantMedium(path)) {
-            core.AssistantMedium.picture => await ClaudeAgent.pictureBlock(path),
-            core.AssistantMedium.pdf => await ClaudeAgent.pdfBlock(path),
+            core.AssistantMedium.picture => await ClaudeAgent.pictureContent(path),
+            core.AssistantMedium.pdf => await core.assistantPdf(path),
             core.AssistantMedium.plain => null,
           };
         }
       } catch (_) {}
-      brought.add((path: path, shown: shown == null ? null : jsonEncode(shown)));
+      brought.add((path: path, shown: shown));
     }
     return brought;
   }
@@ -835,7 +824,7 @@ class ClaudeRunner extends ChangeNotifier {
   static String systemFor(ClaudeDeskSetup s, String dir, String task, {List<Map<String, Object?>>? tools, String request = ''}) {
     return core.assistantSystem(
       who: s.assistant.who,
-      settings: jsonEncode(s.toJson()),
+      settings: s.encoded,
       folder: dir,
       task: task,
       tools: jsonEncode(tools ?? ClaudeAgent.tools),

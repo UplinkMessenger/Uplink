@@ -27,10 +27,17 @@ abstract final class DirectFrames {
   static const most = P2pNode.maxFrame - 1;
 
   /// [message] (a String or a `List<int>`) as a frame.
-  static Uint8List encode(Object message) {
+  static Uint8List encode(Object message) => _encode(message, null)!;
+
+  /// For a node stream, keep the header in its frame budget.
+  static Uint8List? outbound(Object message) => _encode(message, P2pNode.maxFrame);
+
+  static Uint8List? _encode(Object message, int? limit) {
     final body = message is String ? utf8.encode(message) : message as List<int>;
+    final tag = core.hostingOutbound(text: message is String, body: body.length, limit: limit);
+    if (tag == null) return null;
     return Uint8List(body.length + 1)
-      ..[0] = core.hostingTag(message is String)
+      ..[0] = tag
       ..setRange(1, body.length + 1, body);
   }
 
@@ -116,8 +123,8 @@ class DirectHubLink implements HubLink {
   @override
   void say(Object message) {
     if (_closed) return;
-    final frame = DirectFrames.encode(message);
-    if (core.hostingEnqueue(waiting: 0, size: frame.length, limit: P2pNode.maxFrame) == null) return;
+    final frame = DirectFrames.outbound(message);
+    if (frame == null) return;
     // One after another: each frame put once the one before it has been taken.
     _last = _last.then((_) => _closed ? null : stream.add(frame)).catchError((Object _) => close());
   }

@@ -148,8 +148,14 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _prepare({bool initial = false}) async {
+  Future<void> _prepare({bool initial = false, bool save = false}) async {
     final current = _sign;
+    // The sample bank can already be in memory. Wait for the profile change
+    // before checking ownership, or a quick render leaves Undo disabled.
+    if (save) {
+      await Me.instance.setCallsignKey(_owner, current.name);
+      if (!mounted || !identical(current, _sign) || !_ownsSign) return;
+    }
     ({Uint8List phrase, List<Uint8List> strikes})? audio;
     try {
       audio = await current.prepare();
@@ -211,8 +217,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
       _audio = null;
       _ready = false;
     });
-    if (local) Me.instance.setCallsignKey(_owner, next.name);
-    unawaited(_prepare());
+    unawaited(_prepare(save: local));
   }
 
   void _replay() {
