@@ -39,7 +39,8 @@ final usernamePromptRest = Duration(milliseconds: core.screenUsernameRest());
 /// ([followsPhone] false), and it was not put off within [usernamePromptRest] of [now].
 bool usernamePromptDue(AppState app, Me me, {required bool followsPhone, DateTime? now}) {
   return core.screenUsernameDue(
-    started: me.started, named: me.username != null, paired: followsPhone,
+    // An account's username comes back from the relay by itself where it isn't kept here.
+    started: me.started, named: me.username != null || app.choice('acct_address', '').isNotEmpty, paired: followsPhone,
     last: app.choice(usernamePromptKey, ''), now: (now ?? DateTime.now()).millisecondsSinceEpoch,
   );
 }
