@@ -445,19 +445,8 @@ class Store(private val context: Context) {
      * What a stand-in is called where no group matches it: the group's name where its address carries one (base32 of
      * "name␟owner␟id"), else "Group chat"; never the code.
      */
-    private fun rcsGroupName(addresses: List<String>): String {
-        val code = addresses.first().substringBefore('@').uppercase().trimEnd('=')
-        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-        val bytes = java.io.ByteArrayOutputStream()
-        var buffer = 0; var bits = 0
-        for (ch in code) {
-            val v = alphabet.indexOf(ch); if (v < 0) return "Group chat"
-            buffer = (buffer shl 5) or v; bits += 5
-            if (bits >= 8) { bits -= 8; bytes.write((buffer shr bits) and 0xff) }
-        }
-        val name = try { bytes.toString("UTF-8").split('\u001f').firstOrNull()?.replace('+', ' ')?.trim() } catch (_: Exception) { null }
-        return name?.takeIf { it.isNotEmpty() && it.none { c -> c.isISOControl() } } ?: "Group chat"
-    }
+    private fun rcsGroupName(addresses: List<String>): String =
+        Core.run { ask("gm_group_name") { text(addresses.first()) }.text() }
 
     /** The numbers on Android's blocked list, as conversations are told apart by them ([E2e.norm]). */
     private fun blockedKeys(): Set<String> {
@@ -1134,7 +1123,7 @@ class Store(private val context: Context) {
         val bridged = try { GmBridge.Db.get(context).messagesOfThread(thread, limit) } catch (_: Exception) { return }
         if (bridged.isEmpty()) return
         val have = out.map { AndroidCopy(it["outgoing"] as Boolean, (it["body"] as String?)?.trim() ?: "", it["date"] as Long, (it["parts"] as? List<*>)?.isNotEmpty() == true) }
-        val used = HashSet<Int>()
+        val candidates = ArrayList<Pair<AndroidCopy, Map<String, Any?>>>()
         for (m in bridged) {
             // A picture message still coming down, kept before it was waited for: its words are a stand-in, and Android's
             // copy is the message itself.
@@ -1159,21 +1148,10 @@ class Store(private val context: Context) {
                 } catch (_: Exception) { emptyList() }
             } ?: emptyList()
             val media = parts.isNotEmpty() || missing != null
-            if (androidCopyOf(have, m.out, text, m.time, media, used) != null) continue
             // A notification's copy beside the on-phone connection's own, kept before either knew of the other.
             if (noted && bridged.any { w -> w.status != null && w.out == m.out && kotlin.math.abs(w.time - m.time) < 180_000 && GmBridge.sameMessage(m.text, media, w.text, !w.media.isNullOrBlank() && w.media != "[]") }) continue
-            val status = m.status ?: ""
-            val state = when {
-                !m.out -> "received"
-                status.contains("fail") || status.contains("error") || status.contains("canceled") -> "failed"
-                // Still "sending" a quarter of an hour on: its update was missed (Google Messages says "failed" of one that
-                // failed), so it is shown as sent rather than sending for ever.
-                status.contains("sending") || status.contains("yet_to_send") || status.contains("resending") -> if (System.currentTimeMillis() - m.time > 15 * 60_000) "sent" else "sending"
-                status.contains("display") || status.contains("read") -> "read"
-                status.contains("delivered") -> "delivered"
-                else -> "sent"
-            }
-            out += mapOf(
+            val state = GoogleCore.state(m.status.orEmpty(),m.out,m.time) ?: continue
+            candidates += AndroidCopy(m.out,text,m.time,media) to mapOf(
                 "id" to m.id, "kind" to "rcs", "address" to (m.address ?: m.sender ?: ""),
                 // Its reactions apart from its words, drawn once with the rest (lib/chat/reactions.dart): in the words they were
                 // shown twice, there and under it.
@@ -1183,6 +1161,8 @@ class Store(private val context: Context) {
                 "missing" to (if (parts.isEmpty()) missing else null),
             )
         }
+        val matched = GoogleCore.copies(have,candidates.map { it.first })
+        candidates.forEachIndexed { i, (_, row) -> if (matched[i] == null) out += row }
     }
 
     fun markRead(thread: Long) {
@@ -1545,19 +1525,9 @@ class Store(private val context: Context) {
          * went, minutes later; the bridge's own copy then never hears it went, and stood beside it as "sending".
          */
         fun androidCopyOf(have: List<AndroidCopy>, out: Boolean, text: String, time: Long, media: Boolean, used: MutableSet<Int>): Int? {
-            val words = text.trim()
-            var best: Int? = null
-            var gap = Long.MAX_VALUE
-            for ((i, h) in have.withIndex()) {
-                if (i in used || h.out != out || h.words != words) continue
-                val d = kotlin.math.abs(h.time - time)
-                // The bridge's copy with no words and no picture is a picture message whose picture it was never told
-                // of (your own, mostly): as near as a picture's.
-                val near = if (h.media && (media || words.isEmpty())) d < 15 * 60_000 else d < 180_000
-                if (near && d < gap) { best = i; gap = d }
-            }
-            best?.let { used += it }
-            return best
+            val remaining = have.indices.filter { it !in used }
+            val position = GoogleCore.copies(remaining.map { have[it] },listOf(AndroidCopy(out,text,time,media))).single() ?: return null
+            return remaining[position].also { used += it }
         }
 
         /**

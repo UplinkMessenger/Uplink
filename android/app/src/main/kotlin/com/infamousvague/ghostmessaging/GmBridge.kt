@@ -1,5 +1,9 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
+
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
@@ -38,27 +42,14 @@ import java.util.concurrent.ConcurrentHashMap
 object GmBridge {
     const val PACKAGE = "com.google.android.apps.messaging"
 
-    /** What Android puts in place of a message it hides from notification readers (Android 15+, a one-time code). */
-    private val HIDDEN = setOf("Sensitive notification content hidden")
 
     /**
      * Whether Google Messages' status for a message says it is still being brought down (a picture message, MMS): it
      * is told of then with a stand-in in place of its words ("Attachment", "SMS message from Jade"), and again under
      * the same id once it is had. Its statuses as the on-phone connection gives them, in lower case.
      */
-    fun downloading(status: String): Boolean = status.lowercase().let { s ->
-        s.startsWith("incoming_") && (s.contains("downloading") || s.contains("retrying_auto_download") || s.contains("retrying_manual_download") || s.contains("awaiting_auto_download"))
-    }
-
-    /** What to say of a picture message that will not come down by itself; null for any other status. */
-    fun notDownloaded(status: String): String? = when (status.lowercase()) {
-        "incoming_yet_to_manual_download" -> "Picture message not downloaded: open it in Google Messages to download it"
-        "incoming_download_failed", "incoming_download_canceled" -> "Picture message could not be downloaded"
-        "incoming_download_failed_too_large" -> "Picture message too large to download"
-        "incoming_download_failed_sim_has_no_data" -> "Picture message not downloaded: no mobile data"
-        "incoming_expired_or_not_available" -> "Picture message expired before it was downloaded"
-        else -> null
-    }
+    fun downloading(status: String) = Core.ask("gm_downloading") { text(status) }.flag()
+    fun notDownloaded(status: String) = Core.ask("gm_not_downloaded") { text(status) }.optional { text() }
 
     /** Whether the person has given Uplink notification access (Settings › Notifications › Device & app notifications). */
     fun hasAccess(context: Context): Boolean {
@@ -168,60 +159,12 @@ object GmBridge {
      * images are just displaying as "attachment""). Kept as words, such a copy was a bubble saying it beside the picture
      * itself, never the same message as it.
      */
-    fun standIn(text: String): Boolean {
-        // Its marks first (an emoji is two of Kotlin's chars, so they go as words): "📷 Photo".
-        var s = text.trim()
-        for (mark in listOf("📷", "🎥", "📎", "🎤", "🖼", "️")) s = s.replace(mark, "")
-        s = s.trim().lowercase().removeSuffix(".")
-        if (s.isEmpty()) return false
-        if (s in STAND_INS) return true
-        if (Regex("^sent (a|an) (photo|picture|image|gif|sticker|video|attachment|file|voice message|audio message|audio)$").matches(s)) return true
-        return Regex("^(sms|mms|rcs|picture|multimedia) message from .+$").matches(s)
-    }
-
-    private val STAND_INS = setOf(
-        "attachment", "photo", "picture", "image", "gif", "sticker", "video", "audio", "voice message", "audio message",
-        "file", "picture message", "multimedia message", "mms", "mms message", "photo message", "image attachment",
-    )
-
-    /**
-     * Whether a notification's copy of a message ([noted], with [notedMedia] where it carries a picture) is the
-     * on-phone connection's of [web] ([webMedia]): the same words, or a picture where the notification said only a
-     * stand-in or nothing. Each is told of by its own way within moments of the other.
-     */
-    fun sameMessage(noted: String, notedMedia: Boolean, web: String, webMedia: Boolean): Boolean {
-        if (noted.trim() == web.trim() && (noted.isNotBlank() || notedMedia == webMedia)) return true
-        return webMedia && (notedMedia || noted.isBlank() || standIn(noted))
-    }
-
-    /**
-     * What a conversation's list shows of a message of the bridge's: its words, or what it carries where it has none
-     * or only a stand-in ([types]: its parts' kinds). Never "Attachment" for a picture.
-     */
-    fun summary(text: String, types: List<String>): String {
-        val words = text.trim()
-        if (words.isNotEmpty() && !standIn(words)) return words
-        return when {
-            types.any { it.startsWith("image/") && it != "image/svg+xml" } -> "Picture"
-            types.any { it.startsWith("video/") } -> "Video"
-            types.any { it.startsWith("audio/") } -> "Voice message"
-            types.isNotEmpty() -> "Attachment"
-            words.isEmpty() -> ""
-            else -> standInKind(words)
-        }
-    }
-
-    /** What a stand-in says a message is: "Picture", "Video", "Voice message", or a picture message for the rest. */
-    fun standInKind(text: String): String {
-        val s = text.lowercase()
-        return when {
-            s.contains("video") -> "Video"
-            s.contains("audio") || s.contains("voice") -> "Voice message"
-            s.contains("photo") || s.contains("picture") || s.contains("image") || s.contains("gif") || s.contains("sticker") -> "Picture"
-            s.contains("file") -> "Attachment"
-            else -> "Picture message"
-        }
-    }
+    private fun stand(text: String) = Core.ask("gm_stand_in") { text(text) }.optional { text() }
+    fun standIn(text: String) = stand(text) != null
+    fun standInKind(text: String) = stand(text) ?: "Picture message"
+    fun summary(text: String, types: List<String>) = Core.ask("gm_summary") { text(text); texts(types) }.text()
+    fun sameMessage(noted: String, notedMedia: Boolean, web: String, webMedia: Boolean) =
+        Core.ask("gm_same_message") { text(noted); flag(notedMedia); text(web); flag(webMedia) }.flag()
 
     /** A notification of Google Messages', read: which conversation, who is in it, and its messages. */
     data class Read(val conv: String, val title: String?, val group: Boolean, val addresses: List<String>, val messages: List<Heard>)
@@ -240,46 +183,26 @@ object GmBridge {
         @Suppress("DEPRECATION") val me = extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON)
         // The conversation's key: Google Messages gives each conversation a shortcut of its own; failing that, its tag.
         val conv = n.shortcutId ?: sbn.tag ?: "${sbn.id}"
-        val addresses = LinkedHashSet<String>()
         val heard = ArrayList<Heard>()
         var unnamed: Person? = null
         for (p in messages) {
             val b = p as? Bundle ?: continue
             val text = b.getCharSequence("text")?.toString() ?: continue
-            // Android 15 and later hide what it takes for a one-time code from apps reading notifications. Those are
-            // texts, which Android's database holds in full; the hidden copy is not kept.
-            if (sbn.notification.extras.getBoolean("android.redacted", false) || text in HIDDEN) continue
-            val time = b.getLong("time", 0L).takeIf { it > 0 } ?: sbn.postTime
+            val time = b.getLong("time", 0L)
             @Suppress("DEPRECATION") val person = b.getParcelable<Person>("sender_person")
             val senderName = person?.name?.toString() ?: b.getCharSequence("sender")?.toString()
             // A message with no sender is the person's own (MessagingStyle's way of saying "me").
             val out = person == null && b.getCharSequence("sender") == null || (me != null && person != null && samePerson(me, person))
             val address = if (out) null else person?.let { addressOf(context, it) }
-            if (address != null) addresses += address else if (!out && person != null) unnamed = person
-            // A picture's message names what it carries ("type", "uri"): its words are then a stand-in, or its caption.
-            val mime = b.getString("type")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && !it.startsWith("text/") }
-            @Suppress("DEPRECATION") val uri = if (mime == null) null else (b.getParcelable<Uri>("uri"))?.toString()
-            val words = if (mime != null && standIn(text)) "" else text
-            heard += Heard(words, time, if (out) null else senderName, address, out, mime, uri)
+            if (address == null && !out && person != null) unnamed = person
+            @Suppress("DEPRECATION") val uri = b.getParcelable<Uri>("uri")?.toString()
+            heard += Heard(text, time, senderName, address, out, b.getString("type"), uri)
         }
-        // Every message hidden (a one-time code, Android 15+): the conversation is still read, so Uplink can notify
-        // from Android's own copy of the text.
-        if (heard.isEmpty() && messages.isEmpty()) return null
-        // An update that names a lone writer cannot downgrade a known group shortcut into a private chat.
         val shortcut = n.shortcutId?.takeIf { it.isNotBlank() }
-        val group = looksLikeGroup(flagged, title, heard.filter { !it.out }.mapNotNull { it.sender }) ||
-            addresses.size > 1 || (shortcut != null && Db.get(context).wasGroup(shortcut))
-        // One to one, with no address from the people in it: the title may be the number itself.
-        if (addresses.isEmpty() && !group && title != null) ContactKey.of(title)?.let { addresses += ContactKey.main(title) }
-        // One to one and still nobody's address (a business that writes by RCS, mostly: its notification says who wrote,
-        // not from where, and it is then found by its name, threadFor). What its person does carry is noted once, in
-        // kind only, so the developer log can say what Google Messages gives of such a sender.
-        unnamed?.let { if (addresses.isEmpty() && !group && unaddressed.add(conv)) DevLog.add(context, "bridge", "a one-to-one notification gave no address: ${carried(it)}") }
-        // One to one: whoever is not you is the one other person.
-        val other = if (!group && addresses.size == 1) addresses.first() else null
-        val filled = if (other == null) heard else heard.map { if (!it.out && it.senderAddress == null) it.copy(senderAddress = other) else it }
-        val id = if (group) GmGroup.notification(n.shortcutId.takeIf { flagged }, sbn.key) else conv
-        return Read(id, title, group, addresses.toList(), filled)
+        val read = GoogleCore.notice(heard, shortcut, conv, sbn.key, title, flagged,
+            shortcut != null && Db.get(context).wasGroup(shortcut), extras.getBoolean("android.redacted", false), sbn.postTime) ?: return null
+        unnamed?.let { if (read.addresses.isEmpty() && !read.group && unaddressed.add(conv)) DevLog.add(context, "bridge", "a one-to-one notification gave no address: ${carried(it)}") }
+        return read
     }
 
     /**
@@ -287,7 +210,7 @@ object GmBridge {
      * unlike the title: a contact kept under a nickname would take a one-to-one out of its thread.)
      */
     fun looksLikeGroup(flagged: Boolean, @Suppress("UNUSED_PARAMETER") title: String?, senders: List<String>): Boolean =
-        flagged || senders.map { it.trim().lowercase() }.toSet().size > 1
+        Core.ask("gm_group_notice") { flag(flagged); texts(senders); u32(0); flag(false) }.flag()
 
     /** Groups are never filed under a writer, title or nearby MMS. */
     fun pickThread(group: Boolean, conv: String, byAddresses: () -> Long): Long =
@@ -433,17 +356,16 @@ object GmBridge {
      * for the business, whichever way it is heard of.
      */
     fun threadFor(context: Context, r: Read): Long {
-        if (r.group) return GmGroup.threadId(r.conv)
-        RcsBusiness.of(r.group, r.addresses)?.let { return businessThread(context, it) }
-        if (r.addresses.isNotEmpty()) {
-            try {
-                return Telephony.Threads.getOrCreateThreadId(context, r.addresses.toSet())
-            } catch (_: Exception) {}
-        } else if (!r.group) {
-            // One to one, and nobody named: the business of this name the bridge keeps, where it keeps one.
-            try { r.title?.takeIf { it.isNotBlank() }?.let { Db.get(context).businessNamed(it, r.conv) }?.let { return it } } catch (_: Exception) {}
+        val previous = runCatching { Db.get(context).threadOfConv(r.conv) }.getOrNull()
+        val known = if (RcsBusiness.of(r.group,r.addresses) == null) emptyList() else businessAddresses(context)
+        val plan = GoogleCore.thread(r,previous,known)
+        if (plan.addresses.isNotEmpty()) {
+            try { return Telephony.Threads.getOrCreateThreadId(context, plan.addresses.toSet()) } catch (_: Exception) {}
         }
-        return syntheticThread(r.conv)
+        if (plan.title && r.title != null) {
+            try { Db.get(context).businessNamed(r.title,r.conv)?.let { return it } } catch (_: Exception) {}
+        }
+        return plan.fallback
     }
 
     /** Android's stand-in addresses for businesses as last read, and when: a reading of Google Messages asks of every business in turn. */
@@ -454,11 +376,14 @@ object GmBridge {
      * there (found by its stand-in address, which says the same id); else a thread of the bridge's, named by the
      * business and not by which of Google Messages' conversations told of it.
      */
+    private fun businessAddresses(context: Context): List<String> = try {
+        val now = System.currentTimeMillis()
+        standIns?.takeIf { now - it.first in 0..30_000 }?.second ?: Store(context).businessAddresses().also { standIns = now to it }
+    } catch (_: Exception) { emptyList() }
+
     fun businessThread(context: Context, key: String): Long {
         try {
-            val now = System.currentTimeMillis()
-            val known = standIns?.takeIf { now - it.first in 0..30_000 }?.second ?: Store(context).businessAddresses().also { standIns = now to it }
-            RcsBusiness.standInAmong(key, known)?.let { return Telephony.Threads.getOrCreateThreadId(context, setOf(it)) }
+            RcsBusiness.standInAmong(key, businessAddresses(context))?.let { return Telephony.Threads.getOrCreateThreadId(context, setOf(it)) }
         } catch (_: Exception) {}
         return syntheticThread("business:$key")
     }
@@ -501,10 +426,10 @@ object GmBridge {
     } catch (_: Exception) { null }
 
     /** A thread number of the bridge's own, below zero so it is never one of Android's. */
-    fun syntheticThread(conv: String): Long = -1L - (conv.hashCode().toLong() and 0x7fffffffL)
+    fun syntheticThread(conv: String): Long = GoogleCore.number(GoogleCore.Number.DIRECT,conv)
 
     /** A stand-in conversation for people nobody has texted yet, below zero and the same for the same people. */
-    fun pendingThread(addresses: List<String>): Long = syntheticThread("to:" + addresses.map { it.trim() }.sorted().joinToString(","))
+    fun pendingThread(addresses: List<String>): Long = Core.ask("gm_pending") { texts(addresses) }.long
 
     /** The bridge's conversation with exactly these people, where it has one. */
     fun threadOfPeople(context: Context, addresses: List<String>): Long? = try { convFor(Db.get(context), addresses)?.thread } catch (_: Exception) { null }
@@ -564,22 +489,35 @@ object GmBridge {
         GmGroup.requireOrdinary(addresses)
         val db = Db.get(context)
         val conv = convFor(db, addresses)
-        // 0. The on-phone connection (GmWeb), where it is connected and has this conversation: words and pictures,
-        //    as Google Messages would send them.
-        if (conv != null && GmWeb.knows(conv.conv) && GmWeb.send(conv.conv, body, attachments.mapNotNull { a -> fileOf(context, a)?.let { Triple(it, kindOf(context, a), nameOf(context, a)) } })) return conv.thread
-        if (conv != null && attachments.isEmpty()) {
-            val cached = actions[conv.conv]
-            if (cached != null && reply(context, conv.conv, body, cached)) return conv.thread
+        var helper = conv != null && GmWeb.knows(conv.conv)
+        var cached = conv?.let { actions[it.conv] }
+        while (true) {
+            when (GoogleCore.beside(addresses, attachments.isNotEmpty(), helper, cached != null)) {
+                GoogleCore.Delivery.UNAVAILABLE -> error(GmGroup.unavailable)
+                GoogleCore.Delivery.HELPER -> {
+                    helper = false
+                    val target = checkNotNull(conv)
+                    val files = attachments.map { a -> Triple(checkNotNull(fileOf(context,a)),kindOf(context,a),nameOf(context,a)) }
+                    if (GmWeb.send(target.conv,body,files)) return target.thread
+                }
+                GoogleCore.Delivery.REPLY -> {
+                    val target = checkNotNull(conv)
+                    if (reply(context,target.conv,body,checkNotNull(cached))) return target.thread
+                    cached = null
+                }
+                GoogleCore.Delivery.TEXT -> {
+                    val sms = context.getSystemService(android.telephony.SmsManager::class.java)
+                    val parts = sms.divideMessage(body)
+                    if (parts.size > 1) sms.sendMultipartTextMessage(addresses.single(), null, parts, null, null)
+                    else sms.sendTextMessage(addresses.single(), null, body, null, null)
+                    return try { Telephony.Threads.getOrCreateThreadId(context,addresses.toSet()) } catch (_: Exception) { conv?.thread ?: -1L }
+                }
+                GoogleCore.Delivery.COMPOSE -> {
+                    context.startActivity(composeIntent(context, addresses, body, attachments))
+                    return conv?.thread ?: -1L
+                }
+            }
         }
-        val numbers = addresses.filter { ContactKey.of(it) != null }
-        if (numbers.size == 1 && addresses.size == 1 && attachments.isEmpty()) {
-            val sms = context.getSystemService(android.telephony.SmsManager::class.java)
-            val parts = sms.divideMessage(body)
-            if (parts.size > 1) sms.sendMultipartTextMessage(numbers[0], null, parts, null, null) else sms.sendTextMessage(numbers[0], null, body, null, null)
-            return try { Telephony.Threads.getOrCreateThreadId(context, setOf(numbers[0])) } catch (_: Exception) { conv?.thread ?: -1L }
-        }
-        context.startActivity(composeIntent(context, addresses, body, attachments))
-        return conv?.thread ?: -1L
     }
 
     /** What a chosen file is, as Android says (`image/jpeg`, `video/mp4`), or by its ending. */
@@ -607,17 +545,7 @@ object GmBridge {
      * The bridged conversation [addresses] are: the same people, or, for one known only by its title, that title; or
      * the same business, under whichever of its two writings each has it (RcsBusiness).
      */
-    private fun convFor(db: Db, addresses: List<String>): Conv? {
-        if (addresses.size != 1 || addresses.any(GmGroup::placeholder)) return null
-        val keys = addresses.mapNotNull { ContactKey.of(it) }.toSet()
-        val business = RcsBusiness.of(false, addresses)
-        return db.conversations().firstOrNull { c ->
-            if (c.group || c.addresses.size > 1) return@firstOrNull false
-            (keys.isNotEmpty() && c.addresses.mapNotNull { a -> ContactKey.of(a) }.toSet() == keys) ||
-                (addresses.size == 1 && c.title != null && c.title == addresses[0]) ||
-                (business != null && RcsBusiness.of(c.group, c.addresses) == business)
-        }
-    }
+    private fun convFor(db: Db, addresses: List<String>): Conv? = GoogleCore.direct(addresses,db.conversations())
 
     /** Marks [conv] read in Google Messages too: through the on-phone connection, or its notification's Mark as read. */
     fun markRead(context: Context, conv: String) {
@@ -874,33 +802,34 @@ object GmBridge {
         /** True where it is new. An outgoing message seen twice (sent here, then shown back by Google Messages) is one. */
         fun keepMessage(conv: String, m: Heard, media: String? = null): Boolean {
             val out = if (m.out) "1" else "0"
-            if (m.out) {
-                // Ours, sent through the Reply moments ago and now shown back: the same words within two minutes.
-                readableDatabase.rawQuery("SELECT 1 FROM msg WHERE conv = ? AND out = 1 AND text = ? AND ABS(time - ?) < 120000", arrayOf(conv, m.text, "${m.time}")).use { c ->
-                    if (c.moveToFirst()) return false
-                }
-            }
-            val hasMedia = media != null
-            // Told of again (each notification says a conversation's last few again): one kept when its picture was a
-            // stand-in's words ("Photo") is that picture now.
-            readableDatabase.rawQuery("SELECT id, text FROM msg WHERE conv = ? AND time = ? AND out = ?", arrayOf(conv, "${m.time}", out)).use { c ->
-                while (c.moveToNext()) {
-                    val had = c.getString(1) ?: ""
-                    if (had == m.text) return false
-                    if (hasMedia && (had.isBlank() || standIn(had))) {
-                        writableDatabase.update("msg", ContentValues().apply { put("text", m.text); put("media", media) }, "id = ?", arrayOf("${c.getLong(0)}"))
-                        return false
-                    }
-                }
-            }
-            // The on-phone connection has it already (it was quicker than the notification): the same words, or the
-            // picture this says only "Photo" of.
+            val ids = ArrayList<Long>()
+            val notified = ArrayList<Store.AndroidCopy>()
+            val web = ArrayList<Store.AndroidCopy>()
+            // Read only the immediate neighbourhood. The core selects duplicates or a placeholder to update.
             readableDatabase.rawQuery(
-                "SELECT m.text, m.media FROM msg m JOIN conv c ON c.conv = m.conv WHERE c.thread = (SELECT thread FROM conv WHERE conv = ?) AND m.gm_id IS NOT NULL AND m.out = ? AND ABS(m.time - ?) < 180000",
+                "SELECT id, text, time FROM msg WHERE conv = ? AND out = ? AND ABS(time - ?) < 120000",
                 arrayOf(conv, out, "${m.time}"),
             ).use { c ->
-                while (c.moveToNext()) if (sameMessage(m.text, hasMedia, c.getString(0) ?: "", !c.getString(1).isNullOrBlank() && c.getString(1) != "[]")) return false
+                while (c.moveToNext()) {
+                    ids.add(c.getLong(0))
+                    notified.add(Store.AndroidCopy(m.out, c.getString(1).orEmpty(), c.getLong(2), false))
+                }
             }
+            readableDatabase.rawQuery(
+                "SELECT m.text, m.media, m.time FROM msg m JOIN conv c ON c.conv = m.conv WHERE c.thread = (SELECT thread FROM conv WHERE conv = ?) AND m.gm_id IS NOT NULL AND m.out = ? AND ABS(m.time - ?) < 180000",
+                arrayOf(conv, out, "${m.time}"),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val files = c.getString(1)
+                    web.add(Store.AndroidCopy(m.out, c.getString(0).orEmpty(), c.getLong(2), !files.isNullOrBlank() && files != "[]"))
+                }
+            }
+            val row = Store.AndroidCopy(m.out, m.text, m.time, media != null)
+            val (insert, update) = GoogleCore.insertion(row, notified, web)
+            if (update != null) {
+                writableDatabase.update("msg", ContentValues().apply { put("text", m.text); put("media", media) }, "id = ?", arrayOf(ids[update].toString()))
+            }
+            if (!insert) return false
             val id = writableDatabase.insertWithOnConflict("msg", null, ContentValues().apply {
                 put("conv", conv); put("text", m.text); put("time", m.time); put("sender", m.sender); put("address", m.senderAddress); put("out", if (m.out) 1 else 0)
                 if (media != null) put("media", media)

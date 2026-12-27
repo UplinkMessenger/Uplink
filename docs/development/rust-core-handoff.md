@@ -122,6 +122,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 41 | Work links and the Discord copy on screen | `lib/ui/work`, `lib/ui/inbox` | `work`, `clone`, `sign_ins` | Core 5 | 12, 13 | **In the branch** |
 | 45 | Slack and Discord workspaces | `lib/ui/workspace`, `lib/ui/inbox` | `linked/workspace` | Core 5 | 8, 21, 37 | **In the branch** |
 | 47 | The phone link, and the phone's texts on a computer | `lib/desktop/link`, Kotlin | `chats`, `list`, `pair` | Core 5 | 10 | **In the branch** |
+| 48 | Google Messages | `lib/gm`, Kotlin | `linked`, `helpers/google` | Core 5 | 47 | **In the branch** |
 
 **The update's fixes** are in the branch. They cover a full disk, data kept by an older version and the way back to 0.16.6.
 
@@ -149,7 +150,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 37 | The call on screen, recordings, open spaces **In the branch** | `lib/ui/calls`, `lib/ui/space_designs`, `lib/voice` | `talk` | 3, 6, 8, 17 |
 | 44 | Signing in to the networks, on screen **In the branch** | `lib/ui/inbox` | `sign_ins` | 15 |
 | 36 | What plugins make of a message | `lib/plugins` | `strangers`, `list`, new `text/offers` | 10, 34 |
-| 48 | Google Messages | `lib/gm`, Kotlin | `linked`, new `helpers/google` | 47 |
 | 43 | Hosting and managing a relay **In the branch** | `lib/relay_host`, `lib/ui/network` | new `hosting` | 42 |
 | 42 | App updates **In the branch** | `lib/desktop`, Kotlin, Swift | `update` | 1 |
 
