@@ -1,41 +1,59 @@
 {
   "repo": "uplink-core",
-  "run": "52147139299",
-  "sha": "778ed42b0a24cfcf5a9b47fd2bac680bf6e4cc28",
-  "ended": "2026-12-27T17:58:52.000Z",
-  "conclusion": "cancelled",
+  "run": "52154733501",
+  "sha": "7d81eb6f892cb8cdf7a4e75badb6b7308e4b7e0e",
+  "ended": "2026-12-27T19:43:43.000Z",
+  "conclusion": "success",
   "rows": [
     {
       "label": "macos-26",
       "cases": [
         {
-          "name": "cargo test --quiet --locked --all-features",
-          "state": "missing"
+          "name": "cargo test",
+          "state": "passed"
+        },
+        {
+          "name": "Results by area",
+          "state": "passed"
         },
         {
           "name": "Formatting and clippy",
           "state": "deferred"
         },
         {
-          "name": "subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc",
-          "state": "deferred"
-        },
-        {
           "name": "From Dart, by the library Dart builds",
-          "state": "deferred"
+          "state": "passed"
         },
         {
           "name": "For a browser",
           "state": "deferred"
         }
       ],
-      "state": "missing"
+      "state": "passed"
+    },
+    {
+      "label": "README picture",
+      "cases": [
+        {
+          "name": "node .github/readme/results.mjs draw results \"$RUNNER_TEMP/out\"",
+          "state": "passed"
+        },
+        {
+          "name": "bash .github/readme/publish.sh \"$RUNNER_TEMP/out\"",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
     },
     {
       "label": "ubuntu-24.04",
       "cases": [
         {
-          "name": "cargo test --quiet --locked --all-features",
+          "name": "cargo test",
+          "state": "passed"
+        },
+        {
+          "name": "Results by area",
           "state": "passed"
         },
         {
@@ -44,40 +62,40 @@
         },
         {
           "name": "From Dart, by the library Dart builds",
-          "state": "missing"
+          "state": "passed"
         },
         {
           "name": "For a browser",
-          "state": "deferred"
+          "state": "passed"
         }
       ],
-      "state": "missing"
+      "state": "passed"
     },
     {
       "label": "windows-latest",
       "cases": [
         {
-          "name": "cargo test --quiet --locked --all-features",
-          "state": "failed"
+          "name": "cargo test",
+          "state": "passed"
+        },
+        {
+          "name": "Results by area",
+          "state": "passed"
         },
         {
           "name": "Formatting and clippy",
           "state": "deferred"
         },
         {
-          "name": "subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc",
-          "state": "deferred"
-        },
-        {
           "name": "From Dart, by the library Dart builds",
-          "state": "deferred"
+          "state": "passed"
         },
         {
           "name": "For a browser",
           "state": "deferred"
         }
       ],
-      "state": "failed"
+      "state": "passed"
     }
   ]
 }
