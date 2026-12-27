@@ -17,6 +17,7 @@ import '../../platform_info.dart';
 import '../../files/file_platform.dart';
 import '../../files/received_file.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../sms.dart';
 import 'chat_text_file.dart';
 import '../common/common.dart';
@@ -25,19 +26,22 @@ import 'received_file_ui.dart';
 /// What a file of [type] is called where it has no name, and the ending its file goes by.
 ({String label, String ending}) textFileKind(String type) {
   final ending = core.chatTextSuffix(type);
-  final label = switch (ending) {
-    'vcf' => 'Contact card',
-    'ics' => 'Calendar invitation',
-    'pdf' => 'PDF',
-    'md' => 'Markdown',
-    'txt' => 'Text file',
-    'zip' => 'Zip file',
-    'heic' || 'svg' => 'Picture',
-    'doc' || 'docx' => 'Word document',
-    'xls' || 'xlsx' => 'Spreadsheet',
-    _ => 'File',
-  };
-  return (label: label, ending: ending);
+  // Keep the English label for the fallback filename. Translate only when drawn.
+  return (
+    ending: ending,
+    label: switch (ending) {
+      'vcf' => 'Contact card',
+      'ics' => 'Calendar invitation',
+      'pdf' => 'PDF',
+      'md' => 'Markdown',
+      'txt' => 'Text file',
+      'zip' => 'Zip file',
+      'heic' || 'svg' => 'Picture',
+      'doc' || 'docx' => 'Word document',
+      'xls' || 'xlsx' => 'Spreadsheet',
+      _ => 'File',
+    },
+  );
 }
 
 /// A safe leaf name for keeping a received attachment.
@@ -133,13 +137,14 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
         ),
       );
     }
+    final label = kind.label.t;
     final named = (_a.name ?? '').trim();
     final ink = widget.ink;
     return GlacierPressable(
       key: ValueKey('text-file-${_a.id}'),
       onPressed: _press,
       onLongPress: _press,
-      semanticLabel: '${named.isEmpty ? kind.label : named}. Open, save or share',
+      semanticLabel: '${named.isEmpty ? label : named}. Open, save or share',
       builder: (context, state) => Container(
         margin: EdgeInsets.only(bottom: t.space(1)),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
@@ -151,8 +156,8 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
             SizedBox(width: t.space(2)),
             Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(named.isEmpty ? kind.label : named, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-                if (named.isNotEmpty && kind.label != 'File') Text(kind.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
+                Text(named.isEmpty ? label : named, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                if (named.isNotEmpty && kind.label != 'File') Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
               ]),
             ),
           ]),

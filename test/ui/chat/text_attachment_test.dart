@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/chat/text_attachment.dart';
 
@@ -20,6 +21,21 @@ void main() {
     expect(textFileName(const Attachment(id: 1, type: 'application/pdf', name: '../../etc/passwd')), 'passwd.pdf');
     expect(textFileName(const Attachment(id: 1, type: 'application/x-something', name: '..')), 'File.bin');
     expect(textFileKind('text/calendar; charset=utf-8').label, 'Calendar invitation');
+  });
+
+  testWidgets('the attachment label is translated without changing its fallback filename', (tester) async {
+    const invite = Attachment(id: 3, type: 'text/calendar');
+    final sheet = await loadSheet(tester);
+    addTearDown(() => Words.instance.setForTest('en', const {}));
+    Words.instance.setForTest('es', const {'Calendar invitation': 'Invitación de calendario'});
+    await pumpScreen(
+      tester,
+      sheet,
+      const TextAttachmentPill(attachment: invite, ground: Color(0xFFEEEEEE), ink: Color(0xFF111111)),
+      AppState(),
+    );
+    expect(find.text('Invitación de calendario'), findsOneWidget);
+    expect(textFileName(invite), 'Calendar invitation.ics');
   });
 
   testWidgets('a press offers to open, save or share it, and it is read from the phone once', (tester) async {
