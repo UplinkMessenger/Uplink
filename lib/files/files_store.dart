@@ -409,6 +409,28 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// account signed in to here again holds its drive again ([_relayChanged]).
   bool left(VoiceChannel c) => _left.contains(c.seed);
 
+  // Only queue.json is read on a restart. The sibling is an interrupted write.
+  static void _discardQueueWrite(File file) {
+    try {
+      final tmp = File('${file.path}.tmp');
+      if (FileSystemEntity.typeSync(tmp.path, followLinks: false) == FileSystemEntityType.file) tmp.deleteSync();
+    } on FileSystemException {
+      // A later write or wipe can clear it.
+    }
+  }
+
+  static Future<void> _writeQueue(File file, String text) async {
+    _discardQueueWrite(file);
+    final tmp = await File('${file.path}.tmp').create(exclusive: true);
+    try {
+      await tmp.writeAsString(text, flush: true);
+      await tmp.rename(file.path);
+    } catch (_) {
+      _discardQueueWrite(file);
+      rethrow;
+    }
+  }
+
   /// This device is out of its account (Account._forgetHere: removed from another device, or signed out): the
   /// account's drive is let go of at once. What was going up to it or coming down from it stops, and is taken off the
   /// queue kept on disk, which holds the drive's seed and would go on signing as the drive after a restart; its list is
@@ -463,17 +485,17 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       case core.FileExitQueue.scrub:
         try {
           final f = File('${_data().path}/queue.json');
+          _discardQueueWrite(f);
           if (f.existsSync()) {
             final kept = core.uploadsWithoutDrives(await f.readAsString());
             if (kept != null) {
               _left.addAll(kept.left);
-              final tmp = File('${f.path}.tmp');
-              await tmp.writeAsString(kept.text, flush: true);
-              await tmp.rename(f.path);
+              await _writeQueue(f, kept.text);
             }
           }
         } catch (_) {}
     }
+    if (!browser) await _uploads?._discardInterruptedWrite();
     await Future.wait([...closing, for (final s in gone) s._settled]);
   }
 

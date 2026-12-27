@@ -27,6 +27,29 @@ class WidgetContentTest {
         assertNull(widgetLocalLimit(data, listOf("chats"), true, 9))
     }
 
+    @Test fun anUnavailableStoreKeepsOnlyAdmittedWidgetRows() {
+        val data = JSONObject("""{"generatedAt":10,"chats":[{"thread":1,"tap":"a","count":2}]}""")
+        val kinds = listOf("chats")
+        var asked = 0
+        val kept = widgetWithLocalCounts(data, kinds, { true }, { 11L }) { limit ->
+            asked = limit
+            error("Store unavailable")
+        }
+        assertEquals(80, asked)
+        assertEquals(2, widgetRows(kept, "chats", "a", 11, true).single().count)
+        assertTrue(widgetRows(kept, "chats", "a", 11, false).isEmpty())
+        assertTrue(widgetRows(kept, "chats", "a", 86400010, true).isEmpty())
+
+        var visible = true
+        val locked = widgetWithLocalCounts(data, kinds, { visible }, { 11L }) {
+            visible = false
+            emptyList<Any>()
+        }
+        assertEquals(0, locked.length())
+        val denied = widgetWithLocalCounts(data, kinds, { true }, { 11L }) { throw SecurityException() }
+        assertEquals(0, denied.length())
+    }
+
     private fun feed(kind: String): JSONObject = JSONObject().put("generatedAt",0).put(kind, JSONArray(
         listOf("a","b","c").mapIndexed { i, tap -> JSONObject().put("tap",tap).put("at",100+i).put("count",i+1) }
     ))

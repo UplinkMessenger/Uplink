@@ -184,8 +184,12 @@ void main() {
     final patch = jsonDecode(update.readAsStringSync()) as Map;
     patch['changes']['theme'] = 'light';
     update.writeAsStringSync(jsonEncode(patch));
-    await expectLater(DeskStore(dir).prefs(), throwsFormatException);
-    expect(jsonDecode(prefs.readAsStringSync())['theme'], 'dark');
+    final snapshot = prefs.readAsBytesSync();
+    expect(await DeskStore(dir).prefs(), {'theme': 'dark', 'fs_seen': 'a'});
+    expect(prefs.readAsBytesSync(), snapshot);
+    expect(update.existsSync(), isFalse);
+    final saved = dir.listSync().whereType<File>().singleWhere((f) => f.path.startsWith('${update.path}.unreadable-'));
+    expect(jsonDecode(saved.readAsStringSync()), patch);
   });
 
   test('a Mac release needs a signing team to share the installed profile and Keychain', () async {

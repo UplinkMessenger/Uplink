@@ -118,7 +118,12 @@ void main() {
         expect(find.byType(StoreUnreadableNotice), findsOneWidget);
         expect(find.textContaining('Nothing was changed'), findsOneWidget);
         existing.expectUntouched();
-        if (activity) expect(snapshot.readAsStringSync(), '{"base":false}');
+        if (activity) {
+          expect(snapshot.existsSync(), isFalse);
+          final saved = dir.listSync().whereType<File>().singleWhere((f) => f.path.startsWith('${snapshot.path}.unreadable-'));
+          expect(saved.readAsStringSync(), '{"base":false}');
+          expect(File('${dir.path}/prefs.json').readAsStringSync(), '{"__uplink_activity_base_v1":"v1"}');
+        }
       },
     );
   }

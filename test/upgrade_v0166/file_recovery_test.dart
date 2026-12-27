@@ -70,13 +70,47 @@ void main() {
     });
   }
 
-  test('an invalid desktop activity patch leaves the valid base in place', () async {
-    const base = '{"__uplink_activity_base_v1":"one","theme":"dark"}';
-    file('prefs.json').writeAsStringSync(base);
-    file('prefs.activity.json').writeAsStringSync('{"base":"one","changes":{"theme":"light"}}');
-    await expectLater(desk().prefs(), throwsFormatException);
-    expect(file('prefs.json').readAsStringSync(), base);
-    expect(aside('prefs.json'), isEmpty);
+  for (final patch in {
+    'invalid key': utf8.encode('{"base":"one","changes":{"fs_seen":"bad","theme":"light"}}'),
+    'incomplete JSON': utf8.encode('{"base":"one","changes":'),
+    'invalid UTF-8': [123, 255],
+  }.entries) {
+    test('desktop activity recovery preserves the snapshot and marks for ${patch.key}', () async {
+      const base = '{"__uplink_activity_base_v1":"one","theme":"dark","fs_seen":"saved"}';
+      const marks = '{"base":"one","changes":{"voice_read":"42"}}';
+      final prefs = file('prefs.json')..writeAsStringSync(base);
+      final read = file('prefs.marks.json')..writeAsStringSync(marks);
+      final activity = file('prefs.activity.json')..writeAsBytesSync(patch.value);
+      final older = file('prefs.activity.json.unreadable-1')..writeAsStringSync('older');
+      const kept = {'theme': 'dark', 'fs_seen': 'saved', 'voice_read': '42'};
+      expect(await desk().prefs(), kept);
+      expect(activity.existsSync(), isFalse);
+      final saved = aside('prefs.activity.json').singleWhere((f) => f.path != older.path);
+      expect(saved.readAsBytesSync(), patch.value);
+      expect(older.readAsStringSync(), 'older');
+      expect(prefs.readAsStringSync(), base);
+      expect(read.readAsStringSync(), marks);
+      expect(aside('prefs.json'), isEmpty);
+      final again = desk();
+      expect(await again.prefs(), kept);
+      final updated = {...kept, 'fs_seen': 'new'};
+      await again.savePrefs(updated);
+      expect(await desk().prefs(), updated);
+      expect(saved.readAsBytesSync(), patch.value);
+    });
+  }
+
+  test('desktop activity recovery never renames an unavailable overlay or a stale revision', () async {
+    file('prefs.json').writeAsStringSync('{"__uplink_activity_base_v1":"one","theme":"dark"}');
+    final blocked = Directory(file('prefs.activity.json').path)..createSync();
+    await expectLater(desk().prefs(), throwsA(isA<FileSystemException>()));
+    expect(blocked.existsSync(), isTrue);
+    blocked.deleteSync();
+    const stale = '{"base":"two","changes":{"fs_seen":"other"}}';
+    file('prefs.activity.json').writeAsStringSync(stale);
+    expect(await desk().prefs(), {'theme': 'dark'});
+    expect(file('prefs.activity.json').readAsStringSync(), stale);
+    expect(aside('prefs.activity.json'), isEmpty);
   });
 
   test('a desktop settings path that cannot be read still stops opening', () async {

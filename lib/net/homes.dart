@@ -104,12 +104,12 @@ class Homes extends ChangeNotifier {
   // What it is told.
 
   /// Sees to it that there is a record for the relay in use, and new enough. Done once there is, or it could not be made.
-  Future<void> ensure() => _host._wait(_core.running.homesEnsure);
+  Future<void> ensure() => _host.waitForHome(_core.running.homesEnsure);
 
   /// The account is about to move to the relay at [address] (what a record names for it: [addressOf]), dialled at
   /// [dialled]. A record is made for it and given to the new relay first, then to the one being left, and then to the
   /// friends there, while they can still be reached through it. [pass]: the pass phrase the new relay asks for, where it asks one.
-  Future<void> moveTo(String address, {String? dialled, String? pass}) => _host._wait((number) => _core.running.homesMove(number: number, address: address, url: dialled ?? address, pass: pass));
+  Future<void> moveTo(String address, {String? dialled, String? pass}) => _host.waitForHome((number) => _core.running.homesMove(number: number, address: address, url: dialled ?? address, pass: pass));
 }
 
 /// What the core asks and says of where accounts live (native/core/src/net/homes.rs).
@@ -120,9 +120,11 @@ mixin HomesHost implements Host {
   final _done = <int, Completer<void>>{};
   int _number = 0;
 
-  Future<void> _wait(Future<void> Function(int number) ask) {
+  @visibleForTesting
+  Future<void> waitForHome(Future<void> Function(int number) ask) {
     final number = ++_number, done = _done[number] = Completer<void>();
-    unawaited(ask(number));
+    // A failed turn cannot deliver its callback. A restart may already have ended this wait.
+    unawaited(Future<void>.sync(() => ask(number)).catchError((Object _) => homesDone(number)));
     return done.future;
   }
 

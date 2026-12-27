@@ -53,6 +53,32 @@ class _FailingRoom extends HangoutRoom {
   }
 }
 
+/// No signer or open room. Only the first completion is delayed.
+class _DeferredRoom extends HangoutRoom {
+  _DeferredRoom()
+      : super(
+          channel: VoiceChannel(seed: 'ab' * 32, name: 'Drafts'),
+          route: OfflineVoiceRoute('me'),
+          name: 'Me',
+          store: MemoryHangoutStore(),
+        );
+
+  final first = Completer<bool>();
+  final submitted = <String>[];
+
+  @override
+  bool mayWriteIn(String? thread) => true;
+
+  @override
+  void sayTyping(bool on) {}
+
+  @override
+  Future<bool> send(String text, {List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
+    submitted.add(text);
+    return submitted.length == 1 ? first.future : Future.value(true);
+  }
+}
+
 class _Uploads implements ChatUploads {
   final sent = <String>[];
 
@@ -339,6 +365,37 @@ void main() {
     await tester.pump();
     expect(cancels, 1);
   });
+
+  for (final next in ['untouched', 'sent', 'erased']) {
+    testWidgets('late space refusal respects a draft left $next', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final room = _DeferredRoom();
+      addTearDown(room.dispose);
+      await pumpScreen(tester, h.sheet, Center(child: SpaceComposer(room: room)), AppState());
+      final editor = find.byType(EditableText).first;
+      String draft() => tester.widget<EditableText>(editor).controller.text;
+      await tester.enterText(editor, 'Original');
+      await settle(tester);
+      await tester.tap(_button('send'));
+      await tester.pump();
+      expect(draft(), isEmpty);
+      if (next != 'untouched') {
+        await tester.enterText(editor, 'Next');
+        await settle(tester);
+        if (next == 'sent') {
+          await tester.tap(_button('send'));
+        } else {
+          await tester.enterText(editor, '');
+        }
+        await settle(tester);
+      }
+      expect(room.submitted, ['Original', if (next == 'sent') 'Next']);
+      expect(draft(), isEmpty);
+      room.first.complete(false);
+      await settle(tester);
+      expect(draft(), next == 'untouched' ? 'Original' : '');
+    });
+  }
 
   for (final (immediate, edited) in [(true, false), (false, false), (false, true)]) {
     testWidgets('a send error preserves the right space draft (immediate $immediate, edited $edited)', (tester) async {

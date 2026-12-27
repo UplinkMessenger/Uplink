@@ -356,19 +356,28 @@ class DeskStore implements LinkStore {
     } on FileSystemException {
       // A missing or unreadable marks file leaves the snapshot in place.
     }
+    // Only a completed read can establish damage. Leave a temporarily
+    // unavailable overlay in place and stop before any subsequent save.
+    final overlay = await readRecordBytes(_activity);
     String? activity;
-    try {
-      activity = await _activity.readAsString();
-    } on PathNotFoundException {
-      // This snapshot has no activity overlay.
+    if (overlay != null) {
+      try {
+        activity = utf8.decode(overlay);
+      } on FormatException {
+        // Preserve the original bytes once the base has been checked.
+      }
     }
-    final opened = await core.desktopSettings(bytes: bytes, marks: marks, activity: activity);
+    var opened = await core.desktopSettings(bytes: bytes, marks: marks, activity: activity);
     if (opened.damaged) {
       await putRecordAside(_prefs);
       return {};
     }
+    if (overlay != null && (activity == null || opened.record == null)) {
+      await putRecordAside(_activity);
+      if (activity != null) opened = await core.desktopSettings(bytes: bytes, marks: marks, activity: null);
+    }
     final record = opened.record;
-    if (record == null) throw const FormatException('Invalid settings activity');
+    if (record == null) throw const FormatException('Invalid settings record');
     final base = Bookkeeping.prefs(record.prefs);
     final merged = Map.of(base);
     for (final patch in [record.marks, record.activity]) {

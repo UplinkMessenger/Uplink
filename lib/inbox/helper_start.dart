@@ -51,6 +51,25 @@ Future<void> forgetHelperFiles(String dir) async {
   } catch (e) {
     debugPrint('$dir/files: $e');
   }
+  // This also runs for an account that has no running helper. Leave the
+  // current, empty chats.json for another device database to read.
+  try {
+    final folder = Directory(dir);
+    if (!await folder.exists()) return;
+    final copies = <String, File>{};
+    await for (final entry in folder.list(followLinks: false)) {
+      if (entry is File) copies[entry.uri.pathSegments.last] = entry;
+    }
+    for (final name in core.helperHistoryCopies(copies.keys.toList())) {
+      try {
+        await copies[name]!.delete();
+      } on FileSystemException catch (e) {
+        debugPrint('Helper history cleanup: $e');
+      }
+    }
+  } on FileSystemException catch (e) {
+    debugPrint('Helper folder cleanup: $e');
+  }
 }
 
 /// Whether an earlier sign-out left something of the account in a network's folder [dir]. Until 0.13.64 (2026-12-12)

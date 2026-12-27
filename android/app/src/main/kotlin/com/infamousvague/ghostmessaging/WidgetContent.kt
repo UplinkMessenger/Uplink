@@ -92,6 +92,23 @@ internal fun widgetLocalLimit(data: JSONObject, installed: List<String>, permitt
         i64(now)
     }.optional { int }
 
+/** Only update threads already admitted by the dashboard. Recheck access after the store answers. */
+internal fun widgetWithLocalCounts(
+    data: JSONObject, installed: List<String>, permitted: () -> Boolean,
+    now: () -> Long = System::currentTimeMillis, conversations: (Int) -> List<*>?
+): JSONObject = runCatching {
+    val limit = widgetLocalLimit(data, installed, permitted(), now()) ?: return@runCatching data
+    val items = try {
+        conversations(limit)
+    } catch (_: SecurityException) {
+        return@runCatching JSONObject()
+    } catch (_: Exception) {
+        // Counts are optional. The drawing pass still checks visibility and expiry for every row.
+        null
+    } ?: return@runCatching data
+    widgetRefresh(data, now(), permitted(), items.filterIsInstance<Map<*,*>>()) ?: JSONObject()
+}.getOrElse { JSONObject() }
+
 internal data class WidgetMenu(val show: Boolean, val multiple: Boolean, val checked: List<String>)
 
 internal fun widgetMenu(kind: String, pin: Boolean, previews: Boolean, selection: String): WidgetMenu? =

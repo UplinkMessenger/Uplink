@@ -3536,6 +3536,8 @@ class SpaceComposer extends StatefulWidget {
 class SpaceComposerState extends State<SpaceComposer> {
   /// The words being written, and who the "@Name"s in them mean (lib/ui/chat/mention_field.dart).
   final _text = MentionController();
+  // An empty editor can also mean a newer draft was sent or erased.
+  int _draftRevision = 0;
   bool _restoringDraft = false;
   late final _focus = FocusNode(onKeyEvent: _mentionKeys);
 
@@ -3617,6 +3619,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     // The composer lays itself out by whether there are words (lib/ui/chat/composer_box.dart).
     _text.addListener(() {
       final typing = _text.text.isNotEmpty;
+      if (typing) _draftRevision++;
       if (typing != _typing && mounted) setState(() => _typing = typing);
       final command = _command ? _text.text : null;
       if (mounted && command != _lastCommand) {
@@ -3783,6 +3786,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       }
       return;
     }
+    final revision = _draftRevision;
     final written = _text.text, named = _text.mentions, reply = _replying, thread = widget.thread;
     final files = List.of(_picked);
     final withFiles = plan.going.step == core.SendStep.spaceFiles;
@@ -3812,7 +3816,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       linked: false, samePlace: same,
       untouched: _editing == null && (withFiles
           ? _replying == reply && _text.text == written && listEquals(_text.mentions, named) && listEquals(_picked, files)
-          : _replying == null && _picked.isEmpty),
+          : _draftRevision == revision && _replying == null && _picked.isEmpty),
     ));
     if (result.clear) clear();
     if (result.back == core.GiveBack.all || result.back == core.GiveBack.words) {

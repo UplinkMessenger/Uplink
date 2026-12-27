@@ -316,6 +316,12 @@ class StandaloneCalls implements SmsCalls {
   /// (lib/web), and for a test.
   Future<void> flushed() async {
     await chats.settled();
+    await writesDone();
+  }
+
+  /// Wait for the writes already requested, without asking for a shutdown snapshot.
+  @visibleForTesting
+  Future<void> writesDone() async {
     while (true) {
       if (_preferences != null) _queueWrite();
       final writing = _last;

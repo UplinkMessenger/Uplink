@@ -475,9 +475,24 @@ void main() {
       for (final MapEntry(key: what, value: (say, most)) in said.entries) {
         store.written.clear();
         await say(calls.chats);
-        await calls.flushed();
+        await calls.writesDone();
         _perf('store6', 'browser, $what: records written', store.written.length, 'writes', most: 2);
         _perf('store6', 'browser, $what: bytes given to its store', store.written.fold(0, (n, w) => n + w.bytes), 'bytes', most: most);
+        expect(store.written.map((w) => w.name), contains('chats:heads'));
+
+        // A restart or tab handoff also needs the latest history for an older app
+        // and the heads with the export position, so an interrupted update can tell
+        // which messages the old app saw. Charge these two writes only at handoff.
+        store.written.clear();
+        await calls.flushed();
+        expect(store.written.map((w) => w.name), unorderedEquals(['chats:heads', WebStandaloneStore.historyName]));
+        final before = VersionBefore.open((await store.readSealed(WebStandaloneStore.stateName))!, await store.readSealed(WebStandaloneStore.historyName));
+        expect(before.words('@bee').last, 'one more');
+        if (what == 'a draft') expect(before.thread('@bee')['d'], 'half a thought');
+
+        store.written.clear();
+        await calls.flushed();
+        expect(store.written, isEmpty);
       }
     });
   });

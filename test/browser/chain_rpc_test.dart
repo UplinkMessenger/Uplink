@@ -1,6 +1,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
@@ -14,6 +15,11 @@ import 'package:web/web.dart' as web;
 external JSFunction get _fetch;
 @JS('window.fetch')
 external set _fetch(JSFunction value);
+
+@JS()
+extension type _Source._(JSObject _) implements JSObject {
+  external factory _Source({required JSFunction start, required JSFunction cancel});
+}
 
 void main() {
   test('a chain lookup cannot leave the page directly, but the local relay can answer', () async {
@@ -48,5 +54,38 @@ void main() {
     headers.delete('content-length');
     response = Uint8List(tooMany);
     await expectLater(ChainRpc.post(server, body), throwsA(isA<core.CoreRefusal>()));
+  });
+
+  test('a chain read refuses a second chunk over the limit without waiting for EOF', () async {
+    final original = _fetch;
+    addTearDown(() => _fetch = original);
+    var cancelled = false;
+    final limit = core.chainReadLimit(true).most;
+    _fetch = ((JSString url, web.RequestInit init) {
+      final stream = web.ReadableStream(_Source(
+        start: ((web.ReadableStreamDefaultController c) {
+          c.enqueue(Uint8List(limit).toJS);
+          c.enqueue(Uint8List(1).toJS);
+          // No Content-Length and no end of stream.
+        }).toJS,
+        cancel: (() { cancelled = true; }).toJS,
+      ));
+      return Future.value(web.Response(stream)).toJS;
+    }).toJS;
+    final read = ChainRpc.straight(Uri.base.resolve('/local/chain'), '{}');
+    await expectLater(read.timeout(const Duration(seconds: 2)), throwsA(isA<core.CoreRefusal>()));
+    expect(cancelled, isTrue);
+  });
+
+  test('a chain read aborts the browser request when the core stops waiting', () async {
+    final original = _fetch;
+    addTearDown(() => _fetch = original);
+    web.AbortSignal? signal;
+    _fetch = ((JSString url, web.RequestInit init) {
+      signal = init.signal;
+      return Completer<web.Response>().future.toJS;
+    }).toJS;
+    await expectLater(ChainRpc.straight(Uri.base.resolve('/local/chain'), '{}'), throwsA(isA<TimeoutException>()));
+    expect(signal?.aborted, isTrue);
   });
 }

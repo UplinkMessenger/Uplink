@@ -344,6 +344,27 @@ class Voice extends ChangeNotifier {
   /// Which of them could not be read as the app started ([start]), so that what is missing was taken away by nobody.
   final Set<String> unread = {};
 
+  @visibleForTesting
+  static Future<void> listenForCalls(
+    Future<void> spaces,
+    void Function(void Function(Received)) listen,
+    void Function(Received) receive,
+  ) async {
+    // Routes are active and do not replay missed packets. A first call
+    // starts the rings with this device's own spaces, so wait to handle it.
+    var opening = true;
+    listen((packet) {
+      if (packet.envelope.kind != 'voice') return;
+      if (opening) {
+        unawaited(spaces.then((_) => receive(packet)));
+      } else {
+        receive(packet);
+      }
+    });
+    await spaces;
+    opening = false;
+  }
+
   /// Loads what was kept in [app]'s choices (spaces, read marks, removals, offers, volumes) and begins following the
   /// relay, the groups and incoming `voice` envelopes. Only the first call loads anything.
   Future<void> start(AppState app) async {
@@ -357,13 +378,12 @@ class Voice extends ChangeNotifier {
     RemoteCall.instance.watch();
     // Each by itself: one that can't be read says nothing of the others.
     _spaces = _openSpaces(app);
-    await _list.settled;
+    await listenForCalls(_list.settled, Net.instance.listen, _received);
     if (Sms.paired) _phoneHub = hubFromPhone(app.choice(phoneHubName, ''));
     Net.instance.addListener(_follow);
     // A computer paired with a phone asks it for its spaces now and, while its window can be seen, every 8 seconds.
     if (Sms.paired) askPhone();
     Groups.instance.addListener(_look);
-    Net.instance.listen(_received);
     _follow();
     await FriendCalls.instance.start();
   }
@@ -1001,7 +1021,6 @@ class Voice extends ChangeNotifier {
   }
 
   void _received(Received r) {
-    if (r.envelope.kind != 'voice') return;
     final b = r.envelope.body;
     final mine = r.peer.id == Net.instance.id;
     final tag = b['t'], groupId = b['g'];

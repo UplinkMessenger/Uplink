@@ -69,6 +69,17 @@ void main() {
     });
   }
 
+  test('legacy space appends recover a cut row without losing the next lot', () async {
+    final on = jsonEncode({'on': file('json').lengthSync()});
+    file('tail').writeAsStringSync('\n$on\n${row('second', 2)}\n{"id":"cut\n$on\n${row('last', 4)}\n');
+    await store.takeOld(space);
+    const expected = ['first', 'second', 'new', 'last'];
+    expect((await store.last(space)).map((row) => row.text), expected);
+    await store.giveOld(space);
+    expect((jsonDecode(file('json').readAsStringSync()) as List).map((row) => row['x']), expected);
+    expect(file('tail').existsSync(), isFalse);
+  });
+
   test('a damaged space snapshot cannot retire its tail', () async {
     file('json').writeAsStringSync('[');
     final tail = file('tail').readAsBytesSync();

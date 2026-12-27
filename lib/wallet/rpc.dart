@@ -42,9 +42,7 @@ abstract final class ChainRpc {
       // The page can ask its own relay. Never send a direct lookup through that relay instead.
       if (url.origin != Uri.base.origin) throw const CoreRefusal('Chain server outside the page origin');
       try {
-        final said = await pageHttp('POST', url, const {'content-type': 'application/json'}, utf8.encode(body), most: limit.most)
-            .timeout(within);
-        if (said.body.length > limit.most) throw const CoreRefusal('An answer too long to read');
+        final said = await pageHttp('POST', url, const {'content-type': 'application/json'}, utf8.encode(body), most: limit.most, within: within);
         return (status: said.status, body: said.body, passed: said.headers[relayPassHeader]);
       } on StateError {
         // pageHttp also checks the declared length before reading the body.

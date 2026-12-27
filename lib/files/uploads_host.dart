@@ -68,6 +68,10 @@ class UploadQueue {
     if (files.isNotEmpty) unawaited(running.uploadAdd(queue: _queue, files: files, chunks: store.piece));
   }
 
+  // Do not mistake an upload's in-progress replacement for an abandoned file.
+  Future<void> _discardInterruptedWrite() =>
+      _writes = _writes.then((_) => FilesStore._discardQueueWrite(File('${store._data().path}/queue.json')));
+
   Future<void> leave(Iterable<String> seeds) async {
     for (final seed in seeds) {
       await running.uploadLeave(_queue, seed);
@@ -213,9 +217,7 @@ class UploadQueue {
       if (!written) {
         try {
           final dir = store._data()..createSync(recursive: true);
-          final tmp = File('${dir.path}/queue.json.tmp');
-          await tmp.writeAsString(text, flush: true);
-          await tmp.rename('${dir.path}/queue.json');
+          await FilesStore._writeQueue(File('${dir.path}/queue.json'), text);
           written = true;
         } on FileSystemException {
           written = false;

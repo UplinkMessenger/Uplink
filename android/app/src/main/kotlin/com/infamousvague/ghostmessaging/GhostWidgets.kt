@@ -109,20 +109,14 @@ object GhostWidgets {
         }
     }
 
-    // Only update threads already admitted by the dashboard. Never expand
-    // this list from the unfiltered SMS store while the app is suspended.
-    private fun local(context: Context, data: JSONObject, installed: List<String>): JSONObject {
-        val limit = widgetLocalLimit(data, installed, showWords(context), System.currentTimeMillis()) ?: return data
-        val items = Store(context).conversationsPage(limit = limit, heard = false)["items"] as? List<*> ?: return data
-        return widgetRefresh(data, System.currentTimeMillis(), showWords(context), items.filterIsInstance<Map<*,*>>()) ?: JSONObject()
-    }
-
     private fun redraw(context: Context, payload: String?) {
         val active = providers(context)
         if (active.isEmpty()) return
         val manager = AppWidgetManager.getInstance(context)
-        var data = runCatching { JSONObject(payload ?: "{}") }.getOrDefault(JSONObject())
-        data = runCatching { local(context, data, active.keys.map { it.key }) }.getOrElse { JSONObject() }
+        val saved = runCatching { JSONObject(payload ?: "{}") }.getOrDefault(JSONObject())
+        val data = widgetWithLocalCounts(saved, active.keys.map { it.key }, { showWords(context) }) { limit ->
+            Store(context).conversationsPage(limit = limit, heard = false)["items"] as? List<*>
+        }
         for ((kind,ids) in active) for (id in ids) {
             try {
                 val visible = showWords(context)
