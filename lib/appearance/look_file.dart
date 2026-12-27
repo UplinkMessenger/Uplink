@@ -17,6 +17,7 @@
 /// here: as written in the editor, it is checked declaration by declaration when it is used.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:convert';
 import 'dart:ui' show Color;
 
@@ -43,66 +44,35 @@ class LookFile {
   static const mostBytes = CustomCss.mostText * 4 + 4096;
 
   /// [theme] as a file's text, with [css] where it is given and not blank.
-  static String write(CustomTheme theme, {String? css}) => const JsonEncoder.withIndent('  ').convert({
-        'ghostlook': version,
-        'name': theme.name.trim(),
-        'dark': theme.dark,
-        'colours': {'background': hex(theme.paper), 'surface': hex(theme.surface), 'text': hex(theme.ink), 'accent': hex(theme.accent)},
-        'font': ?theme.font,
-        if (css != null && css.trim().isNotEmpty) 'css': css.length > CustomCss.mostText ? css.substring(0, CustomCss.mostText) : css,
-      });
-
-  /// A name for the file, from the look's: letters, numbers, spaces and dashes, and the ending.
-  static String fileName(CustomTheme theme) {
-    final plain = theme.name.trim().replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
-    return '${plain.isEmpty ? 'My look' : plain}.$ending';
+  static String write(CustomTheme theme, {String? css}) {
+    final raw = core.lookExport((name: theme.name, dark: theme.dark, font: theme.font,
+        paper: theme.paper.toARGB32(), surface: theme.surface.toARGB32(), ink: theme.ink.toARGB32(), accent: theme.accent.toARGB32()), css);
+    return const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
   }
 
-  static final _hex = RegExp(r'^#[0-9A-Fa-f]{6}$');
+  static String fileName(CustomTheme theme) => core.lookFilename(theme.name);
 
-  /// The look in [text], a file's, or why it is none, in words to show.
   static ({LookFile? file, String? problem}) read(String text) {
-    Object? j;
-    try {
-      j = jsonDecode(text);
-    } catch (_) {
-      return (file: null, problem: 'That file isn\'t a look');
+    final read = core.lookImport(text);
+    final c = read.colours;
+    if (c == null) {
+      final why = switch (read.problem) {
+        'newer' => 'That look was made by a newer version of the app. Update to take it in.',
+        'missing' => 'That look is missing its name or colours',
+        'colour' => 'A colour in that look isn\'t written as #RRGGBB',
+        'control' => 'That look\'s name can\'t be shown',
+        'name' => 'That look has no name',
+        'long' => 'The name is too long',
+        _ => 'That file isn\'t a look',
+      };
+      return (file: null, problem: why);
     }
-    if (j is! Map || j['ghostlook'] is! int) return (file: null, problem: 'That file isn\'t a look');
-    if ((j['ghostlook'] as int) > version) return (file: null, problem: 'That look was made by a newer version of the app. Update to take it in.');
-    final colours = j['colours'];
-    final name = j['name'];
-    final dark = j['dark'];
-    if (colours is! Map || name is! String || dark is! bool) return (file: null, problem: 'That look is missing its name or colours');
-    Color? colour(String part) {
-      final v = colours[part];
-      return v is String && _hex.hasMatch(v) ? Color(0xFF000000 | int.parse(v.substring(1), radix: 16)) : null;
-    }
-
-    final paper = colour('background'), surface = colour('surface'), ink = colour('text'), accent = colour('accent');
-    if (paper == null || surface == null || ink == null || accent == null) return (file: null, problem: 'A colour in that look isn\'t written as #RRGGBB');
-    final passed = <String>[];
-    String? font;
-    final f = j['font'];
-    if (f is String && f.isNotEmpty) {
-      if (CustomTheme.fonts.containsKey(f)) {
-        font = f;
-      } else {
-        passed.add('Its font isn\'t one this version has, so it is drawn in the app\'s own.');
-      }
-    }
-    // Words only in a name shown in the picker, as a code's ([CustomTheme.decode]).
-    final words = name.trim();
-    if (words.runes.any((r) => r < 0x20 || r == 0x7F)) return (file: null, problem: 'That look\'s name can\'t be shown');
-    final theme = CustomTheme(name: words, dark: dark, paper: paper, surface: surface, ink: ink, accent: accent, font: font);
-    final problem = theme.problem;
-    if (problem != null) return (file: null, problem: problem == 'Give it a name' ? 'That look has no name' : problem);
-    final c = j['css'];
-    String? css;
-    if (c is String && c.trim().isNotEmpty) {
-      css = c.length > CustomCss.mostText ? c.substring(0, CustomCss.mostText) : c;
-      if (c.length > CustomCss.mostText) passed.add('Only the first ${CustomCss.mostText} characters of its CSS are kept.');
-    }
-    return (file: LookFile(theme: theme, css: css, passedOver: passed), problem: null);
+    final theme = CustomTheme(name: c.name, dark: c.dark, paper: Color(c.paper), surface: Color(c.surface),
+        ink: Color(c.ink), accent: Color(c.accent), font: c.font);
+    if (theme.problem case final problem?) return (file: null, problem: problem);
+    return (file: LookFile(theme: theme, css: read.css, passedOver: [
+      if (read.unknownFont) 'Its font isn\'t one this version has, so it is drawn in the app\'s own.',
+      if (read.clipped) 'Only the first ${CustomCss.mostText} characters of its CSS are kept.',
+    ]), problem: null);
   }
 }

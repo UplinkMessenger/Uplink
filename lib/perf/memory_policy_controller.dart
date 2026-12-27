@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
@@ -108,12 +109,20 @@ class MemoryPolicyController {
   final ValueNotifier<MemoryTier> _tier;
   final ValueNotifier<bool> _constrained;
 
-  int _savingLowStreak = 0;
-  int _criticalLowStreak = 0;
-  int _recoverStreak = 0;
-  DateTime? _lastTightenedAt;
-  DateTime? _lastPressureAt;
-  DateTime? _lastStepChangeAt;
+  core.MemoryReading? _state;
+
+  core.MemoryReading _read({int? bytes, bool pressure = false, bool wake = false}) => core.memoryReading(
+    rules: (saving: _config.enterSavingBytes, critical: _config.enterCriticalBytes,
+        leaveSaving: _config.exitSavingBytes, leaveCritical: _config.exitCriticalBytes, tighten: _config.tightenSamples,
+        urgent: _config.criticalTightenSamples, recover: _config.recoverSamples, hold: _config.minHoldAfterTighten.inMicroseconds,
+        pressure: _config.pressureHold.inMicroseconds, fallback: _config.fallbackRecoverStep.inMicroseconds, forced: _forcedLowMemory),
+    prior: _state, now: _now().microsecondsSinceEpoch, available: bytes, pressure: pressure, wake: wake,
+  );
+
+  bool _apply(core.MemoryReading reading) {
+    _state = reading;
+    return _setTier(MemoryTier.values[reading.tier]);
+  }
 
   bool get forcedLowMemory => _forcedLowMemory;
   MemoryPolicyConfig get config => _config;
@@ -150,106 +159,17 @@ class MemoryPolicyController {
   };
 
   /// Feeds a system RAM snapshot and returns whether the active [tier] changed.
-  bool recordSample(MemorySample sample) {
-    final now = _now();
-    final available = sample.availableBytes;
+  bool recordSample(MemorySample sample) => _apply(_read(bytes: sample.availableBytes));
 
-    if (available <= _config.enterCriticalBytes) {
-      _criticalLowStreak++;
-      _savingLowStreak++;
-      _recoverStreak = 0;
-    } else if (available <= _config.enterSavingBytes) {
-      _criticalLowStreak = 0;
-      _savingLowStreak++;
-      _recoverStreak = 0;
-    } else {
-      _criticalLowStreak = 0;
-      _savingLowStreak = 0;
-    }
+  bool recordPressure() => _apply(_read(pressure: true));
 
-    if (_tier.value != MemoryTier.critical && _criticalLowStreak >= _config.criticalTightenSamples) {
-      _lastTightenedAt = now;
-      _lastStepChangeAt = now;
-      _recoverStreak = 0;
-      return _setTier(MemoryTier.critical);
-    }
-
-    if (_tier.value == MemoryTier.normal && _savingLowStreak >= _config.tightenSamples) {
-      _lastTightenedAt = now;
-      _lastStepChangeAt = now;
-      _recoverStreak = 0;
-      return _setTier(MemoryTier.saving);
-    }
-
-    if (_tier.value == ceiling) {
-      _recoverStreak = 0;
-      return false;
-    }
-
-    final (exitBytes, nextTier) = switch (_tier.value) {
-      MemoryTier.critical => (_config.exitCriticalBytes, MemoryTier.saving),
-      MemoryTier.saving => (_config.exitSavingBytes, MemoryTier.normal),
-      MemoryTier.normal => (0, MemoryTier.normal),
-    };
-
-    if (available < exitBytes) {
-      _recoverStreak = 0;
-      return false;
-    }
-
-    _recoverStreak++;
-    final earliest = _earliestSampleRecoveryAt();
-    if (_recoverStreak >= _config.recoverSamples && (earliest == null || !now.isBefore(earliest))) {
-      _recoverStreak = 0;
-      _lastStepChangeAt = now;
-      return _setTier(nextTier);
-    }
-
-    return false;
-  }
-
-  /// Reacts immediately to an OS memory pressure signal from Flutter.
-  ///
-  /// Tightens to [MemoryTier.critical] and restarts pressure cooldowns.
-  /// Returns whether [tier] changed.
-  bool recordPressure() {
-    final now = _now();
-    _lastPressureAt = now;
-    _lastTightenedAt = now;
-    _lastStepChangeAt = now;
-    _savingLowStreak = 0;
-    _criticalLowStreak = 0;
-    _recoverStreak = 0;
-    return _setTier(MemoryTier.critical);
-  }
-
-  /// Delay until the next conservative recovery step on platforms without a RAM sampler.
-  ///
-  /// Returns `null` when already at [ceiling].
   Duration? nextFallbackRecoveryDelay() {
-    if (_tier.value == ceiling) return null;
-    final eligibleAt = _fallbackRecoveryAt();
-    if (eligibleAt == null) return null;
-    final remaining = eligibleAt.difference(_now());
-    return remaining.isNegative ? Duration.zero : remaining;
+    final delay = _read().delay;
+    return delay == null ? null : Duration(microseconds: delay);
   }
 
-  /// Advances one conservative recovery step when running without a RAM sampler
-  /// and the hold window has elapsed.
-  bool maybeRecoverWithoutSamples() {
-    final delay = nextFallbackRecoveryDelay();
-    if (delay == null || delay > Duration.zero) return false;
-    final nextTier = switch (_tier.value) {
-      MemoryTier.critical => MemoryTier.saving,
-      MemoryTier.saving => ceiling,
-      MemoryTier.normal => MemoryTier.normal,
-    };
-    _recoverStreak = 0;
-    _lastStepChangeAt = _now();
-    return _setTier(nextTier);
-  }
+  bool maybeRecoverWithoutSamples() => _apply(_read(wake: true));
 
-  /// Resets state in place without replacing [tierListenable] or [constrained] instances.
   void reset({
     required bool forcedLowMemory,
     MemoryPolicyConfig config = const MemoryPolicyConfig(),
@@ -258,40 +178,13 @@ class MemoryPolicyController {
     _forcedLowMemory = forcedLowMemory;
     _config = config;
     _now = now ?? _defaultNow;
-    _savingLowStreak = 0;
-    _criticalLowStreak = 0;
-    _recoverStreak = 0;
-    _lastTightenedAt = null;
-    _lastPressureAt = null;
-    _lastStepChangeAt = null;
+    _state = null;
     _setTier(ceiling);
   }
 
   void dispose() {
     _tier.dispose();
     _constrained.dispose();
-  }
-
-  DateTime? _earliestSampleRecoveryAt() {
-    DateTime? earliest;
-    void requireAt(DateTime candidate) {
-      if (earliest == null || candidate.isAfter(earliest!)) earliest = candidate;
-    }
-
-    if (_lastTightenedAt case final t?) requireAt(t.add(_config.minHoldAfterTighten));
-    if (_lastStepChangeAt case final t?) requireAt(t.add(_config.minHoldAfterTighten));
-    if (_lastPressureAt case final t?) requireAt(t.add(_config.pressureHold));
-    return earliest;
-  }
-
-  DateTime? _fallbackRecoveryAt() {
-    final base = _lastStepChangeAt ?? _lastPressureAt ?? _lastTightenedAt;
-    if (base == null) return null;
-    return switch (_tier.value) {
-      MemoryTier.critical => base.add(_config.pressureHold),
-      MemoryTier.saving => base.add(_config.fallbackRecoverStep),
-      MemoryTier.normal => null,
-    };
   }
 
   bool _setTier(MemoryTier next) {

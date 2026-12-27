@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -99,11 +100,12 @@ class Sounds {
     _app?.setFlag('sounds', v);
   }
 
-  SoundMotion get motion => switch (_app?.choice('sound_motion', '')) {
-    'center' => SoundMotion.center,
-    'orbit' => SoundMotion.orbit,
-    _ => SoundMotion.bounce,
-  };
+  core.SoundPlan _plan(UiSound sound, [String action = 'play']) => core.soundPlan(
+    sound: sound.file, motion: _app?.choice('sound_motion', '') ?? '', quiet: _app?.choice('sound_quiet', '') ?? '',
+    on: on, enabled: enabled(sound), previewing: previewing.value?.file, looping: _looping?.file, action: action,
+  );
+
+  SoundMotion get motion => SoundMotion.values.byName(_plan(UiSound.messageIn).motion);
 
   void setMotion(SoundMotion value) {
     if (value == motion || _app == null) return;
@@ -123,7 +125,7 @@ class Sounds {
     _app?.setFlag(sound.preference, value);
   }
 
-  int get quiet => (int.tryParse(_app?.choice('sound_quiet', '') ?? '') ?? quietDefault).clamp(0, 100);
+  int get quiet => _plan(UiSound.messageIn).quiet;
 
   void setQuiet(int v) {
     if (v <= 0) {
@@ -133,20 +135,20 @@ class Sounds {
     _app?.set('sound_quiet', '${v.clamp(0, 100)}');
   }
 
-  double _volume(UiSound sound) => sound.loud ? 1 : quiet / 100;
+  double _volume(UiSound sound) => _plan(sound).volume;
 
   void play(UiSound sound) {
-    if (on && enabled(sound) && _volume(sound) > 0) unawaited(_play(sound));
+    if (_plan(sound).play) unawaited(_play(sound));
   }
 
   /// Incoming callsigns use the normal message mix and output. They never
   /// occupy the preview player or stop a ringing call.
   Future<void> playMessage(CallSign sign) async {
     final app = _app;
-    if (!on || !enabled(UiSound.messageIn)) return;
+    if (!_plan(UiSound.messageIn).play) return;
     try {
       final wav = await sign.render();
-      if (app != _app || !on || !enabled(UiSound.messageIn)) return;
+      if (app != _app || !_plan(UiSound.messageIn).play) return;
       await _dispatch('message-callsign', wav, _volume(UiSound.messageIn), _generation,
           loop: false, preview: false, recording: wav);
     } catch (_) {
@@ -157,10 +159,9 @@ class Sounds {
   /// An explicit audition works even for a disabled event, without enabling
   /// it or changing the mix. Turning off all sounds silences previews too.
   void preview(UiSound sound) {
-    if (_looping != null || !on || _volume(sound) == 0) return;
-    final playing = previewing.value;
-    stopPreview();
-    if (playing == sound) return;
+    final plan = _plan(sound, 'preview');
+    if (plan.stopPreview) stopPreview();
+    if (!plan.preview) return;
     previewing.value = sound;
     unawaited(_play(sound, preview: true));
   }
@@ -174,10 +175,10 @@ class Sounds {
   }
 
   void loop(UiSound sound) {
-    if (_looping == sound) return;
-    stopPreview();
-    stopLoop();
-    if (!on || !enabled(sound) || _volume(sound) == 0) return;
+    final plan = _plan(sound, 'loop');
+    if (plan.stopPreview) stopPreview();
+    if (plan.stopLoop) stopLoop();
+    if (!plan.startLoop) return;
     _looping = sound;
     unawaited(_play(sound, loop: true));
   }

@@ -201,20 +201,11 @@ class Analytics {
   /// Count each interruption once, from the first drop through reconnection.
   /// Switching the relay off ends the interval without reporting recovery.
   void relayStateChanged(CarrierState? state) {
-    if (!enabled || _unopened) return;
-    if (state == null || state == CarrierState.off) {
-      _relayLost = null;
-      _relayUp = false;
-    } else if (state == CarrierState.up) {
-      final lost = _relayLost;
-      _relayLost = null;
-      _relayUp = true;
-      if (lost != null) capture(UsageEvent.relayConnection, {'state': 'recovered', 'after_s': now().difference(lost).inSeconds});
-    } else if (_relayUp) {
-      _relayLost = now();
-      _relayUp = false;
-      capture(UsageEvent.relayConnection, {'state': 'lost'});
-    }
+    final next = core.activityConnection(state: state?.name ?? '', enabled: enabled && !_unopened, up: _relayUp,
+        lost: _relayLost?.millisecondsSinceEpoch, now: now().millisecondsSinceEpoch);
+    _relayUp = next.up;
+    _relayLost = next.lost == null ? null : DateTime.fromMillisecondsSinceEpoch(next.lost!);
+    if (next.change case final change?) capture(UsageEvent.relayConnection, {'state': change, 'after_s': ?next.after});
   }
 
   /// Started with no screen and not opened since ([start]).
@@ -318,10 +309,15 @@ class Analytics {
   static double get utcOffset => DateTime.now().timeZoneOffset.inMinutes / 60;
 
   // Count each foreground interval once, capped at a beat if a platform suspended the timer.
+  core.ActivityBeat _readBeat(DateTime at, bool call) => core.activityBeat(
+    now: at.millisecondsSinceEpoch, since: _frontAt?.millisecondsSinceEpoch, input: _lastInput?.millisecondsSinceEpoch,
+    away: _awaySince != null, call: call, enabled: enabled, opened: !_unopened,
+  );
   int _foregroundMs() {
-    final start = _frontAt;
-    _frontAt = _awaySince == null ? now() : null;
-    return start == null ? 0 : now().difference(start).inMilliseconds.clamp(0, activeEvery.inMilliseconds);
+    final at = now();
+    final reading = _readBeat(at, false);
+    _frontAt = reading.front ? at : null;
+    return reading.elapsed;
   }
 
   /// The heartbeat started, once: every [activeEvery] it [beat]s.
@@ -332,12 +328,12 @@ class Analytics {
   @visibleForTesting
   void beat() {
     final call = inCall();
-    final front = _awaySince == null;
-    if (!front && !call) return;
-    if (!enabled || _unopened) return;
+    final at = now();
+    final reading = _readBeat(at, call);
+    if (!reading.capture) return;
+    _frontAt = reading.front ? at : null;
     capture(UsageEvent.appActive, {
-      'in_call': call, 'in_front': front, 'foreground_ms': _foregroundMs(),
-      'recent_input': _lastInput != null && now().difference(_lastInput!) <= activeEvery,
+      'in_call': call, 'in_front': reading.front, 'foreground_ms': reading.elapsed, 'recent_input': reading.recent,
     });
   }
 
@@ -722,29 +718,29 @@ class Analytics {
     _frontChanged();
   }
 
+  core.ActivityFront get _front => core.activityFront([
+    for (final layer in UsageLayer.values) (layer: layer.name, page: _layers[layer], floor: _floors[layer], sheet: _sheets[layer]),
+  ]);
+
   void _frontChanged() {
-    for (final l in const [UsageLayer.app, UsageLayer.pane, UsageLayer.list]) {
-      final n = _layers[l] ?? _floors[l];
-      if (n != null) return screenOpened(n);
-    }
+    if (_front.screen case final name?) screenOpened(name);
   }
 
-  /// The page [layer] shows: what is open on it, else its floor.
   @visibleForTesting
   String? pageOn(UsageLayer layer) => _layers[layer] ?? _floors[layer];
 
   /// A page came to the front. Said with how long the one before it was there.
   void screenOpened(String name, [Map<String, Object?> props = const {}]) {
-    if (name.isEmpty || name == screen) return;
-    final was = screen, since = _screenAt;
     final at = now();
+    final event = core.activityScreen(name: name, prior: screen, since: _screenAt?.millisecondsSinceEpoch, now: at.millisecondsSinceEpoch);
+    if (!event.changed) return;
     screen = name;
     _screenAt = at;
     capture(r'$screen', {
       r'$screen_name': name,
-      'screen_group': groupOf(name),
-      if (was.isNotEmpty) 'previous_screen': was,
-      if (was.isNotEmpty && since != null) 'previous_screen_s': at.difference(since).inSeconds,
+      'screen_group': event.group,
+      'previous_screen': ?event.previous,
+      'previous_screen_s': ?event.seconds,
       ...props,
     });
   }
@@ -757,7 +753,7 @@ class Analytics {
     } else {
       _sheets[layer] = name;
     }
-    final front = _sheets[UsageLayer.app] ?? _sheets[UsageLayer.pane] ?? _sheets[UsageLayer.list];
+    final front = _front.sheet;
     if (front == _sheet) return;
     _sheet = front;
     if (front != null) capture(UsageEvent.sheetOpened, {'sheet': front});
@@ -766,22 +762,15 @@ class Analytics {
   final Map<UsageLayer, String> _sheets = {};
 
   /// A page's kind: its name up to the first slash (`settings/privacy` is `settings`).
-  static String groupOf(String name) => name.split('/').first;
+  static String groupOf(String name) => core.activityScreen(name: name, prior: '', now: 0).group;
 
   /// [kind] and [title] as a page's name, where the title is one of the app's own words: a menu titled "Start
   /// something new" is `menu/start-something-new`. [kind] alone where the title is anything else (a person's name,
   /// a circle's), and where [bare] is false nothing at all, for a page that should then be named by what is in it.
-  String named(String kind, String? title, {bool bare = true}) {
-    final own = ownWord(title);
-    if (own == null) return bare ? kind : '';
-    final s = slug(own);
-    return s.isEmpty ? (bare ? kind : '') : '$kind/$s';
-  }
+  String named(String kind, String? title, {bool bare = true}) =>
+      core.activityName(kind: kind, own: ownWord(title), bare: bare);
 
-  /// [words] as part of a page's name: small letters and digits, a hyphen where anything else was.
-  static String slug(String words) => words.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
-
-  // --- presses ------------------------------------------------------------------------------------------------------
+  static String slug(String words) => core.activityName(kind: '', own: words, bare: false);
 
   void recordPress(BuildContext context, {required bool long}) {
     if (!enabled) return;
@@ -792,14 +781,7 @@ class Analytics {
   }
 
   // Literal UI keys survive web minification. Never report arbitrary keys, which can include user data.
-  static const _controls = {
-    'welcome-sign-in', 'welcome-continue', 'welcome-add-referral', 'composer-send', 'composer-plus',
-    'add-friend', 'add-me-copy', 'add-me-qr', 'call-friend', 'call-banner-pop-out', 'call-more',
-    'call-island-leave', 'call-island-mute', 'call-island-open', 'call-mini-leave', 'call-mini-mute',
-    'call-mini-deafen', 'call-mini-back', 'quick-mark-read', 'messages-open-palette', 'archived-row',
-    'share-feedback', 'feedback-tab-open', 'hover-react-more', 'hover-reply', 'hover-thread', 'hover-edit',
-    'composer-emoji', 'composer-stickers', 'composer-mic', 'composer-field', 'secure-notice',
-  };
+  static final _controls = core.activityControls().toSet();
 
   static String? controlId(BuildContext context) {
     String? found;

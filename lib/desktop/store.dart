@@ -283,10 +283,10 @@ class DeskStore implements LinkStore {
         // A malformed file named no usable pairing.
       }
     }
-    final replacing = prior != null && (prior['key'] == null || prior['linked'] == true);
-    final other = replacing && prior['alternate'] != true;
-    final account = other ? _otherAccount : _account;
-    final linkAccount = other ? _otherLinkAccount : _linkAccount;
+    final slots = core.deskSlots(prior: prior != null, inline: prior?['key'] != null,
+        linked: prior?['linked'] == true, alternate: prior?['alternate'] == true);
+    final account = slots.account;
+    final linkAccount = slots.link;
     try {
       if (keychain) {
         await VaultFiles.writeVerified(account, key);
@@ -302,7 +302,7 @@ class DeskStore implements LinkStore {
         'since': since,
         'host': host,
         'port': port,
-        if (other) 'alternate': true,
+        if (slots.alternate) 'alternate': true,
         if (!keychain) 'key': key,
         if (keychain && link != null) 'linked': true,
         if (!keychain && link != null) 'link': link,
@@ -315,9 +315,9 @@ class DeskStore implements LinkStore {
       }
       rethrow;
     }
-    if (replacing) {
-      await MacPlatform.keyDelete(other ? _account : _otherAccount);
-      await MacPlatform.keyDelete(other ? _linkAccount : _otherLinkAccount);
+    if (slots.replacing) {
+      await MacPlatform.keyDelete(slots.oldAccount);
+      await MacPlatform.keyDelete(slots.oldLink);
     }
   }
 

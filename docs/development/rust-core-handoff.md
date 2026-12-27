@@ -136,6 +136,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 40 | The TL;DR page, widgets, followed topics | `lib/ui/tldr`, Kotlin | `recaps` | Core 5 | 10, 11 | **In the branch** |
 | 41 | Work links and the Discord copy on screen | `lib/ui/work`, `lib/ui/inbox` | `work`, `clone`, `sign_ins` | Core 5 | 12, 13 | **In the branch** |
 | 45 | Slack and Discord workspaces | `lib/ui/workspace`, `lib/ui/inbox` | `linked/workspace` | Core 5 | 8, 21, 37 | **In the branch** |
+| 46 | Themes, keys, a computer's files, usage, the log | `lib/app`, `lib/appearance`, `lib/ui/look`, `lib/desktop`, `lib/perf`, `lib/dev` | `look`, `settings/shortcuts` | Core 5 | 14, 19 | **In the branch** |
 | 47 | The phone link, and the phone's texts on a computer | `lib/desktop/link`, Kotlin | `chats`, `list`, `pair` | Core 5 | 10 | **In the branch** |
 | 48 | Google Messages | `lib/gm`, Kotlin | `linked`, `helpers/google` | Core 5 | 47 | **In the branch** |
 
@@ -153,7 +154,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | ---: | --- | --- | --- | --- |
 | 32 | Reports, feedback, export and the local API | `lib/api`, `lib/safety`, `lib/feedback` | `agents`, new `api` | 24, 25, 26, 36 |
 | 28 | Money on screen, gifts and the shop | `lib/ui/wallet`, `lib/ui/shop`, `lib/souls` | `money`, new `money/{gifts,shop}` | 6, 24 |
-| 46 | Themes, keys, a computer's files, usage, the log | `lib/app`, `lib/appearance`, `lib/ui/look`, `lib/desktop`, `lib/perf`, `lib/dev` | new `look`, `settings` | 14, 19 |
 | 49 | The phone's own texts | `lib/sms.dart`, Kotlin | `chats`, new `texts` | 19, 48 |
 | 37 | The call on screen, recordings, open spaces **In the branch** | `lib/ui/calls`, `lib/ui/space_designs`, `lib/voice` | `talk` | 3, 6, 8, 17 |
 | 44 | Signing in to the networks, on screen **In the branch** | `lib/ui/inbox` | `sign_ins` | 15 |

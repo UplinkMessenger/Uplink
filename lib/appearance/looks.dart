@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../art/app_icon.dart';
 import '../app_state.dart';
 import 'custom_theme.dart';
@@ -56,7 +57,8 @@ enum Look {
   final String keyboard;
 
   /// The look this is chosen under: itself, unless it is one of another's packs (Mist and Lamplight are Uplink's).
-  Look get family => switch (this) { mist || lamplight => ghost, _ => this };
+  Look get family => values.byName(_presets[name]!.family);
+  static final _presets = {for (final look in core.lookPresets()) look.name: look};
 
   /// Whether this is a pack: chosen under its [family] in Settings › Appearance › Textures, not among the looks.
   bool get isPack => family != this;
@@ -107,7 +109,7 @@ enum Look {
   static void settle(AppState app) => app.settleLook();
 
   /// The brightness it is always drawn in, or null where it follows Theme.
-  String? get forced => light && dark ? null : (light ? 'light' : 'dark');
+  String? get forced => _presets[name]!.forced;
 
   /// The page's `data-` attributes for this look on [platform], with [theme] ('light', 'dark', or null to follow the
   /// phone) where the look has both halves.

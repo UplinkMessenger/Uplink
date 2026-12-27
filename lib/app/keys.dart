@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
@@ -177,70 +177,44 @@ class Keys extends ChangeNotifier {
 
   AppState? _app;
 
-  /// The person's own choices: a command not in here is on its default, one here with null is on no key.
-  final Map<KeyCommand, KeyBinding?> _chosen = {};
+  String _kept = '{}';
+  core.ShortcutDevice? _device;
+  Map<KeyCommand, core.ShortcutRow>? _rows;
+
+  static core.ShortcutDevice get _here => (calls: Sms.callsHere, mini: CallMini.here, browser: Sms.browser);
+  static Map<KeyCommand, core.ShortcutRow> _read(core.ShortcutList table) => {
+    for (final row in table.rows) KeyCommand.values.byName(row.name): row,
+  };
+  core.ShortcutRow _row(KeyCommand command) {
+    final device = _here;
+    if (_device != device || _rows == null) {
+      _rows = _read(core.shortcutList(kept: _kept, device: device, name: '', reset: false));
+      _device = device;
+    }
+    return _rows![command]!;
+  }
+
+  static KeyBinding? _binding(core.ShortcutKey? b) {
+    if (b == null) return null;
+    final key = LogicalKeyboardKey.findKeyByKeyId(b.key);
+    return key == null ? null : KeyBinding(key, primary: b.primary, shift: b.shift, alt: b.alt, control: b.control);
+  }
+  static core.ShortcutKey _wire(KeyBinding b) => (key: b.key.keyId, primary: b.primary, shift: b.shift, alt: b.alt, control: b.control);
 
   /// The conversation list's search field, while it is on the screen: what [KeyCommand.search] puts the cursor in.
   static final searchFocus = FocusNode(debugLabel: 'conversations search');
 
   /// The keys each command is on until changed.
-  static const defaults = {
-    KeyCommand.pushToTalk: KeyBinding(LogicalKeyboardKey.backquote),
-    KeyCommand.toggleMute: KeyBinding(LogicalKeyboardKey.keyM, primary: true, shift: true),
-    KeyCommand.toggleDeafen: KeyBinding(LogicalKeyboardKey.keyD, primary: true, shift: true),
-    KeyCommand.leaveCall: KeyBinding(LogicalKeyboardKey.keyE, primary: true, shift: true),
-    // O for overlay, with Shift as the calls' others are.
-    KeyCommand.miniWindow: KeyBinding(LogicalKeyboardKey.keyO, primary: true, shift: true),
-    KeyCommand.newChat: KeyBinding(LogicalKeyboardKey.keyN, primary: true),
-    // Cmd+K opens the command palette, which jumps to a conversation as most messengers have it; Search moved to
-    // Cmd+F for it (GMFB-41).
-    KeyCommand.search: KeyBinding(LogicalKeyboardKey.keyF, primary: true),
-    KeyCommand.messages: KeyBinding(LogicalKeyboardKey.digit1, primary: true),
-    KeyCommand.contacts: KeyBinding(LogicalKeyboardKey.digit2, primary: true),
-    KeyCommand.archive: KeyBinding(LogicalKeyboardKey.digit3, primary: true),
-    KeyCommand.voice: KeyBinding(LogicalKeyboardKey.digit4, primary: true),
-    KeyCommand.settings: KeyBinding(LogicalKeyboardKey.comma, primary: true),
-    KeyCommand.receiveDrop: KeyBinding(LogicalKeyboardKey.keyJ, primary: true, shift: true),
-    KeyCommand.plugins: KeyBinding(LogicalKeyboardKey.digit5, primary: true),
-    KeyCommand.closePage: KeyBinding(LogicalKeyboardKey.keyW, primary: true),
-    KeyCommand.shortcuts: KeyBinding(LogicalKeyboardKey.slash, primary: true),
-    KeyCommand.toggleSidebar: KeyBinding(LogicalKeyboardKey.backslash, primary: true),
-    // As a browser's and the Finder's.
-    KeyCommand.back: KeyBinding(LogicalKeyboardKey.bracketLeft, primary: true),
-    KeyCommand.forward: KeyBinding(LogicalKeyboardKey.bracketRight, primary: true),
-    KeyCommand.quickSwitch: KeyBinding(LogicalKeyboardKey.keyK, primary: true),
-    KeyCommand.nextChat: KeyBinding(LogicalKeyboardKey.arrowDown, alt: true),
-    KeyCommand.previousChat: KeyBinding(LogicalKeyboardKey.arrowUp, alt: true),
-    KeyCommand.markRead: KeyBinding(LogicalKeyboardKey.keyR, primary: true, shift: true),
-    KeyCommand.bold: KeyBinding(LogicalKeyboardKey.keyB, primary: true),
-    KeyCommand.italic: KeyBinding(LogicalKeyboardKey.keyI, primary: true),
-    KeyCommand.code: KeyBinding(LogicalKeyboardKey.keyE, primary: true),
-    // With Shift, on letters: Cmd+X is Cut, and a number or a sign with Shift is another key on some keyboards.
-    // Strikethrough and Spoiler where other messengers have them; B for a block quote (Cmd+Shift+Q logs out of a Mac).
-    KeyCommand.strike: KeyBinding(LogicalKeyboardKey.keyX, primary: true, shift: true),
-    KeyCommand.spoiler: KeyBinding(LogicalKeyboardKey.keyP, primary: true, shift: true),
-    KeyCommand.quote: KeyBinding(LogicalKeyboardKey.keyB, primary: true, shift: true),
-  };
-
-  /// The formatting each of the Writing commands puts round the words chosen (lib/chat/message_format.dart). Quote is not
-  /// here: it goes before each line ([format]).
-  static const markers = {KeyCommand.bold: '**', KeyCommand.italic: '*', KeyCommand.code: '`', KeyCommand.strike: '~~', KeyCommand.spoiler: '||'};
+  static final _base = _read(core.shortcutList(kept: '{}', device: _here, name: '', reset: false));
+  static final defaults = Map<KeyCommand, KeyBinding>.unmodifiable(_base.map((k, v) => MapEntry(k, _binding(v.usual)!)));
+  static final markers = Map<KeyCommand, String>.unmodifiable({
+    for (final e in _base.entries) if (e.value.marker != null) e.key: e.value.marker!,
+  });
 
   void start(AppState app) {
     _app = app;
-    _chosen.clear();
-    try {
-      final kept = jsonDecode(app.choice('keys', '{}')) as Map;
-      for (final c in KeyCommand.values) {
-        // Plugins was the Marketplace's command until 2026-12-04: the keys someone chose for it, or took it off, are
-        // still kept under its old name until the next change writes them under the new one (review, 2026-12-04: a
-        // Cmd+5 given to another command came back to Plugins and was taken from that command).
-        final name = c == KeyCommand.plugins && !kept.containsKey(c.name) ? 'marketplace' : c.name;
-        if (!kept.containsKey(name)) continue;
-        // null kept: the person took the command off any key.
-        _chosen[c] = KeyBinding.fromJson(kept[name]);
-      }
-    } catch (_) {}
+    _kept = app.choice('keys', '{}');
+    _rows = null;
     notifyListeners();
   }
 
@@ -257,77 +231,44 @@ class Keys extends ChangeNotifier {
   }
 
   /// The keys [c] is on: the person's, or its own; null where it is on none.
-  KeyBinding? of(KeyCommand c) => _chosen.containsKey(c) ? _chosen[c] : defaults[c];
+  KeyBinding? of(KeyCommand c) => _binding(_row(c).bound);
 
-  /// Whether [c] is on other keys than its own: Settings then offers to put it back.
-  bool changed(KeyCommand c) => _chosen.containsKey(c) && _chosen[c] != defaults[c];
+  bool changed(KeyCommand c) => _row(c).changed;
 
-  /// What [b] already is to every text field or to the computer itself, where it is something a command must not take:
-  /// copy, paste and the like, and quitting. Null where it is free. Settings will not put a command on these
-  /// (lib/ui/settings/settings_shortcuts.dart).
-  static String? reservedFor(KeyBinding b) {
-    if (!b.primary || b.alt || b.control) return null;
-    final k = b.key;
-    if (b.shift) return k == LogicalKeyboardKey.keyZ ? 'Redo' : null;
-    if (k == LogicalKeyboardKey.keyC) return 'Copy';
-    if (k == LogicalKeyboardKey.keyV) return 'Paste';
-    if (k == LogicalKeyboardKey.keyX) return 'Cut';
-    if (k == LogicalKeyboardKey.keyA) return 'Select all';
-    if (k == LogicalKeyboardKey.keyZ) return 'Undo';
-    if (k == LogicalKeyboardKey.keyQ) return 'Quit';
-    if (k == LogicalKeyboardKey.keyY && !KeyBinding._mac) return 'Redo';
-    return null;
-  }
+  static String? reservedFor(KeyBinding b) => switch (core.shortcutReserved(_wire(b), KeyBinding._mac)) {
+    'copy' => 'Copy', 'paste' => 'Paste', 'cut' => 'Cut', 'all' => 'Select all',
+    'undo' => 'Undo', 'redo' => 'Redo', 'quit' => 'Quit', _ => null,
+  };
 
-  /// The command already on [b], other than [except]: what a new binding would take it from.
+  /// The command already on this binding, for the confirmation dialog.
   KeyCommand? usedBy(KeyBinding b, {KeyCommand? except}) =>
       KeyCommand.values.where((c) => c != except && of(c) == b).firstOrNull;
 
   /// Puts [c] on [b] (null: on no key). Another command on the same keys is taken off them.
-  void set(KeyCommand c, KeyBinding? b) {
-    if (b != null) {
-      final other = usedBy(b, except: c);
-      if (other != null) _chosen[other] = null;
-    }
-    _chosen[c] = b;
-    _save();
-  }
+  void set(KeyCommand c, KeyBinding? b) => _change(c.name, b, false);
+  void reset(KeyCommand c) => _change(c.name, null, true);
+  void resetAll() => _change('', null, true);
 
-  /// Puts [c] back on its own keys. Another command the person had put on those keys is taken off them.
-  void reset(KeyCommand c) {
-    _chosen.remove(c);
-    final mine = defaults[c];
-    if (mine != null) {
-      final other = usedBy(mine, except: c);
-      if (other != null) _chosen[other] = null;
-    }
-    _save();
-  }
-
-  void resetAll() {
-    _chosen.clear();
-    _save();
-  }
-
-  void _save() {
-    _app?.set('keys', jsonEncode({for (final e in _chosen.entries) e.key.name: e.value?.toJson()}));
+  void _change(String name, KeyBinding? binding, bool reset) {
+    final device = _here;
+    final table = core.shortcutList(kept: _kept, device: device, name: name, binding: binding == null ? null : _wire(binding), reset: reset);
+    _device = device;
+    _kept = table.kept;
+    _rows = _read(table);
+    _app?.set('keys', _kept);
     notifyListeners();
   }
 
-  /// Whether [c] is a command of something this device has: not the calls' where there are no calls (a browser, for
-  /// now: Sms.callsHere), nor Plugins where there are none (a browser, which has nowhere to keep a plugin). One
-  /// that isn't is on no key ([commandFor]), and in neither Settings' list of shortcuts nor the command palette
-  /// (lib/ui/settings/settings_shortcuts.dart, lib/ui/command_palette/command_palette.dart). Everywhere else, every one is.
-  static bool offered(KeyCommand c) => c == KeyCommand.miniWindow ? CallMini.here : c.group == 'Calls' ? Sms.callsHere : c == KeyCommand.plugins ? !Sms.browser : true;
+  static bool offered(KeyCommand c) => instance._row(c).offered;
 
   /// The command [e] is, given whether the cursor is in a text field ([typing]): one on a key alone is not taken
   /// from someone typing, and one of something this device hasn't got ([offered]) is no command here.
   KeyCommand? commandFor(KeyEvent e, {required bool typing}) {
     for (final c in KeyCommand.values) {
-      if (!offered(c)) continue;
-      final b = of(c);
+      final row = _row(c);
+      if (!row.offered || typing && !row.typing) continue;
+      final b = _binding(row.bound);
       if (b == null || !b.matches(e)) continue;
-      if (typing && !b.chord) continue;
       return c;
     }
     return null;
@@ -360,7 +301,7 @@ class Keys extends ChangeNotifier {
 
   /// Where Next and Previous conversation go in a list of [length]: [by] rows on from [at], held at the ends; the first
   /// or the last where [at] is -1 (none of the list's is open).
-  static int stepTo(int length, int at, int by) => at < 0 ? (by > 0 ? 0 : length - 1) : (at + by).clamp(0, length - 1);
+  static int stepTo(int length, int at, int by) => core.shortcutStep(length: length, at: at, by: by);
 
   /// Whether the cursor is in a text field now.
   static bool get typing {

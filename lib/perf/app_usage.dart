@@ -11,6 +11,7 @@
 /// The raw log stays local. Sharing a separate, bounded profile requires review and an explicit send.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -260,17 +261,20 @@ class AppUsage extends ChangeNotifier {
     // Held up: the reading came this much later than its time, and while the app is in sight nothing but the app's own
     // thread being busy makes it late.
     // So late that it was not the app at all: the computer slept, or the system set the app aside.
-    final late = passed - period;
-    final asleep = !gap && seen && late >= asleepAt;
+    final used = _source.used();
+    final next = core.usageReading((
+      at: now.microsecondsSinceEpoch, elapsed: passed.inMicroseconds, gap: gap, seen: seen, summaryAt: _summaryAt?.microsecondsSinceEpoch,
+      used: used?.inMicroseconds, previous: _used?.inMicroseconds, since: _busySince?.microsecondsSinceEpoch,
+      total: _busyTotal, count: _busyCount,
+    ));
+    final asleep = next.sleep;
+    final late = Duration(microseconds: next.late);
     if (asleep) {
       _say(now, 'Nothing was read for ${_span(passed)}: the device slept, or the app was set aside.');
-    } else if (!gap && seen && late >= stallAt) {
+    } else if (next.stall) {
       _spike(now, 'The app was held up for ${late.inMilliseconds} ms: nothing else on its thread ran in that time.');
     }
-    final used = _source.used();
-    double? cpu;
-    // Over a sleep there is no share to speak of: the time was not the app's to spend.
-    if (!asleep && used != null && _used != null && passed > Duration.zero) cpu = 100 * (used - _used!).inMicroseconds / passed.inMicroseconds;
+    final cpu = next.cpu;
     _used = used;
     _readAt = now;
     final reading = UsageSample(at: now, cpu: cpu, memory: _source.memory(), frames: _frames, worstFrame: _worst, seen: seen);
@@ -280,7 +284,13 @@ class AppUsage extends ChangeNotifier {
     if (history.length > historyMost) history.removeRange(0, history.length - historyMost);
     if (cpu != null) {
       if (cpu > _summaryMax) _summaryMax = cpu;
-      _busyReading(now, cpu, passed);
+      _busySince = next.since == null ? null : DateTime.fromMicrosecondsSinceEpoch(next.since!);
+      _busyTotal = next.total;
+      _busyCount = next.count;
+      if (next.spike) _spike(now, 'The processor at ${cpu.round()}% of a core.');
+      if (next.mean case final mean?) {
+        _say(now, 'Back to ${cpu.round()}%, after ${_span(Duration(microseconds: next.lasted))} at ${mean.round()}% on average.');
+      }
     }
     if (asleep) {
       // The minute's line would average the sleep in: it begins again from here.
@@ -290,32 +300,12 @@ class AppUsage extends ChangeNotifier {
       _summaryMax = 0;
       _summaryFrames = 0;
       _summarySlow = 0;
-    } else if (_summaryAt != null && now.difference(_summaryAt!) >= summaryEvery) {
+    } else if (next.summary) {
       _summary(now);
     }
     notifyListeners();
   }
 
-  /// A stretch at [spikeAt] or more is one spike: said as it begins, and again as it ends with how long it lasted.
-  void _busyReading(DateTime now, double cpu, Duration passed) {
-    if (cpu >= spikeAt) {
-      if (_busySince == null) {
-        _busySince = now.subtract(passed);
-        _busyCount = 0;
-        _busyTotal = 0;
-        _spike(now, 'The processor at ${cpu.round()}% of a core.');
-      }
-      _busyCount++;
-      _busyTotal += cpu;
-    } else if (_busySince != null) {
-      final lasted = now.subtract(passed).difference(_busySince!);
-      final mean = _busyTotal / _busyCount;
-      _say(now, 'Back to ${cpu.round()}%, after ${_span(lasted)} at ${mean.round()}% on average.');
-      _busySince = null;
-    }
-  }
-
-  /// What the time since the last such line came to, with the busiest threads where the system names them.
   void _summary(DateTime now) {
     final since = _summaryAt!;
     final wall = now.difference(since);
@@ -329,13 +319,10 @@ class AppUsage extends ChangeNotifier {
     if (_summaryFrames > 0) parts.add('$_summaryFrames frames${_summarySlow > 0 ? ' ($_summarySlow slow)' : ''}');
     final threads = _source.threads(), threadsBefore = _summaryThreads;
     if (threads != null && threadsBefore != null && wall > Duration.zero) {
-      final spent = [
-        for (final e in threads.entries)
-          if (e.value - (threadsBefore[e.key] ?? Duration.zero) > Duration.zero) (name: e.key, share: 100 * (e.value - (threadsBefore[e.key] ?? Duration.zero)).inMicroseconds / wall.inMicroseconds),
-      ]..sort((a, b) => b.share.compareTo(a.share));
-      // The busiest six, and none that did next to nothing (under a twentieth of a percent).
-      final busy = [for (final t in spent.take(6)) if (t.share >= 0.05) t];
-      if (busy.isNotEmpty) parts.add('threads: ${busy.map((t) => '${t.name} ${_pct(t.share)}').join(', ')}');
+      final busy = core.usageThreads([
+        for (final e in threads.entries) (name: e.key, micros: (e.value - (threadsBefore[e.key] ?? Duration.zero)).inMicroseconds),
+      ], wall.inMicroseconds);
+      if (busy.isNotEmpty) parts.add('threads: ${busy.map((t) => '${t.name} ${_pct(t.percent)}').join(', ')}');
     }
     final where = _summaryAway && !_summarySeen ? 'Put away, ' : (_summaryAway ? 'Partly put away, ' : '');
     if (parts.isNotEmpty) _say(now, '$where${_span(wall)}: ${parts.join('; ')}.');

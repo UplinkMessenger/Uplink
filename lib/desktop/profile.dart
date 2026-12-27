@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io' show Directory, File, FileSystemEntity, FileSystemEntityType, FileSystemException, pid;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -85,20 +86,11 @@ class DeskProfile {
     final windows = isWindows ?? PlatformInfo.isWindows;
     final ios = isIOS ?? PlatformInfo.isIOS;
     final useLocalMac = localMac ?? DeskProfile.localMac;
-    final name = macOS && review
-        ? 'Uplink Review'
-        : useLocalMac
-            ? 'Ghost Messaging Local'
-            : 'Ghost Messaging';
-    final appData = environment['APPDATA'];
-    if (windows && appData != null) return Directory('$appData\\$name');
-    // iOS gives a Flutter app no HOME: the container is the parent of its tmp folder.
-    final home = environment['HOME'] ??
-        (ios ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path));
-    return Directory('$home/Library/Application Support/$name');
+    return Directory(core.deskPaths(mac: macOS, windows: windows, review: review, local: useLocalMac,
+        home: environment['HOME'], appData: environment['APPDATA'],
+        fallback: ios ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path)).data);
   }
 
-  /// Platform default macOS cache directory, or null when not on macOS or HOME is absent.
   static String? defaultMacCachePath({Map<String, String>? env, bool? isMacOS}) {
     final environment = env ?? PlatformInfo.environment;
     final macOS = isMacOS ?? PlatformInfo.isMacOS;
@@ -119,24 +111,12 @@ class DeskProfile {
     String? systemTempPath,
     String? systemTempParentPath,
   }) {
-    if (folder != null && folder.isNotEmpty) {
-      final dataDir = Directory(folder);
-      final cacheDir = Directory('${dataDir.path}/cache');
-      return DeskProfile(dataDir: dataDir, cacheDir: cacheDir, stateDir: dataDir, isolated: true);
-    }
-    final dataDir = defaultDir(
-      env: env,
-      isMacOS: isMacOS,
-      isWindows: isWindows,
-      isIOS: isIOS,
-      localMac: localMac,
-      review: review,
-      systemTempPath: systemTempPath,
-      systemTempParentPath: systemTempParentPath,
-    );
-    final macCache = defaultMacCachePath(env: env, isMacOS: isMacOS);
-    final cacheDir = macCache != null ? Directory(macCache) : Directory('${dataDir.path}/cache');
-    return DeskProfile(dataDir: dataDir, cacheDir: cacheDir, stateDir: dataDir, isolated: false);
+    final environment = env ?? PlatformInfo.environment;
+    final paths = core.deskPaths(folder: folder, mac: isMacOS ?? PlatformInfo.isMacOS, windows: isWindows ?? PlatformInfo.isWindows,
+        review: review, local: localMac ?? DeskProfile.localMac, home: environment['HOME'], appData: environment['APPDATA'],
+        fallback: (isIOS ?? PlatformInfo.isIOS) ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path));
+    final data = Directory(paths.data);
+    return DeskProfile(dataDir: data, cacheDir: Directory(paths.cache), stateDir: data, isolated: paths.isolated);
   }
 
   /// Resolves a profile using `GHOST_DESK_DIR` from [env] when present and non-empty.

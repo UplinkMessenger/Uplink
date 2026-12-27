@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -84,17 +85,11 @@ class ProfileSession {
   // Measure the whole process at each summary boundary. This includes
   // concurrent UI and other app work and must not be read as model-only CPU.
   void _accountSummary(int now, Duration? cpu) {
-    if (_summarizing != null) {
-      final ms = math.max(0, now - _accounted);
-      _summaryMs += ms;
-      _intervalSummary += ms;
-      final before = _boundaryCpu;
-      if (cpu == null || before == null || cpu < before) {
-        _duringCpu = null;
-      } else if (_duringCpu != null) {
-        _duringCpu = _duringCpu! + (cpu - before);
-      }
-    }
+    final part = core.profileSummary((now: now, accounted: _accounted, active: _summarizing != null,
+        cpu: cpu?.inMicroseconds, before: _boundaryCpu?.inMicroseconds, during: _duringCpu?.inMicroseconds));
+    _summaryMs += part.elapsed;
+    _intervalSummary += part.elapsed;
+    _duringCpu = part.during == null ? null : Duration(microseconds: part.during!);
     _boundaryCpu = cpu;
     _accounted = now;
   }
@@ -145,7 +140,7 @@ class ProfileSession {
   }
 
   static int? _cpu(Duration? after, Duration? before, int ms) =>
-      after == null || before == null || after < before || ms <= 0 ? null : ((after - before).inMicroseconds / (10 * ms)).round();
+      core.profileCpu(after: after?.inMicroseconds, before: before?.inMicroseconds, ms: ms);
 
   void frame(FrameTiming frame) {
     if (!running || _span.length >= 24000) return;
@@ -164,41 +159,32 @@ class ProfileSession {
   }
 
   void _record(ProfileTask task, int start, bool empty, QwenModel? engine) {
-    final end = elapsedMs;
-    final ms = math.max(0, end - start);
-    _tasks.putIfAbsent(task, _Work.new).add(ms, empty);
-    // A warm engine can generate before the first load in this recording.
-    // Count changes between observed engines, ignoring failed loads.
-    if (engine != null) {
-      if (task == ProfileTask.load) _loads.putIfAbsent(engine, _Work.new).add(ms, empty);
-      if (task == ProfileTask.generate || (task == ProfileTask.load && !empty)) {
-        if (_lastModel != null && _lastModel != engine) _switches++;
-        _lastModel = engine;
-      }
-    }
-    if (task == ProfileTask.trial) _trials.add(empty ? null : ms);
+    final work = core.profileWork(task: task.name, start: start, end: elapsedMs, empty: empty, model: engine?.name, prior: _lastModel?.name);
+    _tasks.putIfAbsent(task, _Work.new).add(work.ms, empty);
+    if (work.load) _loads.putIfAbsent(engine!, _Work.new).add(work.ms, empty);
+    if (work.switched) _switches++;
+    if (work.observed) _lastModel = engine;
+    if (work.trial) _trials.add(empty ? null : work.ms);
   }
 
   /// Record a sample once a second. Only the heartbeat runs at 10 Hz.
   void tick({bool last = false}) {
     if (!running) return;
     final now = elapsedMs;
-    final lag = now - _lastBeat - beat.inMilliseconds;
+    final tick = core.profileBeat(now: now, beat: _lastBeat, sample: _lastSample, last: last);
+    final lag = tick.lag;
     _lastBeat = now;
-    if (lag >= 50) _stalls++;
+    if (tick.stall) _stalls++;
     _maxLag = math.max(_maxLag, lag);
     _intervalLag = math.max(_intervalLag, lag);
     final ms = now - _lastSample;
-    if (!last && ms < 1000 || ms <= 0) return;
+    if (!tick.sample) return;
     final used = _source.used();
     final cpu = _cpu(used, _previousCpu, ms);
     if (cpu != null && ms >= 100) _peakCpu = math.max(_peakCpu ?? 0, cpu);
     final memory = _memory();
     if (memory != null) peakMiB = math.max(peakMiB ?? 0, memory);
-    final group = _screen().split('/').first;
-    final area = const {'settings', 'conversation', 'circle', 'inbox', 'call', 'plugins', 'tldr', 'home', 'shop', 'profile', 'files'}.contains(group)
-        ? group
-        : 'other';
+    final area = core.profileArea(_screen());
     _accountSummary(now, used);
     _samples.add(ProfileSample._(now, area, cpu, memory, _intervalLag, _intervalSummary));
     _intervalSummary = 0;
@@ -215,16 +201,9 @@ class ProfileSession {
     _atEnd = _summarizing;
     _end = reason;
     if (identical(_active, this)) _active = null;
-    for (final times in [_build, _raster, _span]) {
-      times.sort();
-    }
-    _slowFrames.sort();
-    var i = 0;
-    for (final sample in _samples) {
-      while (i < _slowFrames.length && _slowFrames[i] <= sample.at) {
-        sample._slow++;
-        i++;
-      }
+    final slow = core.profileSlow(_slowFrames, [for (final sample in _samples) sample.at]);
+    for (final (i, sample) in _samples.indexed) {
+      sample._slow = slow[i];
     }
     _finished.complete(reason);
   }
@@ -271,9 +250,7 @@ class ProfileSession {
   ].join('\n');
 
   // Nearest-rank percentiles in milliseconds.
-  List<num> _distribution(List<int> sorted) => [
-    for (final p in [50, 95, 99, 100]) (sorted[(p * sorted.length / 100).ceil() - 1] / 100).round() / 10,
-  ];
+  List<num> _distribution(List<int> times) => core.profileDistribution(times);
 
   FeedbackReport report(String version) {
     if (running) throw StateError('Stop recording before reviewing a profile.');
@@ -315,22 +292,9 @@ class ProfileSession {
       if (benchmark) 'trialMs': _trials,
       'work_count_totalMs_maxMs_empty': {for (final e in _tasks.entries) e.key.name: e.value.row},
     };
-    final rows = <List<Object?>>[];
-    fields['sampleCount'] = _samples.length;
-    fields['samples_endMs_area_cpuPct_rssMiB_lagMs_slowFrames_summaryMs'] = rows;
-    // A newline per field keeps the raw ticket legible. Keep valid JSON even
-    // on long benchmarks, preferring intervals with stalls and slow frames.
-    String encode() => '{\n${fields.entries.map((e) => '"${e.key}": ${jsonEncode(e.value)}').join(',\n')}\n}';
-    final ranked = [..._samples]..sort((a, b) => b.score.compareTo(a.score));
-    var room = FeedbackReport.textMost - encode().length;
-    for (final sample in ranked) {
-      final row = sample.row;
-      room -= jsonEncode(row).length + 1;
-      if (room < 0) break;
-      rows.add(row);
-    }
-    rows.sort((a, b) => (a.first as int).compareTo(b.first as int));
-    return FeedbackReport(type: FeedbackType.bug, title: title, text: encode(), platform: platform, version: FeedbackReport.thisVersion(version));
+    final text = core.profileReport(fields: jsonEncode(fields), samples: jsonEncode([for (final s in _samples) s.row]), limit: FeedbackReport.textMost);
+    if (text == null) throw const FormatException('Invalid profile');
+    return FeedbackReport(type: FeedbackType.bug, title: title, text: text, platform: platform, version: FeedbackReport.thisVersion(version));
   }
 }
 
