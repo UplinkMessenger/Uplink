@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -16,6 +17,7 @@ import '../me/me.dart';
 import '../sms.dart' show Sms;
 import '../store_build.dart';
 import '../ui/account/account_screens.dart';
+import '../ui/account/entry_flow.dart';
 import '../ui/common/common.dart' show openDocs, toast;
 import '../ui/account/computers.dart' show PairButton;
 import '../ui/account/desk_setup.dart' show DeskSetup;
@@ -154,14 +156,14 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   Future<void> _go() async {
     if (_busy != null) return;
     Analytics.instance.capture(UsageEvent.signupSubmitted, {'attempt': ++_attempts});
-    final want = tidyHandle(_username.text);
+    final want = core.entryName(_username.text);
     final password = _password.text;
     final code = _referral.text.trim();
-    if (!Me.goodUsername(want)) {
+    if (want == null) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username', 'reason': 'not_a_username'});
       return setState(() => _problem = 'A username is 3 to 20 letters, numbers, dots or underscores.');
     }
-    if (askPassword && password.length < minPassword) {
+    if (askPassword && core.entryPassword(password, null) != null) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'password', 'reason': 'too_short'});
       return setState(() => _problem = 'A password is at least $minPassword characters.');
     }
@@ -173,11 +175,19 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     final app = AppState.of(context);
     // Claiming the username can replace this widget before creation finishes.
     final navigator = Navigator.of(context, rootNavigator: true);
+    final flow = EntryFlow(app);
     try {
+      await flow.begin(core.EntryPage.welcome, referral: !StoreBuild.on && code.isNotEmpty, password: askPassword);
+      if ((await flow.advance(core.EntryEvent.submit))?.action != core.EntryAction.claim) {
+        if (mounted) setState(() => _busy = null);
+        flow.close();
+        return;
+      }
       await Me.instance.claimUsername(want);
       // The name shown is the username, until it is changed in Settings › Me.
       if (Me.instance.displayName.isEmpty) Me.instance.setProfile(displayName: want);
     } catch (e) {
+      flow.close();
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username_claim', 'reason': e is MeError ? 'refused' : 'failed'});
       if (mounted) setState(() => _problem = e is MeError ? e.message : '$e');
       if (mounted) setState(() => _busy = null);
@@ -186,21 +196,24 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     // The app may open under this from here on. Its set-up waits for the account and the callsign.
     DeskSetup.hold();
     try {
-      await _account(app, navigator, want, password, code);
+      await flow.advance(core.EntryEvent.claimed);
+      await _account(app, navigator, want, password, code, flow);
     } finally {
+      flow.close();
       DeskSetup.release();
     }
   }
 
   /// The rest of signing up, once [want] is this device's: the friend's [code], the account, and its callsign.
-  Future<void> _account(AppState app, NavigatorState navigator, String want, String password, String code) async {
+  Future<void> _account(AppState app, NavigatorState navigator, String want, String password, String code, EntryFlow flow) async {
     // The friend's code, now there is a username for it to belong to.
-    if (!StoreBuild.on && code.isNotEmpty) {
+    if (flow.step?.action == core.EntryAction.refer) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);
       final said = await sendSignupReferral(code, Me.instance.claimReferral);
       if (said?.ok == true) PendingAddLink.acceptedCode = code.toUpperCase();
       Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'referral', 'choice': said == null ? 'none' : (said.ok ? 'added' : 'refused')});
       if (said != null && mounted) toast(context, said.words);
+      await flow.advance(said?.ok == true ? core.EntryEvent.referred : core.EntryEvent.failed);
     }
     var made = true;
     try {
@@ -208,7 +221,8 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       final draft = Account.instance.draft();
       askPassword ? await Account.instance.create(draft, password) : await Account.instance.createWithoutPassword(draft);
       // No recovery words step: made with no password, the list reminds in 15 days to back them up or set one.
-      if (!askPassword) startSecureReminder(app);
+      final next = await flow.advance(core.EntryEvent.created);
+      if (next?.action == core.EntryAction.remind) startSecureReminder(app);
     } catch (e) {
       // The username is this device's already. The account is made from Settings › Me; or, where it was made and this
       // device couldn't be added to it (Account.create says so), signed in to there.

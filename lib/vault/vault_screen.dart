@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_core.dart';
 import '../app_lock/app_lock.dart';
@@ -339,13 +340,10 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     });
     final attempt = ++_epoch;
     final account = vaultAccount();
-    bool live() =>
-        mounted &&
-        attempt == _epoch &&
-        widget.grant() &&
-        account == vaultAccount() &&
-        !_lock.locked &&
-        vaultPlugin(_app) != null;
+    bool live() => mounted && core.vaultCurrent(
+      mounted: mounted, sameTry: attempt == _epoch, grant: widget.grant(),
+      sameAccount: account == vaultAccount(), locked: _lock.locked, plugin: vaultPlugin(_app) != null,
+    );
     try {
       if (account == null || !live()) {
         _error = 'Sign in on this device and enable the reviewed Vault plugin.';
@@ -354,13 +352,14 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       await _lock.platform.secure(true);
       final bio = !pin && await _lock.askCanBiometric();
       if (!mounted || !live()) return;
-      _needsPin = !bio && !_lock.isSet;
+      final prompt = core.vaultPrompt(forcePin: pin, canBiometric: bio, hasPin: _lock.isSet);
+      _needsPin = prompt == 'setup';
       if (_needsPin) {
         _error =
             'Set an Uplink PIN in App lock or enable device biometrics first.';
         return;
       }
-      final ok = bio
+      final ok = prompt == 'biometric'
           ? await _lock.askBiometric('Unlock Uplink Vault')
           : await _confirmPin();
       if (!live()) return;
@@ -461,15 +460,13 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       final previous = _remote?.items
           .where((s) => s.id == _selected)
           .firstOrNull;
-      final selected = data.items.length == 1
-          ? data.items.single
-          : data.items.where((s) => s.id == _selected).firstOrNull;
-      if (previous == null ||
-          previous.id != selected?.id ||
-          previous.value != selected?.value) {
-        _shown = false;
-      }
-      _selected = selected?.id;
+      final same = previous != null && data.items.any((item) => item.id == previous.id && item.value == previous.value);
+      final selection = core.vaultSelection(
+        items: [for (final item in data.items) item.id],
+        previous: previous?.id, sameValue: same, shown: _shown,
+      );
+      _shown = selection.shown;
+      _selected = selection.selected;
       _remote = data;
     });
   }
@@ -529,12 +526,6 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   void _save() => _run((host) async {
-    if (_title.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() {
-        _error = 'Enter a title and a secret.';
-      });
-      return;
-    }
     final item = Secret(
       _title.text.trim(),
       _kind,
@@ -543,16 +534,29 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       id: _selected,
       folder: _folder,
     );
+    // The vault sends grant changes itself when the save commits.
+    final save = core.vaultSavePage(
+      title: item.title, hasValue: item.value.isNotEmpty, id: item.id, folder: item.folder,
+      oldFolder: null, targets: const [], chat: widget.chat != null,
+    );
+    if (save == null) {
+      setState(() => _error = 'Enter a title and a secret.');
+      return;
+    }
     await host.vault.save(item);
     if (identical(host, _host)) {
-      _to(widget.chat == null ? _Page.detail : _Page.confirmText, id: item.id);
+      _to(_Page.values.byName(save.page), id: item.id);
     }
   });
 
   void _send() => _run((host) async {
     final id = _peer;
     final friend = id == null ? null : Buddies.instance.byId(id);
-    if (friend == null || !host.verified(friend.id)) denied();
+    if (friend == null) denied();
+    String cardAction([bool? sent]) => core.vaultCardAction(
+      verified: sent == null && host.verified(friend.id), sent: sent, closed: host.vault.closed,
+    );
+    if (cardAction() != 'send') denied();
     final grant = await host.vault.share(
       _selected!,
       friend.id,
@@ -562,13 +566,13 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     );
     var sent = false;
     try {
-      if (!host.verified(friend.id)) denied();
+      if (cardAction() != 'send') denied();
       sent = await Friends.instance.sendText(
         '@${friend.username}',
         VaultCard(grant.id, grant.once, grant.expires).text,
       );
     } finally {
-      if (!sent && !host.vault.closed) await host.vault.revoke(grant.id);
+      if (cardAction(sent) == 'revoke') await host.vault.revoke(grant.id);
     }
     if (!sent) denied();
     if (mounted && identical(host, _host)) {
@@ -598,14 +602,13 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   void _back() {
-    if (_page == _Page.received &&
-        (_remote?.items.length ?? 0) > 1 &&
-        _selected != null) {
+    final next = core.vaultBack(page: _page.name, items: _remote?.items.length ?? 0, selected: _selected != null);
+    if (next == 'clear') {
       setState(() {
         _selected = null;
         _shown = false;
       });
-    } else if (_page == _Page.received || _page == _Page.home) {
+    } else if (next == 'seal') {
       _seal();
       Navigator.of(context).maybePop();
     } else {

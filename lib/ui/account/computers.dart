@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
-import '../../account/handover.dart' show HandoverCode;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
@@ -61,7 +61,8 @@ class ConnectionChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final none = relay.trim().isEmpty;
+    final modes = core.entryPair(phase: '', offered: false, accepted: false, relay: relay).modes;
+    final none = modes.length == 1;
     return PaneSection(
       title: title,
       footer: footer ??
@@ -74,8 +75,8 @@ class ConnectionChoice extends StatelessWidget {
             icon: AppIcon(m.icon, size: 18),
             label: m.label,
             hint: Text(m.hint),
-            disabledReason: none && m.id != 'local' ? 'There is no relay to use.' : null,
-            control: Pick(checked: value == m.id, label: 'Use ${m.label.toLowerCase()}', onPress: () => onChanged(m.id), disabled: none && m.id != 'local'),
+            disabledReason: !modes.contains(m.id) ? 'There is no relay to use.' : null,
+            control: Pick(checked: value == m.id, label: 'Use ${m.label.toLowerCase()}', onPress: () => onChanged(m.id), disabled: !modes.contains(m.id)),
           ),
       ],
     );
@@ -259,8 +260,9 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
     _tick?.cancel();
     _code.dispose();
     // Left before it was finished: the pairing is dropped, so a code scanned and walked away from does nothing.
-    if (_state.phase == 'waiting' || _state.phase == 'code') Sms.instance.cancelPairing();
-    if (_state.phase == 'done' || _state.phase == 'failed') Sms.instance.pairingShown();
+    final page = core.entryPair(phase: _state.phase, offered: widget.offered != null, accepted: _accepted, relay: '');
+    if (page.cancel) Sms.instance.cancelPairing();
+    if (page.shown) Sms.instance.pairingShown();
     super.dispose();
   }
 
@@ -301,7 +303,7 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
     if (text == null) return;
     // The same camera reads a new device's sign-in code (GMFB-45): that one goes to its own screen, where it is
     // compared and asked about, and nothing is paired.
-    if (HandoverCode.isOne(text)) {
+    if (core.accountScan(text) == 'signin') {
       Navigator.of(context).pushReplacement(PageRouteBuilder<void>(pageBuilder: (_, _, _) => HandoverApproveScreen(code: text)));
       return;
     }
@@ -312,7 +314,7 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text?.trim() ?? '';
-    if (text.startsWith('GHOSTPAIR1:') || text.toLowerCase().startsWith('ghostmsg://pair/')) {
+    if (core.accountScan(text) == 'pair') {
       _code.text = text;
       _begin(text);
     } else if (mounted) {
@@ -346,12 +348,14 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final s = _state;
-    final children = switch (s.phase) {
+    final page = core.entryPair(phase: s.phase, offered: widget.offered != null, accepted: _accepted, relay: '');
+    final children = switch (page.page) {
       'waiting' => _waiting(t, s),
       'code' => _compare(t, s),
       'done' => _done(t, s),
       'failed' => _failed(t, s),
-      _ => widget.offered != null && !_accepted ? _asked(t) : _start(t),
+      'ask' => _asked(t),
+      _ => _start(t),
     };
     return GhostPage(
       title: 'Pair a computer',

@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -52,27 +53,9 @@ class SignUpProfile {
 }
 
 /// [handle] as an Uplink username: lower case, letters, numbers, dots and underscores; '' where it can't be made one.
-String usernameFrom(String handle) {
-  final t = tidyHandle(handle).replaceAll(RegExp(r'[^a-z0-9._]'), '');
-  final cut = t.length > 20 ? t.substring(0, 20) : t;
-  return Me.goodUsername(cut) ? cut : '';
-}
+String usernameFrom(String handle) => core.entryProfile(source: '', name: '', handle: handle, status: '', bio: '').username;
 
-/// [status] cut to what a profile's status holds (Me.statusMost).
-String statusFrom(String status) {
-  final s = status.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (s.runes.length <= Me.statusMost) return s;
-  // Me counts code points. Leave room for the ellipsis without splitting an
-  // emoji, a combining mark or a joined sequence at the cutoff.
-  final prefix = StringBuffer();
-  var used = 0;
-  for (final character in s.characters) {
-    used += character.runes.length;
-    if (used >= Me.statusMost) break;
-    prefix.write(character);
-  }
-  return '${prefix.toString().trimRight()}…';
-}
+String statusFrom(String status) => core.entryProfile(source: '', name: '', handle: '', status: status, bio: '').status;
 
 /// For a test: what brings a picture's bytes down from an address.
 @visibleForTesting
@@ -118,14 +101,13 @@ Future<ProfilePicture?> profilePictureFrom({String? path, String? url}) async {
 
 /// What [p] (a network's own profile of the account signed in there) gives a new profile.
 Future<SignUpProfile> signUpFromInbox(String from, InboxProfile p) async {
-  final status = [p.status, if (from == 'Signal') p.bio].where((x) => x.trim().isNotEmpty).join(' ');
+  final profile = core.entryProfile(source: from, name: p.name, handle: p.username, status: p.status, bio: p.bio);
   return SignUpProfile(
     from: from,
-    name: p.name.trim(),
-    username: usernameFrom(p.username),
-    // Signal's About line is its status; Telegram's bio is the nearest it has to one.
-    status: statusFrom(from == 'Signal' ? status : (p.bio.isNotEmpty ? p.bio : p.status)),
-    bio: from == 'Telegram' ? p.bio.trim() : '',
+    name: profile.name,
+    username: profile.username,
+    status: profile.status,
+    bio: profile.bio,
     picture: await profilePictureFrom(path: p.avatar),
   );
 }
@@ -140,11 +122,11 @@ Future<SignUpProfile> signUpFromDiscord(String handle, Map<String, String> about
 
 /// The ways to start from an account that this device and the relay server have: Discord where the server signs in
 /// with it, Telegram and Signal where this build has them.
-List<String> signUpSources() => [
-      if (Me.instance.ways['discord'] == 'signin') 'discord',
-      if (Inbox.instance.named('telegram') is Telegram) 'telegram',
-      if (Inbox.instance.named('signal') is Signal) 'signal',
-    ];
+List<String> signUpSources() => core.entrySources(
+  discord: Me.instance.ways['discord'] == 'signin',
+  telegram: Inbox.instance.named('telegram') is Telegram,
+  signal: Inbox.instance.named('signal') is Signal,
+);
 
 /// Starts from [source]: signs in or connects there, and reads the profile. Null where it was left unfinished.
 Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
@@ -162,8 +144,10 @@ Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
       if (n.state != InboxState.ready) return null;
       // Signal's profile comes a moment after the link: asked a few times.
       InboxProfile? p;
-      for (var i = 0; i < 4 && (p == null || p.name.isEmpty); i++) {
-        if (i > 0) await Future<void>.delayed(const Duration(seconds: 2));
+      for (var reads = 0;; reads++) {
+        final delay = core.entryProfileRetry(reads: reads, named: p?.name.isNotEmpty ?? false, ready: n.state == InboxState.ready);
+        if (delay == null) break;
+        if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
         if (!context.mounted || n.state != InboxState.ready) return null;
         // A later failed read must not discard a username or bio already received.
         p = await n.ownProfile().catchError((_) => null) ?? p;

@@ -12,6 +12,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -52,7 +53,11 @@ abstract final class DeskSetup {
 
   /// The welcome is on a computer that has never been asked.
   static void expect(AppState app) {
-    if (Sms.computer && !Sms.browser && app.choice(pref, '').isEmpty) app.keep(pref, 'due');
+    final step = core.entrySetup(
+      kept: app.choice(pref, ''), computer: Sms.computer, browser: Sms.browser,
+      named: false, ended: false, locked: false, inCall: false, current: false,
+    );
+    if (step == 'due') app.keep(pref, step);
   }
 
   /// Not while the account is being made, nor over the callsign that follows it ([release]).
@@ -72,8 +77,12 @@ abstract final class DeskSetup {
   static Future<Set<String>> showIfDue(BuildContext context) async {
     final app = AppState.of(context);
     if (!due(app)) return const {};
-    if (Me.instance.username == null || Account.instance.ended) return const {};
-    if (AppLock.instance.locked || Voice.instance.session != null || ModalRoute.of(context)?.isCurrent != true) return const {};
+    final step = core.entrySetup(
+      kept: app.choice(pref, ''), computer: Sms.computer, browser: Sms.browser,
+      named: Me.instance.username != null, ended: Account.instance.ended,
+      locked: AppLock.instance.locked, inCall: Voice.instance.session != null, current: ModalRoute.of(context)?.isCurrent == true,
+    );
+    if (step != 'show') return const {};
     return showDeskSetup(context);
   }
 }
@@ -234,7 +243,7 @@ class _DeskSetupWindowState extends State<DeskSetupWindow> {
   void _close({required bool finished}) {
     // Which step it was left at, and how many apps were picked: never which.
     Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'desk_setup_${_step.name}', 'choice': finished ? 'finished' : 'not_now', 'apps': _picked.length});
-    Navigator.of(context).pop(finished ? {for (final id in _picked) if (!setupConnected(id)) id} : <String>{});
+    Navigator.of(context).pop(core.entryConnect(picked: _picked.toList(), connected: _picked.where(setupConnected).toList(), finished: finished).toSet());
   }
 
   Future<void> _app(String id) async {

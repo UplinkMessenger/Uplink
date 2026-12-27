@@ -285,7 +285,7 @@ class _PinPadState extends State<PinPad> {
     super.dispose();
   }
 
-  bool _valid(String s) => widget.digits == null ? PinHash.valid(s) : s.length == widget.digits && RegExp(r'^[0-9]+$').hasMatch(s);
+  bool _valid(String s) => core.lockDigits(s, widget.digits);
 
   void _digit(String d) {
     if (!widget.enabled || _digits.length >= (widget.digits ?? 8)) return;
@@ -521,11 +521,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
   void _startSecond() {
     final lock = widget.lock;
     if (!mounted || !lock.second) return;
+    final method = core.lockSecond(hasKeys: lock.keys.isNotEmpty, canKey: lock.canKey, hasCode: lock.hasCode);
     setState(() {
       _wrong = false;
-      _useKey = lock.keys.isNotEmpty && (lock.canKey || !lock.hasCode);
+      _useKey = method != 'code';
     });
-    if (_useKey && lock.canKey) unawaited(_key());
+    if (method == 'key') unawaited(_key());
   }
 
   Future<void> _key() async {
@@ -1159,35 +1160,41 @@ class _PinSetScreenState extends State<PinSetScreen> {
       _problem = null;
     });
     try {
-      if (!_known) {
-        if (!await lock.check(pin)) {
+      String next([bool? checked]) => core.lockPinAction(
+        mode: widget.mode.name, known: _known, checked: checked, same: _first == null ? null : _first == pin,
+      );
+      var action = next();
+      if (action == 'check') action = next(await lock.check(pin));
+      if (!mounted) return;
+      switch (action) {
+        case 'retry':
           _problem = 'Wrong PIN. Try again.';
           _watchWait();
           return;
-        }
-        if (widget.mode == PinSetMode.ask) {
-          if (mounted) Navigator.of(context).pop(true);
+        case 'accept':
+          Navigator.of(context).pop(true);
           return;
-        }
-        if (widget.mode == PinSetMode.off) {
+        case 'remove':
           await lock.remove();
           if (mounted) {
             toast(context, 'The app is no longer locked');
             Navigator.of(context).maybePop();
           }
           return;
-        }
-        _known = true;
-        return;
-      }
-      if (_first == null) {
-        _first = pin;
-        return;
-      }
-      if (_first != pin) {
-        _first = null;
-        _problem = 'Those two weren\'t the same. Start again.';
-        return;
+        case 'choose':
+          _known = true;
+          return;
+        case 'repeat':
+          _first = pin;
+          return;
+        case 'mismatch':
+          _first = null;
+          _problem = 'Those two weren\'t the same. Start again.';
+          return;
+        case 'save':
+          break;
+        default:
+          return;
       }
       await lock.setPin(pin);
       if (mounted) {
