@@ -83,12 +83,12 @@ class ShownStore extends ChangeNotifier {
   int version = 0;
 
   /// What a message is held under: its id, or its conversation and words where it has none.
-  static String keyOf(MessageFacts facts) => facts.id ?? '${facts.thread}|${facts.text}';
+  static String keyOf(MessageFacts facts) => core.shownKey(id: facts.id, thread: facts.thread, text: facts.text);
 
   /// What the plugins that are on show in place of [facts]' words, as far as they have said; null for the words as
   /// they are. Asks them where they have not been asked about these words with these choices.
   ShownText? of(MessageFacts facts, PluginStore store) {
-    if (facts.outgoing != false || facts.text.trim().isEmpty) return null;
+    if (!core.shownIncoming(facts.outgoing, facts.text)) return null;
     final running = _connect(store);
     final key = keyOf(facts);
     final rules = registry.textRules(store);
@@ -109,7 +109,7 @@ class ShownStore extends ChangeNotifier {
     _held[key] = (text: facts.text, shown: keep);
     ShownText? answer;
     // The soonest a plugin that answered "later" ([ShownText.later]) wants to be asked again.
-    Duration? later;
+    int? again;
     for (final r in rules) {
       try {
         answer = await r.rule(facts, r.prefs, PluginRegistry.textHost);
@@ -117,16 +117,16 @@ class ShownStore extends ChangeNotifier {
         registry.failed(r.plugin, error);
         answer = null;
       }
-      if (answer != null && answer.later) {
-        final wait = answer.again!;
-        later = later == null || wait < later ? wait : later;
-        answer = null;
-      }
-      if (answer != null) break;
+      final step = core.shownRule(
+        present: answer != null, later: answer?.later ?? false,
+        again: answer?.again?.inMilliseconds, previous: again,
+      );
+      again = step.again;
+      if (step.useAnswer) break;
+      answer = null;
     }
-    final again = answer?.again ?? later;
     if (generation != _generation) return;
-    final current = await running.shownAnswer(id: key, ticket: request.ticket, again: again?.inMilliseconds);
+    final current = await running.shownAnswer(id: key, ticket: request.ticket, again: again);
     if (!current || generation != _generation) return;
     _held[key] = (text: facts.text, shown: answer);
     if (!(answer?.same(keep) ?? keep == null)) _refresh();

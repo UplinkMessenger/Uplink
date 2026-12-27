@@ -62,7 +62,7 @@ class LocalAi {
   bool? _here;
 
   final Map<String, Future<List<String>?>> _replies = {};
-  static const _kept = 200;
+  static final _kept = core.recapLocalSettings().cache;
 
   Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted, String? transcript}) async {
     final test = debugCalls;
@@ -166,8 +166,8 @@ class LocalAi {
         _replies.removeWhere((_, kept) => identical(_askers[kept], askers));
         return false;
       }).whenComplete(() => span?.end());
-      final list = [for (final s in (r as List?) ?? const []) if (s is String && s.trim().isNotEmpty) s.trim()];
-      return list.isEmpty ? null : list.take(3).toList();
+      final list = core.recapReplyChoices((r as List? ?? const []).whereType<String>().toList());
+      return list.isEmpty ? null : list;
     });
     _askers[answer] = askers;
     unawaited(answer.whenComplete(() => _askers[answer] = null));
@@ -241,6 +241,7 @@ class LocalAi {
   /// Forgets what was kept, for tests.
   void debugReset() {
     _clearAnswers();
+    SummaryPacer.instance.debugReset();
     _here = null;
     _turn = Future.value();
   }

@@ -5,6 +5,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../sms.dart';
 import '../standalone/chat_notice.dart';
 import '../standalone/friend_directory.dart';
@@ -72,7 +73,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// (cut down to lower-case letters, digits and _), and what the phone said of its account.
   File get _buddyFile => File('${dir.path}/buddies.json');
   File get _keyFile => File('${dir.path}/identity.key');
-  File _secretFile(String name) => File('${dir.path}/secret-${name.replaceAll(RegExp(r'[^a-z0-9_]'), '')}.key');
+  File _secretFile(String name) => File('${dir.path}/${core.deskSecretFile(name)}');
   File get _phoneAccountFile => File('${dir.path}/phone_account.json');
 
   /// The Uplink account the phone is signed in to, as it last said in a handover: its address and username, so Settings
@@ -80,9 +81,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// phone from before it said.
   ({String address, String username})? get phoneAccount {
     try {
-      final m = jsonDecode(_phoneAccountFile.readAsStringSync()) as Map;
-      final a = '${m['a'] ?? ''}';
-      return a.isEmpty ? null : (address: a, username: '${m['u'] ?? ''}');
+      return core.deskPhoneAccount(_phoneAccountFile.readAsStringSync());
     } catch (_) {
       return null;
     }
@@ -95,15 +94,22 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// Anything that is not the phone's answer leaves what was kept.
   static void keepPhoneAccount(Directory dir, Object? account) {
     try {
+      _storePhoneAccount(dir, account is Map ? jsonEncode(account) : null);
+    } catch (_) {}
+  }
+
+  static void _storePhoneAccount(Directory dir, String? record) {
+    if (record == null) return;
+    try {
       final f = File('${dir.path}/phone_account.json');
-      if (account is Map && '${account['a'] ?? ''}'.isNotEmpty) {
-        final said = jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'});
+      final said = core.deskAccountRecord(record);
+      if (said != null) {
         String? was;
         try {
           was = f.readAsStringSync();
         } catch (_) {}
         if (was != said) f.writeAsStringSync(said);
-      } else if (account is Map && f.existsSync()) {
+      } else if (f.existsSync()) {
         // The phone answered, and is in no account now.
         f.deleteSync();
       }
@@ -120,11 +126,9 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     }
     // A write of the key cut short leaves it in the writer's own temporary file (PrivateFileWriter:
     // `<file>.<pid>.<count>.<random>.tmp`), the secret in it as it is.
-    final base = _keyFile.uri.pathSegments.last;
-    final cut = RegExp('^${RegExp.escape(base)}\\.[0-9]+\\.[0-9]+\\.[0-9a-f]{16}\\.tmp\$');
     if (dir.existsSync()) {
       for (final f in dir.listSync().whereType<File>()) {
-        if (cut.hasMatch(f.uri.pathSegments.last)) f.deleteSync();
+        if (core.deskIdentityTemp(f.uri.pathSegments.last)) f.deleteSync();
       }
     }
     chats.friends.forgetPeers();
@@ -156,14 +160,15 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   /// with them. The identity is kept as the phone keeps it, in the Keychain (or this folder, for a build of one's own).
   static Future<void> adopt(Directory dir, Map<String, Object?> handover, {bool keychain = true}) async {
     dir.createSync(recursive: true);
-    final scalar = '${handover['scalar'] ?? ''}';
-    final keys = NetKeys.fromScalar(NetCrypto.unhex(scalar));
-    await VaultFiles.keep(File('${dir.path}/identity.key'), _account, scalar, vault: keychain);
-    keepPhoneAccount(dir, handover['account']);
-    File('${dir.path}/buddies.json').writeAsStringSync('${handover['buddies'] ?? '[]'}');
-    final chats = handover['chats'];
-    if (chats is Map && !File('${dir.path}/chats.json').existsSync()) File('${dir.path}/chats.json').writeAsStringSync(jsonEncode(chats));
-    File('${dir.path}/adopted.json').writeAsStringSync(jsonEncode({'id': keys.id, 'at': DateTime.now().millisecondsSinceEpoch}));
+    final chats = File('${dir.path}/chats.json');
+    final plan = core.deskAdoption(jsonEncode(handover), chats.existsSync());
+    if (plan == null) throw const FormatException('Invalid phone handover');
+    final keys = NetKeys.fromScalar(NetCrypto.unhex(plan.scalar));
+    await VaultFiles.keep(File('${dir.path}/identity.key'), _account, plan.scalar, vault: keychain);
+    _storePhoneAccount(dir, plan.account);
+    File('${dir.path}/buddies.json').writeAsStringSync(plan.buddies);
+    if (plan.chats != null && !chats.existsSync()) chats.writeAsStringSync(plan.chats!);
+    File('${dir.path}/adopted.json').writeAsStringSync(core.deskAdopted(keys.id, DateTime.now().millisecondsSinceEpoch));
   }
 
   /// This computer's list, for the phone to take in.

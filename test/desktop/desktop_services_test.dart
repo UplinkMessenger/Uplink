@@ -212,6 +212,11 @@ void _session(_Profile profile) {
     if (returning) {
       expect(step.value.words, 'Starting Uplink');
       expect(DeskHandover.retry, paired ? isNotNull : isNull);
+      // AgentsManager.start cancels the previous session's stream subscription. The completed
+      // cancellation future resumes in the root zone. Let that turn finish before pumping the
+      // new session's work, without advancing the clock that measures the optional services.
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump();
     } else {
       expect(step.value.words, 'Syncing your account…');
       await t.pump(const Duration(seconds: 14));

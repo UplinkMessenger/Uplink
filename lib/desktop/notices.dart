@@ -100,8 +100,8 @@ class DeskNotices {
   }
 
   /// The key a conversation's notification is shown under, and the conversation a key is of (null for any other).
-  static String keyOf(int thread) => 'chat:$thread';
-  static int? threadOf(String key) => key.startsWith('chat:') ? int.tryParse(key.substring('chat:'.length)) : null;
+  static String keyOf(int thread) => core.deskThreadKey(thread);
+  static int? threadOf(String key) => core.deskTap(key).thread;
 
   void watchInbox() {
     InboxAlerts.instance ??= InboxAlerts(
@@ -139,10 +139,12 @@ class DeskNotices {
     final thread = (notice['thread'] as num?)?.toInt();
     if (thread == null) return;
     _chime(score: notice['score']);
-    final said = [for (final l in (notice['lines'] as List?) ?? const []) if (l is Map) '${l['body'] ?? ''}'];
-    if (said.isEmpty) said.add('${notice['body'] ?? ''}');
-    _show(keyOf(thread), '${notice['who'] ?? ''}', bodyOf(said),
-        picture: notice['picture'] as Uint8List?, unread: (notice['unread'] as num?)?.toInt() ?? said.length);
+    final said = core.deskFriendNotice(
+      entries: [for (final l in (notice['lines'] as List?) ?? const []) if (l is Map) '${l['body'] ?? ''}'],
+      body: '${notice['body'] ?? ''}', unread: (notice['unread'] as num?)?.toInt(),
+    );
+    _show(keyOf(thread), '${notice['who'] ?? ''}', bodyOf(said.lines),
+        picture: notice['picture'] as Uint8List?, unread: said.unread);
   }
 
   void text(Conversation c) {
@@ -185,17 +187,19 @@ class DeskNotices {
 
   /// A notification was pressed: its conversation is opened.
   void pressed(String key) {
-    final thread = threadOf(key);
-    if (thread != null) {
+    final tap = core.deskTap(key);
+    if (tap.thread case final thread?) {
       open?.call(thread);
-    } else if (key.startsWith('space:') || key.startsWith('inbox:')) {
+    } else if (tap.other) {
       openOther?.call(key);
     }
   }
 
   static Future<AppShellState?> _shell() async {
-    for (var tries = 0; AppShellState.live == null && tries < 150; tries++) {
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+    for (var tries = 0; AppShellState.live == null; tries++) {
+      final delay = core.deskShellRetry(tries);
+      if (delay == null) break;
+      await Future<void>.delayed(Duration(milliseconds: delay));
     }
     return AppShellState.live;
   }
@@ -203,17 +207,16 @@ class DeskNotices {
   static Future<void> _openOther(String key) async {
     final shell = await _shell();
     if (shell == null || !shell.mounted) return;
-    if (key.startsWith('space:')) {
-      final room = key.substring('space:'.length);
+    final tap = core.deskTap(key);
+    if (tap.room case final room?) {
       final channel = Voice.instance.channels.where((c) => c.room == room).firstOrNull;
       if (channel != null) shell.openSpace(channel);
       return;
     }
-    final split = key.indexOf(':', 'inbox:'.length);
-    if (split < 0) return;
-    final network = Inbox.instance.named(key.substring('inbox:'.length, split));
+    if (tap.network == null || tap.target == null) return;
+    final network = Inbox.instance.named(tap.network!);
     if (network == null) return;
-    final (id, target, root) = InboxAlerts.destination(key.substring(split + 1));
+    final (id, target, root) = InboxAlerts.destination(tap.target!);
     final chat = network.chats.where((c) => c.id == id).firstOrNull;
     shell.home();
     shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat, showMessage: target, showRoot: root), showing: key);

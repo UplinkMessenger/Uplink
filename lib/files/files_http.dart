@@ -10,6 +10,8 @@ library;
 
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 export 'files_http_io.dart' if (dart.library.js_interop) 'files_http_web.dart';
 
 /// An answer from the relay: its status, and its body as it comes.
@@ -21,8 +23,8 @@ class FilesWait extends StreamView<List<int>> {
   final int seconds;
 
   static Stream<List<int>> withHeader(Stream<List<int>> body, String? header) {
-    final seconds = int.tryParse(header?.trim() ?? '');
-    return seconds == null || seconds < 0 ? body : FilesWait(body, seconds);
+    final seconds = core.filesRetryAfter(header);
+    return seconds == null ? body : FilesWait(body, seconds);
   }
 
   static int? of(FilesAnswer answer) => switch (answer.body) {
@@ -44,4 +46,4 @@ abstract class FilesHttp {
 /// A silent response is retried through the ordinary offline path.
 /// Allow extra time before headers when sending a large request body.
 const filesIdle = Duration(seconds: 45);
-Duration filesHeaderWait(int bytes, Duration idle) => idle + Duration(seconds: bytes ~/ 16384);
+Duration filesHeaderWait(int bytes, Duration idle) => idle + Duration(milliseconds: core.filesHeaderExtra(bytes));

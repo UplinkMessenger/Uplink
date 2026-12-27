@@ -354,7 +354,9 @@ void main() {
       await settle(t);
       final box = find.descendant(of: _key('draft'), matching: find.byType(EditableText));
       const letters = 'See you at the stage';
-      void none() => debugTopics = debugLinks = 0;
+      int topicScans() => debugTopics + debugPanelTopics;
+      int linkScans() => debugLinks + debugPanelLinks;
+      void none() => debugTopics = debugLinks = debugPanelTopics = debugPanelLinks = debugPanelReads = 0;
       none();
       final typed = await _drawn(() async {
         for (var i = 1; i <= letters.length; i++) {
@@ -364,10 +366,11 @@ void main() {
       });
       expect(letters, hasLength(20));
       const typing = '20 letters typed in the reply box over 500 circle messages';
-      _perf('tldr21', '$typing: the day gone through for its topics (Topic tides, and Trending with a filter)', debugTopics, 'times');
-      _perf('tldr21', '$typing: the day gone through for its links (Link echoes)', debugLinks, 'times');
+      _perf('tldr21', '$typing: the day gone through for its topics (Topic tides, and Trending with a filter)', topicScans(), 'times');
+      _perf('tldr21', '$typing: the day gone through for its links (Link echoes)', linkScans(), 'times');
       _perf('tldr21', '$typing: plots painted again', typed.plots, 'paints');
-      expect((debugTopics, debugLinks, typed.plots), (0, 0, 0));
+      expect((topicScans(), linkScans(), typed.plots), (0, 0, 0));
+      expect(debugPanelReads, 0, reason: 'typing reuses the completed panels');
 
       none();
       for (var i = 1; i <= 10; i++) {
@@ -375,9 +378,10 @@ void main() {
         await t.pump();
       }
       const dragged = 'Ten steps of the window\'s edge over 500 circle messages';
-      _perf('tldr21', '$dragged: the day gone through for its topics', debugTopics, 'times');
-      _perf('tldr21', '$dragged: the day gone through for its links', debugLinks, 'times');
-      expect((debugTopics, debugLinks), (0, 0));
+      _perf('tldr21', '$dragged: the day gone through for its topics', topicScans(), 'times');
+      _perf('tldr21', '$dragged: the day gone through for its links', linkScans(), 'times');
+      expect((topicScans(), linkScans()), (0, 0));
+      expect(debugPanelReads, 0, reason: 'resizing only changes the plot geometry');
 
       // A message changes all three, once.
       none();
@@ -385,9 +389,11 @@ void main() {
       Voice.instance.view(null);
       await t.pump(TldrDay.settle);
       await t.pump();
-      _perf('tldr21', 'One new message: the day gone through for its topics', debugTopics, 'times');
-      _perf('tldr21', 'One new message: the day gone through for its links', debugLinks, 'times');
-      expect((debugTopics, debugLinks), (2, 1));
+      _perf('tldr21', 'One new message: the day gone through for its topics', topicScans(), 'times');
+      _perf('tldr21', 'One new message: the day gone through for its links', linkScans(), 'times');
+      expect((topicScans(), linkScans()), (2, 1));
+      expect(debugPanelReads, 1, reason: 'one read of the new day supplies all three panels');
+      expect((debugTopics, debugLinks), (0, 0), reason: 'no second pass over the messages in Dart');
       await t.pumpWidget(const SizedBox());
     });
 
@@ -476,11 +482,15 @@ void main() {
       expect(_label(t, 'contextZoom-mark-2'), startsWith('± 2 · 4 messages'));
       expect([_label(t, 'replyBranches-mark-0'), _label(t, 'replyBranches-mark-1')].where((l) => l.contains('2 messages')), hasLength(1));
 
+      // The first frame requests the changed panels. The next shows the
+      // completed result, including an empty plot.
       app.set(TldrLayout.preference, layout({'exclude': 'roof'}));
+      await t.pump();
       await t.pump();
       expect(_key('topicTides-mark-0'), findsNothing);
       expect(find.text('No shared topics in this time range'), findsOneWidget);
       app.set(TldrLayout.preference, layout());
+      await t.pump();
       await t.pump();
       expect(_key('topicTides-mark-0'), findsOneWidget);
 
@@ -976,7 +986,7 @@ void main() {
       InboxChat chat(Map<String, Object?> o) => InboxChat(
           network: or(o, 'network', 'telegram'), id: or(o, 'id', 'c1'), title: or(o, 'title', 'Jo'), date: or(o, 'date', at), snippet: or(o, 'snippet', ''), unread: or(o, 'unread', 0), //
           group: or(o, 'group', false), avatar: or(o, 'avatar', null), lastFromMe: or(o, 'lastFromMe', false), pinned: or(o, 'pinned', false), service: or(o, 'service', false), //
-          stranger: or(o, 'stranger', false), cold: or(o, 'cold', false), flag: or(o, 'flag', null), muted: or(o, 'muted', false));
+          stranger: or(o, 'stranger', false), cold: or(o, 'cold', false), flag: or(o, 'flag', null), muted: or(o, 'muted', false), listed: or(o, 'listed', true));
       Conversation texts(int id) => Conversation(id: id, date: at, people: [Person(address: jo)], snippet: '', unread: false, error: false, archived: false);
 
       TldrEvent event(Map<String, Object?> o) => TldrEvent(or(o, 'line', line('Is it on')),
@@ -1002,7 +1012,7 @@ void main() {
       bool opened(Object a, Object b) => card({'opens': a}).same(card({'opens': b}));
       each('lib/inbox/inbox_models.dart', 'InboxChat', chat, {
         'network': 'signal', 'id': 'c2', 'title': 'Sam', 'date': later, 'snippet': 'Fine', 'unread': 1, 'group': true, 'avatar': '/tmp/jo.png', 'lastFromMe': true, 'pinned': true, 'service': true, //
-        'stranger': true, 'cold': true, 'flag': 'A scam', 'muted': true,
+        'stranger': true, 'cold': true, 'flag': 'A scam', 'muted': true, 'listed': false,
       }, opened);
       each('lib/voice/voice.dart', 'VoiceChannel', space, {
         'seed': 'af' * 32, 'name': 'Stage', 'group': 'g1', 'mine': true, 'owner': 'someone', 'kind': SpaceKind.text, 'circle': '6' * 64, 'blend': true, 'adminsOnlyBy': 'someone', 'web': 1, //

@@ -20,7 +20,7 @@ import 'catalog.dart' show FeaturePlacement, FeaturePages;
 import 'codes.dart' show CodesPlugin;
 import 'kinds.dart' show KindsPlugin;
 import 'spam.dart' show SpamPlugin, spamWhy;
-import 'pack/format.dart' show packMayAct;
+import 'pack/format.dart' show packText;
 import 'pack/pack_plugin.dart' show PackPlugin;
 import 'plugin.dart';
 import 'translate_host.dart';
@@ -94,9 +94,8 @@ class _Prefs implements PluginSession {
   final int? generation;
   @override
   bool get deviceActive => generation == registry._scopeChanges[plugin.id] &&
-      plugin.scopes.contains(PluginScope.device) &&
       registry._entries.any((entry) => identical(entry.plugin, plugin)) &&
-      registry.isOn(plugin, store);
+      registry._access(plugin, store).deviceSession;
   final PluginStore store;
   final String prefix;
 
@@ -373,10 +372,11 @@ class PluginRegistry with ChangeNotifier {
   bool Function() authorize(GhostPlugin plugin, PluginStore store, {bool Function()? circleOn}) {
     final generation = _scopeChanges[plugin.id];
     final installed = version;
-    bool current() => installed == version && generation == _scopeChanges[plugin.id] &&
-        plugins.contains(plugin) &&
-        (circleOn == null ? plugin.scopes.contains(PluginScope.device) && isOn(plugin,store)
-          : plugin.scopes.contains(PluginScope.circle) && isOnIn(plugin,store,inCircle:true,circleOn:circleOn()));
+    bool current() {
+      if (installed != version || generation != _scopeChanges[plugin.id] || !plugins.contains(plugin)) return false;
+      final access = _access(plugin, store);
+      return circleOn == null ? access.deviceSession : access.circleSession && circleOn();
+    }
     return current() ? current : () => false;
   }
 
@@ -391,7 +391,7 @@ class PluginRegistry with ChangeNotifier {
     if (write == core.PluginWrite.refuse) return;
     if (!on) {
       _invalidate(plugin);
-      if (plugin.id == 'github' && store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
+      if (access.leaveGithub && store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
     }
     Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
     try {
@@ -404,7 +404,7 @@ class PluginRegistry with ChangeNotifier {
     }
     store.write(access.key, on ? 'on' : 'off');
     // Stop a live broadcast immediately, even with a non-listening store.
-    if (plugin is PackPlugin && plugin.pack.tool?.usesCall == true) notifyListeners();
+    if (access.notifyCalls) notifyListeners();
   }
 
   /// Whether [plugin] is on where [circleOn] says what a circle has said of it: in a circle's space a plugin a circle
@@ -577,12 +577,14 @@ class PluginRegistry with ChangeNotifier {
   /// elsewhere. Only the primary section owns badges, filing and incoming effects.
   Iterable<PluginSection> additionalViews(MessageFacts facts, TagSet tags, PluginStore store,
       PluginSection primary, Iterable<PluginSection> tabs) sync* {
-    if (filing(store).of(facts.thread) != null || !packMayAct(facts) ||
-        primary.plugin.id == 'spam' || primary.section.hidden) {
-      return;
-    }
-    for (final s in tabs) {
-      if (s.id == primary.id || s.plugin.source == PluginSource.builtIn || s.section.filter || s.section.leavesMain) continue;
+    final all = tabs.toList(growable: false);
+    final indices = core.pluginExtraTabs(
+      primary: primary.id, plugin: primary.plugin.id, hidden: primary.section.hidden,
+      filed: filing(store).of(facts.thread) != null, text: packText(facts),
+      choices: [for (final s in all) (id: s.id, builtin: s.plugin.source == PluginSource.builtIn, filter: s.section.filter, leaves: s.section.leavesMain)],
+    );
+    for (final i in indices) {
+      final s = all[i];
       if (_ask(s.plugin, false, () => s.section.takes(facts, tags, prefsOf(s.plugin, store)))) yield s;
     }
   }
@@ -603,17 +605,16 @@ class PluginRegistry with ChangeNotifier {
     if (sections.isEmpty) return null;
     final filed = filing(store).of(facts.thread);
     if (filed != null) {
-      if (filed == Filing.main) return null;
-      for (final s in sections) {
-        if (s.id != filed) continue;
-        // Filed into a plugin from another developer's section, it stays only while that plugin may act on the
-        // conversation (lib/plugins/pack/format.dart packMayAct) and isn't paused: one press of its move can never keep
-        // a bank's codes, or a contact's texts, in its tab. Passed over, the sections decide as if it weren't filed;
-        // the filing is kept, and holds again if the facts change back.
-        if (s.plugin.source == PluginSource.builtIn) return s;
-        final plugin = s.plugin;
-        if (packMayAct(facts) && !(plugin is PackPlugin && plugin.paused)) return s;
-        break;
+      final picked = sections.where((s) => s.id == filed).firstOrNull;
+      final plugin = picked?.plugin;
+      switch (core.pluginManual(
+        filed: filed, present: picked != null, builtin: plugin?.source == PluginSource.builtIn,
+        paused: plugin is PackPlugin && plugin.paused, text: packText(facts),
+      )) {
+        case 'main':
+          return null;
+        case 'filed':
+          return picked;
       }
     }
     return _taker(facts, tags, store, sections);

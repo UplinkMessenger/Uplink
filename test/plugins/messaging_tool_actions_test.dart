@@ -2,6 +2,8 @@
 // summaries, captions, watch together and image embeds (lib/plugins/). CI runs it on a Mac too
 // (tool/ci/optional_tests.dart).
 
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,8 +32,9 @@ import 'package:ghost_messaging/voice/captions.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/watch_together.dart';
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
+import 'package:uplink_crypto/signer.dart' show KeysSigner;
 
-import '../support/circle_records.dart';
 import 'pack_plugin_test.dart' show Recorder;
 import 'translate_test.dart' show FakeHost;
 import '../voice/spotify_music_test.dart' show Device;
@@ -350,6 +353,8 @@ void main() {
       expect(controls.map((a) => a.label), isNot(contains('Show captions')));
       cc.setOn(true);
     }
+    await d.session.deckHost.core.settled;
+    expect(cc.on, isTrue);
     await open(
       t,
       Builder(builder: (context) => Column(children: reg.widgetsIn(Slots.callBanner, context, place, store))),
@@ -364,6 +369,7 @@ void main() {
     expect(cc.lines.single.words, 'Buenos días');
     expect(cc.lines.single.shown, 'Good morning');
     cc.setOn(false);
+    await d.session.deckHost.core.settled;
     expect(cc.on, isFalse);
     await close(t);
   });
@@ -396,9 +402,18 @@ void main() {
       byName: 'Guest',
       at: 1,
     );
+    // The menu looks up the file in the space's log. The space itself isn't reachable until the circle appears.
+    final dir = Directory.systemTemp.createTempSync('watch-together');
+    final files = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
+    addTearDown(() async {
+      await files.clear();
+      dir.deleteSync(recursive: true);
+    });
+    files.put(room, [file]);
+    expect(files.of(room).files, contains(file.id));
     const source = ValueKey('files-menu-source');
     await open(t, const SizedBox(key: source));
-    showFileMenu(t.element(find.byKey(source)), room, file, store: FilesStore.instance);
+    showFileMenu(t.element(find.byKey(source)), room, file, store: files);
     await settle(t);
     await tap(t, 'Watch together in the call');
     expect(session.watching!.space, room.seed);
@@ -424,7 +439,7 @@ void main() {
         spaces: [CircleSpace(seed: room.seed, name: 'Films', kind: SpaceKind.files)],
       ),
     );
-    await Circles.instance.join(circle);
+    Circles.instance.all = [circle];
     expect(filesSpaceOf(room.seed)?.name, 'Films');
     session.start(file, room);
     await settle(t);

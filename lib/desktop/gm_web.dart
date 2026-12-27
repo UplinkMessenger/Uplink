@@ -79,8 +79,7 @@ class GmWeb extends ChangeNotifier {
   final _conv = <int, String>{};
 
   /// A message's or a picture's number for the screens (which number them), and back.
-  final _messageId = <int, String>{};
-  final _part = <int, ({String media, String key, String mime})>{};
+  final _part = <int, core.GmMediaHandle>{};
 
   /// Told the thread that changed (-1 for the list): the desktop's own Sms.changes is fed from it.
   final changed = StreamController<int>.broadcast();
@@ -260,10 +259,11 @@ class GmWeb extends ChangeNotifier {
   /// How it stands, and its conversations, read again.
   Future<void> refresh() async {
     try {
-      final s = await ask('status');
-      paired = s['paired'] == true;
-      connected = s['connected'] == true;
-      phone = '${s['phone'] ?? ''}';
+      final status = core.gmDesktopStatus(jsonEncode(await ask('status')));
+      if (status == null) return;
+      paired = status.paired;
+      connected = status.connected;
+      phone = status.phone;
       notifyListeners();
       if (!paired) return;
       final list = await ask('conversations', {'count': _plan().conversations});
@@ -321,7 +321,7 @@ class GmWeb extends ChangeNotifier {
       });
 
   /// Whether a thread number is one of these, and not the phone's.
-  bool owns(int thread) => _conv.containsKey(thread) || thread <= threadBase;
+  bool owns(int thread) => core.gmDesktopOwns(thread, _conv.containsKey(thread));
 
   String? convOf(int thread) => _conv[thread];
 
@@ -342,33 +342,38 @@ class GmWeb extends ChangeNotifier {
 
   List<dynamic> fold(List<dynamic> phone, {bool archived = false}) {
     if (!paired || conversations.isEmpty) return phone;
-    final list = core.gmFold(phone: jsonEncode(phone), conversations: jsonEncode(conversations.values.toList()), archived: archived);
+    // Retain the phone's original objects, even if two rows share a thread
+    // number. The core needs only their positions and the fields it compares.
+    final list = core.gmFold(
+      phone: jsonEncode([
+        for (final (index, row) in phone.cast<Map>().indexed)
+          {'source': index, 'date': row['date'], 'group': row['group'], 'people': row['people']},
+      ]),
+      conversations: jsonEncode(conversations.values.toList()),
+      archived: archived,
+    );
     if (list == null) return phone;
     for (final id in conversations.keys) {
       threadOf(id);
     }
-    return jsonDecode(list) as List<dynamic>;
+    return [
+      for (final row in (jsonDecode(list) as List).cast<Map>())
+        if (row['source'] case final int index) phone[index] else row,
+    ];
   }
 
-  /// Keep the helper's handles here. The core returns indices in the original reply, even after filtering and sorting.
+  /// The media handles belong to the helper process and never enter the visible rows.
   Future<List<Map<String,dynamic>>> messages(int thread, {int limit = 50}) async {
     final conv = _conv[thread];
     if (conv == null) return const [];
     final result = await ask('messages', {'conv': conv, 'count': _plan(count: limit).messages});
     final raw = result['items'] as List? ?? const [];
-    final encoded = core.gmMessages(jsonEncode(conversations[conv] ?? const {}), jsonEncode(raw));
-    if (encoded == null) return const [];
-    final out = (jsonDecode(encoded) as List).cast<Map<String,dynamic>>();
-    for (final row in out) {
-      final message = raw[row.remove('source') as int] as Map;
-      _messageId[row['id'] as int] = '${message['id']}';
-      final parts = row['parts'] as List;
-      for (var i = 0; i < parts.length; i++) {
-        final media = (message['media'] as List)[i] as Map;
-        _part[(parts[i] as Map)['id'] as int] = (media: '${media['id']}', key: '${media['key']}', mime: '${media['mime']}');
-      }
+    final rendered = core.gmDesktopRows(jsonEncode(conversations[conv] ?? const {}), jsonEncode(raw));
+    if (rendered == null) return const [];
+    for (final handle in rendered.handles) {
+      _part[handle.id] = handle;
     }
-    return out;
+    return (jsonDecode(rendered.rows) as List).cast<Map<String,dynamic>>();
   }
 
   static bool downloading(String status) => core.gmDownloading(status);
@@ -423,9 +428,9 @@ class GmWeb extends ChangeNotifier {
     if (conv == null) return;
     try {
       final newest = await ask('messages', {'conv': conv, 'count': 1});
-      final items = newest['items'] as List? ?? const [];
-      if (items.isEmpty) return;
-      await ask('read', {'conv': conv, 'msg': '${(items.first as Map)['id']}'});
+      final message = core.gmReadTo(jsonEncode(newest));
+      if (message == null) return;
+      await ask('read', {'conv': conv, 'msg': message});
       conversations[conv]?['unread'] = false;
       changed.add(-1);
     } catch (_) {}

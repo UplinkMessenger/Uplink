@@ -230,7 +230,10 @@ void main() {
       // A message still redraws its row.
       helper.event({'ev': 'message', 'chat': 'T1-D3', 'group': false, 'id': '1863200000.000001', 'from': 'U9', 'name': 'Nia', 'mine': false, 'ts': _t0 + 9000000, 'text': 'A new line from Nia', 'media': const <Object?>[]});
       await tester.runAsync(settle);
+      expect(n.chatById('T1-D3')!.snippet, contains('A new line from Nia'));
+      // The first frame submits the changed rows. Draw the order returned by the core on the next frame.
       await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump();
       expect(find.textContaining('A new line from Nia'), findsOneWidget);
       n.dispose();
       await tester.pumpWidget(const SizedBox());

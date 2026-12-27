@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../app_core.dart';
-import 'package:uplink_crypto/crypto.dart';
 
 typedef Json = Map<String, dynamic>;
 typedef Permit = bool Function();
@@ -15,19 +14,23 @@ class Pin {
   const Pin(this.lat, this.lon, {this.area = false});
   final double lat, lon;
   final bool area;
-  bool get valid => lat.isFinite && lon.isFinite && lat.abs() <= 90 && lon.abs() <= 180;
-  Pin rounded(bool coarse) => coarse ? Pin((lat * 100).round() / 100, (lon * 100).round() / 100, area: true) : this;
+  bool get valid => core.dropPoint(lat: lat, lon: lon, area: false) != null;
+  Pin rounded(bool coarse) {
+    if (!coarse) return this;
+    return _from(core.dropPoint(lat: lat, lon: lon, area: true)) ?? this;
+  }
   String get label => '${lat.toStringAsFixed(area ? 2 : 5)}, ${lon.toStringAsFixed(area ? 2 : 5)}';
   Json get json => {'lat': lat, 'lon': lon, 'area': area};
 
+  static Pin? _from(core.DropPoint? p) => p == null ? null : Pin(p.lat, p.lon, area: p.area);
+  static Pin? entered(String text) => _from(core.dropEntered(text));
+
   static Pin? parse(Json json) {
-    if (json.length != 3 || json['lat'] is! num || json['lon'] is! num || json['area'] is! bool) {
+    try {
+      return _from(core.dropReadPoint(jsonEncode(json)));
+    } on JsonUnsupportedObjectError {
       return null;
     }
-    final p = Pin((json['lat'] as num).toDouble(), (json['lon'] as num).toDouble(), area: json['area'] as bool);
-    if (!p.valid) return null;
-    final q = p.rounded(p.area);
-    return q.lat == p.lat && q.lon == p.lon ? q : null;
   }
 }
 
@@ -39,8 +42,8 @@ bool validParcel(Json data, {required bool location}) {
   }
 }
 
-String randomId() => NetCrypto.hex(NetCrypto.randomBytes(16));
-bool validId(Object? v) => v is String && v.length == 32 && RegExp(r'^[0-9a-f]+$').hasMatch(v);
+String randomId() => core.dropId();
+bool validId(Object? v) => v is String && core.dropValidId(v);
 int clock() => DateTime.now().millisecondsSinceEpoch;
 
 /// The host checks the grant again before using any reply from the core.
@@ -130,15 +133,15 @@ class TransferWire {
     String? slot;
     var taken = false;
     try {
-      final text = await _seat.running.dropOffer(wire: _wire, peer: peer, body: data == null ? null : jsonEncode(data));
-      if (text == null || !active) return false;
-      final packet = jsonDecode(text) as Json;
-      final id = slot = packet['id'] as String;
-      final until = packet['until'] as int;
-      if (!current() || until <= now()) return false;
-      _grants[id] = (check: current, until: until);
+      final offer = await _seat.running.dropOffer(wire: _wire, peer: peer, body: data == null ? null : jsonEncode(data));
+      final grant = offer?.grant;
+      if (grant == null || !active) return false;
+      final id = slot = grant.slot;
+      if (!current() || grant.until <= now()) return false;
+      _grants[id] = (check: current, until: grant.until);
       final done = _pending[id] = Completer<bool>();
-      if (!await send(peer, packet).timeout(const Duration(seconds: 5))) return false;
+      final packet = jsonDecode(offer!.packet!) as Json;
+      if (!await send(peer, packet).timeout(Duration(milliseconds: grant.timeout))) return false;
       taken = await done.future;
       return taken;
     } catch (_) {
@@ -156,11 +159,12 @@ class TransferWire {
     try {
       prune();
       if (!active || !current()) return;
-      final id = packet['id'], op = packet['op'];
-      final slot = op == 'data' ? '$peer/${packet['d']}/$id' : id;
+      final encoded = jsonEncode(packet);
+      final slot = core.dropSlot(peer, encoded);
+      if (slot == null) return;
       final grant = _grants[slot];
       bool allowed() => active && current() && (grant == null || (grant.until > now() && grant.check()));
-      final reply = await _seat.running.dropReceive(wire: _wire, peer: peer, packet: jsonEncode(packet));
+      final reply = await _seat.running.dropReceive(wire: _wire, peer: peer, packet: encoded);
       if (reply == null || !allowed()) return;
       var text = reply.packet;
       if (reply.clipboard case final number?) {
@@ -175,8 +179,8 @@ class TransferWire {
       }
       if (text == null || !allowed()) return;
       final answer = jsonDecode(text) as Json;
-      if (answer['op'] == 'ready') {
-        _grants['$peer/${packet['d']}/$id'] = (check: current, until: answer['until'] as int);
+      if (reply.grant case final opened?) {
+        _grants[opened.slot] = (check: current, until: opened.until);
       }
       await send(peer, answer);
     } catch (_) {

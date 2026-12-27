@@ -40,12 +40,13 @@ class TranslatePlugin extends UplinkPlugin {
   static final Set<String> asked = {};
 
   /// How long the app waits before asking again while a language's model is coming.
-  static const fetchingAgain = Duration(seconds: 4);
-  static const wifiAgain = Duration(seconds: 30);
+  static final _waits = core.translationWaits();
+  static final fetchingAgain = Duration(milliseconds: _waits.fetching);
+  static final wifiAgain = Duration(milliseconds: _waits.wifi);
 
   /// How long before a text the device could not translate just now is asked about again: the phone out of reach, a
   /// computer that has not heard what its phone can do, a translation that failed (a translator let go mid-way).
-  static const retryAgain = Duration(seconds: 20);
+  static final retryAgain = Duration(milliseconds: _waits.retry);
 
   @override
   String get description => tagline;
@@ -86,7 +87,7 @@ class TranslatePlugin extends UplinkPlugin {
   static String targetOf(PluginPrefs prefs, TextHost host) => core.translationTarget(prefs.get('to'), host.language);
 
   /// The other languages the person reads, which are never translated.
-  static List<String> knownOf(PluginPrefs prefs) => [for (final w in wordsOf(prefs, 'known')) ?languageTag(w)];
+  static List<String> knownOf(PluginPrefs prefs) => core.translationKnown(prefs.get('known') ?? '');
 
   /// The rule: what a message from someone else is shown as.
   static Future<ShownText?> shown(MessageFacts facts, PluginPrefs prefs, TextHost host) async {
@@ -257,9 +258,7 @@ class _AlsoRead extends StatelessWidget implements PaneRow {
             chosen: known.toSet(),
             many: true,
             onPick: (tag, on) {
-              final next = {...TranslatePlugin.knownOf(prefs)};
-              on ? next.add(tag) : next.remove(tag);
-              prefs.set('known', next.join('\n'));
+              prefs.set('known', core.translationKnows(raw: prefs.get('known') ?? '', tag: tag, on: on));
             },
           )),
     );
@@ -293,7 +292,9 @@ class _OnThePhoneState extends State<_OnThePhone> {
     return FutureBuilder<List<DeviceLanguage>>(
       future: _languages,
       builder: (context, snap) {
-        final here = [for (final l in snap.data ?? const <DeviceLanguage>[]) if (l.downloaded || l.fetching) l];
+        final here = core.translationModels([
+          for (final l in snap.data ?? const <DeviceLanguage>[]) (tag: l.tag, downloaded: l.downloaded, fetching: l.fetching),
+        ], to);
         if (snap.connectionState != ConnectionState.done && !snap.hasData) {
           return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: BonedRow.many(2, icon: const AppIcon(Lucide.download, size: 18), label: 8, hint: 26, said: 'Looking…'));
         }
@@ -314,9 +315,9 @@ class _OnThePhoneState extends State<_OnThePhone> {
               child: SettingRow(
                 icon: const AppIcon(Lucide.download, size: 18),
                 label: languageName(here[i].tag) ?? here[i].tag,
-                hint: Text(here[i].fetching && !here[i].downloaded ? 'Getting it ready…' : 'On this phone · about 30 MB'),
+                hint: Text(here[i].busy ? 'Getting it ready…' : 'On this phone · about 30 MB'),
                 // English (every translation goes through it) and your own are what the next text needs: they stay.
-                control: here[i].tag == 'en' || here[i].tag == to || !here[i].downloaded
+                control: !here[i].delete
                     ? null
                     : RowAction(
                         onPress: () async {
@@ -369,11 +370,7 @@ class _LanguagePageState extends State<_LanguagePage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final q = _query.trim().toLowerCase();
-    final list = [
-      for (final e in translateLanguages.entries)
-        if (q.isEmpty || e.key == q || e.value.$1.toLowerCase().contains(q) || e.value.$2.toLowerCase().contains(q)) e,
-    ]..sort((a, b) => a.value.$1.compareTo(b.value.$1));
+    final list = [for (final tag in core.translationFind(_query)) MapEntry(tag, translateLanguages[tag]!)];
     return GhostPage(
       title: widget.title,
       body: ListView(
@@ -381,7 +378,7 @@ class _LanguagePageState extends State<_LanguagePage> {
         children: [
           GlacierSearchField(placeholder: 'Search languages'.t, onValueChange: (v) => setState(() => _query = v)),
           SizedBox(height: t.space(3)),
-          if (widget.firstRow != null && q.isEmpty) ...[
+          if (widget.firstRow != null && _query.trim().isEmpty) ...[
             PaneSection(children: [
               SettingRow(
                 label: widget.firstRow!.$1,

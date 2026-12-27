@@ -319,6 +319,16 @@ void main() {
     await expectLater(s.load(), throwsA(isA<KeychainUnavailable>()));
   });
 
+  test('an explicitly empty upgraded key is unavailable, never migrated to an unlinked pair', () async {
+    final store = DeskStore(dir);
+    final record = File('${dir.path}/pairing.json');
+    final text = jsonEncode({'id': 'pair-1', 'key': base64.encode(key), 'linked': true, 'link': ''});
+    record.writeAsStringSync(text);
+    await expectLater(store.load(), throwsA(isA<KeychainUnavailable>()));
+    expect(record.readAsStringSync(), text);
+    expect(keychain, isEmpty);
+  });
+
   test('nothing kept, or a file that isn\'t a pairing, is no pairing', () async {
     expect(await DeskStore(dir).load(), isNull);
     File('${dir.path}/pairing.json').writeAsStringSync('{not json');

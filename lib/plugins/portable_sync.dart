@@ -2,7 +2,6 @@
 // lib/plugins/plugin_sync.dart is the simpler list beside it: which plugins are on. Sign-ins are never carried.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -29,7 +28,7 @@ enum PortableTopic { connections, preferences, reminders, filters, drafts, packs
 
 /// An unfinished message, as one of the devices left it.
 typedef DraftCopy = core.CarriedDraft;
-typedef _Setting = ({PluginPrefs prefs, String key, Set<String> values});
+typedef _Setting = ({PluginPrefs prefs, String key, List<String> values});
 
 typedef _Match = ({InboxNetwork network, InboxWorkspaces? spaces, String? workspace, bool connected});
 typedef ConnectionListing = ({String id, String label, String status, InboxNetwork? network, bool hidden, bool forgotten});
@@ -79,9 +78,10 @@ class PortableSync extends ChangeNotifier implements RecordParts {
     if (_app != null) return;
     _app = app;
     _account = account;
-    _seat = (seat ?? AppCore.of(app))
-      ..carries = this
-      ..running.add(_part);
+    // On a running core add() starts this part synchronously, including its feeds.
+    _seat = seat ?? AppCore.of(app);
+    _seat.carries = this;
+    _core.add(_part);
     _heard
       ..add(_core.carriedNow().listen(_goes))
       ..add(_core.carriedConnections().listen((all) {
@@ -190,7 +190,7 @@ class PortableSync extends ChangeNotifier implements RecordParts {
       PortableTopic.packs => (
           {
             for (final e in _settings().entries)
-              if (e.value.prefs.get(e.value.key) case final value? when e.value.values.contains(value)) e.key: value,
+              e.key: ?core.pluginSettingValue(e.value.prefs.get(e.value.key), e.value.values),
           },
           const <String>[],
         ),
@@ -224,7 +224,9 @@ class PortableSync extends ChangeNotifier implements RecordParts {
       case PortableTopic.packs:
         final settings = _settings();
         for (final MapEntry(:key, :value as String) in lines.entries) {
-          if (settings[key] case final it? when it.values.contains(value)) it.prefs.set(it.key, value);
+          final it = settings[key];
+          if (it == null) continue;
+          if (core.pluginSettingValue(value, it.values) case final accepted?) it.prefs.set(it.key, accepted);
         }
       case PortableTopic.reminders:
         for (final MapEntry(:key, :value) in lines.entries) {
@@ -250,30 +252,27 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   Map<String, Object?> _look() {
     final was = {for (final e in _matches.entries) e.key: e.value.connected}, lines = <String, Object?>{};
     _matches.clear();
-    String name(InboxNetwork n, String user, [String? workspace]) => core.hiddenName(account: account, service: n.id, user: user, of: workspace);
+    final providers = <(InboxNetwork, InboxWorkspaces?)>[];
+    final networks = <core.PortableNetwork>[];
     for (final n in _networks) {
       if (n.soon || n.state != InboxState.ready) continue;
-      final user = _identity(n);
       final spaces = workspacesOf(n);
-      if (user != null && user.isNotEmpty && n.id != 'slack') {
-        final key = name(n, user);
-        lines[key] = {'network': n.id};
-        _matches[key] = (network: n, spaces: null, workspace: null, connected: !n.troubled);
-      }
-      if (spaces == null) continue;
-      final offers = spaces.offers(WorkspaceFeature.chooseSynced);
-      for (final w in spaces.everyWorkspace) {
-        final who = n.id == 'slack' ? w.me : user ?? w.me;
-        if (who.isEmpty || w.id.isEmpty) continue;
-        final key = name(n, who, w.id);
-        lines[key] = {
-          'network': n.id,
-          'parent': name(n, who),
-          'label': String.fromCharCodes(w.name.trim().runes.take(96)),
-          if (offers) ...{'enabled': spaces.synced(w.id), 'hidden': spaces.hidden(w.id)},
-        };
-        _matches[key] = (network: n, spaces: spaces, workspace: w.id, connected: w.connected && !n.troubled);
-      }
+      providers.add((n, spaces));
+      final offers = spaces?.offers(WorkspaceFeature.chooseSynced) ?? false;
+      networks.add((
+        network: n.id, user: _identity(n), troubled: n.troubled,
+        workspaces: [
+          if (spaces != null)
+            for (final w in spaces.everyWorkspace)
+              (id: w.id, me: w.me, label: w.name, connected: w.connected,
+                synced: offers ? spaces.synced(w.id) : null, hidden: offers ? spaces.hidden(w.id) : null),
+        ],
+      ));
+    }
+    for (final match in core.pluginConnections(account, networks)) {
+      final (n, spaces) = providers[match.index];
+      lines[match.name] = jsonDecode(match.record);
+      _matches[match.name] = (network: n, spaces: match.workspace == null ? null : spaces, workspace: match.workspace, connected: match.connected);
     }
     if (!mapEquals(was, {for (final e in _matches.entries) e.key: e.value.connected})) notifyListeners();
     return lines;
@@ -285,21 +284,16 @@ class PortableSync extends ChangeNotifier implements RecordParts {
     final settings = <String, _Setting>{};
     for (final p in registry.plugins.whereType<PackPlugin>()) {
       final approval = p.approval;
-      if (p.source != PluginSource.reviewed ||
-          p.paused ||
-          approval == null ||
-          approval.plugin != p.pack.id ||
-          approval.version != p.pack.version ||
-          p.pack.rules.incoming.isNotEmpty) {
-        continue;
-      }
+      if (approval == null) continue;
+      final keys = core.pluginSettings(account, (
+        plugin: p.id, pack: p.pack.id, version: p.pack.version, reviewed: p.source == PluginSource.reviewed,
+        paused: p.paused, incoming: p.pack.rules.incoming.isNotEmpty, signedId: approval.plugin,
+        signedVersion: approval.version, hash: approval.sha256, keys: [for (final s in p.pack.settings) ?s.key],
+      ));
       final prefs = registry.prefsOf(p, AppStore(_app!));
-      for (final s in p.pack.settings) {
-        final key = s.key;
-        if (key == null) continue;
-        final id = core.hiddenName(account: account, service: p.id, user: approval.sha256, of: key);
-        final choice = _shared?[id];
-        if (choice != null) settings[id] = (prefs: prefs, key: key, values: choice.values.toSet());
+      for (final (:name, :key) in keys) {
+        final choice = _shared?[name];
+        if (choice != null) settings[name] = (prefs: prefs, key: key, values: choice.values);
       }
     }
     return settings;
@@ -309,9 +303,8 @@ class PortableSync extends ChangeNotifier implements RecordParts {
 
   /// Those left in [chat], the last changed first. None is shown once its time is over.
   List<DraftCopy> draftsFor(String chat, {DateTime? now}) {
-    if (chat.isEmpty || _drafts.isEmpty) return [];
-    final name = '${core.hiddenName(account: _account, service: 'draft', user: chat)}:', at = (now ?? DateTime.now()).millisecondsSinceEpoch;
-    return [for (final d in _drafts) if (d.id.startsWith(name) && d.until > at) d];
+    final rows = core.pluginDrafts(account: _account, chat: chat, drafts: _drafts, at: (now ?? DateTime.now()).millisecondsSinceEpoch);
+    return [for (final i in rows) _drafts[i]];
   }
 
   /// Keeps what is being written in [chat], or, where it is empty, that it was sent. Two devices that wrote on make two
@@ -322,34 +315,27 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   // --- the list of connections
 
   List<ConnectionListing> get listings {
-    final all = [for (final it in _connections) (it.place ?? _connections.length, _listing(it))];
-    all.sort((a, b) {
-      for (final by in [a.$1.compareTo(b.$1), a.$2.label.compareTo(b.$2.label)]) {
-        if (by != 0) return by;
-      }
-      return a.$2.id.compareTo(b.$2.id);
-    });
-    return [for (final (_, it) in all) it];
-  }
-
-  ConnectionListing _listing(core.CarriedConnection it) {
-    final n = _networks.where((n) => n.id == it.network).firstOrNull;
-    final absent = n == null || n.soon || (n.state == InboxState.unavailable && !n.wanting && n.fetching == null);
-    final status = absent
-        ? 'Unavailable in this build'
-        : switch (_matches[it.name]?.connected) {
-            true => 'Ready here',
-            false => 'Needs review',
-            null => n.state == InboxState.ready ? 'Available on another device' : 'Sign in here',
-          };
-    return (
-      id: it.name,
-      label: '${n?.name ?? it.network} · ${it.label ?? it.name.substring(0, min(6, it.name.length))}',
-      network: absent ? null : n,
-      status: status,
-      hidden: it.hidden,
-      forgotten: it.forgotten,
+    final networks = _networks;
+    final rows = core.pluginConnectionRows(
+      links: _connections,
+      services: [
+        for (final n in networks)
+          (id: n.id, label: n.name, soon: n.soon, state: n.state.name, wanting: n.wanting, fetching: n.fetching != null),
+      ],
+      known: [for (final e in _matches.entries) (id: e.key, connected: e.value.connected)],
     );
+    return rows.map((row) {
+      final it = _connections[row.index];
+      final status = switch (row.status) {
+        'ready' => 'Ready here',
+        'review' => 'Needs review',
+        'away' => 'Available on another device',
+        'sign_in' => 'Sign in here',
+        _ => 'Unavailable in this build',
+      };
+      return (id: it.name, label: row.label, network: row.service == null ? null : networks[row.service!],
+        status: status, hidden: it.hidden, forgotten: it.forgotten);
+    }).toList();
   }
 
   void moveFirst(String id) => _core.connectionFirst(id).ignore();

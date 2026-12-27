@@ -183,6 +183,18 @@ void main() {
     expect(gm.convFor(['15551230001@rcs.google.com']), isNull);
   });
 
+  test('fold keeps each original phone row after sorting and removing a direct duplicate', () {
+    final duplicate = {'id': 4, 'date': 9000, 'people': [{'address': '(555) 123-0001'}]};
+    final first = {'id': -42, 'date': 1, 'people': [{'address': '+15551230001', 'gmGroup': 'gm:shortcut:first'}]};
+    final second = {'id': -42, 'date': 8000, 'people': [{'address': '+15551230001', 'gmGroup': 'gm:shortcut:second'}]};
+    final folded = gm.fold([first, duplicate, second]);
+    expect(folded, hasLength(4));
+    expect(folded.first, same(second));
+    expect(folded.last, same(first));
+    expect((folded[1] as Map)['snippet'], 'last of c1');
+    expect((folded[2] as Map)['snippet'], 'last of c2');
+  });
+
   test('marking read reads as far as the newest message', () async {
     await gm.markRead(gm.threadOf('c1'));
     expect(asked, ['messages c1', 'read c1']);

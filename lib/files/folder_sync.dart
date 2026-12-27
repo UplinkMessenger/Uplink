@@ -38,9 +38,7 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../app_core.dart';
@@ -160,9 +158,16 @@ class SyncReport {
   }
 }
 
+final _defaults = core.folderDefaults();
+
 /// One pass over one folder ([run]); and what may be synced at all ([whyNot]).
 class FolderSyncEngine {
-  FolderSyncEngine({required this.root, required this.drive, required this.state, DateTime Function()? now, this.most = 2000, this.walkMost = 20000, this.quiet = const Duration(seconds: 5), this.stopped, this.progress, this.driveName = Drive.name, this.allow = const {}, this.forget = const {}, this.holdOver = 20}) : now = now ?? DateTime.now;
+  FolderSyncEngine({required this.root, required this.drive, required this.state, DateTime Function()? now, int? most, int? walkMost, Duration? quiet, this.stopped, this.progress, this.driveName = Drive.name, this.allow = const {}, this.forget = const {}, int? holdOver})
+      : now = now ?? DateTime.now,
+        most = most ?? _defaults.most,
+        walkMost = walkMost ?? _defaults.walkMost,
+        quiet = quiet ?? Duration(milliseconds: _defaults.quiet),
+        holdOver = holdOver ?? _defaults.holdOver;
 
   /// Paths whose removal the person said yes to: followed however many there are.
   final Set<String> allow;
@@ -199,13 +204,6 @@ class FolderSyncEngine {
 
   static final String _sep = PlatformInfo.pathSeparator;
 
-  /// What a second copy's name is given, for My files; [mark] is any drive's.
-  static const fromDrive = ' (from My files)';
-
-  /// What a second copy's name is given: " (from My files)", " (from Team files)"; " (from the space)" where the
-  /// space's name is one a file's name can't hold, or is long.
-  String get mark => driveName == Drive.name ? fromDrive : ' (from ${holdable(driveName) && driveName.length <= 40 ? driveName : 'the space'})';
-
   /// The start of a temporary file's name: hidden, so no pass takes one for a file.
   static const partStart = '.ghost-sync-';
 
@@ -213,36 +211,15 @@ class FolderSyncEngine {
   @visibleForTesting
   static int debugNamesCompared = 0;
 
-  static const _hiddenNames = {'desktop.ini', 'thumbs.db', 'ehthumbs.db', r'$recycle.bin', 'system volume information', 'icon\r'};
-
-  /// Whether a file or folder of this name is left out as hidden.
-  static bool hidden(String name) => name.startsWith('.') || name.startsWith('~\$') || _hiddenNames.contains(name.toLowerCase());
-
-  /// Whether every system can hold this name as it is, and the drive keeps it unchanged.
-  static bool holdable(String name) => name.isNotEmpty && SpaceFile.cleanName(name) == name && name.length <= 200;
-
-  /// Whether the drive keeps this folder path unchanged (no more than its depth, each name holdable and short).
-  static bool holdableFolder(String? folder) => folder == null || SpaceFile.cleanFolder(folder) == folder;
-
   /// [path] with links and dots worked out; null where it is no folder.
   static String? resolve(String path) {
     try {
       final d = Directory(path);
       if (!d.existsSync()) return null;
-      var p = d.resolveSymbolicLinksSync();
-      while (p.length > 1 && (p.endsWith('/') || p.endsWith(r'\')) && !RegExp(r'^[A-Za-z]:[\\/]$').hasMatch(p)) {
-        p = p.substring(0, p.length - 1);
-      }
-      return p;
+      return core.folderResolved(d.resolveSymbolicLinksSync());
     } catch (_) {
       return null;
     }
-  }
-
-  static String _fold(String p) => (PlatformInfo.isWindows || PlatformInfo.isMacOS ? p.toLowerCase() : p).replaceAll(r'\', '/');
-  static bool _within(String inner, String outer) {
-    final a = _fold(inner), b = _fold(outer);
-    return a == b || a.startsWith(b.endsWith('/') ? b : '$b/');
   }
 
   /// Why the folder at [path] (as [resolve] gave it) can't be synced, in words; null where it can. [home] is the
@@ -267,7 +244,7 @@ class FolderSyncEngine {
 
   /// What a pass reads before it plans, on another isolate, since a folder of thousands of files or one on a slow disk
   /// held the window still each time: the state at [state]; the files here ([_walk]) and what was left out; and of the
-  /// drive's paths ([listed]) those that can't be written here ([_safe]), and those where there is something the walk
+  /// drive's paths ([listed]) those that can't be written here (core.folderProbe), and those where there is something the walk
   /// left out.
   static Future<({String? record, Uint8List? journal, Map<String, ({int size, int modified})> local, SyncReport walked, Set<String> taken})> _read(String state, String root, List<String> listed, {required int soon, required int walkMost, required String driveName}) =>
       runAside(() {
@@ -282,8 +259,8 @@ class FolderSyncEngine {
           record = null;
         }
         final taken = <String>{};
-        for (final path in listed) {
-          if (!_safe(path) || local.containsKey(path)) continue;
+        for (final path in core.folderProbe(listed)) {
+          if (local.containsKey(path)) continue;
           if (!_parents(root, path) || FileSystemEntity.typeSync(_at(root, path), followLinks: false) != FileSystemEntityType.notFound) taken.add(path);
         }
         return (record: record, journal: journal, local: local, walked: walked, taken: taken);
@@ -301,43 +278,44 @@ class FolderSyncEngine {
         r.skip('can\'t be read');
         return;
       }
-      list.sort((a, b) => a.path.compareTo(b.path));
-      for (final e in list) {
+      final names = [for (final e in list) e.path.substring(e.path.lastIndexOf(_sep) + 1)];
+      for (final entry in core.folderOrder(names)) {
         if (out.length >= walkMost) {
           r.capped = true;
           return;
         }
-        final name = e.path.substring(e.path.lastIndexOf(_sep) + 1);
-        if (hidden(name)) continue;
-        // What it is, itself: a link is never followed, whatever it points at.
+        if (entry.hidden) continue;
+        final e = list[entry.index], name = names[entry.index];
         final type = FileSystemEntity.typeSync(e.path, followLinks: false);
-        if (type == FileSystemEntityType.link) {
-          r.skip('a link');
+        FileStat? stat;
+        if (type == FileSystemEntityType.file) {
+          try {
+            stat = File(e.path).statSync();
+          } catch (_) {
+            r.skip("can't be read");
+            continue;
+          }
+        } else if (type != FileSystemEntityType.directory && type != FileSystemEntityType.link) {
+          continue;
+        }
+        final why = core.filesWalk(
+          name: name, deep: depth, link: type == FileSystemEntityType.link,
+          modified: stat?.modified.millisecondsSinceEpoch, latest: soon,
+        );
+        if (why != null) {
+          r.skip(switch (why) {
+            'Link' => 'a link',
+            'TooDeep' => 'too deep in folders',
+            'StillWritten' => 'still being written',
+            _ => "with a name $driveName can't hold",
+          });
           continue;
         }
         final path = rel == null ? name : '$rel/$name';
-        if (type == FileSystemEntityType.directory) {
-          if (!holdable(name) || name.length > 80 || depth >= SpaceFile.maxDepth) {
-            r.skip(depth >= SpaceFile.maxDepth ? 'too deep in folders' : 'with a name $driveName can\'t hold');
-            continue;
-          }
+        if (stat != null) {
+          out[path] = (size: stat.size, modified: stat.modified.millisecondsSinceEpoch);
+        } else {
           into(Directory(e.path), path, depth + 1);
-        } else if (type == FileSystemEntityType.file) {
-          if (!holdable(name)) {
-            r.skip('with a name $driveName can\'t hold');
-            continue;
-          }
-          try {
-            final s = File(e.path).statSync();
-            final m = s.modified.millisecondsSinceEpoch;
-            if (m > soon) {
-              r.skip('still being written');
-              continue;
-            }
-            out[path] = (size: s.size, modified: m);
-          } catch (_) {
-            r.skip('can\'t be read');
-          }
         }
       }
     }
@@ -348,16 +326,6 @@ class FolderSyncEngine {
 
   static String _at(String root, String path) => '$root$_sep${path.replaceAll('/', _sep)}';
   String _local(String path) => _at(root, path);
-
-  /// Whether [path] from the drive may be written in the folder: every name holdable and not hidden, none of dots.
-  static bool _safe(String path) {
-    final names = path.split('/');
-    if (names.isEmpty || names.length > SpaceFile.maxDepth + 1) return false;
-    for (final n in names) {
-      if (n.isEmpty || n == '.' || n == '..' || n.contains(r'\') || !holdable(n) || hidden(n)) return false;
-    }
-    return true;
-  }
 
   /// Makes the folders [path] lies in, refusing where one of them is a link or a file: never written through a link.
   bool _makeParents(String path) {
@@ -501,10 +469,7 @@ class FolderSyncEngine {
                   sha = await shaOfFile(_local(path));
                 case core.FolderStep.send:
                   _check(path);
-                  final slash = path.lastIndexOf('/');
-                  final folder = slash < 0 ? null : path.substring(0, slash);
-                  if (!holdableFolder(folder)) throw SyncSkip("with a name $driveName can't hold");
-                  final sent = await drive.upload(_local(path), folder, path.substring(slash + 1));
+                  final sent = await drive.upload(_local(path), job.folder, job.name);
                   _check(path);
                   if (sent != null) found = _there(sent);
                   sha = sent != null && sent.sha.isNotEmpty ? sent.sha.toLowerCase() : await shaOfFile(_local(path));
@@ -589,6 +554,7 @@ class FolderSyncEngine {
 
   String _why(String reason) => switch (reason) {
     'Capitals' => 'with a name that differs only by capitals',
+    'NameHere' => "with a name $driveName can't hold",
     'NameThere' => "with a name this computer can't hold",
     'TooBig' => 'too big (over ${fileSize(drive.maxFile)})',
     'NoRoom' => 'with no room left in $driveName',
@@ -612,23 +578,11 @@ class StoreDrive implements SyncDrive {
   /// How often an upload is looked at besides each time the store says something changed ([upload]).
   final Duration tick;
 
-  /// What each write to the relay has of the minute, and how far ahead of that a run of them may get. It takes 600 a
-  /// minute signed by one key and refuses the rest (FilesConfig.writesPerMinute), and a small file is three of them. So
-  /// a dozen go up as quickly as it answers and then each has its turn: sent all as quickly, a folder of thousands would
-  /// mostly be refused, and left for the next pass. Further ahead would make the turns longer, and it is the long run
-  /// that takes minutes.
-  static const _write = Duration(milliseconds: 110), _ahead = Duration(seconds: 4);
-
-  /// When the turn of the last write counted is over, by [_clock]: of each drive, which has a key of its own, by its id,
-  /// and of every space together, which this device signs for (FilesStore._signerOf).
-  static final Map<String, Duration> _turns = {};
   static final Stopwatch _clock = Stopwatch()..start();
 
-  /// Counts [writes] more; what it gives is waited before they are made, where it is more than zero.
-  Duration _counted(int writes) {
-    final key = Drive.isDrive(channel) ? id : '', now = _clock.elapsed, turn = _turns[key] ?? now;
-    return (_turns[key] = (turn < now ? now : turn) + _write * writes) - now - _ahead;
-  }
+  Future<int> _pause({required bool deleting}) => store.folderCore.folderPause(
+    drive: Drive.isDrive(channel) ? id : null, deleting: deleting, now: _clock.elapsedMicroseconds,
+  );
 
   final Map<String, SpaceFile> _files = {};
 
@@ -654,59 +608,67 @@ class StoreDrive implements SyncDrive {
   }
 
   @override
-  int get maxFile {
-    final i = store.of(channel).info;
-    // What is sealed is a little more than the file: a margin for it.
-    return i == null || i.maxFile <= 0 ? 0 : math.max(0, i.maxFile - (i.maxFile >> 10) - 4096);
-  }
+  int get maxFile => core.folderAvailable(store.of(channel).info?.maxFile ?? 0, 0) ?? 0;
 
   @override
   int? get free {
     final i = store.of(channel).info;
-    if (i == null || i.quota <= 0) return null;
-    return math.max(0, i.quota - i.used - ((i.quota - i.used) >> 10) - 4096);
+    return core.folderAvailable(i?.quota ?? 0, i?.used ?? 0);
   }
 
   @override
   Future<DriveFile?> upload(String local, String? folder, String name) async {
     // Its turn is waited for first, and nothing once it has ended. What was put off is soon sent again by the store,
     // and would be stopped half way as if it had failed; and a file changed after it was read would be kept twice.
-    final early = _counted(3);
+    final early = Duration(microseconds: await _pause(deleting: false));
     if (early > Duration.zero) await Future<void>.delayed(early);
     // One already going up from before (the store keeps its queue over a restart) is waited for, not sent twice.
-    var t = store.transfers.where((t) => t.up && !t.chat && t.path == local && t.space.seed == channel.seed && (t.state == TransferState.queued || t.state == TransferState.running)).firstOrNull;
-    if (t == null) {
+    final pending = core.folderPending(
+      queue: [
+        for (final t in store.transfers)
+          (up: t.up, chat: t.chat, path: t.path, seed: t.space.seed, state: core.UploadState.values[t.state.index]),
+      ],
+      path: local, seed: channel.seed,
+    );
+    final Transfer t;
+    if (pending == null) {
       final before = store.transfers.length;
       store.upload(channel, [local], folder: folder, synced: true);
-      if (store.transfers.length == before) throw const SyncSkip('can\'t be read or written');
+      if (store.transfers.length == before) throw const SyncSkip("can't be read or written");
       t = store.transfers.last;
+    } else {
+      t = store.transfers[pending];
     }
-    // The store tells as it ends. Taken off the store's list (stopped there, or the account left): it ends no other way.
-    bool going() => (t!.state == TransferState.queued || t.state == TransferState.running) && store.transfers.contains(t);
+    core.FolderOutcome outcome() => core.folderOutcome(
+      state: core.UploadState.values[t.state.index], present: store.transfers.contains(t), error: t.error, name: name,
+    );
     final ended = Completer<void>();
     void look() {
-      if (!going() && !ended.isCompleted) ended.complete();
+      if (!ended.isCompleted && !outcome().wait) ended.complete();
     }
 
     store.addListener(look);
     final again = Timer.periodic(tick, (_) => look());
-    look();
-    await ended.future;
-    again.cancel();
-    store.removeListener(look);
-    if (t.state != TransferState.done) {
-      final why = t.error ?? '';
-      final waiting = t.state == TransferState.waiting;
-      // Not left in the page's list as a failure to try again by hand: the next pass tries it.
+    try {
+      look();
+      await ended.future;
+    } finally {
+      again.cancel();
+      store.removeListener(look);
+    }
+    final result = outcome();
+    if (result.error case final why?) {
       await store.cancel(t);
-      if (waiting) throw SyncStop('$name can\'t be reached right now.');
-      if (why.startsWith('Too big')) throw const SyncSkip('too big');
-      if (why.startsWith('Not enough room')) throw SyncSkip('with no room left in $name');
-      throw const SyncSkip('that didn\'t go up');
+      if (result.stop) throw SyncStop(why);
+      throw SyncSkip(why);
     }
     SpaceFile? find() {
-      final same = [for (final f in store.of(channel).files.values) if (f.name == name && f.folder == folder && (t!.sha == null || f.sha.isEmpty || f.sha == t.sha)) f]..sort((a, b) => b.at.compareTo(a.at));
-      return same.firstOrNull;
+      final files = store.of(channel).files.values.toList(growable: false);
+      final index = core.folderUploaded(
+        files: [for (final f in files) (folder: f.folder, name: f.name, sha: f.sha, at: f.at)],
+        name: name, folder: folder, sha: t.sha,
+      );
+      return index == null ? null : files[index];
     }
 
     var f = find();
@@ -738,7 +700,7 @@ class StoreDrive implements SyncDrive {
     if (file == null || !store.of(channel).files.containsKey(f.id)) return true;
     if (!store.canChange(channel, file)) return false;
     // Not waited for, so counted while there is room for it: an upload after a great many has its turn as soon as ever.
-    if (_counted(0) < Duration.zero) _counted(1);
+    await _pause(deleting: true);
     if (await store.delete(channel, file)) return true;
     throw SyncSkip('that couldn\'t be removed from $name right now');
   }
@@ -753,8 +715,11 @@ typedef DriveWatch = Future<void Function()?> Function(void Function() changed);
 /// drive's files change elsewhere: GMFB-74, @kevin, "When a file is added to the server, for it to sync with the folder
 /// on my desktop I have to open the folder in the server to nudge the app to sync it").
 class FolderSync extends ChangeNotifier {
-  FolderSync({DeskProfile? profile, Directory Function()? data, Future<SyncDrive?> Function()? drive, String? Function()? home, List<String> Function()? own, DriveWatch? watch, this.every = const Duration(minutes: 4), this.quiet = const Duration(seconds: 5), this.settle = const Duration(seconds: 1), this.space, this.driveName = Drive.name})
-      : assert(space == null || RegExp(r'^[0-9A-Za-z_-]{1,128}$').hasMatch(space)),
+  FolderSync({DeskProfile? profile, Directory Function()? data, Future<SyncDrive?> Function()? drive, String? Function()? home, List<String> Function()? own, DriveWatch? watch, Duration? every, Duration? quiet, Duration? settle, this.space, this.driveName = Drive.name})
+      : assert(space == null || core.folderChoiceFile(space) != null),
+        every = every ?? Duration(milliseconds: _defaults.every),
+        quiet = quiet ?? Duration(milliseconds: _defaults.quiet),
+        settle = settle ?? Duration(milliseconds: _defaults.settle),
         _profile = profile,
         _data = data ?? (() => (profile ?? DeskProfile.current).folderSyncDir),
         // The app's own drives are watched in the app's own store; a drive given (a test's) only where a watch is too.
@@ -850,14 +815,11 @@ class FolderSync extends ChangeNotifier {
       final dir = _data();
       if (!dir.existsSync()) return;
       for (final e in dir.listSync(followLinks: false)) {
-        final m = RegExp(r'^space-([0-9A-Za-z_-]{1,128})\.json$').firstMatch(e.path.substring(e.path.lastIndexOf(PlatformInfo.pathSeparator) + 1));
-        if (m == null || e is! File) continue;
-        String name = 'the space';
-        try {
-          final j = jsonDecode(e.readAsStringSync());
-          if (j is Map && j['name'] is String && (j['name'] as String).isNotEmpty) name = j['name'] as String;
-        } catch (_) {}
-        _spaces.putIfAbsent(m.group(1)!, () => FolderSync(profile: _profile ?? _activeProfile, space: m.group(1), driveName: name)).load();
+        if (e is! File) continue;
+        final id = core.folderChoiceSpace(e.path.substring(e.path.lastIndexOf(PlatformInfo.pathSeparator) + 1));
+        if (id == null) continue;
+        final choice = _readChoice(e);
+        _spaces.putIfAbsent(id, () => FolderSync(profile: _profile ?? _activeProfile, space: id, driveName: choice?.name ?? 'the space')).load();
       }
     } catch (_) {}
   }
@@ -884,7 +846,15 @@ class FolderSync extends ChangeNotifier {
     }.toList(growable: false);
   }
 
-  File get _choice => File('${_data().path}${PlatformInfo.pathSeparator}${space == null ? 'choice' : 'space-$space'}.json');
+  File get _choice => File('${_data().path}${PlatformInfo.pathSeparator}${core.folderChoiceFile(space)!}');
+
+  core.FolderChoice? _readChoice(File file) {
+    try {
+      return core.folderChoiceRead(file.readAsStringSync());
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// The folders the other drives are synced with on this computer (My files' and each space's), from their choices.
   List<String> _others() {
@@ -895,11 +865,8 @@ class FolderSync extends ChangeNotifier {
       final mine = _choice.path;
       for (final e in dir.listSync(followLinks: false)) {
         final name = e.path.substring(e.path.lastIndexOf(PlatformInfo.pathSeparator) + 1);
-        if (e is! File || e.path == mine || !(name == 'choice.json' || (name.startsWith('space-') && name.endsWith('.json')))) continue;
-        try {
-          final j = jsonDecode(e.readAsStringSync());
-          if (j is Map && j['root'] is String && (j['root'] as String).isNotEmpty) out.add(j['root'] as String);
-        } catch (_) {}
+        if (e is! File || e.path == mine || !core.folderOtherChoice(name)) continue;
+        if (_readChoice(e)?.root case final root?) out.add(root);
       }
     } catch (_) {}
     return out;
@@ -907,8 +874,8 @@ class FolderSync extends ChangeNotifier {
 
   /// Why the folder at [at] can't be this drive's because of another's; null where it can.
   String? _taken(String at) {
-    for (final o in _others()) {
-      if (FolderSyncEngine._within(at, o) || FolderSyncEngine._within(o, at)) return 'That folder, or one in or around it, is already synced with My files or another space. Choose another folder.';
+    if (core.folderTaken(path: at, others: _others(), folds: PlatformInfo.isWindows || PlatformInfo.isMacOS)) {
+      return 'That folder, or one in or around it, is already synced with My files or another space. Choose another folder.';
     }
     return null;
   }
@@ -921,8 +888,8 @@ class FolderSync extends ChangeNotifier {
   String get line => _line;
   String _line = '';
 
-  bool get running => _running;
-  bool _running = false;
+  bool get running => _trigger?.running ?? false;
+  core.FolderTrigger? _trigger;
   bool _loaded = false;
   Timer? _timer;
   int _gen = 0;
@@ -930,7 +897,7 @@ class FolderSync extends ChangeNotifier {
   /// What ends the watching of the drive, while it is watched; whether a watch is being set up; the pass a change
   /// waits for; and whether the drive changed while a pass ran, which then runs again.
   void Function()? _unwatch;
-  bool _watching = false, _again = false;
+  bool _watching = false;
 
   /// Counted up each time the drive goes ([driveGone]): a watch still being set up then is not kept.
   int _left = 0;
@@ -956,25 +923,25 @@ class FolderSync extends ChangeNotifier {
     _unwatch = end;
   }
 
+  bool _event(core.FolderEvent event) {
+    final step = _trigger = core.folderTrigger(
+      wake: _trigger?.wake ?? core.FolderWake.ready, event: event, chosen: _root != null, settle: settle.inMicroseconds,
+    );
+    if (step.cancel) {
+      _soon?.cancel();
+      _soon = null;
+    }
+    if (step.after case final us?) _soon = Timer(Duration(microseconds: us), () => unawaited(pass()));
+    return step.start;
+  }
+
   void _stopWatch() {
-    _soon?.cancel();
-    _soon = null;
-    _again = false;
+    _event(core.FolderEvent.stop);
     _unwatch?.call();
     _unwatch = null;
   }
 
-  /// The drive's files changed somewhere else: a pass soon, or after the one running (which may have listed the drive
-  /// before the change).
-  void _driveChanged() {
-    if (_root == null) return;
-    if (_running) {
-      _again = true;
-      return;
-    }
-    _soon?.cancel();
-    _soon = Timer(settle, () => unawaited(pass()));
-  }
+  void _driveChanged() => _event(core.FolderEvent.changed);
 
   /// The last pass's report, for a test.
   SyncReport? last;
@@ -1003,7 +970,7 @@ class FolderSync extends ChangeNotifier {
 
   Future<void> _answer(bool remove) async {
     final handle = _review;
-    if (handle == null || _running) return;
+    if (handle == null || running) return;
     final accepted = await _reviewCore!.filesSyncDecide(
       handle: handle, here: _heldHere, there: _heldThere, remove: remove,
     );
@@ -1020,16 +987,13 @@ class FolderSync extends ChangeNotifier {
   void load() {
     if (_loaded) return;
     _loaded = true;
-    try {
-      final j = jsonDecode(_choice.readAsStringSync());
-      if (j is Map && j['root'] is String && (j['root'] as String).isNotEmpty) _root = j['root'] as String;
-    } catch (_) {}
+    _root = _readChoice(_choice)?.root;
   }
 
   void _save() {
     try {
       _choice.parent.createSync(recursive: true);
-      _choice.writeAsStringSync(jsonEncode({'root': _root ?? '', if (space != null) 'name': driveName}), flush: true);
+      _choice.writeAsStringSync(core.folderChoiceWrite(_root, space == null ? null : driveName), flush: true);
     } catch (_) {}
   }
 
@@ -1107,10 +1071,8 @@ class FolderSync extends ChangeNotifier {
   Future<void> pass() async {
     load();
     final root = _root;
-    if (root == null || _running) return;
+    if (!_event(core.FolderEvent.begin) || root == null) return;
     final gen = _gen;
-    _running = true;
-    _soon?.cancel();
     notifyListeners();
     unawaited(_ensureWatch());
     try {
@@ -1168,18 +1130,13 @@ class FolderSync extends ChangeNotifier {
           _heldHere = List.unmodifiable(report?.here ?? const <String>[]);
           _heldThere = List.unmodifiable(report?.there ?? const <String>[]);
         } else {
-          // The host owns the periodic and manual triggers for the next pass.
           _clearHeld();
         }
         _say(r.line);
       }
     } finally {
-      _running = false;
+      _event(core.FolderEvent.over);
       notifyListeners();
-      if (_again) {
-        _again = false;
-        _driveChanged();
-      }
     }
   }
 

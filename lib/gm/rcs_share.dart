@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../app_state.dart';
 import '../sms.dart';
 
@@ -42,13 +46,11 @@ class RcsShare {
   /// RCS setup.
   static Future<Object?> answer(AppState app) async {
     final web = await Sms.instance.gmWebState().catchError((_) => const <String, Object?>{});
-    return RcsState(
-      webPaired: web['paired'] == true,
-      webConnected: web['connected'] == true,
-      setUp: app.flag('rcs_setup', fallback: false),
-      rcsOn: app.flag('rcs_on_chosen', fallback: false),
-      phone: web['phone'] is String ? web['phone'] as String : '',
-    ).toJson();
+    return jsonDecode(core.gmRcsState(
+      web: jsonEncode(web),
+      setup: app.flag('rcs_setup', fallback: false),
+      chosen: app.flag('rcs_on_chosen', fallback: false),
+    ));
   }
 
   /// On a computer: how RCS stands on its phone; null where the phone can't say (not reachable, or too old).

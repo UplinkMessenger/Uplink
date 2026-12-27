@@ -67,7 +67,7 @@ Future<void> fetchInto(
     await part.delete();
     have = first.offset;
   }
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  final client = HttpClient()..connectionTimeout = Duration(milliseconds: core.recapLocalSettings().timeout);
   try {
     Future<HttpClientResponse> ask() async {
       final request = await client.getUrl(Uri.parse(url));

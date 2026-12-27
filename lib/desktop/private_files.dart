@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:meta/meta.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../platform_info.dart';
 import 'platform.dart' show KeychainUnavailable, MacPlatform;
@@ -29,18 +30,23 @@ class VaultFiles {
   static Future<String?> read(File file, String account, {required bool vault}) async {
     final kept = vault ? await MacPlatform.keyRead(account) : null;
     final inFile = file.existsSync() ? file.readAsStringSync() : null;
-    final marked = inFile != null && inFile.trim() == marker;
-    if (kept != null) {
-      if (!marked && inFile == kept) _retire(file);
-      return kept;
+    switch (core.deskVaultRead(vault: vault, kept: kept, file: inFile, marker: marker)) {
+      case core.DeskVaultRead.stored:
+        return kept;
+      case core.DeskVaultRead.retire:
+        _retire(file);
+        return kept;
+      case core.DeskVaultRead.missing:
+        return null;
+      case core.DeskVaultRead.locked:
+        throw VaultUnreadable(account);
+      case core.DeskVaultRead.migrate:
+        await writeVerified(account, inFile!);
+        _retire(file);
+        return inFile;
+      case core.DeskVaultRead.local:
+        return inFile;
     }
-    if (inFile == null) return null;
-    if (marked) throw VaultUnreadable(account);
-    if (vault) {
-      await writeVerified(account, inFile);
-      _retire(file);
-    }
-    return inFile;
   }
 
   /// A failed write must not delete a previous vault value or create a plaintext fallback.
@@ -94,8 +100,10 @@ class VaultFiles {
     try {
       if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file) return false;
       final stat = file.statSync();
-      if (PrivateFiles.accessModel == PrivateAccessModel.posix && (stat.mode & 0x1ff) != PrivateFiles.fileMode) return false;
-      return stat.size == marker.length && file.readAsStringSync() == marker;
+      return core.deskVaultMarker(
+        markers: _markers, posix: PrivateFiles.accessModel == PrivateAccessModel.posix,
+        mode: stat.mode, size: stat.size, marker: marker,
+      ) && file.readAsStringSync() == marker;
     } catch (_) {
       return false;
     }

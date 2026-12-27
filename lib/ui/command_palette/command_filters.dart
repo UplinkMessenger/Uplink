@@ -16,12 +16,9 @@ extension on core.SearchField {
   };
 
   /// What is typed for it, before a colon.
-  String get prefix => switch (this) {
-    core.SearchField.place => 'in',
-    core.SearchField.network => 'on',
-    core.SearchField.status => 'is',
-    _ => name,
-  };
+  String get prefix => _prefixes[index];
+  static final _prefixes = core.palettePrefixes();
+
   LucideIcon get icon => switch (this) {
     core.SearchField.from => Lucide.userRound,
     core.SearchField.place => Lucide.hash,
@@ -75,18 +72,12 @@ extension _QuickControls on _CommandPreviewState {
   }
 
   void _backPanel() {
-    switch (_panel) {
-      case null:
-        _base = _plain;
-        _active.addAll(_read?.filters ?? const []);
-        _resumeSearch();
-      case _Panel.rule:
-        _showPanel(_Panel.saved);
-      case _Panel.trigger || _Panel.effect || _Panel.preview || _Panel.enable || _Panel.delete:
-        _showPanel(_Panel.rule);
-      default:
-        _resumeSearch();
+    if (_panel == null) {
+      _base = _plain;
+      _active.addAll(_read?.filters ?? const []);
     }
+    final page = core.paletteBack(_panel?.name ?? '');
+    page.isEmpty ? _resumeSearch() : _showPanel(_Panel.values.byName(page));
   }
 
   String get _prompt => switch (_panel) {
@@ -119,22 +110,22 @@ extension _QuickControls on _CommandPreviewState {
 
   /// What to ask of the core for what is typed, under a number of its own. Null where the app's own rows are all there is.
   _Question? _question({required bool again}) {
-    final tries = _panel == _Panel.preview || _panel == _Panel.enable;
-    final narrowed = _panel != null || _scope != null || _active.isNotEmpty || _collection != null;
-    final isAsked = _panel == null
-        ? _advanced && (narrowed || _kind != _Kind.all || _original.isNotEmpty)
-        : _scope?.results == null && (tries || _panel == _Panel.picker);
-    if (!isAsked) return null;
-    final rows = narrowed || _kind != _Kind.all ? const <_Hit>[] : _index.rows(_kind, _extra());
+    final plan = core.paletteQuestion(
+      panel: _panel?.name ?? '', scoped: _scope != null, local: _scope?.results != null,
+      filters: _active.isNotEmpty, collection: _collection != null, advanced: _advanced,
+      all: _kind == _Kind.all, typed: _original.isNotEmpty,
+    );
+    if (!plan.ask) return null;
+    final rows = plan.rows ? _index.rows(_kind, _extra()) : const <_Hit>[];
     final text = _panel == null ? _original : _base;
     return (
       number: ++_CommandPreviewState._numbers,
       ask: (
         spec: (text: text, filters: _active.toList(), kind: _kind, deep: _deep, scope: _scope?.id),
         only: _collection,
-        picking: _panel == _Panel.picker ? _picker : null,
+        picking: plan.picking ? _picker : null,
         needle: _panel == null ? '' : _text.text,
-        trying: tries ? _editing : null,
+        trying: plan.trying ? _editing : null,
         again: again,
         rows: [for (final row in rows) row.fields],
       ),
@@ -164,14 +155,20 @@ extension _QuickControls on _CommandPreviewState {
     return found.items;
   }
 
+  core.PaletteControls get _controls => core.paletteControls(
+    kind: _kind, scoped: _scope != null, filters: [for (final item in _chosen) item.field],
+    collection: _collection != null, home: _home, typed: _plain.isNotEmpty, saved: _library.searches.length,
+  );
+
   /// The saved searches, among what can be done.
-  List<_Hit> _extra() => [
-    if ((_kind == _Kind.actions || _kind == _Kind.all) && _scope == null && _chosen.isEmpty && _collection == null) ...[
-      for (final (i, s) in _library.searches.take(_home ? 4 : _library.searches.length).indexed)
+  List<_Hit> _extra() {
+    final controls = _controls;
+    return [
+      for (final (i, s) in _library.searches.take(controls.searches).indexed)
         _action('saved:$i', s.name, s.effect == null ? Lucide.bookmark : Lucide.workflow, () => s.effect == null ? _restore(s) : _manage(s), detail: _summary(s)),
-      if (_kind == _Kind.actions) _action('library', 'Saved searches and automations'.t, Lucide.bookmark, () => _showPanel(_Panel.saved)),
-    ],
-  ];
+      if (controls.library) _action('library', 'Saved searches and automations'.t, Lucide.bookmark, () => _showPanel(_Panel.saved)),
+    ];
+  }
 
   void _pick(core.SearchField key) {
     _picker = key;
@@ -181,7 +178,11 @@ extension _QuickControls on _CommandPreviewState {
   /// The values of a field, each with how much it would find, and those who may have written what the core can't tell.
   List<_Hit> _values(core.SearchField field, core.SearchAnswer answer) {
     _picker = field;
-    if (field == core.SearchField.tag && answer.values.isEmpty && _needle.isEmpty) {
+    final picker = core.palettePicker(
+      field: field, kind: _kind, original: _panel == null ? _original : null, typed: _text.text,
+      chosen: _chosen.toList(), values: [for (final v in answer.values) v.filter],
+    );
+    if (picker.emptyTags) {
       return [
         _action(
           'no-tags',
@@ -192,21 +193,21 @@ extension _QuickControls on _CommandPreviewState {
         ),
       ];
     }
-    final chosen = _chosen;
     return [
-      for (final (:filter, :count, place: _, newest: _) in answer.values)
+      for (final (i, (:filter, :count, place: _, newest: _)) in answer.values.indexed)
         _action(
           'value:${filter.field.name}:${filter.id}',
           filter.label.t,
-          chosen.any((it) => _isSame(it, filter)) ? Lucide.check : field.icon,
+          picker.selected[i] ? Lucide.check : field.icon,
           () {
             if (_panel == null) {
               _base = _plain;
               _active.addAll(_read?.filters ?? const []);
             }
-            final had = _active.length;
-            _active.removeWhere((it) => _isSame(it, filter));
-            if (_active.length == had) _active.add(filter);
+            final next = core.paletteToggle(_active.toList(), filter);
+            _active
+              ..clear()
+              ..addAll(next);
             _resumeSearch();
           },
           badge: count.toString(),
@@ -220,18 +221,13 @@ extension _QuickControls on _CommandPreviewState {
             _searchIn(chat, restore: (
               text: _plain,
               filters: [..._chosen, filter],
-              kind: _kind == _Kind.files ? _Kind.files : _Kind.messages,
+              kind: picker.checkIn,
               deep: false,
               scope: place,
             ));
           }, detail: 'Search this chat to check the sender'.t),
     ];
   }
-
-  static bool _isSame(core.SearchFilter a, core.SearchFilter b) => a.field == b.field && a.id == b.id;
-
-  /// What is typed to find a value by.
-  String get _needle => _panel == null ? _original.split(':').last : _text.text.trim();
 
   core.SearchValue? _valueOf(_Hit row) =>
       _answer?.values.where((it) => row.id == 'quick:value:${it.filter.field.name}:${it.filter.id}').firstOrNull;
@@ -308,12 +304,9 @@ extension _QuickControls on _CommandPreviewState {
   void _restore(core.SavedSearch s, {bool manage = false}) {
     final spec = s.spec, place = _index.at(spec.scope);
     if (manage) _editing = s.name;
-    if (spec.scope != null && place == null) {
-      if (manage) {
-        _showPanel(_Panel.delete);
-      } else if (_panel == null) {
-        _showPanel(_Panel.saved);
-      }
+    final restore = core.paletteRestore(scoped: spec.scope != null, available: place != null, manage: manage, panel: _panel != null);
+    if (restore != 'open') {
+      if (restore != 'unavailable') _showPanel(_Panel.values.byName(restore));
       _error = 'This chat is unavailable'.t;
       _redraw();
       return;
@@ -432,22 +425,23 @@ extension _QuickControls on _CommandPreviewState {
           _resumeSearch();
         }
 
-        final tags = {'Review', ..._library.tags};
-        final name = _text.text.trim();
-        if (name.isNotEmpty && name.length <= 48 && !tags.any((v) => fold(v) == fold(name))) {
-          yield _action('create-tag', "${'Create tag'.t} · $name", Lucide.plus, () => toggle(name));
-        }
-        for (final (i, label) in tags.indexed) {
-          final selected = it.tags.any((v) => fold(v) == fold(label));
-          yield _action('tag:$i', label, selected ? Lucide.check : Lucide.tag, () => toggle(label),
-              detail: selected ? 'Remove from this result'.t : 'Add to this result'.t);
+        final tags = core.paletteTags(labels: _library.tags, selected: it.tags, typed: _text.text);
+        var index = 0;
+        for (final tag in tags) {
+          if (tag.create) {
+            yield _action('create-tag', "${'Create tag'.t} · ${tag.label}", Lucide.plus, () => toggle(tag.label));
+          } else {
+            yield _action('tag:${index++}', tag.label, tag.selected ? Lucide.check : Lucide.tag, () => toggle(tag.label),
+                detail: tag.selected ? 'Remove from this result'.t : 'Add to this result'.t);
+          }
         }
       case _Panel.rule:
         final rule = s!;
+        final options = core.paletteRule(rule);
         yield _action('open', 'Open search'.t, Lucide.search, () => _restore(rule), detail: _summary(rule));
         yield _action('trigger', 'When'.t, Lucide.clock, () => _showPanel(_Panel.trigger), detail: _triggerLabel(rule.trigger));
         yield _action('effect', 'Then'.t, Lucide.workflow, () => _showPanel(_Panel.effect), detail: _effectLabel(rule.effect));
-        if (rule.effect != null) {
+        if (options.preview) {
           yield _action(
             'test',
             'Test run'.t,
@@ -455,7 +449,7 @@ extension _QuickControls on _CommandPreviewState {
             () => _showPanel(_Panel.preview),
             detail: 'Review all eligible matches before applying changes.'.t,
           );
-          if (rule.trigger != core.SearchTrigger.manual) {
+          if (options.switchable) {
             yield _action(
               'switch',
               rule.isOn ? 'Pause automation'.t : 'Enable automation'.t,
@@ -468,8 +462,8 @@ extension _QuickControls on _CommandPreviewState {
         if (_library.canUndo) yield _action('undo', 'Undo last run'.t, Lucide.undo2, () => running.searchUndo().ignore());
         yield _action('delete', 'Delete saved search'.t, Lucide.trash, () => _showPanel(_Panel.delete));
       case _Panel.trigger:
+        final manualOnly = core.paletteRule(s!).manualOnly;
         for (final trigger in core.SearchTrigger.values) {
-          final manualOnly = s!.spec.scope != null || s.spec.deep;
           yield _action(
             'when:${trigger.name}',
             _triggerLabel(trigger),
@@ -512,13 +506,15 @@ extension _QuickControls on _CommandPreviewState {
 
   /// What a saved search would do, to see it before it does.
   Iterable<_Hit> _trial(core.SearchAnswer answer) sync* {
-    final rule = _searches.named(_editing), enable = _panel == _Panel.enable;
+    final rule = _searches.named(_editing);
     if (rule == null) return;
-    if (!answer.whole) {
+    final trial = core.paletteTrial(panel: _panel!.name, whole: answer.whole, typed: _text.text, total: answer.total);
+    final enable = trial.enable;
+    if (trial.loading) {
       yield _action('loading', 'Checking matches…'.t, Lucide.clock, () {}, disabled: true);
       return;
     }
-    if (_text.text.trim().isEmpty) {
+    if (trial.apply) {
       yield _action(
         'apply',
         enable ? 'Confirm automation'.t : 'Apply to {n} results'.tf({'n': answer.total}),
@@ -532,7 +528,7 @@ extension _QuickControls on _CommandPreviewState {
           }
           if (mounted) _showPanel(_Panel.rule);
         },
-        disabled: !enable && answer.total == 0,
+        disabled: trial.disabled,
         detail: enable
             ? '${_triggerLabel(rule.trigger)} · ${_effectLabel(rule.effect)}'
             : "${_effectLabel(rule.effect)} · ${'{n} already applied'.tf({'n': answer.others})}",
@@ -605,6 +601,7 @@ extension _QuickControls on _CommandPreviewState {
       );
     }
     final filters = _chosen;
+    final controls = _controls;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(15, 0, 15, 11),
       child: Row(
@@ -645,8 +642,7 @@ extension _QuickControls on _CommandPreviewState {
                         ),
                       ),
                     ),
-                  for (final key in [core.SearchField.from, if (_scope == null) core.SearchField.place, core.SearchField.tag, core.SearchField.has, core.SearchField.when])
-                    if (!filters.any((f) => f.field == key))
+                  for (final key in controls.fields)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 6),
                         child: _small(t, key.label, key.icon, () => _pick(key), id: 'pick-${key.name}', menu: true),
@@ -656,7 +652,7 @@ extension _QuickControls on _CommandPreviewState {
               ),
             ),
           ),
-          if (!_home && _collection == null) ...[
+          if (controls.counts) ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: _line(
@@ -668,7 +664,7 @@ extension _QuickControls on _CommandPreviewState {
                     : _resultsOf(_total),
               ),
             ),
-            if (_plain.isNotEmpty || filters.isNotEmpty || _scope != null || _kind != _Kind.all)
+            if (controls.save)
               _small(t, 'Save search'.t, Lucide.bookmarkCheck, () => _showPanel(_Panel.save), id: 'save', iconOnly: narrow),
           ],
         ],
@@ -708,7 +704,7 @@ extension _QuickControls on _CommandPreviewState {
               tag,
               Lucide.tag,
               () {
-                _active.add((field: core.SearchField.tag, id: 'own:${fold(tag.trim())}', label: tag.trim()));
+                _active.add(core.paletteTagFilter(tag));
                 _change();
               },
               id: 'item-tag-$i',

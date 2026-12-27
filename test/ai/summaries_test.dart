@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
+import 'package:ghost_messaging/ai/summary_prompt.dart' show SummaryKind;
+import 'summary_storage.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -83,6 +86,11 @@ void main() {
       expect(Summaries.instance.topicsChosen, isTrue);
     });
 
+    const source = 'Maya Chen: movie at 7?\nMaya Chen: bring the cable';
+    String? local() => SummarySync.instance.cached(
+      SummaryKind.conversation, SummarySync.key(SummaryKind.conversation, source),
+    );
+
     test('switching models invalidates both the live and saved unread summary', () async {
       // Model invalidation should not depend on elapsed wall time under load.
       final app = AppState()..setFlag('pace_summaries', false);
@@ -102,15 +110,25 @@ void main() {
       summaries.want(c);
       await pumpEventQueue();
       expect(summaries.of(c), 'Answer from Qwen2.5 1.5B');
-      expect(app.choice('summary_71', ''), contains('Answer from Qwen2.5 1.5B'));
+      expect(local(), 'Answer from Qwen2.5 1.5B');
+      expect(app.choice('summary_71', ''), isEmpty);
       q.debugReset(state: QwenState.ready, model: QwenModel.qwen35Two);
       expect(summaries.of(c), isNull);
+      expect(local(), isNull);
       summaries.want(c);
       await pumpEventQueue();
       expect(summaries.of(c), 'Answer from Qwen3.5 2B');
+      expect(local(), 'Answer from Qwen3.5 2B');
     });
 
     test('an unread conversation is summed up once for its newest text, kept, and made again for a new one', () async {
+      final seat = await summaryStorage();
+      final sync = SummarySync(desktop: true, account: () => 'local', send: (_) async => false, host: seat);
+      SummarySync.debugInstance = sync;
+      addTearDown(() {
+        sync.dispose();
+        SummarySync.debugInstance = null;
+      });
       final app = AppState();
       await Summaries.instance.start(app);
       expect(Summaries.instance.status, 'available');
@@ -131,7 +149,12 @@ void main() {
       Summaries.instance.want(c);
       await pumpEventQueue();
       expect(asked.where((m) => m == 'summarize'), hasLength(1));
-      expect(app.choice('summary_7', ''), startsWith('3000\t'), reason: 'kept across the app being closed');
+      expect(app.choice('summary_7', ''), isEmpty);
+      sync.stop();
+      sync.start(app);
+      await sync.settled;
+      expect(local(), 'Maya asks about a movie at 7 and the cable.', reason: 'retained when the recap session reopens');
+      expect(Summaries.instance.of(c), local());
       // Read: the words come back.
       expect(Summaries.instance.of(Conversation.from({'id': 7, 'date': 3000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'x', 'unread': false})), isNull);
       // A newer text: a new summary (the same words again are answered from what the model said, lib/ai/local_ai.dart).

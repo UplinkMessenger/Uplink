@@ -19,6 +19,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../chat/media_menu.dart';
 import '../motion/motion.dart';
 
@@ -47,7 +48,7 @@ import '../calls/voice.dart' show voiceClock, voiceWidth;
 import '../calls/voice_strands.dart';
 
 /// A picture no bigger than this comes down by itself as it is drawn; a bigger one waits for a tap.
-const autoFetchMost = 12 << 20;
+final autoFetchMost = core.filesTextLimits().pictures;
 
 /// Whether [f] is a picture the app draws itself: not an SVG, and a HEIC only where this device reads one (an Android
 /// phone, an iPhone, a Mac: [FileKind.drawsAsPicture]). It was never a HEIC, so one was a file's chip in every chat and
@@ -82,9 +83,9 @@ class SpaceChatFiles extends StatelessWidget {
     // Generated stickers travel as regular sealed pictures for older clients.
     if (message.files.length == 1 && message.text.isEmpty) {
       final f = message.files.single;
-      final match = RegExp(r'^ghost-sticker-mcp-(reaction|sticker)-[a-f0-9]{24}\.png$').firstMatch(f.name);
+      final match = core.filesSticker(f.name);
       if (match != null && drawsPicture(f)) {
-        final side = math.min(maxWidth, t.lenOf(match[1] == 'reaction' ? '4rem' : '9rem'));
+        final side = math.min(maxWidth, t.lenOf(match == 'reaction' ? '4rem' : '9rem'));
         return _Picture(channel: channel, file: f, store: s, width: side, height: side, radius: BorderRadius.zero, fit: BoxFit.contain);
       }
     }

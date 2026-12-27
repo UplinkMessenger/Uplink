@@ -76,13 +76,15 @@ class Analytics {
   static Uri? get usageUrl => relayHttpAt(relayHub(), '/usage');
 
   /// Keep App Store consent separate from older builds and their default-on preference.
-  static String get shareKey => StoreBuild.on ? 'analytics_store_opt_in' : 'analytics_share';
-  static bool sharing(AppState app) => app.flag(shareKey, fallback: !StoreBuild.on);
+  static final _store = core.usageOptions(true);
+  static final _standard = core.usageOptions(false);
+  static core.UsageOptions get _options => StoreBuild.on ? _store : _standard;
+  static String get shareKey => _options.key;
+  static bool sharing(AppState app) => app.flag(shareKey, fallback: _options.defaultOn);
 
   /// A separate namespace ensures an id previously linked to an account is never reused.
   static const _installKey = 'analytics_pseudonym_v1';
   static const _legacyInstallKey = 'analytics_install_id';
-  static final _pseudonym = RegExp(r'^[0-9a-f]{32}$');
 
   /// What waits to be sent, kept so an app closed (or offline until it closed) sends it at its next launch.
   static const _queueKey = 'analytics_queue';
@@ -90,7 +92,7 @@ class Analytics {
   /// The version this install last ran, for [UsageEvent.appInstalled] and [UsageEvent.appUpdated].
   static const _versionKey = 'analytics_version';
 
-  static const _soon = Duration(seconds: 2);
+  static final _soon = Duration(milliseconds: _options.soon);
 
   /// When this process began (main.dart sets it first thing): app_opened says how long it took to be ready.
   static DateTime? launchedAt;
@@ -100,11 +102,10 @@ class Analytics {
   bool _relayUp = false;
   late core.UsageClock _clock = core.usageBegin();
   int get _generation => _clock.generation;
-  late final _ackKeys = core.usageFirsts();
 
   /// How often an app in use says it still is ([beat]): under five minutes, so a count of who was seen in the last
   /// five finds everyone sitting in a call or reading (branch posthog-online's design, carried here 2026-12-11).
-  static const activeEvery = Duration(minutes: 4);
+  static final activeEvery = Duration(milliseconds: _options.heartbeat);
   Timer? _activeTimer;
 
   /// Whether this device is in a call: a phone's call goes on with the app in the background, and is someone online.
@@ -152,10 +153,7 @@ class Analytics {
     _relayUp = false;
     screen = '';
     _screenAt = null;
-    _sheet = null;
-    _sheets.clear();
-    _layers.clear();
-    _floors.clear();
+    _surface = null;
     _errors.clear();
     now = DateTime.now;
   }
@@ -237,28 +235,26 @@ class Analytics {
     // launch's first events went under the install's id until then.
     _named = _usernameKept;
     final ran = app.choice(_versionKey, '');
-    // New: never ran, has no install id and no username. An install from before this was kept has one of those.
-    final fresh = ran.isEmpty && app.choice(_installKey, '').isEmpty && app.choice(_legacyInstallKey, '').isEmpty && _named == null;
-    // Old install IDs, identity acknowledgements and queues may have been tied to a named profile.
-    for (final key in [_legacyInstallKey, 'analytics_identified', ..._ackKeys]) {
-      final old = app.choice(key, '');
-      if (old.isNotEmpty && (!key.startsWith('analytics_ack_') || !_pseudonym.hasMatch(old))) app.keep(key, '');
+    final launch = core.usageLaunch(
+      ran: ran, version: _version, named: _named != null, install: app.choice(_installKey, ''),
+      legacy: app.choice(_legacyInstallKey, ''), identified: app.choice('analytics_identified', '').isNotEmpty,
+      acknowledged: jsonEncode(app.withPrefix('analytics_ack_')), sharing: sharing(app),
+      startup: _launchSaid || launchedAt == null ? null : now().difference(launchedAt!).inMilliseconds,
+    );
+    for (final key in launch.clear) {
+      app.keep(key, '');
     }
-    if (!app.flag(shareKey)) app.keep(_installKey, '');
-    if (ran != _version) app.keep(_versionKey, _version);
+    if (launch.version) app.keep(_versionKey, _version);
     if (!enabled) return;
-    if (fresh) {
+    if (launch.installed) {
       capture(UsageEvent.appInstalled, {
-        r'$set_once': {'first_app_version': _version, 'first_platform': _platform, 'first_seen': now().toUtc().toIso8601String()},
+        r'$set_once': {'first_app_version': _version, 'first_platform': _device.platform, 'first_seen': now().toUtc().toIso8601String()},
       });
-    } else if (ran != _version) {
+    } else if (launch.updated) {
       capture(UsageEvent.appUpdated, {'previous_version': ran});
     }
-    // How long from the process starting to here, once a process: a launch that is slow on some phones shows.
-    final began = launchedAt;
-    final startup = !_launchSaid && began != null ? now().difference(began).inMilliseconds : null;
     _launchSaid = true;
-    capture(UsageEvent.appOpened, {r'$set': _person, if (startup != null && startup >= 0 && startup < 600000) 'startup_ms': startup});
+    capture(UsageEvent.appOpened, {r'$set': _person, 'startup_ms': ?launch.elapsed});
     _frontAt = now();
     _beatStart();
     _relayChanged();
@@ -285,9 +281,9 @@ class Analytics {
 
   /// What PostHog keeps of the person: their latest platform, version and how this install runs.
   Map<String, Object?> get _person => {
-        'platform': _platform,
+        'platform': _device.platform,
         'app_version': _version,
-        'mode': _mode,
+        'mode': _device.mode,
         'language': Words.instance.language,
         'country': ?country,
       };
@@ -297,10 +293,7 @@ class Analytics {
   /// the device names no region.
   static String? get country {
     try {
-      for (final l in PlatformDispatcher.instance.locales) {
-        final c = (l.countryCode ?? '').toUpperCase();
-        if (RegExp(r'^[A-Z]{2}$').hasMatch(c)) return c;
-      }
+      return core.usageCountry([for (final locale in PlatformDispatcher.instance.locales) ?locale.countryCode]);
     } catch (_) {}
     return null;
   }
@@ -359,9 +352,8 @@ class Analytics {
     final app = _app;
     if (app == null) return 'unstarted';
     var id = app.choice(_installKey, '');
-    if (!_pseudonym.hasMatch(id)) {
-      final r = Random.secure();
-      id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    if (!core.usageValidOwner(id)) {
+      id = core.usagePseudonym(_entropy());
       app.keep(_installKey, id);
     }
     return id;
@@ -372,19 +364,11 @@ class Analytics {
   /// A UUID of version 7: its first 48 bits the time in milliseconds, the rest random. What PostHog asks of a
   /// session's id, and what tells it an event sent twice is one event.
   @visibleForTesting
-  static String uuid7(DateTime at) {
+  static String uuid7(DateTime at) => core.usageTimestamp(at.millisecondsSinceEpoch, _entropy());
+
+  static Uint8List _entropy() {
     final r = Random.secure();
-    final b = List<int>.generate(16, (_) => r.nextInt(256));
-    // By division, not shifts: in a browser a shift is of 32 bits.
-    var ms = at.millisecondsSinceEpoch;
-    for (var i = 5; i >= 0; i--) {
-      b[i] = ms % 256;
-      ms = ms ~/ 256;
-    }
-    b[6] = (b[6] & 0x0f) | 0x70;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+    return Uint8List.fromList(List.generate(16, (_) => r.nextInt(256)));
   }
 
   // --- capturing --------------------------------------------------------------------------------------------------
@@ -422,20 +406,21 @@ class Analytics {
     if (!enabled || _unopened) return;
     final country = Analytics.country;
     final at = now();
-    final sheet = _sheet;
+    final sheet = _surface?.sheet;
+    final device = _device;
     final item = core.usageAdd(
       clock: _clock, name: event, props: jsonEncode(props),
       device: jsonEncode({
         if (screen.isNotEmpty) r'$screen_name': screen,
         if (screen.isNotEmpty) 'screen_group': groupOf(screen),
         'sheet': ?sheet,
-        'platform': _platform,
-        'mode': _mode,
+        'platform': device.platform,
+        'mode': device.mode,
         'app_version': _version,
         r'$app_version': _version,
-        r'$os': _os,
+        r'$os': device.os,
         if (PlatformInfo.operatingSystemVersion.isNotEmpty) r'$os_version': PlatformInfo.operatingSystemVersion,
-        r'$device_type': _deviceType,
+        r'$device_type': device.device,
         'language': Words.instance.language,
         'country': ?country,
         'utc_offset': utcOffset,
@@ -454,7 +439,7 @@ class Analytics {
     if (item.row.urgent) {
       _keepNow();
     } else {
-      _keepTimer ??= Timer(const Duration(seconds: 12), _keepNow);
+      _keepTimer ??= Timer(Duration(milliseconds: _options.keep), _keepNow);
     }
     if (item.flush) {
       unawaited(flush());
@@ -465,10 +450,11 @@ class Analytics {
 
   /// Sends within [wait], sooner where a send is due sooner already. Not while a failed send waits its turn again.
   void _flushIn(Duration wait) {
-    if (_clock.failures > 0 && _timer != null) return;
-    final due = _due;
     final at = now().add(wait);
-    if (_timer != null && due != null && !at.isBefore(due)) return;
+    if (!core.usageDue(failures: _clock.failures, due: _timer == null ? null : _due?.microsecondsSinceEpoch,
+        requested: at.microsecondsSinceEpoch)) {
+      return;
+    }
     _timer?.cancel();
     _due = at;
     _timer = Timer(wait, () => unawaited(flush()));
@@ -508,8 +494,8 @@ class Analytics {
       try {
         final url = usageUrl;
         if (url == null) throw const HttpException('no relay to send usage through');
-        final body = jsonEncode({'api_key': projectKey, 'sent_at': now().toUtc().toIso8601String(), 'batch': sent.items.map(jsonDecode).toList()});
-        await (sendWith ?? sendBatch)(url, body).timeout(const Duration(seconds: 30));
+        final body = core.usageEnvelope(key: projectKey, at: now().toUtc().toIso8601String(), items: sent.items)!;
+        await (sendWith ?? sendBatch)(url, body).timeout(Duration(milliseconds: _options.timeout));
         status = 200;
       } on _Refused catch (error) {
         status = error.status;
@@ -526,11 +512,11 @@ class Analytics {
     final bytes = utf8.encode(body);
     final request = browser ?? (PlatformInfo.isWeb ? pageHttp : null);
     if (request != null) {
-      final res = await request('POST', url, {'content-type': 'application/json'}, bytes, most: 64 * 1024);
+      final res = await request('POST', url, {'content-type': 'application/json'}, bytes, most: _options.response);
       _judge(res.status, passed: res.headers[relayPassHeader]);
       return;
     }
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient()..connectionTimeout = Duration(milliseconds: _options.connect);
     try {
       final req = await client.postUrl(url);
       req.headers.contentType = ContentType.json;
@@ -627,25 +613,10 @@ class Analytics {
     _meChanged();
   }
 
-  static String get _platform {
-    if (PlatformInfo.isWeb) return 'web';
-    if (PlatformInfo.isAndroid) return 'android';
-    if (PlatformInfo.isIOS) return 'ios';
-    if (PlatformInfo.isMacOS) return 'mac';
-    if (PlatformInfo.isWindows) return 'windows';
-    return 'linux';
-  }
-
-  /// The system, as PostHog's own charts name them.
-  static String get _os => switch (_platform) { 'web' => 'Web', 'android' => 'Android', 'ios' => 'iOS', 'mac' => 'Mac OS X', 'windows' => 'Windows', _ => 'Linux' };
-
-  static String get _deviceType => PlatformInfo.isAndroid || PlatformInfo.isIOS || (PlatformInfo.isWeb && !Sms.browserWide) ? 'Mobile' : 'Desktop';
-
-  /// How this install runs: a page in a browser, a computer paired with a phone, a device with its own account, or
-  /// the phone the texts are on.
-  static String get _mode => Sms.browser ? 'browser' : (Sms.paired ? 'paired' : (Sms.phoneTexts ? 'own+texts' : (Sms.standalone ? 'own' : 'phone')));
-
-  // --- the app coming and going ------------------------------------------------------------------------------------
+  static core.UsageDevice get _device => core.usageHardware(
+    platform: PlatformInfo.operatingSystem, mobile: PlatformInfo.isWeb && !Sms.browserWide,
+    browser: Sms.browser, paired: Sms.paired, texts: Sms.phoneTexts, standalone: Sms.standalone,
+  );
 
   DateTime? _awaySince;
 
@@ -678,56 +649,24 @@ class Analytics {
 
   // --- which page, by what each layer shows -------------------------------------------------------------------------
 
-  /// What each Navigator has on top, by [UsagePage] name; a layer with nothing of its own on top has no entry.
-  final Map<UsageLayer, String> _layers = {};
   DateTime? _screenAt;
-  String? _sheet;
+  core.ActivitySurface? _surface;
 
-  /// A layer's top changed: [name] is the page there now, or null where the layer shows nothing of its own (the
-  /// pane empty, the app's Navigator back at its frame). The page in front is the app's own where it has one, else
-  /// the pane's, else the list's.
-  void layerShows(UsageLayer layer, String? name) {
-    if (name == null || name.isEmpty) {
-      _layers.remove(layer);
-    } else {
-      _layers[layer] = name;
-    }
-    _frontChanged();
+  void _navigate(String action, UsageLayer layer, String? name) {
+    final view = core.activitySurface(previous: _surface?.layers ?? const [], action: action, layer: layer.name, name: name, current: screen);
+    _surface = view;
+    if (view.screen case final page?) screenOpened(page);
+    if (view.list case final tab?) capture(UsageEvent.listShown, {'list': tab});
+    if (view.opened case final sheet?) capture(UsageEvent.sheetOpened, {'sheet': sheet});
   }
 
-  /// What a layer's Navigator shows under everything opened on it, where that is a page drawn in place
-  /// ([UsageScreen]): the welcome, the list of conversations' tab. It is the layer's page
-  /// while nothing is open over it, and may change with no route coming or going.
-  final Map<UsageLayer, String> _floors = {};
-
-  /// [name] is drawn as [layer]'s floor now.
-  void floorShows(UsageLayer layer, String name) {
-    if (name.isEmpty || _floors[layer] == name) return;
-    final first = !_floors.containsKey(layer);
-    _floors[layer] = name;
-    _frontChanged();
-    // The list beside a page that is open (a computer's window) changing its tab is no change of page: said on its
-    // own, so that which tabs are used is known there too.
-    if (!first && layer == UsageLayer.list && screen != name) capture(UsageEvent.listShown, {'list': name});
-  }
-
-  /// The page drawn in place as [layer]'s floor left the tree, unless another took its place already.
-  void floorLeft(UsageLayer layer, String name) {
-    if (_floors[layer] != name) return;
-    _floors.remove(layer);
-    _frontChanged();
-  }
-
-  core.ActivityFront get _front => core.activityFront([
-    for (final layer in UsageLayer.values) (layer: layer.name, page: _layers[layer], floor: _floors[layer], sheet: _sheets[layer]),
-  ]);
-
-  void _frontChanged() {
-    if (_front.screen case final name?) screenOpened(name);
-  }
+  void layerShows(UsageLayer layer, String? name) => _navigate('page', layer, name);
+  void floorShows(UsageLayer layer, String name) => _navigate('floor', layer, name);
+  void floorLeft(UsageLayer layer, String name) => _navigate('left', layer, name);
+  void sheetShows(UsageLayer layer, String? name) => _navigate('sheet', layer, name);
 
   @visibleForTesting
-  String? pageOn(UsageLayer layer) => _layers[layer] ?? _floors[layer];
+  String? pageOn(UsageLayer layer) => _surface?.pages[layer.index];
 
   /// A page came to the front. Said with how long the one before it was there.
   void screenOpened(String name, [Map<String, Object?> props = const {}]) {
@@ -745,23 +684,6 @@ class Analytics {
     });
   }
 
-  /// A menu, a sheet or a dialog opened over the page on [layer]'s Navigator ([name]), or its last one closed
-  /// (null). The page under it is still the page; what is pressed meanwhile says which sheet it was in.
-  void sheetShows(UsageLayer layer, String? name) {
-    if (name == null || name.isEmpty) {
-      _sheets.remove(layer);
-    } else {
-      _sheets[layer] = name;
-    }
-    final front = _front.sheet;
-    if (front == _sheet) return;
-    _sheet = front;
-    if (front != null) capture(UsageEvent.sheetOpened, {'sheet': front});
-  }
-
-  final Map<UsageLayer, String> _sheets = {};
-
-  /// A page's kind: its name up to the first slash (`settings/privacy` is `settings`).
   static String groupOf(String name) => core.activityScreen(name: name, prior: '', now: 0).group;
 
   /// [kind] and [title] as a page's name, where the title is one of the app's own words: a menu titled "Start
@@ -845,43 +767,11 @@ class Analytics {
   // --- naming where a press was, and which page is open, never by what they show --------------------------------
 
   /// The kit's own widgets and Flutter's, which say nothing of where in the app a press was.
-  static const _plumbing = {
-    'Builder', 'StatefulBuilder', 'ListenableBuilder', 'AnimatedBuilder', 'ValueListenableBuilder', 'StreamBuilder',
-    'FutureBuilder', 'TweenAnimationBuilder', 'KeyedSubtree', 'Container', 'AnimatedContainer', 'AnimatedSwitcher',
-    'AnimatedOpacity', 'AnimatedScale', 'AnimatedPadding', 'AnimatedAlign', 'AnimatedSize', 'Focus', 'FocusScope',
-    'FocusableActionDetector', 'Actions', 'Shortcuts', 'GestureDetector', 'RawGestureDetector', 'Listener',
-    'MouseRegion', 'Scrollable', 'SingleChildScrollView', 'ListView', 'GridView', 'CustomScrollView', 'PageView',
-    'NotificationListener', 'ScrollConfiguration', 'RepaintBoundary', 'Visibility', 'SafeArea', 'Hero', 'Dismissible',
-    'Draggable', 'DragTarget', 'LongPressDraggable', 'ReorderableListView', 'Tooltip', 'Text', 'RichText',
-    'DefaultTextStyle', 'IconTheme', 'Image', 'HapticTarget', 'HapticsProvider', 'GlassBackdrop', 'FieldSlot',
-    'PageStorage', 'Title', 'Semantics', 'ExcludeSemantics', 'MergeSemantics', 'Offstage', 'TickerMode',
-    'AnimatedList', 'SliverList', 'Overlay', 'OverlayPortal', 'Directionality',
-    // The app's tooltip round a control (lib/ui/common/common.dart): the control is named by what holds it.
-    'HoverTip',
-    // What PostHog showed presses filed under on 2026-12-02, none of which says where in the app they were:
-    // Flutter's scrollbars and overscroll, the window's drag strip, what Settings wraps each row in, and the app's
-    // own button and row kinds, which say what they are by their label instead ([labelOf]).
-    'RawScrollbar', 'Scrollbar', 'GlowingOverscrollIndicator', 'StretchingOverscrollIndicator', 'ExcludeFocus',
-    '_SelectionKeepAlive', 'AutomaticKeepAlive', 'KeepAlive', 'WindowDragArea', 'SettingsFindableMark', 'SettingsRise',
-    'IconTap', 'SettingRow', 'SettingRowBox', 'Pick', 'GoWord',
-    // What the frame wraps every page of its pane in, and what is under them (lib/ui/shell/shell.dart): every page opened
-    // in the pane was named `_PanePage` for it, a conversation, a circle's space and each section of Settings alike
-    // (found 2026-12-02).
-    '_PanePage', 'PaneRoot', '_Base', 'UsageScreen', 'UsageName',
-  };
+  static final _plumbing = _options.controls.toSet();
 
   static bool _isPlumbing(String name) =>
-      name.startsWith('Glacier') || name.startsWith('_Glacier') || _plumbing.contains(name) || _flutterPrivate.contains(name) || _kitPrivate.contains(name);
+      name.startsWith('Glacier') || name.startsWith('_Glacier') || _plumbing.contains(name);
 
-  /// Flutter's own private widgets between a route and its page, and the kit's between a menu and its rows.
-  static const _flutterPrivate = {'_ModalScope', '_OverlayEntryWidget', '_ActionsScope', '_FocusScopeWithExternalFocusNode', '_PageStorageScope'};
-  static const _kitPrivate = {
-    '_EdgeFade', '_Scrollbar', '_DensityPreview', '_ClearButton', '_Presence', '_PopoverEars', '_MenuPanel', '_MenuGlass',
-    '_MenuRow', '_Channel', '_ToastItem',
-  };
-
-  /// A widget's class, where the build kept it: a browser's build shortens every class to a letter or two
-  /// (`minified:aB`), which names nothing.
   static String? _nameOf(Widget w) {
     final n = w.runtimeType.toString().split('<').first;
     return n.startsWith('minified:') ? null : n;
@@ -955,10 +845,12 @@ class Analytics {
   /// the error's class and the line of the app's code it passed through. Never its words, which may quote what
   /// someone wrote.
   void failed(Object error, StackTrace? stack) {
-    if (!enabled || _errors.length >= 20) return;
+    if (!enabled) return;
     final kind = _errorKind(error);
     final at = placeOf(stack);
-    if (!_errors.add('$kind@$at')) return;
+    final key = core.usageError(known: _errors.toList(), kind: kind, place: at);
+    if (key == null) return;
+    _errors.add(key);
     capture(UsageEvent.appError, {'error': kind, 'at': at});
   }
 
@@ -976,10 +868,7 @@ class Analytics {
 
   /// The first line of the app's own code in [stack], as `lib/ui/chat/thread.dart:120`; empty where there is none.
   @visibleForTesting
-  static String placeOf(StackTrace? stack) {
-    final m = RegExp(r'package:ghost_messaging/([^\s:)]+\.dart):(\d+)').firstMatch(stack?.toString() ?? '');
-    return m == null ? '' : 'lib/${m.group(1)}:${m.group(2)}';
-  }
+  static String placeOf(StackTrace? stack) => core.usageFrame(stack?.toString() ?? '');
 }
 
 /// PostHog refused a batch as it is: sending it again would be refused again.

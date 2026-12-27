@@ -16,6 +16,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_pacer.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -42,6 +43,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 import 'package:glacier/glacier.dart';
 
+import '../../ai/summary_storage.dart';
 import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/hover.dart';
@@ -183,11 +185,15 @@ class _Discord extends _Telegram implements InboxWorkspaces {
   @override
   List<InboxWorkspace> get workspaces => [_club];
   @override
+  bool hidden(String workspace) => false;
+  @override
+  bool synced(String workspace) => workspace == _club.id;
+  @override
   InboxWorkspace? workspaceOf(String chatId) => chatId == 'ann' ? null : _club;
   @override
   WorkspaceChatKind kindOf(String chatId) => chatId == 'ann' ? WorkspaceChatKind.dm : WorkspaceChatKind.channel;
   @override
-  WorkspaceChannel? channelOf(String chatId) => chatId == 'mods' ? WorkspaceChannel(chatId: 'mods', name: 'mods', category: 'Clubs', muted: category) : null;
+  WorkspaceChannel? channelOf(String chatId) => chatId == 'mods' ? WorkspaceChannel(chatId: 'mods', name: 'mods', category: 'Clubs', member: true, muted: category) : null;
 
   InboxChat _chat(String id, String title, bool muted) => InboxChat(
       network: 'discord', id: id, title: title, date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(minutes: 4))), snippet: '$id last', unread: 2, group: id != 'ann', muted: muted);
@@ -323,6 +329,21 @@ void main() {
     await settle(tester);
     await settle(tester);
     return state;
+  }
+
+  // Reopening a dashboard reads the account database after the old feed
+  // has been torn down. The dashboard itself no longer owns a preference cache.
+  Future<SummarySync> openRecaps(WidgetTester tester, AppState app) async {
+    final storage = (await tester.runAsync(summaryStorage))!;
+    final sync = SummarySync(desktop: true, account: () => 'local', send: (_) async => false, host: storage);
+    SummarySync.debugInstance = sync;
+    addTearDown(() {
+      SummarySync.debugInstance = null;
+      sync.dispose();
+    });
+    sync.start(app);
+    await sync.settled;
+    return sync;
   }
 
   void checkHighlight(WidgetTester tester, String key) {
@@ -747,6 +768,7 @@ void main() {
     final app = AppState()
       ..set(TldrLayout.preference, '[["decisions",0,0,12,6,{"sources":["text:1"]}]]')
       ..setFlag('summaries', true);
+    final sync = await openRecaps(tester, app);
     final sheet = await loadSheet(tester);
     Future<void> show() async {
       await pumpScreen(tester, sheet, const TldrDashboard(), app, size: const Size(1260, 870), platform: 'desktop');
@@ -761,7 +783,9 @@ void main() {
     expect(find.textContaining('77'), findsNothing);
     final count = prompts.length;
     await tester.pumpWidget(const SizedBox.shrink());
+    await sync.settled;
     LocalAi.instance.debugReset();
+    await sync.settled;
     await show();
     expect(prompts, hasLength(count));
     expect(inside('decisions', 'near the station'), findsOneWidget);
@@ -1487,6 +1511,7 @@ void main() {
 
   testWidgets('reopening restores matching recaps, edits only rerun one card, and only visible controls request replies', (tester) async {
     final app = AppState();
+    final sync = await openRecaps(tester, app);
     final generated = <String>[];
     var replies = 0;
     LocalAi.debugCalls = (method, args) async {
@@ -1508,7 +1533,9 @@ void main() {
     expect(replies, 0);
     expect(app.withPrefix('tldr_summaries_').toString(), isNot(contains('Still on for 7?')));
     day.dispose();
+    await sync.settled;
     LocalAi.instance.debugReset();
+    await sync.settled;
     day = TldrDay(app: app)..start();
     await tester.pump();
     expect(generated, hasLength(count));
@@ -1526,7 +1553,9 @@ void main() {
     expect(replies, 1);
     expect(day.repliesOf(card), ['Yes']);
     day.dispose();
+    await sync.settled;
     LocalAi.instance.debugReset();
+    await sync.settled;
     phone.messages[1]![1]['body'] = 'I found a new place near the river';
     day = TldrDay(app: app)..start();
     await tester.pump();
@@ -1901,10 +1930,11 @@ void main() {
   testWidgets('a busy Home chat refreshes at the deadline and once after the final message', (tester) async {
     final chat = _BusyChat()..receive();
     Inbox.instance = Inbox.of([chat]);
+    final start = tester.binding.clock.now();
     await pumpScreen(
       tester,
       await loadSheet(tester),
-      const TldrDashboard(),
+      TldrDashboard(clock: () => _now.add(tester.binding.clock.now().difference(start))),
       AppState()..set('summaries', 'off'),
       size: const Size(1280, 860),
       platform: 'desktop',

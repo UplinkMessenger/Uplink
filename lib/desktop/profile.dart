@@ -94,9 +94,7 @@ class DeskProfile {
   static String? defaultMacCachePath({Map<String, String>? env, bool? isMacOS}) {
     final environment = env ?? PlatformInfo.environment;
     final macOS = isMacOS ?? PlatformInfo.isMacOS;
-    final home = environment['HOME'];
-    if (macOS && home != null) return '$home/Library/Caches/Ghost Messaging';
-    return null;
+    return core.deskMacCache(macOS, environment['HOME']);
   }
 
   /// Resolves a profile from an optional explicit [folder] (null or empty uses platform defaults).
@@ -175,15 +173,10 @@ class DeskProfile {
       systemTempParentPath: systemTempParentPath,
     );
     final macCache = defaultMacCachePath(env: env, isMacOS: isMacOS);
-    final folders = <String>{
-      dataDir.path,
-      cacheDir.path,
-      stateDir.path,
-      folderSyncDir.path,
-      defaultData.path,
-      ?macCache,
-    };
-    return folders.toList(growable: false);
+    return core.deskProtected(
+      data: dataDir.path, cache: cacheDir.path, state: stateDir.path,
+      folderSync: folderSyncDir.path, defaultData: defaultData.path, macCache: macCache,
+    );
   }
 
   /// Verifies that this profile's root directory can be created, listed, and written to.

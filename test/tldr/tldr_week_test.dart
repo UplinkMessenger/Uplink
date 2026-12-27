@@ -9,6 +9,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ai/local_ai.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
+
+import '../ai/summary_storage.dart';
 import 'package:ghost_messaging/tldr/dashboard.dart';
 
 import '../inbox/inbox_account_helper_test.dart' show FakeHelper, msg, settle;
@@ -53,12 +56,20 @@ void main() {
   });
 
   test('all pages, exact rolling week, read and muted, only eligible messages, fresh rerun', () async {
-    for (var i = 1; i <= 83; i++) {
+    final sync = SummarySync(desktop: true, account: () => 'local', send: (_) async => false, host: await summaryStorage());
+    SummarySync.debugInstance = sync;
+    addTearDown(() {
+      SummarySync.debugInstance = null;
+      sync.dispose();
+    });
+    sync.start(app);
+    await sync.settled;
+    for (var i = 1; i <= 84; i++) {
       phone.conversations.add({
         'id': i,
         'people': [ListPhone.person('number$i', 'Person $i')],
         'date': ago(i),
-        'muted': true,
+        'muted': i == 4,
         'archived': i == 2,
         'blocked': i == 3,
         'snippet': '',
@@ -73,6 +84,10 @@ void main() {
     expect(week.gaps, isEmpty);
     expect(phone.lots, [0, 80]);
     expect(week.chats, hasLength(81));
+    expect(week.chats.map((c) => c.card.key), unorderedEquals([for (var i = 1; i <= 84; i++) if (i == 1 || i > 4) 'text:$i']));
+    for (final id in [2, 3, 4]) {
+      expect(calls.join(), isNot(contains('thread-$id ')), reason: 'archived, blocked and muted chats stay closed');
+    }
     final first = week.chats.first;
     expect(first.card.count, 42);
     expect(first.batches.map((b) => b.lines.length), [20, 20, 2]);
@@ -82,7 +97,9 @@ void main() {
     expect(calls.join(), isNot(contains('line -1.')));
     expect(week.summarized, week.total);
     final n = calls.length;
+    await sync.settled;
     LocalAi.instance.debugReset();
+    await sync.settled;
     await week.scan();
     expect(calls, hasLength(n));
     await week.scan(refresh: true);

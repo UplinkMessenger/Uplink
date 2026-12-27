@@ -61,7 +61,7 @@ void main() {
     expect(SummaryLanguage.code, isEmpty);
   });
 
-  test('language changes separate saved summaries without invalidating actions or chat folds', () {
+  test('language changes separate saved summaries without invalidating actions or chat folds', () async {
     String digest() => SummarySync.key(SummaryKind.tldr, lines);
     TldrCache card(bool week) => TldrCache(app, 'one', digest(), week: week);
     final actions = SummarySync.key(SummaryKind.actions, lines);
@@ -69,6 +69,7 @@ void main() {
     for (final week in [true, false]) {
       card(week).save('Original');
     }
+    await SummarySync.instance.settled;
     app.set(SummaryLanguage.key, 'en');
     expect(ChatMapStore.summary(app, 'chat', lines), isNull);
     expect(SummarySync.key(SummaryKind.actions, lines), actions);

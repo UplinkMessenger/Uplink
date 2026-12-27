@@ -21,6 +21,8 @@ import 'package:ghost_messaging/ai/summaries.dart';
 import 'package:ghost_messaging/tldr/dashboard.dart';
 import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 
+import 'summary_storage.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const lines = 'Maya: Can we meet?\nYou: Yes\nMaya: How about 5?\nYou: See you then';
@@ -77,10 +79,12 @@ void main() {
     await sender.flush();
     SummaryLanguage.bind(mobile);
     phone.heard(from(packets.single));
+    await phone.settled;
     expect(phone.lookup(map, lines), isNull);
     mobile.set(SummaryLanguage.key, 'en');
     expect(phone.lookup(map, lines), isNull);
     mobile.set(SummaryLanguage.key, 'fr');
+    await phone.settled;
     expect(phone.lookup(map, lines), text);
     mobile.set(SummaryLanguage.key, SummaryLanguage.original);
   });
@@ -94,8 +98,14 @@ void main() {
     }
   });
 
-  testWidgets('a matching desktop result wins during the grace period and stays out of the local cache', (tester) async {
+  void startWithWidgetClock() {
+    phone.stop();
+    phone.start(mobile);
     SummarySync.debugInstance = phone;
+  }
+
+  testWidgets('a matching desktop result wins during the grace period and stays out of the local cache', (tester) async {
+    startWithWidgetClock();
     desk.setFlag(SummarySync.sendKey, true);
     final calls = <String>[];
     LocalAi.debugCalls = (method, args) async {
@@ -103,21 +113,24 @@ void main() {
       return 'Phone result.';
     };
     final pending = LocalAi.instance.summarize(lines, kind: SummaryKind.tldr, task: ProfileTask.dashboard);
+    await phone.settled;
     await tester.pump(const Duration(seconds: 2));
     expect(calls, isEmpty);
     sender.publish(SummaryKind.tldr, lines, text);
     await sender.flush();
     phone.heard(from(packets.single));
+    await phone.settled;
     await tester.pump();
     expect(await pending, text);
     expect(calls, isEmpty);
     mobile.setFlag(SummarySync.receiveKey, false);
+    await phone.settled;
     expect(await LocalAi.instance.summarize(lines, kind: SummaryKind.tldr, task: ProfileTask.dashboard), 'Phone result.');
     expect(calls, ['summarize']);
   });
 
   testWidgets('one bounded wait for a burst, immediate manual work, no stale generation', (tester) async {
-    SummarySync.debugInstance = phone;
+    startWithWidgetClock();
     final calls = <String>[];
     LocalAi.debugCalls = (method, args) async {
       calls.add(args['text'] as String);
@@ -126,6 +139,7 @@ void main() {
     final ai = LocalAi.instance;
     var wanted = true;
     final pending = ai.summarize(lines, task: ProfileTask.unread);
+    await phone.settled;
     await tester.pump(const Duration(seconds: 2));
     final stale = ai.summarize('$lines cancelled', kind: map, task: ProfileTask.prefetch, wanted: () => wanted);
     final joined = ai.summarize('$lines map', kind: map, task: ProfileTask.map);
@@ -140,18 +154,20 @@ void main() {
     expect(await weekly, 'Phone result.');
     expect(await stale, isNull);
     expect(await ai.summarize('Next', task: ProfileTask.unread), 'Phone result.');
-    expect(calls, ['Manual', lines, '$lines map', '$lines week', 'Next']);
+    // The core gives a map already being read priority over background unread and weekly work.
+    expect(calls, ['Manual', '$lines map', lines, '$lines week', 'Next']);
     await tester.pump(const Duration(seconds: 31));
     final later = ai.summarize('Later', task: ProfileTask.unread);
     await tester.pump(const Duration(seconds: 1));
     expect(calls, isNot(contains('Later')));
     mobile.setFlag(SummarySync.receiveKey, false);
+    await phone.settled;
     await tester.pump();
     expect(await later, 'Phone result.');
   });
 
   testWidgets('a miss falls back through the Android system channel and the profile distinguishes the two stages', (tester) async {
-    SummarySync.debugInstance = phone;
+    startWithWidgetClock();
     final calls = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       calls.add(call.method);
@@ -162,6 +178,7 @@ void main() {
     try {
       usage.record(benchmark: false, refreshHz: 60, screen: () => 'home');
       final answer = LocalAi.instance.summarize(lines, kind: SummaryKind.tldr, task: ProfileTask.dashboard);
+      await phone.settled;
       await tester.pump(SummarySync.desktopGrace);
       expect(await answer, 'Built-in recap.');
       expect(calls, ['summarize']);
@@ -187,11 +204,21 @@ void main() {
     expect(jsonEncode(packets.single.body), contains('qwen35TwentySeven'));
     q.debugReset(state: QwenState.ready, model: QwenModel.qwen35Four);
     phone.heard(from(packets.single));
+    await phone.settled;
     expect(phone.lookup(SummaryKind.tldr, lines), text);
     expect(phone.lookup(SummaryKind.tldr, '$lines edited'), isNull);
   });
 
   test('opt-in, retries across restart, deduplication, account checks and receiver controls', () async {
+    // Use separate, persisted cores for the simulated desktop and phone.
+    sender.dispose();
+    phone.dispose();
+    sender = SummarySync(desktop: true, account: () => owner, host: await summaryStorage(), send: (p) async {
+      if (online) packets.add(p);
+      return online;
+    })..start(desk);
+    phone = SummarySync(desktop: false, account: () => owner, host: await summaryStorage(),
+        send: (_) async => fail('phone must never push back'))..start(mobile);
     sender.publish(map, lines, text);
     await sender.flush();
     expect(packets, isEmpty);
@@ -205,6 +232,7 @@ void main() {
     online = true;
     sender.start(desk);
     await sender.flush();
+    expect(packets, hasLength(1), reason: 'the unsent batch resumes on reopening');
     sender.stop();
     sender.start(desk);
     sender.publish(map, lines, text);
@@ -213,11 +241,15 @@ void main() {
     expect(packet.body['rows'], hasLength(1));
     expect(jsonEncode(packet.body), isNot(contains('See you then')));
     phone.heard(from(packet, sealed: false));
+    await phone.settled;
     phone.heard(from(packet, id: 'other'));
+    await phone.settled;
     expect(phone.lookup(map, lines), isNull);
     phone.heard(from(packet));
+    await phone.settled;
     phone.stop();
     phone.start(mobile);
+    await phone.settled;
     expect(phone.lookup(map, lines), text);
     expect(phone.lookup(SummaryKind.tldr, lines), isNull);
     expect(phone.lookup(map, lines.replaceFirst('Maya', 'Lee')), isNull);
@@ -226,11 +258,15 @@ void main() {
     owner = 'account';
     mobile.setFlag('chat_map_summaries', false);
     phone.heard(from(packet));
+    await phone.settled;
     expect(phone.lookup(map, lines), isNull);
     mobile.setFlag('chat_map_summaries', true);
+    await phone.settled;
     expect(phone.lookup(map, lines), isNull);
     mobile.setFlag(SummarySync.receiveKey, false);
+    await phone.settled;
     phone.heard(from(packet));
+    await phone.settled;
     expect(phone.hasReceived, isFalse);
     sender.publish(map, 'another', 'pending');
     desk.setFlag(SummarySync.sendKey, false);
@@ -252,11 +288,15 @@ void main() {
     spoof(fields, count: 40);
     spoof([...fields.take(4), 0]);
     spoof([...fields.take(2), 'x' * 601, ...fields.skip(3)]);
+    await phone.settled;
     expect(phone.hasReceived, isFalse);
     phone.heard(from(packet));
+    await phone.settled;
     spoof([...fields.take(2), 'older', fields[3], (fields.last as int) - 5000]);
+    await phone.settled;
     expect(phone.lookup(map, lines), text);
     mobile.setFlag('summaries', false);
+    await phone.settled;
     expect(phone.lookup(map, lines), isNull);
   });
 
@@ -276,6 +316,7 @@ void main() {
     sender.publish(SummaryKind.conversation, unread, 'Bring the cable at 7.');
     await sender.flush();
     phone.heard(from(packets.single));
+    await phone.settled;
     final marks = [
       for (final (i, line) in lines.split('\n').indexed)
         RailMark(
@@ -320,6 +361,7 @@ void main() {
     );
     expect(day.summaryOf(card), 'Plans for a movie.');
     mobile.setFlag(SummarySync.receiveKey, false);
+    await phone.settled;
     expect(day.summaryOf(card), isNull);
     expect(summaries.of(c), isNull);
     expect(ChatTopics.on, isFalse);
@@ -332,12 +374,13 @@ void main() {
     testWidgets('cold cache, unrelated synced card present = $seed', (
       tester,
     ) async {
-      SummarySync.debugInstance = phone;
+      startWithWidgetClock();
       if (seed) {
         desk.setFlag(SummarySync.sendKey, true);
         sender.publish(map, lines, text);
         await sender.flush();
         phone.heard(from(packets.single));
+        await phone.settled;
       }
       expect(phone.hasReceived, seed);
       var nativeCalls = 0;
@@ -359,8 +402,12 @@ void main() {
         'snippet': 'Bring the cable',
         'unread': true,
       });
-      mobile.keep('summary_519', '2000\tExisting result');
-      expect(Summaries.instance.of(c), 'Existing result');
+      const unread = 'Maya: Movie at 7?\nMaya: Bring the cable';
+      final key = SummarySync.key(SummaryKind.conversation, unread);
+      phone.save(SummaryKind.conversation, key, 'Existing result');
+      await phone.settled;
+      expect(phone.cached(SummaryKind.conversation, key), 'Existing result');
+      expect(mobile.choice('summary_519', ''), isEmpty);
       Summaries.instance.want(c);
       await tester.pump();
       await tester.pump(SummarySync.desktopGrace + const Duration(seconds: 1));
@@ -372,8 +419,9 @@ void main() {
   testWidgets('temporary provider failure and a second unread request', (
     tester,
   ) async {
-    SummarySync.debugInstance = phone;
+    startWithWidgetClock();
     mobile.setFlag(SummarySync.receiveKey, false);
+    await phone.settled;
     int n = 0;
     LocalAi.debugCalls = (method, args) async {
       if (method == 'summarize') {
@@ -405,6 +453,8 @@ void main() {
     await tester.pump();
     expect(n, 2);
     expect(Summaries.instance.of(c), 'Recovered');
-    expect(mobile.choice('summary_521', ''), endsWith('\tRecovered'));
+    expect(mobile.choice('summary_521', ''), isEmpty);
+    expect(phone.cached(SummaryKind.conversation, SummarySync.key(SummaryKind.conversation,
+        'Maya: Movie at 7?\nMaya: Bring the cable')), 'Recovered');
   });
 }

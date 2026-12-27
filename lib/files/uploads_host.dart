@@ -164,7 +164,7 @@ class UploadQueue {
       var said = -1;
       sha = await store._shaOf(
         t,
-        t.size < (store.browser ? 8 << 20 : 64 << 20)
+        !core.uploadShowProgress(t.size, store.browser)
             ? null
             : (read) {
                 final pct = (read * 100 ~/ t.size).clamp(0, 99);
@@ -238,10 +238,8 @@ class UploadQueue {
         if (sealed == null) throw const FileSystemException('The file changed while it was going up.');
         body = UploadBody(sealed.bytes, sealed.sha);
       } else {
-        final from = piece.first * FileSeal.chunk;
-        final count = math.min(piece.size - from, piece.count * FileSeal.chunk);
-        final plain = await t.source!.read(from, count);
-        if (plain.length != count) throw const FileSystemException('The file changed while it was going up.');
+        final plain = await t.source!.read(piece.offset, piece.length);
+        if (plain.length != piece.length) throw const FileSystemException('The file changed while it was going up.');
         body = UploadBody(await core.sealChunks(file: whole, first: piece.first, plain: plain));
       }
       final send = body.skipping(piece.skip);

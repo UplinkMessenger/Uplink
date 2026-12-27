@@ -103,25 +103,11 @@ class SpaceFile {
       SpaceFile(id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix, by: by, byName: byName, at: at, chunk: chunk, folder: folder, thumb: thumb, width: width, height: height, verified: verified);
 
   /// What the log's `add` carries (the [by] is the relay's, so it is not in here).
-  Map<String, Object?> toJson() => {
-        'id': id,
-        'n': name,
-        'z': size,
-        'm': mime,
-        'h': sha,
-        'k': base64Encode(key),
-        'p': base64Encode(prefix),
-        if (chunk != 256 * 1024) 'c': chunk,
-        'u': byName,
-        'at': at,
-        if (folder != null) 'd': folder,
-        if (thumb != null) 'th': base64Encode(thumb!),
-        if (width > 0) 'w': width,
-        if (height > 0) 'ht': height,
-      };
+  Map<String, Object?> toJson() => jsonDecode(core.filesWriteDescriptor((
+    id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix,
+    chunk: chunk, author: byName, at: at, folder: folder, thumb: thumb, width: width, height: height,
+  ))) as Map<String, Object?>;
 
-  /// How many times a file was read from what an entry says ([fromJson]), for a test that counts them; only where asserts
-  /// run.
   @visibleForTesting
   static int reads = 0;
 
@@ -131,42 +117,12 @@ class SpaceFile {
     assert(++reads > 0);
     if (j is! Map) return null;
     try {
-      final id = j['id'] as String;
-      if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) return null;
-      final key = base64Decode(j['k'] as String);
-      final prefix = base64Decode(j['p'] as String);
-      if (key.length != 32 || prefix.length != 8) return null;
-      final name = cleanName(j['n'] as String);
-      if (name.isEmpty) return null;
-      // What any member writes is checked before it is believed: a chunk size of 0, a negative one or one of gigabytes
-      // (which would have the whole file held in memory before anything opens), a size past what the relay keeps, a
-      // picture claiming to be 30000 px across. One that fails is no file.
-      final size = (j['z'] as num).toInt();
-      final chunk = (j['c'] as num?)?.toInt() ?? 256 * 1024;
-      if (size < 0 || size > maxSize) return null;
-      if (chunk < 4096 || chunk > 4 << 20 || chunk & (chunk - 1) != 0) return null;
-      final sha = j['h'] is String ? j['h'] as String : '';
-      if (sha.isNotEmpty && !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha)) return null;
-      final w = (j['w'] as num?)?.toInt() ?? 0, h = (j['ht'] as num?)?.toInt() ?? 0;
-      final thumb = j['th'] is String ? base64Decode(j['th'] as String) : null;
+      final f = core.filesReadDescriptor(jsonEncode(j), at ?? 0);
+      if (f == null) return null;
       return SpaceFile(
-        id: id,
-        name: name,
-        size: size,
-        mime: j['m'] is String ? j['m'] as String : FileKind.mimeOf(name),
-        sha: sha,
-        key: key,
-        prefix: prefix,
-        chunk: chunk,
-        by: by,
-        byName: j['u'] is String ? j['u'] as String : '',
-        at: (j['at'] as num?)?.toInt() ?? at ?? 0,
-        folder: cleanFolder(j['d']),
-        // A small picture only: one bigger than a thumbnail is is left out (the file still lists, with its mark).
-        thumb: thumb != null && thumb.length <= maxThumb ? thumb : null,
-        width: w >= 0 && w <= 16384 ? w : 0,
-        height: h >= 0 && h <= 16384 ? h : 0,
-        verified: verified,
+        id: f.id, name: f.name, size: f.size, mime: f.mime, sha: f.sha,
+        key: f.key, prefix: f.prefix, chunk: f.chunk, by: by, byName: f.author, at: f.at,
+        folder: f.folder, thumb: f.thumb, width: f.width, height: f.height, verified: verified,
       );
     } catch (_) {
       return null;
@@ -492,10 +448,8 @@ class FilesList {
   final Set<String> folders;
 
   /// The folders right inside [parent] (null for the top), by path, in order of their names.
-  List<String> subfolders(String? parent) =>
-      [for (final f in folders) if (SpaceFile.folderParent(f) == parent) f]..sort((a, b) => SpaceFile.folderName(a).toLowerCase().compareTo(SpaceFile.folderName(b).toLowerCase()));
+  List<String> subfolders(String? parent) => core.filesSubfolders(folders.toList(), parent);
 
-  /// The files right in [folder] (null for the top); and those anywhere inside [path].
   Iterable<SpaceFile> filesIn(String? folder) => files.values.where((f) => f.folder == folder);
   Iterable<SpaceFile> filesUnder(String path) => files.values.where((f) => SpaceFile.inFolder(f.folder, path));
 
@@ -519,35 +473,17 @@ class FilesList {
   }
 
   /// The plain size of every file listed, in bytes.
-  late final int bytes = files.values.fold<int>(0, (n, f) => n + f.size);
+  late final core.FileTotals _totals = core.filesTotals(
+    [for (final file in files.values) (folder: file.folder, size: file.size)], folders.toList(),
+  );
 
-  // This list is a snapshot. Count each descendant once for each of
-  // its ancestors, shared by every list and grid rebuild.
-  late final Map<String, (int, int)> _counts = _countContents();
+  int get bytes => _totals.bytes;
+
+  late final _counts = {for (final entry in _totals.counts) entry.path: (entry.files, entry.folders)};
 
   (int, int) countsUnder(String path) => _counts[path] ?? (0, 0);
-
-  Map<String, (int, int)> _countContents() {
-    final counts = <String, (int, int)>{};
-    void add(String? path, int files, int folders) {
-      while (path != null) {
-        final (n, m) = counts[path] ?? (0, 0);
-        counts[path] = (n + files, m + folders);
-        path = SpaceFile.folderParent(path);
-      }
-    }
-
-    for (final f in files.values) {
-      add(f.folder, 1, 0);
-    }
-    for (final path in folders) {
-      add(SpaceFile.folderParent(path), 0, 1);
-    }
-    return counts;
-  }
 }
 
-/// How a space's files are listed.
 enum FilesSort {
   newest('Newest'),
   oldest('Oldest'),
@@ -564,19 +500,10 @@ enum FilesSort {
   /// [files] in this order: size is biggest first, type is by kind, and names settle a tie in either.
   List<SpaceFile> apply(Iterable<SpaceFile> files) {
     final list = files.toList();
-    int byName(SpaceFile a, SpaceFile b) => a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    switch (this) {
-      case newest:
-        list.sort((a, b) => b.at.compareTo(a.at));
-      case oldest:
-        list.sort((a, b) => a.at.compareTo(b.at));
-      case name:
-        list.sort(byName);
-      case size:
-        list.sort((a, b) => b.size != a.size ? b.size.compareTo(a.size) : byName(a, b));
-      case type:
-        list.sort((a, b) => a.kind.index != b.kind.index ? a.kind.index.compareTo(b.kind.index) : byName(a, b));
-    }
-    return list;
+    final indexes = core.filesOrder(
+      [for (final f in list) (name: f.name, mime: f.mime, size: f.size, at: f.at)],
+      this.name,
+    );
+    return [for (final index in indexes) list[index]];
   }
 }

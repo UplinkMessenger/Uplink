@@ -47,7 +47,7 @@ class Parcel {
   final Json data;
   final bool location;
   final Permit allowed;
-  late final int until = item?.until ?? clock() + 900000;
+  late final int until = item?.until ?? clock() + core.dropLifetime(false);
   bool get active => until > clock() && allowed();
   String get from => peer == Net.instance.id
       ? 'My devices'
@@ -223,17 +223,14 @@ class Transfers extends ChangeNotifier {
   }
 
   void _receive(Received r) async {
-    final kind = r.envelope.kind;
-    final pin = kind == 'pin.v1';
-    if ((!pin && kind != 'drop.v1') ||
-        !r.sealed ||
-        r.peer.key == null ||
-        _checking >= 12) {
-      return;
-    }
     final peer = r.peer.id, packet = r.envelope.body;
     final device = packet['d'];
-    if (device is! String || !validId(device) || !allowed(peer, pin)) return;
+    if (device is! String) return;
+    final pin = core.dropIncoming(
+      kind: r.envelope.kind, sealed: r.sealed, key: r.peer.key != null,
+      checking: _checking, device: device,
+    );
+    if (pin == null || !allowed(peer, pin)) return;
     final wire = _wire(pin);
     if (wire == null || wire.device == device) return;
     bool current() => wire.active && allowed(peer, pin);

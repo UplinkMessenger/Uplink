@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../net/socket_within.dart';
 import 'session.dart';
@@ -61,7 +61,7 @@ class RelaySocket {
         return;
       }
       _ws = ws;
-      ws.add(jsonEncode({'auth': token, 'role': 'desk', if (temp) 'temp': true}));
+      ws.add(core.pairRelayGreeting(token, temp));
       if (_forgetting) _sendForget();
       ws.listen(_onMessage, onDone: _ended, onError: (_) => _ended(), cancelOnError: true);
     } catch (_) {
@@ -86,24 +86,12 @@ class RelaySocket {
       _transport?._frames.add(data is Uint8List ? data : Uint8List.fromList(data));
       return;
     }
-    Map? said;
-    try {
-      said = jsonDecode(data as String) as Map;
-    } catch (_) {
-      return;
-    }
-    if (said['ok'] == true) {
-      joined = true;
-      peer = said['peer'] == true;
-    } else if (said.containsKey('peer')) {
-      peer = said['peer'] == true;
-      // The phone left: the session that rode on this is over. Its next one starts when the phone is back.
-      if (!peer) _transport?._end();
-    } else if (said['dropped'] == true) {
-      // A frame went nowhere: the phone is not there after all.
-      peer = false;
-      _transport?._end();
-    }
+    if (data is! String) return;
+    final next = core.pairRelayState(message: data, joined: joined, peer: peer);
+    if (next == null) return;
+    joined = next.joined;
+    peer = next.peer;
+    if (next.end) _transport?._end();
     onChange?.call();
   }
 
@@ -129,7 +117,7 @@ class RelaySocket {
     if (ws == null) return;
     _forgetSent = true;
     try {
-      ws.add(jsonEncode({'delete': true}));
+      ws.add('{"delete":true}');
     } catch (_) {}
   }
 

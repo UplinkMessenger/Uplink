@@ -69,11 +69,10 @@ class SummaryPacer {
     _scheduled = true;
     scheduleMicrotask(() {
       _scheduled = false;
+      final status = core.recapActivity(active: _active, waiting: _waiting, queued: _queued, preparing: _preparing.length);
       activity.value = (
         task: _task ?? _preparing.values.firstOrNull,
-        waitingForCpu: !_active && (_waiting || (_queued == 0 && _preparing.isNotEmpty)),
-        resting: !_active && !_waiting && _queued > 0,
-        queued: _queued + _preparing.length,
+        waitingForCpu: status.waiting, resting: status.resting, queued: status.count,
       );
     });
   }
@@ -101,6 +100,16 @@ class SummaryPacer {
   // Isolate benchmark inputs from the account's answers and sharing settings.
   SummarySync? _probe;
   int _number = 0;
+
+  void debugReset() {
+    // The benchmark's feeds and timers belong to the clock that opened it.
+    _probe?.dispose();
+    _probe = null;
+    _preparing.clear();
+    _scheduled = false;
+    show(null, 0, false);
+  }
+
   Future<String?> run(ProfileTask task, Future<String?> Function() generate, {bool Function()? wanted}) {
     final probe = _probe ??= SummarySync(desktop: true, account: () => null, send: (_) async => false)..pacer = this;
     return probe.ask('request ${++_number}', SummaryKind.message, task,

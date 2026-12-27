@@ -26,6 +26,7 @@ class Summaries extends ChangeNotifier {
 
   AppState? _app;
   bool _heard = false;
+  SummarySync? _sync;
 
   final _inputs = <int, ({int at, String? key})>{};
   final _reading = <int, Conversation>{};
@@ -43,7 +44,9 @@ class Summaries extends ChangeNotifier {
 
   /// [c] is never summed up unasked, in the list or on TL;DR: muted, or with someone blocked (GMFB-173, Matt,
   /// 2026-12-12: "it should ignore ignored messages"). Summarize pressed in the conversation itself still works.
-  static bool ignored(Conversation c) => c.muted || c.blocked || (c.people.length == 1 && Buddies.instance.isBlockedAddress(c.people.first.address));
+  static bool ignored(Conversation c) => core.recapIgnore(
+    muted: c.muted, blocked: c.blocked, people: [if (c.people.length == 1) Buddies.instance.isBlockedAddress(c.people.first.address)],
+  );
 
   /// Check the local model on startup and prepare Android's model if needed.
   Future<void> start(AppState app) async {
@@ -54,7 +57,12 @@ class Summaries extends ChangeNotifier {
     _app = app;
     SummaryLanguage.bind(app);
     SummaryPacer.instance.paced = () => app.flag(SummaryPacer.key, fallback: true);
-    SummarySync.instance.start(app);
+    final sync = SummarySync.instance;
+    if (!identical(_sync, sync)) {
+      _sync?.removeListener(notifyListeners);
+      _sync = sync..addListener(notifyListeners);
+    }
+    sync.start(app);
     if (!_heard) {
       _heard = true;
       if (PlatformInfo.isAndroid || PlatformInfo.isIOS) {
@@ -62,7 +70,6 @@ class Summaries extends ChangeNotifier {
           if (AppSeen.front.value) notifyListeners();
         });
       }
-      SummarySync.instance.addListener(notifyListeners);
       Qwen.instance.summaryChanges.addListener(() {
         _inputs.clear();
         _reading.clear();
@@ -101,8 +108,11 @@ class Summaries extends ChangeNotifier {
     final app = _app;
     if (app == null || !c.unread || ignored(c) || !chosen(app) || !SummaryPacer.instance.mayRunAutomatic) return;
     final at = c.date.millisecondsSinceEpoch;
-    if (_reading[c.id]?.date == c.date || of(c) != null) return;
-    if (_inputs[c.id]?.at == at && (_inputs[c.id]?.key == null || status != 'available')) return;
+    final input = _inputs[c.id];
+    if (!core.recapReadUnread(reading: _reading[c.id]?.date == c.date, saved: of(c) != null,
+        seen: input?.at == at, digest: input?.key != null, available: status == 'available')) {
+      return;
+    }
     _reading[c.id] = c;
     unawaited(_work(c, app, at));
   }
@@ -140,7 +150,7 @@ class Summaries extends ChangeNotifier {
   /// the newest [most]) as the model reads a conversation, oldest first, a line a text, `<name>: <words>`; null where there is too little
   /// to sum up (one short text), so the text itself is shown.
   static String? conversationFor(List<Message> recent, List<Person> people) => core.recapUnread(
-    [for (final m in recent.take(most)) (who: m.address, mine: m.outgoing, text: m.body)],
+    [for (final m in recent) (who: m.address, mine: m.outgoing, text: m.body)],
     [for (final p in people) (address: p.address, name: p.name ?? '')],
   );
 }

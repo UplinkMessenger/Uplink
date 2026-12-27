@@ -1,43 +1,44 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:uplink_core/uplink_core.dart' as core;
 
 /// Stable names in the saved preference. Counts, message IDs and drafts never
 /// enter the layout. Heights are in grid rows, widths in twelfths of the pane.
 enum TldrWidget {
-  brief(7, 6, 5),
-  mentions(5, 6, 4),
-  unread(4, 5, 4),
-  dms(4, 5, 3),
-  upcoming(4, 5, 3),
-  circles(4, 5, 3),
-  chats(4, 5, 3),
-  missed(5, 6, 3),
-  recent(5, 6, 3),
-  needsReply(5, 6, 3),
-  live(4, 5, 3),
-  favorites(4, 5, 3),
-  trending(4, 5, 3),
-  media(5, 5, 3),
-  followUps(5, 6, 3),
-  activity(6, 5, 3),
-  drafts(4, 5, 3),
-  decisions(5, 6, 3),
-  feed(5, 6, 3),
-  handoffs(6, 5, 4),
-  buriedMentions(6, 5, 4),
-  linkEchoes(6, 5, 4),
-  planChanges(6, 5, 4),
-  seatingChart(6, 5, 4),
-  replyBranches(6, 5, 4),
-  callRewind(6, 5, 4),
-  topicTides(6, 5, 4),
-  contextZoom(6, 5, 4),
-  frontPage(12, 8, 4);
+  brief,
+  mentions,
+  unread,
+  dms,
+  upcoming,
+  circles,
+  chats,
+  missed,
+  recent,
+  needsReply,
+  live,
+  favorites,
+  trending,
+  media,
+  followUps,
+  activity,
+  drafts,
+  decisions,
+  feed,
+  handoffs,
+  buriedMentions,
+  linkEchoes,
+  planChanges,
+  seatingChart,
+  replyBranches,
+  callRewind,
+  topicTides,
+  contextZoom,
+  frontPage;
 
-  const TldrWidget(this.width, this.height, this.minimum);
-  final int width, height, minimum;
+  static final _sizes = {for (final size in core.recapSizes()) size.name: size};
+  int get width => _sizes[name]!.width;
+  int get height => _sizes[name]!.height;
+  int get minimum => _sizes[name]!.minimum;
 }
 
 enum WidgetDensity { regular, compact, spacious }
@@ -67,40 +68,20 @@ class TldrOptions {
   final WidgetTone tone;
   final Set<String> sources, networks;
 
-  Map<String, Object> toJson() => {
-    if (title.isNotEmpty) 'title': title,
-    if (hours > 0) 'hours': hours,
-    if (tone != WidgetTone.auto) 'tone': tone.name,
-    if (density != WidgetDensity.regular) 'density': density.name,
-    if (sources.isNotEmpty) 'sources': sources.toList()..sort(),
-    if (networks.isNotEmpty) 'networks': networks.toList()..sort(),
-    if (people.isNotEmpty) 'people': people,
-    if (keywords.isNotEmpty) 'keywords': keywords,
-    if (exclude.isNotEmpty) 'exclude': exclude,
-    if (media.isNotEmpty) 'media': media,
-  };
+  String get _encoded => core.recapTileData((
+    title: title, hours: hours, density: density.name, tone: tone.name, sources: sources.toList(), networks: networks.toList(),
+    people: people, keywords: keywords, exclude: exclude, media: media,
+  ));
 
-  factory TldrOptions.fromJson(Map<String, dynamic> map) {
-    String field(String k) => map[k] is String ? (map[k] as String).trim() : '';
-    Set<String> ids(String k) => map[k] is List ? Set.unmodifiable((map[k] as List).whereType<String>()) : const {};
-    return TldrOptions(
-      title: field('title'),
-      hours: switch (map['hours']) {
-        1 => 1,
-        6 => 6,
-        24 => 24,
-        _ => 0,
-      },
-      density: WidgetDensity.values.asNameMap()[map['density']] ?? WidgetDensity.regular,
-      tone: WidgetTone.values.asNameMap()[map['tone']] ?? WidgetTone.auto,
-      networks: ids('networks'),
-      sources: ids('sources'),
-      people: field('people'),
-      keywords: field('keywords'),
-      exclude: field('exclude'),
-      media: const {'photo', 'video', 'file', 'link'}.contains(map['media']) ? field('media') : '',
-    );
-  }
+  Map<String, Object> toJson() => (jsonDecode(_encoded) as Map).cast<String, Object>();
+
+  factory TldrOptions.fromJson(Map<String, dynamic> map) => TldrOptions._read(core.recapTileOptions(jsonEncode(map)));
+
+  factory TldrOptions._read(core.RecapTileOptions o) => TldrOptions(
+    title: o.title, hours: o.hours, density: WidgetDensity.values.byName(o.density), tone: WidgetTone.values.byName(o.tone),
+    networks: Set.unmodifiable(o.networks), sources: Set.unmodifiable(o.sources),
+    people: o.people, keywords: o.keywords, exclude: o.exclude, media: o.media,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -167,61 +148,41 @@ class TldrLayout {
   static const preference = 'tldr_layout_v1';
   static const columns = 12;
   static const maxHeight = 12;
-  static const daily = TldrLayout._([
-    TldrSlot(id: TldrWidget.brief, x: 0, y: 0, w: 7, h: 6),
-    TldrSlot(id: TldrWidget.mentions, x: 7, y: 0, w: 5, h: 6),
-    TldrSlot(id: TldrWidget.unread, x: 0, y: 6, w: 4, h: 5),
-    TldrSlot(id: TldrWidget.dms, x: 4, y: 6, w: 4, h: 5),
-    TldrSlot(id: TldrWidget.upcoming, x: 8, y: 6, w: 4, h: 5),
-  ]);
-
-  /// Servers and circles have no community DMs. Keep the same grid with
-  /// recent conversations in that slot instead.
-  static final community = TldrLayout._(
-    List.unmodifiable([
-      for (final s in daily.slots)
-        if (s.id == TldrWidget.dms) TldrSlot(id: TldrWidget.recent, x: s.x, y: s.y, w: s.w, h: s.h) else s,
-    ]),
-  );
-
-  const TldrLayout._(this.slots, [this._raw]);
-  final List<TldrSlot> slots;
-
-  bool has(TldrWidget id) => slots.any((s) => s.id == id);
-  int get rows => _bottom(slots);
-  static int _bottom(List<TldrSlot> slots) => slots.fold(0, (n, s) => math.max(n, s.bottom));
   static const maxFeeds = 12;
-  final String? _raw;
+  static const daily = TldrLayout._();
+  static final community = TldrLayout._read(_usual('community'));
+  static final _default = TldrLayout._read(_usual('daily'));
+  static core.RecapGrid _usual(String action) =>
+      core.recapGrid(layout: '', action: action, key: '', x: 0, y: 0, minimum: 3, options: '')!;
 
-  String encode() => _raw ?? jsonEncode([
-    for (final s in slots) [s.key, s.x, s.y, s.w, s.h, if (s.options.toJson().isNotEmpty) s.options],
-  ]);
+  const TldrLayout._([this._grid, this._slots]);
+  final core.RecapGrid? _grid;
+  final List<TldrSlot>? _slots;
 
-  static TldrLayout _read(String raw) {
-    final entries = jsonDecode(raw) as List;
-    return TldrLayout._(List.unmodifiable([
-      for (final entry in entries)
-        if (entry case [String name, int x, int y, int w, int h, ...final extra])
-          TldrSlot(id: TldrWidget.values.byName(name.split('-').first), x: x, y: y, w: w, h: h,
-            instance: name.contains('-') ? int.parse(name.split('-').last) : 0,
-            options: extra.isEmpty ? const TldrOptions() : TldrOptions.fromJson(extra.first)),
-    ]), raw);
-  }
+  List<TldrSlot> get slots => _slots ?? _default._slots!;
+  bool has(TldrWidget id) => slots.any((s) => s.id == id);
+  int get rows => (_grid ?? _default._grid!).rows;
+  String encode() => (_grid ?? _default._grid!).raw;
+
+  static TldrLayout _read(core.RecapGrid grid) => TldrLayout._(grid, List.unmodifiable([
+    for (final s in grid.slots) TldrSlot(id: TldrWidget.values.byName(s.name), x: s.x, y: s.y, w: s.width, h: s.height,
+        instance: s.instance, options: TldrOptions._read(s.options)),
+  ]));
 
   static TldrLayout decode(String raw, {TldrLayout fallback = daily}) {
-    final page = core.recapLayout(layout: raw, action: '', key: '', x: 0, y: 0, minimum: 3, options: '');
+    final page = core.recapGrid(layout: raw, action: '', key: '', x: 0, y: 0, minimum: 3, options: '');
     return page == null ? fallback : _read(page);
   }
 
   TldrLayout _edit(String action, String key, {int x = 0, int y = 0, int minimum = 3, String options = ''}) {
     final before = encode();
-    final after = core.recapLayout(layout: before, action: action, key: key, x: x, y: y, minimum: minimum, options: options);
-    return after == null || after == before ? this : _read(after);
+    final after = core.recapGrid(layout: before, action: action, key: key, x: x, y: y, minimum: minimum, options: options);
+    return after == null || after.raw == before ? this : _read(after);
   }
 
   bool canAdd(TldrWidget id) => core.recapTakes(encode(), id.name);
-  TldrLayout add(TldrWidget id, {bool another = false}) => !another && has(id) ? this : _edit('add', id.name);
-  TldrLayout configure(String key, TldrOptions options) => _edit('configure', key, options: jsonEncode(options));
+  TldrLayout add(TldrWidget id, {bool another = false}) => _edit(another ? 'add' : 'once', id.name);
+  TldrLayout configure(String key, TldrOptions options) => _edit('configure', key, options: options._encoded);
   TldrLayout removeSlot(String key) => _edit('remove', key);
   TldrLayout move(TldrSlot slot, int dx, int dy, {bool stacked = false}) =>
       _edit(stacked ? 'reorder' : 'move', slot.key, x: dx, y: dy);

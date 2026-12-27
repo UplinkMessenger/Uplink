@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/own_calls.dart';
@@ -17,6 +16,7 @@ import 'package:ghost_messaging/standalone/overlay.dart';
 
 import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
+import '../support/still_clock.dart';
 import '../support/version_before.dart';
 
 /// A computer paired with a phone, with friends and circles of its own (lib/desktop/own_calls.dart): the phone's
@@ -122,25 +122,35 @@ void main() {
       addTearDown(() => ChatNotice.onComputer = original);
       final old = <String>[], next = <String>[];
       ChatNotice.onComputer = connected ? (notice) => old.add(notice['body'] as String) : null;
-      final chats = UsernameChats(buddies: () => const []);
+      // The timer and the time the native session reads must advance together.
+      final clock = StillClock();
+      final chats = UsernameChats(buddies: () => const [], seat: clock.core());
       await chats.open();
-      final notices = ChatNotice(chats, say: (notice) => ChatNotice.onComputer?.call(notice));
-      fakeAsync((clock) {
-        void comes(String address, String words) {
-          chats.textIn(address, words, 5).then((kept) => notices.soon(kept.thread, words));
-          clock.flushMicrotasks();
-        }
-
-        comes('@alex', 'Earlier session');
-        ChatNotice.onComputer = (notice) => next.add(notice['body'] as String);
-        clock.elapse(ChatNotice.after);
-        expect(old, isEmpty);
-        expect(next, isEmpty);
-
-        comes('@riley', 'Current session');
-        clock.elapse(ChatNotice.after);
-        expect(next, ['Current session']);
+      addTearDown(() async {
+        await chats.close();
+        await chats.seat.end();
       });
+      final notices = ChatNotice(chats, say: (notice) => ChatNotice.onComputer?.call(notice));
+      Future<void> comes(String address, String words) async {
+        final kept = await chats.textIn(address, words, 5);
+        notices.soon(kept.thread, words);
+        await chats.seat.running.settled;
+      }
+
+      await comes('@alex', 'Earlier session');
+      ChatNotice.onComputer = (notice) => next.add(notice['body'] as String);
+      await clock.pass(ChatNotice.after);
+      await chats.seat.running.settled;
+      expect(old, isEmpty);
+      expect(next, isEmpty);
+
+      await comes('@riley', 'Current session');
+      await clock.pass(ChatNotice.after - const Duration(milliseconds: 1));
+      expect(next, isEmpty);
+      await clock.pass(const Duration(milliseconds: 1));
+      await chats.seat.running.settled;
+      expect(old, isEmpty);
+      expect(next, ['Current session']);
     });
   }
 

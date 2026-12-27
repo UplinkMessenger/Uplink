@@ -25,8 +25,5 @@ enum SummaryKind {
   static String line({required bool mine, required String who, required String text}) =>
       core.recapTranscript([(mine: mine, who: who, text: text)]);
 
-  static String bodyOf(String line) {
-    final split = line.indexOf(': ');
-    return (split == -1 ? line : line.substring(split + 2)).trim();
-  }
+  static String bodyOf(String line) => core.recapBody(line);
 }

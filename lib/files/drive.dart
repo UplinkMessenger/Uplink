@@ -62,14 +62,14 @@ class Drive {
 
   // What each Files space with an owner was found to be, by seed and owner: making the key pair is a multiplication on
   // the curve, done once a space a run.
-  static final Map<String, NetSigner?> _signers = {};
+  static final Map<(String, String, SpaceKind, bool, bool), NetSigner?> _signers = {};
 
   /// What signs for [c] where it is a drive (its owner is the key its seed makes); null for any other space.
   static NetSigner? signerOf(VoiceChannel c) {
-    if (c.kind != SpaceKind.files || c.owner.isEmpty || c.circle != null || c.group != null) return null;
-    return _signers.putIfAbsent('${c.seed}:${c.owner}', () {
-      final keys = keysOf(c.seed);
-      return NetCrypto.hex(keys.public) == c.owner ? KeysSigner(keys) : null;
+    final id = (c.seed, c.owner, c.kind, c.circle != null, c.group != null);
+    return _signers.putIfAbsent(id, () {
+      final key = core.filesDriveKey(c.wire);
+      return key == null ? null : KeysSigner(NetKeys.fromScalar(key));
     });
   }
 

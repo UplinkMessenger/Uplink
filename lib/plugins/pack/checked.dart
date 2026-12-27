@@ -29,6 +29,8 @@ PackParse parsePack(List<int> bytes, {required String appVersion, bool submissio
 PackParse parsePackJson(Object? json, {required String appVersion, bool submission = false, bool checkMinApp = true}) {
   try {
     return parsePack(utf8.encode(jsonEncode(json)), appVersion: appVersion, submission: submission, checkMinApp: checkMinApp);
+  } on JsonUnsupportedObjectError {
+    return const PackParse(issues: [PackIssue('wrong_type', '', 'Use a JSON value with quoted object keys.')]);
   } catch (_) {
     return const PackParse(issues: [PackIssue('bad_json', '', 'This plugin could not be read as JSON.')]);
   }

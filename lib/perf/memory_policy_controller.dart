@@ -134,29 +134,20 @@ class MemoryPolicyController {
   /// True whenever forced low-memory mode or automatic saving/critical mode is active.
   ValueListenable<bool> get constrained => _constrained;
 
-  int get decodedBytes => switch (_tier.value) {
-    MemoryTier.normal => _config.normalDecodedBytes,
-    MemoryTier.saving => _config.savingDecodedBytes,
-    MemoryTier.critical => _config.criticalDecodedBytes,
-  };
+  core.PictureBudget? _budget;
+  core.PictureBudget get budget => _budget ??= core.pictureBudget((
+    normal: (decoded: _config.normalDecodedBytes, effects: _config.normalEffectBytes,
+        after: _config.normalHiddenAfter.inMicroseconds, keep: _config.normalHiddenKeepBytes),
+    saving: (decoded: _config.savingDecodedBytes, effects: _config.savingEffectBytes,
+        after: _config.savingHiddenAfter.inMicroseconds, keep: _config.normalHiddenKeepBytes),
+    critical: (decoded: _config.criticalDecodedBytes, effects: _config.criticalEffectBytes,
+        after: _config.criticalHiddenAfter.inMicroseconds, keep: _config.criticalHiddenKeepBytes),
+  ), tier.index);
 
-  int get effectBytes => switch (_tier.value) {
-    MemoryTier.normal => _config.normalEffectBytes,
-    MemoryTier.saving => _config.savingEffectBytes,
-    MemoryTier.critical => _config.criticalEffectBytes,
-  };
-
-  Duration get hiddenAfter => switch (_tier.value) {
-    MemoryTier.normal => _config.normalHiddenAfter,
-    MemoryTier.saving => _config.savingHiddenAfter,
-    MemoryTier.critical => _config.criticalHiddenAfter,
-  };
-
-  int get hiddenKeepBytes => switch (_tier.value) {
-    MemoryTier.normal => _config.normalHiddenKeepBytes,
-    MemoryTier.saving => _config.normalHiddenKeepBytes,
-    MemoryTier.critical => _config.criticalHiddenKeepBytes,
-  };
+  int get decodedBytes => budget.decoded;
+  int get effectBytes => budget.effects;
+  Duration get hiddenAfter => Duration(microseconds: budget.after);
+  int get hiddenKeepBytes => budget.keep;
 
   /// Feeds a system RAM snapshot and returns whether the active [tier] changed.
   bool recordSample(MemorySample sample) => _apply(_read(bytes: sample.availableBytes));
@@ -190,6 +181,7 @@ class MemoryPolicyController {
   bool _setTier(MemoryTier next) {
     final clamped = _forcedLowMemory && next == MemoryTier.normal ? MemoryTier.saving : next;
     final changed = _tier.value != clamped;
+    _budget = null;
     _tier.value = clamped;
     _constrained.value = _forcedLowMemory || clamped != MemoryTier.normal;
     return changed;

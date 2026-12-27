@@ -624,6 +624,8 @@ void main() {
     expect(bridge.residentForTest, contains(1));
     expect(bridge.residentForTest, isNot(contains(2)));
     MemoryPolicy.recordPressure();
+    // The memory listener asks the running core to trim in its next turn.
+    await until(() => bridge.residentForTest.length == LinkCalls.ahead, what: 'pressure did not evict the oldest rows');
     expect(bridge.residentForTest, hasLength(LinkCalls.ahead));
     expect(bridge.residentForTest, contains(1));
     await phone.leaveLocal();
@@ -631,6 +633,7 @@ void main() {
     await Future.wait([for (var id = 1; id <= count; id++)
       Sms.instance.messages(id, localOnly: true).then((rows) => expect(rows, hasLength(id)))]);
     expect(phone.askedMessages, hasLength(requests));
+    await until(() => bridge.residentForTest.length == LinkCalls.ahead, what: 'completed reads remained pinned');
     expect(bridge.residentForTest, hasLength(LinkCalls.ahead));
     expect(bridge.residentForTest, contains(1));
     expect((await bridge.cache.size()).conversations, count);
@@ -1145,7 +1148,7 @@ void main() {
     expect(relay.channelCount, 0, reason: 'late dial reopened the relay channel');
     RelaySocket.dial = null;
 
-    // Part 2: phone unpairs while a slow save holds the store queue; a new pairing completes before the stale clear runs.
+    // Part 2: phone unpairs while a slow save holds the store queue; a new pairing supersedes it before the stale clear runs.
     final second = mac(store);
     await pair(second, 'local');
     final oldId = second.phone!.id;
@@ -1158,6 +1161,7 @@ void main() {
         await releaseSave.future;
       }
     };
+    final clearsBefore = store.clears;
     final modeChange = second.setMode('local');
     await saveStarted.future;
 
@@ -1171,13 +1175,18 @@ void main() {
     await until(() => nextAttempt.phase == 'code', what: 're-pairing never met');
     second.confirmPairing();
     phone.confirm();
-    await until(() => nextAttempt.phase == 'done' && second.phone != null && second.phone!.id != oldId, what: 'new pairing never finished');
+    // The core only reports a completed pairing after its durable write.
+    // Both confirmations must stage the new generation while the old save
+    // still holds the queue. Then unblock the writes and require completion.
+    await until(() => second.phone != null && second.phone!.id != oldId, what: 'new pairing was never staged');
     final newId = second.phone!.id;
-    second.pairingShown();
-
-    // Release the old slow save: the stale clear must NOT delete the new pairing.
+    expect(nextAttempt.phase, isNot('done'));
+    expect(store.kept?.id, oldId);
     releaseSave.complete();
     await modeChange;
+    await until(() => nextAttempt.phase == 'done' && second.phone?.id == newId, what: 'new pairing never finished');
+    second.pairingShown();
+    expect(store.clears, clearsBefore, reason: 'a stale forget cleared an unrelated generation');
     await until(() => store.kept?.id == newId, what: 'new pairing was lost or deleted by stale clear');
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(second.phone?.id, newId);
@@ -1228,6 +1237,7 @@ bool _same(List<int> a, List<int> b) => a.length == b.length && Iterable<int>.ge
 class _ControllableStore implements LinkStore {
   PairedPhone? kept;
   bool failClear = false;
+  int clears = 0;
   Future<void> Function()? onSave;
 
   @override
@@ -1241,6 +1251,7 @@ class _ControllableStore implements LinkStore {
 
   @override
   Future<void> clear() async {
+    clears++;
     if (failClear) throw StateError('clear failed');
     kept = null;
   }

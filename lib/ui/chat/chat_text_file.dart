@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
 import '../../account/account.dart' show Account;
@@ -25,28 +25,12 @@ enum ChatTextKind {
   code;
 
   static ChatTextKind? of(String name, [String mime = '']) {
-    final ending = FileKind.endingOf(name);
-    final type = mime.split(';').first.trim().toLowerCase();
-    if (const {'md', 'markdown', 'mdown', 'mkd'}.contains(ending) ||
-        type == 'text/markdown' ||
-        type == 'text/x-markdown') {
-      return markdown;
-    }
-    if (const {'csv', 'tsv'}.contains(ending) || type == 'application/json') return code;
-    // Preserve the contact and calendar actions for structured text attachments.
-    if (const {'vcf', 'ics'}.contains(ending) ||
-        type.contains('vcard') ||
-        type.contains('calendar') ||
-        type == 'text/directory') {
-      return null;
-    }
-    return switch (FileKind.of(name, type)) {
-      FileKind.text => text,
-      FileKind.code => code,
-      _ => null,
-    };
+    final kind = core.filesTextKind(name, mime);
+    return kind == null ? null : values[kind];
   }
 }
+
+final _limits = core.filesTextLimits();
 
 /// Read a bounded portion, preferring a paragraph or line break. A long
 /// unbroken line may span pages, but a UTF-8 character must never do so.
@@ -55,6 +39,7 @@ Future<({String text, int? next})> readChatText(
   required int start,
   required int limit,
   bool held = false,
+  bool preview = false,
 }) async {
   final Uint8List bytes;
   if (held) {
@@ -70,24 +55,9 @@ Future<({String text, int? next})> readChatText(
       await file.close();
     }
   }
-  if (bytes.contains(0)) throw const FormatException();
-  if (bytes.length <= limit) return (text: utf8.decode(bytes), next: null);
-  var end = limit;
-  while (end > 0 && bytes[end] & 0xc0 == 0x80) {
-    end--;
-  }
-  if (end == 0) throw const FormatException();
-  final line = bytes.lastIndexOf(10, end - 1);
-  if (line > limit ~/ 2) {
-    end = line + 1;
-    for (var i = line; i > limit ~/ 2; i--) {
-      if (bytes[i] == 10 && bytes[i - 1] == 10) {
-        end = i + 1;
-        break;
-      }
-    }
-  }
-  return (text: utf8.decode(Uint8List.sublistView(bytes, 0, end)), next: start + end);
+  final page = core.filesTextPage(bytes: bytes, start: start, limit: limit, preview: preview);
+  if (page == null) throw const FormatException();
+  return page;
 }
 
 class ChatTextFile extends StatefulWidget {
@@ -116,7 +86,7 @@ class ChatTextFile extends StatefulWidget {
   static void forgetPreviews() => _ChatTextFileState._kept = {};
 
   // Opening a chat must not start a large or unbounded download.
-  bool get _canPreview => local != null || onDevice || (size > 0 && size <= 256 * 1024);
+  bool get _canPreview => core.filesTextAuto(local: local != null, onDevice: onDevice, size: size);
 
   @override
   State<ChatTextFile> createState() => _ChatTextFileState();
@@ -127,7 +97,6 @@ class _ChatTextFileState extends State<ChatTextFile> {
   /// chat moves (as a link's card has, Embeds.now). Each is kept under its row's own key, which says whose file it is
   /// and which one, with its name and size, so two files of one name never share one. In memory alone, and for one
   /// account at a time.
-  static const _mostKept = 64;
   static Map<(Key, String, int), String> _kept = {};
   static String? _keptFor;
 
@@ -196,8 +165,8 @@ class _ChatTextFileState extends State<ChatTextFile> {
     if (path == null || !mounted) return null;
     String text;
     try {
-      final page = await readChatText(path, start: 0, limit: 4096, held: widget.held);
-      text = page.text.split('\n').take(16).join('\n').trimRight();
+      final page = await readChatText(path, start: 0, limit: _limits.preview, held: widget.held, preview: true);
+      text = page.text;
     } on FormatException {
       // Not text, whatever its name says: nothing to show, now or the next time.
       text = '';
@@ -205,7 +174,7 @@ class _ChatTextFileState extends State<ChatTextFile> {
     // Only the newest read is kept, where the file changed under an older one.
     if (id != null && read == _reads) {
       kept[id] = text;
-      if (kept.length > _mostKept) kept.remove(kept.keys.first);
+      if (kept.length > _limits.most) kept.remove(kept.keys.first);
     }
     return text;
   }
@@ -368,7 +337,7 @@ class _ChatTextPageState extends State<_ChatTextPage> {
     if (_loading || _next == null) return;
     _loading = true;
     try {
-      final page = await readChatText(widget.path, start: _next!, limit: 64 * 1024, held: widget.file.held);
+      final page = await readChatText(widget.path, start: _next!, limit: _limits.page, held: widget.file.held);
       _parts.add(page.text);
       _next = page.next;
     } catch (_) {

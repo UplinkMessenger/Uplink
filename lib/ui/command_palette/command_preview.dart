@@ -68,10 +68,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   /// Whether more of the chats that the core has not are gone through.
   bool _deep = false;
-  String get _plain => _panel != null ? _base : _read?.text ?? _original;
+  String get _plain => _inputState.plain;
   Set<core.SearchFilter> get _chosen => {..._active, ...?_read?.filters};
-  bool get _advanced => _scope?.results == null && (_kind == _Kind.all || _kind == _Kind.messages || _kind == _Kind.files);
-  bool get _choosing => _panel != null || _read?.pending != null;
+  bool get _advanced => _inputState.advanced;
+  bool get _choosing => _inputState.choosing;
   core.SearchSpec get _spec => (text: _plain, filters: _chosen.toList(), kind: _kind, deep: _deep, scope: _scope?.id);
 
   final _opener = FocusManager.instance.primaryFocus;
@@ -92,23 +92,28 @@ class _CommandPreviewState extends State<_CommandPreview> {
     (:final hit) when hit?.id != _selected?.id || hit?.title != _selected?.title => null,
     _ => _selected,
   };
-  String get _query => _choosing ? '' : _plain;
-  String get _original {
-    final text = _text.text.trim();
-    if (_scope?.results == null) return text.replaceFirst(RegExp(r'^[@#>]\s*'), '');
-    return _kind == _Kind.people ? text.replaceFirst(RegExp(r'^@\s*'), '') : text;
+  /// Rendering reads the same parsed text for each row.
+  core.PaletteTyped? _lastInput;
+  late core.PaletteInput _parsed;
+  core.PaletteInput get _inputState {
+    final core.PaletteTyped input = (
+      text: _text.text, kind: _filter, scoped: _scope != null, local: _scope?.results != null,
+      panel: _panel != null, pending: _read?.pending != null,
+      filters: _active.isNotEmpty || (_read?.filters.isNotEmpty ?? false),
+      collection: _collection != null, plain: _panel != null ? _base : _read?.text,
+    );
+    if (_lastInput != input) {
+      _parsed = core.paletteInput(input);
+      _lastInput = input;
+    }
+    return _parsed;
   }
 
-  _Kind? get _prefix => _panel != null || _scope?.results != null
-      ? null
-      : switch (_text.text.trimLeft().characters.firstOrNull) {
-          '@' => _Kind.people,
-          '#' => _Kind.spaces,
-          '>' => _Kind.actions,
-          _ => null,
-        };
-  _Kind get _kind => _prefix ?? _filter;
-  bool get _home => !_choosing && _collection == null && _chosen.isEmpty && _kind == _Kind.all && _scope == null && _query.isEmpty;
+  String get _query => _inputState.query;
+  String get _original => _inputState.original;
+  _Kind? get _prefix => _inputState.prefix;
+  _Kind get _kind => _inputState.kind;
+  bool get _home => _inputState.home;
 
   @override
   void initState() {
@@ -165,7 +170,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   void _sourceChanged() {
     if (_reload?.isActive ?? false) return;
-    _reload = Timer(const Duration(milliseconds: 300), () {
+    _reload = Timer(Duration(milliseconds: core.paletteReloadDelay()), () {
       if (!mounted || _scope?.results != null) return;
       _index = _tasks.index;
       if (_scope case final scope?) {
@@ -192,20 +197,20 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   void _run(_Hit? hit) {
-    if (_ranking || hit == null || !hit.enabled) return;
-    // Blocked, hidden or signed out of a moment ago, before the news of that has been read.
-    if (hit.parent case final place? when !_index.isThere(place) || (place.row.conversation?.blocked ?? false)) return;
-    if (_searches.profile != _tasks._profile) return;
-    if (hit.id.startsWith('quick:')) {
-      hit.row.run();
-      return;
+    if (hit == null) return;
+    final place = hit.parent;
+    switch (core.paletteRun(
+      id: hit.id, ranking: _ranking, enabled: hit.enabled, present: place == null || _index.isThere(place),
+      blocked: place?.row.conversation?.blocked ?? false, same: _searches.profile == _tasks._profile,
+    )) {
+      case 'run':
+        hit.row.run();
+      case 'reset':
+        _reset();
+      case 'close':
+        _close();
+        hit.row.run();
     }
-    if (hit.id == 'key:search') {
-      _reset();
-      return;
-    }
-    if (hit.id != 'do:search-current') _close();
-    hit.row.run();
   }
 
   /// Shows what there is for what is typed and chosen: of the app's own rows at once, and else as soon as the core answers.
@@ -226,13 +231,13 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   void _answered() {
-    final answer = _searches.found.value, isNew = answer?.ask == _asked?.number;
-    // Until the newer question is answered, what is gone meanwhile is taken from the answer to the last.
-    if (answer == null || _asked == null || !isNew && answer.ask != _told?.number) return;
-    final keep = !isNew || !_ranking;
+    final answer = _searches.found.value;
+    if (answer == null) return;
+    final plan = core.paletteAnswer(asked: _asked?.number, told: _told?.number, received: answer.ask, ranking: _ranking);
+    if (plan == null) return;
     setState(() {
       _answer = answer;
-      if (isNew) {
+      if (plan.newest) {
         final ask = (_told = _asked)!.ask;
         _ranking = false;
         if (_panel == null) {
@@ -241,7 +246,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
         }
       }
       _total = answer.total;
-      _place(_results(answer, _told!.rows), keep: keep);
+      _place(_results(answer, _told!.rows), keep: plan.keep);
     });
     if (!_submitted || _ranking) return;
     _submitted = false;
@@ -262,14 +267,17 @@ class _CommandPreviewState extends State<_CommandPreview> {
   void _place(List<_Hit> hits, {required bool keep}) {
     final was = _selected, kept = keep && !_provisional ? was?.id : null;
     _hits = hits;
-    _windowed = _answer != null && _kind == _Kind.messages && !_choosing && hits.length > 16;
-    final visible = _hits.map((hit) => hit.id).toSet();
+    final ids = [for (final hit in hits) hit.id];
+    final position = core.palettePosition(
+      ids: ids, enabled: [for (final hit in hits) hit.enabled], keep: kept,
+      searching: _searching, answer: _answer != null, kind: _kind, choosing: _choosing,
+    );
+    _windowed = position.windowed;
+    _cursor = position.cursor;
+    _provisional = position.provisional;
+    final visible = ids.toSet();
     _keys.removeWhere((id, _) => !visible.contains(id));
     widget.owner._rows = {for (final hit in _hits) hit.id: hit.row};
-    _cursor = kept == null ? -1 : _hits.indexWhere((h) => h.id == kept && h.enabled);
-    // Not everything is here at first. The automatic first choice follows the top result until it is.
-    _provisional = _cursor < 0 && _searching;
-    if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
     if (!keep) {
       _shown = null;
     } else if (_shown == null) {
@@ -291,12 +299,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
       _scope = null;
       _filter = _Kind.all;
     }
-    if (!_original.contains(':')) _read = null;
+    if (_inputState.clearRead) _read = null;
     _redraw();
-    widget.owner._typed(
-      _query,
-      contacts: !_choosing && _chosen.isEmpty && _collection == null && _scope == null && (_kind == _Kind.all || _kind == _Kind.people),
-    );
+    widget.owner._typed(_query, contacts: _inputState.contacts);
   }
 
   void _filterBy(_Kind kind) {
@@ -345,15 +350,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       ..addAll(restore?.filters ?? const []);
     _setText(restore?.text ?? '');
     _scope = hit;
-    _filterBy(
-      restore != null
-          ? restore.kind
-          : hit.results != null
-          ? hit.kind
-          : hit.row.channel?.kind == SpaceKind.files
-          ? _Kind.files
-          : _Kind.messages,
-    );
+    _filterBy(core.paletteScopeKind(saved: restore?.kind, local: hit.results == null ? null : hit.kind, files: hit.row.channel?.kind == SpaceKind.files));
   }
 
   /// The person chooses row [i]: one drawn before the rows were made again may be there no more.
@@ -367,24 +364,20 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   void _move(int delta, {bool edge = false}) {
     if (_ranking) return;
-    int next = edge ? (delta > 0 ? -1 : 0) : _cursor;
-    for (var count = 0; count < _hits.length; count++) {
-      next = (next + delta) % _hits.length;
-      if (!_hits[next].enabled) continue;
-      final wrapped = delta > 0 ? next < _cursor : next > _cursor;
-      _choose(next);
-      final target = _keys[_hits[next].id]?.currentContext;
-      if (target == null && _windowed) {
-        _revealMessage(next);
-      } else if (target != null) {
-        if (edge || wrapped) {
-          Scrollable.ensureVisible(target, alignment: next == 0 ? 0 : 1);
-        } else {
-          Scrollable.ensureVisible(target, alignmentPolicy: delta > 0
-            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd : ScrollPositionAlignmentPolicy.keepVisibleAtStart);
-        }
+    final next = core.paletteMove(enabled: [for (final hit in _hits) hit.enabled], cursor: _cursor, delta: delta, edge: edge);
+    if (next == null) return;
+    final wrapped = delta > 0 ? next < _cursor : next > _cursor;
+    _choose(next);
+    final target = _keys[_hits[next].id]?.currentContext;
+    if (target == null && _windowed) {
+      _revealMessage(next);
+    } else if (target != null) {
+      if (edge || wrapped) {
+        Scrollable.ensureVisible(target, alignment: next == 0 ? 0 : 1);
+      } else {
+        Scrollable.ensureVisible(target, alignmentPolicy: delta > 0
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd : ScrollPositionAlignmentPolicy.keepVisibleAtStart);
       }
-      return;
     }
   }
 
@@ -674,8 +667,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsetsDirectional.fromSTEB(15, 0, 15, 12),
       child: Row(children: [
-        for (final k in _Kind.values)
-          if (scope == null ? k != _Kind.plugins || Keys.offered(KeyCommand.plugins) : k == _Kind.messages || k == _Kind.files || k == _Kind.all)
+        for (final k in core.paletteKinds(scope != null, Keys.offered(KeyCommand.plugins)))
             Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: _press(
               k.label, () => _filterBy(k),
               Padding(padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 11),

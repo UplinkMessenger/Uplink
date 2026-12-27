@@ -1,6 +1,5 @@
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show FramePhase, FrameTiming;
 
@@ -101,9 +100,9 @@ class ProfileSession {
   final DateTime Function() _now;
   final DateTime _start;
   final String Function() _screen;
-  int get limitSeconds => benchmark ? 120 : 60;
-  static const beat = Duration(milliseconds: 100);
-  static const trials = 3;
+  int get limitSeconds => core.meterLimit(benchmark);
+  static final beat = Duration(milliseconds: core.meterPolicy().beat);
+  static final trials = core.meterPolicy().trials;
 
   ProfileEnd? _end;
   ProfileEnd? get end => _end;
@@ -142,19 +141,28 @@ class ProfileSession {
   static int? _cpu(Duration? after, Duration? before, int ms) =>
       core.profileCpu(after: after?.inMicroseconds, before: before?.inMicroseconds, ms: ms);
 
-  void frame(FrameTiming frame) {
-    if (!running || _span.length >= 24000) return;
-    final finish = frame.timestampInMicroseconds(FramePhase.rasterFinishWallTime);
-    final at = finish == 0 ? elapsedMs : (finish - _start.microsecondsSinceEpoch) ~/ 1000;
-    if (at < 0 || at > limitSeconds * 1000) return;
-    final ui = frame.buildDuration.inMicroseconds;
-    final paint = frame.rasterDuration.inMicroseconds;
-    _build.add(ui);
-    _raster.add(paint);
-    _span.add(frame.totalSpan.inMicroseconds);
-    if (math.max(ui, paint) * refreshHz > 1000000) {
-      _slow++;
-      _slowFrames.add(at);
+  static core.MeterTiming timing(FrameTiming frame) => (
+    build: frame.buildDuration.inMicroseconds,
+    paint: frame.rasterDuration.inMicroseconds,
+    finish: frame.timestampInMicroseconds(FramePhase.rasterFinishWallTime),
+  );
+
+  void frame(FrameTiming frame) => capture([frame], [timing(frame)]);
+
+  void capture(List<FrameTiming> timings, List<core.MeterTiming> frames) {
+    if (!running) return;
+    final kept = core.meterFrames(
+      frames: frames, count: _span.length, start: _start.microsecondsSinceEpoch,
+      elapsed: elapsedMs, benchmark: benchmark, rate: refreshHz,
+    );
+    for (final row in kept) {
+      _build.add(frames[row.index].build);
+      _raster.add(frames[row.index].paint);
+      _span.add(timings[row.index].totalSpan.inMicroseconds);
+      if (row.lag case final at?) {
+        _slow++;
+        _slowFrames.add(at);
+      }
     }
   }
 
@@ -256,44 +264,22 @@ class ProfileSession {
     if (running) throw StateError('Stop recording before reviewing a profile.');
     final platform = FeedbackReport.thisPlatform;
     final title = benchmark ? 'Summary benchmark' : 'Performance profile';
-    final fields = <String, Object?>{
-      'schema': 1,
-      'test': benchmark ? 'summary-v1' : 'app',
-      'version': FeedbackReport.thisVersion(version),
-      'platform': platform,
-      'build': kReleaseMode
-          ? 'release'
-          : kProfileMode
-          ? 'profile'
-          : 'debug',
-      'cores': PlatformInfo.numberOfProcessors,
-      'durationMs': elapsedMs,
-      'end': _end!.name,
-      'summaryModelAtStart': model?.label ?? 'system',
-      'pacedAtStart': paced,
-      'ollamaAtStart': ollama,
-      'cpuPctOfOneCore': {'mean': averageCpu, 'peak': _peakCpu},
-      'appCpuPctDuringSummaries': _withSummaries,
-      'appCpuPctOutsideSummaries': _withoutSummaries,
-      'rssMiB': {'start': startMiB, 'peak': peakMiB, 'end': _samples.lastOrNull?.memory},
-      'refreshHz': refreshHz,
-      'frames': _span.length,
-      'overBudget': _slow,
-      if (_span.isNotEmpty)
-        'frameMs_p50_p95_p99_max': {'build': _distribution(_build), 'raster': _distribution(_raster), 'span': _distribution(_span)},
-      'timerLag': {'over50ms': _stalls, 'maxMs': _maxLag},
-      'summaryCacheHits': _hits,
-      if (_summaryEvents.isNotEmpty) 'summaryEvents': {for (final e in _summaryEvents.entries) e.key.name: e.value},
-      'summaryBusyMs': _summaryMs,
-      'modelSwitches': _switches,
-      if (_loads.isNotEmpty) 'loads_count_totalMs_maxMs_failed': {for (final e in _loads.entries) e.key.label: e.value.row},
-      if (_atStart != null) 'summaryInProgressAtStart': _atStart!.name,
-      if (_atEnd != null) 'summaryInProgressAtEnd': _atEnd!.name,
-      if (benchmark) 'trialMs': _trials,
-      'work_count_totalMs_maxMs_empty': {for (final e in _tasks.entries) e.key.name: e.value.row},
-    };
-    final text = core.profileReport(fields: jsonEncode(fields), samples: jsonEncode([for (final s in _samples) s.row]), limit: FeedbackReport.textMost);
-    if (text == null) throw const FormatException('Invalid profile');
+    final text = core.meterReport(
+      report: (
+        version: FeedbackReport.thisVersion(version), platform: platform, release: kReleaseMode, profile: kProfileMode,
+        cores: PlatformInfo.numberOfProcessors, benchmark: benchmark, duration: elapsedMs, end: _end!.name,
+        model: model?.label, paced: paced, ollama: ollama, average: averageCpu, peak: _peakCpu,
+        during: _withSummaries, outside: _withoutSummaries, startMemory: startMiB, peakMemory: peakMiB,
+        refresh: refreshHz, over: _slow, build: _build, raster: _raster, span: _span, stalls: _stalls, lag: _maxLag,
+        hits: _hits, events: [for (final e in _summaryEvents.entries) (name: e.key.name, count: e.value)],
+        busy: _summaryMs, switches: _switches, loads: [for (final e in _loads.entries) (name: e.key.label, row: e.value.row)],
+        started: _atStart?.name, finished: _atEnd?.name, trials: _trials,
+        work: [for (final e in _tasks.entries) (name: e.key.name, row: e.value.row)],
+      ),
+      samples: [for (final s in _samples)
+        (at: s.at, area: s.area, cpu: s.cpu, memory: s.memory, lag: s.lag, slow: s.slow, summary: s.summaryMs)],
+      limit: FeedbackReport.textMost,
+    );
     return FeedbackReport(type: FeedbackType.bug, title: title, text: text, platform: platform, version: FeedbackReport.thisVersion(version));
   }
 }

@@ -226,9 +226,10 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     }
     if (!visible) return;
     armTimer?.cancel();
-    armedUntil = clock() + 120000;
+    final duration = Duration(milliseconds: core.dropLifetime(true));
+    armedUntil = clock() + duration.inMilliseconds;
     host.armed = _answer;
-    armTimer = Timer(const Duration(minutes: 2), _disarm);
+    armTimer = Timer(duration, _disarm);
     _refresh();
   }
 
@@ -382,9 +383,8 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     }
   }
 
-  String _filename(String path) => SpaceFile.cleanName(
-    path.split(PlatformInfo.pathSeparator).last.split('/').last,
-  );
+  String _filename(String path) => core.filesUploadName(path: path, windows: PlatformInfo.isWindows, browser: false).name;
+
   Future<Json?> _files(Permit allowed) async {
     // Validate the whole selection before uploading. An invalid later
     // attachment should never leave earlier files on the relay.
@@ -699,17 +699,15 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   }
 
   void _enter() {
-    final parts = coords.text.split(',');
-    final lat = double.tryParse(parts.first.trim());
-    final lon = parts.length == 2 ? double.tryParse(parts.last.trim()) : null;
-    if (lat == null || lon == null || !Pin(lat, lon).valid) {
+    final entered = Pin.entered(coords.text);
+    if (entered == null) {
       setState(
         () => status =
             'Use latitude, longitude. For example, 37.79549, -122.39370.',
       );
       return;
     }
-    _setPoint(Pin(lat, lon));
+    _setPoint(entered);
   }
 
   List<Widget> _pinControls() => [

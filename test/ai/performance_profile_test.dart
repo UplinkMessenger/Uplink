@@ -80,10 +80,15 @@ void main() {
     start();
     final profile = usage.profile!;
     final reply = Completer<String>();
-    LocalAi.debugCalls = (_, _) => reply.future;
+    final entered = Completer<void>();
+    LocalAi.debugCalls = (_, _) {
+      entered.complete();
+      return reply.future;
+    };
     const chat = 'Private name: Private chat contents';
     now = epoch.add(const Duration(milliseconds: 200));
     final pending = LocalAi.instance.summarize(chat, task: ProfileTask.unread);
+    await entered.future; // CPU accounting starts when the core dispatches the request.
     device.spent = const Duration(milliseconds: 1800);
     now = epoch.add(const Duration(seconds: 1));
     profile.tick();
@@ -282,6 +287,7 @@ void main() {
       expect(starts, [(ProfileTask.dashboard, 0), (ProfileTask.prefetch, 18)]);
       time.elapse(const Duration(seconds: 6));
       submit(ProfileTask.manual);
+      time.flushMicrotasks(); // Dispatch the core turn without advancing time.
       expect(starts.last, (ProfileTask.manual, 25));
       time.elapse(const Duration(seconds: 6));
       expect(time.nonPeriodicTimerCount, 0);

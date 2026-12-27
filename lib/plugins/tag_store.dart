@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../sms.dart';
 import 'plugin.dart';
@@ -96,8 +97,8 @@ class TagStore extends ChangeNotifier {
     var changed = false;
     while (_waiting.isNotEmpty) {
       // A slice between frames always does one, so it ends however slow a classifier is.
-      if (done >= (now ? atOnce : 1) && clock.elapsed >= slice) break;
-      final width = now && done < atOnce ? (atOnce - done).clamp(1, 16) : 1;
+      final width = core.pluginTagBatch(now: now, done: done, initial: atOnce, elapsed: clock.elapsedMicroseconds, slice: slice.inMicroseconds);
+      if (width == 0) break;
       final batch = _waiting.entries.take(width).toList();
       final answers = registry.classifyMany([for (final item in batch) item.value.facts], store);
       for (final (i, item) in batch.indexed) {

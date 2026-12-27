@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
@@ -27,10 +28,6 @@ abstract final class SummaryLanguage {
 
   static void _refresh() {
     final selected = _app?.choice(key, original);
-    _target.value = switch (selected) {
-      appLanguage => Words.instance.language,
-      final String tag when Words.languages.containsKey(tag) => tag,
-      _ => '',
-    };
+    _target.value = core.recapLanguage(selected: selected ?? original, app: Words.instance.language, available: Words.languages.keys.toList());
   }
 }

@@ -1,20 +1,15 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
-import 'package:uplink_crypto/aside.dart';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/file_seal.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../app_core.dart';
-import 'file_sink.dart' show heldType;
 import 'files_api.dart';
 import 'files_model.dart';
-import 'file_digest.dart' show shaOfFile;
 import 'received_file.dart' show markFromInternet;
 
 /// The sealed bytes [start] to [end] (inclusive) of a file's blob on the relay, as they come: FilesApi.read in the app.
@@ -98,7 +93,9 @@ class FileStream implements StreamedMedia {
   // A chunk's plain size and how many the file has; then where the chunks opened so far are kept, and the index
   // that says which slot each is in.
   int get _chunk => file.chunk;
-  int get _count => FileSeal.chunks(file.size, chunkSize: _chunk);
+  late final _shape = core.streamShape(file.size, _chunk)!;
+  int get _count => _shape.chunks;
+  int _length(int i) => core.streamBytes(size: file.size, chunk: _chunk, index: i)!;
   String get dataPath => '${cacheDir.path}/${file.id}.stream';
   String get indexPath => '${cacheDir.path}/${file.id}.chunks';
 
@@ -131,7 +128,7 @@ class FileStream implements StreamedMedia {
     _generation++;
     _cancelAll();
     final data = File(dataPath), index = File(indexPath);
-    final present = _whole == null && index.existsSync() && data.existsSync() && index.lengthSync() == _count * 4;
+    final present = _whole == null && index.existsSync() && data.existsSync() && index.lengthSync() == _shape.indexSize;
     _begun = running.streamBegin(
       handle: _handle,
       size: file.size,
@@ -170,7 +167,6 @@ class FileStream implements StreamedMedia {
 
   /// Small bounded in-memory chunk LRU cache (LRU at front, MRU at back) so immediate reads after a fetch avoid
   /// a redundant locked disk re-read.
-  static const int _maxRamChunks = 8;
   final LinkedHashMap<int, Uint8List> _ramCache = LinkedHashMap<int, Uint8List>();
   int? _cursor;
 
@@ -217,7 +213,6 @@ class FileStream implements StreamedMedia {
   Future<void> _load() => _loaded ??= _loadNow();
 
   Future<void> _loadNow() async {
-    final n = _count;
     if (File(assembledPath).existsSync()) {
       await _useWhole(assembledPath);
       return;
@@ -238,10 +233,10 @@ class FileStream implements StreamedMedia {
     }
     _data = await data.open(mode: FileMode.append);
     _index = await index.open(mode: FileMode.append);
-    if (await _index!.length() != n * 4) {
+    if (await _index!.length() != _shape.indexSize) {
       await _index!.truncate(0);
       await _index!.setPosition(0);
-      await _index!.writeFrom(Uint8List(n * 4)..fillRange(0, n * 4, 0xff));
+      await _index!.writeFrom(Uint8List(_shape.indexSize)..fillRange(0, _shape.indexSize, 0xff));
     }
     // Touched, so the oldest kept streams go first, and others' kept beyond the bound go now.
     try {
@@ -291,33 +286,16 @@ class FileStream implements StreamedMedia {
     return bytes;
   }
 
-  void _ramPut(int i, Uint8List bytes) {
-    _ramCache.remove(i);
-    _ramCache[i] = bytes;
-    while (_ramCache.length > _maxRamChunks) {
-      _ramCache.remove(_ramCache.keys.first);
+  void _cacheRun(int first, int last, Uint8List plain, {bool direct = false}) {
+    final plan = core.streamCache(held: _ramCache.keys.toList(), cursor: direct ? null : _cursor, first: first, last: last);
+    for (final k in plan.discard) {
+      _ramCache.remove(k);
     }
-  }
-
-  void _cacheRun(int first, int last, Uint8List plain) {
-    final count = last - first + 1;
-    final cursor = _cursor;
-    var cacheStart = first;
-    var budget = _maxRamChunks;
-    if (cursor != null) {
-      if (first > cursor + _maxRamChunks) {
-        budget = _maxRamChunks - _ramCache.length;
-        if (budget <= 0) return;
-      } else if (cursor > first && cursor <= last) {
-        cacheStart = cursor;
-      }
-    }
-    final cacheEnd = math.min(last, cacheStart + budget - 1);
-    for (var k = cacheEnd; k >= cacheStart; k--) {
+    for (final k in plan.insert) {
       final offset = (k - first) * _chunk;
-      final len = FileSeal.plainLength(k, file.size, chunkSize: _chunk);
-      final bytes = count == 1 ? plain : plain.sublist(offset, offset + len);
-      _ramPut(k, bytes);
+      final len = _length(k);
+      _ramCache.remove(k);
+      _ramCache[k] = first == last ? plain : plain.sublist(offset, offset + len);
     }
   }
 
@@ -343,12 +321,12 @@ class FileStream implements StreamedMedia {
       if (slot < 0) throw FilesError(-2, 'A kept part of the file is short.');
       diskReads++;
       await raf.setPosition(slot * _chunk);
-      final want = FileSeal.plainLength(i, file.size, chunkSize: _chunk);
+      final want = _length(i);
       final read = await raf.read(want);
       if (read.length != want) throw FilesError(-2, 'A kept part of the file is short.');
       return read;
     });
-    _ramPut(i, bytes);
+    _cacheRun(i, i, bytes, direct: true);
     return bytes;
   }
 
@@ -449,10 +427,9 @@ class FileStream implements StreamedMedia {
   Future<void> _fetchRun(_InFlightRun run) async {
     final first = run.first, last = run.last;
     final start = run.fetch.start, end = run.fetch.end;
-    final wantBytes = end - start + 1;
+    final wantBytes = run.fetch.length;
     Uint8List? sealed;
-    // A connection that drops is tried again twice; a refusal, cancellation, or a chunk that doesn't open is not.
-    for (var tries = 0;; tries++) {
+    while (true) {
       if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
       final int pause;
       try {
@@ -481,20 +458,14 @@ class FileStream implements StreamedMedia {
         sealed = await _readStream(stream, wantBytes, run);
         if (sealed.length != wantBytes) throw FilesError(0, 'The file came down short.');
         break;
-      } on FilesError catch (e) {
-        if (run.cancelled) rethrow;
-        final wait = core.streamRetry(tries, e.offline && !_stopped);
-        if (wait == null) {
-          _fail(e.message);
-          rethrow;
-        }
-        pause = wait;
       } catch (e) {
-        if (run.cancelled) throw FilesError(-1, 'Stopped.');
-        final wait = core.streamRetry(tries, !_stopped);
+        if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
+        final error = e is FilesError ? e : FilesError(0, '$e');
+        final wait = await _seat.running.streamRetry(handle: _handle, number: run.fetch.number, status: error.status);
+        if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
         if (wait == null) {
-          _fail('$e');
-          throw FilesError(0, '$e');
+          _fail(error.message);
+          throw error;
         }
         pause = wait;
       }
@@ -518,12 +489,12 @@ class FileStream implements StreamedMedia {
         // A crash before the index write leaves unreferenced data, never a slot pointing at missing bytes.
         await raf.setPosition(plan.offset);
         await raf.writeFrom(plain, plan.from, plan.from + plan.length);
-        await index.setPosition(plan.first * 4);
+        await index.setPosition(plan.indexOffset);
         await index.writeFrom(plan.words);
         diskWriteBatches++;
         final view = await _seat.running.streamStored(_handle, plan.slot);
         if (view == null) throw FilesError(-1, 'Stopped.');
-        for (var k = 0; k < plan.words.length ~/ 4; k++) {
+        for (var k = 0; k < plan.count; k++) {
           _slots![plan.first + k] = plan.slot + k;
         }
         _progress = view;
@@ -569,19 +540,17 @@ class FileStream implements StreamedMedia {
         final out = File('$assembledPath.assembling');
         await out.parent.create(recursive: true);
         try {
-          if (inOrder) {
-            // Watched straight through: the chunks are already in order, the file is the data file cut to size.
-            final raf = await File(dataPath).open(mode: FileMode.append);
-            await raf.truncate(file.size);
-            await raf.close();
-            await File(dataPath).rename(out.path);
-          } else {
-            await _inOrderAside(dataPath, out.path, slots, file.size, _chunk);
-            _deleteQuietly(dataPath);
-          }
-          if (file.sha.isNotEmpty) {
-            final sha = await shaOfFile(out.path);
-            if (sha != file.sha) throw FilesError(-2, 'The file came down different from what was added.');
+          final result = await core.streamAssemble(
+            path: dataPath, destination: out.path, slots: inOrder ? null : slots.buffer.asUint8List(),
+            size: file.size, chunk: _chunk, sha: file.sha,
+          );
+          switch (result) {
+            case core.StreamAssembly.short:
+              throw FilesError(-2, 'A kept part of the file is short.');
+            case core.StreamAssembly.different:
+              throw FilesError(-2, 'The file came down different from what was added.');
+            case core.StreamAssembly.ready:
+              _deleteQuietly(dataPath);
           }
           await out.rename(assembledPath);
           _deleteQuietly(indexPath);
@@ -599,7 +568,7 @@ class FileStream implements StreamedMedia {
           await _resume();
           _data = await File(dataPath).open(mode: FileMode.append);
           _index = await File(indexPath).open(mode: FileMode.append);
-          await _index!.writeFrom(Uint8List(slots.length * 4)..fillRange(0, slots.length * 4, 0xff));
+          await _index!.writeFrom(Uint8List(_shape.indexSize)..fillRange(0, _shape.indexSize, 0xff));
           _assembling = null;
           rethrow;
         }
@@ -613,9 +582,9 @@ class FileStream implements StreamedMedia {
     try {
       await _load();
       progress(haveBytes, file.size);
-      for (var i = 0; i < _count; i++) {
-        if (_whole != null) break;
-        if (_here(i)) continue;
+      while (true) {
+        final i = _progress?.missing;
+        if (i == null) break;
         _readAhead(i);
         await _ensure(i, upTo: _count - 1);
         progress(haveBytes, file.size);
@@ -643,24 +612,13 @@ class FileStream implements StreamedMedia {
       server.listen((r) => unawaited(_serve(r)), onError: (_) {});
     }
     // The file's own name after the token, so a player that looks at the ending (libmpv, ExoPlayer) sees .mkv or .mp4.
-    final name = Uri.encodeComponent(file.name.isEmpty ? 'file' : file.name.replaceAll(RegExp(r'[/\\]'), '_'));
+    final name = Uri.encodeComponent(core.streamName(file.name));
     return 'http://127.0.0.1:${server.port}/$_token/$name';
   }
 
   /// The port being served on, for a test.
   @visibleForTesting
   int? get port => _server?.port;
-
-  /// Whether [a] is [b], taking the same time wherever they differ, so the token can't be found a letter at a time
-  /// by timing the answers.
-  static bool _same(String a, String b) {
-    if (a.length != b.length) return false;
-    var d = 0;
-    for (var i = 0; i < a.length; i++) {
-      d |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
-    }
-    return d == 0;
-  }
 
   /// `bytes=a-b`, `bytes=a-` or `bytes=-n` of a file of [size]: the first and last byte, or null where it can't be met.
   /// More than one range asked for is answered with the first.
@@ -676,52 +634,30 @@ class FileStream implements StreamedMedia {
     final res = r.response;
     var started = false;
     try {
-      final segments = r.uri.pathSegments;
-      final token = _token;
-      if (token == null || segments.isEmpty || !_same(segments.first, token)) {
-        res.statusCode = HttpStatus.notFound;
-        await res.close();
-        return;
+      final reply = core.streamReply(
+        token: _token, supplied: r.uri.pathSegments.firstOrNull, method: r.method,
+        header: r.headers[HttpHeaders.rangeHeader]?.join(','), mime: file.mime, size: file.size, chunk: _chunk,
+      );
+      if (reply.allow case final allow?) res.headers.set(HttpHeaders.allowHeader, allow);
+      if (reply.mime case final mime?) {
+        res.headers
+          ..set(HttpHeaders.acceptRangesHeader, 'bytes')
+          ..set(HttpHeaders.contentTypeHeader, mime)
+          ..set(HttpHeaders.cacheControlHeader, 'no-store');
       }
-      if (r.method != 'GET' && r.method != 'HEAD') {
-        res.statusCode = HttpStatus.methodNotAllowed;
-        res.headers.set(HttpHeaders.allowHeader, 'GET, HEAD');
-        await res.close();
-        return;
-      }
-      final size = file.size;
-      res.headers
-        ..set(HttpHeaders.acceptRangesHeader, 'bytes')
-        ..set(HttpHeaders.contentTypeHeader, heldType(file.mime))
-        ..set(HttpHeaders.cacheControlHeader, 'no-store');
-      var start = 0, end = size - 1;
-      final range = r.headers.value(HttpHeaders.rangeHeader);
-      final partial = range != null;
-      if (partial) {
-        final asked = rangeOf(range, size);
-        if (asked == null) {
-          res.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-          res.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$size');
-          res.contentLength = 0;
-          await res.close();
-          return;
-        }
-        (start, end) = asked;
-      }
-      final length = size == 0 ? 0 : end - start + 1;
       void head() {
-        res.statusCode = partial ? HttpStatus.partialContent : HttpStatus.ok;
-        res.contentLength = length;
-        if (partial) res.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/$size');
+        res.statusCode = reply.status;
+        if (reply.length case final length?) res.contentLength = length;
+        if (reply.range case final range?) res.headers.set(HttpHeaders.contentRangeHeader, range);
       }
 
-      if (r.method == 'HEAD' || length == 0) {
+      final body = reply.body;
+      if (body == null) {
         head();
         await res.close();
         return;
       }
-      var i = start ~/ _chunk;
-      final lastChunk = end ~/ _chunk;
+      var i = body.first;
       await _cancelStaleReadAhead(i);
       // The first chunk before anything is said: one that can't be had is an error status, not a body cut short.
       // A seek waits for one authenticated chunk. Subsequent reads
@@ -729,20 +665,16 @@ class FileStream implements StreamedMedia {
       var plain = await _chunkAt(i, upTo: i);
       // A short probe after a distant seek should not fetch the
       // entire speculative window. Grow it once the player continues.
-      _readAhead(i + 1, probe: start);
+      _readAhead(i + 1, probe: body.start);
       head();
       started = true;
-      var at = start;
       while (true) {
-        final from = at - i * _chunk;
-        final take = math.min(plain.length - from, end - at + 1);
-        res.add(Uint8List.sublistView(plain, from, from + take));
-        at += take;
-        if (at > end) break;
+        res.add(Uint8List.sublistView(plain, i == body.first ? body.from : 0, i == body.last ? body.until : plain.length));
+        if (i == body.last) break;
         // Sent before the next is fetched: a player that has gone (it seeked, and dropped this connection) stops it.
         await res.flush();
         i++;
-        plain = await _chunkAt(i, upTo: lastChunk);
+        plain = await _chunkAt(i, upTo: body.last);
         _readAhead(i + 1);
       }
       await res.close();
@@ -864,26 +796,4 @@ class _InFlightRun {
 /// A notifier the stream can tell from outside it (notifyListeners is for a notifier's own class).
 class _Changes extends ChangeNotifier {
   void tell() => notifyListeners();
-}
-
-// The heavy work on isolates of their own, from functions at the top, so what crosses is the arguments and nothing of
-// the stream (its server and open files can't cross).
-Future<void> _inOrderAside(String from, String to, Int32List slots, int size, int chunk) => runAside(() => _inOrder(from, to, slots, size, chunk));
-
-/// The chunks of the data file at [from], laid in order into [to]: run on an isolate of its own.
-void _inOrder(String from, String to, Int32List slots, int size, int chunk) {
-  final src = File(from).openSync();
-  final out = File(to).openSync(mode: FileMode.write);
-  try {
-    for (var i = 0; i < slots.length; i++) {
-      final len = FileSeal.plainLength(i, size, chunkSize: chunk);
-      src.setPositionSync(slots[i] * chunk);
-      final bytes = src.readSync(len);
-      if (bytes.length != len) throw FilesError(-2, 'A kept part of the file is short.');
-      out.writeFromSync(bytes);
-    }
-  } finally {
-    src.closeSync();
-    out.closeSync();
-  }
 }

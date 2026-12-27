@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'link/crypto.dart';
 
@@ -75,7 +76,7 @@ class DeskCache {
           _dispatchedWrites++;
           try {
             await _worker.write(dir.path, op.name, op.key, op.value, _writes++);
-            if (op.gen == _gen) op.onSaved?.call();
+            if (op.gen == _gen) await op.onSaved?.call();
           } catch (_) {}
           op.complete();
         } else if (op is _ForgetOp) {
@@ -109,7 +110,7 @@ class DeskCache {
 
   /// What is kept under [name], opened and read as JSON on the background isolate; null where there is none, or it
   /// does not open under the key (another pairing's, or damaged).
-  Future<Object?> _read(String name) async {
+  Future<KeptMessages?> _read(String name) async {
     if (_key() == null) return null;
     await settled();
     final key = _key();
@@ -118,7 +119,7 @@ class DeskCache {
     try {
       final result = await _worker.read(dir.path, name, Uint8List.fromList(key));
       if (gen != _gen) return null;
-      return result;
+      return result as KeptMessages?;
     } catch (_) {
       return null;
     }
@@ -126,7 +127,7 @@ class DeskCache {
 
   /// Queues a sealed atomic write for [name], coalescing consecutive pending writes for the same key before
   /// serialization or encryption.
-  Future<void> _write(String name, Object value, {void Function()? onSaved}) {
+  Future<void> _write(String name, Object value, {Future<void> Function()? onSaved}) {
     final rawKey = _key();
     if (rawKey == null) return Future.value();
     final key = Uint8List.fromList(rawKey);
@@ -146,26 +147,22 @@ class DeskCache {
   }
 
   /// The conversations as they were last read, newest first; null where none are kept.
-  Future<List<dynamic>?> conversations() async {
-    final o = await _read('list');
-    return o is Map && o['items'] is List ? o['items'] as List : null;
-  }
+  Future<List<dynamic>?> conversations() async => (await _read('list'))?.items;
 
-  Future<void> saveConversations(List<dynamic> items) => _write('list', {'v': 1, 'items': items});
+  Future<void> saveConversations(List<dynamic> items) => _write('list', (items: items, limit: null, ended: false));
 
-  /// A conversation's messages as they were last read; null where none are kept.
-  Future<KeptMessages?> messages(int thread) async {
-    final o = await _read('t$thread');
-    if (o is! Map || o['items'] is! List) return null;
-    return (items: o['items'] as List, limit: (o['limit'] as num?)?.toInt() ?? (o['items'] as List).length, ended: o['ended'] == true);
-  }
+  Future<KeptMessages?> messages(int thread) => _read('t$thread');
+
+  /// An envelope already produced by the text mirror can go straight to the sealing worker.
+  Future<void> saveRecord(int? thread, String record, {Future<void> Function()? onSaved}) =>
+      _write(thread == null ? 'list' : 't$thread', record, onSaved: onSaved);
 
   /// Keeps a conversation's messages, with how many were asked for ([limit]) and whether the phone has none older
   /// ([ended]).
   /// [onSaved] runs only for the payload actually committed, never a skipped,
   /// superseded or failed write. The returned future still settles in all cases.
   Future<void> saveMessages(int thread, List<dynamic> items, int limit, {bool ended = false, void Function()? onSaved}) =>
-      _write('t$thread', {'v': 1, 'limit': limit, 'ended': ended, 'items': items}, onSaved: onSaved);
+      _write('t$thread', (items: items, limit: limit, ended: ended), onSaved: onSaved == null ? null : () async => onSaved());
 
   /// A conversation that is gone from the phone is gone from here.
   Future<void> forget(int thread) {
@@ -261,7 +258,7 @@ final class _WriteOp extends _CacheOp {
 
   final String name;
   Object value;
-  void Function()? onSaved;
+  Future<void> Function()? onSaved;
   Uint8List key;
 }
 
@@ -440,7 +437,14 @@ void _cacheWorkerMain(SendPort mainPort) {
           final key = msg[4] as Uint8List;
           final value = msg[5];
           final seq = msg[6] as int;
-          final sealed = DeskCrypto.sealAtRest(key, utf8.encode(jsonEncode(value)));
+          final String text;
+          if (value is String) {
+            text = value;
+          } else {
+            final data = value as ({List<dynamic> items, int? limit, bool ended});
+            text = core.pairCacheText(items: jsonEncode(data.items), limit: data.limit, ended: data.ended);
+          }
+          final sealed = DeskCrypto.sealAtRest(key, utf8.encode(text));
           final dir = Directory(dirPath);
           dir.createSync(recursive: true);
           final target = File('$dirPath/$name.bin');
@@ -464,7 +468,8 @@ void _cacheWorkerMain(SendPort mainPort) {
             mainPort.send([id, true, null]);
           } else {
             final clear = DeskCrypto.openAtRest(key, file.readAsBytesSync());
-            final decoded = clear == null ? null : jsonDecode(utf8.decode(clear));
+            final info = clear == null ? null : core.pairCacheInfo(utf8.decode(clear));
+            final KeptMessages? decoded = info == null ? null : (items: jsonDecode(info.items) as List, limit: info.limit, ended: info.ended);
             mainPort.send([id, true, decoded]);
           }
         case 'forget':
@@ -477,9 +482,8 @@ void _cacheWorkerMain(SendPort mainPort) {
           final dirPath = msg[2] as String;
           final dir = Directory(dirPath);
           if (dir.existsSync()) {
-            final owned = RegExp(r'^(list|t-?\d+)\.bin(\.\d+\.tmp)?$');
             for (final entry in dir.listSync(followLinks: false)) {
-              if (entry is File && owned.hasMatch(entry.uri.pathSegments.last)) entry.deleteSync();
+              if (entry is File && core.pairCacheOwned(entry.uri.pathSegments.last)) entry.deleteSync();
             }
             if (dir.listSync(followLinks: false).isEmpty) dir.deleteSync();
           }

@@ -25,7 +25,7 @@ import 'summary_pacer.dart';
 import 'summary_prompt.dart';
 
 class SummarySync extends ChangeNotifier {
-  SummarySync({required this.desktop, required String? Function() account, required Future<bool> Function(Envelope) send})
+  SummarySync({required this.desktop, required String? Function() account, required Future<bool> Function(Envelope) send, this.host})
     : _account = account,
       _send = send;
 
@@ -54,7 +54,7 @@ class SummarySync extends ChangeNotifier {
   // every change, and most say what they said. Room for more than a dashboard's cards and a chat's sections together:
   // with less, going through them in turn would let go of each just before it is asked for.
   static final _keys = <(SummaryKind, String), String>{};
-  static const _mostKeys = 512;
+  static final _mostKeys = core.recapLimits().keys;
   static String? _keysIn;
 
   static String _hash(SummaryKind kind, String lines) {
@@ -67,8 +67,12 @@ class SummarySync extends ChangeNotifier {
   static int debugKeys = 0;
 
   static const _kind = 'summary-batch';
-  static const desktopGrace = Duration(seconds: 10);
+  static final desktopGrace = Duration(milliseconds: core.recapLimits().grace);
   final bool desktop;
+  final AppCore? host;
+
+  /// A barrier for the current account's reads, writes and feed notifications.
+  Future<void> get settled async => await _seat?.running.settled;
   final String? Function() _account;
   final Future<bool> Function(Envelope) _send;
   AppState? _app;
@@ -88,6 +92,7 @@ class SummarySync extends ChangeNotifier {
   SummaryPacer get _pace => pacer ?? SummaryPacer.instance;
 
   bool get _current => _owner == _account();
+  bool get _sameModel => _config?.model == (Qwen.instance.summaryModel?.name ?? 'system');
   bool get sending => desktop && _shared;
   bool get receiving => !desktop && _shared;
   bool get _shared => _current && _owner != null && _config?.shared == true && _config?.summaries == true;
@@ -99,11 +104,13 @@ class SummarySync extends ChangeNotifier {
     stop();
     _app = app;
     SummaryLanguage.bind(app);
-    for (final prefix in ['summary_', 'tldr_summaries_', 'tldr_week_', 'map_summaries_']) {
-      for (final entry in app.withPrefix(prefix).entries) {
-        if (prefix == 'summary_' && int.tryParse(entry.key.substring(prefix.length)) == null) continue;
-        if (entry.value.isNotEmpty) app.keep(entry.key, '');
-      }
+    final names = [
+      for (final prefix in ['summary_', 'tldr_summaries_', 'tldr_week_', 'map_summaries_'])
+        for (final entry in app.withPrefix(prefix).entries)
+          if (entry.value.isNotEmpty) entry.key,
+    ];
+    for (final key in core.recapOldKeys(names)) {
+      app.keep(key, '');
     }
     app.addListener(_refresh);
     Net.instance.addListener(_refresh);
@@ -135,6 +142,7 @@ class SummarySync extends ChangeNotifier {
     unawaited(_feed?.cancel());
     _feed = null;
     if (_own) unawaited(seat.end());
+    if (_requests.isNotEmpty || _active != null) _pace.show(null, 0, false);
     _seat = null;
     _owner = null;
     _config = null;
@@ -182,8 +190,8 @@ class SummarySync extends ChangeNotifier {
     _detach();
     _owner = owner;
     _config = config;
-    _own = app == null || !identical(this, _instance);
-    final seat = _seat = _own ? AppCore(now: () => clock.now()) : AppCore.of(app!);
+    _own = host == null && (app == null || !identical(this, _instance));
+    final seat = _seat = host ?? (_own ? AppCore(now: () => clock.now()) : AppCore.of(app!));
     seat.recaps = this;
     final old = 'summary_inbox_$owner';
     var inbox = owner == null || desktop ? '' : app?.choice(old, '') ?? '';
@@ -207,21 +215,22 @@ class SummarySync extends ChangeNotifier {
           _rows[row.name] = row;
         }
       }
-      _pace.show(_requests.values.firstOrNull?.task, update.queued, _active != null);
+      final task = update.queued == 0 && update.working == null ? null : _requests.values.firstOrNull?.task;
+      _pace.show(task, update.queued, _active != null, waiting: update.waiting);
       if (update.reset || update.rows.isNotEmpty) notifyListeners();
     });
   }
 
   String? byKey(SummaryKind kind, String id) {
     final row = _rows[id];
-    return receiving && row?.received == true && row!.kind == kind.name ? row.answer : null;
+    return _sameModel && receiving && row?.received == true && row!.kind == kind.name ? row.answer : null;
   }
 
   String? lookup(SummaryKind kind, String lines) => byKey(kind, key(kind, lines));
 
   String? cached(SummaryKind kind, String name) {
     final row = _rows[name];
-    return _current && row?.kind == kind.name && !row!.received ? row.answer : null;
+    return _current && _sameModel && row?.kind == kind.name && !row!.received ? row.answer : null;
   }
 
   void save(SummaryKind kind, String name, String? text) {
@@ -260,13 +269,22 @@ class SummarySync extends ChangeNotifier {
     if (wanted?.call() == false) return null;
     _refresh();
     final id = ++_next, session = _session;
-    final request = _Waiting(key(kind, text), task, generate, wanted);
+    final language = SummaryLanguage.code;
+    // A change of producer invalidates the answer, but the original ticket
+    // still has to be settled so callers can advance to the new producer.
+    bool current() => _sameModel && (kind == SummaryKind.actions || SummaryLanguage.code == language) && (wanted?.call() ?? true);
+    final request = _Waiting(key(kind, text), task, generate, current);
     _requests[id] = request;
     try {
-      await _seat!.running.recapWant((session: session, id: id, kind: kind.name, text: text, why: task.name, refresh: refresh));
+      final admission = await _seat!.running.recapWant((session: session, id: id, kind: kind.name, text: text, why: task.name, refresh: refresh));
+      if (admission == null) return null;
+      if (admission.hit) ProfileSession.cacheHit();
+      if (admission.waiting && !request.result.isCompleted) request.wait = ProfileSession.begin(ProfileTask.desktopWait);
       final answer = await request.result.future;
-      return wanted?.call() == false ? null : answer;
+      request.endWait(empty: answer == null);
+      return current() ? answer : null;
     } finally {
+      request.endWait(empty: true);
       _requests.remove(id);
     }
   }
@@ -295,6 +313,9 @@ class SummarySync extends ChangeNotifier {
     if (!current()) return;
     final request = asking.map((e) => e.value).where((e) => e.live).firstOrNull;
     if (request == null) return;
+    for (final item in asking) {
+      item.value.endWait(empty: true);
+    }
     final delay = job.pressed ? null : _pace.cpuDelay?.call();
     if (delay != null) {
       _pace.show(request.task, _requests.length, false, waiting: true);
@@ -335,5 +356,10 @@ class _Waiting {
   final Future<String?> Function(core.RecapJob, bool Function()) run;
   final bool Function()? wanted;
   final result = Completer<String?>();
+  ProfileSpan? wait;
+  void endWait({required bool empty}) {
+    wait?.end(empty: empty);
+    wait = null;
+  }
   bool get live => !result.isCompleted && (wanted?.call() ?? true);
 }

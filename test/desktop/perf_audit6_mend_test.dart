@@ -6,6 +6,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/conversation_feed.dart';
@@ -28,6 +29,8 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/standalone/standalone.dart' show StandaloneCalls;
 import 'package:ghost_messaging/ai/summaries.dart';
+import 'package:ghost_messaging/ai/summary_prompt.dart' show SummaryKind;
+import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/ui/chat/chat_rail.dart' show ChatRail, RailMark;
 import 'package:ghost_messaging/ui/common/common.dart' show Avatar, GhostPage, PresenceDot;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
@@ -543,17 +546,31 @@ void main() {
         own.close();
         dir.deleteSync(recursive: true);
       });
-      final seat = AppCore(), port = VouchPort(VouchWorld(), 'me', core: seat)..list = jsonEncode([maya(_pictureA).toJson()]);
-      Buddies.instance.sitIn(seat);
+      // Create the incoming stream and its listener in the same zone that
+      // delivers the packet. Otherwise only the fake clock can dispatch it.
+      late VouchPort port;
+      await tester.runAsync(() async {
+        final seat = AppCore();
+        port = VouchPort(VouchWorld(), 'me', core: seat)..list = jsonEncode([maya(_pictureA).toJson()]);
+        Buddies.instance.sitIn(seat);
+        await Buddies.instance.join(port.list);
+      });
+      addTearDown(() => tester.runAsync(() async {
+        Buddies.instance.dispose();
+        await port.leave();
+        await port.seat.running.end();
+      }));
+
       Future<void> says(String picture) async {
         await tester.runAsync(() async {
           port.given(keys, Envelope(kind: 'buddy', body: {'s': 'me', 'p': picture}));
           await pumpEventQueue();
+          await port.seat.running.settled;
+          expect(Buddies.instance.byId(keys.id)?.picture, picture);
         });
         await _drawn(tester);
       }
 
-      await tester.runAsync(() => Buddies.instance.join(jsonEncode([maya(_pictureA).toJson()])));
       await _drawn(tester);
       await tester.runAsync(() => own.chats.textIn('@maya', 'See you at eight', DateTime.now().millisecondsSinceEpoch - 60000, fresh: false));
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
@@ -717,9 +734,21 @@ void main() {
         ListPhone.conversation(2, '+15551230002', 'See you at nine', name: 'Sam', minutes: 2),
       ])
         ..install();
-      final state = classicListState()..set('summary_1', '${phone.conversations.first['date']}\tShe moved dinner to eight');
+      final latest = phone.conversations.first['date']! as int;
+      phone.messages[1] = [
+        {'id': 2, 'kind': 'sms', 'address': '@maya', 'body': 'Dinner is at eight now', 'date': latest, 'outgoing': false},
+        {'id': 1, 'kind': 'sms', 'address': '@maya', 'body': 'I called the restaurant', 'date': latest - 1000, 'outgoing': false},
+      ];
+      final state = classicListState()..set('summary_1', '$latest\tOutdated summary');
       await Summaries.instance.start(state);
+      expect(state.choice('summary_1', ''), isEmpty, reason: 'old per-thread summaries are retired');
+      const lines = 'Maya: I called the restaurant\nMaya: Dinner is at eight now';
+      final key = SummarySync.key(SummaryKind.conversation, lines);
+      SummarySync.instance.save(SummaryKind.conversation, key, 'She moved dinner to eight');
+      await SummarySync.instance.settled;
+      expect(SummarySync.instance.cached(SummaryKind.conversation, key), 'She moved dinner to eight');
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
+      await _drawn(tester);
       final summary = find.textContaining('She moved dinner to eight', findRichText: true);
       expect(summary, findsOneWidget);
       const maya = Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya', state: 'blocked');
@@ -889,6 +918,9 @@ void main() {
     ({VouchPort port, VouchPort sam, Buddies b}) asked(FakeAsync async) {
       final world = VouchWorld(), sam = VouchPort(world, 'sam');
       final port = VouchPort(world, 'alex', core: AppCore(now: async.getClock(DateTime(2026)).now));
+      // The core needs the active relay's identity and start time to
+      // distinguish a held request from one lost to a relay restart.
+      unawaited(port.seat.running.homesAt(port.hub.link));
       late Buddies b;
       unawaited(port.start().then((it) => b = it));
       async.elapse(Duration.zero);

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -20,14 +19,8 @@ class Peer {
 
   /// `192.168.1.20:47811`, or `[fe80::1]:47811`.
   static Peer? parse(String text) {
-    final t = text.trim();
-    final at = t.lastIndexOf(':');
-    if (at <= 0) return null;
-    final port = int.tryParse(t.substring(at + 1));
-    var host = t.substring(0, at);
-    if (host.startsWith('[') && host.endsWith(']')) host = host.substring(1, host.length - 1);
-    if (port == null || port < 1 || port > 65535 || host.isEmpty) return null;
-    return Peer(host, port);
+    final parsed = core.pairPeer(text);
+    return parsed == null ? null : Peer(parsed.host, parsed.port);
   }
 
   @override
@@ -37,7 +30,7 @@ class Peer {
   int get hashCode => Object.hash(host, port);
 
   @override
-  String toString() => host.contains(':') ? '[$host]:$port' : '$host:$port';
+  String toString() => core.pairPeerText(host, port);
 }
 
 /// What finds phones announcing themselves on the local network: Bonjour on a Mac (lib/desktop/platform.dart).
@@ -108,7 +101,7 @@ class PairingAttempt {
   String? error;
 
   /// The code has been on the screen longer than a pairing may take.
-  bool get expired => DateTime.now().difference(started) > PhoneLink.pairingLife;
+  bool get expired => core.pairExpired(DateTime.now().difference(started).inMicroseconds, PhoneLink.pairingLife.inMicroseconds);
 }
 
 /// The Mac's link to the phone (docs/app/desktop.md): pairing with it, staying connected to it, asking it things.
@@ -205,11 +198,7 @@ class PhoneLink extends ChangeNotifier {
 
   /// The mode was changed here while the phone was away, and it has not been told yet.
   bool _modeDirty = false;
-  DateTime _lastUpgradeTry = DateTime.fromMillisecondsSinceEpoch(0);
-
-  /// The relay is not dialled again before this; [_relayFailures] counts the drops in a row that set it.
-  DateTime _relayRetryAt = DateTime.fromMillisecondsSinceEpoch(0);
-  int _relayFailures = 0;
+  core.PairBackoff? _backoff;
 
   /// Serializes pairing persistence (`store.save` / `store.clear`) and tracks the pairing generation so stale saves
   /// from an earlier pairing can never overwrite a clear or a newer pairing.
@@ -309,38 +298,21 @@ class PhoneLink extends ChangeNotifier {
   /// While a pairing is being made, what is connected to is the attempt's offer (its mode, relay and temporary
   /// channel); otherwise the paired phone's.
   bool get _pairing => attempt != null && (attempt!.phase == 'showing' || attempt!.phase == 'code');
-  String get _mode => _pairing ? attempt!.offer.mode : (phone?.mode ?? 'both');
-  String get _relayBase => (_pairing ? attempt!.offer.relay : (phone?.relay ?? '')).trim();
-  bool get _wantLocal => (_pairing || (phone != null && !refused)) && _mode != 'relay';
-  bool get _wantRelay => (_pairing || (phone != null && !refused)) && _mode != 'local' && _relayBase.isNotEmpty;
-
-  static String? _pairedRelayUrl(PairedPhone p) {
-    final base = p.relay.trim();
-    if (p.mode == 'local' || base.isEmpty) return null;
-    return '${base.replaceAll(RegExp(r'/+$'), '')}/${DeskCrypto.relayChannel(p.key)}';
-  }
-
-  /// The relay's address with this pairing's channel at its end; null where the relay is not to be used.
-  String? get _relayUrl {
-    if (!_wantRelay) return null;
-    final channel = _pairing ? DeskCrypto.pairingChannel(attempt!.offer.secret) : DeskCrypto.relayChannel(phone!.key);
-    return '${_relayBase.replaceAll(RegExp(r'/+$'), '')}/$channel';
-  }
-
-  /// Everywhere the phone may be listening, the likeliest first.
-  List<Peer> get _candidates {
+  core.PairLook _plan() {
     final remembered = phone?.host != null && phone?.port != null ? Peer(phone!.host!, phone!.port!) : null;
-    final plan = jsonDecode(core.pairFind(
-      how: _mode, relay: _relayBase, given: given.map((v) => v.toString()).toList(),
-      remembered: remembered?.toString(), found: [for (final v in finder?.current ?? const <Peer>[]) v.toString()],
-      ready: _relay?.peer == true, live: '', elapsed: 0, sinceUpgrade: 0, failures: _relayFailures,
-    )) as Map;
-    return [for (final row in plan['local'] as List) Peer(row['host'] as String, row['port'] as int)];
+    final offer = _pairing ? attempt!.offer : null;
+    return core.pairLook(
+      previous: _backoff, now: DateTime.now().microsecondsSinceEpoch,
+      interval: lookEvery.inMicroseconds, upgrade: upgradeEvery.inMicroseconds,
+      key: offer?.secret ?? phone?.key, how: offer?.mode ?? phone?.mode ?? 'both',
+      relay: offer?.relay ?? phone?.relay ?? '', refused: offer == null && refused,
+      live: _session?.live == true ? _session!.transport.via : '',
+      held: _relay?.url, closed: _relay?.closed == true,
+      given: given.map((p) => p.toString()).toList(), remembered: remembered?.toString(),
+      found: [for (final p in finder?.current ?? const <Peer>[]) p.toString()],
+    );
   }
 
-  // --- staying connected ------------------------------------------------------------------------------------------------
-
-  /// Looks for the phone now: called on a timer, when Bonjour finds something, and when anything changes.
   Future<void> look() async {
     if (_disposed) return;
     if (_looking) {
@@ -356,18 +328,11 @@ class PhoneLink extends ChangeNotifier {
         _changed();
       }
       if (!_pairing && _isUnpairing) return;
-      _holdRelay();
-      if (!_pairing && phone == null) return;
-      final live = _session?.live == true;
-      if (!live) {
-        // The local network first; the relay only when nothing there answers.
-        if (_wantLocal && await _tryLocal()) return;
-        if (_wantRelay) await _tryRelay();
-      } else if (_session!.transport.via == 'relay' && _wantLocal && DateTime.now().difference(_lastUpgradeTry) >= upgradeEvery) {
-        // Through the relay for now: the local network is tried again, and taken when it answers.
-        _lastUpgradeTry = DateTime.now();
-        await _tryLocal();
-      }
+      final plan = _plan();
+      _backoff = plan.next;
+      _holdRelay(plan);
+      if (plan.local.isNotEmpty && await _tryLocal(plan.local)) return;
+      if (plan.tryRelay && !_disposed && !_isUnpairing && (_pairing || phone != null)) await _tryRelay();
     } finally {
       _looking = false;
       if (_lookAgain) {
@@ -378,26 +343,18 @@ class PhoneLink extends ChangeNotifier {
   }
 
   /// Keeps the connection to the relay as it should be: open while the pairing may use it, closed when it may not.
-  void _holdRelay() {
-    final url = _relayUrl;
-    final had = _relay;
-    if (had != null && (had.closed || had.url != url)) {
-      if (had.closed && had.url == url) {
-        // It dropped (or the relay is not there): tried again after a wait that grows to a minute.
-        _relayFailures++;
-        // 2, 4, 8, 16, then 32 seconds. Under test, where looks are less than a second apart, one look's wait.
-        final wait = Duration(seconds: (2 << (_relayFailures.clamp(1, 5) - 1)).clamp(2, 60));
-        _relayRetryAt = DateTime.now().add(lookEvery < const Duration(seconds: 1) ? lookEvery : wait);
-      }
+  void _holdRelay(core.PairLook plan) {
+    if (plan.close) {
+      final had = _relay;
       _relay = null;
-      had.close();
+      had?.close();
     }
-    if (url == null || _relay != null || DateTime.now().isBefore(_relayRetryAt)) return;
-    final token = _pairing ? DeskCrypto.pairingToken(attempt!.offer.secret) : DeskCrypto.relayToken(phone!.key);
+    final token = plan.token;
+    if (token == null) return;
     late final RelaySocket socket;
-    socket = RelaySocket(url: url, token: token, temp: _pairing, onChange: () {
+    socket = RelaySocket(url: plan.url!, token: token, temp: _pairing, onChange: () {
       if (_disposed || !identical(_relay, socket)) return;
-      if (socket.joined) _relayFailures = 0;
+      if (socket.joined) _backoff = core.pairBackoff(_backoff, true);
       look();
     });
     _relay = socket;
@@ -440,30 +397,30 @@ class PhoneLink extends ChangeNotifier {
   }
 
   /// Tries each place the phone may be listening, in turn; true once a session is open with one.
-  Future<bool> _tryLocal() async {
+  Future<bool> _tryLocal(List<core.PairPeer> candidates) async {
     final started = Stopwatch()..start();
-    for (final peer in _candidates) {
-      // Don't start another full local attempt when an established
-      // relay path is ready. A live session can upgrade to local later.
-      final fallback = !_pairing && _session?.live != true && _relay?.joined == true && _relay?.peer == true;
-      final remaining = connectTimeout - started.elapsed;
-      if (fallback && remaining <= Duration.zero) return false;
+    for (final peer in candidates) {
+      final budget = core.pairTimeout(
+        pairing: _pairing, live: _session?.live == true, joined: _relay?.joined == true, peer: _relay?.peer == true,
+        elapsed: started.elapsedMicroseconds, connect: connectTimeout.inMicroseconds, hello: helloTimeout.inMicroseconds,
+      );
+      if (budget == null) return false;
       if (_disposed || (!_pairing && phone == null)) return false;
       final gen = _pairingGen;
       final wasPairing = _pairing;
       final expectedPhone = phone;
       try {
-        final transport = await TcpTransport.connect(peer.host, peer.port, timeout: fallback ? remaining : connectTimeout);
+        final transport = await TcpTransport.connect(peer.host, peer.port, timeout: Duration(microseconds: budget.connect));
         if (_disposed || gen != _pairingGen || wasPairing != _pairing || !identical(phone, expectedPhone)) {
           await transport.close();
           return false;
         }
-        final session = await _open(transport, localWait: fallback && connectTimeout < helloTimeout ? connectTimeout : null);
+        final session = await _open(transport, localWait: Duration(microseconds: budget.hello));
         if (_disposed || (!wasPairing && _isUnpairing) || gen != _pairingGen || wasPairing != _pairing || (!wasPairing && !identical(phone, expectedPhone))) {
           await session.close();
           return false;
         }
-        _adopt(session, peer);
+        _adopt(session, Peer(peer.host, peer.port));
         return true;
       } catch (_) {
         // Nothing there, or a phone that is not this one's (another copy of the app on the network): the next.
@@ -520,7 +477,7 @@ class PhoneLink extends ChangeNotifier {
         ..mine = false
         ..theirs = false;
       final mode = session.ready['mode'];
-      if (mode is String && DeskOffer.modes.contains(mode)) a.mode = mode;
+      if (mode is String && core.pairMode(how: mode).accepted) a.mode = mode;
     } else {
       final p = phone!;
       final said = session.ready['name'];
@@ -534,7 +491,7 @@ class PhoneLink extends ChangeNotifier {
         // Changed here while the phone was away: the phone is told now.
         session.event('mode', {'mode': p.mode});
         _modeDirty = false;
-      } else if (mode is String && DeskOffer.modes.contains(mode)) {
+      } else if (mode is String && core.pairMode(how: mode).accepted) {
         p.mode = mode;
       }
       unawaited(_savePairing(p, _pairingGen));
@@ -580,7 +537,7 @@ class PhoneLink extends ChangeNotifier {
       switch (name) {
         case 'mode':
           final mode = args['mode'];
-          if (mode is String && DeskOffer.modes.contains(mode)) a.mode = mode;
+          if (mode is String && core.pairMode(how: mode).accepted) a.mode = mode;
         case 'confirmed':
           a.theirs = true;
         case 'cancel':
@@ -598,7 +555,7 @@ class PhoneLink extends ChangeNotifier {
       case 'mode':
         final mode = args['mode'];
         final p = phone;
-        if (p != null && !_isUnpairing && mode is String && DeskOffer.modes.contains(mode)) {
+        if (p != null && !_isUnpairing && mode is String && core.pairMode(how: mode).accepted) {
           p.mode = mode;
           unawaited(_savePairing(p, _pairingGen));
           _changed();
@@ -624,11 +581,11 @@ class PhoneLink extends ChangeNotifier {
     _session?.close();
     final keyPair = NetKeys.generate();
     final a = PairingAttempt(
-      offer: DeskOffer(key: keyPair.public, secret: NetCrypto.randomBytes(16), name: name, mode: relay.trim().isEmpty ? 'local' : mode, relay: relay.trim()),
+      offer: DeskOffer(key: keyPair.public, secret: NetCrypto.randomBytes(16), name: name, mode: core.pairOfferMode(mode, relay), relay: relay.trim()),
       keyPair: keyPair,
     );
     attempt = a;
-    _relayRetryAt = DateTime.fromMillisecondsSinceEpoch(0);
+    _backoff = core.pairBackoff(_backoff, false);
     _changed();
     look();
     return a;
@@ -711,7 +668,7 @@ class PhoneLink extends ChangeNotifier {
   /// How the two connect: both, local, relay. The phone is told, now or when it is next reached.
   Future<void> setMode(String mode) async {
     final p = phone;
-    if (p == null || _isUnpairing || !DeskOffer.modes.contains(mode) || (mode != 'local' && p.relay.isEmpty)) return;
+    if (p == null || _isUnpairing || !core.pairMode(how: mode, relay: p.relay).accepted) return;
     final gen = _pairingGen;
     p.mode = mode;
     await _savePairing(p, gen, rethrowError: true);
@@ -720,7 +677,7 @@ class PhoneLink extends ChangeNotifier {
     if (session != null && session.live) {
       session.event('mode', {'mode': mode});
       // A connection the new choice does not allow is let go.
-      if ((mode == 'local' && session.transport.via == 'relay') || (mode == 'relay' && session.transport.via == 'local')) session.close();
+      if (core.pairMode(how: mode, via: session.transport.via).disconnect) session.close();
     } else {
       _modeDirty = true;
     }
@@ -765,7 +722,7 @@ class PhoneLink extends ChangeNotifier {
       if (session != null && session.live) await session.event('unpaired');
       final closing = <Future<void>>[];
       if (relay != null) {
-        if (!relay.temp && !relay.closed && relay.url == _pairedRelayUrl(p)) {
+        if (core.pairForgetChannel(key: p.key, how: p.mode, relay: p.relay, url: relay.url, temporary: relay.temp, closed: relay.closed)) {
           closing.add(relay.forgetAndClose(timeout: helloTimeout));
         } else {
           closing.add(relay.close());

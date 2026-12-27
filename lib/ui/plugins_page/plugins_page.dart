@@ -28,7 +28,7 @@ import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_state.dart';
-import '../../plugins/pack/pack.dart' show DevPack, InstalledPack, InstalledPlugins, packAddressIssue, packIdOf, packLabels;
+import '../../plugins/pack/pack.dart' show DevPack, InstalledPlugins, packAddressIssue, packIdOf, packLabels;
 import '../../inbox/inbox.dart' show InboxState;
 import '../../plugins/networks.dart';
 import '../../circles/circles.dart';
@@ -83,8 +83,18 @@ typedef _Results = ({
   List<GhostPlugin> fromDevelopers, List<GhostPlugin> inDevelopment, List<GhostPlugin> circled,
 });
 
-// Installed media tools retain a local switch in addition to the administrator grant.
-bool _forCircles(GhostPlugin p) => p.source == PluginSource.builtIn && p.scopes.contains(PluginScope.circle);
+core.ShelfItem _shelfItem(GhostPlugin p, PluginStore store, PluginRegistry registry) => (
+    id: p.id, area: p.home.area, group: core.PluginGroup.values.byName(p.shelf.name),
+    source: switch (p) {
+      StuckPackPlugin() => core.ShelfSource.stuck,
+      ListingPlugin() => core.ShelfSource.listing,
+      _ when p.source == PluginSource.dev => core.ShelfSource.dev,
+      _ when p.source == PluginSource.reviewed => core.ShelfSource.store,
+      _ => core.ShelfSource.builtIn,
+    },
+    circle: p.scopes.contains(PluginScope.circle), device: p.scopes.contains(PluginScope.device),
+    on: p is! ListingPlugin && p is! StuckPackPlugin && registry.isOn(p, store),
+  );
 
 /// No plugins from other developers at all here: an iPhone (SPEC G.5), where InstalledPlugins never allows store packs.
 bool get marketOnIphone => !InstalledPlugins.instance.storeAllowed;
@@ -206,24 +216,11 @@ class _PluginsPageState extends State<PluginsPage> {
     return position == null ? null : every[position];
   }
 
-  core.ShelfItem _item(GhostPlugin p, PluginStore store) => (
-    id: p.id, area: p.home.area, group: core.PluginGroup.values.byName(p.shelf.name),
-    source: switch (p) {
-      StuckPackPlugin() => core.ShelfSource.stuck,
-      ListingPlugin() => core.ShelfSource.listing,
-      _ when p.source == PluginSource.dev => core.ShelfSource.dev,
-      _ when p.source == PluginSource.reviewed => core.ShelfSource.store,
-      _ => core.ShelfSource.builtIn,
-    },
-    circle: p.scopes.contains(PluginScope.circle), device: p.scopes.contains(PluginScope.device),
-    on: p is! ListingPlugin && p is! StuckPackPlugin && _registry.isOn(p, store),
-  );
-
   core.ShelfActions _actions(GhostPlugin p) {
     final network = p is NetworkPlugin ? p.connection : null;
     final id = packIdOf(p.id);
     return core.pluginActions(
-      item: _item(p, AppStore(AppState.of(context))), available: p.availableHere,
+      item: _shelfItem(p, AppStore(AppState.of(context)), _registry), available: p.availableHere,
       blocked: p is ListingPlugin && listingWhyNot(p) != null, network: p is NetworkPlugin,
       signedIn: network?.state == InboxState.ready || network?.state == InboxState.signingIn,
       agreed: p.source != PluginSource.dev || (id != null && InstalledPlugins.instance.mayTurnOnDev(id)),
@@ -508,7 +505,7 @@ class _PluginsPageState extends State<PluginsPage> {
     final all = _every();
     final query = _query.trim();
     final shelves = core.pluginShelves(
-      items: [for (final item in all) _item(item, store)],
+      items: [for (final item in all) _shelfItem(item, store, _registry)],
       market: widget.market != null, appStore: StoreBuild.on, storeAllowed: !marketOnIphone,
       head: widget.head, selected: _shelf,
       matches: query.isEmpty ? null : pluginHits(all, query),
@@ -647,9 +644,9 @@ class _PluginsPageState extends State<PluginsPage> {
       // Every plugin added here, those for circles too: on Discover they are a shelf of their own, which this page
       // hasn't, so they went missing here while its row counted them (review, 2026-11-20). Under their own heading, as
       // Matt asked (2026-11-19: "Label plugins meant for circles in a separate section from the ones that are global").
-      final on = [for (final p in found) if (p is! StuckPackPlugin && !_forCircles(p)) p];
-      final onCircles = [for (final p in found) if (_forCircles(p)) p];
-      final stopped = found.whereType<StuckPackPlugin>().toList();
+      final on = take(shown.onDevice);
+      final onCircles = take(shown.forCircles);
+      final stopped = take(shown.notRunning);
       // Under what is added, whether it is synced to the account's other devices (GMFB-9: lib/plugins/plugin_sync.dart).
       final sync = Padding(padding: EdgeInsets.only(top: gap), child: pluginSyncSection(context, AppState.of(context)));
       if (found.isEmpty) return [nothing(searching ? 'Nothing called “$query”.' : 'Nothing added yet.', every: false), sync];
@@ -925,10 +922,8 @@ Widget pluginDetailOf(
   ValueChanged<String>? onLabel,
 }) {
   final store = AppStore(AppState.of(context));
-  final listing = plugin is ListingPlugin;
-  final stuck = plugin is StuckPackPlugin;
-  final added = listing || stuck || plugin.circleOnly ? false : registry.isOn(plugin, store);
-  final page = plugin.source == PluginSource.builtIn ? null : _packPage(context, registry, plugin, market: market, onAdd: onAdd, onLabel: onLabel);
+  final item = _shelfItem(plugin, store, registry);
+  final (:added, :page) = _packPage(context, item, plugin, market: market, onAdd: onAdd, onLabel: onLabel);
   return PluginDetail(
     key: ValueKey('plugins-page-${plugin.id}'),
     plugin: plugin,
@@ -946,28 +941,28 @@ Widget pluginDetailOf(
 
 /// What the page of a plugin from another developer has beyond the app's own: which kind it is (a listing, a store
 /// pack, one that doesn't run, one in development) and what each of its buttons does.
-PackPage _packPage(BuildContext context, PluginRegistry registry, GhostPlugin plugin, {MarketState? market, VoidCallback? onAdd, ValueChanged<String>? onLabel}) {
+({bool added, PackPage? page}) _packPage(BuildContext context, core.ShelfItem item, GhostPlugin plugin, {MarketState? market, VoidCallback? onAdd, ValueChanged<String>? onLabel}) {
   final here = InstalledPlugins.instance;
-  final m = market ?? MarketState.instance;
   final id = packIdOf(plugin.id);
   final pack = packOf(plugin);
-  final kind = switch (plugin) {
-    ListingPlugin() => PackKind.listing,
-    StuckPackPlugin() => PackKind.stuck,
-    _ when plugin.source == PluginSource.dev => PackKind.dev,
-    _ => PackKind.store,
-  };
   final installed = id == null ? null : here.storeOf(id);
   final dev = id == null ? null : here.devOf(id);
-  final update = kind == PackKind.store || kind == PackKind.stuck ? m.updates.where((u) => u.installed.id == id).firstOrNull : null;
+  final detail = core.pluginDetail(
+    item: item, noTexts: marketNoTexts, sorts: pack?.sortsTexts, installed: installed != null,
+    developer: installed?.developer, listedBy: plugin.developer, problem: installed?.problem, devProblem: dev?.problem,
+  );
+  if (item.source == core.ShelfSource.builtIn) return (added: detail.added, page: null);
+  final m = market ?? MarketState.instance;
+  final kind = PackKind.values.byName(item.source.name);
+  final update = detail.updates ? m.updates.where((u) => u.installed.id == id).firstOrNull : null;
   final support = pack?.support;
   final (problems, warnings) = dev == null ? (0, 0) : devPackCounts(dev);
-  return PackPage(
+  final page = PackPage(
     kind: kind,
     pack: pack,
     onAdd: kind == PackKind.listing ? onAdd : null,
     // Under the buttons, why Add can't be pressed: not the nohere words again, which have their own box.
-    whyNot: plugin is ListingPlugin && (!marketNoTexts || pack?.sortsTexts == false) ? listingWhyNot(plugin) : null,
+    whyNot: plugin is ListingPlugin && !detail.noTexts ? listingWhyNot(plugin) : null,
     adding: plugin is ListingPlugin && m.adding(plugin.pack.id),
     updateTo: update?.listing.version,
     onUpdate: update == null ? null : () => unawaited(updateStorePack(context, update.listing, market: m)),
@@ -975,23 +970,19 @@ PackPage _packPage(BuildContext context, PluginRegistry registry, GhostPlugin pl
     problems: problems,
     warnings: warnings,
     onProblems: dev == null ? null : () => unawaited(push<void>(context, (_) => DevPluginScreen(packId: dev.id))),
-    onReport: kind == PackKind.listing || kind == PackKind.store ? () => unawaited(reportPlugin(context, plugin, market: m)) : null,
+    onReport: detail.reviewed ? () => unawaited(reportPlugin(context, plugin, market: m)) : null,
     stuck: plugin is StuckPackPlugin ? stuckWords(plugin.problem, why: installed?.revoked?.why, here: pluginsHere()) : null,
     // A plugin in development pauses as a store pack does, and its pause is kept across a reload of the same copy.
-    paused: (kind == PackKind.store && installed?.problem == 'paused') || (kind == PackKind.dev && dev?.problem == 'paused'),
+    paused: detail.paused,
     onUnpause: id == null ? null : () => here.unpause(id),
-    nohere: marketNoTexts && pack?.sortsTexts != false,
-    takenFrom: plugin is ListingPlugin ? _takenFrom(here.storeOf(plugin.pack.id), plugin) : null,
-    shotOf: kind == PackKind.listing || kind == PackKind.store ? m.shotOf : null,
+    nohere: detail.noTexts,
+    takenFrom: detail.takenFrom,
+    shotOf: detail.reviewed ? m.shotOf : null,
     onLabel: onLabel,
     onSupport: support == null ? null : () => unawaited(_help(context, support)),
   );
+  return (added: detail.added, page: page);
 }
-
-/// Whose copy adding the listing [l] would take away: [had]'s developer where it is someone else's, '' where nothing
-/// here can tell who made it (MarketState.developerChanged counts that as someone else's), null where [l] is that
-/// copy's developer's own or there is no copy.
-String? _takenFrom(InstalledPack? had, ListingPlugin l) => had == null || (had.developer != null && had.developer == l.pack.developer) ? null : had.developer ?? '';
 
 /// Reads a plugin in development again from where it was loaded, and says whether it must be agreed to afresh.
 Future<void> _reload(BuildContext context, String packId) async {

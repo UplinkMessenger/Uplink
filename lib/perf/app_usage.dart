@@ -58,25 +58,26 @@ class AppUsage extends ChangeNotifier {
   final DateTime Function() _now;
 
   /// How often a reading is taken while the app can be seen, and while it is put away.
-  static const every = Duration(seconds: 2);
-  static const awayEvery = Duration(seconds: 10);
+  static final _policy = core.meterPolicy();
+  static final every = Duration(microseconds: _policy.seen);
+  static final awayEvery = Duration(microseconds: _policy.away);
 
   /// How often the log is given a line of what the time since the last came to.
-  static const summaryEvery = Duration(minutes: 1);
+  static final summaryEvery = Duration(microseconds: _policy.summary);
 
   /// The processor's share of one core at which a reading is a spike.
-  static const spikeAt = 50.0;
+  static final spikeAt = _policy.spike;
 
   /// A frame this long is a spike, and so is the app's thread held up this long past a reading's time.
-  static const slowFrame = Duration(milliseconds: 100);
-  static const stallAt = Duration(milliseconds: 300);
+  static final slowFrame = Duration(microseconds: _policy.slow);
+  static final stallAt = Duration(microseconds: _policy.stall);
 
   /// A reading this late was not the app being busy: the device was asleep.
-  static const asleepAt = Duration(seconds: 30);
+  static final asleepAt = Duration(microseconds: _policy.asleep);
 
   /// How many readings are kept for the row's little graph, and how many lines the log holds.
-  static const historyMost = 90;
-  static const logMost = 500;
+  static final historyMost = _policy.history;
+  static final logMost = _policy.log;
 
   /// The readings, oldest first.
   final List<UsageSample> history = [];
@@ -100,13 +101,14 @@ class AppUsage extends ChangeNotifier {
   Timer? _heartbeat;
 
   void record({required bool benchmark, required int refreshHz, required String Function() screen}) {
-    if (!running || _heartbeat != null || !AppSeen.now.value) return;
+    final rate = core.meterRecord(running: running, recording: _heartbeat != null, seen: AppSeen.now.value, rate: refreshHz);
+    if (rate == null) return;
     final p = ProfileSession(
       benchmark: benchmark,
       model: Qwen.instance.summaryModel,
       ollama: Qwen.instance.usingOllama,
       paced: SummaryPacer.instance.paced(),
-      refreshHz: refreshHz > 0 ? refreshHz : 60,
+      refreshHz: rate,
       source: _source,
       now: _now,
       screen: screen,
@@ -114,9 +116,8 @@ class AppUsage extends ChangeNotifier {
     _profile = p;
     _heartbeat = Timer.periodic(ProfileSession.beat, (timer) {
       p.tick();
-      if (timer.tick * ProfileSession.beat.inMilliseconds >= p.limitSeconds * 1000) {
-        finishProfile(benchmark ? ProfileEnd.timeout : ProfileEnd.completed);
-      }
+      final end = core.meterHeartbeat(benchmark, timer.tick);
+      if (end != null) finishProfile(ProfileEnd.values.byName(end));
     });
     if (benchmark) unawaited(_benchmark(p));
     notifyListeners();
@@ -232,21 +233,19 @@ class AppUsage extends ChangeNotifier {
   }
 
   void _drawn(List<FrameTiming> timings) {
-    for (final t in timings) {
-      _profile?.frame(t);
-      _frames++;
-      _summaryFrames++;
+    final frames = [for (final t in timings) ProfileSession.timing(t)];
+    _profile?.capture(timings, frames);
+    final now = _now();
+    final batch = core.meterDrawn(frames: frames, now: now.microsecondsSinceEpoch, said: _slowSaid?.microsecondsSinceEpoch);
+    _frames += frames.length;
+    _summaryFrames += frames.length;
+    _summarySlow += batch.slow;
+    if (batch.worst > _worst.inMicroseconds) _worst = Duration(microseconds: batch.worst);
+    if (batch.spike case final i?) {
+      _slowSaid = now;
+      final t = timings[i];
       final took = t.buildDuration + t.rasterDuration;
-      if (took > _worst) _worst = took;
-      if (took >= const Duration(milliseconds: 34)) _summarySlow++;
-      if (took >= slowFrame) {
-        // At most one line a second: a run of slow frames is one stumble.
-        final now = _now();
-        if (_slowSaid == null || now.difference(_slowSaid!) >= const Duration(seconds: 1)) {
-          _slowSaid = now;
-          _spike(now, 'A frame took ${took.inMilliseconds} ms (building ${t.buildDuration.inMilliseconds}, painting ${t.rasterDuration.inMilliseconds}).');
-        }
-      }
+      _spike(now, 'A frame took ${took.inMilliseconds} ms (building ${t.buildDuration.inMilliseconds}, painting ${t.rasterDuration.inMilliseconds}).');
     }
   }
 

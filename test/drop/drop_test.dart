@@ -348,17 +348,29 @@ void main() {
       '$label is versioned, requires review and cannot select the other feature',
       () {
         expect(parsePack(bytes, appVersion: '0.14.5').pack, isNull);
-        final manifest = parsePack(
+        final result = parsePack(
           bytes,
           appVersion: '0.14.6',
           submission: true,
-        ).pack!;
+        );
+        expect(result.errors.map((e) => e.message), isEmpty);
+        final manifest = result.pack!;
         expect(manifest.name, label);
         expect(
           manifest.core,
           pin ? CoreFeature.sharelocation : CoreFeature.drop,
         );
         expect(manifest.rules.sections, isEmpty);
+        expect(manifest.permissions, isEmpty);
+        expect(manifest.json['permissions'], ['core.$id']);
+        final other = pin ? 'drop' : 'sharelocation';
+        final crossed = parsePackJson(
+          {...manifest.json, 'permissions': ['core.$other']},
+          appVersion: '0.14.6',
+          submission: true,
+        );
+        expect(crossed.pack, isNull);
+        expect(crossed.errors.map((e) => e.code), contains('bad_core'));
         final old = PluginRegistry.instance;
         addTearDown(() => PluginRegistry.instance = old);
         final p = PackPlugin(manifest, source: PluginSource.reviewed);

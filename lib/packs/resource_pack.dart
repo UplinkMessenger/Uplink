@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../desktop/profile.dart' show DeskProfile;
@@ -43,21 +44,17 @@ class PackEntry {
 
   /// One of the hub's list, or null where it is not a pack this can take (no branch or commit, or names with more in
   /// them than a branch's and a commit's letters, which go into an address and a file's name).
-  static PackEntry? from(Object? j) {
-    if (j is! Map) return null;
-    final id = '${j['internalName'] ?? j['id'] ?? ''}', commit = '${j['commit'] ?? ''}';
-    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$').hasMatch(id) || !RegExp(r'^[0-9a-f]{40}$').hasMatch(commit)) return null;
-    final name = '${j['displayName'] ?? j['name'] ?? id}'.trim();
-    return PackEntry(
-      id: id,
-      name: name.isEmpty ? id : (name.length > 60 ? name.substring(0, 60) : name),
-      author: '${j['author'] ?? ''}'.trim(),
-      commit: commit,
-      tags: [for (final t in (j['tags'] as List? ?? const [])) '$t'],
-    );
+  static PackEntry? from(Object? j) => _parse(jsonEncode(j));
+
+  static PackEntry? _parse(String text) {
+    final e = core.resourceEntry(text);
+    return e == null ? null : _entry(e);
   }
 
-  Map<String, Object?> toJson() => {'internalName': id, 'displayName': name, 'author': author, 'commit': commit, 'tags': tags};
+  static PackEntry _entry(core.ResourceEntry e) => PackEntry(id: e.id, name: e.name, author: e.author, commit: e.commit, tags: e.tags);
+  core.ResourceEntry get _value => (id: id, name: name, author: author, commit: commit, tags: tags);
+  String get _record => core.resourceRecord(_value);
+  Map<String, Object?> toJson() => jsonDecode(_record) as Map<String, Object?>;
 }
 
 /// The colours a pack's pictures are, read off them, so what the look fills flat (a page behind its windows, a row)
@@ -84,19 +81,11 @@ class ResourcePack {
   ui.Image? operator [](String name) => sprites[name];
 
   /// The pictures the look draws with, and no others are read from a pack.
-  static const wanted = [
-    'chatbox/button', 'chatbox/button_hovered', 'chatbox/button_selected', 'chatbox/button_new_messages', //
-    'chatbox/background', 'chatbox/buttons_background_stones', //
-    'dialog/background', 'dialog/background_brighter', //
-    'button/corner_top_left', 'button/corner_top_right', 'button/corner_bottom_left', 'button/corner_bottom_right', //
-    'button/edge_top', 'button/edge_bottom', 'button/edge_left', 'button/edge_right', 'button/middle', //
-    'button/options_square', 'other/window_close_button', 'other/window_close_button_hovered', //
-    'resizeable_mode/side_panel_background', 'resizeable_mode/tab_stone_middle', 'other/minimap_orb_frame_small', 'icon',
-  ];
-
-  /// The most a pack's archive and one of its pictures may be: the hub's are half a megabyte to two, a picture a few
-  /// kilobytes and at most the chatbox's 519 across.
-  static const mostArchive = 16 * 1024 * 1024, mostPicture = 1024 * 1024, mostSide = 1024;
+  static final _limits = core.resourceLimits();
+  static List<String> get wanted => _limits.wanted;
+  static int get mostArchive => _limits.archive;
+  static int get mostPicture => _limits.picture;
+  static int get mostSide => _limits.side;
 
   /// Reads [zip], a pack's archive as the hub serves one (every file under one folder named for the commit).
   /// Throws a [FormatException] where it is not one: no picture of [wanted] in it at all.
@@ -109,13 +98,9 @@ class ResourcePack {
       throw const FormatException('The pack could not be opened.');
     }
     final sprites = <String, ui.Image>{};
-    final names = wanted.toSet();
-    for (final file in archive.files) {
-      if (!file.isFile || !file.name.endsWith('.png')) continue;
-      // Under the archive's one folder: "resource-packs-<commit>/chatbox/button.png".
-      final slash = file.name.indexOf('/');
-      final name = file.name.substring(slash + 1, file.name.length - 4);
-      if (!names.contains(name) || file.size > mostPicture) continue;
+    final pictures = core.resourceSprites([for (final file in archive.files) (file: file.isFile, name: file.name, size: file.size)]);
+    for (final (:index, :name) in pictures) {
+      final file = archive.files[index];
       try {
         final codec = await ui.instantiateImageCodec(file.content);
         final image = (await codec.getNextFrame()).image;
@@ -336,7 +321,7 @@ class ResourcePacks extends ChangeNotifier {
   /// Whether this device can have packs: everywhere but a browser, which may speak to its own address alone.
   /// Never in the App Store build either (lib/store_build.dart): the packs are drawn from the game's own pictures, which
   /// App Review reads as someone else's work in the app (5.2.1). The look is drawn in plain stone there.
-  static bool get here => !PlatformInfo.isWeb && !StoreBuild.on;
+  static bool get here => core.resourceHere(PlatformInfo.isWeb, StoreBuild.on);
 
   Directory? _root;
   final HttpClient Function() _http;
@@ -348,11 +333,19 @@ class ResourcePacks extends ChangeNotifier {
 
   /// The pack being fetched for the look by itself ([fetch]), by its id, and the one whose fetching last failed: what
   /// Settings › Appearance › Textures says of the pack chosen while it is not on this device.
-  String? fetching, failed;
+  String? get fetching => _state.fetching;
+  String? get failed => _state.failed;
 
-  /// The choices followed ([start]), and whether Runestone was their look when last looked at.
   AppState? _app;
-  bool _runestone = false;
+  core.ResourceState _state = (pictures: false, fetching: null, failed: null);
+  String _step(AppState app, String event, [String id = '']) {
+    final next = core.resourceStep(
+      state: _state, event: event, here: here, pictures: app.look.pictures,
+      chosen: chosen(app), current: current?.entry.id, id: id,
+    );
+    _state = next.state;
+    return next.action;
+  }
 
   /// The pack whose pictures [app]'s look draws with now, and whose colours are laid over its stylesheet.
   ResourcePack? usedBy(AppState app) => app.look.pictures ? current : null;
@@ -365,15 +358,14 @@ class ResourcePacks extends ChangeNotifier {
     if (!here) return const [];
     try {
       if (!root.existsSync()) return const [];
-      final found = <PackEntry>[];
-      for (final f in root.listSync().whereType<File>()) {
-        if (!f.path.endsWith('.json')) continue;
+      final files = root.listSync().whereType<File>().toList();
+      final records = <String>[];
+      for (final i in core.resourceMetadata([for (final f in files) f.path])) {
         try {
-          final e = PackEntry.from(jsonDecode(f.readAsStringSync()));
-          if (e != null && _zip(e.id).existsSync()) found.add(e);
+          records.add(files[i].readAsStringSync());
         } catch (_) {}
       }
-      return found..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return core.resourceInstalled(records, [for (final f in files) f.uri.pathSegments.last]).map(PackEntry._entry).toList();
     } catch (_) {
       return const [];
     }
@@ -383,29 +375,25 @@ class ResourcePacks extends ChangeNotifier {
   /// One that is not on this device is fetched for the look ([fetch]), which this does not wait for: the look is flat
   /// stone until it is here. From here on [app]'s look is followed, so the same is done as Runestone is chosen.
   Future<void> start(AppState app) async {
-    if (!here) return;
+    if (_step(app, 'start') != 'read') return;
     if (!identical(_app, app)) {
       _app?.removeListener(_looked);
       _app = app..addListener(_looked);
     }
-    _runestone = app.look.pictures;
     await _read(app);
   }
 
   /// [_app]'s choices changed: where Runestone has just become the look, its pack is read, and fetched if need be.
   void _looked() {
     final app = _app;
-    if (app == null) return;
-    final now = app.look.pictures;
-    if (now == _runestone) return;
-    _runestone = now;
-    if (now) unawaited(_read(app));
+    if (app != null && _step(app, 'look') == 'read') unawaited(_read(app));
   }
 
   Future<void> _read(AppState app) async {
     final id = chosen(app);
-    if (id == current?.entry.id) return;
-    if (id.isEmpty) {
+    final action = _step(app, 'read');
+    if (action.isEmpty) return;
+    if (action == 'plain') {
       current = null;
       notifyListeners();
       app.changed();
@@ -413,21 +401,19 @@ class ResourcePacks extends ChangeNotifier {
     }
     ResourcePack? pack;
     try {
-      final entry = PackEntry.from(jsonDecode(await _about(id).readAsString()));
+      final entry = PackEntry._parse(await _about(id).readAsString());
       if (entry != null) pack = await ResourcePack.read(entry, await _zip(id).readAsBytes());
     } catch (_) {
       // Never fetched, gone from the disk, or not a pack any more.
     }
     // Another was chosen while this one was being read: that one is the one drawn with.
-    if (chosen(app) != id) return;
-    if (pack != null) {
-      current = pack;
-      notifyListeners();
-      app.changed();
-    } else if (app.look.pictures) {
-      // Not on this device: the choice stays, and where Runestone is the look in use it is fetched, and drawn with
-      // once it is here. Until then the look is drawn as it was (flat stone, as the app starts).
-      unawaited(fetch(app, id));
+    switch (_step(app, pack == null ? 'missing' : 'loaded', id)) {
+      case 'draw':
+        current = pack;
+        notifyListeners();
+        app.changed();
+      case 'fetch':
+        unawaited(fetch(app, id));
     }
   }
 
@@ -436,24 +422,17 @@ class ResourcePacks extends ChangeNotifier {
   /// pack) nothing throws: [failed] says so, the look stays flat stone, and it is tried again as the app next starts
   /// in the look, as the look is next chosen, or from Settings.
   Future<void> fetch(AppState app, String id) async {
-    if (!here || id.isEmpty || fetching != null) return;
-    fetching = id;
-    failed = null;
+    if (_step(app, 'fetch', id) != 'download') return;
     notifyListeners();
     app.changed();
     try {
-      PackEntry? entry;
-      for (final e in await hub()) {
-        if (e.id == id) entry = e;
-      }
+      final entry = core.resourceFind([for (final e in await hub()) e._value], id);
       if (entry == null) throw const FormatException('The hub has no pack by that name.');
-      final pack = await _keep(entry);
-      // Still the one chosen: plain stone, or another pack, may have been pressed while it was on its way.
-      if (chosen(app) == id) current = pack;
+      final pack = await _keep(PackEntry._entry(entry));
+      if (_step(app, 'downloaded', id) == 'draw') current = pack;
     } catch (_) {
-      failed = id;
+      _step(app, 'failed', id);
     } finally {
-      fetching = null;
       notifyListeners();
       app.changed();
     }
@@ -461,17 +440,16 @@ class ResourcePacks extends ChangeNotifier {
 
   /// The hub's packs, by name. Throws where the hub can't be reached or its list is not one.
   Future<List<PackEntry>> hub() async {
-    final list = jsonDecode(utf8.decode(await _get(listUrl, most: 4 * 1024 * 1024)));
-    if (list is! List) throw const FormatException('The list of packs was not a list.');
-    return [for (final j in list) ?PackEntry.from(j)]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final list = core.resourceHub(await _get(listUrl, most: ResourcePack._limits.manifest));
+    if (list == null) throw const FormatException('The list of packs was not a list.');
+    return list.map(PackEntry._entry).toList();
   }
 
   /// Fetches [entry] from the hub, keeps it, and makes it the pack [app] draws with. Throws where it can't be fetched
   /// or is not a pack; what was in use stays in use then.
   Future<void> install(AppState app, PackEntry entry) async {
     final pack = await _keep(entry);
-    current = pack;
-    failed = null;
+    if (_step(app, 'installed', entry.id) == 'draw') current = pack;
     app.set(pref, entry.id);
     notifyListeners();
   }
@@ -482,15 +460,14 @@ class ResourcePacks extends ChangeNotifier {
     final pack = await ResourcePack.read(entry, zip);
     root.createSync(recursive: true);
     await _zip(entry.id).writeAsBytes(zip, flush: true);
-    await _about(entry.id).writeAsString(jsonEncode(entry.toJson()), flush: true);
+    await _about(entry.id).writeAsString(entry._record, flush: true);
     return pack;
   }
 
   /// Draws with the pack [id], or with none where it is empty (plain stone, which then stays until another is
   /// chosen). One of those kept here is read; one that is not here is fetched ([fetch]).
   Future<void> use(AppState app, String id) async {
-    if (!here) return;
-    failed = null;
+    if (_step(app, 'use', id) != 'read') return;
     app.set(pref, id);
     await _read(app);
   }
@@ -503,18 +480,18 @@ class ResourcePacks extends ChangeNotifier {
       } catch (_) {}
     }
     // Plain stone, said outright: the usual pack taken off is not fetched again behind the person's back.
-    if (chosen(app) == id) await use(app, '');
+    if (_step(app, 'remove', id) == 'clear') await use(app, '');
     notifyListeners();
   }
 
   Future<Uint8List> _get(String url, {required int most}) async {
     final client = _http();
     try {
-      final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
-      final response = await request.close().timeout(const Duration(seconds: 30));
+      final request = await client.getUrl(Uri.parse(url)).timeout(Duration(seconds: ResourcePack._limits.connect));
+      final response = await request.close().timeout(Duration(seconds: ResourcePack._limits.wait));
       if (response.statusCode != 200) throw HttpException('The hub answered ${response.statusCode}.', uri: Uri.parse(url));
       final bytes = BytesBuilder(copy: false);
-      await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+      await for (final chunk in response.timeout(Duration(seconds: ResourcePack._limits.wait))) {
         bytes.add(chunk);
         if (bytes.length > most) throw const FormatException('The hub sent more than a pack should be.');
       }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode, visibleForTesting;
 import '../platform_info.dart';
@@ -38,12 +39,6 @@ class DeskStore implements LinkStore {
   final Directory dir;
   final bool keychain;
   final DeskProfile profile;
-
-  /// The name the pairing's key is kept under in the Keychain.
-  static const _account = 'pairing-key';
-  static const _linkAccount = 'pairing-link';
-  static const _otherAccount = 'pairing-key-next';
-  static const _otherLinkAccount = 'pairing-link-next';
 
   /// A local `flutter build macos --release` is still signed ad hoc. Decide once
   /// before opening any store, including the helpers that use [defaultDir].
@@ -145,7 +140,7 @@ class DeskStore implements LinkStore {
       final beside = await Bookkeeping.beside(revision: revision, base: base, kept: previous, now: value);
       final overlays = beside?.map((name, text) => MapEntry(name, utf8.encode(text)));
       final marks = overlays?['marks'];
-      if (overlays != null && !(fold && (_marked || marks != null)) && !Bookkeeping.tooLong(marks?.length ?? 0, _size)) {
+      if (overlays != null && !core.deskFold(marks: marks?.length ?? 0, record: _size, quitting: fold, marked: _marked, torn: _torn)) {
         _torn = true;
         for (final MapEntry(key: name, value: bytes) in overlays.entries) {
           await _replace(_overlay(name), bytes);
@@ -212,43 +207,22 @@ class DeskStore implements LinkStore {
     return _enqueuePairing(() async {
       try {
         if (!await _pairing.exists()) return null;
-        final o = jsonDecode(await _pairing.readAsString()) as Map<String, dynamic>;
-        final other = o['alternate'] == true;
-        final key = (o['key'] as String?) ?? (keychain ? await MacPlatform.keyRead(other ? _otherAccount : _account) : null);
-        if (key == null) {
-          if (keychain && o['id'] is String) throw const KeychainUnavailable();
-          return null;
-        }
-        // The key connections are made under now (D7), where the two have changed it: beside the pairing's.
-        final link = (o['link'] as String?) ?? (keychain && o['linked'] == true ? await MacPlatform.keyRead(other ? _otherLinkAccount : _linkAccount) : null);
-        if (keychain && o['linked'] == true && (link == null || link.isEmpty)) throw const KeychainUnavailable();
+        final text = await _pairing.readAsString();
+        final plan = core.pairReadFile(text, keychain);
+        if (plan == null) return null;
+        final key = plan.keySlot == null ? null : await MacPlatform.keyRead(plan.keySlot!);
+        if (plan.keySlot != null && key == null) throw const KeychainUnavailable();
+        if (plan.linkSlot == '') throw const KeychainUnavailable();
+        final link = plan.linkSlot == null ? null : await MacPlatform.keyRead(plan.linkSlot!);
+        if (plan.linkSlot != null && (link == null || link.isEmpty)) throw const KeychainUnavailable();
+        final row = core.pairRecoverFile(text: text, key: key, link: link);
+        if (row == null) return null;
         final phone = PairedPhone(
-          id: o['id'] as String,
-          name: (o['name'] as String?) ?? 'Your phone',
-          key: base64.decode(key),
-          mode: (o['mode'] as String?) ?? 'both',
-          relay: (o['relay'] as String?) ?? '',
-          since: DateTime.fromMillisecondsSinceEpoch((o['since'] as num?)?.toInt() ?? 0),
-          host: o['host'] as String?,
-          port: (o['port'] as num?)?.toInt(),
-          link: link == null || link.isEmpty ? null : base64.decode(link),
+          id: row.id, name: row.name, key: row.key, mode: row.mode, relay: row.relay,
+          since: DateTime.fromMillisecondsSinceEpoch(row.since), host: row.host, port: row.port, link: row.link,
         );
-        // Kept in the file before Windows and Linux had a vault of their own (system_vault.dart): moved in now.
-        // Run inline on the already-held pairing queue rather than awaiting save() (which would deadlock behind load()).
-        if (keychain && (o['key'] != null || o['link'] != null)) {
-          await _saveLocked(
-            gen: gen,
-            id: phone.id,
-            name: phone.name,
-            mode: phone.mode,
-            relay: phone.relay,
-            since: phone.since.millisecondsSinceEpoch,
-            host: phone.host,
-            port: phone.port,
-            key: base64.encode(phone.key),
-            link: phone.link == null ? null : base64.encode(phone.link!),
-          );
-        }
+        // Migrate inside the held queue. Enqueueing another save would wait for this load.
+        if (plan.migrate) await _saveLocked(gen, row);
         return phone;
       } on KeychainUnavailable {
         rethrow;
@@ -258,56 +232,24 @@ class DeskStore implements LinkStore {
     });
   }
 
-  Future<void> _saveLocked({
-    required int gen,
-    required String id,
-    required String name,
-    required String mode,
-    required String relay,
-    required int since,
-    required String? host,
-    required int? port,
-    required String key,
-    required String? link,
-  }) async {
+  Future<void> _saveLocked(int gen, core.PairStored phone) async {
     if (gen != _pairingGen) return;
     await closeFolder();
     if (gen != _pairingGen) return;
-    // Stage replacements in the inactive vault slots. Atomic metadata replacement is the commit point.
-    // A second key failing to save, a disk error or an interrupted save leaves the previous pair usable.
-    Map? prior;
-    if (keychain && await _pairing.exists()) {
-      try {
-        prior = jsonDecode(await _pairing.readAsString()) as Map;
-      } on FormatException {
-        // A malformed file named no usable pairing.
-      }
-    }
-    final slots = core.deskSlots(prior: prior != null, inline: prior?['key'] != null,
-        linked: prior?['linked'] == true, alternate: prior?['alternate'] == true);
+    final prior = keychain && await _pairing.exists() ? await _pairing.readAsString() : null;
+    final record = core.pairWriteFile(phone: phone, vault: keychain, previous: prior);
+    final slots = record.slots;
     final account = slots.account;
     final linkAccount = slots.link;
+    final link = record.link;
     try {
-      if (keychain) {
+      if (record.key case final key?) {
         await VaultFiles.writeVerified(account, key);
         if (gen != _pairingGen) return;
         if (link != null) await VaultFiles.writeVerified(linkAccount, link);
         if (gen != _pairingGen) return;
       }
-      final text = jsonEncode({
-        'id': id,
-        'name': name,
-        'mode': mode,
-        'relay': relay,
-        'since': since,
-        'host': host,
-        'port': port,
-        if (slots.alternate) 'alternate': true,
-        if (!keychain) 'key': key,
-        if (keychain && link != null) 'linked': true,
-        if (!keychain && link != null) 'link': link,
-      });
-      await PrivateFiles.write(_pairing, text);
+      await PrivateFiles.write(_pairing, record.text);
     } catch (_) {
       if (keychain) {
         await MacPlatform.keyDelete(account);
@@ -325,16 +267,12 @@ class DeskStore implements LinkStore {
   Future<void> save(PairedPhone p) {
     final gen = _pairingGen;
     // Snapshot mutable fields synchronously at call time so later mutations cannot mix across queued writes.
-    final id = p.id;
-    final name = p.name;
-    final mode = p.mode;
-    final relay = p.relay;
-    final since = p.since.millisecondsSinceEpoch;
-    final host = p.host;
-    final port = p.port;
-    final key = base64.encode(p.key);
-    final link = p.link == null ? null : base64.encode(p.link!);
-    return _enqueuePairing(() => _saveLocked(gen: gen, id: id, name: name, mode: mode, relay: relay, since: since, host: host, port: port, key: key, link: link));
+    final core.PairStored row = (
+      id: p.id, name: p.name, mode: p.mode, relay: p.relay,
+      since: p.since.millisecondsSinceEpoch, host: p.host, port: p.port,
+      key: Uint8List.fromList(p.key), link: p.link == null ? null : Uint8List.fromList(p.link!),
+    );
+    return _enqueuePairing(() => _saveLocked(gen, row));
   }
 
   @override
@@ -344,7 +282,7 @@ class DeskStore implements LinkStore {
     return _enqueuePairing(() async {
       final errors = <Object>[];
       if (keychain) {
-        for (final account in const [_account, _linkAccount, _otherAccount, _otherLinkAccount]) {
+        for (final account in core.pairAccounts()) {
           try {
             await MacPlatform.keyDeleteOrThrow(account);
           } catch (e) {

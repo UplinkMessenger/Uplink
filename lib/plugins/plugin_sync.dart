@@ -15,18 +15,15 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_core.dart';
 import '../app_state.dart';
-import '../inbox/inbox.dart';
 import '../market/market_state.dart';
 import '../me/me.dart';
 import 'networks.dart';
-import 'pack/format.dart' show compareVersions, packIdOf;
 import 'pack/installed.dart';
 import 'pack/pack_plugin.dart';
 import 'plugin.dart';
@@ -61,7 +58,7 @@ mixin SwitchesHost implements core.Host {
       });
 
   @override
-  void packFetch(String id, String? version) => _does(id, () async => await _plugins.fetch(packIdOf(id) ?? id, version) != PackFetch.later);
+  void packFetch(String id, String? version) => _does(id, () async => await _plugins.fetch(core.pluginSyncId(id), version) != PackFetch.later);
 
   Future<void> _does(String id, Future<bool> Function() what) async => running.pluginDone(id, await _plugins.byItself(id, what)).ignore();
 }
@@ -132,11 +129,8 @@ class PluginSync {
 
   /// When they did; 0 where [saidOn] is false, and [onBefore] at most where it was on before the list began, which is no
   /// press of a switch.
-  int saidOnAt(String id) => switch (_said[id]) {
-        (id: _, on: true, :final at) when enabled => math.max(at, 1),
-        _ => 0,
-      };
-  static const onBefore = 2;
+  int saidOnAt(String id) => core.pluginSyncSaid(_said[id], enabled);
+  static int get onBefore => core.pluginSyncSeed();
 
   /// The person switched [id] on or off here (a pack added or removed, a network's switch in Settings › Connections):
   /// a line, kept for the other devices a few seconds later.
@@ -170,20 +164,18 @@ class PluginSync {
 
   /// The plugins that can be switched on this device. One in development is told as off and as nobody's choice, and is never
   /// switched by a sync: it is this device's own, and what the list says is of the Marketplace's.
-  List<core.PluginHere> here() {
-    core.PluginHere one(GhostPlugin p, {required bool on, bool signedIn = false, String? version, required bool chosen}) =>
-        (id: p.id, on: on, signedIn: signedIn, version: version, chosen: chosen);
-    return [
-      for (final p in _registry.plugins)
-        if (p is NetworkPlugin) ...[
-          // Not started yet (nothing to keep its switch in), or not offered in this build: nothing to switch yet.
-          if (p.connection case final n? when !n.soon && n.listStore != null)
-            one(p, on: n.enabled, signedIn: n.state == InboxState.ready || n.state == InboxState.signingIn, chosen: n.enabled),
-        ] else if (p is PackPlugin)
-          p.source == PluginSource.reviewed ? one(p, on: _registry.isOn(p, _store), version: p.pack.version, chosen: true) : one(p, on: false, chosen: false)
-        else
-          one(p, on: _registry.isOn(p, _store), chosen: _store.read(PluginRegistry.switchKey(p)) != null),
-    ];
+  List<core.PluginHere> here() => core.pluginSyncHere(_registry.plugins.map(_local).toList());
+
+  core.LocalPlugin _local(GhostPlugin p) {
+    final n = p is NetworkPlugin ? p.connection : null;
+    final pack = p is PackPlugin ? p.pack : null;
+    return (
+      id: p.id, network: p is NetworkPlugin, soon: n?.soon ?? false, listed: n?.listStore != null,
+      status: n?.state.name, helper: n?.helperName != null,
+      version: pack?.version, portable: pack?.portable ?? false, effects: pack?.effects != null, reviewed: p.source == PluginSource.reviewed,
+      on: p is NetworkPlugin ? p.on : _registry.isOn(p, _store),
+      chosen: _store.read(PluginRegistry.switchKey(p)) != null,
+    );
   }
 
   /// Does [what] to a plugin without its switch being taken for the person's doing. False where it failed.
@@ -202,55 +194,54 @@ class PluginSync {
   Future<void> turn(String id, bool on) async {
     final p = _registry.plugins.where((p) => p.id == id).firstOrNull;
     if (p == null) return;
-    if (p is PackPlugin && (p.source != PluginSource.reviewed || (on && p.pack.portable))) return;
-    if (p is NetworkPlugin) {
-      // A synced preference alone doesn't download a runtime: a sign-in that comes with it does (CurlSync).
-      if (on && p.connection?.enabled != true && p.connection?.helperName != null) return;
-      return p.turn(on);
+    switch (core.pluginSyncTurn(_local(p), on)) {
+      case 'network':
+        return (p as NetworkPlugin).turn(on);
+      case 'turn':
+        _registry.setOn(p, _store, on);
     }
-    if (p is PackPlugin && p.pack.effects != null && on) return;
-    _registry.setOn(p, _store, on);
   }
 
   /// Whether a Marketplace listing at [listed] may be added for a line that synced [synced]: as new or newer (an older
   /// listing is a catalog not read again yet; the version the person had is waited for).
-  static bool listingWillDo(String listed, String? synced) => synced == null || compareVersions(listed, synced) >= 0;
+  static bool listingWillDo(String listed, String? synced) => _checked(core.pluginSyncListing(listed, synced)) == 'install';
 
-  // Back off a transient install error by artifact. A new listing can
-  // proceed immediately. A permanent refusal is never scheduled for retry.
-  final _tried = <String, ({int failures, DateTime after})>{};
+  static String _checked(core.PluginFetchPlan plan) {
+    if (plan.invalid case final version?) throw FormatException('Not a version: "$version"', version);
+    return plan.action;
+  }
+
+  // The latest retry returned by the core, keyed by artifact rather than plugin.
+  final _tried = <String, core.PluginRetry>{};
 
   /// Fetches and adds the Marketplace pack [packId], at [version] or newer, switched on.
   Future<PackFetch> fetch(String packId, String? version) async {
     final installed = InstalledPlugins.instance;
-    if (!installed.storeAllowed) return PackFetch.never;
-    // Installed but not running (paused, stuck, waiting on a newer app): it is this device's copy; nothing to fetch.
-    if (installed.storeOf(packId) != null) return PackFetch.never;
     final market = MarketState.instance;
     final l = market.listings.where((l) => l.pack.id == packId).firstOrNull;
-    if (l == null) {
-      // Withdrawn from the Marketplace: never coming.
-      if (market.catalog != null && !market.catalog!.plugins.any((e) => e.id == packId)) return PackFetch.never;
-      unawaited(market.refresh());
-      return PackFetch.later;
+    final plan = core.pluginSyncFetch(
+      allowed: installed.storeAllowed, installed: installed.storeOf(packId) != null,
+      listing: l == null ? null : (version: l.pack.version, portable: l.pack.portable, effects: l.pack.effects != null, newer: l.needsNewerApp),
+      withdrawn: market.catalog?.plugins.any((e) => e.id == packId) == false, synced: version,
+      retry: _tried[l?.entry.sha256], now: DateTime.now().microsecondsSinceEpoch,
+    );
+    switch (_checked(plan)) {
+      case 'refresh':
+        unawaited(market.refresh());
+        return PackFetch.later;
+      case 'install':
+        final hash = l!.entry.sha256;
+        final out = await market.install(l);
+        final result = core.pluginSyncReply(ok: out.ok, code: out.code ?? '', previous: plan.retry, now: DateTime.now().microsecondsSinceEpoch);
+        if (result.retry case final retry?) {
+          _tried[hash] = retry;
+        } else {
+          _tried.remove(hash);
+        }
+        return PackFetch.values.byName(result.action);
+      default:
+        return PackFetch.values.byName(plan.action);
     }
-    // New SDK modules need a local review of their inputs and UI placements.
-    if (l.pack.portable) return PackFetch.never;
-    if (l.needsNewerApp || !listingWillDo(l.pack.version, version)) return PackFetch.later;
-    // The local consent sheet must authorize a first install of a visual pack.
-    if (l.pack.effects != null) return PackFetch.never;
-    final hash = l.entry.sha256;
-    final previous = _tried[hash];
-    if (previous != null && previous.after.isAfter(DateTime.now())) return PackFetch.later;
-    final out = await market.install(l);
-    if (out.ok) {
-      _tried.remove(hash);
-      return PackFetch.done;
-    }
-    if (const {'revoked', 'not_here', 'developer_changed', 'id_installed'}.contains(out.code)) return PackFetch.never;
-    final n = math.min(5, previous?.failures ?? 0);
-    _tried[hash] = (failures: n + 1, after: DateTime.now().add(Duration(minutes: 1 << n)));
-    return PackFetch.later;
   }
 }
 

@@ -89,11 +89,14 @@ PluginPack pluginView(Map<String, dynamic> top) {
   final rules = top['rules'] as Map;
   final format = top['format'];
   final spaces = rules['spaces'];
+  // A built-in declaration has one exact core.<id> entry. CoreFeature checks
+  // it, and the plugin receives no permissions to run portable actions.
+  final feature = format == coreFormat ? CoreFeature.parse(top) : null;
   return PluginPack(
     id: top['id'], version: top['version'], name: top['name'], tagline: top['tagline'], description: top['description'],
     symbol: top['symbol'] ?? 'puzzle', hue: top['hue'], shelf: top['shelf'], labels: _strings(top['labels']),
     icon: top['icon'] == null ? null : base64Decode(top['icon']),
-    permissions: Set.unmodifiable({
+    permissions: feature != null ? const <PackPermission>{} : Set.unmodifiable({
       for (final permission in top['permissions'] as List? ?? const [])
         if (permission is String) PackPermission.byWire(permission)!,
     }),
@@ -112,7 +115,7 @@ PluginPack pluginView(Map<String, dynamic> top) {
     tool: rules.containsKey('tool') ? PluginTool.parse(rules['tool']) : null,
     spaces: Set.unmodifiable(_strings(spaces is Map ? spaces['features'] : spaces)),
     effects: format == effectFormat && spaces == null ? EffectPlan.parse(top) : null,
-    core: format == coreFormat ? CoreFeature.parse(top) : null,
+    core: feature,
     mcp: rules.containsKey('mcp') ? McpModule.parse(top['id'], rules['mcp']) : null,
     json: _freeze(top) as Map<String, Object?>,
   );

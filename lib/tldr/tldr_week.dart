@@ -23,7 +23,7 @@ class WeekBatch {
   };
 
   final bool worthSummarizing;
-  static const maxBytes = 1400;
+  static final maxBytes = TldrDay._limits.bytes;
 
   static List<WeekBatch> split(List<TldrLine> source) {
     final media = {..._mediaLabels, for (final label in _mediaLabels) label.t};
@@ -53,16 +53,9 @@ class WeekChat {
   // Chunks only overlap for a long single message split across requests.
   // Cache the count so painting other conversations doesn't walk their lines.
   int? _summarized;
-  int get summarized => _summarized ??= _count();
-  int _count() {
-    var missing = 0, last = -1;
-    for (final batch in batches) {
-      if (batch.summary != null) continue;
-      missing += batch.last - batch.first + (batch.first == last ? 0 : 1);
-      last = batch.last;
-    }
-    return card.lines.length - missing;
-  }
+  int get summarized => _summarized ??= core.recapCoverage(card.lines.length, [
+    for (final batch in batches) (first: batch.first, last: batch.last, ready: batch.summary != null),
+  ]);
 }
 
 /// An explicit, cancellable snapshot. Never run the week on the day timer,
@@ -176,7 +169,7 @@ class TldrWeek extends ChangeNotifier {
     gaps.clear();
     checked = 0;
     until = _clock();
-    from = until.subtract(const Duration(days: 7));
+    from = until.subtract(Duration(milliseconds: TldrDay._limits.week));
     stopped = unavailable = false;
     current = '';
     model = '';
@@ -216,7 +209,9 @@ class TldrWeek extends ChangeNotifier {
       );
       await sources.read(_identities.keys.toList());
       if (!active()) return;
-      chats.sort((a, b) => b.card.last.compareTo(a.card.last));
+      final order = core.recapWeekOrder([for (final c in chats) c.card.last.microsecondsSinceEpoch]);
+      final sorted = [for (final i in order) chats[i]];
+      chats..clear()..addAll(sorted);
       collecting = false;
       current = '';
       if (refresh) Qwen.instance.retrySummaries();
@@ -289,7 +284,8 @@ class _WeekSources {
   final bool Function() active;
   final void Function(String) check, gap;
   final void Function(WeekChat) add;
-  bool _inside(DateTime at) => !at.isBefore(from) && !at.isAfter(until);
+  List<core.RecapHistoryGroup> _history(String kind, List<core.RecapHistoryRow> rows) =>
+      core.recapHistory(kind: kind, from: from.microsecondsSinceEpoch, until: until.microsecondsSinceEpoch, rows: rows);
 
   Future<bool> _ready() => SummaryPacer.instance.mayPrepare(ProfileTask.week, active);
 
@@ -313,10 +309,18 @@ class _WeekSources {
     void space(VoiceChannel v, Circle? circle) {
       if (!seen.add(v.seed) || !RecapAccess.space(v)) return;
       final me = voice.heldHangout(v)?.me;
+      final messages = voice.messagesIn(v);
+      final group = _history('space', [
+        for (final m in messages) (
+          id: m.id, at: m.at * 1000, thread: null, state: '', event: false,
+          blocked: Buddies.instance.isBlocked(m.from), deleted: false,
+        ),
+      ]).firstOrNull;
+      if (group == null) return;
       final lines = <TldrLine>[];
-      for (final m in voice.messagesIn(v)) {
+      for (final i in group.rows) {
+        final m = messages[i];
         final at = DateTime.fromMillisecondsSinceEpoch(m.at);
-        if (!_inside(at) || Buddies.instance.isBlocked(m.from)) continue;
         final text = TldrDay._line(MessageFormat.plain(m.summary));
         if (text.isEmpty) continue;
         lines.add((
@@ -332,7 +336,6 @@ class _WeekSources {
       }
       if (lines.isEmpty) return;
       check(v.name);
-      lines.sort((a, b) => a.at.compareTo(b.at));
       add(
         WeekChat(
           TldrCard(
@@ -363,45 +366,50 @@ class _WeekSources {
   }
 
   Future<void> _texts() async {
-    final seen = <int>{};
+    var seen = <int>[];
     var offset = 0;
     while (active()) {
       final ConversationPage page;
       try {
         if (!await _ready() || !active()) return;
-        page = await Sms.instance.conversationsPage(limit: 80, offset: offset, pinned: offset == 0);
+        page = await Sms.instance.conversationsPage(limit: TldrDay._limits.page, offset: offset, pinned: offset == 0);
       } catch (_) {
         gap('Phone messages'.t);
         return;
       }
-      for (final c in page.items) {
+      final plan = TldrDay._phonePage(page, from, seen, offset, weekly: true);
+      seen = plan.seen;
+      for (final index in plan.read) {
         if (!active()) return;
-        if (!seen.add(c.id) ||
-            !RecapAccess.text(c) ||
-            c.date.isBefore(from) ||
-            (c.people.length == 1 && Buddies.instance.isBlockedAddress(c.people.single.address))) {
-          continue;
-        }
+        final c = page.items[index];
         check(c.title);
         try {
-          var limit = 160;
+          var limit = TldrDay._limits.initial;
           List<Message> rows = [];
           while (active()) {
             final more = await Sms.instance.messages(c.id, limit: limit);
-            if (more.isEmpty || (rows.isNotEmpty && rows.length >= more.length)) {
+            final step = core.recapMore(limit: limit, previous: rows.length, received: more.length,
+                oldest: more.lastOrNull?.date.microsecondsSinceEpoch, from: from.microsecondsSinceEpoch);
+            if (step.gap) {
               gap(c.title);
               break;
             }
             rows = more;
-            if (rows.length < limit || rows.last.date.isBefore(from)) break;
-            limit *= 2;
+            if (step.next == null) break;
+            limit = step.next!;
           }
           if (!active()) return;
-          final ids = <String>{};
+          final ordered = rows.reversed.toList(growable: false);
+          final group = _history('text', [
+            for (final m in ordered) (
+              id: m.key, at: m.date.microsecondsSinceEpoch, thread: null, state: '', event: m.notice != null,
+              blocked: !m.outgoing && Buddies.instance.isBlockedAddress(m.address), deleted: false,
+            ),
+          ]).firstOrNull;
+          if (group == null) continue;
           final lines = <TldrLine>[
-            for (final m in rows.reversed)
-              if (_inside(m.date) && m.notice == null && ids.add(m.key) && (m.outgoing || !Buddies.instance.isBlockedAddress(m.address)))
-                if (TldrDay._words(m) case final words when words.isNotEmpty)
+            for (final m in group.rows.map((i) => ordered[i]))
+              if (TldrDay._words(m) case final words when words.isNotEmpty)
                   (at: m.date, who: m.outgoing ? 'You'.t : TldrDay._nameIn(m.address, c.people), mine: m.outgoing, text: words),
           ];
           if (lines.isEmpty) continue;
@@ -425,13 +433,9 @@ class _WeekSources {
           gap(c.title);
         }
       }
-      final next = page.next;
-      if (next == null || page.floor?.isBefore(from) == true) break;
-      if (next <= offset) {
-        gap('Phone messages'.t);
-        break;
-      }
-      offset = next;
+      if (plan.gap) gap('Phone messages'.t);
+      if (plan.next == null) break;
+      offset = plan.next!;
     }
   }
 
@@ -506,50 +510,41 @@ class _WeekSources {
       final place = workspace ?? (c.group ? 'Group'.t : 'Direct message'.t);
       final label = '${n.name} · $place · ${c.title}';
       final held = await n.shownOnceHeld(c.id);
-      // Discord's directory knows the last message date in private chats.
-      // Slack's channel date says nothing about replies to older threads.
-      if (helper?.id == 'discord' &&
-          !c.id.startsWith('guild:') &&
-          c.date.millisecondsSinceEpoch > 0 &&
-          c.date.isBefore(from) &&
-          !held.any((m) => _inside(m.date))) {
-        continue;
-      }
+      final fetch = core.recapFetch(network: helper?.id ?? '', chat: c.id, last: c.date.microsecondsSinceEpoch,
+          from: from.microsecondsSinceEpoch, until: until.microsecondsSinceEpoch, roots: roots[c.id]?.toList() ?? const [],
+          held: [for (final m in held) (
+            id: m.id, at: m.date.microsecondsSinceEpoch, thread: m.thread, lastReply: m.lastReply?.microsecondsSinceEpoch,
+          )]);
+      if (!fetch.ask) continue;
       check(label);
-      final messages = <String, InboxMessage>{};
-      void take(InboxMessage m) {
-        if (_inside(m.date) && !m.event && m.state != 'failed' && m.state != 'sending') messages[m.id] = m;
-      }
-
-      for (final m in held) {
-        take(m);
-      }
+      var messages = [...held];
       try {
         if (helper != null) {
-          final parents = roots[c.id] ?? <String>{};
-          if (n.id == 'slack') {
-            for (final m in held) {
-              if (m.thread != null && _inside(m.date)) parents.add(m.thread!);
-              if (m.lastReply != null && !m.lastReply!.isBefore(from)) parents.add(m.id);
-            }
-          }
-          await for (final m in helper.recapHistory(c.id, from, parents, active)) {
-            take(m);
+          await for (final m in helper.recapHistory(c.id, from, fetch.parents.toSet(), active)) {
+            messages.add(m);
           }
         } else {
           // Other services expose their own paging through the normal read-only loader.
           await n.load(c.id);
-          final seen = <String>{};
+          var cursors = <String>[];
           while (active()) {
-            final rows = n.shownMessages(c.id);
-            for (final m in rows) {
-              take(m);
-            }
-            if (rows.isEmpty || rows.first.date.isBefore(from) || !seen.add(rows.first.id)) break;
+            final first = messages.length;
+            messages.addAll(n.shownMessages(c.id));
+            final window = core.recapWindow(
+              from: from.microsecondsSinceEpoch, until: until.microsecondsSinceEpoch, last: c.date.microsecondsSinceEpoch,
+              cursors: cursors, first: first,
+              rows: [for (final m in messages) (
+                id: m.id, at: m.date.microsecondsSinceEpoch, thread: m.thread, state: m.state, event: m.event,
+                blocked: false, deleted: false,
+              )],
+            );
+            messages = [for (final i in window.keep) messages[i]];
+            if (window.gap) gap(label);
+            if (!window.more) break;
+            cursors = window.cursors;
             if (!await _ready() || !active()) return;
             await n.load(c.id, older: true);
           }
-          if (messages.isEmpty && _inside(c.date)) gap(label);
         }
       } catch (_) {
         gap(label);
@@ -557,18 +552,15 @@ class _WeekSources {
       if (!active()) return;
       if (!allowed(c)) continue;
       final deleted = n.localList('deleted_msg_${c.id}');
-      final groups = <String?, List<InboxMessage>>{};
-      for (final m in messages.values) {
-        if (!m.mine && m.senderId.isNotEmpty && n.isBlocked(m.senderId)) continue;
-        if (deleted.contains(m.id) || (helper?.messageDeleted(c.id, m.id) ?? false)) continue;
-        (groups[m.thread] ??= []).add(m);
-      }
-      for (final entry in groups.entries) {
-        final rows = entry.value
-          ..sort((a, b) {
-            final byTime = a.date.compareTo(b.date);
-            return byTime == 0 ? a.id.compareTo(b.id) : byTime;
-          });
+      final groups = _history('linked', [
+        for (final m in messages) (
+          id: m.id, at: m.date.microsecondsSinceEpoch, thread: m.thread, state: m.state, event: m.event,
+          blocked: !m.mine && m.senderId.isNotEmpty && n.isBlocked(m.senderId),
+          deleted: deleted.contains(m.id) || (helper?.messageDeleted(c.id, m.id) ?? false),
+        ),
+      ]);
+      for (final entry in groups) {
+        final rows = entry.rows.map((i) => messages[i]);
         final lines = <TldrLine>[
           for (final m in rows)
             if (TldrDay._netWords(m) case final text when text.isNotEmpty)
@@ -586,7 +578,7 @@ class _WeekSources {
               ),
         ];
         if (lines.isEmpty) continue;
-        final root = entry.key;
+        final root = entry.root;
         final title = root == null ? c.title : '${c.title} · ${'Thread'.t}';
         add(
           WeekChat(

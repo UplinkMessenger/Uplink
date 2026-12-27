@@ -1,7 +1,6 @@
 // The map in Share Location, and the one reading of where this device is. Only lib/drop/screen.dart shows it.
 // Its tiles come from OpenStreetMap and are kept for seven days. No marker or account is ever in what it asks for.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -45,18 +44,17 @@ class StreetClient extends http.BaseClient {
   bool _closed = false;
   static const retention = Duration(days: 7);
   static DateTime? _lastSweep;
-  static bool _due(String action, DateTime now, [DateTime? modified]) =>
-      jsonDecode(core.dropTileDue(
-        now: now.millisecondsSinceEpoch,
-        modified: modified?.millisecondsSinceEpoch,
-        lastSweep: _lastSweep?.millisecondsSinceEpoch,
-      ))[action] == true;
+  static core.StreetTile _due(DateTime now, [DateTime? modified]) => core.dropTileDue(
+    now: now.millisecondsSinceEpoch,
+    modified: modified?.millisecondsSinceEpoch,
+    lastSweep: _lastSweep?.millisecondsSinceEpoch,
+  );
   static Future<Directory> _cache() async {
     final dir = await Directory(
       '${(await getApplicationCacheDirectory()).path}/street-tiles',
     ).create(recursive: true);
     final now = DateTime.now();
-    if (_due('sweep', now)) {
+    if (_due(now).sweep) {
       _lastSweep = now;
       unawaited(_sweep(dir, now));
     }
@@ -68,7 +66,7 @@ class StreetClient extends http.BaseClient {
       await for (final f in dir.list(followLinks: false)) {
         if (f is! File) continue;
         try {
-          if (_due('remove', now, await f.lastModified())) {
+          if (_due(now, await f.lastModified()).remove) {
             await f.delete();
           }
         } on FileSystemException {
@@ -109,7 +107,7 @@ class StreetClient extends http.BaseClient {
         '${dir.path}/$key',
       );
       if (await file.exists() &&
-          _due('read', DateTime.now(), await file.lastModified())) {
+          _due(DateTime.now(), await file.lastModified()).read) {
         final data = await file.readAsBytes();
         if (data.isNotEmpty) return png(data);
       }
@@ -125,20 +123,19 @@ class StreetClient extends http.BaseClient {
     final response = await _client
         .send(request)
         .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200 ||
-        response.headers['content-type']?.startsWith('image/png') != true) {
+    final cache = core.dropTileResponse(
+      status: response.statusCode,
+      mime: response.headers['content-type'],
+      cache: response.headers['cache-control'],
+    );
+    if (cache == null) {
       await response.stream.drain<void>();
       throw http.ClientException('Map unavailable');
     }
     final data = await response.stream.toBytes().timeout(
       const Duration(seconds: 12),
     );
-    if (file != null &&
-        !_closed &&
-        allowed() &&
-        !(response.headers['cache-control'] ?? '').toLowerCase().contains(
-          'no-store',
-        )) {
+    if (cache && file != null && !_closed && allowed()) {
       try {
         await file.writeAsBytes(data, flush: true);
       } on FileSystemException {

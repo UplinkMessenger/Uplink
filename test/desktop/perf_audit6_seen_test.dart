@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:uplink_core/uplink_core.dart' show FriendRecords, Stands, Turns;
 import 'package:ghost_messaging/desktop/link/link.dart' show PhoneLink;
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
@@ -85,10 +87,38 @@ const _keys = 'fs_seen', _newKeys = 'seen_env_tail_fs', _days = 'seen_env', _new
 bool _ofKeys(String name) => name == _keys || name == _newKeys;
 bool _ofNames(String name) => name.startsWith(_days) && name != _newKeys;
 
+/// The core routes text and typing to Friends. Without its phone records
+/// they wait for startup and are deliberately absent from both replay lists.
+/// Record the actual deliveries. Keep only the switchboard's two lists
+/// across crashes, so no separate friend history can suppress a replay.
+class _SeenHost extends AppCore {
+  _SeenHost(this.friend, this.got, Clock clock) : super(now: clock.now);
+  final Account friend;
+  final List<String> got;
+
+  @override
+  Future<FriendRecords> friendRecords() async => (
+    all: [(address: '+15551230001', on: true, stands: Stands.yes, id: friend.id, others: const <String>[])],
+    listed: const <String>[],
+    blocked: const <String>[],
+  );
+
+  @override
+  Future<bool> phoneTextIn({required String address, required String words, required int at, required String id, String? tune}) async {
+    got.add(id);
+    return true;
+  }
+
+  @override
+  void friendTyping({required String address, required String id, required bool on, bool? here, required int at}) {
+    got.add(id);
+  }
+}
+
 /// One device as the app sets it up: a switchboard that opens what comes, over what is kept.
 class _Here {
-  _Here(this.account, this.clock, this.secrets, this.kept, {String? device}) : device = device ?? '5' * 32;
-  final Account account;
+  _Here(this.account, this.friend, this.clock, this.secrets, this.kept, {String? device}) : device = device ?? '5' * 32;
+  final Account account, friend;
   final Clock clock;
   final String device;
   final MemoryFsStore secrets;
@@ -96,20 +126,23 @@ class _Here {
   final book = Book();
   late final BusCarrier hub;
   late final Switchboard board;
-  final got = <Received>[];
+  final got = <String>[];
 
   Future<_Here> open() async {
     hub = BusCarrier(Bus(), account.id);
-    board = Switchboard(me: account.id, peers: book, carriers: [hub], now: clock.now, device: device, secrets: secrets, kept: kept.kept, keep: kept.write);
+    final seat = _SeenHost(friend, got, clock);
+    board = Switchboard(me: account.id, peers: book, carriers: [hub], core: seat, device: device, secrets: secrets, kept: kept.kept, keep: kept.write);
     await board.unlock();
-    board.received.listen(got.add);
+    board.received.listen((it) => got.add(it.envelope.id));
+    await seat.running.friendsBegin(true, (up: true, relay: '', device: null));
+    await seat.running.settled;
     await board.start();
     return this;
   }
 
   /// The app gone all at once, nothing written as it went, and started again over what was kept but [without] these.
   Future<_Here> crashed([bool Function(String name)? without]) async {
-    final next = _Here(account, clock, MemoryFsStore()..kept.addAll(secrets.kept), kept.left()..kept.removeWhere((name, _) => without?.call(name) ?? false), device: device);
+    final next = _Here(account, friend, clock, MemoryFsStore()..kept.addAll(secrets.kept), kept.left()..kept.removeWhere((name, _) => without?.call(name) ?? false), device: device);
     next.book.all.addAll(book.all);
     return next.open();
   }
@@ -159,7 +192,7 @@ class _World {
     });
 
   _Here here(Clock clock, {_Kept? kept}) {
-    final h = _Here(me, clock, MemoryFsStore()..kept.addAll(secrets.kept), kept ?? full());
+    final h = _Here(me, friend, clock, MemoryFsStore()..kept.addAll(secrets.kept), kept ?? full());
     h.book.all[friend.id] = Peer(id: friend.id, key: pairKey, name: friend.name);
     h.book.all[me.id] = Peer(id: me.id, key: me.mineKey);
     return h;
@@ -265,6 +298,7 @@ void main() {
       at(world.here(clock), (async, h) {
         hear(async, h, 200);
         expect(h.got, hasLength(200));
+        expect(h.got, world.words.take(200).map((pair) => pair.$1.id));
         final big = [_keys, _World.dayName].fold(0, (n, name) => n + (h.kept.times[name] ?? 0));
         _perf('seen1', 'characters given to the store for 200 messages, each a save of its own (5,000 one-off keys and 2,500 envelopes of the day held)', h.kept.bytes, 'characters');
         _perf('seen1', 'times one of the two whole lists was written for those 200 messages', big, 'writes');
@@ -279,7 +313,7 @@ void main() {
         // One not come before is: the lists refuse nothing else.
         final next = h.again(async);
         hear(async, next, 1, from: 200);
-        expect(next.got.single.envelope.id, world.words[200].$1.id);
+        expect(next.got.single, world.words[200].$1.id);
       });
     });
 
@@ -515,6 +549,7 @@ void main() {
           _pass(async, clock, const Duration(seconds: 3));
         }
         expect(h.got, hasLength(20));
+        expect(h.got, everyElement(world.friend.id));
         _pass(async, clock, const Duration(minutes: 6));
         _perf('seen2', 'writes for a friend typing for a minute, a signal every 3 seconds', h.kept.written, 'writes');
         _perf('seen2', 'characters given to the store for that minute', h.kept.bytes, 'characters');

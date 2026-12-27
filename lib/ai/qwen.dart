@@ -1,5 +1,6 @@
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'qwen_files_io.dart' if (dart.library.js_interop) 'qwen_files_web.dart' a
 import 'summary_pacer.dart';
 import 'summary_prompt.dart';
 import 'summary_language.dart';
+import '../l10n/words.dart';
 
 /// The fetch the model's own file is brought in by, for whatever else is fetched whole and believed only by its
 /// SHA-256 (the other networks' helpers, lib/inbox/helper_store.dart): into [path]`.part`, going on from what an
@@ -171,21 +173,14 @@ class Qwen extends ChangeNotifier {
   bool get busy => _busy;
   bool _supported = false;
 
-  QwenState stateOf(QwenModel model) {
-    if (!_supported || !model.supportedHere) return QwenState.unsupported;
-    if (_installed.contains(model)) return QwenState.ready;
-    if (_downloading == model) return QwenState.downloading;
-    if (_failed == model) return QwenState.failed;
-    return QwenState.absent;
-  }
+  QwenState stateOf(QwenModel model) => QwenState.values.byName(core.recapModelState(
+    supported: _supported && model.supportedHere, installed: _installed.contains(model),
+    downloading: _downloading == model, failed: _failed == model, individual: true,
+  ));
 
-  /// A new download does not interrupt the model that's already in use.
-  QwenState get state {
-    if (active != null) return QwenState.ready;
-    if (_downloading != null) return QwenState.downloading;
-    if (_failed != null) return QwenState.failed;
-    return _supported ? QwenState.absent : QwenState.unsupported;
-  }
+  QwenState get state => QwenState.values.byName(core.recapModelState(
+    supported: _supported, installed: active != null, downloading: _downloading != null, failed: _failed != null, individual: false,
+  ));
 
   int get got => _got;
   int _got = 0;
@@ -345,7 +340,7 @@ class Qwen extends ChangeNotifier {
     await files.fetchInto(model.url, path, most: model.bytes, stop: () => _stop, got: (got, _) {
       _got = _partial[model] = got;
       final now = DateTime.now();
-      if (now.difference(told) > const Duration(milliseconds: 200)) {
+      if (now.difference(told).inMicroseconds > _settings.show) {
         told = now;
         notifyListeners();
       }
@@ -383,57 +378,24 @@ class Qwen extends ChangeNotifier {
 
   /// One recap of a conversation or a single long message.
   Future<String?> summarize(String transcript, {SummaryKind kind = SummaryKind.conversation, bool Function()? wanted}) async {
-    final message = kind == SummaryKind.message;
-    final brief = summaryModel == QwenModel.qwen25 && kind == SummaryKind.tldr;
-    final instruction = brief ? SummaryKind.briefDashboard : kind.instructions(transcript) ?? (message
-          ? 'Summarize the message below for me in one sentence of at most 25 words. Only use facts from the message. No preamble.'
-          : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.');
-    final said = await _ask(
-      kind.isRecap ? instruction : '$instruction Write in ${SummaryLanguage.output}.',
-      '${message ? 'Message' : 'Chat'}:\n$transcript',
-      recap: kind.isRecap,
-      brief: brief,
-      summary: true,
-      wanted: wanted,
-    );
-    final s = said?.trim().replaceAll(RegExp(r'^summary:\s*', caseSensitive: false), '');
-    return s == null || s.isEmpty ? null : s;
+    final question = core.recapLocal(kind: kind.name, text: transcript, code: SummaryLanguage.code,
+        language: Words.languages[SummaryLanguage.code] ?? '', model: summaryModel?.name);
+    final said = await _ask(question.system, question.user,
+        recap: question.recap, brief: question.brief, summary: true, wanted: wanted);
+    return core.recapLocalResult(said);
   }
 
-  /// Three short replies the person could send next in [transcript] (as [summarize] reads it); null where it can't.
   Future<List<String>?> replies(String transcript, {bool Function()? wanted}) async {
-    final said = await _ask(
-      'Suggest three different short replies I could send next in the chat below, each at most 8 words, written casually like a text, in the chat\'s language. Each line is "name: message"; lines starting "You:" are mine. Reply to the newest messages from others. Do not start a reply with a name.',
-      'Chat:\n$transcript',
-      json: true,
-      wanted: wanted,
-    );
+    final question = core.recapLocal(kind: 'replies', text: transcript, code: '', language: '');
+    final said = await _ask(question.system, question.user, json: true, wanted: wanted);
     return said == null ? null : core.modelReplies(said);
   }
 
-  /// [system]'s question of [user]'s words, answered in a line or two; null where it can't. For the automod's second
-  /// look at what it held (lib/automod/automod_ai.dart).
   Future<String?> answer(String system, String user) => _ask(system, user);
 
-  static const _repliesFormat = {
-    'type': 'json_schema',
-    'json_schema': {
-      'schema': {
-        'type': 'object',
-        'properties': {
-          'replies': {
-            'type': 'array',
-            'items': {'type': 'string', 'maxLength': 60},
-            'minItems': 3,
-            'maxItems': 3,
-          },
-        },
-        'required': ['replies'],
-      },
-    },
-  };
+  static final _settings = core.recapLocalSettings();
+  static final _repliesFormat = jsonDecode(_settings.schema) as Map<String, dynamic>;
 
-  /// Asks the model, one question at a time, loading it where it isn't; null where it isn't here or fails.
   Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool brief = false, bool summary = false, bool Function()? wanted}) {
     if (!deviceRunsIt) return Future.value(null);
     final test = debugAsk;
@@ -469,7 +431,7 @@ class Qwen extends ChangeNotifier {
       _activeIsSummary = summary;
       _cancelActive = cancelNow;
       if (wanted != null) {
-        watchWanted = Timer.periodic(const Duration(milliseconds: 250), (_) {
+        watchWanted = Timer.periodic(Duration(milliseconds: _settings.poll), (_) {
           if (wanted() == false) cancelNow();
         });
       }

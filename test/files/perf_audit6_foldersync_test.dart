@@ -458,13 +458,30 @@ void main() {
 
     test('is heard whichever end it is: stopped on the way, or put off with no relay to be reached', () async {
       final sync = StoreDrive(store, channel, tick: const Duration(minutes: 5));
+      // The core grants the drive a write turn before the upload appears.
+      // Observe that enqueue instead of assuming it happened synchronously.
+      final queued = Completer<Transfer>();
+      void onQueue() {
+        if (!queued.isCompleted && store.transfers.isNotEmpty) queued.complete(store.transfers.single);
+      }
+      store.addListener(onQueue);
       // Listened to before it is stopped, since it may end while the stopping goes on.
       final stopped = expectLater(
         sync.upload((File('$root/stopped.bin')..writeAsBytesSync(Uint8List(9000 * 1000))).path, null, 'stopped.bin').timeout(const Duration(seconds: 20)),
         throwsA(isA<SyncSkip>()),
       );
-      await store.cancel(store.transfers.single);
+      final Transfer pending;
+      try {
+        pending = await queued.future.timeout(const Duration(seconds: 20));
+      } finally {
+        store.removeListener(onQueue);
+      }
+      expect(pending.name, 'stopped.bin');
+      expect(pending.state, isNot(TransferState.done));
+      await store.cancel(pending);
       await stopped;
+      expect(store.transfers, isEmpty);
+      expect(store.of(channel).files, isEmpty);
       final away = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: Directory('${tmp.path}/away'));
       final waiting = StoreDrive(away, channel, tick: const Duration(minutes: 5)).upload((File('$root/waiting.txt')..writeAsStringSync('waiting')).path, null, 'waiting.txt');
       await expectLater(waiting.timeout(const Duration(seconds: 20)), throwsA(isA<SyncStop>()));
