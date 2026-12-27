@@ -35,6 +35,25 @@ void main() {
       expect(frontPage([quiet, asked], (_) => null, now).first.card.key, 'c');
     });
 
+    test('limits precede retention and identical keys keep their own stories and assets', () {
+      final rows = [
+        for (var i = 0; i < 9; i++)
+          card(i == 0 ? 'first' : i == 1 ? '' : 'same', [line('Kim', 'What time are we meeting?', ago: i)],
+              photo: TldrAsset('photo', 'view.jpg', part: 100 + i)),
+      ];
+      String summary(TldrCard card) => 'Summary ${rows.indexOf(card)}';
+      expect(frontPage(rows, summary, now), hasLength(7));
+      expect(frontPage(rows, summary, now, most: 0), isEmpty);
+      expect(frontPage(rows, summary, now, lead: '', most: 1).single.card, same(rows.first));
+      expect(frontPage(rows, summary, now, lead: '', most: 2).first.card, same(rows[1]));
+      final stories = frontPage(rows, summary, now, lead: 'same', most: 9);
+      expect(stories.map((s) => s.card), [rows[2], rows[0], rows[1], ...rows.skip(3)]);
+      for (final story in stories) {
+        expect(story.headline, summary(story.card));
+        expect(story.picture, same(story.card.events.single.assets.single));
+      }
+    });
+
     test('stays while it is still among the first, and goes when it is not', () {
       final cards = [for (final (i, k) in ['a', 'b', 'c', 'd', 'e'].indexed) card(k, [for (var n = 0; n < 12 - i * 2; n++) line('Sam', 'Something long enough to be said', ago: 20 + n)])];
       expect(frontPage(cards, (_) => null, now).first.card.key, 'a');

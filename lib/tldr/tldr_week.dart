@@ -126,19 +126,20 @@ class TldrWeek extends ChangeNotifier {
 
   void _remote() {
     if (_disposed) return;
-    var changed = false;
-    for (final c in chats) {
-      for (final b in c.batches) {
-        final text = SummarySync.instance.lookup(SummaryKind.tldr, b.input);
-        if (text != null || b.desktop) {
-          changed |= b.summary != text;
-          c._summarized = null;
-          b.summary = text;
-          b.desktop = text != null;
-        }
-      }
+    final rows = [
+      for (final chat in chats)
+        for (final b in chat.batches) (chat, b, SummarySync.instance.lookup(SummaryKind.tldr, b.input)),
+    ];
+    final plan = core.recapWeekChanges([
+      for (final (_, b, text) in rows) (received: text != null, desktop: b.desktop, different: b.summary != text),
+    ]);
+    for (final i in plan.positions) {
+      final (chat, batch, text) = rows[i];
+      chat._summarized = null;
+      batch.summary = text;
+      batch.desktop = text != null;
     }
-    if (changed) notifyListeners();
+    if (plan.redraw) notifyListeners();
   }
 
   @override
@@ -236,29 +237,38 @@ class TldrWeek extends ChangeNotifier {
             chat.card.title,
             'Messages {first}–{last} of {count}'.tf({'first': batch.first + 1, 'last': batch.last + 1, 'count': chat.card.count}),
           ].join(' · ');
-          if (!refresh || !available) {
-            batch.summary = SummarySync.instance.lookup(SummaryKind.tldr, batch.input);
-            batch.desktop = batch.summary != null;
-          }
+          final sync = SummarySync.instance;
           final digest = SummarySync.key(SummaryKind.tldr, batch.input);
+          final remote = sync.byKey(SummaryKind.tldr, digest);
           final cache = TldrCache(app, '${chat.card.key}:$digest', digest, week: true);
-          if (batch.summary == null && !refresh) {
-            batch.summary = cache.read();
-            if (batch.summary != null) {
+          final saved = cache.read();
+          final source = core.recapWeekAnswer(refresh: refresh, available: available, failed: Qwen.instance.summaryFailure != null,
+              remote: remote != null, saved: saved != null, answered: batch.summary != null);
+          switch (source) {
+            case core.WeekAnswer.prior:
+              break;
+            case core.WeekAnswer.desktop:
+              batch.summary = remote;
+              batch.desktop = true;
+            case core.WeekAnswer.cached:
               ProfileSession.cacheHit();
-              SummarySync.instance.publish(SummaryKind.tldr, batch.input, batch.summary);
-            }
-          }
-          if (batch.summary == null && available && Qwen.instance.summaryFailure == null) {
-            notifyListeners();
-            final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr,
-                refresh: refresh, task: ProfileTask.week, wanted: active);
-            if (!active()) return;
-            if (!batch.desktop) {
-              batch.summary = answer;
-              cache.save(answer);
-              SummarySync.instance.publish(SummaryKind.tldr, batch.input, answer);
-            }
+              batch.summary = saved;
+              batch.desktop = false;
+              sync.publish(SummaryKind.tldr, batch.input, saved);
+            case core.WeekAnswer.generate:
+              batch.desktop = false;
+              notifyListeners();
+              final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr,
+                  refresh: refresh, task: ProfileTask.week, wanted: active);
+              if (!active()) return;
+              if (!batch.desktop) {
+                batch.summary = answer;
+                cache.save(answer);
+                sync.publish(SummaryKind.tldr, batch.input, answer);
+              }
+            case core.WeekAnswer.empty:
+              batch.summary = null;
+              batch.desktop = false;
           }
           chat._summarized = null;
           batch.attempted = true;

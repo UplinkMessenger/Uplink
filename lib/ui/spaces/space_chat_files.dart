@@ -151,7 +151,10 @@ class SpaceFilesNotHere extends StatelessWidget {
     final t = context.tokens;
     final width = math.min(maxWidth, t.lenOf('17rem'));
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
-    final pictures = message.files.where((f) => drawsPicture(f) && f.thumb != null).toList();
+    final rows = core.filesBrowserPictures(
+      [for (final f in message.files) (name: f.name, mime: f.mime, thumb: f.thumb != null)], readsHeic(),
+    );
+    final pictures = [for (final i in rows) message.files[i]];
     return Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (pictures.isNotEmpty)
         PhotoStack(key: ValueKey(message.id), maxWidth: maxWidth, photos: [

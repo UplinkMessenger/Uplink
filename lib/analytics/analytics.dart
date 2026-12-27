@@ -235,12 +235,12 @@ class Analytics {
     // launch's first events went under the install's id until then.
     _named = _usernameKept;
     final ran = app.choice(_versionKey, '');
-    final launch = core.usageLaunch(
+    final launch = core.usageLaunch((
       ran: ran, version: _version, named: _named != null, install: app.choice(_installKey, ''),
       legacy: app.choice(_legacyInstallKey, ''), identified: app.choice('analytics_identified', '').isNotEmpty,
       acknowledged: jsonEncode(app.withPrefix('analytics_ack_')), sharing: sharing(app),
       startup: _launchSaid || launchedAt == null ? null : now().difference(launchedAt!).inMilliseconds,
-    );
+    ));
     for (final key in launch.clear) {
       app.keep(key, '');
     }
@@ -408,7 +408,7 @@ class Analytics {
     final at = now();
     final sheet = _surface?.sheet;
     final device = _device;
-    final item = core.usageAdd(
+    final item = core.usageAdd((
       clock: _clock, name: event, props: jsonEncode(props),
       device: jsonEncode({
         if (screen.isNotEmpty) r'$screen_name': screen,
@@ -431,7 +431,7 @@ class Analytics {
       acknowledged: jsonEncode(_app!.withPrefix('analytics_ack_')),
       pending: [for (final row in _queue) if (row.event == event && row.urgent) row.body],
       priorities: [for (final row in _queue) row.urgent],
-    );
+    ));
     if (item == null) return;
     _clock = item.clock;
     _queue.add(item.row);

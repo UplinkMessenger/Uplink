@@ -377,10 +377,10 @@ Future<VoidCallback> startDesktopServices(
   // And the circles, whose rooms ride Voice's connection (lib/circles/circles.dart).
   // On its own it runs the app's network itself, as the phone does: the routes, friends, groups, then voice and circles
   // (lib/friends/people.dart). Paired, those are the phone's, asked across the link.
-  final schedule = core.deskSchedule(
+  final schedule = core.deskSchedule((
     alone: alone, own: own != null, phone: Sms.phoneTexts, initial: state.choice(Account.desktopSyncKey, ''),
     mac: PlatformInfo.isMacOS, ios: PlatformInfo.isIOS, splash: inset > 0, motion: state.motion, username: state.choice('me_username', ''),
-  );
+  ));
   if (schedule.first) step.value = (words: 'Syncing your account…', progress: null);
   final local = <Future<void>>[];
   for (final service in schedule.services) {
@@ -934,11 +934,11 @@ class _DeskHomeState extends State<DeskHome> {
     return ListenableBuilder(
       listenable: Listenable.merge([link, Me.instance, Account.instance]),
       builder: (context, _) {
-        final choice = core.deskDestination(
+        final choice = core.deskDestination((
           phase: link.attempt?.phase, phone: link.phone != null, standalone: Sms.standalone, paired: Sms.paired,
           own: Sms.ownNetwork, signedIn: Account.instance.signedIn, offered: _accountOffered, ended: Account.instance.ended,
           texts: Sms.phoneTexts, named: Me.instance.username != null,
-        );
+        ));
         if (choice.dismiss) WidgetsBinding.instance.addPostFrameCallback((_) => link.pairingShown());
         switch (choice.destination) {
           case core.DeskDestination.wizard:

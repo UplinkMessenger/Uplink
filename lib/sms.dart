@@ -14,6 +14,8 @@ import 'net/required_version.dart';
 import 'package:flutter/services.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
+DateTime? _channelDate(int? millis) => millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
+
 /// A person in a conversation: their number (or email address, for an MMS) and what the phone's contacts know of them.
 class Person {
   const Person({required this.address, this.name, this.photo, this.business, this.gmGroup});
@@ -34,7 +36,7 @@ class Person {
   bool same(Person other) => address == other.address && name == other.name && photo == other.photo && business == other.business && gmGroup == other.gmGroup;
 
   /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
-  String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
+  String get label => core.smsLabel(address: address, name: name, business: business);
 
   factory Person.from(Map m) =>
       Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?, gmGroup: m['gmGroup'] as String?);
@@ -146,12 +148,18 @@ class Conversation {
       people.indexed.every((p) => p.$2.same(o.people[p.$1]));
 
   /// What the conversation is called: its name where it was given one, else its people.
-  String get title => name ?? (people.length == 1 && gmGroupOf(people) != null ? 'Group chat' : peopleTitle(people));
+  String get title => _caption(people, name, groupId).title;
+
+  static core.SmsCaption _caption(List<Person> people, String? title, String? group) => core.smsCaption(
+    people: [for (final p in people) (address: p.address, name: p.name, business: p.business, group: p.gmGroup)],
+    title: title,
+    grouped: group != null,
+  );
 
   /// A conversation by its people: the one person, or a group's first names.
-  static String peopleTitle(List<Person> people) => people.isEmpty ? 'Unknown' : people.map((p) => people.length > 1 ? p.label.split(' ').first : p.label).join(', ');
+  static String peopleTitle(List<Person> people) => _caption(people, null, null).people;
   /// More than one other person, or a group of friends (which may have no one else in it yet).
-  bool get group => people.length > 1 || groupId != null || gmGroupOf(people) != null;
+  bool get group => _caption(people, name, groupId).group;
 
   factory Conversation.from(Map m) => Conversation(
         id: (m['id'] as num).toInt(),
@@ -169,7 +177,7 @@ class Conversation {
         blocked: m['blocked'] == true,
         draft: m['draft'] as String?,
         encrypted: m['encrypted'] == true,
-        heard: (m['heard'] as String?)?.trim().isEmpty ?? true ? null : m['heard'] as String,
+        heard: core.smsHeard(m['heard'] as String?),
       );
 }
 
@@ -356,16 +364,13 @@ class MmsStatus {
   /// Picture messages announced and not yet fetched.
   final int waiting;
 
-  factory MmsStatus.from(Map m) => MmsStatus(
-        dataOn: m['dataOn'] as bool?,
-        carrier: m['carrier'] as String?,
-        sim: m['sim'] != false,
-        allowed: m['allowed'] as bool?,
-        maxBytes: (m['maxBytes'] as num?)?.toInt(),
-        lastSend: m['lastSend'] == null ? null : MmsAttempt.from(m['lastSend'] as Map),
-        lastDownload: m['lastDownload'] == null ? null : MmsAttempt.from(m['lastDownload'] as Map),
-        waiting: (m['waiting'] as num?)?.toInt() ?? 0,
-      );
+  factory MmsStatus.from(Map m) {
+    final r = core.smsMmsReply(jsonEncode(m))!;
+    return MmsStatus(
+      dataOn: r.dataOn, carrier: r.carrier, sim: r.sim, allowed: r.allowed, maxBytes: r.maxBytes,
+      lastSend: MmsAttempt._fromReply(r.lastSend), lastDownload: MmsAttempt._fromReply(r.lastDownload), waiting: r.waiting,
+    );
+  }
 
   /// Whether [other] says everything this does: each field is here, and a new one belongs here too
   /// (test/friends/perf_audit6_dm_test.dart fails until it is).
@@ -410,7 +415,10 @@ class MmsAttempt {
   /// Whether [other] says everything this does.
   bool same(MmsAttempt? other) => other != null && at == other.at && ok == other.ok && detail == other.detail;
 
-  factory MmsAttempt.from(Map m) => MmsAttempt(at: DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt()), ok: m['ok'] == true, detail: (m['detail'] as String?) ?? '');
+  factory MmsAttempt.from(Map m) => _fromReply(core.smsAttemptReply(jsonEncode(m)))!;
+
+  static MmsAttempt? _fromReply(core.SmsAttemptReply? r) =>
+      r == null ? null : MmsAttempt(at: DateTime.fromMillisecondsSinceEpoch(r.at), ok: r.ok, detail: r.detail);
   /// The attempt in a line, with its time to the minute.
   String get line => '${ok ? 'worked' : 'failed'}: $detail (${at.toIso8601String().substring(0, 16).replaceFirst('T', ' ')})';
 }
@@ -440,7 +448,7 @@ class GmChannel {
       );
 
   /// How it reads in a list: a conversation's by the conversation.
-  String get label => conversation != null ? (title ?? name) : name;
+  String get label => core.smsChannelLabel(name: name, conversation: conversation != null, title: title);
 }
 
 /// What the phone lets the app do: whether it is the default texting app, and the permissions it has been given
@@ -490,18 +498,13 @@ class SmsStatus {
       gmDefault == other.gmDefault &&
       bubbles == other.bubbles;
 
-  factory SmsStatus.from(Map m) => SmsStatus(
-        isDefault: m['isDefault'] == true,
-        contacts: m['contacts'] == true,
-        notifications: m['notifications'] == true,
-        phone: m['phone'] == true,
-        gmInstalled: m['gmInstalled'] == true,
-        bridge: m['bridge'] == true,
-        sms: m['sms'] == true,
-        gmDefault: m['gmDefault'] == true,
-        bubbles: m['bubbles'] is String ? m['bubbles'] as String : null,
-        battery: m['battery'] is bool ? m['battery'] as bool : null,
-      );
+  factory SmsStatus.from(Map m) {
+    final r = core.smsPermissionReply(jsonEncode(m))!;
+    return SmsStatus(
+      isDefault: r.isDefault, contacts: r.contacts, notifications: r.notifications, phone: r.phone,
+      gmInstalled: r.gmInstalled, bridge: r.bridge, sms: r.sms, gmDefault: r.gmDefault, bubbles: r.bubbles, battery: r.battery,
+    );
+  }
 }
 
 /// Where Uplink's own encryption stands with one person (android/.../E2e.kt): none, offered (your key sent,
@@ -624,7 +627,7 @@ class Arriving {
   String get app => oldLabel ?? 'your old texting app';
 
   /// RCS is worth talking about: the app being left keeps RCS chats, and is still on the phone.
-  bool get rcsLikely => oldHasRcs && oldInstalled;
+  bool get rcsLikely => core.smsMayHaveRcs(oldInstalled, oldHasRcs);
 
   /// Whether [other] says everything this does ([SmsStatus.same]).
   bool same(Arriving other) =>
@@ -640,19 +643,14 @@ class Arriving {
       sideloaded == other.sideloaded &&
       android == other.android;
 
-  factory Arriving.from(Map m) => Arriving(
-        old: m['old'] as String?,
-        oldLabel: m['oldLabel'] as String?,
-        oldInstalled: m['oldInstalled'] == true,
-        oldHasRcs: m['oldHasRcs'] == true,
-        texts: (m['texts'] as num?)?.toInt(),
-        recentTexts: (m['recentTexts'] as num?)?.toInt(),
-        pictures: (m['pictures'] as num?)?.toInt(),
-        lastReceived: m['lastReceived'] == null ? null : DateTime.fromMillisecondsSinceEpoch((m['lastReceived'] as num).toInt()),
-        samsungChats: (m['samsungChats'] as num?)?.toInt(),
-        sideloaded: m['sideloaded'] == true,
-        android: (m['android'] as num?)?.toInt() ?? 0,
-      );
+  factory Arriving.from(Map m) {
+    final r = core.smsArrivalReply(jsonEncode(m))!;
+    return Arriving(
+      old: r.old, oldLabel: r.oldLabel, oldInstalled: r.oldInstalled, oldHasRcs: r.oldHasRcs,
+      texts: r.texts, recentTexts: r.recentTexts, pictures: r.pictures, lastReceived: _channelDate(r.lastReceived),
+      samsungChats: r.samsungChats, sideloaded: r.sideloaded, android: r.android,
+    );
+  }
 }
 
 /// Where the app's own update stands: idle, disabled, checking, upToDate, available, downloading, ready, installing,
@@ -683,17 +681,13 @@ class UpdateState {
       source == other.source &&
       required == other.required;
 
-  factory UpdateState.from(Map m) => UpdateState(
-        phase: (m['phase'] as String?) ?? 'idle',
-        current: (m['current'] as String?) ?? '',
-        available: m['available'] as String?,
-        progress: (m['progress'] as num?)?.toDouble(),
-        error: m['error'] as String?,
-        auto: m['auto'] != false,
-        canInstall: m['canInstall'] != false,
-        source: (m['source'] as String?) ?? '',
-        required: m['required'] as String?,
-      );
+  factory UpdateState.from(Map m) {
+    final r = core.smsUpdateReply(jsonEncode(m))!;
+    return UpdateState(
+      phase: r.phase, current: r.current, available: r.available, progress: r.progress, error: r.error,
+      auto: r.auto, canInstall: r.canInstall, source: r.source, required: r.minimum,
+    );
+  }
 }
 
 /// What a notification or another app asked to open.
@@ -766,15 +760,13 @@ class Computer {
   /// Whether [other] says everything this does ([SmsStatus.same]).
   bool same(Computer other) => id == other.id && name == other.name && mode == other.mode && relay == other.relay && since == other.since && seen == other.seen && via == other.via;
 
-  factory Computer.from(Map m) => Computer(
-        id: (m['id'] as String?) ?? '',
-        name: (m['name'] as String?) ?? 'A computer',
-        mode: (m['mode'] as String?) ?? 'both',
-        relay: (m['relay'] as String?) ?? '',
-        since: (m['since'] as num?) == null || m['since'] == 0 ? null : DateTime.fromMillisecondsSinceEpoch((m['since'] as num).toInt()),
-        seen: (m['seen'] as num?) == null || m['seen'] == 0 ? null : DateTime.fromMillisecondsSinceEpoch((m['seen'] as num).toInt()),
-        via: m['via'] as String?,
-      );
+  factory Computer.from(Map m) {
+    final r = core.smsComputerReply(jsonEncode(m))!;
+    return Computer(
+      id: r.id, name: r.name, mode: r.mode, relay: r.relay, via: r.via,
+      since: _channelDate(r.since), seen: _channelDate(r.seen),
+    );
+  }
 }
 
 /// A pairing with a computer while it is being made: none, waiting (for the computer to connect), code (both show
@@ -795,17 +787,13 @@ class PairingState {
   final bool theirs;
   final String? error;
 
-  factory PairingState.from(Map m) => PairingState(
-        phase: (m['phase'] as String?) ?? 'none',
-        name: (m['name'] as String?) ?? '',
-        mode: (m['mode'] as String?) ?? 'both',
-        offered: (m['offered'] as String?) ?? 'both',
-        relay: (m['relay'] as String?) ?? '',
-        code: m['code'] as String?,
-        mine: m['mine'] == true,
-        theirs: m['theirs'] == true,
-        error: m['error'] as String?,
-      );
+  factory PairingState.from(Map m) {
+    final r = core.smsPairReply(jsonEncode(m))!;
+    return PairingState(
+      phase: r.phase, name: r.name, mode: r.mode, offered: r.offered, relay: r.relay,
+      code: r.code, mine: r.mine, theirs: r.theirs, error: r.error,
+    );
+  }
 }
 
 /// Where the screens' calls go. On the phone, Android's channel. On the Mac (lib/desktop), the link to the phone:
@@ -857,7 +845,7 @@ class VideoPreview {
   bool get small => core.smsSmallVideo(videoWidth, videoHeight);
 
   /// Nothing is known of it: not a picture, not its length.
-  bool get empty => picture == null && length == Duration.zero;
+  bool get empty => core.smsVideoMissing(picture != null, length.inMicroseconds);
 
   factory VideoPreview.from(Map? m) => VideoPreview(
         picture: m?['picture'] as Uint8List?,
@@ -878,12 +866,12 @@ class VoicePlayback {
   final Duration length;
   final bool playing;
 
-  factory VoicePlayback.from(Map m) => VoicePlayback(
-        part: (m['part'] as num?)?.toInt() ?? -1,
-        position: Duration(milliseconds: (m['position'] as num?)?.toInt() ?? 0),
-        length: Duration(milliseconds: (m['duration'] as num?)?.toInt() ?? 0),
-        playing: m['playing'] == true,
-      );
+  factory VoicePlayback.from(Map m) {
+    final r = core.smsVoiceReply(jsonEncode(m))!;
+    return VoicePlayback(
+      part: r.part, position: Duration(milliseconds: r.position), length: Duration(milliseconds: r.length), playing: r.playing,
+    );
+  }
 }
 
 /// The native side (android/.../MainActivity.kt): Android's SMS database, sending, the SMS role.
@@ -920,6 +908,7 @@ class Sms {
     final core.SmsSource source = (
       remote: remote, standalone: standalone, phoneTexts: phoneTexts, own: _calls is OwnNetworkCalls,
       browser: browser, calls: browserCalls, files: browserFiles, wide: browserWide, system: PlatformInfo.operatingSystem,
+      nativeAndroid: NativeClient.current == NativeClient.android,
     );
     if (_source != source) {
       _hostView = core.smsHost(source);
@@ -1014,9 +1003,33 @@ class Sms {
     // The phone itself, straight by its channel or behind what keeps its friends by username (lib/standalone/overlay.dart):
     // everything. Missing the second hid Add an attachment, Stickers and the microphone on every Android phone from
     // 71d8d197e.
-    if (calls is _ChannelCalls || calls is PhoneSide) return true;
-    return calls is CapableCalls && (calls as CapableCalls).caps.contains(what);
+    return core.smsCapability(_host, calls is CapableCalls && (calls as CapableCalls).caps.contains(what));
   }
+
+  /// Optional services use the same fallback when the host declines,
+  /// the plugin is missing or the call returns no result.
+  Future<T?> _optional<T>(String method, [Object? args]) async {
+    final plan = core.smsOptional(method, _host);
+    if (plan.allowed) {
+      try {
+        final value = await _calls.invokeMethod<T>(method, args);
+        if (value != null) return value;
+      } catch (_) {}
+    }
+    final Object? fallback = switch (plan.missing) {
+      core.SmsFallback.nothing => null,
+      core.SmsFallback.yes => true,
+      core.SmsFallback.no => false,
+      core.SmsFallback.noModel => 'unavailable',
+      core.SmsFallback.noLanguage => const {'state': 'unavailable'},
+      core.SmsFallback.translationFailed => const {'state': 'failed'},
+      core.SmsFallback.noRows => const <Object?>[],
+      core.SmsFallback.noFlags => const <String, Object?>{},
+    };
+    return fallback as T?;
+  }
+
+  Future<bool> _flag(String method, [Object? args]) async => (await _optional<bool>(method, args))!;
 
   /// The conversation that changed, each time one does (-1: some conversation, which is not known).
   final changes = StreamController<int>.broadcast();
@@ -1041,36 +1054,18 @@ class Sms {
 
   /// A call in a space began or ended: on the phone, its service keeps it going with the screen locked.
   /// [screen]: the screen is being shared (GMFB-27), which Android 14 asks a service of its own kind for.
-  Future<void> callStarted(String name, {bool video = false, bool screen = false}) async {
-    if (remote) return;
-    try {
-      await _calls.invokeMethod('callStarted', {'name': name, 'video': video, 'screen': screen});
-    } catch (_) {}
-  }
+  Future<void> callStarted(String name, {bool video = false, bool screen = false}) =>
+      _optional<Object?>('callStarted', {'name': name, 'video': video, 'screen': screen});
 
-  Future<void> callEnded() async {
-    if (remote) return;
-    try {
-      await _calls.invokeMethod('callEnded');
-    } catch (_) {}
-  }
+  Future<void> callEnded() => _optional<Object?>('callEnded');
 
   /// A friend calling (lib/voice/friend_calls.dart, GMFB-28): on the phone, a call's notification, full screen while
   /// the phone is locked or the app is out of sight, until [ringEnded].
-  Future<void> ringIncoming(String from, {bool video = false}) async {
-    if (!_host.android) return;
-    try {
-      await _calls.invokeMethod('ringIncoming', {'from': from, 'video': video});
-    } catch (_) {}
-  }
+  Future<void> ringIncoming(String from, {bool video = false}) =>
+      _optional<Object?>('ringIncoming', {'from': from, 'video': video});
 
   /// The ringing [ringIncoming] began is over, however it ended: the phone is told, so its notification goes.
-  Future<void> ringEnded() async {
-    if (!_host.android) return;
-    try {
-      await _calls.invokeMethod('ringEnded');
-    } catch (_) {}
-  }
+  Future<void> ringEnded() => _optional<Object?>('ringEnded');
 
   /// A line in the conversation with a friend by username ([address], `@name`) about a call: missed, declined, no
   /// answer (GMFB-28). [out]: a call this side made.
@@ -1078,38 +1073,20 @@ class Sms {
       _calls.invokeMethod('callNote', {'address': address, 'body': words, 'at': at, 'out': out});
 
   /// A new message on Signal or Telegram (lib/inbox/alerts.dart): a notification that opens the chat.
-  Future<void> notifyInbox(String key, {required String network, required String title, required String body, bool group = false, int count = 1}) async {
-    if (!_host.android) return;
-    try {
-      await _calls.invokeMethod('notifyInbox', {'key': key, 'network': network, 'title': title, 'body': body, 'group': group, 'count': count});
-    } catch (_) {}
-  }
+  Future<void> notifyInbox(String key, {required String network, required String title, required String body, bool group = false, int count = 1}) =>
+      _optional<Object?>('notifyInbox', {'key': key, 'network': network, 'title': title, 'body': body, 'group': group, 'count': count});
 
   /// Takes the notification [notifyInbox] put up under [key] away.
-  Future<void> cancelInbox(String key) async {
-    if (!_host.android) return;
-    try {
-      await _calls.invokeMethod('cancelInbox', {'key': key});
-    } catch (_) {}
-  }
+  Future<void> cancelInbox(String key) => _optional<Object?>('cancelInbox', {'key': key});
 
   /// The networks signed in ([names]), and whether a friend's call is to ring while the app is closed ([calls]): Android
   /// keeps Uplink running while there is either, and stops when there is neither (android NetworksService.kt;
   /// lib/app/keep_running.dart).
-  Future<void> keepNetworks(List<String> names, {bool calls = false}) async {
-    if (!_host.android) return;
-    try {
-      await _calls.invokeMethod('keepNetworks', {'names': names, 'calls': calls});
-    } catch (_) {}
-  }
+  Future<void> keepNetworks(List<String> names, {bool calls = false}) =>
+      _optional<Object?>('keepNetworks', {'names': names, 'calls': calls});
 
   /// Android's own question whether the app may run while the phone sleeps (android Reach.kt, GMFB-28).
-  Future<void> askBattery() async {
-    if (!_host.android) return;
-    try {
-      await _calls.invokeMethod('askBattery');
-    } catch (_) {}
-  }
+  Future<void> askBattery() => _optional<Object?>('askBattery');
 
   /// Android added, removed or resized a launcher widget.
   final widgetsChanged = StreamController<void>.broadcast();
@@ -1232,14 +1209,7 @@ class Sms {
   /// phone's identity it took on, and takes it on again from the phone as it starts (lib/desktop/own_calls.dart), so
   /// signing out of an account there leaves it the same you as the phone. False everywhere else, where signing out
   /// makes a new identity instead; and never asked of the phone across a link.
-  Future<bool> identityForget() async {
-    if (followsPhone) return false;
-    try {
-      return (await _calls.invokeMethod<bool>('identityForget')) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> identityForget() => _flag('identityForget');
 
   /// Everything a device of its own keeps deleted (lib/standalone: an iPhone, a computer with no phone, a page in a
   /// browser): its conversations and choices, who it is, every secret; with [note] ('signed-out', 'removed') kept to be
@@ -1307,14 +1277,7 @@ class Sms {
   static bool noScreen = false;
 
   /// Asks the phone whether this start has a screen ([noScreen]); it has wherever that can't be asked.
-  Future<bool> hasScreen() async {
-    if (remote || NativeClient.current != NativeClient.android) return true;
-    try {
-      return await _calls.invokeMethod<bool>('screen') ?? true;
-    } catch (_) {
-      return true;
-    }
-  }
+  Future<bool> hasScreen() => _flag('screen');
   Future<bool> requestDefault() async => await _calls.invokeMethod<bool>('requestDefault') ?? false;
 
   /// Beside Google Messages: Android's page for notification access, opened at Uplink (android GmBridge.kt).
@@ -1370,7 +1333,7 @@ class Sms {
     return ConversationPage(
       [for (final c in (answer['items'] as List?) ?? const []) Conversation.from(c as Map)],
       (answer['next'] as num?)?.toInt(),
-      floor: floor == null ? null : DateTime.fromMillisecondsSinceEpoch(floor),
+      floor: _channelDate(floor),
     );
   }
 
@@ -1501,13 +1464,7 @@ class Sms {
 
   /// Whether [thread] is an RCS group Google Messages knows: its name is then everyone's, renamed through Google
   /// Messages (GmWeb.renameGroup). False anywhere else, and where nothing answers.
-  Future<bool> isRcsGroup(int thread) async {
-    try {
-      return await _calls.invokeMethod<bool>('rcsGroup', {'thread': thread}) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> isRcsGroup(int thread) => _flag('rcsGroup', {'thread': thread});
 
   Future<void> threadFlag(String name, int thread, bool on) => _calls.invokeMethod('threadFlag', {'name': name, 'thread': thread, 'on': on});
   Future<String?> draft(int thread) => _calls.invokeMethod<String>('draft', {'thread': thread});
@@ -1536,128 +1493,56 @@ class Sms {
 
   /// Opens the calendar's new event with [title] at [begin] filled in (lib/plugins/actions.dart); false where the
   /// phone has no calendar to take it, or on a computer.
-  Future<bool> addEvent({required String title, required DateTime begin, bool allDay = false, String notes = ''}) async {
-    if (remote) return false;
-    try {
-      return (await _calls.invokeMethod<bool>('addEvent', {'title': title, 'begin': begin.millisecondsSinceEpoch, 'allDay': allDay, 'notes': notes})) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> addEvent({required String title, required DateTime begin, bool allDay = false, String notes = ''}) =>
+      _flag('addEvent', {'title': title, 'begin': begin.millisecondsSinceEpoch, 'allDay': allDay, 'notes': notes});
 
   /// Brings [thread] back as a notification at [at] (android/.../Reminders.kt); false where it could not be set, or on
   /// a computer.
-  Future<bool> remind({required int thread, required String title, required String body, required DateTime at}) async {
-    if (remote) return false;
-    try {
-      return (await _calls.invokeMethod<bool>('remind', {'thread': thread, 'title': title, 'body': body, 'at': at.millisecondsSinceEpoch})) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> remind({required int thread, required String title, required String body, required DateTime at}) =>
+      _flag('remind', {'thread': thread, 'title': title, 'body': body, 'at': at.millisecondsSinceEpoch});
 
   /// Android's new contact with [address] filled in; false where nothing could take it, or on a computer.
-  Future<bool> addContact(String address) async {
-    if (remote) return false;
-    try {
-      return (await _calls.invokeMethod<bool>('addContact', {'address': address})) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> addContact(String address) => _flag('addContact', {'address': address});
 
   /// Opens the map at [place] (an address as written); false where nothing could, or on a computer.
-  Future<bool> openMap(String place) async {
-    if (remote) return false;
-    try {
-      return (await _calls.invokeMethod<bool>('openMap', {'place': place})) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> openMap(String place) => _flag('openMap', {'place': place});
 
   /// The phone's dialler with [number] in it.
-  Future<void> dial(String number) async {
-    if (remote) return;
-    try {
-      await _calls.invokeMethod('dial', {'address': number});
-    } catch (_) {}
-  }
+  Future<void> dial(String number) => _optional<Object?>('dial', {'address': number});
 
   /// Where the phone's own model for summaries stands (android/.../Summaries.kt): "available", "downloading",
   /// "downloadable" or "unavailable". A computer has none of its own.
-  Future<String> summaryStatus() async {
-    if (remote) return 'unavailable';
-    try {
-      return (await _calls.invokeMethod<String>('summaryStatus')) ?? 'unavailable';
-    } catch (_) {
-      return 'unavailable';
-    }
-  }
+  Future<String> summaryStatus() async => (await _optional<String>('summaryStatus'))!;
 
   /// Asks for the model where the phone can have it and has not yet; where it stands after.
-  Future<String> summaryPrepare() async {
-    if (remote) return 'unavailable';
-    try {
-      return (await _calls.invokeMethod<String>('summaryPrepare')) ?? 'unavailable';
-    } catch (_) {
-      return 'unavailable';
-    }
-  }
+  Future<String> summaryPrepare() async => (await _optional<String>('summaryPrepare'))!;
 
   /// One line on what [conversation] (a line a text, `<name>: <words>`) says, by the phone's own model; null where it
   /// cannot say.
-  Future<String?> summarize(String conversation) async {
-    if (remote) return null;
-    try {
-      return await _calls.invokeMethod<String>('summarize', {'text': conversation});
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<String?> summarize(String conversation) => _optional<String>('summarize', {'text': conversation});
 
   /// Up to three replies to the newest of [messages] (`{mine, who, text, at}`, oldest first) by the small model inside
   /// the app (android/.../SmartReplies.kt); empty where it has none.
-  Future<List<String>> smartReplies(List<Object?> messages) async {
-    if (remote) return const [];
-    try {
-      return ((await _calls.invokeMethod<List<Object?>>('smartReplies', {'messages': messages})) ?? const []).whereType<String>().toList();
-    } catch (_) {
-      return const [];
-    }
-  }
+  Future<List<String>> smartReplies(List<Object?> messages) async =>
+      (await _optional<List<Object?>>('smartReplies', {'messages': messages}))!.whereType<String>().toList();
 
   /// [text] translated into [to] on the phone (android/.../Translate.kt), for the Translate plugin
   /// The local or paired Android phone translates. Standalone desktops can still have a linked phone.
-  Future<Map<String, Object?>> translate(String text, {required String to, List<String> known = const [], bool fetch = true, bool wifiOnly = true}) async {
-    if (!texts) return const {'state': 'unavailable'};
-    try {
-      final got = await _calls.invokeMethod<Map>('translate', {'text': text, 'to': to, 'known': known, 'fetch': fetch, 'wifiOnly': wifiOnly});
-      return got == null ? const {'state': 'failed'} : got.cast<String, Object?>();
-    } catch (_) {
-      return const {'state': 'failed'};
-    }
-  }
+  Future<Map<String, Object?>> translate(String text, {required String to, List<String> known = const [], bool fetch = true, bool wifiOnly = true}) async =>
+      (await _optional<Map>('translate', {'text': text, 'to': to, 'known': known, 'fetch': fetch, 'wifiOnly': wifiOnly}))!.cast<String, Object?>();
 
   /// Every language the phone can translate, `{tag, downloaded, fetching}` each; none where it cannot.
   Future<List<Map<String, Object?>>> translateLanguages() async {
-    if (!texts) return const [];
     try {
-      return [for (final l in (await _calls.invokeMethod<List>('translateLanguages')) ?? const []) (l as Map).cast<String, Object?>()];
+      return [for (final l in (await _optional<List>('translateLanguages'))!) (l as Map).cast<String, Object?>()];
     } catch (_) {
       return const [];
     }
   }
 
   /// Fetches a language's model for translation, or deletes it ([delete]) to give its room back.
-  Future<bool> translateModel(String tag, {bool delete = false, bool wifiOnly = true}) async {
-    if (!texts) return false;
-    try {
-      return (await _calls.invokeMethod<bool>('translateModel', {'tag': tag, 'action': delete ? 'delete' : 'fetch', 'wifiOnly': wifiOnly})) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> translateModel(String tag, {bool delete = false, bool wifiOnly = true}) =>
+      _flag('translateModel', {'tag': tag, 'action': delete ? 'delete' : 'fetch', 'wifiOnly': wifiOnly});
 
   /// Android's page for the "Paired with…" notification alone, where the person can turn it off.
   Future<void> deskNotificationSettings() => _calls.invokeMethod('deskNotificationSettings');
@@ -1727,19 +1612,14 @@ class Sms {
 
   bool isDraft(int id) => _drafts.containsKey(id);
 
-  /// A draft's file, read from where it is; none for any other number.
-  Future<Uint8List?>? _readDraft(int id) {
-    final draft = _drafts[id];
-    return draft == null ? null : _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri});
-  }
-
   /// The bytes to draw the picture [id] from: [part]'s. Of a draft whose name says it is no picture, its first ones
   /// alone, unless they begin a picture after all: they are refused as the whole file would be, and the row shows its
   /// name in the picture's place.
   Future<Uint8List?> partToDraw(int id) {
     final draft = _drafts[id];
-    if (draft == null || !draft.notPicture) return part(id);
-    return _heads[id] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri, 'head': 64}).then((b) => b != null && beginsPicture(b) ? part(id) : b);
+    final head = core.smsPreviewHead(draft?.notPicture ?? false);
+    if (head == null) return part(id);
+    return _heads[id] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': draft!.uri, 'head': head}).then((b) => b != null && beginsPicture(b) ? part(id) : b);
   }
 
   /// Whether [partToDraw] may give the start of [id] alone, so what is opened or saved is to be asked of [part].
@@ -1778,25 +1658,25 @@ class Sms {
   final _partFiles = <int, WeakReference<Uint8List>>{};
 
   Future<Uint8List?> part(int id) {
-    if (_partFiles[id]?.target case final still?) _parts[id] ??= Future.value(still);
-    final had = _parts.remove(id);
-    // An empty file is not there yet either: a picture you send is written as a part first and its bytes after, and
-    // read in between it came back empty, was kept, and the message drew as nothing but "Delivered" for as long as
-    // the app was open.
-    final bytes = had ?? _readDraft(id) ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
+    final had = _parts.remove(id), still = _partFiles[id]?.target, draft = _drafts[id];
+    final bytes = switch (core.smsPartSource(held: had != null, visible: still != null, draft: draft != null)) {
+      core.SmsPartSource.held => had!,
+      core.SmsPartSource.visible => Future<Uint8List?>.value(still),
+      core.SmsPartSource.draft => _calls.invokeMethod<Uint8List>('photo', {'uri': draft!.uri}),
+      core.SmsPartSource.phone => _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => core.smsPartPresent(b?.length) ? b : null),
+    };
     _parts[id] = bytes;
     for (final stale in core.smsDropHandles(_parts.keys.toList(), false)) {
       _parts.remove(stale);
     }
-    // Not there yet is not kept: a picture you sent can be asked for before its file is (Google Messages tells of the
-    // message before the phone has kept its copy), and was then blank for as long as the app was open.
-    bytes.then((b) {
-      if (b == null && identical(_parts[id], bytes)) _parts.remove(id);
-      // Not of one being sent (its number is below nothing), which the phone does not have yet.
-      if (b != null && id > 0 && identical(_parts[id], bytes)) _weighParts(id, b);
-    }, onError: (_) {
-      if (identical(_parts[id], bytes)) _parts.remove(id);
-    });
+    void complete(Uint8List? data) {
+      switch (core.smsPartResult(id: id, current: identical(_parts[id], bytes), present: data != null)) {
+        case core.SmsPartResult.leave: return;
+        case core.SmsPartResult.retry: _parts.remove(id);
+        case core.SmsPartResult.weigh: _weighParts(id, data!);
+      }
+    }
+    unawaited(bytes.then(complete, onError: (_) => complete(null)));
     return bytes;
   }
 
@@ -1837,8 +1717,9 @@ class Sms {
   /// computer then records it with its own microphone and needs no phone (lib/desktop/desk_voice.dart, GMFB-32).
   Future<int?> startVoice({bool file = false}) async {
     final m = await _calls.invokeMethod('voiceStart', file ? const {'file': true} : null) as Map?;
-    if (m == null || m['ok'] != true) return null;
-    return (m['seconds'] as num?)?.toInt() ?? 60;
+    final accepted = m?['ok'] == true;
+    // A refusal doesn't promise a numeric recording limit.
+    return core.smsRecordSeconds(accepted, accepted ? (m?['seconds'] as num?)?.toInt() : null);
   }
 
   /// How loud the microphone hears it right now, 0 to 1.
@@ -1906,31 +1787,18 @@ class Sms {
 
   /// The conversations (with when each was deleted) and texts deleted beside Google Messages that Android kept: Uplink's
   /// own lists, kept on the account too (lib/chat/kept_lists.dart). Nothing on a computer.
-  Future<Map<String, Object?>> hiddenLists() async {
-    if (remote) return const {};
-    try {
-      return ((await _calls.invokeMethod<Map>('hiddenLists')) ?? const {}).cast<String, Object?>();
-    } catch (_) {
-      return const {};
-    }
-  }
+  Future<Map<String, Object?>> hiddenLists() async => (await _optional<Map>('hiddenLists'))!.cast<String, Object?>();
 
   /// Joins [threads] and [msgs] from the account into those lists; true where any was new.
-  Future<bool> addHiddenLists(Map<String, int> threads, List<String> msgs) async {
-    if (remote) return false;
-    try {
-      return (await _calls.invokeMethod<bool>('addHiddenLists', {'threads': threads, 'msgs': msgs})) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> addHiddenLists(Map<String, int> threads, List<String> msgs) =>
+      _flag('addHiddenLists', {'threads': threads, 'msgs': msgs});
 
   /// Any files, pictures and videos among them (a Telegram chat's +): their content addresses on the phone, paths on a
   /// computer.
   Future<List<String>> pickFiles() async => [for (final u in (await _calls.invokeMethod<List>('pickFiles')) ?? const []) u as String];
 
   /// A picked file's path on this device: a phone's content address copied into the app's cache, a path as it is.
-  Future<String> cacheCopy(String picked) async => picked.startsWith('content:') ? (await _calls.invokeMethod<String>('cacheCopy', {'uri': picked}))! : picked;
+  Future<String> cacheCopy(String picked) async => core.smsCopyNeeded(picked) ? (await _calls.invokeMethod<String>('cacheCopy', {'uri': picked}))! : picked;
 
   /// Ends the recording and gives its file, for a network's chat to send.
   Future<String> finishVoice() async => ((await _calls.invokeMethod('voiceFinish')) as Map)['path'] as String;
@@ -2057,7 +1925,7 @@ class Sms {
   Future<PairingState> pairing() async => PairingState.from((await _calls.invokeMethod('deskState')) as Map);
 
   /// The name of the computer a pairing code is from, before anything is done with it. Throws when it is not one.
-  Future<String> pairingCodeName(String code) async => (((await _calls.invokeMethod('deskPeek', {'code': code})) as Map)['name'] as String?) ?? 'A computer';
+  Future<String> pairingCodeName(String code) async => Computer.from((await _calls.invokeMethod('deskPeek', {'code': code})) as Map).name;
 
   /// The camera, looking for a computer's QR code: its words, or null when the screen was left (or `denied`, when
   /// the camera was refused).

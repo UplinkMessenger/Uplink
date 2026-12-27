@@ -38,12 +38,20 @@ PackParse parsePackJson(Object? json, {required String appVersion, bool submissi
 
 List<PackIssue> lintPack(PluginPack pack) => parsePackJson(pack.json, appVersion: '').warnings.toList();
 
+/// Construct the UI view only after the core accepted these exact bytes.
+PluginPack? displayCheckedPack(Uint8List source) {
+  try {
+    return pluginView(jsonDecode(utf8.decode(source)) as Map<String, dynamic>);
+  } catch (_) {
+    return null;
+  }
+}
+
 PackParse checkedPack(core.AuthorCheck check, Uint8List source) {
   PluginPack? pack;
   if (check.valid) {
-    try {
-      pack = pluginView(jsonDecode(utf8.decode(source)) as Map<String, dynamic>);
-    } catch (_) {
+    pack = displayCheckedPack(source);
+    if (pack == null) {
       return PackParse(
         issues: const [PackIssue('bad_json', '', 'This plugin could not be displayed.')],
         canonical: check.canonical, sha256: check.sha256,

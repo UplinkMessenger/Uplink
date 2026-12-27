@@ -308,15 +308,16 @@ class _PaletteIndex {
 
   Iterable<_Hit> _contacts() sync* {
     if (owner._contacts.isEmpty || owner._contactsFor != owner._query) return;
-    final taken = <String>{
+    final taken = <String>[
       for (final h in destinations) ...[
         if (h.row.person != null) h.row.person!.address,
         for (final p in h.row.conversation?.people ?? const <Person>[]) p.address,
       ],
-    };
-    for (final contact in owner._contacts.take(CommandPalette.contactsMost)) {
-      final p = Person.from(contact);
-      if (p.address.isEmpty || !taken.add(p.address)) continue;
+    ];
+    final contacts = [for (final c in owner._contacts.take(CommandPalette.contactsMost)) Person.from(c)];
+    final add = core.palettePeople(written: taken, friends: const [], contacts: [for (final p in contacts) p.address], preview: true);
+    for (final i in add.contacts) {
+      final p = contacts[i];
       yield _Hit.destination(
         PaletteRow(
           CommandDescriptor(id: 'person:${p.address}', label: p.label),

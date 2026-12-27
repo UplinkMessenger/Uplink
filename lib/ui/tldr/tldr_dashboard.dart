@@ -232,7 +232,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
         scope: (key: widget.scope?.key, network: widget.scope?.network != null, dms: widget.scope?.hasDms ?? true),
         kept: saved ?? _layout.encode(),
         previous: action == core.DashboardAction.load ? null : _editor,
-        action: action, key: key, x: 0, y: 0, narrowest: 3, options: options,
+        change: (action: action, key: key, x: 0, y: 0, narrowest: 3, options: options),
       );
 
   List<TldrWidget> get _choices => _editor.choices.map(TldrWidget.values.byName).toList();

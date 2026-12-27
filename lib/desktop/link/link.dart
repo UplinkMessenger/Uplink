@@ -304,12 +304,17 @@ class PhoneLink extends ChangeNotifier {
     return core.pairLook(
       previous: _backoff, now: DateTime.now().microsecondsSinceEpoch,
       interval: lookEvery.inMicroseconds, upgrade: upgradeEvery.inMicroseconds,
-      key: offer?.secret ?? phone?.key, how: offer?.mode ?? phone?.mode ?? 'both',
-      relay: offer?.relay ?? phone?.relay ?? '', refused: offer == null && refused,
-      live: _session?.live == true ? _session!.transport.via : '',
-      held: _relay?.url, closed: _relay?.closed == true,
-      given: given.map((p) => p.toString()).toList(), remembered: remembered?.toString(),
-      found: [for (final p in finder?.current ?? const <Peer>[]) p.toString()],
+      key: offer?.secret ?? phone?.key,
+      route: (
+        how: offer?.mode ?? phone?.mode ?? 'both',
+        relay: offer?.relay ?? phone?.relay ?? '', refused: offer == null && refused,
+        live: _session?.live == true ? _session!.transport.via : '',
+        held: _relay?.url, closed: _relay?.closed == true,
+      ),
+      hosts: (
+        given: given.map((p) => p.toString()).toList(), remembered: remembered?.toString(),
+        found: [for (final p in finder?.current ?? const <Peer>[]) p.toString()],
+      ),
     );
   }
 
@@ -332,7 +337,10 @@ class PhoneLink extends ChangeNotifier {
       _backoff = plan.next;
       _holdRelay(plan);
       if (plan.local.isNotEmpty && await _tryLocal(plan.local)) return;
-      if (plan.tryRelay && !_disposed && !_isUnpairing && (_pairing || phone != null)) await _tryRelay();
+      if (!plan.tryRelay || _disposed || _isUnpairing) return;
+      // The pairing or mode can change while waiting for a local socket.
+      final fallback = plan.local.isEmpty ? plan : _plan();
+      if (fallback.tryRelay && fallback.url == _relay?.url) await _tryRelay();
     } finally {
       _looking = false;
       if (_lookAgain) {

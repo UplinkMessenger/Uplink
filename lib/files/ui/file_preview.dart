@@ -8,7 +8,6 @@ library;
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -129,28 +128,26 @@ class _InspectorPictureState extends State<InspectorPicture> {
 /// before. The mixer has a button back to the player.
 void openSpaceFile(BuildContext context, VoiceChannel c, SpaceFile f, {FilesStore? store, bool chat = false}) {
   final s = store ?? FilesStore.instance;
-  // In a browser a video comes down first, its progress in the preview, then plays from the tab (FilesStore.browser).
-  if (f.kind == FileKind.video && playsVideo && !s.browser) {
-    final have = s.cached(f);
-    void play() => Navigator.of(context).push(videoRoute(have != null ? VideoScreen(path: have, title: f.name, poster: f.thumb) : VideoScreen.stream(stream: s.stream(c, f), title: f.name, poster: f.thumb)));
-    if (RecordingPlayback.opensHere && f.name.toLowerCase().endsWith('.mp4')) {
-      if (have != null) {
-        unawaited(recordingIn(have, id: 'file-${f.id}', space: c.name).then((r) {
-          if (!context.mounted) return;
-          if (r == null) return play();
-          openRecordingFile(context, r, have, f);
-        }));
-        return;
-      }
-      if (namedAsRecording(f.name)) {
-        push<void>(context, (_) => FilePreviewScreen(channel: c, file: f, store: store, chat: chat, mixer: true));
-        return;
-      }
-    }
-    play();
-    return;
+  final have = f.kind == FileKind.video && !s.browser ? s.cached(f) : null;
+  void play() => Navigator.of(context).push(videoRoute(have != null ? VideoScreen(path: have, title: f.name, poster: f.thumb) : VideoScreen.stream(stream: s.stream(c, f), title: f.name, poster: f.thumb)));
+  final route = core.filesOpenRoute(
+    name: f.name, mime: f.mime, browser: s.browser, player: playsVideo, mixer: RecordingPlayback.opensHere,
+    named: namedAsRecording(f.name), cached: have != null,
+  );
+  switch (route) {
+    case core.FilesOpenRoute.inspect:
+      final path = have!;
+      unawaited(recordingIn(path, id: 'file-${f.id}', space: c.name).then((r) {
+        if (!context.mounted) return;
+        if (r == null) return play();
+        openRecordingFile(context, r, path, f);
+      }));
+    case core.FilesOpenRoute.play:
+      play();
+    case core.FilesOpenRoute.page:
+    case core.FilesOpenRoute.mixer:
+      push<void>(context, (_) => FilePreviewScreen(channel: c, file: f, store: store, chat: chat, mixer: route == core.FilesOpenRoute.mixer));
   }
-  push<void>(context, (_) => FilePreviewScreen(channel: c, file: f, store: store, chat: chat));
 }
 
 /// Opens [r], the call's recording in [f] (on this device at [path]), in the mixer, with the way from there to the
@@ -195,13 +192,12 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
   String? _path;
   FilesError? _error;
 
-  /// Sound played as it comes down: _AudioPlayer holds the stream itself.
-  bool _streamed = false;
+  /// The core chooses between a local copy, the audio stream and a whole download.
+  late core.FilesViewSource _source;
 
   /// In a browser: what came down, read back from the tab for a picture or words (a page reads no path); and a file
   /// too big to bring into the tab just to show it ([browserShowsHere]).
   Uint8List? _bytes;
-  bool _tooBig = false;
 
   /// The call's recording this file turned out to be ([FilePreviewScreen.mixer]).
   Recording? _recording;
@@ -242,26 +238,17 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
     _path = null;
     _bytes = null;
     _recording = null;
-    _tooBig = _streamed = false;
     _error = null;
-    final had = _store.cached(widget.file);
-    if (had != null && !_store.browser) {
+    final file = widget.file, had = _store.cached(file);
+    _source = core.filesViewSource(
+      name: file.name, mime: file.mime, size: file.size, browser: _store.browser, cached: had != null, player: playsVideo,
+    );
+    if (_source == core.FilesViewSource.device) {
       _path = had;
-      if (widget.mixer) unawaited(_look(had, generation));
+      if (widget.mixer) unawaited(_look(had!, generation));
       return;
     }
-    // In a browser, what would be held whole in the tab only to be looked at is not brought down by opening it
-    // (browserShowsHere): Download is there, for the person to choose (Safari keeps what a tab holds in memory).
-    if (_store.browser && had == null && !browserShowsHere(widget.file)) {
-      _tooBig = true;
-      return;
-    }
-    // Sound plays as it comes down, as a video does, rather than after the whole of it. Not in a
-    // browser, which has no server to play from.
-    if (widget.file.kind == FileKind.audio && playsVideo && !_store.browser) {
-      _streamed = true;
-      return;
-    }
+    if (_source == core.FilesViewSource.audio || _source == core.FilesViewSource.blocked) return;
     // A new transfer notifies the Files list beneath this route. Let the
     // first build finish before starting it.
     unawaited(Future<void>.microtask(() async {
@@ -275,14 +262,11 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       final p = await _store.fetch(widget.channel, widget.file);
       if (!mounted || generation != _generation) return;
       // A browser's picture or words, read back from where the tab holds them (the first 256 KB of words).
-      final kind = widget.file.kind;
-      final bytes = !_store.browser
-          ? null
-          : kind == FileKind.text || kind == FileKind.code
-              ? await HeldFiles.bytes(p, most: _WordsState.most)
-              : kind == FileKind.image
-                  ? await HeldFiles.bytes(p)
-                  : null;
+      final bytes = switch (_source) {
+        core.FilesViewSource.words => await HeldFiles.bytes(p, most: _WordsState.most),
+        core.FilesViewSource.picture => await HeldFiles.bytes(p),
+        _ => null,
+      };
       if (mounted && generation == _generation) {
         setState(() {
           _path = p;
@@ -370,8 +354,8 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
     if (_error != null) {
       return _note(t, _error!.offline ? Lucide.wifiOff : Lucide.circleAlert, _error!.message, action: FilePill(label: 'Try again', icon: Lucide.refreshCw, onPressed: () => setState(_bring)));
     }
-    if (_streamed && f.kind == FileKind.audio) return _AudioPlayer(key: ValueKey('stream ${f.id}'), file: f, stream: () => _store.stream(widget.channel, widget.file));
-    if (_tooBig) return _other(t, f, '', note: 'Too big to show in a browser (${fileSize(f.size)}). Download it, or open it in Uplink on a phone or a computer.');
+    if (_source == core.FilesViewSource.audio && f.kind == FileKind.audio) return _AudioPlayer(key: ValueKey('stream ${f.id}'), file: f, stream: () => _store.stream(widget.channel, widget.file));
+    if (_source == core.FilesViewSource.blocked) return _other(t, f, '', note: 'Too big to show in a browser (${fileSize(f.size)}). Download it, or open it in Uplink on a phone or a computer.');
     final path = _path;
     if (path == null) {
       final coming = _store.downloading(f);
@@ -505,7 +489,7 @@ class _Words extends StatefulWidget {
 }
 
 class _WordsState extends State<_Words> {
-  static const most = 256 * 1024;
+  static final most = core.filesViewLimit();
   String? _text;
   bool _more = false;
 
@@ -514,8 +498,9 @@ class _WordsState extends State<_Words> {
     super.initState();
     final held = widget.bytes;
     if (held != null) {
-      _text = utf8.decode(held.length > most ? Uint8List.sublistView(held, 0, most) : held, allowMalformed: true);
-      _more = (widget.size ?? held.length) > most;
+      final view = core.filesViewText(held, widget.size ?? held.length);
+      _text = view.text;
+      _more = view.more;
       return;
     }
     unawaited(() async {
@@ -524,11 +509,11 @@ class _WordsState extends State<_Words> {
       final raf = await f.open();
       try {
         final bytes = await raf.read(most);
-        final text = utf8.decode(bytes, allowMalformed: true);
+        final view = core.filesViewText(bytes, length);
         if (mounted) {
           setState(() {
-            _text = text;
-            _more = length > most;
+            _text = view.text;
+            _more = view.more;
           });
         }
       } finally {

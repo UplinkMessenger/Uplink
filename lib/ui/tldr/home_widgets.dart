@@ -427,13 +427,13 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
     return (data: <String, Object>{}, actions: <String, ValueChanged<BuildContext>>{});
   }
   final now = day.now;
-  final sheet = core.recapSheet(
+  final sheet = core.recapSheet((
     owner: owner, now: now.millisecondsSinceEpoch, offset: now.timeZoneOffset.inMilliseconds, layout: layout.encode(),
     kinds: kinds.toList(), cards: [for (final c in cards) c.inCore(summary: day.cachedSummary(c))],
     quiet: [for (final c in all) if (!cards.contains(c)) c.inCore()], drafts: drafts, spaces: spaces, rooms: rooms,
     later: later, reminders: reminders, changes: changes, calls: calls, networks: networks,
     scheduled: 'Scheduled message'.t, thread: 'Open thread'.t,
-  );
+  ));
   for (final entry in (jsonDecode(sheet.actions) as Map<String, dynamic>).entries) {
     if (handlers[jsonEncode(entry.value)] case final handler?) actions[entry.key] = handler;
   }

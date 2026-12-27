@@ -45,7 +45,6 @@ import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/linked_account.dart' show LinkedAccount;
-import '../../inbox/people.dart' show numberKey;
 import '../../app/keys.dart';
 import '../../app/searches.dart';
 import '../../kit/fold.dart';
@@ -143,12 +142,14 @@ class CommandPalette extends StatefulWidget {
   final bool open;
   final ValueChanged<bool> onOpenChange;
 
+  static final _limits = core.paletteLimits();
+
   /// How many of the newest conversations are listed with nothing typed.
-  static const recentMost = 7;
+  static final recentMost = _limits.recent;
 
   /// The most rows of people, circles and spaces a search lists: more than anyone reads down, with the names that
   /// start with what was typed kept first.
-  static const peopleMost = 60;
+  static final peopleMost = _limits.people;
 
   /// Which commands answer what is typed. The kit still draws the words around a keyword, and moves the cursor.
   @visibleForTesting
@@ -166,11 +167,11 @@ class CommandPalette extends StatefulWidget {
   }
 
   /// The most hits in messages a search lists, and the fewest letters it looks for.
-  static const messagesMost = 5;
-  static const messagesFrom = 2;
+  static final messagesMost = _limits.messages;
+  static final messagesFrom = _limits.letters;
 
   /// The most of the phone's contacts a search adds.
-  static const contactsMost = 8;
+  static final contactsMost = _limits.contacts;
 
   /// The palette on the screen, for a test to read its rows.
   @visibleForTesting
@@ -276,7 +277,7 @@ class CommandPaletteState extends State<CommandPalette> {
     }
     // The phone's contacts, once the typing has stopped for a moment (as the Contacts page asks, lib/ui/people/contacts.dart):
     // typing never waits for them.
-    _debounce = Timer(const Duration(milliseconds: 150), () => unawaited(_lookContacts(q)));
+    _debounce = Timer(Duration(milliseconds: CommandPalette._limits.wait), () => unawaited(_lookContacts(q)));
   }
 
   bool _lookingForPeople = true;
@@ -354,13 +355,12 @@ class CommandPaletteState extends State<CommandPalette> {
     final group = _peopleGroup;
     final out = <PaletteRow>[];
     // Who has a conversation already, by their number's digits or their username.
-    final written = <String>{};
-    String keyOf(String address) => address.startsWith('@') ? address.toLowerCase() : numberKey(address);
+    final written = <String>[];
     if (list != null) {
       final candidates = <Conversation>[];
       for (final c in list.every) {
         if (after != null && c.date.millisecondsSinceEpoch <= after) continue;
-        if (c.people.length == 1 && !c.group) written.add(keyOf(c.people.first.address));
+        if (c.people.length == 1 && !c.group) written.add(c.people.first.address);
         candidates.add(c);
       }
       final matching = terms.isEmpty ? candidates : select(candidates, Matching.words, _query, (c) {
@@ -405,9 +405,14 @@ class CommandPaletteState extends State<CommandPalette> {
       }
     }
     // Friends by username with no conversation yet: writing to one starts it.
-    for (final b in Buddies.instance.shownFriends) {
-      final address = '@${b.username}';
-      if (!written.add(keyOf(address))) continue;
+    final friends = Buddies.instance.shownFriends;
+    final contacts = limit && _contactsFor == _query ? _contacts : const <Map<String, String?>>[];
+    final add = core.palettePeople(
+      written: written, friends: [for (final b in friends) '@${b.username}'],
+      contacts: [for (final c in contacts) c['address'] ?? ''], preview: false,
+    );
+    for (final i in add.friends) {
+      final b = friends[i], address = '@${b.username}';
       out.add(PaletteRow(
         CommandDescriptor(id: 'person:$address', label: b.shown, group: group, keywords: '$address ${b.username}', detail: address),
         () => unawaited(_write(Person(address: address, name: b.shown))),
@@ -416,20 +421,14 @@ class CommandPaletteState extends State<CommandPalette> {
       ));
     }
     // The phone's contacts that answered this search, less those written to already.
-    if (limit && _contactsFor == _query) {
-      var n = 0;
-      for (final c in _contacts) {
-        final address = c['address'] ?? '';
-        if (address.isEmpty || n >= CommandPalette.contactsMost || !written.add(keyOf(address))) continue;
-        n++;
-        final name = c['name'];
-        out.add(PaletteRow(
-          CommandDescriptor(id: 'person:$address', label: name == null || name.isEmpty ? address : name, group: group, keywords: address, detail: 'Contacts'.t),
-          () => unawaited(_write(Person(address: address, name: name, photo: c['photo']))),
-          icon: Lucide.userRound,
-          person: Person(address: address, name: name, photo: c['photo']),
-        ));
-      }
+    for (final i in add.contacts) {
+      final c = contacts[i], address = c['address']!, name = c['name'];
+      out.add(PaletteRow(
+        CommandDescriptor(id: 'person:$address', label: name == null || name.isEmpty ? address : name, group: group, keywords: address, detail: 'Contacts'.t),
+        () => unawaited(_write(Person(address: address, name: name, photo: c['photo']))),
+        icon: Lucide.userRound,
+        person: Person(address: address, name: name, photo: c['photo']),
+      ));
     }
     if (!limit && terms.isEmpty) return out;
     return _answering(out, terms, limit: limit ? CommandPalette.peopleMost : 0);

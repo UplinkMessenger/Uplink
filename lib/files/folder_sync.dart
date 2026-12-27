@@ -146,16 +146,10 @@ class SyncReport {
   void skip(String why) => skipped[why] = (skipped[why] ?? 0) + 1;
 
   /// The state line once a pass is done.
-  String get line {
-    if (stopped != null) return 'Stopped: $stopped';
-    final held = heldHere.length + heldThere.length;
-    if (held > 0) return 'Waiting for you: $held ${held == 1 ? 'file is' : 'files are'} gone.';
-    final left = [for (final e in skipped.entries) '${e.value} ${e.key}'].join(', ');
-    final more = capped ? ' More next time.' : '';
-    if (left.isEmpty) return 'In step.$more';
-    final n = skipped.values.fold(0, (a, b) => a + b);
-    return 'In step, but for $n left out ($left).$more';
-  }
+  String get line => core.folderStatus(
+    stopped: stopped, here: heldHere.length, there: heldThere.length, capped: capped,
+    skipped: [for (final e in skipped.entries) (why: e.key, count: e.value)],
+  );
 }
 
 final _defaults = core.folderDefaults();
@@ -367,12 +361,15 @@ class FolderSyncEngine {
     part.createSync(exclusive: true);
     try {
       await File(from).copy(part.path);
-      if (part.lengthSync() != f.size) throw const SyncSkip('didn\'t come down whole');
-      if (f.sha.isNotEmpty && (await shaOfFile(part.path)) != f.sha.toLowerCase()) throw const SyncSkip('didn\'t come down whole');
+      final written = part.lengthSync();
+      core.FolderCopy verify([String? digest]) => core.folderCopy(size: f.size, written: written, sha: f.sha, digest: digest);
+      var copy = verify();
+      if (copy == core.FolderCopy.check) copy = verify(await shaOfFile(part.path));
+      if (copy != core.FolderCopy.whole) throw const SyncSkip('didn\'t come down whole');
       if (!_parents(root, relative)) throw const SyncSkip('under a link');
       final there = _stat(to);
       final type = FileSystemEntity.typeSync(to, followLinks: false);
-      if (replacing == null ? type != FileSystemEntityType.notFound : (there == null || there.size != replacing.size || there.modified != replacing.modified)) {
+      if (!core.folderUnchanged(was: replacing, current: there, absent: type == FileSystemEntityType.notFound)) {
         throw const SyncSkip('changed while syncing');
       }
       try {
@@ -894,33 +891,35 @@ class FolderSync extends ChangeNotifier {
   Timer? _timer;
   int _gen = 0;
 
-  /// What ends the watching of the drive, while it is watched; whether a watch is being set up; the pass a change
-  /// waits for; and whether the drive changed while a pass ran, which then runs again.
+  /// The device owns the watcher handle. The core decides whether an
+  /// installation that finishes after a drive change can still be used.
   void Function()? _unwatch;
-  bool _watching = false;
+  core.FolderWatch _watchState = core.FolderWatch.idle;
 
-  /// Counted up each time the drive goes ([driveGone]): a watch still being set up then is not kept.
-  int _left = 0;
+  core.FolderWatch _watchEvent(core.FolderWatchEvent event) =>
+      _watchState = core.folderWatch(state: _watchState, event: event, chosen: _root != null);
+
   Timer? _soon;
 
   /// Watches the drive while a folder is chosen. Tried again at each pass until there is something to watch (the
   /// account signed in, the space come to this computer).
   Future<void> _ensureWatch() async {
     final watch = _watch;
-    if (watch == null || _root == null || _unwatch != null || _watching) return;
-    _watching = true;
-    final left = _left;
+    final before = _watchState;
+    if (watch == null || _watchEvent(core.FolderWatchEvent.need) == before) return;
     void Function()? end;
     try {
       end = await watch(_driveChanged);
     } catch (_) {
-    } finally {
-      _watching = false;
+      // A later pass can try again.
     }
-    // Stopped, or watched already, while it was being set up.
-    // Or the drive gone ([driveGone]): what was set up is of before.
-    if (_root == null || _unwatch != null || left != _left) return end?.call();
-    _unwatch = end;
+    if (end == null) {
+      _watchEvent(core.FolderWatchEvent.failed);
+    } else if (_watchEvent(core.FolderWatchEvent.attached) == core.FolderWatch.active) {
+      _unwatch = end;
+    } else {
+      end();
+    }
   }
 
   bool _event(core.FolderEvent event) {
@@ -935,7 +934,8 @@ class FolderSync extends ChangeNotifier {
     return step.start;
   }
 
-  void _stopWatch() {
+  void _stopWatch({bool gone = false}) {
+    _watchEvent(gone ? core.FolderWatchEvent.gone : core.FolderWatchEvent.stop);
     _event(core.FolderEvent.stop);
     _unwatch?.call();
     _unwatch = null;
@@ -1046,8 +1046,7 @@ class FolderSync extends ChangeNotifier {
   void driveGone() {
     _gen++;
     _clearHeld();
-    _left++;
-    _stopWatch();
+    _stopWatch(gone: true);
   }
 
   /// Stops syncing. Nothing is removed from the folder or from the drive.
@@ -1145,7 +1144,7 @@ class FolderSync extends ChangeNotifier {
     _gen++;
     _clearHeld();
     _timer?.cancel();
-    _stopWatch();
+    _stopWatch(gone: true);
     super.dispose();
   }
 }

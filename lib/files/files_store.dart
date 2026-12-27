@@ -290,13 +290,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     busy: _cacheInUse,
   );
 
-  bool _cacheInUse(String id) {
-    if (_downloads.containsKey(id) || _streams.containsKey(id)) return true;
-    // An upload may be a re-share of a previous download. Keep its source
-    // available even if it is waiting to resume after a failed connection.
-    return transfers.any((t) => t.up && t.state != TransferState.done &&
-        (t.blob == id || t.path?.replaceAll('\\', '/').contains('/$id/') == true));
-  }
+  bool _cacheInUse(String id) => core.filesCacheBusy(
+    id: id, downloading: _downloads.containsKey(id), streaming: _streams.containsKey(id),
+    transfers: [
+      for (final t in transfers) (up: t.up, state: core.UploadState.values[t.state.index], blob: t.blob, path: t.path),
+    ],
+  );
 
   /// The space [c]'s files as this device has them.
   FilesSpace of(VoiceChannel c) => _spaces.putIfAbsent(c.seed, () => FilesSpace._(c, this).._load());
@@ -1110,16 +1109,20 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// [f] on this device: there already, or brought down (its progress in [transfers]). Its path.
   Future<String> fetch(VoiceChannel c, SpaceFile f) {
-    final have = cached(f);
-    if (have != null) return Future.value(have);
-    final going = _downloads[f.id];
-    if (going != null) return going._done!.future;
+    final have = cached(f), going = _downloads[f.id];
+    core.FilesFetchPath route(FileStream? player) => core.filesFetchPath(
+      cached: have != null, pending: going != null, playing: player != null, closed: player?.closed ?? false,
+    );
+    final source = route(null);
+    if (source == core.FilesFetchPath.local) return Future.value(have!);
+    if (source == core.FilesFetchPath.join) return going!._done!.future;
     final t = Transfer._down(space: c, file: f);
     _downloads[f.id] = t;
     transfers.add(t);
     notifyListeners();
+    // A listener can start or close a player when the progress row appears.
     final streaming = _streams[f.id];
-    if (streaming != null && !streaming.closed) {
+    if (streaming != null && route(streaming) == core.FilesFetchPath.player) {
       // Being played as it comes: the rest is brought into the same chunks, not down a second time beside them.
       streaming.hold();
       t.state = TransferState.running;

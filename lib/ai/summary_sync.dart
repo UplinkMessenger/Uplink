@@ -86,6 +86,7 @@ class SummarySync extends ChangeNotifier {
   StreamSubscription<core.RecapRows>? _feed;
   String? _owner;
   core.RecapConfig? _config;
+  core.RecapMailbox? _mailbox;
   int _session = 0;
   static int _next = 0;
   int? _active;
@@ -97,9 +98,8 @@ class SummarySync extends ChangeNotifier {
 
   bool get _current => _owner == _account();
   bool get _sameModel => _config?.model == (Qwen.instance.summaryModel?.name ?? 'system');
-  bool get sending => desktop && _shared;
-  bool get receiving => !desktop && _shared;
-  bool get _shared => _current && _owner != null && _config?.shared == true && _config?.summaries == true;
+  bool get sending => _current && _mailbox?.sending == true;
+  bool get receiving => _current && _mailbox?.receiving == true;
   bool get hasReceived => receiving && _rows.values.any((row) => row.received);
   bool get hasMap => receiving && _rows.values.any((row) => row.received && row.kind == SummaryKind.chatMap.name);
 
@@ -150,6 +150,7 @@ class SummarySync extends ChangeNotifier {
     _seat = null;
     _owner = null;
     _config = null;
+    _mailbox = null;
     _rows.clear();
     _cancel();
   }
@@ -185,25 +186,29 @@ class SummarySync extends ChangeNotifier {
       model: Qwen.instance.summaryModel?.name ?? 'system',
       front: _pace.mayRunAutomatic,
     );
-    if (_seat != null && _owner == owner && config.model == _config?.model) {
-      if (config == _config) return;
+    final same = _seat != null && _owner == owner && config.model == _config?.model;
+    if (same && config == _config) return;
+    final mailbox = core.recapMailbox(owner: owner ?? '', desktop: desktop, summaries: config.summaries, shared: config.shared);
+    if (same) {
+      _mailbox = mailbox;
       _config = config;
       unawaited(_seat!.running.recapChoose(_session, config));
       return;
     }
     _detach();
     _owner = owner;
+    _mailbox = mailbox;
     _config = config;
     _own = host == null && (app == null || !identical(this, _instance));
     final seat = _seat = host ?? (_own ? AppCore(now: () => clock.now()) : AppCore.of(app!));
     seat.recaps = this;
-    final old = 'summary_inbox_$owner';
-    var inbox = owner == null || desktop ? '' : app?.choice(old, '') ?? '';
+    final old = mailbox.inbox;
+    var inbox = old == null ? '' : app?.choice(old, '') ?? '';
     seat.running.add(_part = core.CorePart(begin: (running) {
       _cancel();
       final session = _session = ++_next;
       unawaited(running.recapOpen(session: session, owner: owner ?? '', desktop: desktop, config: _config!, inbox: inbox).then((_) {
-        if (session == _session && _current && inbox.isNotEmpty) {
+        if (session == _session && _current && old != null && inbox.isNotEmpty) {
           app?.keep(old, '');
           inbox = '';
         }

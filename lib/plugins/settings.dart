@@ -101,12 +101,12 @@ String? _summaryOf(BuildContext context, GhostPlugin p, PluginRegistry r) => p.s
 /// The group of Settings' list the plugins' own pages are in, at its foot under its own heading (GMFB-174).
 const pluginPagesGroup = 'plugin-pages';
 
-core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) => core.pluginPageRule(
+core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) => core.pluginPageRule((
   id: p.id, area: p.home.area, circleOnly: p.circleOnly,
   networkSoon: p is NetworkPlugin ? (p.connection?.soon ?? true) : null, settings: r.hasSettings(p),
   on: app != null && r.isOn(p, AppStore(app)), devMode: app?.flag('dev_mode', fallback: false) ?? false,
   callsHere: app != null && Sms.callsHere,
-);
+));
 
 bool hasPluginPage(GhostPlugin p, PluginRegistry r) => _page(p, r).listed;
 

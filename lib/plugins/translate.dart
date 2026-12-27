@@ -93,10 +93,10 @@ class TranslatePlugin extends UplinkPlugin {
   static Future<ShownText?> shown(MessageFacts facts, PluginPrefs prefs, TextHost host) async {
     final words = facts.text.trim();
     final byHand = asked.contains(ShownStore.keyOf(facts));
-    final decision = core.translationDecision(
+    final decision = core.translationDecision((
       text: words, outgoing: facts.outgoing, hasId: facts.id != null, canTranslate: host.canTranslate,
       auto: prefs.flag('auto'), asked: byHand, held: false, translated: false, flipped: false,
-    );
+    ));
     if (!decision.request) return null;
     final answer = await host.translate(words, to: targetOf(prefs, host), known: knownOf(prefs), fetch: true, wifiOnly: prefs.flag('wifi'));
     return shownOf(words, answer, byHand: byHand, into: targetOf(prefs, host));
@@ -141,11 +141,11 @@ class TranslatePlugin extends UplinkPlugin {
     if (id == null) return const [];
     final store = ShownStore.instance;
     final held = store.held(id);
-    final choice = core.translationDecision(
+    final choice = core.translationDecision((
       text: facts.text, outgoing: facts.outgoing, hasId: true, canTranslate: PluginRegistry.textHost.canTranslate,
       auto: prefs.flag('auto'), asked: asked.contains(id), held: held != null,
       translated: held != null && held.original != null && !held.busy, flipped: store.flipped(id),
-    ).menu;
+    )).menu;
     if (choice == core.TranslationMenu.none) return const [];
     if (choice != core.TranslationMenu.ask && held != null) {
       return [

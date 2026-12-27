@@ -131,10 +131,7 @@ class FileStream implements StreamedMedia {
     final present = _whole == null && index.existsSync() && data.existsSync() && index.lengthSync() == _shape.indexSize;
     _begun = running.streamBegin(
       handle: _handle,
-      size: file.size,
-      chunk: _chunk,
-      lot: runChunks,
-      ahead: readAhead,
+      config: (size: file.size, chunk: _chunk, lot: runChunks, ahead: readAhead),
       index: present ? index.readAsBytesSync() : Uint8List(0),
       data: present ? data.lengthSync() : 0,
     );

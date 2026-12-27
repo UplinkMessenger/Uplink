@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -334,6 +335,12 @@ void main() {
   });
 
   testWidgets('Saved command previews a rule before applying and undoing it', (tester) async {
+    // The search alarm checks the core's clock when it wakes. Advance it
+    // with the widget timer, starting in the same day as the phone fixture.
+    final previous = AppCore.clock;
+    final start = previous(), origin = tester.binding.clock.now();
+    AppCore.clock = () => start.add(tester.binding.clock.now().difference(origin));
+    addTearDown(() => AppCore.clock = previous);
     final shell = await open(tester, graphite: true, size: const Size(720, 635));
     shell.quickSwitch();
     await settle(tester);
@@ -375,7 +382,7 @@ void main() {
     await settle(tester);
     expect(shell.paletteOpen, isFalse);
     phone.conversations.first
-      ..['date'] = DateTime.now().add(const Duration(seconds: 1)).millisecondsSinceEpoch
+      ..['date'] = AppCore.clock().add(const Duration(seconds: 1)).millisecondsSinceEpoch
       ..['snippet'] = 'A parcel has arrived';
     Sms.instance.changes.add(1);
     for (var i = 0; i < 8; i++) {

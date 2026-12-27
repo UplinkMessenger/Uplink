@@ -611,13 +611,22 @@ class InstalledPlugins extends ChangeNotifier {
     for (final item in view.store) {
       final old = _store[item.id];
       final approval = item.approval == null ? null : PackApproval.fromJson(jsonDecode(item.approval!) as Map);
-      var plugin = old?.sha256 == item.sha256 ? old?.plugin : null;
-      if (plugin != null && plugin.paused != item.paused) plugin = _storePlugin(plugin.pack, approval, paused: item.paused);
-      if (plugin == null && item.readable) {
-        final bytes = _copies[(item.id, item.version)];
-        final pack = bytes == null ? null : parsePack(bytes, appVersion: _appVersion).pack;
-        if (pack != null) plugin = _storePlugin(pack, approval, paused: item.paused);
-      }
+      final step = core.pluginStoreCopy(
+        hash: item.sha256, previous: old?.sha256, held: old?.plugin?.paused, paused: item.paused, readable: item.readable,
+      );
+      // The core accepted exactly this package during packsBegin or packWant.
+      // Construct the SDK view without a second manifest and icon check.
+      final pack = switch (step) {
+        core.PluginCopyStep.open => switch (_copies[(item.id, item.version)]) {
+          final bytes? => displayCheckedPack(bytes),
+          null => null,
+        },
+        core.PluginCopyStep.redraw => old?.plugin?.pack,
+        _ => null,
+      };
+      final plugin = pack != null
+          ? _storePlugin(pack, approval, paused: item.paused, effects: item.effects)
+          : step == core.PluginCopyStep.keep ? old?.plugin : null;
       final active = register(item.id, plugin, item.running);
       stored[item.id] = InstalledPack(
         id: item.id,
@@ -640,12 +649,17 @@ class InstalledPlugins extends ChangeNotifier {
       final source = DevSource._read(item.source) ?? const DevSource('paste');
       final old = _dev[item.id];
       final pack = item.sha256 == null ? null : parsed?.pack;
-      var plugin = item.runs == null ? null : old?.plugin;
-      if (item.runs != null && pack != null && (!identical(plugin?.pack, pack) || plugin?.paused != item.paused)) {
-        plugin = _devPlugin(pack, paused: item.paused);
-      }
+      final step = core.pluginDraftCopy(
+        runs: item.runs != null, valid: pack != null, same: identical(old?.plugin?.pack, pack),
+        held: old?.plugin?.paused, paused: item.paused,
+      );
+      final plugin = switch (step) {
+        core.PluginCopyStep.open => _devPlugin(pack!, paused: item.paused),
+        core.PluginCopyStep.keep => old?.plugin,
+        _ => null,
+      };
       final active = register(item.id, plugin, item.running && _devOn);
-      plugin?.effectsGranted = pack?.effects != null && !item.consent;
+      plugin?.effectsGranted = pack != null && item.effects;
       drafts[item.id] = DevPack(
         id: item.id, source: source, loadedAt: _at(item.since), pack: pack, plugin: plugin,
         sha256: item.sha256, issues: parsed?.issues ?? const [], errors: old?.errors ?? const [],
@@ -675,7 +689,7 @@ class InstalledPlugins extends ChangeNotifier {
     }
   }
 
-  PackPlugin _storePlugin(PluginPack pack, PackApproval? approval, {required bool paused}) => PackPlugin(
+  PackPlugin _storePlugin(PluginPack pack, PackApproval? approval, {required bool paused, required bool effects}) => PackPlugin(
     pack,
     source: PluginSource.reviewed,
     approval: approval,
@@ -684,7 +698,7 @@ class InstalledPlugins extends ChangeNotifier {
     openLink: _openLink,
     now: _now,
     paused: paused,
-  )..effectsGranted = pack.effects != null;
+  )..effectsGranted = effects;
 
   PackPlugin _devPlugin(PluginPack pack, {required bool paused}) =>
       PackPlugin(pack, source: PluginSource.dev, onError: (p, e) => _reg.failed(p, e), onTrouble: _trouble, openLink: _openLink, now: _now, paused: paused);

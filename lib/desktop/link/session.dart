@@ -174,7 +174,12 @@ class LinkSession {
     _onNext = onNext;
     unawaited(_queue(() async {
       if (own != null && (offer == null || !await _core.pairShow(own, offer))) throw const LinkDown();
-      final step = await _core.pairDial(line: _line, local: transport.via == 'local', name: name, app: app, how: mode, key: pairKey, link: link);
+      final step = await _core.pairDial(
+        line: _line,
+        endpoint: (local: transport.via == 'local', name: name, app: app, how: mode),
+        key: pairKey,
+        link: link,
+      );
       if (_closed) {
         await _core.pairClose(_line);
         return;

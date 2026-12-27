@@ -252,14 +252,16 @@ class TldrCard {
 
   /// Its lines as the device's model reads a conversation (lib/ai/local_ai.dart): `<name>: <words>`, a line each, the
   /// oldest first, the newest [most] of them; never more than [Summaries.most].
-  String transcript({int most = Summaries.most}) {
-    final shown = lines.skip(core.recapTail(count: lines.length, most: most, summary: true));
+  String transcript({int? most}) {
+    final shown = lines.skip(core.recapTail(count: lines.length, most: most ?? Summaries.most, summary: true));
     return core.recapTranscript([for (final l in shown) (who: l.who, mine: l.mine, text: l.text)]);
   }
 
+  static final _replies = core.recapLocalSettings().replies;
+
   /// Its newest lines as the device's model reads them for replies (lib/ai/local_ai.dart), the oldest first.
-  List<AiLine> aiLines({int most = 12}) {
-    final shown = replyLines.skip(core.recapTail(count: replyLines.length, most: most, summary: false));
+  List<AiLine> aiLines({int? most}) {
+    final shown = replyLines.skip(core.recapTail(count: replyLines.length, most: most ?? _replies, summary: false));
     return [for (final l in shown) (mine: l.mine, who: l.who, text: l.text, at: l.at.millisecondsSinceEpoch)];
   }
 
@@ -723,12 +725,12 @@ class TldrDay extends ChangeNotifier {
 
   static core.RecapPhonePage _phonePage(ConversationPage page, DateTime from, List<int> seen, int offset,
       {int lot = 0, int wanted = 0, bool weekly = false}) =>
-      core.recapPhonePage(weekly: weekly, from: from.microsecondsSinceEpoch, lot: lot, offset: offset, next: page.next,
+      core.recapPhonePage((weekly: weekly, from: from.microsecondsSinceEpoch, lot: lot, offset: offset, next: page.next,
         floor: page.floor?.microsecondsSinceEpoch, seen: seen, wanted: wanted, rows: [
           for (final c in page.items) (
             id: c.id, at: c.date.microsecondsSinceEpoch, pinned: c.pinned, visible: _visible(c), unread: c.unread,
           ),
-        ]);
+        ]));
 
   /// The conversations of texts in the day: the newest first, a lot at a time until a lot reaches back past the day.
   Future<void> _readTexts() async {
@@ -817,7 +819,7 @@ class TldrDay extends ChangeNotifier {
       return null;
     }
     final rows = recent.reversed.toList(growable: false);
-    final plan = core.recapSelect(network: 'text', source: 'text:${c.id}', title: c.title,
+    final plan = core.recapSelect((network: 'text', source: 'text:${c.id}', title: c.title,
       at: c.date.microsecondsSinceEpoch, unread: c.unread ? 1 : 0, mentions: 0, snippet: c.snippet.trim().isNotEmpty,
       since: from.microsecondsSinceEpoch, rows: [
         for (final m in rows) (
@@ -825,7 +827,7 @@ class TldrDay extends ChangeNotifier {
           blocked: !m.outgoing && Buddies.instance.isBlockedAddress(m.address), event: m.notice != null, thread: null,
           empty: m.body.trim().isEmpty && m.missing == null && m.attachments.isEmpty,
         ),
-      ]).firstOrNull;
+      ])).firstOrNull;
     if (plan == null) return null;
     String who(Message m) => m.outgoing ? 'You'.t : _nameIn(m.address, c.people);
     final events = [
@@ -965,7 +967,7 @@ class TldrDay extends ChangeNotifier {
 
   Iterable<TldrCard> _conversations(InboxNetwork n, InboxChat c, List<InboxMessage> messages, DateTime from, {required bool direct, required int mentions}) sync* {
     debugChats++;
-    final plans = core.recapSelect(network: n.id, source: 'net:${n.id}:${c.id}', title: c.title,
+    final plans = core.recapSelect((network: n.id, source: 'net:${n.id}:${c.id}', title: c.title,
       at: c.date.microsecondsSinceEpoch, unread: c.unread, mentions: mentions, snippet: c.snippet.trim().isNotEmpty,
       since: from.microsecondsSinceEpoch, rows: [
         for (final m in messages) (
@@ -973,7 +975,7 @@ class TldrDay extends ChangeNotifier {
           blocked: !m.mine && m.senderId.isNotEmpty && n.isBlocked(m.senderId), event: m.event, thread: m.thread,
           empty: m.text.trim().isEmpty && m.media.isEmpty,
         ),
-      ]);
+      ]));
     for (final plan in plans) {
       if (_netCard(n, c, messages, plan, direct) case final card?) yield card;
     }
@@ -1144,13 +1146,13 @@ class TldrDay extends ChangeNotifier {
     final voice = Voice.instance;
     final messages = voice.messagesIn(v);
     final me = room?.me;
-    final plan = core.recapSelect(network: 'space', source: 'space:${v.room}', title: v.name,
+    final plan = core.recapSelect((network: 'space', source: 'space:${v.room}', title: v.name,
       at: 0, unread: unread, mentions: 0, snippet: false, since: from.millisecondsSinceEpoch, rows: [
         for (final m in messages) (
           at: m.at, mine: m.from == me, blocked: _blockedIds.contains(m.from), tagged: room?.mentionsMe(m) ?? false,
           unread: false, event: false, thread: m.thread, empty: false,
         ),
-      ]).firstOrNull;
+      ])).firstOrNull;
     if (plan == null) return (context: context, sources: const [], lines: const [], events: const [], count: 0, unread: unread, mention: null, last: null);
     final day = [for (final i in plan.rows) messages[i]];
     // A new message usually leaves all previous messages in place. Only reuse

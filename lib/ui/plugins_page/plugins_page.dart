@@ -947,10 +947,10 @@ Widget pluginDetailOf(
   final pack = packOf(plugin);
   final installed = id == null ? null : here.storeOf(id);
   final dev = id == null ? null : here.devOf(id);
-  final detail = core.pluginDetail(
-    item: item, noTexts: marketNoTexts, sorts: pack?.sortsTexts, installed: installed != null,
+  final detail = core.pluginDetail(item, (
+    noTexts: marketNoTexts, sorts: pack?.sortsTexts, installed: installed != null,
     developer: installed?.developer, listedBy: plugin.developer, problem: installed?.problem, devProblem: dev?.problem,
-  );
+  ));
   if (item.source == core.ShelfSource.builtIn) return (added: detail.added, page: null);
   final m = market ?? MarketState.instance;
   final kind = PackKind.values.byName(item.source.name);

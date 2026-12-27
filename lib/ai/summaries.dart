@@ -32,12 +32,13 @@ class Summaries extends ChangeNotifier {
   final _reading = <int, Conversation>{};
 
   /// The fewest unread texts in a row that are summed up, and the length of one text alone that is.
-  static const fewest = 2;
-  static const long = 180;
+  static final fewest = _settings.fewest;
+  static final long = _settings.long;
 
   /// The most messages of a chat a summary reads, its newest: older ones are never sent to be summed up, here, on
   /// TL;DR or by Summarize.
-  static const most = 20;
+  static final most = _settings.most;
+  static final _settings = core.recapLocalSettings();
 
   /// The person's choice, on unless they turned it off.
   static bool chosen(AppState app) => app.flag('summaries', fallback: true);
@@ -89,11 +90,21 @@ class Summaries extends ChangeNotifier {
   /// muted or with someone blocked ([ignored]), though one was made before.
   String? of(Conversation c) {
     final app = _app;
-    if (app == null || !c.unread || ignored(c) || !chosen(app)) return null;
+    if (app == null || !_inputs.containsKey(c.id)) return null;
+    return _plan(c, app).answer;
+  }
+
+  ({core.RecapUnreadPlan plan, String? answer}) _plan(Conversation c, AppState app) {
     final input = _inputs[c.id];
-    if (input == null || input.at != c.date.millisecondsSinceEpoch || input.key == null) return null;
+    final key = input?.key;
     final sync = SummarySync.instance;
-    return sync.byKey(SummaryKind.conversation, input.key!) ?? sync.cached(SummaryKind.conversation, input.key!);
+    final saved = key == null ? null : sync.byKey(SummaryKind.conversation, key) ?? sync.cached(SummaryKind.conversation, key);
+    final plan = core.recapUnreadPlan((
+      unread: c.unread, ignored: ignored(c), enabled: chosen(app), front: SummaryPacer.instance.mayRunAutomatic,
+      newest: c.date.millisecondsSinceEpoch, held: input?.at, reading: _reading[c.id]?.date == c.date,
+      digest: key != null, saved: saved != null, available: status == 'available',
+    ));
+    return (plan: plan, answer: plan.display ? saved : null);
   }
 
   /// Map summaries are on by default. Both the general switch and the
@@ -106,15 +117,9 @@ class Summaries extends ChangeNotifier {
   /// pacing, desktop wait and keeping answers across launches.
   void want(Conversation c) {
     final app = _app;
-    if (app == null || !c.unread || ignored(c) || !chosen(app) || !SummaryPacer.instance.mayRunAutomatic) return;
-    final at = c.date.millisecondsSinceEpoch;
-    final input = _inputs[c.id];
-    if (!core.recapReadUnread(reading: _reading[c.id]?.date == c.date, saved: of(c) != null,
-        seen: input?.at == at, digest: input?.key != null, available: status == 'available')) {
-      return;
-    }
+    if (app == null || !_plan(c, app).plan.read) return;
     _reading[c.id] = c;
-    unawaited(_work(c, app, at));
+    unawaited(_work(c, app, c.date.millisecondsSinceEpoch));
   }
 
   Future<void> _work(Conversation c, AppState app, int at) async {
@@ -126,9 +131,10 @@ class Summaries extends ChangeNotifier {
       final digest = lines == null ? null : SummarySync.key(SummaryKind.conversation, lines);
       _inputs[c.id] = (at: at, key: digest);
       if (lines == null) return;
-      if (of(c) != null) {
+      final plan = _plan(c, app).plan;
+      if (plan.display) {
         notifyListeners();
-      } else if (status == 'available') {
+      } else if (plan.generate) {
         await LocalAi.instance.summarize(lines, task: ProfileTask.unread, wanted: current);
       }
     } finally {

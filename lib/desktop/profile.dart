@@ -87,8 +87,10 @@ class DeskProfile {
     final ios = isIOS ?? PlatformInfo.isIOS;
     final useLocalMac = localMac ?? DeskProfile.localMac;
     return Directory(core.deskPaths(mac: macOS, windows: windows, review: review, local: useLocalMac,
-        home: environment['HOME'], appData: environment['APPDATA'],
-        fallback: ios ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path)).data);
+        roots: (
+          appData: environment['APPDATA'], home: environment['HOME'],
+          fallback: ios ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path),
+        )).data);
   }
 
   static String? defaultMacCachePath({Map<String, String>? env, bool? isMacOS}) {
@@ -111,8 +113,11 @@ class DeskProfile {
   }) {
     final environment = env ?? PlatformInfo.environment;
     final paths = core.deskPaths(folder: folder, mac: isMacOS ?? PlatformInfo.isMacOS, windows: isWindows ?? PlatformInfo.isWindows,
-        review: review, local: localMac ?? DeskProfile.localMac, home: environment['HOME'], appData: environment['APPDATA'],
-        fallback: (isIOS ?? PlatformInfo.isIOS) ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path));
+        review: review, local: localMac ?? DeskProfile.localMac,
+        roots: (
+          appData: environment['APPDATA'], home: environment['HOME'],
+          fallback: (isIOS ?? PlatformInfo.isIOS) ? (systemTempParentPath ?? Directory.systemTemp.parent.path) : (systemTempPath ?? Directory.systemTemp.path),
+        ));
     final data = Directory(paths.data);
     return DeskProfile(dataDir: data, cacheDir: Directory(paths.cache), stateDir: data, isolated: paths.isolated);
   }

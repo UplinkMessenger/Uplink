@@ -40,7 +40,7 @@ class SummaryPacer {
   }
 
   static const key = 'pace_summaries';
-  static const maxBackgroundRest = Duration(seconds: 20);
+  static final maxBackgroundRest = Duration(milliseconds: core.recapLocalSettings().backgroundRest);
   bool Function() paced = () => true;
 
   // Desktop installs a machine-wide load check. No periodic timer runs

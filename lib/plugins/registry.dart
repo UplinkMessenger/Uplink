@@ -93,9 +93,7 @@ class _Prefs implements PluginSession {
   final GhostPlugin plugin;
   final int? generation;
   @override
-  bool get deviceActive => generation == registry._scopeChanges[plugin.id] &&
-      registry._entries.any((entry) => identical(entry.plugin, plugin)) &&
-      registry._access(plugin, store).deviceSession;
+  bool get deviceActive => registry._authorized(plugin, store, generation);
   final PluginStore store;
   final String prefix;
 
@@ -372,12 +370,21 @@ class PluginRegistry with ChangeNotifier {
   bool Function() authorize(GhostPlugin plugin, PluginStore store, {bool Function()? circleOn}) {
     final generation = _scopeChanges[plugin.id];
     final installed = version;
-    bool current() {
-      if (installed != version || generation != _scopeChanges[plugin.id] || !plugins.contains(plugin)) return false;
-      final access = _access(plugin, store);
-      return circleOn == null ? access.deviceSession : access.circleSession && circleOn();
-    }
+    bool current() => _authorized(plugin, store, generation, installed: installed, circleOn: circleOn);
     return current() ? current : () => false;
+  }
+
+  bool _authorized(GhostPlugin plugin, PluginStore store, int? generation, {int? installed, bool Function()? circleOn}) {
+    final binding = core.pluginBinding(
+      installed: installed, version: version, generation: generation, current: _scopeChanges[plugin.id],
+      present: _entries.any((e) => installed == null ? identical(e.plugin, plugin) : e.plugin == plugin),
+      circle: circleOn != null,
+    );
+    return switch (binding) {
+      core.PluginBinding.expired => false,
+      core.PluginBinding.device => _access(plugin, store).deviceSession,
+      core.PluginBinding.circle => _access(plugin, store).circleSession && circleOn!(),
+    };
   }
 
   /// Told of every switch moved through [setOn]: the person's (a switch, Add, Remove, the app's API), and a pack added
@@ -417,32 +424,15 @@ class PluginRegistry with ChangeNotifier {
 
   /// What the plugins that are on in a call (or a circle) have to press at [slot]: [circleOn] says what the circle has
   /// said of each plugin, by its id ([isOnIn]).
-  List<BoundAction> actionsIn<P>(ActionSlot<P> slot, P place, PluginStore store, {bool inCircle = false, bool? Function(String id)? circleOn}) {
-    final out = <BoundAction>[];
-    for (final e in _entries) {
-      if (!isOnIn(e.plugin, store, inCircle: inCircle, circleOn: circleOn?.call(e.plugin.id))) continue;
-      for (final fill in e.slots) {
-        if (fill is! ActionFill<P> || fill.slot.name != slot.name) continue;
-        for (final action in _ask(e.plugin, const <PluginAction>[], () => fill.build(place, prefsOf(e.plugin, store)))) {
-          out.add(BoundAction(e.plugin, action));
-        }
-      }
-    }
-    return out;
-  }
+  List<BoundAction> actionsIn<P>(ActionSlot<P> slot, P place, PluginStore store, {bool inCircle = false, bool? Function(String id)? circleOn}) =>
+      _actions(_inScope(store, inCircle, circleOn), slot, place, store);
 
   /// The widgets the plugins that are on in a call (or a circle) put at [slot] ([actionsIn]).
-  List<Widget> widgetsIn<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {bool inCircle = false, bool? Function(String id)? circleOn}) {
-    final out = <Widget>[];
-    for (final e in _entries) {
-      if (!isOnIn(e.plugin, store, inCircle: inCircle, circleOn: circleOn?.call(e.plugin.id))) continue;
-      for (final fill in e.slots) {
-        if (fill is! WidgetFill<P> || fill.slot.name != slot.name) continue;
-        out.addAll(_ask(e.plugin, const <Widget>[], () => fill.build(context, place, prefsOf(e.plugin, store))));
-      }
-    }
-    return out;
-  }
+  List<Widget> widgetsIn<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {bool inCircle = false, bool? Function(String id)? circleOn}) =>
+      _widgets(_inScope(store, inCircle, circleOn), slot, context, place, store);
+
+  Iterable<_Entry> _inScope(PluginStore store, bool inCircle, bool? Function(String id)? circleOn) =>
+      _entries.where((e) => isOnIn(e.plugin, store, inCircle: inCircle, circleOn: circleOn?.call(e.plugin.id)));
 
   /// The plugins a circle may hold, for Circle settings › Plugins.
   List<GhostPlugin> get circlePlugins => [for (final e in _entries) if (e.plugin.scopes.contains(PluginScope.circle)) e.plugin];
@@ -637,9 +627,11 @@ class PluginRegistry with ChangeNotifier {
   // --- (c) slots ----------------------------------------------------------------------------------------------------
 
   /// What the plugins that are on have to press at [slot], each with the plugin whose it is.
-  List<BoundAction> actions<P>(ActionSlot<P> slot, P place, PluginStore store) {
+  List<BoundAction> actions<P>(ActionSlot<P> slot, P place, PluginStore store) => _actions(_on(store), slot, place, store);
+
+  List<BoundAction> _actions<P>(Iterable<_Entry> entries, ActionSlot<P> slot, P place, PluginStore store) {
     final out = <BoundAction>[];
-    for (final e in _on(store)) {
+    for (final e in entries) {
       for (final fill in e.slots) {
         if (fill is! ActionFill<P> || fill.slot.name != slot.name) continue;
         for (final action in _ask(e.plugin, const <PluginAction>[], () => fill.build(place, prefsOf(e.plugin, store)))) {
@@ -655,11 +647,15 @@ class PluginRegistry with ChangeNotifier {
 
   /// The widgets the plugins that are on put at [slot]; those of [only] alone, where given.
   List<Widget> widgets<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {GhostPlugin? only}) {
+    // Only ask about plugins with a widget here, once per message on the screen.
+    final entries = _entries.where((e) => e.slots.any((f) => f is WidgetFill<P> && f.slot.name == slot.name) &&
+        isOn(e.plugin, store) && (only == null || identical(only, e.plugin)));
+    return _widgets(entries, slot, context, place, store);
+  }
+
+  List<Widget> _widgets<P>(Iterable<_Entry> entries, WidgetSlot<P> slot, BuildContext context, P place, PluginStore store) {
     final out = <Widget>[];
-    // Only the few with something for this slot are asked whether they are on: a conversation asks what goes under
-    // every message near the screen at each build.
-    for (final e in _entries.where((e) => e.slots.any((f) => f is WidgetFill<P> && f.slot.name == slot.name) && isOn(e.plugin, store))) {
-      if (only != null && !identical(only, e.plugin)) continue;
+    for (final e in entries) {
       for (final fill in e.slots) {
         if (fill is! WidgetFill<P> || fill.slot.name != slot.name) continue;
         out.addAll(_ask(e.plugin, const <Widget>[], () => fill.build(context, place, prefsOf(e.plugin, store))));

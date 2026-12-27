@@ -137,9 +137,6 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     if (owner.mounted) toast(owner.context, '{n} reminders due in Saved searches'.tf({'n': count}));
   }
 
-  /// It goes on for no longer than this without a frame's time for other things.
-  static const _some = 2600;
-
   @override
   Future<bool> fill({required bool anew, required bool deep, required String? scope, required bool files}) async {
     if (!owner.mounted) return false;
@@ -170,27 +167,29 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
 
     for (final (it, _) in places) {
       if (isOver()) return false;
-      final more = deep || it.id == scope, chat = it.chat, n = it.network;
+      final scan = core.paletteScan(deep: deep, scope: scope, place: it.id);
+      final chat = it.chat, n = it.network;
       final network = n is LinkedAccount ? n.inCore(running) : null;
       if (network != null && n != null && chat != null) {
         final deleted = n.localList('deleted_msg_${chat.id}');
-        final stamp = (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, more, deleted);
-        if (_handed[it.id] == stamp) continue;
+        final stamp = (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, scan.deep, deleted);
+        if (!_handoff(it.id, stamp).read) continue;
         _handed[it.id] = stamp;
         linked.add((
-          place: it.id, network: network, chat: chat.id, deep: more, unread: chat.unread,
-          deleted: deleted.toList(), latest: _preview(chat),
+          place: it.id, network: network, chat: chat.id, deep: scan.deep, unread: chat.unread,
+          deleted: deleted.toList(), latest: _network(const [], chat, scan).firstOrNull,
         ));
       } else if (n != null && chat != null && !n.holds(chat.id)) {
-        final history = await n.shownOnceHeld(chat.id, newest: more ? 200 : 30);
+        final history = await n.shownOnceHeld(chat.id, newest: scan.newest);
         if (isOver()) return false;
-        some.add((place: it.id, messages: _network(history, chat, deep: more)));
-      } else if (_said(it, deep: more) case final said?) {
+        some.add((place: it.id, messages: _network(history, chat, scan)));
+      } else if (_said(it, scan) case final said?) {
         some.add((place: it.id, messages: said));
       }
-      if (linked.length < 12 && watch.elapsedMicroseconds < _some) continue;
+      final pause = core.palettePause(linked.length, watch.elapsedMicroseconds);
+      if (pause == 0) continue;
       await give();
-      await Future<void>.delayed(const Duration(milliseconds: 4));
+      await Future<void>.delayed(Duration(milliseconds: pause));
       watch = owner.scanStopwatch()..start();
     }
     await give();
@@ -209,50 +208,17 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     final it = index.at(place) ?? (scope?.id == place ? scope : null), chat = it?.row.conversation;
     if (chat == null) return const [];
     final messages = await Sms.instance.messages(chat.id, localOnly: near);
-    return [
-      for (final m in messages)
-        if (m.body.trim().isNotEmpty || m.attachments.isNotEmpty) _sms(chat, m),
-    ];
-  }
-
-  static core.SearchMessage _sms(Conversation chat, Message m) {
-    final person = chat.group ? chat.people.where((p) => p.address == m.address).firstOrNull : chat.people.firstOrNull;
-    return _message(
-      m.key,
-      m.date,
-      m.body,
-      who: m.outgoing ? 'self' : person?.address ?? m.address,
-      name: m.outgoing ? '' : person?.label ?? m.address,
-      files: [for (final a in m.attachments) a.name ?? ''],
-      hasImage: m.attachments.any((a) => a.isImage),
-      unread: !m.read && !m.outgoing,
-      isApart: m.notice != null || m.missing != null,
-    );
-  }
-
-  static core.SearchMessage _message(
-    String key,
-    DateTime at,
-    String text, {
-    String who = '',
-    String name = '',
-    List<String> files = const [],
-    bool hasImage = false,
-    bool unread = false,
-    bool isApart = false,
-  }) {
-    final names = files.join(' ').trim();
-    return (
-      key: key,
-      at: at.millisecondsSinceEpoch,
-      who: who,
-      name: name,
-      text: text.trim().isNotEmpty ? text : names.isEmpty ? 'File'.t : names,
-      files: files,
-      hasImage: hasImage,
-      unread: unread,
-      isApart: isApart,
-      isFile: false,
+    return core.paletteTexts(
+      group: chat.group,
+      people: [for (final p in chat.people) (address: p.address, name: p.label)],
+      rows: [
+        for (final m in messages) (
+          key: m.key, at: m.date.millisecondsSinceEpoch, address: m.address, outgoing: m.outgoing, read: m.read,
+          text: m.body, files: [for (final a in m.attachments) a.name ?? ''], hasImage: m.attachments.any((a) => a.isImage),
+          notice: m.notice != null, missing: m.missing != null,
+        ),
+      ],
+      file: 'File'.t,
     );
   }
 
@@ -295,7 +261,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
   static bool _isKept(Conversation c) => UsernameChats.app?.ownsThread(c.id) ?? false;
 
   /// What the core has not of a place. Null where that is nothing, or nothing new.
-  List<core.SearchMessage>? _said(_Hit it, {required bool deep}) {
+  List<core.SearchMessage>? _said(_Hit it, core.SearchScan scan) {
     final c = it.row.conversation, space = it.row.channel, chat = it.chat, n = it.network;
     if (space?.kind == SpaceKind.files) return _files(space!);
     // The core takes in what an earlier version kept of a space once it is asked for.
@@ -303,53 +269,47 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     if (c != null) {
       final said = _isKept(c) ? null : c.snippet;
       return _new(it.id, (said, c.date, c.unread, c.draft), () {
-        final from = c.unread && !c.group ? c.people.firstOrNull : null;
-        return [
-          if (said != null && said.trim().isNotEmpty)
-            _message('latest', c.date, said, who: from?.address ?? '', name: from?.label ?? '', unread: c.unread),
-          if (c.draft case final draft? when draft.trim().isNotEmpty) _message('draft', c.date, draft),
-        ];
+        final first = c.people.firstOrNull;
+        return core.paletteSnippets(
+          at: c.date.millisecondsSinceEpoch, text: said, draft: c.draft, unread: c.unread, group: c.group,
+          person: first == null ? null : (address: first.address, name: first.label),
+        );
       });
     }
     if (chat == null || n == null) return null;
-    return _new(it.id, (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, deep), () => _network(n.shownMessages(chat.id), chat, deep: deep));
+    return _new(it.id, (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, scan.deep),
+        () => _network(n.shownMessages(chat.id), chat, scan));
+  }
+
+  // Stamps include device objects. Compare them here, and tell the core whether a revision has already been sent.
+  core.SearchHandoff _handoff(String place, Object stamp) {
+    final had = _handed[place];
+    return core.paletteHand(had != null, had == stamp);
   }
 
   List<core.SearchMessage>? _new(String place, Object stamp, List<core.SearchMessage> Function() read) {
-    final had = _handed[place];
-    if (had == stamp) return null;
+    final plan = _handoff(place, stamp);
+    if (!plan.read) return null;
     final all = read();
-    if (all.isEmpty && had == null) return null;
+    if (all.isEmpty && !plan.clear) return null;
     _handed[place] = stamp;
     return all;
   }
 
-  static core.SearchMessage? _preview(InboxChat chat) {
-    if (chat.snippet.trim().isEmpty) return null;
-    final (who, by) = chat.lastFromMe ? ('self', '') : chat.group ? ('', '') : (chat.id, chat.title);
-    return _message('latest', chat.date, chat.snippet, who: who, name: by, unread: chat.unread > 0);
-  }
-
-  static List<core.SearchMessage> _network(List<InboxMessage> history, InboxChat chat, {required bool deep}) {
-    if (history.isEmpty) return [?_preview(chat)];
-    final (them, name) = chat.group ? ('', '') : (chat.id, chat.title);
-    var unread = chat.unread;
-    return [
-      for (final m in history.reversed.take(deep ? 200 : 30))
-        if (m.shownText.trim().isNotEmpty || m.media.isNotEmpty)
-          _message(
-            m.id,
-            m.date,
-            m.shownText,
-            who: m.mine ? 'self' : m.senderId.isNotEmpty ? m.senderId : them,
-            name: m.mine ? '' : m.sender.isNotEmpty ? m.sender : name,
-            files: [for (final a in m.media) a.name ?? ''],
-            hasImage: m.media.any((a) => a.kind == 'photo' || a.kind == 'sticker'),
-            unread: !m.mine && unread-- > 0,
-            isApart: m.event || m.state == 'failed' || m.state == 'sending',
+  static List<core.SearchMessage> _network(List<InboxMessage> history, InboxChat chat, core.SearchScan scan) =>
+      core.paletteHistory(
+        chat: (id: chat.id, title: chat.title, group: chat.group, unread: chat.unread,
+          at: chat.date.millisecondsSinceEpoch, snippet: chat.snippet, mine: chat.lastFromMe),
+        rows: [
+          for (final m in history.skip(core.paletteHistoryStart(history.length, scan.deep))) (
+            key: m.id, at: m.date.millisecondsSinceEpoch, text: m.shownText,
+            sender: m.senderId, name: m.sender, mine: m.mine, event: m.event, state: m.state,
+            media: [for (final a in m.media) (kind: a.kind, name: a.name ?? '')],
           ),
-    ];
-  }
+        ],
+        deep: scan.deep,
+        file: 'File'.t,
+      );
 
   static List<core.SearchMessage> _files(VoiceChannel space) => [
     for (final f in FilesStore.instance.of(space).files.values)

@@ -110,11 +110,11 @@ extension _QuickControls on _CommandPreviewState {
 
   /// What to ask of the core for what is typed, under a number of its own. Null where the app's own rows are all there is.
   _Question? _question({required bool again}) {
-    final plan = core.paletteQuestion(
+    final plan = core.paletteQuestion((
       panel: _panel?.name ?? '', scoped: _scope != null, local: _scope?.results != null,
       filters: _active.isNotEmpty, collection: _collection != null, advanced: _advanced,
       all: _kind == _Kind.all, typed: _original.isNotEmpty,
-    );
+    ));
     if (!plan.ask) return null;
     final rows = plan.rows ? _index.rows(_kind, _extra()) : const <_Hit>[];
     final text = _panel == null ? _original : _base;
