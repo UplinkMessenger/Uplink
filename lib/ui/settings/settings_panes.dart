@@ -2,6 +2,8 @@
 /// cards and rows, handed over plain, so the search can read every setting's name off it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -103,85 +105,66 @@ String settingsGroupLabel(String group) => switch (group) {
 List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
   final all = SettingsSources.around([...pluginsSettings(), ..._sectionsEach()], here: here);
   final each = {for (final s in all) s.id: s};
-  final parts = <SettingsSection>[];
-  final listed = <SettingsSection>[];
-
-  SettingsSection? part(String id, String parent, {bool inline = false}) {
-    final section = each.remove(id);
-    if (section == null) return null;
-    final child = section.within(parent, apart: !inline);
-    parts.add(child);
-    return child;
+  // Give the core each plugin home's own order while keeping the other
+  // providers in place. The core returns both the rows and their children.
+  final homes = <String, String>{};
+  for (final home in [FeatureHome.developer, FeatureHome.calls, FeatureHome.presence, FeatureHome.messages, FeatureHome.safety, FeatureHome.storage]) {
+    for (final id in home.pages) {
+      if (each.containsKey(id)) homes[id] = home.name;
+    }
   }
+  final places = core.settingsPages(
+    sections: [
+      for (final s in all) if (!homes.containsKey(s.id)) settingsInfo(s),
+      for (final MapEntry(:key, :value) in homes.entries) settingsInfo(each[key]!, home: value),
+    ],
+    computer: here == SettingsWhere.computer,
+    browser: Sms.browser,
+  );
 
-  SettingsSection folder(String id, String label, LucideIcon icon, String group, List<String> ids, {Set<String> inline = const {}}) {
-    final children = [for (final key in ids) ?part(key, id, inline: inline.contains(key))];
-    return settingsFolded(id: id, label: label, icon: _icon(icon), hue: 'graphite', group: group, parts: children);
-  }
+  List<SettingsSection> children(String id) => [
+    for (final p in places) if (p.linked && p.inside == id) each[p.id]!.within(id, apart: p.apart),
+  ];
 
-  if (here == SettingsWhere.phone) {
-    each['phone'] = folder('phone', 'This phone', LucideMore.smartphone, 'system', ['texts', 'android'], inline: {'texts', 'android'});
-  }
-  if (each.containsKey('developer')) {
-    final developer = each.remove('developer')!;
-    final links = [for (final id in ['api', 'tests', ...FeatureHome.developer.pages]) ?part(id, 'developer')];
-    each['developer'] = SettingsSection(
-      id: developer.id, label: developer.english, icon: developer.icon, hue: developer.hue, group: developer.group,
-      when: developer.when, summary: developer.summary,
+  SettingsSection folder(String id, String label, LucideIcon icon, String group) =>
+      settingsFolded(id: id, label: label, icon: _icon(icon), hue: 'graphite', group: group, parts: children(id));
+
+  if (here == SettingsWhere.phone) each['phone'] = folder('phone', 'This phone', LucideMore.smartphone, 'system');
+  for (final id in ['developer', 'voice']) {
+    final section = each[id];
+    if (section == null) continue;
+    final links = children(id);
+    each[id] = SettingsSection(
+      id: id, label: section.english, icon: section.icon, hue: section.hue, group: section.group,
+      when: section.when, summary: section.summary,
       page: (context, model) => [
         ...settingsPartsPage(context, model, [for (final p in links) if (settingsHere(p, model)) p]),
-        ...developer.page(context, model),
+        ...section.page(context, model),
       ],
     );
   }
-  final callFeatures = [for (final id in FeatureHome.calls.pages) ?part(id, 'voice')];
-  final voice = each.remove('voice')!;
-  final storageIds = ['file-cache', ...FeatureHome.storage.pages];
-  listed.addAll([
-    folder('you', 'Profile & account', Lucide.userRound, 'me', ['me', 'friends-joining', 'wallet'], inline: {'me'}),
-    if (FeatureHome.presence.pages.any(each.containsKey))
-      folder('presence', 'Presence', Lucide.userRound, 'me', FeatureHome.presence.pages.toList()),
-    folder('conversations', 'Messages', LucideMore.messageCircle, 'preferences', ['messages', 'receipts', 'archived', ...FeatureHome.messages.pages], inline: {'messages', 'receipts'}),
-    folder('alerts', 'Notifications & sounds', Lucide.bell, 'preferences', ['notifications', 'sounds'], inline: {'notifications', 'sounds'}),
-    SettingsSection(id: voice.id, label: voice.english, icon: voice.icon, hue: voice.hue, group: voice.group,
-      when: voice.when, summary: voice.summary, page: (context, model) => [
-        ...settingsPartsPage(context, model, [for (final p in callFeatures) if (settingsHere(p, model)) p]),
-        ...voice.page(context, model),
-      ]),
-    folder('look', 'Appearance', Lucide.palette, 'preferences', ['appearance'], inline: {'appearance'}),
-    folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'both-here', 'usage'], inline: {'security-switches', 'both-here', 'usage'}),
-    if (storageIds.any(each.containsKey))
-      folder('storage', 'Storage', Lucide.trash2, 'system', storageIds),
-    folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'agents', 'keyboard']),
-    ?each.remove('work-apps'),
-    folder('network', StoreBuild.on ? 'Routes' : 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
-    folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
-  ]);
-  for (final id in ['manage-looks', 'background', 'emoji-effects', 'emoji', 'effects']) {
-    part(id, 'look');
-  }
-  part('processing', 'voice');
-  part('plugin-quiet', 'alerts', inline: false);
-  part('message-marks', 'conversations');
-  part('android-alerts', 'alerts');
-  // Existing direct links, including the former Privacy page, stay valid.
-  final security = listed.firstWhere((s) => s.id == 'security');
-  parts.add(SettingsSection(id: 'privacy', label: 'Privacy', icon: security.icon, hue: security.hue, group: security.group,
-      listed: false, inside: security.id, page: (_, _) => const []));
-  for (final id in ['encryption-method', 'ip-mask', 'app-lock']) {
-    part(id, 'security');
-  }
-  for (final id in routesPageIds) {
-    part(id, 'network');
-  }
-  for (final id in each.keys.where((id) => id.startsWith('inbox-')).toList()) {
-    part(id, 'devices');
-  }
-  // Leave unrelated sources in their original position and plugin pages in
-  // their existing alphabetical order, including plugins that come and go.
+  SettingsSection listed(String id) => switch (id) {
+    'you' => folder(id, 'Profile & account', Lucide.userRound, 'me'),
+    'presence' => folder(id, 'Presence', Lucide.userRound, 'me'),
+    'conversations' => folder(id, 'Messages', LucideMore.messageCircle, 'preferences'),
+    'alerts' => folder(id, 'Notifications & sounds', Lucide.bell, 'preferences'),
+    'look' => folder(id, 'Appearance', Lucide.palette, 'preferences'),
+    'security' => folder(id, 'Privacy & security', Lucide.shieldCheck, 'system'),
+    'storage' => folder(id, 'Storage', Lucide.trash2, 'system'),
+    'devices' => folder(id, StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system'),
+    'network' => folder(id, StoreBuild.on ? 'Routes' : 'Routes & VPN', Lucide.route, 'system'),
+    'about-app' => folder(id, 'General', Lucide.slidersHorizontal, 'system'),
+    _ => each[id]!,
+  };
   return [
-    for (final s in all)
-      if (s.id == 'me') ...[...listed, ...parts] else if (each.containsKey(s.id)) s,
+    for (final p in places)
+      if (p.inside.isEmpty)
+        listed(p.id)
+      else if (p.id == 'privacy')
+        SettingsSection(id: p.id, label: 'Privacy', icon: _icon(Lucide.shieldCheck), hue: 'graphite', group: 'system',
+          listed: false, inside: p.inside, page: (_, _) => const [])
+      else
+        each[p.id]!.within(p.inside, apart: p.apart),
   ];
 }
 

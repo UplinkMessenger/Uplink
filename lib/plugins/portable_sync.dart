@@ -52,7 +52,23 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   late final AppCore _seat;
   core.Core get _core => _seat.running;
   final _heard = <StreamSubscription<void>>[];
-  late final _part = core.CorePart(begin: (core) => core.carryBegin(_account).ignore());
+  late final _part = core.CorePart(begin: (_) => _begin());
+  StreamSubscription<List<core.SharedPackChoice>>? _packs;
+  Map<String, core.SharedPackChoice>? _shared;
+
+  void _begin() {
+    unawaited(_packs?.cancel());
+    _shared = null;
+    final owner = _account;
+    if (owner.isNotEmpty) {
+      _packs = _core.settingsPacks(owner).listen((choices) {
+        if (owner != _account) return;
+        _shared = {for (final choice in choices) choice.name: choice};
+        _core.carryTouched().ignore();
+      });
+    }
+    _core.carryBegin(owner).ignore();
+  }
 
   String _account = '';
   core.CarriedNow? _now;
@@ -89,6 +105,7 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   @override
   void dispose() {
     if (_app case final app?) {
+      unawaited(_packs?.cancel());
       for (final it in _heard) {
         unawaited(it.cancel());
       }
@@ -119,7 +136,7 @@ class PortableSync extends ChangeNotifier implements RecordParts {
     if (account == _account) return _core.carryTouched().ignore();
     if (_account.isNotEmpty) Snoozed.instance.mirror({}).ignore();
     _account = account;
-    _core.carryBegin(_account).ignore();
+    _begin();
   }
 
   bool enabled(PortableTopic t) => _account.isNotEmpty && _now?.account == _account && _now!.on.contains(t.index);
@@ -179,7 +196,12 @@ class PortableSync extends ChangeNotifier implements RecordParts {
         ),
       PortableTopic.drafts => (const <String, Object?>{}, const <String>[]),
     };
-    return [(id: '', ready: slot != PortableTopic.reminders.index || timers.loaded, damaged: false, covers: const [], lines: jsonEncode(lines), others: others)];
+    final ready = switch (PortableTopic.values[slot]) {
+      PortableTopic.reminders => timers.loaded,
+      PortableTopic.packs => _shared != null,
+      _ => true,
+    };
+    return [(id: '', ready: ready, damaged: false, covers: const [], lines: jsonEncode(lines), others: others)];
   }
 
   static final _choices = <int, List<String>>{};
@@ -275,13 +297,9 @@ class PortableSync extends ChangeNotifier implements RecordParts {
       for (final s in p.pack.settings) {
         final key = s.key;
         if (key == null) continue;
-        final values = switch (s.type) {
-          'toggle' => {'on', 'off'},
-          'choice' => {for (final option in s.options) option.value},
-          _ => <String>{},
-        };
-        if (values.isEmpty) continue;
-        settings[core.hiddenName(account: account, service: p.id, user: approval.sha256, of: key)] = (prefs: prefs, key: key, values: values);
+        final id = core.hiddenName(account: account, service: p.id, user: approval.sha256, of: key);
+        final choice = _shared?[id];
+        if (choice != null) settings[id] = (prefs: prefs, key: key, values: choice.values.toSet());
       }
     }
     return settings;

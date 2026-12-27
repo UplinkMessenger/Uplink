@@ -10,6 +10,8 @@
 /// developer mode included.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 /// Whether this is the App Store build, as it was built.
@@ -25,11 +27,14 @@ abstract final class StoreBuild {
   @visibleForTesting
   static void testAs(bool? on) => _on = on;
 
+  static final _sections = core.settingsOmitted(false).toSet();
+  static final _plugins = core.settingsOmitted(true).toSet();
+
   /// Whether the App Store build leaves out the Settings section [id] (lib/ui/settings/settings_panes.dart).
-  static bool leavesOutSection(String id) => on && sectionsLeftOut.containsKey(id);
+  static bool leavesOutSection(String id) => on && _sections.contains(id);
 
   /// Whether the App Store build leaves out the built-in plugin [id] (lib/plugins/registry.dart, `shippedPlugins`).
-  static bool leavesOutPlugin(String id) => on && (pluginsLeftOut.containsKey(id) || id.startsWith(networkPluginPrefix));
+  static bool leavesOutPlugin(String id) => on && (_plugins.contains(id) || id.startsWith(networkPluginPrefix));
 
   /// The other networks' plugins (lib/plugins/networks.dart: `net` and the network's id), all left out: see
   /// lib/inbox/inbox.dart, where the networks themselves are.

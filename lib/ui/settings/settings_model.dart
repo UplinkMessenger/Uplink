@@ -1,6 +1,8 @@
 /// Shared settings state model, section types, and section page host.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'dart:async';
 
 import 'package:clock/clock.dart';
@@ -265,10 +267,10 @@ class SettingsModel extends ChangeNotifier {
   /// They are asked for at once, and once more after half a second for all that changed meanwhile, as in a lively chat.
   void _changed() {
     if (_next != null) return;
-    const apart = Duration(milliseconds: 500);
-    final now = clock.now(), since = now.difference(_askedAt).abs();
-    if (since < apart) {
-      _next = Timer(apart - since, () {
+    final now = clock.now();
+    final delay = core.settingsRefresh(now.difference(_askedAt).inMilliseconds);
+    if (delay > 0) {
+      _next = Timer(Duration(milliseconds: delay), () {
         _next = null;
         _changed();
       });
@@ -290,25 +292,26 @@ class SettingsModel extends ChangeNotifier {
     }
 
     final sms = Sms.instance;
-    await Future.wait([
-      ask('status', sms.status, (s) => SmsFacts.heardStatus(status = s)),
-      ask('ownNumber', sms.ownNumber, (n) => ownNumber = n),
-      ask('update', sms.update, (u) => update = u),
-      ask('e2e', sms.e2eList, (list) => e2e = list),
-      ask('myKey', sms.e2eMine, (key) => myKey = key),
-      ask('blocked', sms.blockedNumbers, (list) => blocked = list),
-      ask('keyboardHere', sms.keyboardHere, (here) => keyboardHere = here),
-      ask('arriving', sms.arriving, (a) => arriving = a),
-      ask('computers', sms.computers, (list) => computers = list),
-      ask('unrestricted', sms.unrestrictedBattery, (allowed) => unrestricted = allowed),
-      ask('phoneAddresses', sms.phoneAddresses, (list) => phoneAddresses = list),
-      ask('mms', sms.mmsStatus, (s) => mms = s),
-      if (_developer) ask('log', () => sms.devLogRead(appVersion), (log) {
+    final requests = <String, Future<void> Function()>{
+      'status': () => ask('status', sms.status, (s) => SmsFacts.heardStatus(status = s)),
+      'ownNumber': () => ask('ownNumber', sms.ownNumber, (n) => ownNumber = n),
+      'update': () => ask('update', sms.update, (u) => update = u),
+      'e2e': () => ask('e2e', sms.e2eList, (list) => e2e = list),
+      'myKey': () => ask('myKey', sms.e2eMine, (key) => myKey = key),
+      'blocked': () => ask('blocked', sms.blockedNumbers, (list) => blocked = list),
+      'keyboardHere': () => ask('keyboardHere', sms.keyboardHere, (here) => keyboardHere = here),
+      'arriving': () => ask('arriving', sms.arriving, (a) => arriving = a),
+      'computers': () => ask('computers', sms.computers, (list) => computers = list),
+      'unrestricted': () => ask('unrestricted', sms.unrestrictedBattery, (allowed) => unrestricted = allowed),
+      'phoneAddresses': () => ask('phoneAddresses', sms.phoneAddresses, (list) => phoneAddresses = list),
+      'mms': () => ask('mms', sms.mmsStatus, (s) => mms = s),
+      'log': () => ask('log', () => sms.devLogRead(appVersion), (log) {
         devLines = log.$1;
         devReport = log.$2;
       }),
-      ask('archived', sms.archivedCount, (count) => archived = count),
-    ]);
+      'archived': () => ask('archived', sms.archivedCount, (count) => archived = count),
+    };
+    await Future.wait([for (final name in core.settingsRequests(_developer)) requests[name]!()]);
     if (!first && !_gone && (!quietly || _otherwise)) _say();
   }
 
@@ -391,19 +394,23 @@ abstract final class SettingsSources {
   static List<SettingsSection> around(List<SettingsSection> own, {SettingsWhere? here}) {
     here ??= Sms.remote ? SettingsWhere.computer : SettingsWhere.phone;
     final all = [for (final source in _first) ...source(), ...own, for (final source in _after) ...source()];
-    // Plugins at the very top of the list, above even a computer's own sections: the way to the Plugins page. The
-    // plugins' own pages are last of all, by name, from
-    // whichever source (GMFB-174): there are as many as the person has plugins on, and above the app's own they pushed
-    // Me and the rest off the list's first screen.
-    bool plugin(SettingsSection s) => s.group == 'plugins';
-    bool page(SettingsSection s) => s.group == pluginPagesGroup;
-    final pages = all.where(page).toList()..sort((a, b) => fold(a.label).compareTo(fold(b.label)));
-    return [
-      for (final s in [...all.where(plugin), ...all.where((s) => !plugin(s) && !page(s)), ...pages])
-        if ((s.where == SettingsWhere.everywhere || s.where == here) && !StoreBuild.leavesOutSection(s.id)) s,
-    ];
+    final each = {for (final section in all) section.id: section};
+    final order = core.settingsOrder(
+      sections: [for (final section in all) settingsInfo(section)],
+      computer: here == SettingsWhere.computer,
+      store: StoreBuild.on,
+    );
+    return [for (final id in order) each[id]!];
   }
 }
+
+core.SettingsSectionInfo settingsInfo(SettingsSection section, {String home = ''}) => (
+  id: section.id,
+  group: section.group,
+  label: section.group == pluginPagesGroup ? fold(section.label) : '',
+  device: section.where.name,
+  home: home,
+);
 
 /// One section: a row on the list and the page it opens.
 @immutable

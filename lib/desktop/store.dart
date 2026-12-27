@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode, visibleForTesting;
 import '../platform_info.dart';
 
-import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../standalone/bookkeeping.dart';
 import 'link/link.dart';
 import 'platform.dart';
@@ -87,7 +87,7 @@ class DeskStore implements LinkStore {
   // it refuses a key it doesn't know in the other.
   // A new snapshot invalidates the old overlays *at the rename*, even if
   // the process dies before the obsolete files can be unlinked.
-  static const _revisionKey = '__uplink_activity_base_v1';
+  List<core.Kept> _halves = const [];
   File _overlay(String name) => File('${dir.path}/prefs.$name.json');
   File get _activity => _overlay('activity');
   File get _marks => _overlay('marks');
@@ -101,21 +101,6 @@ class DeskStore implements LinkStore {
   // snapshot, whatever it changes.
   int _size = 0;
   bool _marked = false, _torn = false;
-
-  // A long snapshot is made into bytes by a worker: made here, it held the
-  // screen. A short one is made sooner than a worker starts. The JSON and its
-  // key order are the same, and so is its turn among the writes.
-  static final _jsonBytes = JsonUtf8Encoder();
-
-  static Future<List<int>> _checkpoint(Map<String, String> values) async {
-    final length = values.values.fold(0, (n, value) => n + value.length);
-    if (length >= 256 * 1024) return runAside(() => _jsonBytes.convert(values));
-    assert(() {
-      encoded += values.keys.fold(length, (n, key) => n + key.length);
-      return true;
-    }());
-    return _jsonBytes.convert(values);
-  }
 
   /// For a test: the files put in place since this was last cleared, by name, how many times and with how many bytes.
   @visibleForTesting
@@ -157,8 +142,8 @@ class DeskStore implements LinkStore {
     final revision = _revision;
     // Deletions and settings changes checkpoint the complete, newest map.
     if (!_torn && base != null && revision != null && previous != null) {
-      final beside = Bookkeeping.beside(base: base, kept: previous, now: value);
-      final overlays = beside?.map((name, changes) => MapEntry(name, _jsonBytes.convert({'base': revision, 'changes': changes})));
+      final beside = await Bookkeeping.beside(revision: revision, base: base, kept: previous, now: value);
+      final overlays = beside?.map((name, text) => MapEntry(name, utf8.encode(text)));
       final marks = overlays?['marks'];
       if (overlays != null && !(fold && (_marked || marks != null)) && !Bookkeeping.tooLong(marks?.length ?? 0, _size)) {
         _torn = true;
@@ -175,7 +160,7 @@ class DeskStore implements LinkStore {
     final next = value.keys.any((key) => Bookkeeping.activity(key) || !fold && Bookkeeping.mark(key))
         ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes'
         : null;
-    final bytes = await _checkpoint({...value, _revisionKey: ?next});
+    final bytes = await core.settingsEncode(prefs: Bookkeeping.entries(value), revision: next, halves: _halves);
     await _replace(_prefs, bytes);
     _revision = next;
     _snapshot = _committed = value;
@@ -215,10 +200,7 @@ class DeskStore implements LinkStore {
   // Room cursors often arrive in several waves at launch. Combine these
   // small updates without changing the snapshot format that older releases
   // read. The first update starts a fixed deadline, even under steady traffic.
-  static const _prefsEvery = Duration(milliseconds: 200);
-  static const _bookkeepingEvery = Duration(milliseconds: 1500);
-  static bool _bookkeeping(String? key) =>
-      key == 'relay_host_activity' || key == 'analytics_queue' || (key?.startsWith('hub_room_at|') ?? false);
+  static final _prefsEvery = Duration(milliseconds: core.settingsDelay(''));
 
   Map<String, String>? _prefsNext;
   Completer<void>? _batch;
@@ -390,45 +372,34 @@ class DeskStore implements LinkStore {
   Future<Map<String, String>> prefs() async {
     final latest = _prefsNext ?? _writing ?? _committed;
     if (latest != null) return Map.of(latest);
-    final base = <String, String>{};
-    final int size;
+    if (!await _prefs.exists()) return {};
+    final text = await _prefs.readAsString();
+    String? marks;
     try {
-      if (!await _prefs.exists()) return {};
-      final text = await _prefs.readAsString();
-      final raw = jsonDecode(text) as Map;
-      base.addAll({for (final e in raw.entries) '${e.key}': '${e.value}'});
-      size = text.length;
-    } catch (_) {
-      return {};
+      marks = await _marks.readAsString();
+    } on FileSystemException {
+      // A missing or unreadable marks file leaves the snapshot in place.
     }
-    final revision = base.remove(_revisionKey);
+    final record = await core.settingsFile(
+      text: text,
+      paired: true,
+      marks: marks,
+      activity: await _activity.exists() ? await _activity.readAsString() : null,
+    );
+    if (record == null) throw const FormatException('Invalid settings snapshot');
+    final base = Bookkeeping.prefs(record.prefs);
     final merged = Map.of(base);
-    if (revision != null && await _activity.exists()) {
-      final patch = jsonDecode(await _activity.readAsString());
-      if (patch is! Map || patch['base'] is! String) throw const FormatException('Invalid activity snapshot');
-      if (patch['base'] == revision) {
-        final changes = Map<String, String>.from(patch['changes'] as Map);
-        if (!changes.keys.every(Bookkeeping.activity)) throw const FormatException('Invalid activity keys');
-        merged.addAll(changes);
-      }
+    for (final patch in [record.marks, record.activity]) {
+      if (patch != null) merged.addAll(Bookkeeping.prefs(patch));
     }
-    // Marks that can't be read are only older ones: the app starts without them.
-    Map<String, String>? marks;
-    if (revision != null) {
-      try {
-        marks = Bookkeeping.read(await _marks.readAsString(), revision, Bookkeeping.mark);
-      } on FileSystemException {
-        // None are kept beside this snapshot.
-      }
-    }
-    merged.addAll(marks ?? const {});
     final newer = _prefsNext ?? _writing ?? _committed;
     if (newer != null) return Map.of(newer);
-    _revision = revision;
+    _revision = record.revision;
+    _halves = record.halves;
     _snapshot = base;
     _committed = merged;
-    _size = size;
-    _marked = marks != null;
+    _size = text.length;
+    _marked = record.marks != null;
     return Map.of(merged);
   }
 
@@ -463,8 +434,9 @@ class DeskStore implements LinkStore {
   Future<void> savePrefs(Map<String, String> prefs, {String? changedKey}) {
     _prefsNext = Map.of(prefs);
     final batch = _batch ??= Completer<void>();
-    if (PlatformInfo.isMacOS && _bookkeeping(changedKey)) {
-      if (_ordinary == null) _bookkeepingDeadline ??= Timer(_bookkeepingEvery, _commitBatch);
+    final delay = Duration(milliseconds: core.settingsDelay(changedKey ?? ''));
+    if (PlatformInfo.isMacOS && delay > _prefsEvery) {
+      if (_ordinary == null) _bookkeepingDeadline ??= Timer(delay, _commitBatch);
     } else {
       _ordinary ??= Timer(_prefsEvery, _commitBatch);
     }

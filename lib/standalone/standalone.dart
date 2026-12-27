@@ -6,8 +6,7 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_core/uplink_core.dart' show CoreRefusal, storeFailed, StoreProblem, StoreAction;
-import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../desktop/desk_voice.dart';
 import '../desktop/platform.dart';
 import '../friends/buddies.dart';
@@ -115,7 +114,7 @@ class StandaloneCalls implements SmsCalls {
 
   Future<void> _load() async {
     await store.open();
-    _held = const {};
+    _halves = const [];
     _record = null;
     _due = _revised = false;
     _prefs = {};
@@ -125,15 +124,25 @@ class StandaloneCalls implements SmsCalls {
     var within = _within = false, ours = false;
     if (text != null) {
       try {
-        final record = text.length < _long ? _withoutChats(text) : await _withoutChatsAside(text);
-        _prefs = {for (final e in ((record['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
-        _buddies = (record['buddies'] as String?) ?? '[]';
-        final revision = record['rev'] is String ? record['rev'] as String : null;
-        _revised = revision != null;
-        _record = _Record(revision, Map.of(_prefs), _buddies, text.length);
-        within = _within = record.containsKey('threads');
-        ours = record['core'] == 1;
-        await _readBeside();
+        final folder = _folder;
+        final record = await core.settingsFile(
+          text: text,
+          paired: false,
+          marks: await folder?.readBeside('marks'),
+          activity: await folder?.readBeside('activity'),
+        );
+        if (record == null) throw const FormatException('Invalid settings record');
+        _prefs = Bookkeeping.prefs(record.prefs);
+        _halves = record.halves;
+        _buddies = record.buddies;
+        _revised = record.revision != null;
+        _record = _Record(record.revision, Map.of(_prefs), _buddies, text.length);
+        within = _within = record.within;
+        ours = record.ours;
+        for (final patch in [record.marks, record.activity]) {
+          if (patch != null) _prefs.addAll(Bookkeeping.prefs(patch));
+        }
+        _record!.kept = Map.of(_prefs);
       } catch (error) {
         // One that couldn't be read just now is left where it is, and stops the start.
         if (error is! FormatException && error is! TypeError) rethrow;
@@ -160,7 +169,7 @@ class StandaloneCalls implements SmsCalls {
         recordFile: within ? store.stateFile : null,
         unreadable: store.unreadableState,
       );
-    } on CoreRefusal {
+    } on core.CoreRefusal {
       // Every block was sealed whole by this page: one that makes no sense says none of them can be trusted.
       if (store.chatsFile == null) throw StoreLost('chats');
       rethrow;
@@ -174,14 +183,8 @@ class StandaloneCalls implements SmsCalls {
   /// The choice the core keeps the person's words on conversations under.
   static const _marks = 'chat_marks';
 
-  /// The record in [text], with no more of the conversations than that they were in it.
-  static Map _withoutChats(String text) {
-    final record = jsonDecode(text) as Map;
-    if (record.containsKey('threads')) record['threads'] = null;
-    return record;
-  }
-
-  static Future<Map> _withoutChatsAside(String text) => runAside(() => _withoutChats(text));
+  // Escaped standalone UTF-16 units still present in a file from an older version.
+  List<core.Kept> _halves = const [];
 
   /// [load], tried [tries] times a moment apart where what is kept couldn't be read just now; the last error where it
   /// never could, for the caller to say (StoreUnreadableNotice) rather than start with nothing. A store lost is not
@@ -194,11 +197,11 @@ class StandaloneCalls implements SmsCalls {
         rethrow;
       } catch (error) {
         final problem = switch (error) {
-          StoreLost() => StoreProblem.lost,
-          KeychainUnavailable() => StoreProblem.keychain,
-          _ => StoreProblem.unavailable,
+          StoreLost() => core.StoreProblem.lost,
+          KeychainUnavailable() => core.StoreProblem.keychain,
+          _ => core.StoreProblem.unavailable,
         };
-        if (storeFailed(problem: problem, page: false, attempt: i, tries: tries) != StoreAction.retry) rethrow;
+        if (core.storeFailed(problem: problem, page: false, attempt: i, tries: tries) != core.StoreAction.retry) rethrow;
         await Future<void>.delayed(apart);
       }
     }
@@ -252,25 +255,12 @@ class StandaloneCalls implements SmsCalls {
     return s is FolderStore ? s : null;
   }
 
-  /// Takes in what is kept beside the record just read. What can't be read, or goes with another record, is only older
-  /// bookkeeping: the app starts without it.
-  Future<void> _readBeside() async {
-    final record = _record!, revision = record.revision, folder = _folder;
-    if (revision == null || folder == null) return;
-    for (final MapEntry(key: name, value: of) in Bookkeeping.files.entries) {
-      final text = await folder.readBeside(name);
-      if (text != null) _prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
-    }
-    record.kept = Map.of(_prefs);
-  }
-
   /// What is written beside the record for [prefs] and [buddies], by name, where nothing but bookkeeping has changed
   /// since it was written ([Bookkeeping.beside]); null where the record is to be written.
-  Map<String, String>? _beside(Map<String, String> prefs, String buddies) {
+  Future<Map<String, String>?> _beside(Map<String, String> prefs, String buddies) async {
     final record = _record;
     if (record == null || record.buddies != buddies || _folder == null) return null;
-    final changes = Bookkeeping.beside(base: record.prefs, kept: record.kept, now: prefs);
-    final texts = changes?.map((name, changes) => MapEntry(name, Bookkeeping.write(record.revision ?? '', changes)));
+    final texts = await Bookkeeping.beside(revision: record.revision ?? '', base: record.prefs, kept: record.kept, now: prefs);
     if (texts == null || Bookkeeping.tooLong(texts['marks']?.length ?? 0, record.length)) return null;
     if (texts.isEmpty || record.revision != null) return texts;
     _revised = true;
@@ -293,63 +283,6 @@ class StandaloneCalls implements SmsCalls {
   /// For a test: how many characters of the choices and the friends' list writes of the record have made into JSON.
   @visibleForTesting
   static int escaped = 0;
-
-  // A browser keeps its spaces' messages with the choices, a hundred thousand characters for a busy one, and each was
-  // made into JSON again for a word said in another. The long values of the last record made here are held with their
-  // JSON, at most four million characters of it, which is used again while the value is the same.
-  Map<String, ({String of, String json})> _held = const {};
-
-  /// The record, to the letter as jsonEncode writes it: [prefs], [buddies], its [revision] where it says one, that the
-  /// conversations are beside it (`history`), where an older version looks ([StandaloneStore.oldChatsFile]), and that no
-  /// such version has written it since (`core`).
-  String _compose(Map<String, String> prefs, String buddies, String? revision) {
-    final had = _held, hold = _held = <String, ({String of, String json})>{};
-    var room = 4 * 1024 * 1024;
-    // `"key":"value"` for every one of [values], with commas between.
-    String fresh(Map<String, String> values) {
-      assert(() {
-        escaped += values.entries.fold(0, (n, e) => n + e.key.length + e.value.length);
-        return true;
-      }());
-      final json = jsonEncode(values);
-      return json.substring(1, json.length - 1);
-    }
-
-    String long(String key, String value) {
-      final was = had[key], json = was != null && was.of == value ? was.json : fresh({key: value});
-      if (json.length <= room) {
-        room -= json.length;
-        hold[key] = (of: value, json: json);
-      }
-      return json;
-    }
-
-    final parts = <String>[], short = <String, String>{};
-    void add() {
-      if (short.isNotEmpty) parts.add(fresh(short));
-      short.clear();
-    }
-
-    for (final MapEntry(:key, :value) in prefs.entries) {
-      if (value.length < 4096) {
-        short[key] = value;
-      } else {
-        add();
-        parts.add(long(key, value));
-      }
-    }
-    add();
-    final friends = long('buddies', buddies), says = revision == null ? '' : '"rev":"$revision",';
-    return '{"prefs":{${parts.join(',')}},$friends,$says"history":1,"core":1}';
-  }
-
-  /// The same record in UTF-8, made by a worker: made here, a long one held the screen for tens of milliseconds.
-  static Future<Uint8List> _composeAside(Map<String, String> prefs, String buddies, String? revision) => runAside(
-    () => Uint8List.fromList(JsonUtf8Encoder().convert({'prefs': prefs, 'buddies': buddies, 'rev': ?revision, 'history': 1, 'core': 1})),
-  );
-
-  /// From how many characters a folder's record is made by a worker. A shorter one is made here sooner than one starts.
-  static const _long = 256 * 1024;
 
   /// Runs [write] once the writes before it are done. The caller can await it, or [flushed], for errors.
   Future<void> _write(Future<void> Function() write) {
@@ -381,7 +314,7 @@ class StandaloneCalls implements SmsCalls {
     _due = false;
     final prefs = Map.of(_prefs), buddies = _buddies;
     try {
-      final beside = _beside(prefs, buddies);
+      final beside = await _beside(prefs, buddies);
       if (beside != null) {
         for (final MapEntry(key: name, value: text) in beside.entries) {
           await _folder!.writeBeside(name, text);
@@ -391,11 +324,11 @@ class StandaloneCalls implements SmsCalls {
       }
       final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
       final folder = _folder, length = prefs.values.fold(buddies.length, (n, value) => n + value.length);
-      if (folder != null && length >= _long) {
-        _held = const {};
-        await folder.writeStateBytes(await _composeAside(prefs, buddies, revision));
+      final entries = Bookkeeping.entries(prefs);
+      if (folder != null) {
+        await folder.writeStateBytes(await core.settingsEncode(prefs: entries, buddies: buddies, revision: revision, halves: _halves));
       } else {
-        await store.writeState(_compose(prefs, buddies, revision));
+        await store.writeState(await core.settingsCompose(prefs: entries, buddies: buddies, revision: revision, halves: _halves));
       }
       _record = _Record(revision, prefs, buddies, length);
       _within = false;
@@ -427,7 +360,7 @@ class StandaloneCalls implements SmsCalls {
     _closed = true;
     _preferences?.cancel();
     _preferences = null;
-    _held = const {};
+    _halves = const [];
     store.close();
   }
 
@@ -441,7 +374,7 @@ class StandaloneCalls implements SmsCalls {
     _preferences?.cancel();
     _preferences = null;
     await _last.catchError((_) {});
-    _held = const {};
+    _halves = const [];
     _blocks.clear();
     await chats.close();
     await store.wipe();

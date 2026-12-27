@@ -6,6 +6,8 @@
 /// and takes any of the names for Uplink's own relay.
 library;
 
+export 'package:uplink_core/uplink_core.dart' show isSiteHost;
+
 /// The site's host. satellite.im still answers on the same box
 /// (tool/release/deploy-site.mjs), and the app still reads links made under it ([formerSiteHosts], [linkHostPattern]).
 const siteHost = 'uplinkmessenger.com';
@@ -28,14 +30,6 @@ const backendUrl = 'https://$backendHost';
 
 /// The names the site had before, newest first.
 const formerSiteHosts = ['satellite.im', 'gogho.st', 'ghost-sms.com'];
-
-/// Whether [host] is one of Uplink's own names for this box, now or before ([backendHost] too), with `www.` or without,
-/// in any case.
-bool isSiteHost(String host) {
-  var h = host.trim().toLowerCase();
-  if (h.startsWith('www.')) h = h.substring(4);
-  return h == siteHost || h == backendHost || h == 'sea.$backendHost' || formerSiteHosts.contains(h);
-}
 
 /// The hosts a link the app reads may be under, as part of a pattern: uplinkmessenger.com, and satellite.im and
 /// gogho.st for links made before. Links under ghost-sms.com were never read by the app, and still aren't.

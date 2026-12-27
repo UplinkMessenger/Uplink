@@ -6,32 +6,21 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show mapEquals, setEquals;
+import 'package:uplink_core/uplink_core.dart' as core;
 
-import '../ai/summary_language.dart';
 import '../app/keys.dart';
-import '../app/sounds.dart';
 import '../app_state.dart';
-import '../appearance/backgrounds.dart';
-import '../appearance/custom_css.dart';
 import '../appearance/custom_theme.dart';
-import '../appearance/looks.dart';
 import '../claude/assistant.dart';
-import '../emoji/emoji.dart';
 import '../inbox/inbox.dart';
 import '../inbox/workspace_layout.dart';
 import '../inbox/workspaces.dart';
-import '../l10n/words.dart';
 import '../me/me.dart';
-import '../tldr/tldr_layout.dart';
 import '../topics/chat_map_data.dart';
 import '../topics/followed_topics.dart';
-import '../ui/calls/hangout_screen.dart' show ChatFace;
-import '../ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import '../voice/channels.dart';
 import '../voice/voice.dart';
 import '../voice/space_groups.dart';
-import '../ui/work/work_prefs.dart';
-import '../work/work_link.dart' show WorkService;
 import 'shared_choices.dart';
 
 /// How the app is arranged and set, for [SharedChoices.startApp].
@@ -46,9 +35,6 @@ List<SharedPart> sharedParts(AppState app) => [
   SharedNames('silenced', names: () => Voice.instance.silencedIds, put: Voice.instance.setSilenced, isReady: () => Voice.instance.started, isDamaged: () => Voice.instance.unread.contains('voice_people')),
 ];
 
-bool _onOff(String value) => value == 'on' || value == 'off';
-bool Function(String) _oneOf(Iterable<String> words) => words.contains;
-bool Function(String) _upTo(int most) => (value) => value.length <= most;
 bool _json(String value) {
   try {
     jsonDecode(value);
@@ -72,44 +58,31 @@ bool _list(String kept) {
 ///
 /// Not here, because it goes by the device: the size of its words, whether Enter sends, notifications, volumes,
 /// microphones and cameras, how wide a pane is, a picture behind a chat, and which AI model is on it.
-List<SharedPart> sharedLook(AppState app) => [
-  SharedSet('look', app, {
-    Look.pref: _oneOf([for (final l in Look.values) l.name]),
-    'theme': _oneOf(const ['system', 'light', 'dark']),
-    'bubble': _upTo(40),
-    'theme_bubble': _upTo(40),
-    'bubble_before_look': _upTo(40),
-    for (final l in Look.offered) Look.packPref(l): _oneOf([for (final p in l.packs) p.name]),
-    CustomTheme.usedPref: (code) => CustomTheme.decode(code) != null,
-  }, now: (key) => key == 'theme' ? app.theme : ''),
-  SharedSet('css', app, {CustomCss.textPref: _upTo(CustomCss.mostText), CustomCss.onPref: _onOff}),
-  SharedNames('themes', names: () => [for (final t in CustomTheme.saved(app)) t.code], put: (code, on) => CustomTheme.keepSaved(app, code, on), isDamaged: () => !_list(app.choice(CustomTheme.savedPref, ''))),
-  SharedValues('set', app, {
-    'chat_bg': (v) => ChatBackground.parse(v) != ChatBackground.none ? !v.startsWith('image:') : v == 'none',
-    'font': _oneOf(const ['default', 'readable']),
-    'interface_motion': _oneOf(const ['off', 'subtle', 'playful']),
-    for (final key in const ['effects', 'big_emoji', 'fold_reactions', Emoticons.key, ChatFace.framesKey, 'delete_ask', 'chat_map_summaries', tldrChoice]) key: _onOff,
-    'emoji': _oneOf([for (final s in emojiSets) s.id]),
-    'emoji_tone': _oneOf(const ['0', '1', '2', '3', '4', '5']),
-    'sticker_pack': _upTo(100),
-    // How links to work apps are drawn and what may be done from one (lib/ui/work/work_prefs.dart). The accounts are each device's own.
-    WorkLook.key: _oneOf([for (final l in WorkLook.values) l.name]),
-    for (final key in const [WorkPrefs.posts, WorkPrefs.edits]) key: _onOff,
-    WorkPrefs.skipped: (v) => v.isEmpty || v.split(',').every((s) => WorkService.named(s) != null),
-    Words.key: (v) => v == Words.automatic || Words.languages.containsKey(v),
-    SummaryLanguage.key: (v) => v == SummaryLanguage.original || v == SummaryLanguage.appLanguage || Words.languages.containsKey(v),
-    'sound_motion': _oneOf([for (final m in SoundMotion.values) m.name]),
-    for (final s in UiSound.values) s.preference: _onOff,
-    for (final a in Assistant.values) ...{'${a.name}_dm_pinned': _oneOf(const ['0', '1']), if (!a.isLocal) '${a.name}_pick_model': _upTo(60), if (!a.isLocal) '${a.name}_pick_effort': _upTo(20)},
-  }, keptUnder: [for (final a in Assistant.values) ...['${a.name}_dm_pinned', '${a.name}_pick_']]),
-  SharedValues('keys', app, {'keys': _json}, after: Keys.instance.reread),
-  SharedPrefixed('front', app, const {TldrLayout.preference, '$tldrChoice:', 'tldr_hidden_v1:'}, allowed: (key, value) => key.startsWith(tldrChoice) ? _onOff(value) : _json(value)),
-  SharedPrefixed('channels', app, const {'workspace_layout:'}, allowed: (_, value) => value.isEmpty || _json(value), after: (key) => WorkspaceLayouts.of(app).reread(key)),
-  AssistantReadPart(app),
-  ShopSavedPart(app),
-  BookmarksPart(app),
-  FollowedTopicsPart(app),
-];
+List<SharedPart> sharedLook(AppState app) {
+  final rules = core.settingsCatalog(false, false);
+  Map<String, bool Function(String)> choices(String part) => {
+    for (final rule in rules)
+      if (rule.shared == part && !rule.prefix)
+        rule.name: (value) => rule.name == CustomTheme.usedPref
+            ? CustomTheme.decode(value) != null
+            : core.settingsAccepts(part: part, name: rule.name, value: value),
+  };
+  Set<String> prefixes(String part) => {for (final rule in rules) if (rule.shared == part && rule.prefix) rule.name};
+  bool Function(String, String) allowed(String part) => (name, value) => core.settingsAccepts(part: part, name: name, value: value);
+  return [
+    SharedSet('look', app, choices('look'), now: (key) => key == 'theme' ? app.theme : ''),
+    SharedSet('css', app, choices('css')),
+    SharedNames('themes', names: () => [for (final t in CustomTheme.saved(app)) t.code], put: (code, on) => CustomTheme.keepSaved(app, code, on), isDamaged: () => !_list(app.choice(CustomTheme.savedPref, ''))),
+    SharedValues('set', app, choices('set'), keptUnder: [for (final a in Assistant.values) ...['${a.name}_dm_pinned', '${a.name}_pick_']]),
+    SharedValues('keys', app, choices('keys'), after: Keys.instance.reread),
+    SharedPrefixed('front', app, prefixes('front'), allowed: allowed('front')),
+    SharedPrefixed('channels', app, prefixes('channels'), allowed: allowed('channels'), after: (key) => WorkspaceLayouts.of(app).reread(key)),
+    AssistantReadPart(app),
+    ShopSavedPart(app),
+    BookmarksPart(app),
+    FollowedTopicsPart(app),
+  ];
+}
 
 /// The servers and workspaces switched off, or hidden from the rail, in every network that has them: a line for each,
 /// `discord:1234`. Kept in the app's choices by the network's id, also while the network isn't on here.

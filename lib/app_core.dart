@@ -83,6 +83,8 @@ class AppCore
     if (isUnderTest) core.askRelay = (_) async => null;
     core.keepAccount(AppMeStore(app), of: Me.instance);
     core.inCall = () => Voice.instance.session != null;
+    core._settings = app;
+    app.keepSettings(core.running);
     core._begin(app);
     OfficialRelays.instance.follow(core);
     AddedRelays.instance.follow(core);
@@ -122,9 +124,11 @@ class AppCore
   /// For a test: it ends as with the app, whose choices are begun with anew by the next.
   Future<void> end() {
     _ended = true;
+    _settings?.endSettings(running);
     return running.end();
   }
 
+  AppState? _settings;
   bool _ended = false;
 
   bool _hasRail = false, _hasLater = false;

@@ -86,10 +86,7 @@ enum Look {
   static const retired = {'phosphor', 'dialup', 'runestone'};
 
   /// A saved look takes precedence over the platform default.
-  static Look of(AppState app) {
-    final choice = app.choice(pref, '');
-    return choice.isEmpty ? app.defaultLook : named(choice);
-  }
+  static Look of(AppState app) => app.look;
 
   static Look named(String name) {
     for (final l in values) {
@@ -107,12 +104,7 @@ enum Look {
   /// Where the look kept in [app] is one of the [retired], Uplink is chosen in its place as if it had been pressed:
   /// your bubbles go back to the colour they had before the look, unless a colour was chosen under it or a look of
   /// your own is in use (whose accent they wear). Asked once the choices are read (AppState.load).
-  static void settle(AppState app) {
-    if (!retired.contains(app.choice(pref, 'ghost'))) return;
-    app.set('theme_bubble', ghost.keyboard);
-    app.set(pref, ghost.name);
-    if (app.bubble == 'theme' && CustomTheme.used(app) == null) app.setBubble(app.choice('bubble_before_look', 'white'));
-  }
+  static void settle(AppState app) => app.settleLook();
 
   /// The brightness it is always drawn in, or null where it follows Theme.
   String? get forced => light && dark ? null : (light ? 'light' : 'dark');

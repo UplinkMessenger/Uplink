@@ -128,31 +128,40 @@ void main() {
       }
     });
 
-    test('a mark that says less than the record does goes into it', () {
-      Map<String, Map<String, String>>? beside(String key, String was, String now) =>
-          Bookkeeping.beside(base: {'theme': 'dark', key: was}, kept: {'theme': 'dark', key: was}, now: {'theme': 'dark', key: now});
-      void kept(String key, String was, String now) => expect(beside(key, was, now), {'marks': {key: now}}, reason: '$key $was > $now');
-      void whole(String key, String was, String now) => expect(beside(key, was, now), isNull, reason: '$key $was > $now');
+    test('a mark that says less than the record does goes into it', () async {
+      Future<Map<String, Map<String, String>>?> read({
+        required Map<String, String> base,
+        required Map<String, String> kept,
+        required Map<String, String> now,
+      }) async {
+        final texts = await Bookkeeping.beside(revision: 'revision', base: base, kept: kept, now: now);
+        return texts?.map((name, text) => MapEntry(name, Map<String, String>.from(jsonDecode(text)['changes'] as Map)));
+      }
+
+      Future<Map<String, Map<String, String>>?> beside(String key, String was, String now) =>
+          read(base: {'theme': 'dark', key: was}, kept: {'theme': 'dark', key: was}, now: {'theme': 'dark', key: now});
+      Future<void> kept(String key, String was, String now) async => expect(await beside(key, was, now), {'marks': {key: now}}, reason: '$key $was > $now');
+      Future<void> whole(String key, String was, String now) async => expect(await beside(key, was, now), isNull, reason: '$key $was > $now');
       for (final key in ['since_last', 'hub_room_at|wss://relay.test/hub|$_room']) {
-        kept(key, '', '50');
-        kept(key, '50', '60');
-        whole(key, '50', '49');
-        whole(key, '50', '');
+        await kept(key, '', '50');
+        await kept(key, '50', '60');
+        await whole(key, '50', '49');
+        await whole(key, '50', '');
       }
       // The names of what is held, the newest last: more of them, and the oldest let go.
-      kept('friends_in', '', 'aa');
-      kept('friends_in', 'aa,bb,cc', 'aa,bb,cc,dd');
-      kept('friends_in', 'aa,bb,cc', 'cc,dd,ee');
+      await kept('friends_in', '', 'aa');
+      await kept('friends_in', 'aa,bb,cc', 'aa,bb,cc,dd');
+      await kept('friends_in', 'aa,bb,cc', 'cc,dd,ee');
       // One that was not kept after all.
-      whole('friends_in', 'aa,bb,cc', 'aa,cc');
-      whole('friends_in', 'aa,bb,cc', 'aa,bb');
-      whole('friends_in', 'aa,bb,cc', 'xx,yy');
-      whole('friends_in', 'xaa,bb', 'aa,bb');
-      whole('friends_in', 'aa', '');
+      await whole('friends_in', 'aa,bb,cc', 'aa,cc');
+      await whole('friends_in', 'aa,bb,cc', 'aa,bb');
+      await whole('friends_in', 'aa,bb,cc', 'xx,yy');
+      await whole('friends_in', 'xaa,bb', 'aa,bb');
+      await whole('friends_in', 'aa', '');
       // Asked with the files as they were, so that a mark told and taken back is no longer in them.
-      expect(Bookkeeping.beside(base: {'read_out': ''}, kept: {'read_out': 'x'}, now: {'read_out': ''}), {'marks': <String, String>{}});
-      expect(Bookkeeping.beside(base: {'read_out': ''}, kept: {'read_out': 'x'}, now: {'read_out': 'x'}), isEmpty);
-      expect(Bookkeeping.beside(base: {'theme': 'dark'}, kept: {'theme': 'dark', 'read_out': 'x'}, now: {'theme': 'dark'}), isNull, reason: 'a choice is gone');
+      expect(await read(base: {'read_out': ''}, kept: {'read_out': 'x'}, now: {'read_out': ''}), {'marks': <String, String>{}});
+      expect(await read(base: {'read_out': ''}, kept: {'read_out': 'x'}, now: {'read_out': 'x'}), isEmpty);
+      expect(await read(base: {'theme': 'dark'}, kept: {'theme': 'dark', 'read_out': 'x'}, now: {'theme': 'dark'}), isNull, reason: 'a choice is gone');
     });
   });
 
