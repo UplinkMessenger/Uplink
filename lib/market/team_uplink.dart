@@ -23,7 +23,8 @@ class TeamRoster extends ChangeNotifier {
   final Stopwatch _age;
   Future<void>? _reading;
 
-  List<String> get admins => _age.isRunning && _age.elapsed < const Duration(minutes: 1) ? _admins : const [];
+  core.MarketAdmin _plan(bool force) => core.marketTeamPlan(_age.isRunning ? _age.elapsedMilliseconds : null, force);
+  List<String> get admins => _plan(false).visible ? _admins : const [];
 
   /// What [ask] asked, until it ends.
   Future<void>? _early;
@@ -35,13 +36,13 @@ class TeamRoster extends ChangeNotifier {
 
   Future<void> refresh({bool force = false}) {
     if (_early case final early?) return early.then((_) => refresh());
-    if (!force && _age.isRunning && _age.elapsed < const Duration(seconds: 30)) return Future.value();
+    if (!_plan(force).refresh) return Future.value();
     return _reading ??= _refresh().whenComplete(() => _reading = null);
   }
 
   Future<void> _refresh() async {
     try {
-      _admins = core.packTeam(await _read().timeout(const Duration(seconds: 6))) ?? (throw const FormatException());
+      _admins = core.packTeam(await _read().timeout(Duration(seconds: _plan(false).wait))) ?? (throw const FormatException());
       _age
         ..reset()
         ..start();
@@ -72,7 +73,11 @@ class TeamReviewer {
   final String? Function() _current;
   final Future<String> Function(String) _sign;
   static Future<String> _walletSign(String words) async => (await Wallet.instance.signMessage(words)).signature;
-  bool get active => _current() == address && roster.admins.contains(address);
+  core.MarketAccess _access(String key, DateTime now) => core.marketAccess(
+    address: address, wallet: _current(), admins: roster.admins, device: _device, key: key,
+    issued: _issued?.millisecondsSinceEpoch, now: now.millisecondsSinceEpoch, lifetime: TeamProtocol.lifetime.inMilliseconds,
+  );
+  bool get active => _access(_device ?? '', DateTime.now()).active;
 
   Future<String> _signed(String words) async {
     if (!active) throw const WalletError('Check your Team Uplink wallet and reopen Admin.');
@@ -86,11 +91,11 @@ class TeamReviewer {
   Future<String>? _pending;
   Future<String> proof(NetSigner signer, DateTime now) async {
     final key = base64Encode(signer.publicKey);
-    if (_device != null && _device != key) throw const WalletError('Your identity changed. Reopen Admin.');
+    if (_access(key, now).changed) throw const WalletError('Your identity changed. Reopen Admin.');
     _device = key;
     await roster.refresh();
     if (!active) throw const WalletError('Could not confirm Team Uplink membership.');
-    if (_proof != null && now.difference(_issued!) < TeamProtocol.lifetime - const Duration(minutes: 1)) return _proof!;
+    if (_proof != null && !_access(key, now).renew) return _proof!;
     return _pending ??= _delegate(key, now).whenComplete(() => _pending = null);
   }
 

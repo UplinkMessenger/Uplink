@@ -54,7 +54,7 @@ class ApiMethod {
   final Future<Object?> Function(Map<String, Object?> p) run;
 
   /// The part of [name] before the dot: what the methods are grouped by.
-  String get group => name.contains('.') ? name.substring(0, name.indexOf('.')) : name;
+  String get group => core.apiGroup(name);
 
   Map<String, Object?> toJson() => {
         'name': name,
@@ -147,11 +147,11 @@ class Api {
   void registerAll(Iterable<ApiMethod> ms) => ms.forEach(register);
 
   /// Every method, in order of name; and the one called [name].
-  List<ApiMethod> get methods => _methods.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+  List<ApiMethod> get methods => [for (final name in core.apiIndex(_methods.keys.toList()).methods) _methods[name]!];
   ApiMethod? method(String name) => _methods[name];
 
   /// The groups, in the order their first method was registered.
-  List<String> get groups => {for (final m in _methods.values) m.group}.toList();
+  List<String> get groups => core.apiIndex(_methods.keys.toList()).groups;
 
   /// Methods an agent-scoped bearer token (`agt_…`) is permitted to call.
   static final agentAllowedMethods = core.apiAllowed().toSet();

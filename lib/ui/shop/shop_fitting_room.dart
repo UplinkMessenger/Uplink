@@ -219,17 +219,17 @@ class _FittingRoom extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final amount = _total(items);
-    final ownsAll = items.every((c) => c.openTo(Me.instance.held));
-    final wearing = items.every((c) => c.isWorn(Me.instance.cosmetics.of(c.kind)));
-    final enabled = !busy && items.isNotEmpty && (ownsAll || StardustHere.spends);
+    final page = _page(selection: items);
+    final amount = page.total;
+    final enabled = !busy && page.action != core.ShopAction.preview;
     final accent = enabled ? t.color('app-accent') : t.color('app-paper-3');
     final ink = enabled ? _onAccent(accent) : t.color('app-ink-2');
-    final action = ownsAll
-        ? (wearing ? 'Take off'.t : 'Put on'.t)
-        : StardustHere.spends
-        ? 'Review'.t
-        : 'Preview only'.t;
+    final action = switch (page.action) {
+      core.ShopAction.putOn => 'Put on'.t,
+      core.ShopAction.takeOff => 'Take off'.t,
+      core.ShopAction.review => 'Review'.t,
+      core.ShopAction.preview => 'Preview only'.t,
+    };
     final preview = _TryOn(scene: scene, chat: chat, items: items);
     Widget mode(bool chatMode, String label) {
       final active = chat == chatMode;
@@ -372,7 +372,7 @@ class _OrderLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = piece;
-    final mine = c.openTo(Me.instance.held);
+    final mine = _stateOf(c).mine;
     final price = mine ? Text('Owned'.t, style: pageText(t, 12, color: t.color('app-ink-2'))) : _Price(c.price!);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -417,10 +417,12 @@ class _OrderSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final total = _total(items);
-    final left = Me.instance.souls - total;
+    final page = _page(selection: items);
+    final total = page.total;
+    final order = core.shopOrder(total: total, count: page.owed.length, balance: Me.instance.souls);
+    final left = order.left;
     // Bought one at a time: with several, no press pays the sum, so only what is missing for all of them is said.
-    final several = items.where((c) => !c.openTo(Me.instance.held)).length > 1;
+    final several = order.several;
     return Padding(
       key: const ValueKey('shop-order'),
       padding: const EdgeInsets.all(10),

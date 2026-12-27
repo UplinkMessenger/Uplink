@@ -9,18 +9,8 @@ bool spaceMayWrite(HangoutRoom room, {Circles? circles, String? thread}) => room
 bool spaceMayAttach(HangoutRoom room, {Circles? circles, String? thread}) => spaceMayWrite(room, circles: circles, thread: thread) && (circles ?? Circles.instance).allows(room.channel, CirclePerm.files);
 
 extension PermissionNode on CirclePerm {
-  String get node => switch (this) {
-    CirclePerm.write => 'chat.write',
-    CirclePerm.files => 'files.share',
-    CirclePerm.voice => 'voice.talk',
-    CirclePerm.invite => 'members.invite',
-    CirclePerm.claude => 'ai.claude',
-    CirclePerm.codex => 'ai.codex',
-    CirclePerm.delegate => 'agents.delegate',
-    CirclePerm.circle => 'circle.manage',
-    CirclePerm.roles => 'roles.manage',
-    CirclePerm.spaces => 'spaces.manage',
-  };
+  String get node => _names[index];
+  static final _names = core.circleRightNames();
 }
 
 /// A step with a role: it is added, taken, or put in the place of a lower or a higher one.

@@ -94,15 +94,15 @@ class AutomodSettings extends StatelessWidget {
               SettingRow(
                 icon: AppIcon(Lucide.textQuote, size: 18),
                 label: w,
-                value: set == null ? null : RowAction(onPress: () => set(put([...list]..remove(w))), child: const Tr('Remove')),
+                value: set == null ? null : RowAction(onPress: () => set(put(core.spaceModWords(current: list, word: w, remove: true)!)), child: const Tr('Remove')),
               ),
-            if (set != null && list.length < automodWordsMost)
+            if (set != null && core.spaceModHasRoom(list.length))
               SettingRow(
                 icon: AppIcon(Lucide.plus, size: 18),
                 label: 'Add a word or phrase',
                 onPress: () => askCircleWords(context, title: title, then: (w) {
-                  final word = String.fromCharCodes(w.trim().runes.take(automodWordLength));
-                  if (word.isNotEmpty && !list.contains(word)) set(put([...list, word]));
+                  final words = core.spaceModWords(current: list, word: w, remove: false);
+                  if (words != null) set(put(words));
                 }),
               ),
             if (list.isEmpty && set == null) const SettingRow(label: 'None'),
@@ -228,11 +228,11 @@ class AutomodModelRow extends StatelessWidget {
     if (!context.mounted) return;
     if (models.isEmpty) {
       return askCircleWords(context, title: 'Model name'.t, hint: 'Its server isn\'t answering at {url}. Start it, then name the model.'.tf({'url': '$url'}), then: (m) {
-        if (m.trim().isNotEmpty) a.choose('server', url: url, model: m.trim());
+        if (core.spaceNonempty(m) case final name?) a.choose('server', url: url, model: name);
       });
     }
     await showChoices(context, title: 'Model'.t, choices: [
-      for (final m in models.take(20)) Choice(m, Lucide.bot, () => a.choose('server', url: url, model: m)),
+      for (final m in core.spaceModModels(models)) Choice(m, Lucide.bot, () => a.choose('server', url: url, model: m)),
     ]);
   }
 }
@@ -347,7 +347,7 @@ class SpaceAutomodScreen extends StatelessWidget {
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
               if (room.mayReview) ...[AutomodReview(rooms: [room]), SizedBox(height: t.space(6))],
-              AutomodSettings(rules: room.automod, onChanged: room.canManage && room.channel.circle == null ? (r) => unawaited(room.setAutomod(r)) : null),
+              AutomodSettings(rules: room.automod, onChanged: core.spaceModerationRoom(room.canManage, room.channel.circle != null) ? (r) => unawaited(room.setAutomod(r)) : null),
             ],
           ),
         ),

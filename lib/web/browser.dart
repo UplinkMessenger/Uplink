@@ -4,7 +4,7 @@
 /// browser to ask (browser_none.dart), and a test stands [MemoryBrowser] in.
 library;
 
-import 'package:uplink_core/uplink_core.dart' show pageInvite;
+import 'package:uplink_core/uplink_core.dart' show pageInvite, pageNote, browserName;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -15,39 +15,7 @@ import 'browser_none.dart' if (dart.library.js_interop) 'browser_web.dart' as pl
 /// ([userAgent]): "Browser", then which one and on what where it says ("Browser · Safari · Mac"). A page is none of the
 /// five platforms and can't learn the computer's name, so two browsers are told apart by this. Only a few well-known
 /// names are looked for; anything else is "Browser" alone.
-String browserNameOf(String userAgent) {
-  final ua = userAgent;
-  // Each of these says it is the ones after it too, so the order is the test.
-  final which = ua.contains('Firefox/') || ua.contains('FxiOS/')
-      ? 'Firefox'
-      : ua.contains('Edg/') || ua.contains('EdgA/') || ua.contains('EdgiOS/')
-          ? 'Edge'
-          : ua.contains('OPR/')
-              ? 'Opera'
-              : ua.contains('Chrome/') || ua.contains('CriOS/')
-                  ? 'Chrome'
-                  : ua.contains('Safari/')
-                      ? 'Safari'
-                      : null;
-  final on = ua.contains('Android')
-      ? 'Android'
-      : ua.contains('iPhone') || ua.contains('iPad')
-          ? 'iOS'
-          : ua.contains('Windows')
-              ? 'Windows'
-              : ua.contains('CrOS')
-                  ? 'ChromeOS'
-                  : ua.contains('Mac OS X') || ua.contains('Macintosh')
-                      ? 'Mac'
-                      : ua.contains('Linux')
-                          ? 'Linux'
-                          : null;
-  return ['Browser', ?which, ?on].join(' · ');
-}
-
-/// The words a page may be loaded again with ([Browser.reload]), said once on the welcome as it opens
-/// (lib/standalone/welcome.dart): why the account is no longer in this browser.
-const pageNotes = {'signed-out', 'removed', 'lost'};
+String browserNameOf(String userAgent) => browserName(userAgent);
 
 /// What this app keeps in the browser under, and the name its tabs share a lock and speak by: Uplink's own. Another app
 /// built on this one and served from the same address names its own (UplinkMessenger/admin: `uplink-admin`), so the two never
@@ -88,7 +56,7 @@ abstract class Browser {
   /// says nothing at all (closed, or put to sleep by the browser).
   Future<TabHold> takeTab({required Future<void> Function() onAsked, void Function()? onTaken});
 
-  /// The page, loaded again from the start; with [note] (one of [pageNotes]) said on the welcome as it opens.
+  /// The page, loaded again from the start; with [note] (one of [pageNote]) said on the welcome as it opens.
   void reload({String? note});
 
   /// The note the page was loaded again with ([reload]), taken off the address so it is said once; null where none.
@@ -154,8 +122,8 @@ abstract class BrowserStore {
 /// A [Browser] in memory, for a test: one store per browser, and tabs that ask each other as real ones do.
 class MemoryBrowser implements Browser {
   MemoryBrowser({Uri? address, this.unfit, MemoryBrowserProfile? profile, this.name = 'Browser', this.note})
-      : address = address ?? Uri.parse('https://relay.example/app/'),
-        profile = profile ?? MemoryBrowserProfile();
+    : address = address ?? Uri.parse('https://relay.example/app/'),
+      profile = profile ?? MemoryBrowserProfile();
 
   @override
   Uri address;
@@ -220,7 +188,7 @@ class MemoryBrowser implements Browser {
   String? takeNote() {
     final n = note;
     note = null;
-    return n != null && pageNotes.contains(n) ? n : null;
+    return n == null ? null : pageNote(n);
   }
 
   @override

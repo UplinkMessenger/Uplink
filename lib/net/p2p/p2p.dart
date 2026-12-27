@@ -26,8 +26,8 @@ abstract class P2p extends ChangeNotifier {
       helpersName = 'p2p_helpers',
       whereName = 'p2p_where',
       helpersOnlyName = 'p2p_helpers_only';
-  static const keptNames = [idName, cardName, cardsName, checkedName, toldName, helpersName];
-  static const secretNames = [keyName, whereName];
+  static final keptNames = List<String>.unmodifiable(rust.directRules().kept);
+  static final secretNames = List<String>.unmodifiable(rust.directRules().secret);
   P2pNode get node;
   String? get nodeId;
   bool get on;
@@ -165,7 +165,7 @@ class DirectNode extends P2p {
   }
 
   void whereChanged() {
-    if (!_gone && _host != null) _core.directHere(generation, jsonEncode(node.whereabouts.value?.toJson())).ignore();
+    if (!_gone && _host != null) _core.directHere(generation, node.whereabouts.value?.wire ?? 'null').ignore();
   }
 
   void _changed() {
@@ -287,7 +287,10 @@ class DirectNode extends P2p {
     if (!on) throw P2pError('Direct is off');
     await _core.directNeeded();
     if (_now?.up == true) return;
-    final started = await _core.directNow().firstWhere((it) => it.up || it.failed || !it.on).timeout(const Duration(seconds: 5));
+    final started = await _core
+        .directNow()
+        .firstWhere((it) => rust.directSettled(up: it.up, failed: it.failed, on: it.on))
+        .timeout(Duration(milliseconds: rust.directRules().waitMs));
     if (!started.up) throw P2pError(node.problem ?? 'Direct could not start');
   }
 

@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import '../net/p2p/node_ffi.dart' show coreLibraries;
 
@@ -54,11 +55,11 @@ class CoreVpn {
     final c = config.toNativeUtf8(), u = user.toNativeUtf8();
     try {
       final port = _start(c, u);
-      if (port <= 0 || port > 65535) {
-        throw StateError(switch (port) {
-          -2 => 'The VPN\'s proxy couldn\'t open on this device.',
-          -4 => 'The VPN server\'s address couldn\'t be found.',
-          _ => problem.isEmpty ? 'The VPN couldn\'t be set up.' : problem,
+      if (rust.vpnPortError(port) case final failure?) {
+        throw StateError(switch (failure) {
+          rust.VpnPortError.proxy => 'The VPN\'s proxy couldn\'t open on this device.',
+          rust.VpnPortError.address => 'The VPN server\'s address couldn\'t be found.',
+          rust.VpnPortError.other => problem.isEmpty ? 'The VPN couldn\'t be set up.' : problem,
         });
       }
       return port;

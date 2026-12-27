@@ -159,11 +159,12 @@ class Vpn extends ChangeNotifier {
     VpnTransport? transport,
     DateTime Function()? now,
     bool? offered,
-    this.usageEvery = const Duration(minutes: 1),
+    Duration? usageEvery,
     void Function(int stardust)? onStardust,
     void Function()? askStardust,
     StardustV2? stardust,
-  }) : _stardust = stardust,
+  }) : usageEvery = usageEvery ?? Duration(milliseconds: rust.vpnTimers().usageMs),
+       _stardust = stardust,
        _onStardust = onStardust ?? Me.instance.soulsNow,
        _askStardust = askStardust ?? Me.instance.askSouls,
        authority = authority ?? Uri.parse('$backendUrl/vpn'),
@@ -264,9 +265,9 @@ class Vpn extends ChangeNotifier {
     );
     _watch = _core.vpnNow().listen((view) {
       _view = view;
-      if (view.phase == VpnPhase.on) {
+      if (rust.vpnFollow(view.phase)) {
         _heard ??= tunnel.states.listen((state) {
-          if (state == VpnTunnelState.off || state == VpnTunnelState.error) unawaited(_core.vpnDropped());
+          unawaited(_core.vpnStateChanged(rust.VpnDeviceState.values.byName(state.name)));
         }, onError: (_) {});
       }
       notifyListeners();
@@ -295,7 +296,7 @@ class Vpn extends ChangeNotifier {
   Future<void> turnOff({VpnError? problem}) => _ask((n) => _core.vpnOff(n, problem == null ? null : (code: problem.code, message: problem.message, reconnect: problem.reconnect)));
 
   Future<bool> buy(int gb) {
-    final price = _view?.packs.where((pack) => pack.gb == gb).firstOrNull?.price ?? 0;
+    final price = rust.vpnPrice(_view?.packs ?? const [], gb);
     return _ask((n) => _core.vpnBuy(number: n, gb: gb, price: price, chain: stardust.on));
   }
 
@@ -307,7 +308,7 @@ class Vpn extends ChangeNotifier {
   Future<void> _resume() async {
     var up = false;
     try {
-      if (offered && wanted) up = await tunnel.state() == VpnTunnelState.on;
+      if (rust.vpnResumeCheck(offered, wanted)) up = await tunnel.state() == VpnTunnelState.on;
     } catch (_) {}
     await _ask((n) => _core.vpnResume(n, up));
   }
@@ -343,7 +344,7 @@ class Vpn extends ChangeNotifier {
     // Never through the VPN itself: what asks for a lease, or moves to another node, must reach them while the one in
     // use has stopped answering.
     final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15)
+      ..connectionTimeout = Duration(milliseconds: rust.vpnTimers().connectMs)
       ..connectionFactory = (uri, _, _) => Tunnel.instance.connect(uri, vpn: false);
     try {
       final req = await client.openUrl(method, url);
@@ -409,13 +410,9 @@ mixin VpnHost implements rust.Host {
   @override
   Future<rust.VpnResponse> vpnHttp({required String url, String? body, required int time, required Uint8List signature}) async {
     final vpn = _vpn!;
-    final headers = {
-      if (body != null) 'content-type': 'application/json; charset=utf-8',
-      if (signature.isNotEmpty) ...{'x-ghost-key': base64Encode(vpn._signer()!.publicKey), 'x-ghost-time': '$time', 'x-ghost-sig': base64Encode(signature)},
-    };
-    final result = await vpn
-        ._transport(body == null ? 'GET' : 'POST', Uri.parse(url), headers, body == null ? const [] : utf8.encode(body), most: 64 * 1024)
-        .timeout(const Duration(seconds: 20));
+    final request = rust.vpnRequest(body: body, time: time, signature: signature, key: signature.isEmpty ? Uint8List(0) : vpn._signer()!.publicKey);
+    final headers = {for (final header in request.headers) header.key: header.value};
+    final result = await vpn._transport(request.method, Uri.parse(url), headers, request.body, most: request.most).timeout(Duration(milliseconds: request.waitMs));
     return (status: result.status, body: result.body);
   }
 

@@ -17,16 +17,17 @@ typedef ChatGuest = ({String id, String name, String reason});
 typedef ChatInvite = ({String text, List<Mention> mentions});
 
 class GatheringState {
-  const GatheringState(this.message, this.goal, this.tally, this.now);
+  const GatheringState(this.message, this.goal, this.tally, this.now, this._result);
 
   final HangoutMessage message;
   final Gathering goal;
   final PollTally tally;
   final int now;
   int get count => tally.counts.first;
-  bool get mine => tally.mine.contains(0);
-  bool get ended => now >= goal.until;
-  bool get ready => !ended && count >= goal.needed;
+  final rust.LiveGathering _result;
+  bool get mine => _result.mine;
+  bool get ended => _result.ended;
+  bool get ready => _result.ready;
 }
 
 /// A local view of an existing Circle space. No network lookups or new room
@@ -67,9 +68,9 @@ class LiveChat {
     final lines = <rust.LiveLine>[];
     final polls = <rust.LivePoll>[];
     final slow = manager.slowModeFor(channel);
-    final earliest = chat.now - (slow > 300 ? slow * 1000 : recent.inMilliseconds);
+    final window = rust.liveWindow(chat.now, slow);
     for (final m in room.messages.reversed) {
-      if (lines.length >= 250 && m.at <= earliest) break;
+      if (lines.length >= window.atLeast && m.at <= window.since) break;
       ids.add(m.from);
       for (final mention in m.mentions) {
         ids.add(mention.id);
@@ -191,15 +192,10 @@ class LiveChat {
   GatheringState? gathering(HangoutMessage message) {
     final g = _view.gatherings.where((it) => it.id == message.id).firstOrNull;
     if (g == null) return null;
-    return GatheringState(message, message.poll!.gathering!, PollTally.of(g.tally), now);
+    return GatheringState(message, message.poll!.gathering!, PollTally.of(g.tally), now, g);
   }
 
-  List<rust.LiveGathering> get goals => connected
-      ? [
-          for (final g in _view.gatherings)
-            if (!g.ended) g,
-        ]
-      : const [];
+  List<rust.LiveGathering> get goals => [for (final i in _view.goals) _view.gatherings[i]];
   Iterable<GatheringState> get gatherings => [for (final g in goals) ?gathering(_messages[g.id]!)];
   GatheringState? get featured => _view.featured == null ? null : gathering(_messages[_view.featured]!);
   List<ChatGuest> get suggestions => _view.suggestions;

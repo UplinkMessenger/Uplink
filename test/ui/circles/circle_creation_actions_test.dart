@@ -232,6 +232,7 @@ void main() {
   testWidgets('a member keeps the last nameplate of their paired device when offline', (t) async {
     final h = await SpaceHarness.load(t);
     final room = h.room();
+    circles.seat = room.store.seat;
     voice.putHangout(room);
     addTearDown(room.close);
     final previous = KeysSigner(NetKeys.generate()), now = NetKeys.generate().id;
@@ -246,6 +247,7 @@ void main() {
     await circles.join(c);
     circles.noteSeen(c, {previous.id: 'Maya', now: 'Maya'});
     await circles.heardWas(c, previous, now);
+    await circles.settled;
     final people = circlePeople(c);
     expect(people.any((p) => p.id == previous.id), isFalse);
     expect(people.singleWhere((p) => p.id == now).nameplate, 'lavender');

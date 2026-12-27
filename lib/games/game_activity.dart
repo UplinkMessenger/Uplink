@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -22,7 +23,7 @@ import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../plugins/game_activity.dart';
 import '../plugins/music_activity.dart';
-import '../plugins/plugin.dart' show wordsOf;
+import '../plugins/plugin.dart' show GhostPlugin;
 import '../plugins/registry.dart';
 import '../voice/channels.dart' show Voice;
 import 'game_sense.dart';
@@ -56,13 +57,7 @@ class GameActivity {
   /// The longest a song is believed to be: anything longer is no song's length.
   static const longestSong = Duration(hours: 3);
 
-  Map<String, Object> toJson() => {
-        'n': name,
-        's': since.millisecondsSinceEpoch,
-        if (music) 'k': 'm',
-        if (music && artist.isNotEmpty) 'a': artist,
-        if (music && length > Duration.zero) 'l': length.inMilliseconds,
-      };
+  Map<String, Object> toJson() => (jsonDecode(core.gameWrite(_value)) as Map).cast<String, Object>();
 
   core.GamePlaying get _value => (
     name: name, since: since.millisecondsSinceEpoch, music: music, artist: artist, length: length.inMilliseconds,
@@ -73,24 +68,17 @@ class GameActivity {
     music: game.music, artist: game.artist, length: Duration(milliseconds: game.length),
   );
 
-  static GameActivity? fromJson(Object? j) {
-    if (j is! Map || j['n'] is! String) return null;
-    return _from(core.gameHeard(
-      name: j['n'] as String,
-      since: j['s'] is int ? j['s'] as int : null,
-      music: j['k'] == 'm',
-      artist: j['a'] is String ? j['a'] as String : '',
-      length: j['l'] is int ? j['l'] as int : 0,
-      now: DateTime.now().millisecondsSinceEpoch,
-    ));
+  static GameActivity? fromJson(Object? j) => _from(core.gameRead(_encoded(j), DateTime.now().millisecondsSinceEpoch));
+
+  static String _encoded(Object? value) {
+    try {
+      return jsonEncode(value);
+    } on JsonUnsupportedObjectError {
+      return 'null';
+    }
   }
 
-  /// Where a song is now, held to its length; zero for a game, or a song whose length isn't said.
-  Duration at([DateTime? now]) {
-    if (!music || length == Duration.zero) return Duration.zero;
-    final d = (now ?? DateTime.now()).difference(since);
-    return d < Duration.zero ? Duration.zero : (d > length ? length : d);
-  }
+  Duration at([DateTime? now]) => Duration(milliseconds: core.gamePosition(_value, (now ?? DateTime.now()).millisecondsSinceEpoch));
 
   /// "Playing Hades" and for how long, once it has been a minute: "Playing Hades · 25 min", "· 2 h 5 min". A song:
   /// "Listening to Bohemian Rhapsody · Queen".
@@ -124,53 +112,29 @@ class GameActivities extends ChangeNotifier {
   /// How long after it was last said someone's game is still believed.
   static const kept = Duration(minutes: 12);
 
-  final Map<String, ({GameActivity game, DateTime heard})> _theirs = {};
+  Map<String, core.GamePeer> _theirs = const {};
 
-  /// What this device is playing, as it would tell; null for nothing.
   GameActivity? mine;
 
-  /// What [id] (an install's name on Uplink) is playing, where they said so lately.
   GameActivity? of(String? id) {
-    if (id == null || id.isEmpty) return null;
-    final t = _theirs[id];
-    if (t == null) return null;
-    if (_clock().difference(t.heard) > kept) {
-      _theirs.remove(id);
-      return null;
-    }
-    return t.game;
+    final it = _theirs[id];
+    if (it == null || !core.gameFresh(it.heard, _clock().millisecondsSinceEpoch)) return null;
+    return GameActivity._from(it.game);
   }
 
-  /// [id] said what they are playing ([said], the wire's `ga`), or that they are not.
-  void heard(String id, Object? said) {
-    if (id.isEmpty) return;
-    final game = GameActivity.fromJson(said);
-    final had = _theirs[id]?.game;
-    if (game == null) {
-      if (_theirs.remove(id) != null) notifyListeners();
-      return;
-    }
-    _theirs[id] = (game: game, heard: _clock());
-    if (had != game) notifyListeners();
+  void heard(String id, Object? said) => _hear(id, said);
+  void heardAll(Object? said) => _hear(null, said);
+  void _hear(String? id, Object? said) {
+    final result = core.gameRoster(
+      previous: _theirs.values.toList(), id: id, text: GameActivity._encoded(said),
+      heard: _clock().millisecondsSinceEpoch, now: DateTime.now().millisecondsSinceEpoch,
+    );
+    _theirs = {for (final it in result.members) it.id: it};
+    if (result.changed) notifyListeners();
   }
 
-  /// Everyone's at once, as a phone tells its computer (`{id: ga}`): those not named are not playing.
-  void heardAll(Object? said) {
-    if (said is! Map) return;
-    final before = {for (final e in _theirs.entries) e.key: e.value.game};
-    _theirs.clear();
-    for (final e in said.entries) {
-      final game = GameActivity.fromJson(e.value);
-      if (e.key is String && game != null) _theirs[e.key as String] = (game: game, heard: _clock());
-    }
-    if (!mapEquals(before, {for (final e in _theirs.entries) e.key: e.value.game})) notifyListeners();
-  }
-
-  /// Everyone believed to be playing now, as the wire's `{id: ga}`.
-  Map<String, Object> all() => {
-        for (final id in _theirs.keys.toList())
-          if (of(id) != null) id: of(id)!.toJson(),
-      };
+  Map<String, Object> all() =>
+      (jsonDecode(core.gameSharing(_theirs.values.toList(), _clock().millisecondsSinceEpoch)) as Map).cast<String, Object>();
 
   /// What this device is playing changed ([GamePresence.look]); listeners are told only where it did.
   void setMine(GameActivity? game) {
@@ -213,10 +177,7 @@ class GamePresence {
   set app(AppState app) => _app = app;
   Timer? _timer;
   bool _busy = false;
-  int? _told;
-
-  /// What was last told to friends and to spaces, to say "stopped" only to those who were told.
-  bool _toldFriends = false, _toldSpaces = false;
+  core.GameNotice? _last;
 
   /// Starts looking, on a computer; it looks only while the plugin is on, and follows its switches as they change.
   void start(AppState app) {
@@ -225,7 +186,7 @@ class GamePresence {
     if (!GameSense.supported) return;
     _timer = Timer.periodic(every, (_) => unawaited(look()));
     app.addListener(_changed);
-    _switches = _prefsKey();
+    _switches = _plan().key;
     _opening = Timer(first, () => unawaited(look()));
   }
 
@@ -242,37 +203,29 @@ class GamePresence {
 
   /// A switch of the plugin's moved: looked again at once, so turning it off is said at once.
   void _changed() {
-    final now = _prefsKey();
+    final now = _plan().key;
     if (now == _switches) return;
     _switches = now;
     unawaited(look());
   }
 
-  /// The Game activity plugin's switches as they stand: whether it is on, whom it tells, the programs the person
-  /// calls games and the games never said. All off where the plugin isn't there or isn't on.
-  ({bool on, bool friends, bool spaces, Set<String> also, Set<String> never}) _prefs() {
+  core.GamePrefs _prefs(GhostPlugin? plugin) {
     final app = _app;
     final reg = PluginRegistry.instance;
-    final plugin = reg.plugins.whereType<GameActivityPlugin>().firstOrNull;
-    if (app == null || plugin == null || !reg.isOn(plugin, AppStore(app))) return (on: false, friends: false, spaces: false, also: const {}, never: const {});
-    final prefs = reg.prefsOf(plugin, AppStore(app));
-    return (on: true, friends: prefs.flag('friends'), spaces: prefs.flag('spaces'), also: wordsOf(prefs, 'also').toSet(), never: wordsOf(prefs, 'never').toSet());
+    final store = app == null ? null : AppStore(app);
+    final prefs = store == null || plugin == null ? null : reg.prefsOf(plugin, store);
+    return (
+      on: store != null && plugin != null && reg.isOn(plugin, store),
+      friends: prefs?.flag('friends') ?? false,
+      spaces: prefs?.flag('spaces') ?? false,
+      also: prefs?.get('also') ?? '',
+      never: prefs?.get('never') ?? '',
+    );
   }
 
-  /// The Music activity plugin's switches: whether it is on, and whom it tells. All off where it isn't there or on.
-  ({bool on, bool friends, bool spaces}) _musicPrefs() {
-    final app = _app;
-    final reg = PluginRegistry.instance;
-    final plugin = reg.plugins.whereType<MusicActivityPlugin>().firstOrNull;
-    if (app == null || plugin == null || !reg.isOn(plugin, AppStore(app))) return (on: false, friends: false, spaces: false);
-    final prefs = reg.prefsOf(plugin, AppStore(app));
-    return (on: true, friends: prefs.flag('friends'), spaces: prefs.flag('spaces'));
-  }
-
-  /// [_prefs] and [_musicPrefs] as one string, to see whether any of them moved.
-  String _prefsKey() {
-    final p = _prefs(), m = _musicPrefs();
-    return '${p.on}|${p.friends}|${p.spaces}|${p.also.join(',')}|${p.never.join(',')}|${m.on}|${m.friends}|${m.spaces}';
+  core.GamePlan _plan() {
+    final plugins = PluginRegistry.instance.plugins;
+    return core.gamePlan(_prefs(plugins.whereType<GameActivityPlugin>().firstOrNull), _prefs(plugins.whereType<MusicActivityPlugin>().firstOrNull));
   }
 
   /// Looks once, and tells what changed.
@@ -280,23 +233,27 @@ class GamePresence {
     if (_busy) return;
     _busy = true;
     try {
-      final p = _prefs(), m = _musicPrefs();
-      _switches = _prefsKey();
-      final name = p.on ? await sense.now(also: p.also, never: p.never) : null;
-      final song = name == null && m.on && (m.friends || m.spaces) ? await music.now() : null;
+      final plan = _plan();
+      _switches = plan.key;
+      final name = plan.look ? await sense.now(also: plan.also.toSet(), never: plan.never.toSet()) : null;
+      final song = name == null && plan.music ? await music.now() : null;
+      if (_plan().key != plan.key) {
+        scheduleMicrotask(look);
+        return;
+      }
       final now = DateTime.now();
-      final found = name != null ? GameActivity(name, now) : song == null ? null :
-          GameActivity.song(song.title, artist: song.artist, length: song.length, at: song.position, now: now);
+      final found = core.gameActivityNow(
+        game: name, title: song?.title, artist: song?.artist ?? '',
+        length: song?.length.inMilliseconds ?? 0, position: song?.position.inMilliseconds ?? 0, now: now.millisecondsSinceEpoch,
+      );
       final next = core.gameNotice(
-        found: found?._value, previous: activities.mine?._value,
-        gameFriends: p.friends, gameSpaces: p.spaces, musicFriends: m.friends, musicSpaces: m.spaces,
-        wasFriends: _toldFriends, wasSpaces: _toldSpaces, told: _told,
+        found: found, previous: activities.mine?._value,
+        gameFriends: plan.gameFriends, gameSpaces: plan.gameSpaces, musicFriends: plan.musicFriends, musicSpaces: plan.musicSpaces,
+        wasFriends: _last?.friends ?? false, wasSpaces: _last?.spaces ?? false, told: _last?.told,
         again: again.inMilliseconds, now: now.millisecondsSinceEpoch,
       );
       final game = GameActivity._from(next.mine);
-      _toldFriends = next.friends;
-      _toldSpaces = next.spaces;
-      _told = next.told;
+      _last = next;
       activities.setMine(game);
       if (next.tellFriends || next.tellSpaces) (tell ?? _tell)(game, friends: next.tellFriends, spaces: next.tellSpaces);
     } finally {
@@ -305,10 +262,10 @@ class GamePresence {
   }
 
   /// What friends are told now: the game, where the plugin shares it with them; null otherwise.
-  GameActivity? get forFriends => _toldFriends ? activities.mine : null;
+  GameActivity? get forFriends => _last?.friends == true ? activities.mine : null;
 
   /// What spaces are told now.
-  GameActivity? get forSpaces => _toldSpaces ? activities.mine : null;
+  GameActivity? get forSpaces => _last?.spaces == true ? activities.mine : null;
 
   /// The app's own telling: friends are sent what [forFriends] says now, and every space this device is in is told
   /// about this device again.

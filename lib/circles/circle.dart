@@ -84,14 +84,13 @@ enum CirclePerm {
   /// inviting in every one; and writing in the chat a voice or files space has beside it, and adding a file to a chat
   /// space's messages (lib/ui/spaces/space_chat_files.dart asks for both).
   /// Never one that [signs]: whoever may change the circle can sign a manifest without the override anyway.
-  static List<CirclePerm> inSpace(SpaceKind kind) => switch (kind) {
-        SpaceKind.text => const [write, files, invite, claude, codex, delegate],
-        SpaceKind.voice || SpaceKind.open => const [voice, write, invite, claude, codex, delegate],
-        SpaceKind.files => const [files, write, invite, claude, codex, delegate],
-      };
+  static List<CirclePerm> inSpace(SpaceKind kind) => _menus[kind] ??= List.unmodifiable(
+    core.circleRightsMenu(core.SpaceKind.values.byName(kind.name)).map((p) => values[p.index]),
+  );
+  static final _menus = <SpaceKind, List<CirclePerm>>{};
 
   /// Letters for [perms], in the enum's order: how roles and overrides write a set.
-  static String lettersOf(Set<CirclePerm> perms) => [for (final p in values) if (perms.contains(p)) p.wire].join();
+  static String lettersOf(Set<CirclePerm> perms) => core.circleLetters(bitsOf(perms));
 }
 
 /// One of a space's three answers for a permission, for one role (Discord's channel overrides): taken away, as the
@@ -121,7 +120,7 @@ class CircleOverride {
   /// Its answer for [p]: a permission written both ways is denied, as a reader can't tell which was meant.
   PermOverride of(CirclePerm p) => deny.contains(p) ? PermOverride.deny : (allow.contains(p) ? PermOverride.allow : PermOverride.inherit);
 
-  String toWire() => '${CirclePerm.lettersOf(allow)}/${CirclePerm.lettersOf(deny)}';
+  String toWire() => core.circleExceptionText(CirclePerm.bitsOf(allow), CirclePerm.bitsOf(deny));
 
   @override
   bool operator ==(Object other) => other is CircleOverride && setEquals(other.allow, allow) && setEquals(other.deny, deny);
@@ -153,7 +152,8 @@ class CircleRole {
 
   CircleRole copyWith({String? name, String? hue, Set<CirclePerm>? perms}) => CircleRole(id: id, name: name ?? this.name, hue: hue ?? this.hue, perms: perms ?? this.perms);
 
-  Map<String, Object?> toJson() => {'id': id, 'n': name, 'h': hue, 'p': [for (final p in CirclePerm.values) if (perms.contains(p)) p.wire]};
+  core.NewCircleRole get _wire => (id: id, name: name, hue: hue, rights: CirclePerm.bitsOf(perms));
+  Map<String, Object?> toJson() => jsonDecode(core.circleRoleText(_wire)) as Map<String, Object?>;
 
   @override
   bool operator ==(Object other) => other is CircleRole && other.id == id && other.name == name && other.hue == hue && setEquals(other.perms, perms);
@@ -210,15 +210,12 @@ class CircleSpace {
   /// Whether a newer version made it, of a kind this one doesn't know. It is shown as a chat.
   bool get isOdd => said.odd;
 
-  Map<String, Object> toJson() => {
-        for (final e in extra.entries)
-          e.key: ?e.value,
-        's': seed,
-        'n': name,
-        if (kind != SpaceKind.voice) 'k': kind.wire,
-        'o': order,
-        'g': ?section,
-      };
+  String get _text => core.circleSpaceText(
+    (seed: seed, name: name, kind: core.SpaceKind.values.byName(kind.name), grouping: section, rest: jsonEncode(extra)),
+    order,
+  );
+
+  Map<String, Object> toJson() => (jsonDecode(_text) as Map).cast<String, Object>();
 
   @override
   bool operator ==(Object other) => other is CircleSpace && other.seed == seed && other.name == name && other.kind == kind && other.order == order && other.section == section;
@@ -266,20 +263,12 @@ class CircleManifest {
     String? byKey,
     String? sig,
   }) {
-    final body = {
-      ...extra,
-      'o': owner,
-      'v': version,
-      'n': name,
-      'h': hue,
-      'i': icon,
-      'p': ?picture,
-      'sp': [for (final s in spaces) s.toJson()],
-      'g': Map.fromEntries(adminGrants.entries.toList()..sort((a, b) => a.key.compareTo(b.key))),
-      if (grantsVersion > 0) 'gv': grantsVersion,
-      'gs': ?grantsSig,
-    };
-    return read(jsonEncode({'b': jsonEncode(body), 'by': by, 'k': byKey, 's': sig}))!;
+    return read(core.circleDraft((
+      owner: owner, name: name, version: version, hue: hue, icon: icon, picture: picture,
+      spaces: [for (final s in spaces) s._text],
+      admins: [for (final e in adminGrants.entries) (id: e.key, grant: e.value)],
+      generation: grantsVersion, grants: grantsSig, rest: jsonEncode(extra), by: by, key: byKey, signature: sig,
+    )))!;
   }
 
   final core.CircleRecord _record;
@@ -306,6 +295,8 @@ class CircleManifest {
 
   /// Whether it has come: of a circle joined by a link only the name is known before.
   bool get isSigned => _record.signed;
+  int? get spaceCount => _record.spaceCount;
+  bool moderates(String id) => id.isNotEmpty && _stand(id).moderates;
 
   String get name => _record.name;
 
@@ -444,12 +435,20 @@ class CircleManifest {
 
   /// What a record made by hand says of its roles, beside [extra]: who has which, what everyone may do, and what each
   /// space changes of that.
-  static Map<String, Object?> roleWords({List<CircleRole>? roles, Map<String, List<String>>? assignments, Set<CirclePerm>? everyone, Map<String, Map<String, CircleOverride>>? overrides}) => {
-        if (roles != null) 'ro': [for (final r in roles.take(circleRolesMax)) r.toJson()],
-        if (assignments != null) 'ra': {for (final id in assignments.keys.toList()..sort()) if (assignments[id]!.isNotEmpty) id: assignments[id]},
-        if (everyone != null) 're': [for (final p in CirclePerm.values) if (everyone.contains(p)) p.wire],
-        if (overrides != null && overrides.isNotEmpty) 'po': {for (final seed in overrides.keys.toList()..sort()) seed: {for (final id in overrides[seed]!.keys.toList()..sort()) if (!overrides[seed]![id]!.isEmpty) id: overrides[seed]![id]!.toWire()}},
-      };
+  static Map<String, Object?> roleWords({
+    List<CircleRole>? roles,
+    Map<String, List<String>>? assignments,
+    Set<CirclePerm>? everyone,
+    Map<String, Map<String, CircleOverride>>? overrides,
+  }) => jsonDecode(core.circleRoleWords(
+    roles: roles?.map((r) => r._wire).toList(),
+    assignments: assignments?.entries.map((e) => (id: e.key, roles: e.value)).toList(),
+    everyone: everyone == null ? null : CirclePerm.bitsOf(everyone),
+    overrides: overrides?.entries.map((s) => (
+      seed: s.key,
+      changes: [for (final e in s.value.entries) (id: e.key, allow: CirclePerm.bitsOf(e.value.allow), deny: CirclePerm.bitsOf(e.value.deny))],
+    )).toList(),
+  )) as Map<String, Object?>;
 }
 
 /// A circle as this device holds it.
@@ -492,12 +491,15 @@ class Circle {
   String? get inviteWord => manifest.inviteWord;
 
   /// Only its link is known yet.
-  bool get awaitingManifest => !manifest.isSigned && manifest.version == 0 && manifest.spaces.isEmpty;
+  bool get awaitingManifest => manifest._record.awaiting;
 
   /// As they are listed.
   List<CircleSpace> get spaces => manifest.spaces;
   List<String> get groupings => manifest.groupings;
   CircleSpace? space(String seed) => spaces.where((s) => s.seed == seed).firstOrNull;
+
+  CircleSpace? spaceNow(String seed) => space(seed) ?? _previous[seed];
+  late final _previous = {for (final space in spaces) for (final seed in space.said.previous) seed: space};
 
   /// Its own room on the relay, where its record goes round.
   String get room => line.room;
@@ -506,7 +508,7 @@ class Circle {
   late final List<VoiceChannel> channels = List.unmodifiable([for (final s in spaces) channelOf(s)]);
   VoiceChannel channelOf(CircleSpace space) {
     final said = (this.space(space.seed) ?? space).said;
-    return VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: said.owner.isEmpty ? owner : said.owner, circle: seed, blend: said.blend, adminsOnlyBy: said.call == null || said.blend ? null : manifest.owner, web: said.web);
+    return VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: said.owner.isEmpty ? owner : said.owner, circle: seed, blend: said.blend, adminsOnlyBy: said.adminsBy, web: said.web);
   }
 
   /// Where its whole pictures are kept.
@@ -522,5 +524,5 @@ class Circle {
       };
 
   /// As it is kept, and handed to the account's other devices.
-  Map<String, Object?> toJson() => {'s': seed, 'o': owner, 'm': jsonDecode(manifest.said), if (mine) 'mine': 1};
+  Map<String, Object?> toJson() => jsonDecode(core.circleAsKept(seed: seed, owner: owner, record: manifest.said, mine: mine)!) as Map<String, Object?>;
 }

@@ -38,7 +38,7 @@ import 'new_circle.dart' show circlePeople;
 part 'circle_pass_ui.dart';
 
 /// Whether paid circles are offered on this device: not on iOS.
-bool get paidCirclesHere => !StoreBuild.on && !const CircleDevice().restrictPayments;
+bool get paidCirclesHere => core.passAvailable(StoreBuild.on, const CircleDevice().restrictPayments);
 
 /// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
 /// the sheet and again before the wallet can submit the approved call.
@@ -222,10 +222,11 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     final detail = remove ? 'Circle prices will apply to {name}.'.tf({'name': name}) : '{name} will read and post without paying.'.tf({'name': name});
     if (!await _review(c, action, detail, action)) return;
     final current = cs.bySeed(c.seed);
-    if (current == null ||
-        current.manifest.ownerId != cs.signer?.id ||
-        current.manifest.comped.contains(id) != remove ||
-        current.manifest.pay != c.manifest.pay) {
+    if (current == null || !core.passGuest(
+      owner: current.manifest.ownerId, member: cs.signer?.id,
+      free: current.manifest.comped.contains(id), remove: remove,
+      shown: c.manifest.pay?.text, current: current.manifest.pay?.text,
+    )) {
       setState(() => _said = 'Access changed. Review the current terms.'.t);
       return;
     }
@@ -261,10 +262,11 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       return latest != null &&
           latest.manifest.isSigned &&
           paidCirclesHere &&
-          latest.manifest.ownerId == Circles.instance.signer?.id &&
           current == _was &&
-          latest.manifest.pay == current &&
-          wallet.own?.address == own.address;
+          core.passCurrent(
+            member: latest.manifest.ownerId, wallet: own.address, pay: current?.text,
+            nowMember: Circles.instance.signer?.id, nowWallet: wallet.own?.address, nowPay: latest.manifest.pay?.text,
+          );
     }
 
     if (!unchanged()) {
@@ -299,10 +301,10 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     final wallet = Wallet.instance, c = widget.circle;
     final own = wallet.own;
     if (own == null || _busy) return;
-    bool current() =>
-        wallet.own?.address == own.address &&
-        Circles.instance.signer?.id == c.manifest.ownerId &&
-        Circles.instance.bySeed(c.seed)?.manifest.pay == pay;
+    bool current() => core.passCurrent(
+      member: c.manifest.ownerId, wallet: own.address, pay: pay.text,
+      nowMember: Circles.instance.signer?.id, nowWallet: wallet.own?.address, nowPay: Circles.instance.bySeed(c.seed)?.manifest.pay?.text,
+    );
     setState(() {
       _busy = true;
       _said = null;
@@ -323,7 +325,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     final c = Circles.instance.bySeed(widget.circle.seed) ?? widget.circle;
     final gap = SizedBox(height: t.space(6));
     // The owner alone: they name where payments go, and sign the terms (review M-3).
-    final edit = Circles.instance.signer?.id == c.manifest.ownerId;
+    final edit = core.passOwner(c.manifest.ownerId, Circles.instance.signer?.id);
     final pay = c.manifest.pay;
     final collect = pay == null || !pay.billsPosts ? const <core.PassReceipt>[] : Circles.instance.paid.toCollect(pay);
     if (StoreBuild.on) return const SizedBox.shrink();
@@ -374,10 +376,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
         ],
       ),
     );
-    final people = [
-      for (final p in circlePeople(c))
-        if (!p.owner && !p.admin && !p.guest) p,
-    ];
+    final people = circlePeople(c);
     final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -492,13 +491,13 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
           ValueListenableBuilder(
             valueListenable: _search,
             builder: (context, value, _) {
-              final query = value.text.trim().toLowerCase();
-              final matches = people.where((p) => p.name.toLowerCase().contains(query)).toList();
+              final found = core.passPeople([for (final p in people) (owner: p.owner, admin: p.admin, guest: p.guest, name: p.name)], value.text);
+              final matches = [for (final i in found.matches) people[i]];
               return PaneSection(
                 title: 'Free access',
                 description: const Tr('These members read and post without paying. Each change is reviewed separately.'),
                 children: [
-                  if (people.isNotEmpty)
+                  if (found.any)
                     SettingRowBox(
                       child: GlacierInput(
                         key: const ValueKey('circle-paid-search'),
@@ -507,7 +506,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
                         ariaLabel: 'Search members'.t,
                       ),
                     ),
-                  if (people.isEmpty) const SettingRowBox(child: Tr('No members yet.')) else if (matches.isEmpty) const SettingRowBox(child: Tr('No matches')),
+                  if (!found.any) const SettingRowBox(child: Tr('No members yet.')) else if (matches.isEmpty) const SettingRowBox(child: Tr('No matches')),
                   for (final p in matches)
                     SettingRow(
                       key: ValueKey('circle-paid-comp-${p.id}'),
@@ -555,7 +554,10 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
       return;
     }
     final seed = widget.circle.seed, name = widget.circle.name;
-    bool current() => mounted && wallet.own?.address == own.address && cs.signer?.id == member && cs.bySeed(seed)?.manifest.pay == pay;
+    bool current() => mounted && core.passCurrent(
+      member: member, wallet: own.address, pay: pay.text,
+      nowMember: cs.signer?.id, nowWallet: wallet.own?.address, nowPay: cs.bySeed(seed)?.manifest.pay?.text,
+    );
     if (!current()) return;
     setState(() {
       _busy = true;
@@ -585,7 +587,8 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     final pay = widget.circle.manifest.pay;
     final me = Circles.instance.signer?.id;
     if (pay == null || me == null) return const SizedBox.shrink();
-    final buy = !widget.reading && pay.sellsAccess;
+    final plan = core.passOptions(pay.text, widget.reading)!;
+    final buy = plan.buy;
     if (StoreBuild.on) {
       return SettingsCallout(child: Text(buy ? 'You do not have access to this circle.'.t : 'You do not have permission to post here.'.t));
     }
@@ -598,30 +601,31 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     } else if (Wallet.instance.own == null) {
       choices.add(Text('Make an Uplink wallet in Settings › Wallet to pay.'.t, style: style));
     } else if (buy) {
-      final periods = pay.forever ? const [1] : const [1, 3, 12];
-      for (final n in periods) {
-        final cost = pay.price * BigInt.from(n);
+      for (final option in plan.offers) {
+        final n = option.count;
+        final cost = BigInt.parse(option.cost);
         choices.add(
           PairButton(
             key: ValueKey('paid-buy-$n'),
-            quiet: n != 1,
+            quiet: option.quiet,
             icon: Lucide.ticket,
             onPressed: _busy ? null : () => unawaited(_pay(pay, n)),
             label: pay.forever
                 ? 'Pay {n} Stardust'.tf({'n': stardustWords(cost)})
-                : pay.periodDays * n == 1
+                : option.days == 1
                 ? '1 day for {n} Stardust'.tf({'n': stardustWords(cost)})
-                : '{days} days for {n} Stardust'.tf({'days': '${pay.periodDays * n}', 'n': stardustWords(cost)}),
+                : '{days} days for {n} Stardust'.tf({'days': '${option.days}', 'n': stardustWords(cost)}),
           ),
         );
       }
     } else {
-      for (final n in const [10, 50, 200]) {
-        final cost = pay.postPrice * BigInt.from(n);
+      for (final option in plan.offers) {
+        final n = option.count;
+        final cost = BigInt.parse(option.cost);
         choices.add(
           PairButton(
             key: ValueKey('paid-deposit-$n'),
-            quiet: n != 10,
+            quiet: option.quiet,
             icon: Lucide.ticket,
             onPressed: _busy ? null : () => unawaited(_pay(pay, n)),
             label: '{posts} posts for {n} Stardust'.tf({'posts': '$n', 'n': stardustWords(cost)}),
@@ -698,7 +702,10 @@ class _PostBalancesSectionState extends State<PostBalancesSection> {
       _busy = true;
       _said = null;
     });
-    bool current() => wallet.own?.address == own.address && cs.signer?.id == me && cs.bySeed(c.seed)?.manifest.pay == pay;
+    bool current() => core.passCurrent(
+      member: me, wallet: own.address, pay: pay.text,
+      nowMember: cs.signer?.id, nowWallet: wallet.own?.address, nowPay: cs.bySeed(c.seed)?.manifest.pay?.text,
+    );
     try {
       await cs.paid.takeOut(c.seed, take: take, (q) => _approveCircleCall(mounted ? context : null, q, c.name, current), () {
         if (mounted) setState(() => _said = done);

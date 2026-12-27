@@ -71,6 +71,56 @@ void main() {
     expect([for (final l in m.listings) l.id], ['xbills']);
   });
 
+  test('unsigned catalogs keep the ETag across refresh and restart, and ask both withdrawal sources', () async {
+    final asked = <Uri>[];
+    var catalogs = 0;
+    final api = MarketApi(
+      hubUrl: 'wss://relay.test/hub',
+      transport: (method, url, headers, body, {required most}) async {
+        expect(method, 'GET');
+        expect(headers, isNot(contains('x-ghost-sig')));
+        asked.add(url);
+        if (url.path == '/market/catalog') {
+          catalogs++;
+          if (catalogs == 1) {
+            expect(headers['if-none-match'], isNull);
+            return (status: 200, headers: {'etag': 'first'}, body: utf8.encode('{"ok":true,"v":1,"at":23,"plugins":[]}'));
+          }
+          expect(headers['if-none-match'], 'first');
+          return (status: 304, headers: <String, String>{}, body: Uint8List(0));
+        }
+        expect(url.path, '/market/revoked');
+        return (status: 200, headers: <String, String>{}, body: utf8.encode('{"ok":true,"retired":[],"revoked":[]}'));
+      },
+    );
+    MarketState start() => MarketState(api: () => api, installed: installed, cache: dir);
+    final first = start();
+    await first.refresh();
+    expect(first.catalog?.at, 23);
+    expect(asked.map((url) => url.host), ['relay.test', 'relay.test', 'deepspaceshipping.co']);
+    await first.refresh();
+    expect(catalogs, 1);
+    final later = start();
+    await later.refresh(force: true);
+    expect(catalogs, 2);
+    expect(later.catalog?.at, 23);
+    expect(later.catalog?.etag, 'first');
+    expect(later.checking, 0);
+    expect(later.problem, isNull);
+  });
+
+  test('unsigned screenshot caching accepts only the requested bytes', () async {
+    final key = sha256Hex(billsIcon);
+    relay.shots[key] = Uint8List.fromList([1, 2]);
+    final m = market();
+    expect(await m.shotOf(key), isNull);
+    relay.shots[key] = billsIcon;
+    expect(await m.shotOf(key), billsIcon);
+    relay.down = true;
+    expect(await m.shotOf(key), billsIcon);
+    expect(relay.paths, hasLength(2));
+  });
+
   test('Marketplace info decodes both replies and refusals at the root route', () async {
     final api = MarketApi(hubUrl: 'wss://relay.test/hub', transport: relay.call);
     relay.answers['GET /market'] = (status: 200, body: {'ok': true, 'market': 1, 'format': 'ghost-plugin/1', 'open': true});
@@ -439,7 +489,7 @@ void main() {
     await expectLater(nobody.mine(), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'no_identity').having((e) => e.message, 'message', startsWith('Submitting needs your Uplink identity'))));
   });
 
-  test('a PNG decoded in Dart alone: the plain ones drawn, an interlaced one or a broken one not', () {
+  test('a PNG decoded in the core: the plain ones drawn, an interlaced one or a broken one not', () {
     final rgba = pngPixelsInDart(billsIcon)!;
     final info = pngInfo(billsIcon)!;
     expect(rgba.length, info.width * info.height * 4);

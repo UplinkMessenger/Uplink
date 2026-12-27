@@ -1,6 +1,6 @@
-/// What the Marketplace on the relay (services/relay/lib/market.dart) says and is sent, as Dart. Each `fromJson` takes what it
-/// knows and leaves the rest, so a newer
-/// relay's extra fields never break an older app; each `toJson` is what is sent.
+/// What the Marketplace on the relay (services/relay/lib/market.dart) says and is sent, as Dart.
+/// A fresh answer was read by the core already. Files and independent maps use
+/// the same Rust readers through `fromJson`. The adapters below copy the fields.
 ///
 /// Nothing the catalog says is ever drawn: a listing's name, icon and permissions come from its package once the app
 /// has checked it (market_state.dart). The submission shapes are the developer's own words back to them.
@@ -13,12 +13,13 @@ import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../plugins/pack/pack.dart' show PackApproval, PackRevocation;
 
-String _text(Object? v, [String or = '']) => v is String ? v : or;
-String? _maybe(Object? v) => v is String ? v : null;
-int _int(Object? v, [int or = 0]) => v is int ? v : (v is num ? v.toInt() : or);
-int? _maybeInt(Object? v) => v is int ? v : (v is num ? v.toInt() : null);
-List<String> _texts(Object? v) => v is List ? [for (final x in v) if (x is String) x] : const [];
-List<Map> _maps(Object? v) => v is List ? [for (final x in v) if (x is Map) x] : const [];
+Map? _model(core.MarketModel kind, Object? input) {
+  final text = core.marketModel(kind, jsonEncode(input));
+  return text == null ? null : jsonDecode(text) as Map;
+}
+
+List<String> _strings(Object? value) => (value as List).cast<String>();
+List<Map> _rows(Object? value) => (value as List).cast<Map>();
 
 // --- words the Marketplace holds to a plugin's rule -----------------------------------------------------------------
 
@@ -49,18 +50,20 @@ class MarketInfo {
   final Map<String, int> limits;
   final List<String> labels, shelves, hues, permissions, formats;
 
-  bool supports(String version) => formats.isEmpty ? version == format : formats.contains(version);
+  bool supports(String version) => core.marketSupports(version: version, format: format, formats: formats);
 
-  factory MarketInfo.fromJson(Map j) => MarketInfo(
-        market: _int(j['market'], 1),
-        format: _text(j['format']),
-        formats: _texts(j['formats']),
-        open: j['open'] == true,
-        limits: {for (final e in (j['limits'] is Map ? j['limits'] as Map : const {}).entries) if (e.key is String && e.value is int) e.key as String: e.value as int},
-        labels: _texts(j['labels']),
-        shelves: _texts(j['shelves']),
-        hues: _texts(j['hues']),
-        permissions: _texts(j['permissions']),
+  factory MarketInfo.fromJson(Map j) => MarketInfo.fromCore(_model(core.MarketModel.info, j)!);
+
+  factory MarketInfo.fromCore(Map j) => MarketInfo(
+        market: j['market'] as int,
+        format: j['format'] as String,
+        formats: (j['formats'] as List?)?.cast<String>() ?? const [],
+        open: j['open'] as bool,
+        limits: (j['limits'] as Map).cast<String, int>(),
+        labels: _strings(j['labels']),
+        shelves: _strings(j['shelves']),
+        hues: _strings(j['hues']),
+        permissions: _strings(j['permissions']),
       );
 
   Map<String, Object?> toJson() => {'market': market, 'format': format, if (formats.isNotEmpty) 'formats': formats, 'open': open, 'limits': limits, 'labels': labels, 'shelves': shelves, 'hues': hues, 'permissions': permissions};
@@ -77,9 +80,21 @@ class CatalogEntry {
 
   /// FormatException where it isn't an entry with an approval.
   factory CatalogEntry.fromJson(Map j) {
-    final id = j['id'], version = j['version'], sha = j['sha256'], approval = j['approval'];
-    if (id is! String || version is! String || sha is! String || approval is! Map) throw const FormatException('Not a catalog entry');
-    return CatalogEntry(id: id, version: version, sha256: sha, size: _int(j['size']), approval: PackApproval.fromJson(approval), listedAt: _maybeInt(j['listedAt']), updatedAt: _int(j['updatedAt']));
+    final row = _model(core.MarketModel.entry, j);
+    if (row == null) throw const FormatException('Not a catalog entry');
+    return CatalogEntry.fromCore(row);
+  }
+
+  factory CatalogEntry.fromCore(Map j) {
+    final a = j['approval'] as Map;
+    return CatalogEntry(
+      id: j['id'] as String, version: j['version'] as String, sha256: j['sha256'] as String,
+      size: j['size'] as int, listedAt: j['listedAt'] as int?, updatedAt: j['updatedAt'] as int,
+      approval: PackApproval(
+        v: a['v'] as int, plugin: a['plugin'] as String, version: a['version'] as String, sha256: a['sha256'] as String,
+        key: a['key'] as String, sig: a['sig'] as String, at: a['at'] as int,
+      ),
+    );
   }
 
   Map<String, Object?> toJson() => {'id': id, 'version': version, 'sha256': sha256, 'size': size, 'approval': approval.toJson(), 'listedAt': listedAt, 'updatedAt': updatedAt};
@@ -96,17 +111,14 @@ class Catalog {
   final String? etag;
 
   /// Entries that don't read are left out, so one broken entry can't hide the rest.
-  factory Catalog.fromJson(Map j, {String? etag}) {
-    final plugins = <CatalogEntry>[];
-    for (final m in _maps(j['plugins'])) {
-      try {
-        plugins.add(CatalogEntry.fromJson(m));
-      } on FormatException {
-        // Left out.
-      }
-    }
-    return Catalog(v: _int(j['v'], 1), at: _int(j['at']), plugins: plugins, etag: etag);
-  }
+  factory Catalog.fromJson(Map j, {String? etag}) => Catalog.fromCore(_model(core.MarketModel.catalog, j)!, etag: etag);
+
+  factory Catalog.fromCore(Map j, {String? etag}) => Catalog(
+    v: j['v'] as int,
+    at: j['at'] as int,
+    plugins: [for (final entry in _rows(j['plugins'])) CatalogEntry.fromCore(entry)],
+    etag: etag,
+  );
 
   Map<String, Object?> toJson() => {'v': v, 'at': at, 'plugins': [for (final p in plugins) p.toJson()]};
 }
@@ -118,8 +130,8 @@ class RevokedList {
   final Map<String, Object?> json;
   final String? etag;
 
-  List<Map> get revoked => _maps(json['revoked']);
-  List<Map> get retired => _maps(json['retired']);
+  List<Map> get revoked => _rows(_model(core.MarketModel.withdrawals, json)!['revoked']);
+  List<Map> get retired => _rows(_model(core.MarketModel.withdrawals, json)!['retired']);
 }
 
 /// A screenshot going with a submission: new bytes (always a PNG the app made again, market_files.dart
@@ -157,7 +169,9 @@ class SubmissionNote {
   final String text;
   final String? status;
 
-  factory SubmissionNote.fromJson(Map j) => SubmissionNote(at: _int(j['at']), by: _text(j['by'], 'reviewer'), text: _text(j['text']), status: _maybe(j['status']));
+  factory SubmissionNote.fromJson(Map j) => SubmissionNote.fromCore(_model(core.MarketModel.note, j)!);
+
+  factory SubmissionNote.fromCore(Map j) => SubmissionNote(at: j['at'] as int, by: j['by'] as String, text: j['text'] as String, status: j['status'] as String?);
   Map<String, Object?> toJson() => {'at': at, 'by': by, 'text': text, 'status': status};
 }
 
@@ -187,38 +201,40 @@ class SubmissionView {
   final String? revokedWhy;
 
   /// Still waiting on someone: the reviewer, or the developer's changes.
-  bool get open => status == 'submitted' || status == 'in_review' || status == 'changes_requested';
+  bool get open => core.marketOpenSubmission(status);
 
-  factory SubmissionView.fromJson(Map j) {
-    final revoked = j['revoked'] is Map ? j['revoked'] as Map : null;
+  factory SubmissionView.fromJson(Map j) => SubmissionView.fromCore(_model(core.MarketModel.submission, j)!);
+
+  factory SubmissionView.fromCore(Map j) {
+    final revoked = j['revoked'] as Map?;
     return SubmissionView(
-      sid: _text(j['sid']),
-      plugin: _text(j['plugin']),
-      version: _text(j['version']),
-      sha256: _text(j['sha256']),
-      size: _int(j['size']),
-      status: _text(j['status'], 'submitted'),
-      name: _text(j['name']),
-      tagline: _text(j['tagline']),
-      description: _text(j['description']),
-      symbol: _text(j['symbol'], 'puzzle'),
-      hue: _text(j['hue'], 'slate'),
-      shelf: _text(j['shelf'], 'tools'),
-      labels: _texts(j['labels']),
-      permissions: _texts(j['permissions']),
-      links: _texts(j['links']),
-      developer: _maybe(j['developer']),
-      support: _maybe(j['support']),
-      whatsNew: _maybe(j['whatsNew']),
-      minApp: _maybe(j['minApp']),
-      submittedAt: _int(j['submittedAt']),
-      updatedAt: _int(j['updatedAt']),
-      notes: [for (final n in _maps(j['notes'])) SubmissionNote.fromJson(n)],
-      shots: [for (final s in _maps(j['shots'])) if (s['sha256'] is String) s['sha256'] as String],
-      list: _text(j['list'], 'now'),
-      listing: _maybe(j['listing']),
-      revokedAt: revoked == null ? null : _maybeInt(revoked['at']),
-      revokedWhy: revoked == null ? null : _maybe(revoked['why']),
+      sid: j['sid'] as String,
+      plugin: j['plugin'] as String,
+      version: j['version'] as String,
+      sha256: j['sha256'] as String,
+      size: j['size'] as int,
+      status: j['status'] as String,
+      name: j['name'] as String,
+      tagline: j['tagline'] as String,
+      description: j['description'] as String,
+      symbol: j['symbol'] as String,
+      hue: j['hue'] as String,
+      shelf: j['shelf'] as String,
+      labels: _strings(j['labels']),
+      permissions: _strings(j['permissions']),
+      links: _strings(j['links']),
+      developer: j['developer'] as String?,
+      support: j['support'] as String?,
+      whatsNew: j['whatsNew'] as String?,
+      minApp: j['minApp'] as String?,
+      submittedAt: j['submittedAt'] as int,
+      updatedAt: j['updatedAt'] as int,
+      notes: [for (final n in _rows(j['notes'])) SubmissionNote.fromCore(n)],
+      shots: [for (final s in _rows(j['shots'])) s['sha256'] as String],
+      list: j['list'] as String,
+      listing: j['listing'] as String?,
+      revokedAt: revoked?['at'] as int?,
+      revokedWhy: revoked?['why'] as String?,
     );
   }
 
@@ -246,7 +262,9 @@ class PluginState {
   final String? note;
   final int? noteAt;
 
-  factory PluginState.fromJson(Map j) => PluginState(id: _text(j['id']), listing: _text(j['listing'], 'none'), current: _maybe(j['current']), by: _maybe(j['by']), note: _maybe(j['note']), noteAt: _maybeInt(j['noteAt']));
+  factory PluginState.fromJson(Map j) => PluginState.fromCore(_model(core.MarketModel.plugin, j)!);
+
+  factory PluginState.fromCore(Map j) => PluginState(id: j['id'] as String, listing: j['listing'] as String, current: j['current'] as String?, by: j['by'] as String?, note: j['note'] as String?, noteAt: j['noteAt'] as int?);
   Map<String, Object?> toJson() => {'id': id, 'listing': listing, 'current': current, 'by': by, 'note': note, 'noteAt': noteAt};
 }
 
@@ -257,10 +275,12 @@ class MyMarket {
   final List<SubmissionView> submissions;
   final List<PluginState> plugins;
 
-  factory MyMarket.fromJson(Map j) => MyMarket(
-        blocked: j['blocked'] == true,
-        submissions: [for (final s in _maps(j['submissions'])) SubmissionView.fromJson(s)],
-        plugins: [for (final p in _maps(j['plugins'])) PluginState.fromJson(p)],
+  factory MyMarket.fromJson(Map j) => MyMarket.fromCore(_model(core.MarketModel.mine, j)!);
+
+  factory MyMarket.fromCore(Map j) => MyMarket(
+        blocked: j['blocked'] as bool,
+        submissions: [for (final s in _rows(j['submissions'])) SubmissionView.fromCore(s)],
+        plugins: [for (final p in _rows(j['plugins'])) PluginState.fromCore(p)],
       );
 
   Map<String, Object?> toJson() => {'blocked': blocked, 'submissions': [for (final s in submissions) s.toJson()], 'plugins': [for (final p in plugins) p.toJson()]};
@@ -300,7 +320,9 @@ class DraftShot {
   final String? path;
 
   Map<String, Object?> toJson() => {if (keep != null) 'keep': keep, if (path != null) 'path': path};
-  factory DraftShot.fromJson(Map j) => DraftShot(keep: _maybe(j['keep']), path: _maybe(j['path']));
+  factory DraftShot.fromJson(Map j) => DraftShot.fromCore(_model(core.MarketModel.draftShot, j)!);
+
+  factory DraftShot.fromCore(Map j) => DraftShot(keep: j['keep'] as String?, path: j['path'] as String?);
 }
 
 /// The submission form's values for one pack id, kept while the person leaves the Marketplace and comes back (D.8):
@@ -327,30 +349,32 @@ class SubmitDraft {
 
   SubmitDraft copyWith({List<DraftShot>? shots, int? at}) => SubmitDraft(packId: packId, name: name, tagline: tagline, description: description, icon: icon, hue: hue, shelf: shelf, labels: labels, version: version, whatsNew: whatsNew, support: support, shots: shots ?? this.shots, notes: notes, list: list, agree: agree, changed: changed, at: at ?? this.at);
 
-  Map<String, Object?> toJson() => {
-        'v': 1, 'packId': packId, 'name': name, 'tagline': tagline, 'description': description, 'icon': icon, 'hue': hue, 'shelf': shelf,
+  Map<String, Object?> toJson() => _model(core.MarketModel.draft, {
+        'packId': packId, 'name': name, 'tagline': tagline, 'description': description, 'icon': icon, 'hue': hue, 'shelf': shelf,
         'labels': labels, 'version': version, 'whatsNew': whatsNew, 'support': support, 'shots': [for (final s in shots) s.toJson()],
-        'notes': notes, 'list': list, 'agree': agree, 'changed': changed.toList()..sort(), 'at': at,
-      };
+        'notes': notes, 'list': list, 'agree': agree, 'changed': changed.toList(), 'at': at,
+      })!.cast<String, Object?>();
 
-  factory SubmitDraft.fromJson(Map j) => SubmitDraft(
-        packId: _text(j['packId']),
-        name: _maybe(j['name']),
-        tagline: _maybe(j['tagline']),
-        description: _maybe(j['description']),
-        icon: _maybe(j['icon']),
-        hue: _maybe(j['hue']),
-        shelf: _maybe(j['shelf']),
-        labels: j['labels'] is List ? _texts(j['labels']) : null,
-        version: _maybe(j['version']),
-        whatsNew: _maybe(j['whatsNew']),
-        support: _maybe(j['support']),
-        shots: [for (final s in _maps(j['shots'])) DraftShot.fromJson(s)],
-        notes: _text(j['notes']),
-        list: j['list'] != false,
-        agree: j['agree'] == true,
-        changed: _texts(j['changed']).toSet(),
-        at: _int(j['at']),
+  factory SubmitDraft.fromJson(Map j) => SubmitDraft.fromCore(_model(core.MarketModel.draft, j)!);
+
+  factory SubmitDraft.fromCore(Map j) => SubmitDraft(
+        packId: j['packId'] as String,
+        name: j['name'] as String?,
+        tagline: j['tagline'] as String?,
+        description: j['description'] as String?,
+        icon: j['icon'] as String?,
+        hue: j['hue'] as String?,
+        shelf: j['shelf'] as String?,
+        labels: (j['labels'] as List?)?.cast<String>(),
+        version: j['version'] as String?,
+        whatsNew: j['whatsNew'] as String?,
+        support: j['support'] as String?,
+        shots: [for (final s in _rows(j['shots'])) DraftShot.fromCore(s)],
+        notes: j['notes'] as String,
+        list: j['list'] as bool,
+        agree: j['agree'] as bool,
+        changed: _strings(j['changed']).toSet(),
+        at: j['at'] as int,
       );
 }
 
@@ -384,14 +408,16 @@ class ReviewRow {
   String get name => view.name;
   String? get developer => view.developer;
 
-  factory ReviewRow.fromJson(Map j) => ReviewRow(
-        view: SubmissionView.fromJson(j),
-        developerId: _text(j['developerId']),
-        verified: j['verified'] == true,
-        blocked: j['blocked'] == true,
-        isUpdate: j['isUpdate'] == true,
-        newPermissions: _texts(j['newPermissions']),
-        again: j['again'] == true,
+  factory ReviewRow.fromJson(Map j) => ReviewRow.fromCore(_model(core.MarketModel.review, j)!);
+
+  factory ReviewRow.fromCore(Map j) => ReviewRow(
+        view: SubmissionView.fromCore(j),
+        developerId: j['developerId'] as String,
+        verified: j['verified'] as bool,
+        blocked: j['blocked'] as bool,
+        isUpdate: j['isUpdate'] as bool,
+        newPermissions: _strings(j['newPermissions']),
+        again: j['again'] as bool,
       );
 
   Map<String, Object?> toJson() => {...view.toJson(), 'developerId': developerId, 'verified': verified, 'blocked': blocked, 'isUpdate': isUpdate, 'newPermissions': newPermissions, 'again': again};
@@ -407,14 +433,17 @@ class ReviewQueue {
   final Map<String, int> counts;
 
   /// Waiting on the reviewer: sent, or being reviewed. Changes asked for wait on the developer.
-  int get waiting => (counts['submitted'] ?? 0) + (counts['in_review'] ?? 0);
-  int get reports => counts['reports'] ?? 0;
-  int get abuse => counts['abuse'] ?? 0;
+  core.MarketCounts get _totals => core.marketCounts(jsonEncode(counts));
+  int get waiting => _totals.waiting;
+  int get reports => _totals.reports;
+  int get abuse => _totals.abuse;
 
-  factory ReviewQueue.fromJson(Map j) => ReviewQueue(
-        open: [for (final r in _maps(j['open'])) ReviewRow.fromJson(r)],
-        recent: [for (final r in _maps(j['recent'])) ReviewRow.fromJson(r)],
-        counts: {for (final e in (j['counts'] is Map ? j['counts'] as Map : const {}).entries) if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt()},
+  factory ReviewQueue.fromJson(Map j) => ReviewQueue.fromCore(_model(core.MarketModel.queue, j)!);
+
+  factory ReviewQueue.fromCore(Map j) => ReviewQueue(
+        open: [for (final r in _rows(j['open'])) ReviewRow.fromCore(r)],
+        recent: [for (final r in _rows(j['recent'])) ReviewRow.fromCore(r)],
+        counts: (j['counts'] as Map).cast<String, int>(),
       );
 
   Map<String, Object?> toJson() => {'open': [for (final r in open) r.toJson()], 'recent': [for (final r in recent) r.toJson()], 'counts': counts};
@@ -428,7 +457,12 @@ class PreviousVersion {
   /// Base64 of its canonical bytes.
   final String package;
 
-  static PreviousVersion? fromJson(Object? j) => j is Map && j['version'] is String && j['sha256'] is String && j['package'] is String ? PreviousVersion(version: j['version'] as String, sha256: j['sha256'] as String, package: j['package'] as String) : null;
+  static PreviousVersion? fromJson(Object? j) => fromCore(_model(core.MarketModel.previous, j));
+
+  static PreviousVersion? fromCore(Map? j) => j == null ? null : PreviousVersion(
+    version: j['version'] as String, sha256: j['sha256'] as String, package: j['package'] as String,
+  );
+
   Map<String, Object?> toJson() => {'version': version, 'sha256': sha256, 'package': package};
 }
 
@@ -442,10 +476,12 @@ class AskedBefore {
   final String status;
 
   /// Null where [j] isn't one: it must carry the earlier package at least.
-  static AskedBefore? fromJson(Object? j) {
-    if (j is! Map || j['package'] is! String) return null;
-    return AskedBefore(sid: _text(j['sid']), version: _text(j['version']), sha256: _text(j['sha256']), package: j['package'] as String, note: _text(j['note']), status: _text(j['status'], 'changes_requested'));
-  }
+  static AskedBefore? fromJson(Object? j) => fromCore(_model(core.MarketModel.asked, j));
+
+  static AskedBefore? fromCore(Map? j) => j == null ? null : AskedBefore(
+    sid: j['sid'] as String, version: j['version'] as String, sha256: j['sha256'] as String,
+    package: j['package'] as String, note: j['note'] as String, status: j['status'] as String,
+  );
 
   Map<String, Object?> toJson() => {'sid': sid, 'version': version, 'sha256': sha256, 'package': package, 'note': note, 'status': status};
 }
@@ -459,7 +495,9 @@ class DeveloperView {
   final bool blocked;
   final int plugins, submissions, firstAt;
 
-  factory DeveloperView.fromJson(Map j) => DeveloperView(id: _text(j['id']), username: _maybe(j['username']), blocked: j['blocked'] == true, plugins: _int(j['plugins']), submissions: _int(j['submissions']), firstAt: _int(j['firstAt']));
+  factory DeveloperView.fromJson(Map j) => DeveloperView.fromCore(_model(core.MarketModel.developer, j)!);
+
+  factory DeveloperView.fromCore(Map j) => DeveloperView(id: j['id'] as String, username: j['username'] as String?, blocked: j['blocked'] as bool, plugins: j['plugins'] as int, submissions: j['submissions'] as int, firstAt: j['firstAt'] as int);
   Map<String, Object?> toJson() => {'id': id, 'username': username, 'blocked': blocked, 'plugins': plugins, 'submissions': submissions, 'firstAt': firstAt};
 }
 
@@ -476,13 +514,15 @@ class ReviewItem {
   final List<SubmissionView> history;
   final DeveloperView developer;
 
-  factory ReviewItem.fromJson(Map j) => ReviewItem(
-        submission: ReviewRow.fromJson(j['submission'] is Map ? j['submission'] as Map : const {}),
-        package: _text(j['package']),
-        previous: PreviousVersion.fromJson(j['previous']),
-        asked: AskedBefore.fromJson(j['asked']),
-        history: [for (final s in _maps(j['history'])) SubmissionView.fromJson(s)],
-        developer: DeveloperView.fromJson(j['developer'] is Map ? j['developer'] as Map : const {}),
+  factory ReviewItem.fromJson(Map j) => ReviewItem.fromCore(_model(core.MarketModel.item, j)!);
+
+  factory ReviewItem.fromCore(Map j) => ReviewItem(
+        submission: ReviewRow.fromCore(j['submission'] as Map),
+        package: j['package'] as String,
+        previous: PreviousVersion.fromCore(j['previous'] as Map?),
+        asked: AskedBefore.fromCore(j['asked'] as Map?),
+        history: [for (final s in _rows(j['history'])) SubmissionView.fromCore(s)],
+        developer: DeveloperView.fromCore(j['developer'] as Map),
       );
 
   Map<String, Object?> toJson() => {'submission': submission.toJson(), 'package': package, 'previous': previous?.toJson(), 'asked': asked?.toJson(), 'history': [for (final h in history) h.toJson()], 'developer': developer.toJson()};
@@ -519,7 +559,9 @@ class ReportView {
   final bool done;
   final int? doneAt;
 
-  factory ReportView.fromJson(Map j) => ReportView(rid: _text(j['rid']), plugin: _text(j['plugin']), version: _text(j['version']), reason: _text(j['reason'], 'other'), text: _text(j['text']), username: _maybe(j['username']), verified: j['verified'] == true, at: _int(j['at']), done: j['done'] == true, doneAt: _maybeInt(j['doneAt']));
+  factory ReportView.fromJson(Map j) => ReportView.fromCore(_model(core.MarketModel.report, j)!);
+
+  factory ReportView.fromCore(Map j) => ReportView(rid: j['rid'] as String, plugin: j['plugin'] as String, version: j['version'] as String, reason: j['reason'] as String, text: j['text'] as String, username: j['username'] as String?, verified: j['verified'] as bool, at: j['at'] as int, done: j['done'] as bool, doneAt: j['doneAt'] as int?);
   Map<String, Object?> toJson() => {'rid': rid, 'plugin': plugin, 'version': version, 'reason': reason, 'text': text, 'username': username, 'verified': verified, 'at': at, 'done': done, 'doneAt': doneAt};
 
   /// The reason in the words the report sheet offered.
@@ -537,8 +579,11 @@ class SealedReportRow {
   final int? doneAt;
 
   static SealedReportRow? fromJson(Map j) {
-    final rid = j['rid'], sealed = j['sealed'], at = j['at'];
-    if (rid is! String || sealed is! String || at is! int) return null;
-    return SealedReportRow(rid: rid, sealed: sealed, at: at, done: j['done'] == true, doneAt: j['doneAt'] is int ? j['doneAt'] as int : null);
+    final row = _model(core.MarketModel.sealedReport, j);
+    return row == null ? null : SealedReportRow.fromCore(row);
   }
+
+  factory SealedReportRow.fromCore(Map j) => SealedReportRow(
+    rid: j['rid'] as String, sealed: j['sealed'] as String, at: j['at'] as int, done: j['done'] as bool, doneAt: j['doneAt'] as int?,
+  );
 }

@@ -73,6 +73,12 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
   final b = browser ?? Browser.instance;
   final unfit = b.unfit;
   if (unfit != null) return runApp(WebNotice(words: unfit));
+  try {
+    await core.open();
+  } catch (error) {
+    debugPrint('Uplink\'s core did not open: $error (node native/core/web/build.mjs web builds it)');
+    return runApp(WebNotice(words: 'Part of Uplink didn\'t load.', more: 'Check your connection, then try again.', action: 'Try again', onAction: () async => b.reload()));
+  }
   final hold = await b.holdTab(onAsked: letGo, onTaken: _taken);
   if (hold == null) {
     // Open in another tab already: said, with the way to have it here instead.
@@ -81,7 +87,13 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
       more: 'It runs in one tab at a time, so each message arrives once.',
       action: 'Use it here',
       onAction: () async {
-        await b.takeTab(onAsked: letGo, onTaken: _taken);
+        try {
+          await b.takeTab(onAsked: letGo, onTaken: _taken);
+        } on StateError {
+          // The browser refused even the final request. Keep the notice
+          // and leave the store unopened so only its current owner writes.
+          return;
+        }
         await _start(b, startServices);
       },
     ));
@@ -175,7 +187,6 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
   // The stylesheets wait on nothing the browser keeps: asked for now, and waited for beside the person's choices, where
   // what went wrong with them is said.
   final accentsReady = AccentSheets.load()..ignore();
-  final coreReady = core.open()..ignore();
   final BrowserStore kept;
   try {
     kept = await b.openStore();
@@ -183,18 +194,6 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
     return runApp(const WebNotice(
       words: 'This browser won\'t keep anything for this page.',
       more: 'Uplink keeps who you are and your conversations in the browser. A private window, or a browser set to keep nothing, has nowhere for them.',
-    ));
-  }
-  try {
-    await coreReady;
-  } catch (error) {
-    debugPrint('Uplink\'s core did not open: $error (node native/core/web/build.mjs web builds it)');
-    kept.close();
-    return runApp(WebNotice(
-      words: 'Part of Uplink didn\'t load.',
-      more: 'Check your connection, then try again.',
-      action: 'Try again',
-      onAction: () async => b.reload(),
     ));
   }
   // Kept through a browser running short of space, where it agrees to (each browser decides; a site visited often, or
@@ -307,7 +306,7 @@ void startBrowserServices(
 
 /// How often a page left open asks whether its browser is still on the account's list.
 @visibleForTesting
-Duration removalCheckEvery = const Duration(minutes: 3);
+Duration removalCheckEvery = Duration(milliseconds: core.pageWatchInterval());
 
 /// A browser removed from the account while its tab stays open (a library's computer) stops being the account within
 /// a few minutes, as soon as the page is looked at again, or as the hub's connection comes back, not only when it is
@@ -317,35 +316,23 @@ Duration removalCheckEvery = const Duration(minutes: 3);
 void Function() watchForRemoval(Browser b, {DateTime Function()? now, Net? routes}) {
   final network = routes ?? Net.instance;
   final clock = now ?? DateTime.now;
-  DateTime? last;
-  void ask() {
-    final at = clock();
-    if (last != null && at.difference(last!) < const Duration(seconds: 30)) return;
-    last = at;
-    unawaited(Account.instance.check());
-  }
-
-  final every = Timer.periodic(removalCheckEvery, (_) => ask());
-  final stopVisible = b.onVisible(ask);
-  // The hub's connection back up after it went down (not its first: the page asked as it started).
   HubCarrier? hub;
-  var wasUp = false, everUp = false;
-  void stateChanged() {
-    final up = hub?.state.value == CarrierState.up;
-    if (up && !wasUp && everUp) ask();
-    if (up) everUp = true;
-    wasUp = up;
+  core.PageWatch? watch;
+  void check({bool? up, bool changed = false}) {
+    final next = watch = core.pageWatch(previous: watch, now: clock().millisecondsSinceEpoch, up: up, changed: changed);
+    if (next.check) unawaited(Account.instance.check());
   }
 
-  // The routes were set up anew: the hub's route listened to is the one there is now.
+  final every = Timer.periodic(removalCheckEvery, (_) => check());
+  final stopVisible = b.onVisible(check);
+  void stateChanged() => check(up: hub?.state.value == CarrierState.up);
   void netChanged() {
     final now = network.hub;
     if (identical(now, hub)) return;
     hub?.state.removeListener(stateChanged);
     hub = now;
-    wasUp = false;
     now?.state.addListener(stateChanged);
-    stateChanged();
+    check(up: hub?.state.value == CarrierState.up, changed: true);
   }
 
   network.addListener(netChanged);

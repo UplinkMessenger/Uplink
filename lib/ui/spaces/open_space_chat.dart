@@ -1,5 +1,5 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -37,15 +37,17 @@ class FloorBubbles extends ChangeNotifier {
   final DateTime Function() _now;
 
   /// How long a bubble stays, how long its fading out takes, and how many one stack holds.
-  static const life = Duration(seconds: 10), fade = Duration(milliseconds: 1800);
-  static const most = 4;
+  static final _limits = core.floorChatLimits();
+  static final life = Duration(milliseconds: _limits.life), fade = Duration(milliseconds: _limits.fade);
+  static int get most => _limits.most;
 
   /// How faint a bubble is at its faintest for distance: still there to be noticed, never gone.
-  static const faintest = 0.08;
+  static double get faintest => _limits.faintest;
 
   HangoutRoom? _room;
-  final Set<String> _seen = {};
-  final List<FloorBubble> _all = [];
+  core.FloorChatState _state = (seen: const [], lines: const [], added: false);
+  List<String> get _groups => [for (final g in floor.groups) g.id];
+
   Timer? _tick;
 
   /// Follows [room]'s chat (null: none yet). What is in it already is not shown: only what is said from now.
@@ -54,90 +56,58 @@ class FloorBubbles extends ChangeNotifier {
     _room?.removeListener(_heard);
     _room = room;
     // Another chat's bubbles go with it.
-    _all.clear();
-    _seen
-      ..clear()
-      ..addAll([for (final m in room?.messages ?? const <HangoutMessage>[]) m.id]);
+    _tick?.cancel();
+    _tick = null;
+    _state = (seen: [for (final m in room?.messages ?? const <HangoutMessage>[]) m.id], lines: const [], added: false);
     room?.addListener(_heard);
   }
 
   /// What a message with no words says in a bubble.
-  static String wordsOf(HangoutMessage m) {
-    final words = m.text.trim();
-    if (words.isNotEmpty) return words;
-    if (m.sticker != null) return 'Sticker';
-    if (m.voice) return 'Voice message';
-    return m.files.isEmpty ? '' : (m.files.length == 1 ? 'Sent a file' : 'Sent ${m.files.length} files');
-  }
+  static String wordsOf(HangoutMessage m) => core.floorChatWords(text: m.text, sticker: m.sticker != null, voice: m.voice, files: m.files.length);
 
   void _heard() {
     final room = _room;
     if (room == null) return;
-    var added = false;
+    final now = _now().millisecondsSinceEpoch;
+    final old = _state.seen.toSet();
+    final incoming = <core.FloorChatLine>[];
     for (final m in room.messages) {
-      if (!_seen.add(m.id)) continue;
-      final words = wordsOf(m);
-      if (words.isEmpty) continue;
+      if (old.contains(m.id)) continue;
       final from = m.from == room.me ? OpenSpace.meId : m.from;
-      _all.add(FloorBubble(id: m.id, from: from, name: m.name, text: words, shown: _now(), group: floor.groupOf(from)));
-      added = true;
+      incoming.add((id: m.id, from: from, name: m.name, text: wordsOf(m), shown: now, group: floor.groupOf(from)));
     }
-    if (!added) return;
-    _trim();
-    _tick ??= Timer.periodic(const Duration(milliseconds: 200), (_) => _age());
+    if (incoming.isEmpty) return;
+    _state = core.floorChatUpdate(seen: _state.seen, lines: _state.lines, incoming: incoming, groups: _groups, now: now, age: false);
+    if (!_state.added) return;
+    _tick ??= Timer.periodic(Duration(milliseconds: _limits.tick), (_) => _age());
     notifyListeners();
   }
 
-  /// Each stack keeps its newest [most]; a bubble whose group has gone moves to the side.
-  void _trim() {
-    final live = {for (final g in floor.groups) g.id};
-    final counts = <String?, int>{};
-    for (var i = _all.length - 1; i >= 0; i--) {
-      final b = _all[i];
-      final stack = b.group != null && live.contains(b.group) ? b.group : null;
-      final n = counts[stack] = (counts[stack] ?? 0) + 1;
-      if (n > most) _all.removeAt(i);
-    }
-  }
-
   void _age() {
-    final now = _now();
-    _all.removeWhere((b) => now.difference(b.shown) >= life);
-    if (_all.isEmpty) {
+    _state = core.floorChatUpdate(seen: _state.seen, lines: _state.lines, incoming: const [], groups: _groups, now: _now().millisecondsSinceEpoch, age: true);
+    if (_state.lines.isEmpty) {
       _tick?.cancel();
       _tick = null;
     }
     notifyListeners();
   }
 
-  /// The bubbles at the side of the view, oldest first: from people in no group (or whose group has gone).
-  List<FloorBubble> get side {
-    final live = {for (final g in floor.groups) g.id};
-    return [for (final b in _all) if (b.group == null || !live.contains(b.group)) b];
-  }
+  List<FloorBubble> _stack(String? id) => [
+    for (final line in core.floorChatStack(lines: _state.lines, groups: _groups, over: id))
+      FloorBubble(id: line.id, from: line.from, name: line.name, text: line.text, shown: DateTime.fromMillisecondsSinceEpoch(line.shown), group: line.group),
+  ];
 
-  /// The bubbles over the group [id], oldest first.
-  List<FloorBubble> over(String id) => floor.groups.any((g) => g.id == id) ? [for (final b in _all) if (b.group == id) b] : const [];
+  List<FloorBubble> get side => _stack(null);
+  List<FloorBubble> over(String id) => _stack(id);
 
-  /// How strongly [b] is drawn, 0 to 1: whole while fresh, fading out at the end of its [life], and fainter the less
-  /// of its writer or its group is heard from here.
   double opacityOf(FloorBubble b) {
-    final age = _now().difference(b.shown);
-    final left = life - age;
-    final time = left <= Duration.zero ? 0.0 : (left >= fade ? 1.0 : left.inMilliseconds / fade.inMilliseconds);
-    return time * (faintest + (1 - faintest) * _heardOf(b));
-  }
-
-  double _heardOf(FloorBubble b) {
-    if (b.from == OpenSpace.meId) return 1;
-    final g = b.group == null ? null : floor.groups.where((x) => x.id == b.group).firstOrNull;
-    if (g != null) {
-      // In the group: all of it. Outside: by how far off its edge is.
-      if (floor.groupOf(OpenSpace.meId) == g.id) return 1;
-      return OpenWorld.gain(math.max(0, floor.me.at.to(g.at) - floor.radiusOf(g.id)));
-    }
-    // Someone in no group: as much as they are heard. Someone who has left since: faint.
-    return floor.people.contains(b.from) ? floor.gainOf(b.from) : 0.4;
+    final g = floor.groups.where((x) => x.id == b.group).firstOrNull;
+    return core.floorChatOpacity(
+      age: _now().difference(b.shown).inMilliseconds,
+      selfOrNear: b.from == OpenSpace.meId || g != null && floor.groupOf(OpenSpace.meId) == g.id,
+      groupDistance: g == null ? null : floor.me.at.to(g.at) - floor.radiusOf(g.id),
+      gain: floor.people.contains(b.from) ? floor.gainOf(b.from) : null,
+    );
   }
 
   @override

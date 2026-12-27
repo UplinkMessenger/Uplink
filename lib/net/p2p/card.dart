@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_core/uplink_core.dart' as rust;
 import '../hub_carrier.dart' show NetSigner;
 import 'node.dart' show isNodeId;
@@ -27,18 +26,11 @@ class DeviceCard {
   const DeviceCard._({required this.account, required this.key, required this.device, required this.nodeId, required this.made, required this.until, required this.signature});
 
   static const version = 1;
-
-  /// How long a card is good for, and how long before it runs out a device makes itself a new one.
-  static const goodFor = Duration(days: 30);
-  static const renewWith = Duration(days: 7);
-
-  /// How far ahead of this device's clock a card's making may be: another device's clock is never quite this one's.
-  static const ahead = Duration(days: 1);
-
-  /// The most fields a card may have: what a newer build adds is passed over, but not without end.
-  static const mostFields = 16;
-
-  static final _name = RegExp(r'^[0-9a-f]{32}$');
+  static final _rules = rust.directRules();
+  static final goodFor = Duration(milliseconds: _rules.cardMs);
+  static final renewWith = Duration(milliseconds: _rules.renewMs);
+  static final ahead = Duration(milliseconds: _rules.aheadMs);
+  static final mostFields = _rules.fields;
 
   /// The account's name: NetCrypto.idOf its key, 32 hex digits.
   final String account;
@@ -64,7 +56,7 @@ class DeviceCard {
       rust.deviceCardWords(account: account, device: device, node: nodeId, made: made, until: until)!;
 
   static Future<DeviceCard> make(NetSigner signer, {required String device, required String nodeId, required DateTime now}) async {
-    if (!_name.hasMatch(device)) throw ArgumentError('a device is named by 32 hex digits');
+    if (!rust.directDevice(device)) throw ArgumentError('a device is named by 32 hex digits');
     if (!isNodeId(nodeId)) throw ArgumentError('a node id is 64 hex digits');
     final made = now.millisecondsSinceEpoch, until = made + goodFor.inMilliseconds;
     final account = signer.id;
@@ -84,7 +76,8 @@ class DeviceCard {
     return card;
   }
 
-  Map<String, dynamic> toJson() => {'v': version, 'a': account, 'k': base64Encode(key), 'd': device, 'n': nodeId, 't': made, 'x': until, 's': base64Encode(signature)};
+  rust.DirectCard get _value => (account: account, key: key, device: device, node: nodeId, made: made, until: until, signature: signature);
+  Map<String, dynamic> toJson() => jsonDecode(rust.directCardText(_value)) as Map<String, dynamic>;
 
   /// The card [j] is, checked whole, or null: it comes from someone else's device. Every field is of its kind and its
   /// length, the name is the key's, the times are a card's (made before it runs out, good for no longer than
@@ -94,34 +87,23 @@ class DeviceCard {
   /// can make (P2p's kept cards): everything is checked again but the signature, which is arithmetic of some
   /// milliseconds that would otherwise be done for every card held at every start.
   static DeviceCard? fromJson(Object? j, {required int now, bool known = false}) {
-    if (j is! Map || j.length > mostFields) return null;
     try {
-      final raw = rust.deviceCardRead(raw: jsonEncode(j), now: now, known: known);
-      if (raw == null) return null;
-      final v = jsonDecode(raw) as Map;
-      return DeviceCard._(
-        account: v['a'] as String,
-        key: base64Decode(v['k'] as String),
-        device: v['d'] as String,
-        nodeId: v['n'] as String,
-        made: v['t'] as int,
-        until: v['x'] as int,
-        signature: base64Decode(v['s'] as String),
-      );
+      final card = rust.directCard(raw: jsonEncode(j), now: now, known: known);
+      if (card == null) return null;
+      return DeviceCard._(account: card.account, key: card.key, device: card.device, nodeId: card.node, made: card.made, until: card.until, signature: card.signature);
     } catch (_) {
       return null;
     }
   }
 
-  bool expired(int now) => until <= now;
+  bool expired(int now) => rust.directCardExpired(until, now);
 
   /// Whether a device holding this card should make itself a new one at [now]: a week or less is left, or its node id
   /// is no longer [nodeId] (or the card is another device's or another account's).
-  bool due(int now, {required String nodeId, String? device, String? account}) =>
-      nodeId != this.nodeId || (device != null && device != this.device) || (account != null && account != this.account) || until - now <= renewWith.inMilliseconds;
+  bool due(int now, {required String nodeId, String? device, String? account}) => rust.directCardDue(card: _value, now: now, node: nodeId, device: device, account: account);
 
   /// A short name for this very card: which card a friend was told is kept by it.
-  String get tag => NetCrypto.hex(NetCrypto.sha256(signature).sublist(0, 8));
+  String get tag => rust.directCardTag(signature);
 
   @override
   bool operator ==(Object other) =>

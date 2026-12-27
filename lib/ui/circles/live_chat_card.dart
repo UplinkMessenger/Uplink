@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -42,23 +43,15 @@ class LiveChats extends StatefulWidget {
 class _LiveChatsState extends State<LiveChats> {
   String? _chosen;
 
-  int priority(LiveChat c) {
-    final g = c.featured;
-    if (g != null && g.mine && g.ready) return 5;
-    if (c.mentioned) return 4;
-    if (c.voice.isNotEmpty) return 3;
-    if (c.active) return 2;
-    return 1;
-  }
-
   /// Whether nothing in [room] could make it a live chat, told without reading who may do what there: nobody in its
   /// call, nothing written lately and no gathering asked for ([LiveChat.active], [LiveChat.featured]). Nearly every
   /// space, each time anything is said anywhere.
   static bool _quiet(Voice voice, HangoutRoom room, int now) {
     final last = room.messages.lastOrNull, c = room.channel;
-    return (last == null || last.at <= now - LiveChat.recent.inMilliseconds) &&
-        (!c.hasVoice || (voice.session?.channel.room != c.room && voice.inChannel(c).isEmpty)) &&
-        room.gatheringPolls(now).isEmpty;
+    return core.liveQuiet(
+      now: now, last: last?.at, voice: c.hasVoice, joined: voice.session?.channel.room == c.room,
+      occupied: c.hasVoice && voice.inChannel(c).isNotEmpty, gatherings: room.gatheringPolls(now).isNotEmpty,
+    );
   }
 
   @override
@@ -78,29 +71,31 @@ class _LiveChatsState extends State<LiveChats> {
           if (room == null || room.channel.circle != circle.seed) continue;
           if (target == null && _quiet(voice, room, now)) continue;
           final chat = LiveChat.read(room, now: now);
-          if (chat == null) continue;
-          if (target == null && (chat.snoozed || !chat.connected || (!chat.active && chat.featured == null))) continue;
-          chats.add(chat);
+          if (chat != null) chats.add(chat);
         }
       }
-      if (chats.isEmpty) return const SizedBox.shrink();
-      chats.sort((a, b) {
-        final rank = priority(b).compareTo(priority(a));
-        if (rank != 0) return rank;
-        final count = b.voice.length.compareTo(a.voice.length);
-        return count != 0 ? count : b.latest.compareTo(a.latest);
-      });
-      final index = math.max(0, chats.indexWhere((c) => c.channel.seed == _chosen));
-      final chat = chats[index];
+      final selection = core.liveSelect(
+        sheet: target != null, chosen: _chosen,
+        cards: [
+          for (final c in chats) (
+            seed: c.channel.seed, latest: c.latest, voices: c.voice.length, active: c.active,
+            mentioned: c.mentioned, connected: c.connected, snoozed: target == null && c.snoozed,
+            ready: c.featured?.ready, mine: c.featured?.mine ?? false,
+          ),
+        ],
+      );
+      if (selection == null) return const SizedBox.shrink();
+      final chat = chats[selection.current];
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: context.tokens.space(3), vertical: context.tokens.space(2)),
         child: LiveChatCard(
           key: ValueKey('live-${chat.channel.room}'),
           chat: chat,
           inSheet: target != null,
-          next: chats.length < 2
-              ? null
-              : (index: index + 1, count: chats.length, go: () => setState(() => _chosen = chats[(index + 1) % chats.length].channel.seed)),
+          next: switch (selection.next) {
+            final i? => (index: selection.index + 1, count: selection.order.length, go: () => setState(() => _chosen = chats[i].channel.seed)),
+            null => null,
+          },
         ),
       );
     },
@@ -189,16 +184,18 @@ class _LiveChatCardState extends State<LiveChatCard> {
     }
   }
 
+  core.LiveJoin _joinState(LiveChat chat) {
+    final voice = Voice.instance, g = chat.featured;
+    return core.liveJoin(
+      supported: Sms.callsHere, voice: chat.channel.hasVoice, busy: voice.session != null || voice.joining != null,
+      call: chat.voice.isNotEmpty, connected: chat.connected, mine: g?.mine ?? false, ready: g?.ready ?? false,
+    );
+  }
+
   Future<void> _join() async {
     final chat = widget.chat.refresh();
     final voice = Voice.instance;
-    if (chat == null ||
-        !chat.connected ||
-        voice.session != null ||
-        voice.joining != null ||
-        (chat.voice.isEmpty && !(chat.featured?.ready ?? false))) {
-      return;
-    }
+    if (chat == null || !_joinState(chat).enter) return;
     try {
       await voice.join(chat.channel);
       if (mounted && voice.session?.channel.room == chat.channel.room) _open();
@@ -237,13 +234,7 @@ class _LiveChatCardState extends State<LiveChatCard> {
     final c = widget.chat;
     final g = c.featured;
     if (widget.inSheet && g == null && !c.mayInvite) return const SizedBox.shrink();
-    final call = c.voice.isNotEmpty;
-    final canJoin =
-        c.channel.hasVoice &&
-        Sms.callsHere &&
-        Voice.instance.session == null &&
-        Voice.instance.joining == null &&
-        (call || (g != null && g.mine && g.ready));
+    final canJoin = _joinState(c).show;
     final messages = c.excerpts;
     final planning = _planning && g == null;
     final reviewing = _inviting && !planning;
@@ -865,15 +856,12 @@ String _standing(LiveChat chat, GatheringState g) {
 Widget? _comingOrNot(LiveChat chat, GatheringState g) => g.ended || !chat.connected || !chat.room.mayComment ? null : _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
   final latest = chat.refresh();
   final state = latest?.gathering(g.message);
-  if (latest == null ||
-      !latest.connected ||
-      state == null ||
-      state.ended ||
-      state.mine != g.mine ||
-      !chat.room.messages.any((m) => m.id == g.message.id)) {
-    return;
-  }
-  chat.room.vote(g.message, g.mine ? const [] : const [0]);
+  if (latest == null || state == null) return;
+  final ballot = core.liveVote(
+    connected: latest.connected, ended: state.ended, mine: state.mine, reviewed: g.mine,
+    present: latest.room.messages.any((m) => m.id == g.message.id), comment: latest.room.mayComment,
+  );
+  if (ballot != null) latest.room.vote(g.message, ballot);
 });
 
 class _Headcount extends StatelessWidget {

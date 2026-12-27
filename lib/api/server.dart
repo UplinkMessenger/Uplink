@@ -18,7 +18,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
-import '../agents/agents.dart' show AgentsManager, LocalAgentRecord;
+import '../agents/agents.dart' show AgentsManager;
 import '../app_state.dart';
 import 'api.dart';
 import '../store_build.dart';
@@ -67,32 +67,29 @@ class ApiServer {
 
   /// Serving as the person's choices say: started, stopped, or started again where the port or Wi-Fi changed.
   Future<void> apply(AppState app) async {
-    final want = on(app) || agentsOn(app);
-    final bindLan = on(app) && lan(app);
-    final key = '$bindLan:${port(app)}';
-    if (!want) {
+    final settings = serving(app);
+    final key = settings.binding;
+    if (key == null) {
       await stop();
       return;
     }
     if (_server != null && _servingKey == key) return;
     await stop();
     try {
-      final server = await HttpServer.bind(bindLan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4, port(app), shared: true);
+      final server = await HttpServer.bind(settings.lan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4, settings.port, shared: true);
       _server = server;
       _servingKey = key;
       problem.value = null;
       server.listen((r) => unawaited(_handle(app, r)), onError: (_) {});
-      final list = ['127.0.0.1:${server.port}'];
-      if (bindLan) {
+      final addressesHere = <String>[];
+      if (settings.lan) {
         try {
           for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
-            for (final a in i.addresses) {
-              if (!a.isLoopback) list.add('${a.address}:${server.port}');
-            }
+            addressesHere.addAll(i.addresses.map((a) => a.address));
           }
         } catch (_) {}
       }
-      addresses.value = list;
+      if (identical(server, _server)) addresses.value = core.apiAddresses(port: server.port, lan: settings.lan, addresses: addressesHere);
     } catch (e) {
       addresses.value = null;
       problem.value = 'Couldn\'t serve the API on port ${port(app)}: $e';
@@ -112,51 +109,36 @@ class ApiServer {
   /// to match.
   Future<void> _handle(AppState app, HttpRequest r) async {
     final res = r.response;
-    Future<void> send(int status, Object? body) async {
-      res.statusCode = status;
+    Future<void> send(core.ApiRoute answer) async {
+      res.statusCode = answer.status;
       res.headers.contentType = ContentType.json;
-      res.write(jsonEncode(body));
+      res.write(answer.answer!);
       await res.close();
     }
 
     try {
-      final path = r.uri.path;
-      if (path == '/' || path.isEmpty) {
+      if (core.apiIntro(r.uri.path) case final greeting?) {
         res.headers.contentType = ContentType.text;
-        res.write('Uplink API. GET /api with "Authorization: Bearer <token>" (Settings › API) lists every method.\n');
+        res.write(greeting);
         await res.close();
         return;
       }
-      final auth = r.headers.value(HttpHeaders.authorizationHeader) ?? '';
       final settings = serving(app);
-      final permission = core.apiAccess(
-        auth: auth,
+      final gate = core.apiGate(
+        verb: r.method,
+        auth: r.headers.value(HttpHeaders.authorizationHeader) ?? '',
         token: settings.local ? token(app) : '',
         local: settings.local,
         agents: settings.agents,
         loopback: r.connectionInfo?.remoteAddress.isLoopback ?? false,
       );
-      if (permission == core.ApiAccess.localOnly) {
-        await send(403, {'ok': false, 'error': const ApiError('unauthorized', 'Agent tokens are only accepted over local loopback (127.0.0.1).').toJson()});
-        return;
-      }
-      final LocalAgentRecord? agent = permission == core.ApiAccess.agent ? await AgentsManager.instance.byToken(auth.substring(7).trim()) : null;
-      if (permission != core.ApiAccess.master && agent == null) {
-        await send(401, {
-          'ok': false,
-          'error': const ApiError('unauthorized', 'A valid API token (Settings › API) or delegated agent token (Settings › Agents) is needed.').toJson(),
-        });
-        return;
-      }
-      final text = r.method == 'POST' ? await utf8.decoder.bind(r).join() : '';
-      final result = await Api.instance.route(r.method, Uri.decodeComponent(path), text, via: agent == null ? 'http' : 'agent-http', agent: agent);
-      res.statusCode = result.status;
-      res.headers.contentType = ContentType.json;
-      res.write(result.answer!);
-      await res.close();
+      final agent = gate.bearer == null ? null : await AgentsManager.instance.byToken(gate.bearer!);
+      if (agent == null && gate.refusal != null) return send(gate.refusal!);
+      final text = gate.body ? await utf8.decoder.bind(r).join() : '';
+      await send(await Api.instance.route(r.method, Uri.decodeComponent(r.uri.path), text, via: gate.via, agent: agent));
     } catch (e) {
       try {
-        await send(500, {'ok': false, 'error': ApiError('failed', '$e').toJson()});
+        await send(core.apiAnswer(result: '', code: 'failed', message: '$e'));
       } catch (_) {}
     }
   }

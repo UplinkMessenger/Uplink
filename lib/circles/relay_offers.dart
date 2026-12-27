@@ -1,12 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-import 'package:uplink_crypto/file_seal.dart';
 import '../relay_host/address.dart';
 import '../relay_host/hosting.dart';
-import '../relay_host/limits.dart' as limits;
 import '../relay_host/relay_stats.dart' show HostCircleState;
 import '../relay_host/remote_relay.dart';
 import 'circles.dart';
@@ -37,36 +36,41 @@ class RelayOffers {
       switching.value = room;
       try {
         final circle = circles.all.where((c) => roomHashOf(c) == room).firstOrNull;
-        if (circle == null) return 'You left this circle.';
         final signer = circles.signer?.id;
-        if (enabled) {
-          if (signer == null) return 'Sign in to offer a relay.';
+        var wasOn = host.on;
+        core.CircleOperationPlan next(core.CircleSwitch stage) => core.circleRelaySwitch(stage, (
+          enabled: enabled, present: circle != null, signedIn: signer != null,
+          current: circles.signer?.id == signer && circle != null && circles.bySeed(circle.seed) != null,
+          away: host is SharedWithUplinkRelay && (host as SharedWithUplinkRelay).handedAway,
+          on: host.on, wasOn: wasOn, empty: host.circlesChosen.isEmpty,
+          failed: host.state == HostState.failed, circlesOnly: host.circlesOnly,
+        ));
+        var plan = next(core.CircleSwitch.begin);
+        if (plan.action == core.CircleOperation.prepare) {
           final problem = await host.prepareForCircles();
           if (problem != null) return problem;
-          if (circles.signer?.id != signer || circles.bySeed(circle.seed) == null) return 'This circle is no longer available.';
-          final away = host is SharedWithUplinkRelay && (host as SharedWithUplinkRelay).handedAway;
-          // An explicitly paused group stays paused while its selection is edited.
-          if (!away && ((!host.on && host.circlesChosen.isEmpty) || host.state == HostState.failed)) {
-            final wasOn = host.on;
-            await host.setOn(true);
-            if (host.state == HostState.failed) {
-              final error = host.problem ?? "The relay couldn't start.";
-              if (!wasOn) await host.setOn(false);
-              return error;
-            }
-          }
-          if (circles.signer?.id != signer || circles.bySeed(circle.seed) == null) {
-            await _stopIfUnused(host);
-            return 'This circle is no longer available.';
-          }
-        } else {
-          await host.loadLimits();
+          plan = next(core.CircleSwitch.prepared);
         }
-        host.chooseCircle(room, enabled, name: circle.name);
+        if (plan.action == core.CircleOperation.start) {
+          wasOn = host.on;
+          await host.setOn(true);
+          plan = next(core.CircleSwitch.started);
+        }
+        final error = switch (plan.action) {
+          core.CircleOperation.failed => host.problem ?? "The relay couldn't start.",
+          core.CircleOperation.unavailable => 'This circle is no longer available.',
+          core.CircleOperation.signIn => 'Sign in to offer a relay.',
+          core.CircleOperation.left => 'You left this circle.',
+          _ => null,
+        };
+        if (plan.stop) await host.setOn(false);
+        if (error != null) return error;
+        if (plan.action == core.CircleOperation.load) await host.loadLimits();
+        host.chooseCircle(room, enabled, name: circle!.name);
         try {
           await sync(host);
         } finally {
-          if (!enabled) await _stopIfUnused(host);
+          if (next(core.CircleSwitch.applied).stop) await host.setOn(false);
         }
         return null;
       } catch (_) {
@@ -80,18 +84,13 @@ class RelayOffers {
   }
 
   Future<void> _stopIfUnused(RelayHosting host) async {
-    if (host.circlesChosen.isEmpty && host.on && host.circlesOnly) await host.setOn(false);
+    if (core.circleRelayStop(empty: host.circlesChosen.isEmpty, on: host.on, circlesOnly: host.circlesOnly)) await host.setOn(false);
   }
 
   /// The circle room and all its spaces, including the circle's own file space.
-  static Set<String> roomsOf(Circle c) => {
-    roomHashOf(c),
-    for (final ch in [c.bannerChannel, ...c.channels]) ...[
-      limits.roomHashOf(ch.room),
-      limits.roomHashOf(ch.chatRoom),
-      limits.roomHashOf(FileSeal.filesRoom(ch.seed)),
-    ],
-  };
+  static Set<String> roomsOf(Circle c) => core.circleRelayRooms(c.room, [
+    c.bannerChannel.wire, for (final channel in c.channels) channel.wire,
+  ]).toSet();
 
   /// The relay's name and its address through the official relay it stays linked to, as its offers carry them; null
   /// while it has no name yet (never started) or names no official relay.
@@ -108,8 +107,8 @@ class RelayOffers {
       return null;
     }
     if (name == null) return null;
-    final v = relayCanonical(via);
-    if (v == null || !v.endsWith('/hub')) return null;
+    final v = core.circleRelayHub(via);
+    if (v == null) return null;
     return GhostRelayAddress(relay: name, via: v);
   }
 
@@ -117,14 +116,14 @@ class RelayOffers {
   /// Uplink counted where it is shared with them), and its speeds.
   static CircleRelayLimits limitsFor(ManagedRelay host, String room) {
     final l = host.limits!;
-    final keys = [...host.circlesChosen, if (l.public) 'public'];
-    final disk = l.shareBytes(keys)[room] ?? 0;
+    final disk = core.circleOfferShares(limits: l.record, chosen: host.circlesChosen.toList(), rooms: [room]).single.disk;
     return CircleRelayLimits(disk: disk, up: l.up, down: l.down, directWhenDown: l.directWhenDown);
   }
 
+  static final _timing = core.circleRelayTiming();
   Timer? _every;
   Timer? _soon;
-  bool _includeRemotes = false;
+  core.CircleAlarm? _alarm;
   ManagedRelay? Function()? _here;
   RemoteRelays? _remotes;
   ManagedRelay? _observed;
@@ -143,7 +142,7 @@ class RelayOffers {
     circles.addListener(_membershipChanged);
     circles.relays.addListener(_syncSoon);
     circles.relays.ready.addListener(_syncSoon);
-    _every = Timer.periodic(const Duration(minutes: 10), (_) => _syncSoon());
+    _every = Timer.periodic(Duration(milliseconds: _timing.every), (_) => _syncSoon());
     _syncSoon();
   }
 
@@ -179,18 +178,19 @@ class RelayOffers {
     switching.dispose();
   }
 
-  void _syncSoon() {
-    _includeRemotes = true;
-    _localSoon();
-  }
+  void _syncSoon() => _schedule(true);
+  void _localSoon() => _schedule(false);
 
-  void _localSoon() {
-    _soon ??= Timer(const Duration(seconds: 2), () {
-      _soon = null;
-      final remotes = _includeRemotes;
-      _includeRemotes = false;
-      unawaited(_syncAll(includeRemotes: remotes));
-    });
+  void _schedule(bool remotes) {
+    final alarm = _alarm = core.circleRelayAlarm(_alarm, remotes);
+    if (alarm.delay case final delay?) {
+      _soon = Timer(Duration(milliseconds: delay), () {
+        final remotes = _alarm!.remotes;
+        _alarm = null;
+        _soon = null;
+        unawaited(_syncAll(includeRemotes: remotes));
+      });
+    }
   }
 
   Future<void> _syncAll({required bool includeRemotes}) async {
@@ -216,27 +216,28 @@ class RelayOffers {
     } catch (_) {}
   }
 
-  final Map<ManagedRelay, Future<int>> _busy = {};
-  final Set<ManagedRelay> _again = {};
+  final _busy = <ManagedRelay, _Sweep>{};
 
   /// Puts [host]'s choice into its circles. Answers how many offers and withdrawals were posted.
   Future<int> sync(ManagedRelay host) {
-    final pending = _busy[host];
-    if (pending != null) {
-      _again.add(host);
-      return pending;
+    final job = _busy[host];
+    final plan = core.circleRelaySweep(job?.plan, null);
+    if (plan.action == core.CircleSweep.wait) {
+      job!.plan = plan;
+      return job.reply.future;
     }
-    return _busy[host] = _syncChanges(host);
+    final running = _busy[host] = _Sweep(plan);
+    running.reply.complete(_syncChanges(host, running));
+    return running.reply.future;
   }
 
-  Future<int> _syncChanges(ManagedRelay host) async {
+  Future<int> _syncChanges(ManagedRelay host, _Sweep job) async {
     try {
-      var done = 0;
       do {
-        _again.remove(host);
-        done += await _syncNow(host);
-      } while (_again.contains(host));
-      return done;
+        final posted = await _syncNow(host);
+        job.plan = core.circleRelaySweep(job.plan, posted);
+      } while (job.plan.action == core.CircleSweep.run);
+      return job.plan.total;
     } finally {
       _busy.remove(host);
     }
@@ -261,23 +262,22 @@ class RelayOffers {
     // The grants its circles signed for it, where the relay on this device reads them (stage 4): it shows them to the
     // official relay it stays linked to, which places those circles' Files chunks on it and counts its room in their
     // spaces' limits.
-    final grants = [
-      for (final c in circles.all)
-        if (chosen.contains(roomHashOf(c)))
+    final selected = core.circleHostGrants(
+      chosen: chosen.toList(), relay: a.relay, address: '$a', me: me, paid: host.limits!.storagePay,
+      live: [
+        for (final c in circles.all)
           for (final r in relays.liveOf(c))
-            if (r.relay == a.relay && r.addr == '$a' && (r.host.isEmpty || r.host == me)) r.grant,
-    ];
+            (room: roomHashOf(c), relay: r.relay, address: r.addr, host: r.host, said: jsonEncode(r.grant)),
+      ],
+    );
+    final grants = [for (final text in selected.grants) jsonDecode(text) as Map<String, Object?>];
     // With them, where the host chose to be paid for the storage (docs/payments/circle-storage-pay.md), their keeper card: the
     // official relay pays the Stardust it counts for this relay to whoever it names.
-    final keeper = host.limits!.storagePay && grants.isNotEmpty ? await circles.relays.keeperCard(a.relay, _cards[a.relay]) : null;
-    if (keeper != null) _cards[a.relay] = keeper;
+    final keeper = selected.keeper ? await circles.relays.keeperCard(a.relay, null) : null;
     if (host is RelayHosting) await host.setGrants(grants, keeper: keeper);
     if (host is RemoteRelay) await host.setGrants(grants, keeper: keeper);
     return done;
   }
-
-  /// The keeper cards signed last, by relay.
-  final Map<String, Map<String, Object?>> _cards = {};
 
   /// How the circle [room] stands with [host]: not offered yet, waiting for its owner or an admin, accepted, or
   /// declined.
@@ -286,12 +286,13 @@ class RelayOffers {
     if (a == null) return HostCircleState.chosen;
     final c = circles.all.where((c) => roomHashOf(c) == room).firstOrNull;
     if (c == null) return HostCircleState.chosen;
-    if (circles.relays.endedByModerator(c, a.relay)) return HostCircleState.declined;
-    return switch (circles.relays.statusIn(c, a.relay)) {
-      null || CircleRelayStatus.withdrawn => HostCircleState.chosen,
-      CircleRelayStatus.offered => HostCircleState.waiting,
-      CircleRelayStatus.accepted => HostCircleState.accepted,
-      CircleRelayStatus.declined => HostCircleState.declined,
-    };
+    final state = core.circleHostState(circles.relays.statusIn(c, a.relay), circles.relays.endedByModerator(c, a.relay));
+    return HostCircleState.values.byName(state.name);
   }
+}
+
+class _Sweep {
+  _Sweep(this.plan);
+  core.CircleSweepPlan plan;
+  final reply = Completer<int>();
 }

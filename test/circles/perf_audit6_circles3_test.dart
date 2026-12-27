@@ -41,6 +41,7 @@ import '../support/hub_pair.dart';
 import '../support/list_harness.dart';
 import '../support/relay_net.dart';
 import '../support/space_store.dart';
+import '../support/circle_rooms.dart';
 
 /// What a circle's joins, its list's old versions, its members' names, its banner and its unread counts cost (the sixth
 /// performance audit's second pass, batch "circles3"), and that who may have a circle's key, who is banned and who has
@@ -565,6 +566,7 @@ void main() {
 
   group('circles34: the name a member who is away goes by', () {
     late NetKeys me;
+    late CircleRoomSeat seat;
     setUp(() => me = NetKeys.generate());
     tearDown(() async {
       Voice.instance.clearHangouts();
@@ -573,13 +575,15 @@ void main() {
 
     /// A circle's spaces, one for each list of what was said there.
     Future<(Circle, List<HangoutRoom>)> club(List<List<HangoutMessage>> said) async {
+      Circles.instance.seat = seat = CircleRoomSeat();
       final c = await Circles.instance.join(_plain('5', 'Night Owls', spaces: said.length));
       final rooms = [
         for (final (i, ch) in c.channels.indexed)
-          HangoutRoom(channel: ch, route: _NoRoute(me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore()..keepMessages(ch.chatRoom, said[i])),
+          HangoutRoom(channel: ch, route: _NoRoute(me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore(seat)..keepMessages(ch.chatRoom, said[i])),
       ];
       rooms.forEach(Voice.instance.putHangout);
-      await pumpEventQueue();
+      await Future.wait([for (final room in rooms) room.debugHear(const [])]);
+      await Circles.instance.settled;
       return (c, rooms);
     }
 
@@ -624,10 +628,14 @@ void main() {
         [_said('1', 'ann1', 'Ann', 1)],
         [_said('2', 'ann1', 'Annie', 2)],
       ]);
-      rooms.first.present['ann1'] = const HangoutPerson('ann1', name: 'Anna');
+      await rooms.first.greets(const HangoutPerson('ann1', name: 'Anna'));
+      await Circles.instance.settled;
       expect(named(c, 'ann1'), 'Anna');
-      rooms.first.present.clear();
-      rooms.last.present['ann1'] = const HangoutPerson('ann1', name: 'Anna');
+      await seat.went(rooms.first, 'ann1');
+      await Circles.instance.settled;
+      expect(named(c, 'ann1'), 'Annie');
+      await rooms.last.greets(const HangoutPerson('ann1', name: 'Anna'));
+      await Circles.instance.settled;
       expect(named(c, 'ann1'), 'Anna');
     });
   });

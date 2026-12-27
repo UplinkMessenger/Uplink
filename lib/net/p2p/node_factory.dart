@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as rust;
 import '../../platform_info.dart';
 import 'node.dart';
 import 'node_ffi.dart';
@@ -21,4 +22,4 @@ void letP2pNodeGo(P2pNode node) {
 /// starts): Android's (tool/release/release.mjs), the Mac's (tool/release/release-mac.mjs), Windows' and Linux's (their workflows,
 /// .github/workflows/messaging-{windows,linux}.yml). Not an iPhone's, which carries none yet (ios/), nor a browser's.
 /// Worked out from the platform alone: nothing of the core is looked for or opened to say so.
-bool get p2pCoreHere => PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux;
+bool get p2pCoreHere => rust.nodeOffered(PlatformInfo.operatingSystem);

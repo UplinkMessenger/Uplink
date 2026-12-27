@@ -15,9 +15,6 @@ import '../../voice/channels.dart' show SpaceThreadEntry;
 import '../../voice/voice.dart';
 import 'circle_face.dart';
 
-/// How many of a space's threads its row in the circle's list shows ([CircleSpaceView.listedThreads]).
-const circleThreadsListed = 3;
-
 /// One space of a circle as its list draws it.
 @immutable
 class CircleSpaceView {
@@ -93,8 +90,7 @@ class CircleSpaceView {
   /// Its threads, newest first, each a row under it (GMFB-102, as Discord lists a channel's).
   final List<SpaceThreadEntry> threads;
 
-  /// The few of [threads] drawn under it in the circle's list: the [circleThreadsListed] most lately replied to,
-  /// newest first. The rest stay in the space's chat.
+  /// The threads to draw under the space, newest first. The rest stay in the space's chat.
   List<SpaceThreadEntry> get listedThreads => [for (final i in core.circleThreads([for (final t in threads) t.lastAt])) threads[i]];
 
   /// All of it that comes of what is written in it and of its being read.
@@ -159,7 +155,7 @@ class CircleView {
 
   final Circle circle;
   final bool replaying;
-  bool get loadingSpaces => circle.awaitingManifest || replaying;
+  bool get loadingSpaces => core.circleSpacesLoading(circle.awaitingManifest, replaying);
 
   /// Its spaces in their order.
   final List<CircleSpaceView> spaces;

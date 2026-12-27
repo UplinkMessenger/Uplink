@@ -11,6 +11,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import '../support/circle_records.dart';
+import '../support/recorded_circle.dart';
 
 /// Joins told of in circles, and a circle's link
 /// carried through getting the app and setting it up ("have it prompt them to download the app if it's not downloaded
@@ -73,6 +74,24 @@ void main() {
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
   group('joins told of', () {
+    test('a recorded invite followed by replay and a live join publishes both names and just the new arrival', () async {
+      final circles = Circles.forTest();
+      addTearDown(circles.clear);
+      final c = await circles.join(recordedCircle());
+      final told = <CircleJoin>[];
+      final sub = circles.joined.listen(told.add);
+      addTearDown(sub.cancel);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await circles.heardJoined(c, 'early', 'Early Bird', now - 60000);
+      await circles.heardJoined(c, 'maya', 'Maya', now + 1000);
+      await circles.settled;
+      await pumpEventQueue();
+      expect(told.map((j) => j.id), ['maya']);
+      expect(circles.seenIn(c)['maya'], 'Maya');
+      expect(circles.seenIn(c)['early'], 'Early Bird');
+      expect(circles.systemNotesIn(c).map((n) => n.id), ['early', 'maya']);
+    });
+
     test('one who comes in after this device is told of once; this device\'s own, and the owner\'s, are not', () async {
       final c = await _circle();
       final circles = Circles.forTest(app: AppState());

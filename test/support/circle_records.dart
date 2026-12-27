@@ -190,8 +190,16 @@ extension CirclesByHand on Circles {
       await offerLink(c.link, from: from);
     } else {
       final phone = await (_phones[seat] ??= _phone(seat));
+      // The switchboard waits for both the friend list and the local circle identity.
+      // A fixture with no explicit user is the receiving phone, just as in the app.
+      if (signer == null) signerOverride = phone.signer;
       await settled;
-      phone.given(_friend(from), Envelope(kind: 'voice', body: _invite(c)));
+      // The carrier broadcasts asynchronously. Wait for delivery before putting
+      // the settled turn behind the switchboard's routeCame turn.
+      final sender = _friend(from);
+      final arrived = phone.hub.arrived.firstWhere((packet) => packet.from == sender.id);
+      phone.given(sender, Envelope(kind: 'voice', body: _invite(c)));
+      await arrived;
     }
     await settled;
     return inviteFor(c.seed);
@@ -205,7 +213,9 @@ extension CirclesByHand on Circles {
   static Future<VouchPort> _phone(AppCore seat) async {
     final phone = VouchPort(VouchWorld(), 'me', core: seat);
     phone.list = jsonEncode([for (final name in _friends) Buddy(username: name.toLowerCase().replaceAll(' ', ''), name: name, id: _friend(name).id, key: base64Encode(_friend(name).public), state: 'yes', at: 1).toJson()]);
-    await phone.open().start();
+    // The packet enters through the carrier below. Load its address book
+    // without opening a connection or starting a second phone session.
+    await seat.running.peopleBegin((id: phone.id, key: phone.key), phone.list);
     return phone;
   }
 

@@ -3,6 +3,7 @@
 /// name saying which circle someone speaks from; the blend's part of a space's settings; and taking an invite up.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -183,16 +184,10 @@ void showBlendAdd(BuildContext context, VoiceChannel channel, {Circles? circles}
 /// How many of a blend's people are here now from each of its circles, by the circle's place in the blend: those in
 /// the room as their greetings say, and this device.
 Map<String, int> blendHereByCircle(HangoutRoom room) {
-  final out = <String, int>{};
-  void count(BlendTag? tag) {
-    if (tag != null) out[tag.id] = (out[tag.id] ?? 0) + 1;
-  }
-
-  count(room.tag);
-  for (final p in room.present.values) {
-    count(p.circle ?? room.blendTags[p.id]);
-  }
-  return out;
+  final counts = core.blendCounts(room.tag?.id, [
+    for (final p in room.present.values) (id: p.id, current: p.circle?.id, known: room.blendTags[p.id]?.id, mine: false),
+  ]);
+  return {for (final entry in counts) entry.id: entry.count};
 }
 
 /// A blend's people by the circle each is in it from: the host's first, then the others as the blend's list has them,
@@ -202,20 +197,13 @@ List<({BlendTag? tag, List<String> ids})> blendPeopleByCircle(HangoutRoom room, 
   final blends = (circles ?? Circles.instance).blends;
   final seed = room.channel.seed;
   final my = room.tag;
-  final by = <String, List<String>>{};
-  final unknown = <String>[];
-  for (final id in ids) {
-    final tag = id == room.me ? my : (room.present[id]?.circle ?? room.blendTags[id] ?? (mine.contains(id) ? my : null));
-    tag == null ? unknown.add(id) : by.putIfAbsent(tag.id, () => []).add(id);
-  }
   final members = blends.membersOf(seed);
-  return [
-    for (final m in members)
-      if (by.remove(m.id) case final l?) (tag: m.tag, ids: l),
-    // Said by someone, but not in the list this device holds: as they said it.
-    for (final e in by.entries) (tag: [my, ...room.blendTags.values, for (final p in room.present.values) p.circle].whereType<BlendTag>().where((t) => t.id == e.key).firstOrNull ?? BlendTag(id: e.key, name: 'Circle'.t), ids: e.value),
-    if (unknown.isNotEmpty) (tag: null, ids: unknown),
-  ];
+  final groups = core.blendPeople(me: room.me, own: my?.id, members: [for (final m in members) m.id], people: [
+    for (final id in ids) (id: id, current: room.present[id]?.circle?.id, known: room.blendTags[id]?.id, mine: mine.contains(id)),
+  ]);
+  final tags = [for (final m in members) m.tag, ?my, ...room.blendTags.values, for (final p in room.present.values) ?p.circle];
+  BlendTag? tag(String? id) => id == null ? null : tags.where((t) => t.id == id).firstOrNull ?? BlendTag(id: id, name: 'Circle'.t);
+  return [for (final g in groups) (tag: tag(g.tag), ids: g.ids)];
 }
 
 /// The heading over one circle's people in a blend's members list: the circle's tag and how many.
@@ -261,12 +249,9 @@ class BlendStrip extends StatelessWidget {
 
   /// Whether there is anything for it to say of [channel]: where not, it takes no room.
   static bool shownFor(VoiceChannel channel, {Circles? circles}) {
-    if (!channel.blend) return false;
     final cs = circles ?? Circles.instance;
-    final blends = cs.blends;
-    if (blends.blended(channel.seed)) return true;
-    final h = blends.hostOf(channel.seed);
-    return h != null && cs.can(h.circle, CirclePerm.spaces);
+    final blends = cs.blends, h = cs.blends.hostOf(channel.seed);
+    return core.blendStripVisible(blend: channel.blend, shared: blends.blended(channel.seed), manage: h != null && cs.can(h.circle, CirclePerm.spaces));
   }
 
   @override
@@ -297,7 +282,7 @@ class BlendStrip extends StatelessWidget {
           // drop down menu with the rest of the chats its blended with. Ideally the first option in the options shown is
           // the server you are on").
           final mine = blends.tagFor(channel)?.id;
-          final ordered = [...members.where((m) => m.id == mine), ...members.where((m) => m.id != mine)];
+          final ordered = [for (final i in core.blendStripOrder([for (final m in members) m.id], mine)) members[i]];
           final shown = ordered.take(2).toList();
           final rest = ordered.skip(2).toList();
           says = '${'Blend chat with:'.t} ${ordered.map((m) => m.name).join(', ')}';
@@ -791,7 +776,7 @@ class _JoinBlendSectionState extends State<JoinBlendSection> {
   Future<void> _join(BlendInvite inv) async {
     setState(() => _busy = true);
     final c = Circles.instance.bySeed(widget.circle.seed) ?? widget.circle;
-    final ok = await Circles.instance.blends.accept(c, inv, section: widget.section?.trim().isEmpty ?? true ? null : widget.section!.trim());
+    final ok = await Circles.instance.blends.accept(c, inv, section: core.spaceNonempty(widget.section ?? ''));
     if (!mounted) return;
     setState(() => _busy = false);
     if (!ok) return toast(context, 'Couldn\'t add the blend', tone: GlacierToastTone.danger);

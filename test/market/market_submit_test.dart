@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/app_version.dart' show appVersion;
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_files.dart';
@@ -175,6 +176,20 @@ void main() {
       }
     });
   }
+
+  test('native submission previews preserve the checked declaration and canonical bytes', () {
+    for (final id in ['vault', 'drop', 'sharelocation']) {
+      final bytes = coreBytes(id);
+      final checked = parsePack(bytes, appVersion: appVersion, submission: true);
+      expect(checked.ok, isTrue, reason: id);
+      final pack = checked.pack!;
+      expect(pack.core?.name, id);
+      expect(pack.permissions, isEmpty);
+      expect(pack.json['permissions'], ['core.$id']);
+      expect(canonicalBytes(pack.json), bytes);
+    }
+    expect(relay.asked, isEmpty);
+  });
 
   for (final id in ['vault', 'drop', 'sharelocation']) {
   testWidgets('$id submission retains the exact canonical bytes for the matching account', (tester) async {
@@ -408,6 +423,15 @@ void main() {
     // Typed on, nothing more is asked: the answer holds until the bytes or the version change something it said.
     await type(tester, 'market-submit-description', 'Bills in a tab, the amount on the row.');
     expect(relay.store.checks, 2);
+  });
+
+  test('the submission form names a missing icon before contacting the Marketplace', () {
+    final source = billsJson()..remove('icon');
+    final file = packFile(source);
+    expect(parsePack(file, appVersion: appVersion).ok, isTrue, reason: 'a development copy can omit the icon');
+    final check = parsePack(file, appVersion: appVersion, submission: true);
+    expect(check.errors.map(submissionIssue), contains('Icon: is needed.'));
+    expect(relay.asked, isEmpty);
   });
 
   testWidgets('a plugin with no icon: the form says so, and its icon, category and colour are what is sent', (tester) async {

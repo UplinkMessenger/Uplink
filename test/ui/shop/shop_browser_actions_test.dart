@@ -33,7 +33,7 @@ class _Ledger extends StardustV2 {
     if (error case final failure?) throw failure;
     if (!settles) return const StardustSpent(done: false);
     final me = Me.instance;
-    me.hear({'dir': 'souls', 'n': me.souls - price, 'owned': [...me.owned, item]});
+    await me.hear({'dir': 'souls', 'n': me.souls - price, 'owned': [...me.owned, item]});
     return const StardustSpent(done: true);
   }
 }
@@ -46,20 +46,25 @@ void main() {
     await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
     ledger = _Ledger();
     StardustV2.instance = ledger;
+    ShopPage.sampleCheckout = ledger.buy;
     me.asking = (what) async => throw StateError('unexpected request: $what');
   });
 
   tearDown(() async {
     StardustV2.instance = original;
     ledger.dispose();
+    ShopPage.sampleOffers = null;
+    ShopPage.sampleCheckout = null;
     me.asking = null;
-    me.forgetOwned();
-    me.seedSouls(0);
+    await me.forgetOwned();
+    await me.seedSouls(0);
     await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
   });
 
-  void balances(int amount, [List<String> owned = const []]) {
-    me.hear({'dir': 'souls', 'n': amount, 'owned': owned});
+  Future<void> balances(int amount, [List<String> owned = const []]) async {
+    await me.hear({'dir': 'souls', 'n': amount, 'owned': owned});
+    expect(me.souls, amount);
+    expect(me.owned, owned);
   }
 
   Future<void> open(WidgetTester t) async {
@@ -81,6 +86,7 @@ void main() {
     final original = CosmeticCatalog.testCatalog;
     addTearDown(() => CosmeticCatalog.testCatalog = original);
     final piece = CosmeticCatalog.find(CosmeticKind.name, 'prism')!;
+    ShopPage.sampleOffers = () => CosmeticCatalog.forSale;
     CosmeticCatalog.testCatalog = const [];
     await open(t);
     const soon = 'New pieces are on their way. Check back soon.';
@@ -99,7 +105,7 @@ void main() {
   });
 
   testWidgets('Saved and Owned have different empty states and the balance opens its own sheet', (t) async {
-    balances(3400);
+    await balances(3400);
     await open(t);
     await press(t, 'filter-saved');
     expect(find.text('Save items with the heart to find them here.'), findsOneWidget);
@@ -113,7 +119,7 @@ void main() {
   });
 
   testWidgets('a shuffle changes each selected slot without buying or wearing anything', (t) async {
-    balances(8000);
+    await balances(8000);
     await open(t);
     Set<String> selection() => t
         .widgetList<Widget>(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('shop-remove-')))
@@ -186,7 +192,7 @@ void main() {
   });
 
   testWidgets('owned Orbit can be worn directly in its preview, with the level-up price checked before confirmation', (t) async {
-    balances(400, ['d:orbit']);
+    await balances(400, ['d:orbit']);
     await open(t);
     await press(t, 'item-d-orbit');
     await tap(t, find.text('Put on').last);
@@ -200,7 +206,7 @@ void main() {
   for (final err in [MeError('Item no longer sold'), const StardustSpendError('declined', 'Payment was declined'), StateError('internal detail')]) {
     testWidgets('a failed checkout preserves funds and reports a safe reason for ${err.runtimeType}', (t) async {
       ledger.error = err;
-      balances(3000);
+      await balances(3000);
       await open(t);
       await press(t, 'action-d-orbit');
       await tap(t, find.text('Buy').last);
@@ -223,9 +229,9 @@ void main() {
 
   for (final failed in [false, true]) {
     testWidgets('a ${failed ? "declined" : "pending"} level upgrade leaves the current level unchanged', (t) async {
-      balances(1000, ['d:orbit']);
+      await balances(1000, ['d:orbit']);
       final piece = CosmeticCatalog.find(CosmeticKind.decoration, 'orbit')!;
-      me.setCosmetics(Cosmetics(decoration: me.wornIdOf(piece)));
+      await me.setCosmetics(Cosmetics(decoration: me.wornIdOf(piece)));
       if (failed) ledger.error = const StardustSpendError('offline', 'Ledger unavailable');
       await open(t);
       await press(t, 'action-d-orbit');
@@ -241,11 +247,11 @@ void main() {
 
   group('while the shop dialog is open', () {
     testWidgets('a piece that is no longer owned cannot be put on in the preview', (t) async {
-      balances(4000, ['d:orbit']);
+      await balances(4000, ['d:orbit']);
       await open(t);
       await press(t, 'item-d-orbit');
       expect(find.text('Put on'), findsWidgets);
-      balances(4000);
+      await balances(4000);
       await settle(t);
       expect(me.owned, isEmpty);
       await tap(t, find.text('Put on').last);
@@ -256,16 +262,16 @@ void main() {
     for (final upgrading in [false, true]) {
       testWidgets('a falling balance stops a pending ${upgrading ? "level-up" : "purchase"} before checkout', (t) async {
         final owned = upgrading ? ['d:orbit'] : <String>[];
-        balances(3000, owned);
+        await balances(3000, owned);
         if (upgrading) {
           final orbit = CosmeticCatalog.find(CosmeticKind.decoration, 'orbit')!;
-          me.setCosmetics(Cosmetics(decoration: me.wornIdOf(orbit)));
+          await me.setCosmetics(Cosmetics(decoration: me.wornIdOf(orbit)));
         }
         await open(t);
         await press(t, 'action-d-orbit');
         final action = find.text(upgrading ? 'Level up' : 'Buy').last;
         expect(action, findsOneWidget);
-        balances(400, owned);
+        await balances(400, owned);
         await settle(t);
         await tap(t, action);
         expect(ledger.attempts, isEmpty);
@@ -276,14 +282,14 @@ void main() {
     }
 
     testWidgets('an upgrade bought elsewhere does not get charged again through its old preview', (t) async {
-      balances(3000, ['d:orbit']);
+      await balances(3000, ['d:orbit']);
       final orbit = CosmeticCatalog.find(CosmeticKind.decoration, 'orbit')!;
-      me.setCosmetics(Cosmetics(decoration: me.wornIdOf(orbit)));
+      await me.setCosmetics(Cosmetics(decoration: me.wornIdOf(orbit)));
       await open(t);
       await press(t, 'item-d-orbit');
       final upgrade = find.text('Level up to 2 for 500 Stardust');
       expect(upgrade, findsOneWidget);
-      balances(2500, ['d:orbit', 'd:orbit-2']);
+      await balances(2500, ['d:orbit', 'd:orbit-2']);
       await settle(t);
       await tap(t, upgrade);
       expect(ledger.attempts, isEmpty);
@@ -293,7 +299,7 @@ void main() {
   });
 
   testWidgets('what is paid is seen to go out of the balance and into the piece, which lights up as it lands', (t) async {
-    balances(9000);
+    await balances(9000);
     ledger.settles = true;
     await open(t);
     final card = _key('d:lotus');
@@ -326,7 +332,7 @@ void main() {
       await t.pump(const Duration(seconds: 1));
       final lotus = CosmeticCatalog.find(CosmeticKind.decoration, 'lotus')!;
       expect(lotus.openTo(me.held), isTrue);
-      wear(me.cosmetics.withKind(lotus.kind, me.wornIdOf(lotus)));
+      await wear(me.cosmetics.withKind(lotus.kind, me.wornIdOf(lotus)));
       await settle(t);
     }
     expect(ledger.attempts, hasLength(2));

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../platform_info.dart';
@@ -43,16 +44,12 @@ class MusicSense {
   }
 
   /// [n] where it is a song playing: not paused, not an advertisement, with a title.
-  static SpotifyNow? songOf(SpotifyNow n) => n.playing && n.title.isNotEmpty && !n.ad ? n : null;
+  static SpotifyNow? songOf(SpotifyNow n) => core.gameSong(playing: n.playing, title: n.title, ad: n.ad) ? n : null;
 
   /// The first music player's song among Windows' media sessions ([list], as spotify.cpp's `players` says them).
   static SpotifyNow? fromSessions(List<Object?> list) {
-    for (final s in list) {
-      if (s is! Map || !isMusicApp(s['app'])) continue;
-      final song = songOf(SpotifyNow.from({...s, 'id': null, 'art': null}));
-      if (song != null) return song;
-    }
-    return null;
+    final text = core.gameSession(jsonEncode(list));
+    return text == null ? null : SpotifyNow.from(jsonDecode(text) as Map);
   }
 
   static bool isMusicApp(Object? id) => id is String && core.gamePlayer(id);

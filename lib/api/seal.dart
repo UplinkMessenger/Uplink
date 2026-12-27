@@ -5,7 +5,6 @@
 library;
 
 import 'dart:typed_data';
-import 'dart:convert';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 class ApiSeal {
@@ -14,7 +13,7 @@ class ApiSeal {
   static const prefix = 'ghostapi1:';
   String get channel => core.apiChannel(_secret);
   /// The v1 interoperability fixture also records the derived key itself.
-  Uint8List get key => core.hkdf(secret: _secret, salt: utf8.encode('ghost-api v1'), info: utf8.encode('seal key'), length: 32);
+  Uint8List get key => core.apiKey(_secret);
   String get token => core.apiRelayToken(_secret);
   static String newSecret() => core.apiNewSecret();
   static Uint8List? secretOf(String connection) => core.apiSecret(connection);

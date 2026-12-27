@@ -29,6 +29,7 @@ import 'package:ghost_messaging/voice/space_facts.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 
+import '../support/circle_widgets.dart';
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
@@ -212,7 +213,7 @@ void _paidTerms() {
       return NetCrypto.verifications - before;
     }
 
-    testWidgets('a member reads a space of it, and the terms\' signature is asked for again only where it is another', (tester) async {
+    testCircleWidgets('a member reads a space of it, and the terms\' signature is asked for again only where it is another', (tester) async {
       ListPhone(const []).install();
       final circle = await paid(terms());
       await circles.join(circle);
@@ -547,7 +548,7 @@ void _standingStill() {
       await f.end();
     });
 
-    testWidgets('where a post costs, the box comes with what one is paid with and goes with the last of it', (tester) async {
+    testCircleWidgets('where a post costs, the box comes with what one is paid with and goes with the last of it', (tester) async {
       final circles = Circles.instance, owner = _keys(51), member = _keys(52), unit = BigInt.from(10).pow(18);
       final priorWallet = Wallet.instance;
       final seat = pumpedCore(), chain = PassChain(now: () => 0)..down = true;

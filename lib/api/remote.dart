@@ -46,9 +46,8 @@ class ApiRemote {
   /// The connection string a client needs, made the first time it is asked for.
   static String connection(AppState app) {
     final c = app.choice('api_secret', '');
-    if (ApiSeal.secretOf(c) != null) return c;
-    final made = ApiSeal.newSecret();
-    app.set('api_secret', made);
+    final made = core.apiConnection(c);
+    if (made != c) app.set('api_secret', made);
     return made;
   }
 

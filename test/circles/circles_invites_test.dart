@@ -16,6 +16,7 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
+import '../support/recorded_circle.dart';
 import '../support/list_harness.dart';
 
 /// A circle offered to this device: a friend's invite, or a circle's link opened from outside the app. It waits with
@@ -45,6 +46,26 @@ void main() {
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
   group('invites wait', () {
+    test('a recorded invite crosses the offline switchboard and names the same friend after a restart', () async {
+      final circle = recordedCircle();
+      final app = AppState();
+      final circles = Circles.forTest(app: app);
+      addTearDown(circles.clear);
+      final invite = await circles.offer(circle, from: 'Maya Chen');
+      expect(circles.all, isEmpty);
+      expect(invite?.circle.manifest.said, circle.manifest.said);
+      expect((invite?.from, invite?.fresh), ('Maya Chen', true));
+      await circles.laterInvite(circle.seed);
+      final again = Circles.forTest(app: app);
+      addTearDown(again.clear);
+      await again.settled;
+      final saved = again.invites.single;
+      expect((saved.from, saved.fresh, saved.later), ('Maya Chen', false, true));
+      final joined = await again.acceptInvite(circle.seed);
+      expect(joined?.manifest.said, circle.manifest.said);
+      expect(again.invites, isEmpty);
+    });
+
     test('a friend\'s invite is not joined until Join; Join joins it and it is answered', () async {
       final c = (await _circle()).circle;
       final app = AppState();

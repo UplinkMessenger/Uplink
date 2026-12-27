@@ -12,7 +12,7 @@ import 'provider.dart';
 /// Direct sign-in requires the provider's registered Uplink client.
 class McpImageAuth {
   final McpImageProvider provider;
-  Uri get callback => Uri.parse('http://127.0.0.1:53943/${provider.name}/callback');
+  Uri get callback => Uri.parse(core.pictureCallbackUrl(provider.service()));
   String get issuer => provider.issuer;
   final _code = Completer<String>();
   HttpServer? _listener;
@@ -54,8 +54,8 @@ class McpImageAuth {
         }
         if (valid && !_code.isCompleted) _code.complete(body);
       }, onError: (Object _) => close());
-      if (!await open(url).timeout(const Duration(seconds: 15))) throw McpImageProblem.login;
-      final body = await _code.future.timeout(const Duration(minutes: 5));
+      if (!await open(url).timeout(Duration(seconds: imageLimits.open))) throw McpImageProblem.login;
+      final body = await _code.future.timeout(Duration(seconds: imageLimits.callback));
       if (body.isEmpty) throw McpImageProblem.login;
       return await _exchange(body);
     } catch (_) {
@@ -74,11 +74,11 @@ class McpImageAuth {
       ..followRedirects = false
       ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
       ..body = body;
-    final response = await _http.send(req).timeout(const Duration(seconds: 20));
+    final response = await _http.send(req).timeout(Duration(seconds: imageLimits.exchange));
     if (response.statusCode != 200) throw McpImageProblem.auth;
     final bytes = <int>[];
-    await for (final chunk in response.stream.timeout(const Duration(seconds: 10))) {
-      if (bytes.length + chunk.length > 65536) throw McpImageProblem.login;
+    await for (final chunk in response.stream.timeout(Duration(seconds: imageLimits.chunk))) {
+      if (bytes.length + chunk.length > imageLimits.grantBytes) throw McpImageProblem.login;
       bytes.addAll(chunk);
     }
     final raw = core.pictureGrant(answer: utf8.decode(bytes), had: had, now: DateTime.now().millisecondsSinceEpoch);
@@ -93,9 +93,11 @@ class McpImageGrant {
   final String? refresh;
   final int? expires;
   bool get stale => core.pictureStale(encode(), DateTime.now().millisecondsSinceEpoch);
-  String encode() => jsonEncode({'access': access, 'refresh': refresh, 'expires': expires});
+  core.PictureGrantData get data => (access: access, refresh: refresh, expires: expires);
+  String encode() => core.pictureGrantText(data);
   factory McpImageGrant.decode(String raw) {
-    final data = jsonDecode(raw);
-    return McpImageGrant(data['access'], refresh: data['refresh'], expires: data['expires']);
+    final grant = core.pictureGrantData(raw);
+    if (grant == null) throw const FormatException('Invalid image grant');
+    return McpImageGrant(grant.access, refresh: grant.refresh, expires: grant.expires);
   }
 }

@@ -20,6 +20,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:ghost_messaging/wallet/chains.dart' show WalletAsset;
 import 'package:ghost_messaging/wallet/wallet.dart';
 
+import '../support/circle_widgets.dart';
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/pass_chain.dart';
@@ -122,7 +123,7 @@ void main() {
     circles.all = [circle];
   }
 
-  void testPaid(String name, Future<void> Function(WidgetTester tester) body) => testWidgets(name, (tester) async {
+  void testPaid(String name, Future<void> Function(WidgetTester tester) body) => testCircleWidgets(name, (tester) async {
     await begin(tester);
     await body(tester);
     await tester.pumpWidget(const SizedBox());

@@ -11,6 +11,8 @@ import '../app_core.dart';
 import 'provider.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
+final imageLimits = core.pictureLimits();
+
 enum McpImageKind {
   reaction('Reaction'),
   image('Image'),
@@ -53,7 +55,7 @@ class McpImageClient {
   McpImageClient(this.provider, this._token, {this.bridge, http.Client? client, this.pollInterval}) : _http = client ?? http.Client();
 
   final McpImageProvider provider;
-  static const _limit = 16 << 20;
+  static int get _limit => imageLimits.maxBytes;
   final McpImageTools? bridge;
   final String _token;
   final http.Client _http;
@@ -95,11 +97,11 @@ class McpImageClient {
       ..followRedirects = false
       ..headers.addAll({'Authorization': 'Bearer $_token', for (int i = 0; i < headers.length; i += 2) headers[i]: headers[i + 1]})
       ..body = step.text;
-    final response = await _http.send(req).timeout(const Duration(seconds: 90));
+    final response = await _http.send(req).timeout(Duration(seconds: imageLimits.post));
     _check();
     _checkResponse(response);
     if (step.action == core.PictureAction.notify) {
-      await _bounded(response).drain<void>().timeout(const Duration(seconds: 10));
+      await _bounded(response).drain<void>().timeout(Duration(seconds: imageLimits.chunk));
       return running.pictureNext(id, '{}');
     }
     // SSE may stay open after the answer.
@@ -118,7 +120,7 @@ class McpImageClient {
       return (await part(Uint8List(0), true))!;
     }
 
-    return read().timeout(const Duration(seconds: 90));
+    return read().timeout(Duration(seconds: imageLimits.post));
   }
 
   Future<void> connect() async {
@@ -157,10 +159,10 @@ class McpImageClient {
             // No bearer token or session headers go to the media host.
             final download = await _http
                 .send(http.Request('GET', Uri.parse(step.text))..followRedirects = false)
-                .timeout(const Duration(seconds: 30));
+                .timeout(Duration(seconds: imageLimits.fetch));
             _checkResponse(download);
             final bytes = BytesBuilder(copy: false);
-            await _bounded(download).forEach(bytes.add).timeout(const Duration(seconds: 40));
+            await _bounded(download).forEach(bytes.add).timeout(Duration(seconds: imageLimits.read));
             _check();
             return await normalizeImage(bytes.takeBytes(), kind!);
           case core.PictureAction.show:
@@ -180,33 +182,26 @@ class McpImageClient {
 /// Decode once, bound the pixel count before allocating a frame, and strip
 /// metadata. The bytes previewed are exactly the PNG attached to the chat.
 Future<Uint8List> normalizeImage(Uint8List bytes, McpImageKind kind) async {
-  if (bytes.isEmpty || bytes.length > 16 << 20) throw McpImageProblem.invalid;
+  if (bytes.isEmpty || bytes.length > imageLimits.maxBytes) throw McpImageProblem.invalid;
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {
     final info = await ui.ImageDescriptor.encoded(buffer);
     try {
-      final longest = info.width > info.height ? info.width : info.height;
-      if (longest > 8192 || info.width * info.height > 24000000) throw McpImageProblem.invalid;
-      final codec = await info.instantiateCodec(
-        targetWidth: longest > kind.side && info.width >= info.height ? kind.side : null,
-        targetHeight: longest > kind.side && info.height > info.width ? kind.side : null,
-      );
+      final size = core.pictureSize(width: info.width, height: info.height, kind: kind.kind);
+      if (size == null) throw McpImageProblem.invalid;
+      final codec = await info.instantiateCodec(targetWidth: size.width, targetHeight: size.height);
       try {
         final frame = await codec.getNextFrame();
         try {
-          if (kind == McpImageKind.sticker) {
+          if (size.cutout) {
             final pixels = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
             if (pixels != null) {
-              final sticker = await core.stickerCutout(
-                rgba: Uint8List.sublistView(pixels),
-                width: frame.image.width,
-                height: frame.image.height,
-              );
+              final sticker = await core.stickerCutout(rgba: Uint8List.sublistView(pixels), width: frame.image.width, height: frame.image.height);
               if (sticker != null) return sticker;
             }
           }
           final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-          if (png == null || png.lengthInBytes > 16 << 20) throw McpImageProblem.invalid;
+          if (png == null || png.lengthInBytes > imageLimits.maxBytes) throw McpImageProblem.invalid;
           return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
         } finally {
           frame.image.dispose();

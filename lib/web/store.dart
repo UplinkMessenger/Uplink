@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../standalone/store.dart';
 import 'browser.dart';
 
@@ -36,13 +37,12 @@ class WebStandaloneStore implements StandaloneStore {
   /// The records' names in the browser's store: the JSON, the conversations as the version before had them, the
   /// identity's key, and each secret by its name.
   static const stateName = 'state', historyName = 'history', identityName = 'identity';
-  static String secretName(String name) => 'secret:$name';
+  static String secretName(String name) => core.pageSecret(name);
 
   /// What the names of the core's blocks of conversations begin with.
-  static const _block = 'chats:';
+  static String get _block => core.pageBlock('');
 
   /// The one that is kept as [historyName].
-  static const _old = 'old';
 
   /// The JSON was there as the page started: a store in use, which has an identity too.
   bool _hadState = false;
@@ -68,7 +68,7 @@ class WebStandaloneStore implements StandaloneStore {
       throw StoreLost(stateName);
     }
     // Kept plain by a build from before every record was sealed: sealed now, in the same place.
-    if (kept != null && kept.plain) await store.writeSealed(stateName, kept.text);
+    if (core.pageReseal(kept?.plain)) await store.writeSealed(stateName, kept!.text);
     _hadState = kept != null;
     return kept?.text;
   }
@@ -88,9 +88,10 @@ class WebStandaloneStore implements StandaloneStore {
   @override
   Future<Map<String, Uint8List>> readBlocks({required bool old}) async {
     try {
-      final blocks = {for (final MapEntry(:key, :value) in (await store.readAll(_block)).entries) key.substring(_block.length): value};
-      final before = old || blocks.isEmpty ? await store.readSealed(historyName) : null;
-      return {...blocks, if (before != null) _old: utf8.encode(before)};
+      final records = await store.readAll(_block);
+      final blocks = core.pageBlocks(records.keys.toList(), old);
+      final before = blocks.history ? await store.readSealed(historyName) : null;
+      return {...Map<String, Uint8List>.fromIterables(blocks.names, records.values), if (before != null) blocks.old: utf8.encode(before)};
     } on BrowserStoreLost {
       throw StoreLost(_block);
     }
@@ -98,7 +99,7 @@ class WebStandaloneStore implements StandaloneStore {
 
   @override
   Future<void> writeBlock(String name, Uint8List? bytes) {
-    final at = name == _old ? historyName : '$_block$name';
+    final at = core.pageBlock(name);
     return bytes == null ? store.delete(at) : store.writeBytes(at, bytes);
   }
 
@@ -111,7 +112,7 @@ class WebStandaloneStore implements StandaloneStore {
     final hex = await _sealed(identityName);
     // The identity is written as the page first starts, before anything else is: a store with the rest and not that
     // has lost it, and must not quietly become someone new while its choices still say whose account it is.
-    if (hex == null && _hadState) throw StoreLost(identityName);
+    if (core.pageIdentityLost(_hadState, hex != null)) throw StoreLost(identityName);
     return hex;
   }
 

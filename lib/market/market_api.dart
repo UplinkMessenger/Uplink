@@ -9,7 +9,6 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -29,10 +28,9 @@ import 'team_uplink.dart';
 bool marketIsOwn(String hubUrl) => core.marketHome(hubUrl);
 
 Uri marketUrlFor(String hubUrl, [List<String> segments = const []]) {
-  final place = core.marketPlace(hubUrl);
+  final place = core.marketPath(hubUrl, segments);
   if (place == null) throw const MarketError('not_https', 'The Marketplace is reached over https only.');
-  final here = Uri.parse(place);
-  return here.replace(pathSegments: [...here.pathSegments, ...segments]);
+  return Uri.parse(place);
 }
 
 /// Why a call to the Marketplace didn't go: the relay's own error (C.3) with its words, or 'unreachable', 'no_identity',
@@ -74,7 +72,7 @@ class MarketApi {
   /// plugins are reviewed there, and withdrawals are read from there; signer: Net.instance.hub?.signer.
   factory MarketApi.live() {
     final hub = Net.instance.hubUrl;
-    return MarketApi(hubUrl: marketIsOwn(hub) ? hub : Net.defaultHub, signer: Net.instance.hub?.signer);
+    return MarketApi(hubUrl: core.marketLive(hub), signer: Net.instance.hub?.signer);
   }
 
   final String hubUrl;
@@ -84,7 +82,7 @@ class MarketApi {
 
   Future<String> webCode() async {
     final j = await _json(MarketOp.code, body: const {}, who: _submitting);
-    final code = _text(j['code']);
+    final code = j['code'] as String;
     if (!core.marketCode(code)) throw const MarketError('bad_request', 'No submission code was issued.');
     return code;
   }
@@ -100,21 +98,21 @@ class MarketApi {
 
   // --- the routes ------------------------------------------------------------------------------------------------------
 
-  Future<MarketInfo> info() async => MarketInfo.fromJson(await _json(MarketOp.info)); // route 1
+  Future<MarketInfo> info() async => MarketInfo.fromCore(await _json(MarketOp.info)); // route 1
 
   /// Route 2: null where the catalog is still [etag]'s (304).
   Future<Catalog?> catalog({String? etag}) async {
     final r = await _ask(MarketOp.catalog, mark: etag);
-    if (r.status == 304) return null;
-    final j = _decode(r);
-    return Catalog.fromJson(j, etag: r.headers['etag']);
+    if (r.same) return null;
+    final j = r.said!;
+    return Catalog.fromCore(j, etag: r.headers['etag']);
   }
 
   /// Route 3: null where the list is still [etag]'s (304).
   Future<RevokedList?> revoked({String? etag}) async {
     final r = await _ask(MarketOp.revoked, mark: etag);
-    if (r.status == 304) return null;
-    final j = _decode(r);
+    if (r.same) return null;
+    final j = r.said!;
     return RevokedList(j.cast<String, Object?>(), etag: r.headers['etag']);
   }
 
@@ -126,13 +124,13 @@ class MarketApi {
   Future<String> report(PluginReport r, {NetSigner? signer}) async {
     Analytics.instance.capture(UsageEvent.reportSent, {'what': 'plugin'});
     final j = await _json(MarketOp.report, body: r.toJson(), signer: signer ?? this.signer, who: _reporting);
-    return _text(j['id']);
+    return j['id'] as String;
   }
 
   /// Route 8: the submission as the relay keeps it.
   Future<SubmissionView> submit(SubmissionRequest r) async {
     final j = await _json(MarketOp.submit, body: r.toJson(), who: _submitting);
-    return SubmissionView.fromJson(j['submission'] is Map ? j['submission'] as Map : const {});
+    return SubmissionView.fromCore(j);
   }
 
   /// Route 8 with `check: true`: throws the relay's refusal, if any (id_taken, not_owner, name_used, ...).
@@ -140,21 +138,21 @@ class MarketApi {
     await _json(MarketOp.check, body: {'package': packageBase64, 'check': true}, who: _submitting);
   }
 
-  Future<MyMarket> mine() async => MyMarket.fromJson(await _json(MarketOp.mine, who: _submitting)); // route 9
-  Future<SubmissionView> submission(String sid) async => _submission(await _json(MarketOp.submission, id: sid, who: _submitting)); // route 10
+  Future<MyMarket> mine() async => MyMarket.fromCore(await _json(MarketOp.mine, who: _submitting)); // route 9
+  Future<SubmissionView> submission(String sid) async => SubmissionView.fromCore(await _json(MarketOp.submission, id: sid, who: _submitting)); // route 10
   Future<Uint8List> submissionPackage(String sid) => _bytes(MarketOp.submissionPackage, id: sid, who: _submitting); // route 11
   Future<Uint8List> submissionShot(String sid, int n) => _bytes(MarketOp.submissionShot, id: sid, number: n, who: _submitting); // route 12
-  Future<SubmissionView> withdraw(String sid) async => _submission(await _json(MarketOp.withdraw, id: sid, who: _submitting)); // route 13
+  Future<SubmissionView> withdraw(String sid) async => SubmissionView.fromCore(await _json(MarketOp.withdraw, id: sid, who: _submitting)); // route 13
 
   // Routes 14 to 21 use this device's hub key with a Team Uplink wallet delegation.
 
-  Future<ReviewQueue> reviewQueue() async => ReviewQueue.fromJson(await _json(MarketOp.queue, who: _reviewing)); // route 14
-  Future<ReviewItem> reviewItem(String sid) async => ReviewItem.fromJson(await _json(MarketOp.review, id: sid, who: _reviewing)); // route 15
+  Future<ReviewQueue> reviewQueue() async => ReviewQueue.fromCore(await _json(MarketOp.queue, who: _reviewing)); // route 14
+  Future<ReviewItem> reviewItem(String sid) async => ReviewItem.fromCore(await _json(MarketOp.review, id: sid, who: _reviewing)); // route 15
 
   /// Route 16. Approvals must be signed by the wallet that delegated this request.
   Future<ReviewRow> decide(String sid, ReviewDecision d) async {
     final j = await _json(MarketOp.decide, id: sid, body: d.toJson(), who: _reviewing);
-    return ReviewRow.fromJson(j['submission'] is Map ? j['submission'] as Map : const {});
+    return ReviewRow.fromCore(j);
   }
 
   /// Route 17: a plugin taken off the Marketplace, or listed again, by its owner (My submissions) or the reviewer. Its
@@ -162,22 +160,19 @@ class MarketApi {
   /// one, since it says so before anything.
   Future<PluginState> setListed(String plugin, bool listed, {String? note}) async {
     final j = await _json(MarketOp.list, id: plugin, body: {'listed': listed, 'note': ?note}, who: _reviewing);
-    return PluginState.fromJson(j['plugin'] is Map ? j['plugin'] as Map : const {});
+    return PluginState.fromCore(j);
   }
 
   /// Route 18: one approved version of [plugin] withdrawn, its reason signed in [r].
   Future<PluginState> revoke(String plugin, PackRevocation r) async {
     final j = await _json(MarketOp.revoke, id: plugin, body: r.toJson(), who: _reviewing);
-    return PluginState.fromJson(j['plugin'] is Map ? j['plugin'] as Map : const {});
+    return PluginState.fromCore(j);
   }
 
   /// Route 19: the reports, newest first.
   Future<List<ReportView>> reports() async {
     final j = await _json(MarketOp.reports, who: _reviewing);
-    return [
-      for (final r in (j['reports'] is List ? j['reports'] as List : const []))
-        if (r is Map) ReportView.fromJson(r),
-    ];
+    return [for (final row in (j['reports'] as List).cast<Map>()) ReportView.fromCore(row)];
   }
 
   /// Route 20: a report dealt with.
@@ -188,7 +183,7 @@ class MarketApi {
   /// Route 21: a developer blocked from submitting (their plugins unlisted too, with [unlist]), or let back.
   Future<DeveloperView> block(String developerId, {required bool blocked, String? note, bool unlist = false}) async {
     final j = await _json(MarketOp.block, id: developerId, body: {'blocked': blocked, 'note': ?note, if (unlist) 'unlist': true}, who: _reviewing);
-    return DeveloperView.fromJson(j['developer'] is Map ? j['developer'] as Map : const {});
+    return DeveloperView.fromCore(j);
   }
 
   // --- reports of people and messages (routes 23 to 25; GMFB-40) ------------------------------------------------------
@@ -197,16 +192,13 @@ class MarketApi {
   /// its id on the relay. Signed with [signer] where given, else this api's.
   Future<String> reportPerson(String sealed, {NetSigner? signer}) async {
     final j = await _json(MarketOp.reportPerson, body: {'sealed': sealed}, signer: signer ?? this.signer, who: _reporting);
-    return _text(j['id']);
+    return j['id'] as String;
   }
 
   /// Route 24: the reports of people, newest first, sealed: the reviewer opens them with this device's own key.
   Future<List<SealedReportRow>> sealedReports() async {
     final j = await _json(MarketOp.peopleReports, who: _reviewing);
-    return [
-      for (final r in (j['reports'] is List ? j['reports'] as List : const []))
-        if (r is Map) ?SealedReportRow.fromJson(r),
-    ];
+    return [for (final row in (j['reports'] as List).cast<Map>()) SealedReportRow.fromCore(row)];
   }
 
   /// Route 25: a report of a person dealt with.
@@ -223,26 +215,13 @@ class MarketApi {
 
   static const _tooLarge = MarketError('too_large', 'The Marketplace sent more than the app reads.');
 
-  // Each name that goes into a path is held to its shape first, so nothing else can ever be put into one.
-  static String _text(Object? v) => v is String ? v : '';
-  static SubmissionView _submission(Map j) => SubmissionView.fromJson(j['submission'] is Map ? j['submission'] as Map : const {});
-
-  /// Asks and reads a JSON answer: `ok: true`, or the relay's refusal thrown as a [MarketError].
-
+  /// The core decodes each route’s response and reports any refusal as a [MarketError].
   Future<Map> _json(MarketOp op, {String id = '', Object? body, String? who, NetSigner? signer}) async =>
-      _decode(await _ask(op, id: id, body: body, who: who, signer: signer));
+      (await _ask(op, id: id, body: body, who: who, signer: signer)).said!;
 
   Future<Uint8List> _bytes(MarketOp op, {required String id, int number = 0, String? who}) async => (await _ask(op, id: id, number: number, who: who)).body;
 
-  Map _decode(({int status, Map<String, String> headers, Uint8List body}) r) {
-    try {
-      return jsonDecode(utf8.decode(r.body)) as Map;
-    } catch (_) {
-      throw MarketError('unreachable', _unreachable, status: r.status);
-    }
-  }
-
-  Future<({int status, Map<String, String> headers, Uint8List body})> _ask(
+  Future<({bool same, Map? said, Map<String, String> headers, Uint8List body})> _ask(
     MarketOp op, {
     String id = '',
     int number = 0,
@@ -252,7 +231,7 @@ class MarketApi {
     String? mark,
   }) async {
     marketUrlFor(hubUrl);
-    if (number < 0 || number > 0xffffffff) throw const MarketError('bad_request', 'That is not a screenshot number.');
+    if (!core.marketNumber(number)) throw const MarketError('bad_request', 'That is not a screenshot number.');
     final bytes = body == null ? null : utf8.encode(jsonEncode(body));
     final by = signer ?? this.signer;
     String? proof;
@@ -266,7 +245,7 @@ class MarketApi {
         }
       }
     }
-    final at = who == null ? 0 : (_last = math.max(_now().millisecondsSinceEpoch, _last + 1));
+    final at = who == null ? 0 : (_last = core.marketTime(_now().millisecondsSinceEpoch, _last));
     final ask = await core.marketRequest(
       op: op,
       hub: hubUrl,
@@ -290,9 +269,12 @@ class MarketApi {
     } catch (_) {
       throw const MarketError('unreachable', _unreachable);
     }
-    if (r.body.length > ask.most) throw _tooLarge;
-    final no = await core.marketAnswer(op: op, status: r.status, body: r.body, review: reviewer != null);
-    if (no == null) return r;
+    final response = await core.marketResponse(op: op, status: r.status, body: r.body, review: reviewer != null);
+    final no = response.failure;
+    if (no == null) {
+      final said = response.said;
+      return (same: response.same, said: said == null ? null : jsonDecode(said) as Map, headers: r.headers, body: r.body);
+    }
     switch (no.code) {
       case 'too_large':
         throw _tooLarge;

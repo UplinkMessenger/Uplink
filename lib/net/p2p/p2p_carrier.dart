@@ -26,7 +26,10 @@ class P2pCarrier implements Carrier, LiveLinks, CoreCarrier, DirectPaths {
   @override
   String get about => aboutWords;
   @override
-  CarrierTraits get traits => const CarrierTraits(maxPacket: maxPacket, ackWait: Duration(seconds: 4));
+  CarrierTraits get traits => CarrierTraits(
+    maxPacket: maxPacket,
+    ackWait: Duration(milliseconds: rust.directRules().ackMs),
+  );
   @override
   final ValueNotifier<CarrierState> state = ValueNotifier(CarrierState.off);
   @override
@@ -50,13 +53,7 @@ class P2pCarrier implements Carrier, LiveLinks, CoreCarrier, DirectPaths {
   }
 
   void restate() {
-    final next = !_wanted
-        ? CarrierState.off
-        : !p2p.loaded
-        ? CarrierState.connecting
-        : p2p.failed
-        ? CarrierState.down
-        : CarrierState.up;
+    final next = CarrierState.values.byName(rust.directStatus(wanted: _wanted, loaded: p2p.loaded, failed: p2p.failed).name);
     problem = next == CarrierState.down ? p2p.problem : null;
     state.value = next;
   }

@@ -2,11 +2,12 @@ part of 'shop_page.dart';
 
 // Sets are shortcuts into the catalog, never products of their own.
 typedef _Collection = ({String label, String scene, List<String> ids});
-final _pieces = {for (final c in CosmeticCatalog.all) c.shopId: c};
+final _catalog = {for (final c in CosmeticCatalog.all) c.shopId: c};
+Map<String, Cosmetic> get _pieces => ShopPage.sampleOffers == null ? _catalog : {for (final c in ShopPage.sampleOffers!()) c.shopId: c};
 List<Cosmetic> _show(Iterable<String> ids) => [for (final id in ids) ?_pieces[id]];
 core.ShopPage _page({String filter = 'all', String scene = '', bool sorted = false, Iterable<String> saved = const [], Iterable<Cosmetic> selection = const []}) {
   final me = Me.instance;
-  return core.shopPage((
+  final core.ShopView view = (
     held: me.held,
     worn: jsonEncode(me.cosmetics.toJson()),
     store: StoreBuild.on,
@@ -16,14 +17,16 @@ core.ShopPage _page({String filter = 'all', String scene = '', bool sorted = fal
     sorted: sorted,
     saved: saved.toList(),
     selection: [for (final p in selection) p.shopId],
-  ));
+  );
+  final samples = ShopPage.sampleOffers?.call();
+  return samples == null ? core.shopPage(view) : core.shopSample(view, [for (final c in samples) (id: c.shopId, price: c.price!)]);
 }
 
 // A tile reads the same catalogue as its neighbours.
 ({String key, Map<String, core.ShopItem> items})? _cache;
 core.ShopItem? _item(Cosmetic c) {
   final me = Me.instance;
-  final key = jsonEncode([me.held, me.cosmetics.toJson(), StoreBuild.on, StardustHere.spends]);
+  final key = jsonEncode([me.held, me.cosmetics.toJson(), StoreBuild.on, StardustHere.spends, if (ShopPage.sampleOffers != null) _pieces.keys.toList()]);
   if (_cache?.key != key) _cache = (key: key, items: {for (final item in _page().sold) item.id: item});
   return _cache!.items[c.shopId];
 }
@@ -42,7 +45,6 @@ class _ShopBrowserState extends State<_ShopBrowser> {
   // resize Flutter attaches the new view before disposing the old one.
   final _pageScroll = ScrollController(keepScrollOffset: false);
   final _gridScroll = ScrollController(keepScrollOffset: false);
-  final _random = math.Random();
   final _look = <CosmeticKind, Cosmetic>{};
   _Filter _filter = _Filter.all;
   int _slide = 0;
@@ -50,7 +52,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
   bool _chat = false;
   bool _busy = false;
   _Collection? _set;
-  ({Map<CosmeticKind, Cosmetic> look, _Filter filter, bool sorted, bool chat})? _previous;
+  core.ShopOutfit? _previous;
   late final _savedKey = 'shop_saved_${Me.instance.username ?? ''}';
 
   @override
@@ -65,64 +67,42 @@ class _ShopBrowserState extends State<_ShopBrowser> {
     if (_gridScroll.hasClients) _gridScroll.jumpTo(0);
   }
 
+  void _fit(String action, String id) {
+    final page = _page();
+    final next = core.shopFitting(
+      state: (
+        outfit: (items: [for (final c in _look.values) c.shopId], filter: _filter.name, sorted: _sorted, chat: _chat),
+        prior: _previous,
+        scene: _set?.scene ?? '',
+      ),
+      action: action,
+      id: id,
+      available: [for (final item in page.sold) item.id],
+    );
+    setState(() {
+      _look
+        ..clear()
+        ..addEntries(_show(next.outfit.items).map((c) => MapEntry(c.kind, c)));
+      _filter = _Filter.values.byName(next.outfit.filter);
+      _sorted = next.outfit.sorted;
+      _chat = next.outfit.chat;
+      _previous = next.prior;
+      final group = page.sets.where((s) => s.scene == next.scene).firstOrNull;
+      _set = group == null ? null : (label: group.name, scene: group.scene, ids: group.items);
+    });
+  }
+
   void _browse(_Filter filter) {
-    setState(() {
-      _set = null;
-      _previous = null;
-      _filter = filter;
-    });
+    _fit('browse', filter.name);
     _top();
   }
 
-  void _trySet(_Collection set, List<Cosmetic> sold) {
-    setState(() {
-      if (_set?.scene == set.scene) {
-        final prior = _previous!;
-        _look
-          ..clear()
-          ..addAll(prior.look);
-        _filter = prior.filter;
-        _sorted = prior.sorted;
-        _chat = prior.chat;
-        _previous = null;
-        _set = null;
-      } else {
-        _previous ??= (look: Map.of(_look), filter: _filter, sorted: _sorted, chat: _chat);
-        _set = set;
-        _filter = _Filter.all;
-        _sorted = false;
-        _look.clear();
-        for (final c in sold.where((c) => set.ids.contains(c.shopId))) {
-          _look[c.kind] = c;
-        }
-        if (_look.containsKey(CosmeticKind.effect)) _chat = false;
-      }
-    });
+  void _trySet(_Collection set) {
+    _fit('set', set.scene);
     _top();
   }
 
-  void _shuffle(List<Cosmetic> sold) {
-    setState(() {
-      _set = null;
-      _previous = null;
-      final kinds = _look.isEmpty ? [CosmeticKind.decoration, CosmeticKind.nameplate] : _look.keys.toList();
-      for (final kind in kinds) {
-        final pool = sold.where((c) => c.kind == kind && c != _look[kind]).toList();
-        if (pool.isNotEmpty) _look[kind] = pool[_random.nextInt(pool.length)];
-      }
-    });
-  }
-
-  void _try(Cosmetic c) {
-    setState(() {
-      if (_look[c.kind] == c) {
-        _look.remove(c.kind);
-      } else {
-        _look[c.kind] = c;
-        if (c.kind == CosmeticKind.effect || c.kind == CosmeticKind.frame) _chat = false;
-      }
-    });
-  }
+  void _try(Cosmetic c) => _fit('piece', c.shopId);
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy || !mounted) return;
@@ -135,28 +115,29 @@ class _ShopBrowserState extends State<_ShopBrowser> {
   }
 
   void _quick(Cosmetic c) {
-    final s = _stateOf(c);
-    if (_busy || s.label.isEmpty) return;
-    if (!s.mine) {
-      _run(() => _buy(context, c));
-    } else if (!s.worn) {
-      wear(Me.instance.cosmetics.withKind(c.kind, Me.instance.wornIdOf(c)));
-    } else if (s.next != null) {
-      _run(() => levelUp(context, c));
+    if (_busy) return;
+    switch (_item(c)?.button) {
+      case core.ShopButton.buy:
+        unawaited(_run(() => _buy(context, c)));
+      case core.ShopButton.putOn:
+        wear(Me.instance.cosmetics.withKind(c.kind, Me.instance.wornIdOf(c)));
+      case core.ShopButton.levelUp:
+        unawaited(_run(() => levelUp(context, c)));
+      default:
+        return;
     }
   }
 
   Future<void> _review(List<Cosmetic> items) async {
     final page = _page(selection: items);
-    if (page.selection.length != items.length || items.isEmpty) return;
+    if (page.action == core.ShopAction.preview) return;
     final owed = _show(page.owed);
-    if (owed.isEmpty) {
+    if (page.action != core.ShopAction.review) {
       wear(_lookOf(items, preview: false, remove: page.remove));
       if (page.remove) setState(() => _look.clear());
       return;
     }
-    if (!page.canBuy) return;
-    final review = shopReview(StardustV2.instance);
+    final buy = _checkout();
     // One spend authorizes exactly one shopId. Confirm each explicitly.
     Cosmetic? chosen;
     await showChoices(
@@ -174,14 +155,14 @@ class _ShopBrowserState extends State<_ShopBrowser> {
         Choice('Not now'.t, Lucide.x, () {}),
       ],
     );
-    if (mounted && chosen != null && _canBuy(chosen!)) await _buy(context, chosen!, ask: false, shown: review);
+    if (mounted && chosen != null && _canBuy(chosen!)) await _buy(context, chosen!, ask: false, shown: buy);
   }
 
   @override
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     final me = Me.instance;
-    final saved = app.choice(_savedKey, '').split(',').where((s) => s.isNotEmpty).toSet();
+    final saved = core.shopSavedPieces(app.choice(_savedKey, ''), null);
     final kind = switch (_filter) {
       _Filter.names => CosmeticKind.name,
       _Filter.decorations => CosmeticKind.decoration,
@@ -278,7 +259,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
                   undo: _set?.scene == featured.scene,
                   height: wide ? (box.maxHeight * .25).clamp(136.0, 210.0) : 146,
                   onStep: (step) => setState(() => _slide = (_slide + step) % sets.length),
-                  onTry: () => _trySet(featured, sold),
+                  onTry: () => _trySet(featured),
                 );
           final fitting = _FittingRoom(
             scene: scene,
@@ -288,7 +269,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
             busy: _busy,
             onMode: (value) => setState(() => _chat = value),
             onRemove: _try,
-            onShuffle: () => _shuffle(sold),
+            onShuffle: () => _fit('shuffle', ''),
             onReview: () => _run(() => _review(selection)),
           );
           final tabs = _ShopFilters(
@@ -321,8 +302,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
                 busy: _busy,
                 onTry: () => _try(c),
                 onSave: () => setState(() {
-                  if (!saved.remove(c.shopId)) saved.add(c.shopId);
-                  app.keep(_savedKey, saved.join(','));
+                  app.keep(_savedKey, core.shopSavedPieces(app.choice(_savedKey, ''), c.shopId).join(','));
                 }),
                 onOpen: () => _run(() => _open(this.context, c)),
                 onQuick: () => _quick(c),
@@ -733,7 +713,12 @@ class _ShopCard extends StatelessWidget {
     final c = piece;
     final id = _keyOf(c);
     final s = _stateOf(c);
-    final price = !s.mine ? c.price : (s.worn && s.next != null ? c.priceOfLevel(s.level) : null);
+    final item = _item(c);
+    final price = switch (item?.button) {
+      core.ShopButton.buy || core.ShopButton.none => item?.price,
+      core.ShopButton.levelUp => item?.nextPrice,
+      _ => null,
+    };
     final back = Color.lerp(c.second ?? c.accent, const Color(0xff171529), .77)!;
     final rim = t.color('app-accent');
     return Settled(

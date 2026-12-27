@@ -63,7 +63,7 @@ class GameSense {
     final out = _windows
         ? await runner(windowsPowerShell, const ['-NoProfile', '-NonInteractive', '-Command', r'Get-CimInstance Win32_Process | ForEach-Object { $_.ExecutablePath }'])
         : await runner('/bin/ps', const ['-axo', 'comm=']);
-    return [for (final l in const LineSplitter().convert(out)) if (l.trim().isNotEmpty) l.trim()];
+    return core.gamePrograms(out);
   }
 
   /// The game running now, or null: [also] are program names the person calls games, [never] game names never said.
@@ -75,11 +75,8 @@ class GameSense {
       return null;
     }
     final scan = core.gameScan(paths: paths, extra: also.toList(), mac: !_windows);
-    final found = [...scan.games];
-    for (final bundle in scan.bundles) {
-      final facts = _apps[bundle] ??= await _factsOf(bundle);
-      if (facts.game && facts.name.isNotEmpty) found.add(facts.name);
-    }
+    final facts = [for (final bundle in scan.bundles) _apps[bundle] ??= await _factsOf(bundle)];
+    final found = core.gameDetected(scan.games, facts);
     final games = core.gameList(seen: _seen, found: found, hidden: never.toList(), now: DateTime.now().millisecondsSinceEpoch);
     _seen = games.seen;
     return games.current;
@@ -91,16 +88,17 @@ class GameSense {
 
   /// What the app at [bundle] says of itself in its Info.plist.
   Future<AppFacts> _factsOf(String bundle) async {
-    final fallback = bundle.split('/').last.replaceFirst(RegExp(r'\.app$', caseSensitive: false), '');
+    final fallback = core.gameAppName(bundle);
     try {
       final plist = '$bundle/Contents/Info.plist';
       // The whole of it as JSON where it can be; else the two things wanted, one at a time.
       final json = await runner('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist]);
-      if (json.trim().startsWith('{')) return factsOf(jsonDecode(json) as Map, fallback);
+      if (json.trim().startsWith('{')) return core.gameFacts(json, fallback);
       final category = (await runner('/usr/bin/plutil', ['-extract', 'LSApplicationCategoryType', 'raw', '-o', '-', plist])).trim();
-      if (!category.contains('games')) return (game: false, name: fallback);
+      final facts = factsOf({'LSApplicationCategoryType': category}, fallback);
+      if (!facts.game) return facts;
       final name = (await runner('/usr/bin/plutil', ['-extract', 'CFBundleName', 'raw', '-o', '-', plist])).trim();
-      return (game: true, name: name.isEmpty ? fallback : name);
+      return factsOf({'LSApplicationCategoryType': category, 'CFBundleName': name}, fallback);
     } catch (_) {
       return (game: false, name: fallback);
     }
@@ -108,10 +106,5 @@ class GameSense {
 
   /// An Info.plist's say: a game where its category is one of the games' (`public.app-category.games`, `…action-games`…).
   @visibleForTesting
-  static AppFacts factsOf(Map plist, String fallback) {
-    final category = '${plist['LSApplicationCategoryType'] ?? ''}';
-    final shown = plist['CFBundleDisplayName'], named = plist['CFBundleName'];
-    final name = shown is String && shown.trim().isNotEmpty ? shown.trim() : (named is String && named.trim().isNotEmpty ? named.trim() : fallback);
-    return (game: category.contains('games'), name: name);
-  }
+  static AppFacts factsOf(Map plist, String fallback) => core.gameFacts(jsonEncode(plist), fallback);
 }

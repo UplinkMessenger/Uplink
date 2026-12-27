@@ -81,18 +81,16 @@ class SpaceChatFiles extends StatelessWidget {
     final t = context.tokens;
     final s = store ?? FilesStore.instance;
     // Generated stickers travel as regular sealed pictures for older clients.
-    if (message.files.length == 1 && message.text.isEmpty) {
-      final f = message.files.single;
-      final match = core.filesSticker(f.name);
-      if (match != null && drawsPicture(f)) {
-        final side = math.min(maxWidth, t.lenOf(match == 'reaction' ? '4rem' : '9rem'));
-        return _Picture(channel: channel, file: f, store: s, width: side, height: side, radius: BorderRadius.zero, fit: BoxFit.contain);
-      }
+    final parts = core.spaceFileParts(empty: message.text.isEmpty, files: [
+      for (final f in message.files) (name: f.name, picture: drawsPicture(f), video: f.kind == FileKind.video, waiting: null, error: null),
+    ]);
+    if (parts.sticker case final kind?) {
+      final side = math.min(maxWidth, t.lenOf(kind == 'reaction' ? '4rem' : '9rem'));
+      return _Picture(channel: channel, file: message.files.single, store: s, width: side, height: side, radius: BorderRadius.zero, fit: BoxFit.contain);
     }
-    final pictures = <SpaceFile>[], videos = <SpaceFile>[], others = <SpaceFile>[];
-    for (final f in message.files) {
-      (drawsPicture(f) ? pictures : f.kind == FileKind.video ? videos : others).add(f);
-    }
+    final pictures = [for (final i in parts.photos) message.files[i]];
+    final videos = [for (final i in parts.clips) message.files[i]];
+    final others = [for (final i in parts.others) message.files[i]];
     final gap = t.space(1);
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
     final width = math.min(maxWidth, t.lenOf('17rem'));
@@ -248,7 +246,7 @@ class _PictureState extends State<_Picture> {
     final f = widget.file;
     if (!drawsPicture(f) || Boned.within(context)) return;
     _path = widget.store.cached(f);
-    if (_path != null || f.size > autoFetchMost) return;
+    if (!core.spaceAutoFetch(_path != null, f.size)) return;
     // Brought down once and kept (FilesStore's cache): every later drawing has it from the disk. Out of reach, the small
     // picture stands, and a tap tries again in the preview.
     _coming = true;
@@ -433,12 +431,14 @@ class SpaceOutgoing extends StatelessWidget {
     final gap = t.space(1);
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
     final width = math.min(maxWidth, t.lenOf('17rem'));
-    final pictures = o.files.where((f) => f.kind == FileKind.image).toList();
-    final videos = o.files.where((f) => f.kind == FileKind.video).toList();
-    final others = o.files.where((f) => f.kind != FileKind.image && f.kind != FileKind.video);
+    final parts = core.spaceFileParts(empty: o.text.isEmpty, error: o.error, files: [
+      for (final f in o.files) (name: f.name, picture: f.kind == FileKind.image, video: f.kind == FileKind.video, waiting: f.waiting, error: f.error),
+    ]);
+    final pictures = [for (final i in parts.photos) o.files[i]];
+    final videos = [for (final i in parts.clips) o.files[i]];
+    final others = [for (final i in parts.others) o.files[i]];
     final videoWidth = videos.length == 1 ? width : (width - gap) / 2;
-    final waiting = o.files.map((f) => f.waiting).whereType<String>().firstOrNull;
-    final why = o.error ?? o.files.map((f) => f.error).whereType<String>().firstOrNull;
+    final waiting = parts.waiting, why = parts.error;
     final pct = (o.progress * 100).round();
     return MenuTarget(open: !o.failed && o.text.isEmpty ? null : () => showChoices(context, choices: [
       if (o.text.isNotEmpty) copyChoice('Copy', o.text),

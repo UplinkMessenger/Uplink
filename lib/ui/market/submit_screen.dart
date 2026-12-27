@@ -76,8 +76,16 @@ String _fieldName(String path) {
   };
 }
 
-/// [i]'s words without the path the checker puts in front of them, for under the field it is about.
-String _bare(PackIssue i) => i.path.isNotEmpty && i.message.startsWith('${i.path}: ') ? i.message.substring(i.path.length + 2) : i.message;
+/// The same field label and explanation below the field and in the list above Send.
+String submissionIssue(PackIssue issue) {
+  final path = issue.path;
+  final detail = switch ((path, issue.code)) {
+    ('icon', 'missing') => 'is needed.',
+    _ when path.isNotEmpty && issue.message.startsWith('$path: ') => issue.message.substring(path.length + 2),
+    _ => issue.message,
+  };
+  return '${_fieldName(path)}: $detail';
+}
 
 /// A loaded pack in a few words: its id and version, then how many tag rules, tabs, kinds and buttons it has.
 String packSummary(PluginPack p) {
@@ -764,7 +772,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   Widget? _issuesUnder(Tokens t, List<PackIssue> issues) {
     if (issues.isEmpty) return null;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (final i in issues.take(12)) Text('${_fieldName(i.path)}: ${_bare(i)}', style: TextStyle(color: t.danger)),
+      for (final i in issues.take(12)) Text(submissionIssue(i), style: TextStyle(color: t.danger)),
       if (issues.length > 12) Text('And ${issues.length - 12} more.', style: TextStyle(color: t.danger)),
     ]);
   }
@@ -791,10 +799,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                     ? 'The Marketplace can take it.'
                     : null;
     final problems = [
-      for (final e in errors) '${_fieldName(e.path)}: ${_bare(e)}',
+      for (final e in errors) submissionIssue(e),
       ..._formProblems,
       if (_refused != null && _refused!.code != 'invalid_package') _refused!.message,
-      for (final i in _refused?.issues ?? const <PackIssue>[]) '${_fieldName(i.path)}: ${_bare(i)}',
+      for (final i in _refused?.issues ?? const <PackIssue>[]) submissionIssue(i),
     ];
     final sendHint = _sending
         ? 'One moment.'

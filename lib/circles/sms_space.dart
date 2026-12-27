@@ -55,11 +55,16 @@ class TextedPerson {
   /// The same person, with their newest text brought in dated [at].
   TextedPerson withSeen(int at) => TextedPerson(number: number, name: name, seen: at, member: member);
 
-  Map<String, Object> toJson() => {'n': number, 'm': name, 's': seen, 'i': ?member};
+  Map<String, Object> toJson() => (jsonDecode(rust.spaceTextEntry((number: number, name: name, seen: seen, member: member))) as Map).cast<String, Object>();
 
   static TextedPerson? fromJson(Object? j) {
-    if (j is! Map || j['n'] is! String || j['m'] is! String) return null;
-    return TextedPerson(number: j['n'] as String, name: j['m'] as String, seen: (j['s'] as num?)?.toInt() ?? 0, member: j['i'] is String ? j['i'] as String : null);
+    if (j is! Map) return null;
+    try {
+      final member = rust.spaceTextMember(jsonEncode(j));
+      return member == null ? null : _person(member);
+    } on JsonUnsupportedObjectError {
+      return null;
+    }
   }
 }
 
@@ -67,10 +72,7 @@ class TextedPerson {
 const textedMark = '📱 ';
 
 /// Whether [space] is an SMS space, and whose phone texts for it.
-String? smsTexterOf(CircleSpace space) {
-  final s = space.extra['sms'];
-  return s is Map && s['by'] is String ? s['by'] as String : null;
-}
+String? smsTexterOf(CircleSpace space) => space.said.texter;
 
 /// What a message in the space is texted as: "Name: words", a file or sticker said in words.
 rust.TextLine _line(HangoutMessage m) =>
@@ -277,10 +279,12 @@ class SmsSpaces extends ChangeNotifier {
     for (final c in mine) {
       for (final p in people(c.seed)) {
         final t = await _threadOf(p.number);
-        if (t == null || (thread != -1 && t != thread)) continue;
+        if (t == null) continue;
+        final limit = rust.spaceTextInbox(t, thread);
+        if (limit == null) continue;
         List<Message> got;
         try {
-          got = await Sms.instance.messages(t, limit: 20);
+          got = await Sms.instance.messages(t, limit: limit);
         } catch (_) {
           continue;
         }

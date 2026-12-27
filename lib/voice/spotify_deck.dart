@@ -62,9 +62,9 @@ class SpotifyNow {
 /// Sends the buttons and Spotify's replies to the deck of this one call.
 class SpotifyDeck {
   SpotifyDeck(VoiceSession session, bool opens) : _host = session.deckHost {
-    _host.core.deckBegin(call: _host.call, me: session.route.me, opens: opens).ignore();
+    _host.core.deckBegin(call: _host.number, me: session.route.me, opens: opens).ignore();
   }
-  final ({core.Core core, int call}) _host;
+  final ({core.Core core, int number}) _host;
   core.DeckChange? last;
   bool get playing => last?.state.playing ?? false;
   bool get oursPlaying => last?.ours ?? false;
@@ -77,12 +77,12 @@ class SpotifyDeck {
   }
 
   Future<core.DeckChange?> heard(SpotifyNow? what, DateTime at) =>
-      _receive(_host.core.deckHeard(call: _host.call, heard: what?.wire, now: at.millisecondsSinceEpoch));
+      _receive(_host.core.deckHeard(call: _host.number, heard: what?.wire, now: at.millisecondsSinceEpoch));
   Future<core.DeckChange?> ask(String from, Map<String, dynamic> data, DateTime at) =>
-      _receive(_host.core.deckAsk(call: _host.call, from: from, data: jsonEncode(data), now: at.millisecondsSinceEpoch));
+      _receive(_host.core.deckAsk(call: _host.number, from: from, data: jsonEncode(data), now: at.millisecondsSinceEpoch));
   Future<core.DeckChange?> add(Song song, String by, DateTime at) =>
-      _receive(_host.core.deckAdd(call: _host.call, by: by, song: song.wire, now: at.millisecondsSinceEpoch));
+      _receive(_host.core.deckAdd(call: _host.number, by: by, song: song.wire, now: at.millisecondsSinceEpoch));
   Future<core.DeckChange?> known(int id, Song song, DateTime at) =>
-      _receive(_host.core.deckKnown(call: _host.call, id: id, song: song.wire, now: at.millisecondsSinceEpoch));
-  void end() => _host.core.deckEnd(_host.call).ignore();
+      _receive(_host.core.deckKnown(call: _host.number, id: id, song: song.wire, now: at.millisecondsSinceEpoch));
+  void end() => _host.core.deckEnd(_host.number).ignore();
 }

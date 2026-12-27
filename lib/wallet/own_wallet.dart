@@ -51,5 +51,5 @@ class OwnSendQuote {
   BigInt get mostFee => BigInt.parse(_it.mostFee);
 
   /// What a call to a contract does; empty for a plain transfer.
-  String get call => _it.what;
+  String get action => _it.what;
 }

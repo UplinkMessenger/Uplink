@@ -9,6 +9,7 @@
 /// - [BlendLinkCard] is an invite's link in a chat: a card with that button, in place of a long line of letters.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -37,8 +38,8 @@ import 'members_drawer.dart' show showMembersDrawer;
 
 /// When an invite was made, as its row says: "Today", "Yesterday", "3 days ago".
 String blendInviteAge(BlendCircle g, {int? now}) {
-  if (g.made <= 0) return '';
-  final days = ((now ?? DateTime.now().millisecondsSinceEpoch) - g.made) ~/ Duration.millisecondsPerDay;
+  final days = core.blendInviteAge(made:g.made, joined:g.joined, now:now??DateTime.now().millisecondsSinceEpoch).days;
+  if (days == null) return '';
   return days <= 0 ? 'Today'.t : (days == 1 ? 'Yesterday'.t : '{n} days ago'.tf({'n': days}));
 }
 
@@ -134,15 +135,15 @@ class _InviteCircleListState extends State<InviteCircleList> {
     }
   }
 
-  BlendInvite? _pendingLink(BlendHost? host) {
-    final link = _link;
-    if (link == null || link.lapsed(DateTime.now().millisecondsSinceEpoch)) return null;
-    return host?.byId(link.id)?.pending == true ? link : null;
-  }
+  core.BlendDrawerOptions _options(BlendHost host, bool edit) => core.blendDrawerOptions(
+    edit: edit, room: host.room, held: [for (final g in host.circles) g.id],
+    pending: [for (final g in host.waiting) g.id], link: _link?.id,
+    lapsed: _link?.lapsed(DateTime.now().millisecondsSinceEpoch) ?? false, sent: _sent.values.toList(),
+  );
 
   Future<BlendInvite?> _linkInvite(Circle host) async {
-    final had = _pendingLink(_circles.blends.hostOf(widget.seed)?.host);
-    if (had != null) return had;
+    final h = _circles.blends.hostOf(widget.seed);
+    if (h != null && _options(h.host, _circles.can(h.circle, CirclePerm.spaces)).reuse) return _link;
     final inv = await _circles.blends.invite(_circles.bySeed(host.seed) ?? host, widget.seed);
     if (!mounted) return inv;
     if (inv == null) toast(context, 'Couldn\'t make an invite'.t, tone: GlacierToastTone.danger);
@@ -165,19 +166,16 @@ class _InviteCircleListState extends State<InviteCircleList> {
         }
         final host = h.circle;
         final edit = _circles.can(host, CirclePerm.spaces);
-        final full = h.host.room <= 0;
-        final off = full || !edit;
+        final options = _options(h.host, edit);
+        final full = options.full, off = options.off;
         final others = [for (final c in _circles.all) if (c.seed != host.seed) c];
         final friends = _buddies.roomFriends;
         final waiting = h.host.waiting;
-        final link = edit ? _pendingLink(h.host) : null;
+        final link = options.reuse ? _link : null;
         final showQr = link != null && _qr == link.id;
         // A pending invite already occupies a place, even when the blend is full.
-        final linkDisabled = off && link == null;
-        bool sent(String friend) {
-          final id = _sent[friend];
-          return id != null && h.host.byId(id) != null;
-        }
+        final linkDisabled = options.linkDisabled;
+        bool sent(String friend) => options.sent.contains(_sent[friend]);
         final gap = SizedBox(height: t.space(5));
         return ListView(
           shrinkWrap: true,
@@ -338,7 +336,7 @@ class _InviteCircleListState extends State<InviteCircleList> {
     final inIt = guest.space(widget.seed) != null;
     final can = _circles.can(guest, CirclePerm.spaces);
     final key = 'c:${guest.seed}';
-    final may = !inIt && can && !off;
+    final may = core.blendMayAdd(present: inIt, can: can, off: off);
     return SettingRow(
       key: ValueKey('invite-circle-own-${guest.seed}'),
       icon: CircleFace.of(guest, size: 30),
@@ -452,7 +450,8 @@ class _BlendOfferListState extends State<BlendOfferList> {
         final away = circleLinkElsewhere(o.link, space: true);
         final lapsed = inv.lapsed(DateTime.now().millisecondsSinceEpoch);
         final circles = _circles.all;
-        final any = circles.any((c) => blends.whyNot(c, inv) == null);
+        final reasons = {for (final c in circles) c.seed: blends.whyNot(c, inv)};
+        final passOn = core.blendPassOn(away: away != null, lapsed: lapsed, available: [for (final r in reasons.values) r == null]);
         return ListView(
           shrinkWrap: true,
           padding: pad,
@@ -483,7 +482,7 @@ class _BlendOfferListState extends State<BlendOfferList> {
                 children: [
                   for (final c in circles)
                     () {
-                      final why = blends.whyNot(c, inv);
+                      final why = reasons[c.seed];
                       return SettingRow(
                         key: ValueKey('blend-offer-circle-${c.seed}'),
                         icon: CircleFace.of(c, size: 30),
@@ -497,7 +496,7 @@ class _BlendOfferListState extends State<BlendOfferList> {
                 ],
               ),
             // Nobody here may bring a circle in: the invite is passed on to someone who may.
-            if (away == null && !lapsed && circles.isNotEmpty && !any) ...[
+            if (passOn) ...[
               SizedBox(height: t.space(3)),
               PaneSection(children: [
                 SettingRow(

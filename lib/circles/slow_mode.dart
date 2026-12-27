@@ -2,8 +2,10 @@
 // does. It is the space's in the circle's signed list ([CircleSpace.slow]), so whoever manages spaces sets it and every
 // member's app keeps to it; those who manage spaces are not held by it. A build from before passes over the key.
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// The waits a space can have, in seconds; 0 is off.
-const slowModeChoices = [0, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+final slowModeChoices = List<int>.unmodifiable(core.circleSlowChoices());
 
 /// [seconds] as a person reads it: "Off", "30 seconds", "5 minutes", "1 hour".
 String slowModeLabel(int seconds) {

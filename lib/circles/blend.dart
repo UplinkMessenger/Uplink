@@ -35,7 +35,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../invites/link_relay.dart';
-import 'package:uplink_crypto/crypto.dart';
 import '../voice/voice.dart';
 import 'circle.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -53,15 +52,22 @@ const blendHostId = 'h';
 /// host takes it back and makes a new key, since whoever holds the invite could read the blend with it.
 const blendInviteLasts = Duration(days: 7);
 
-bool _isHex(Object? s, int length) => s is String && s.length == length && RegExp(r'^[0-9a-f]+$').hasMatch(s);
-
-List<String> _ids(Object? j) => [for (final x in (j is List ? j : const [])) if (x is String && x.length <= 64) x];
+Map<String, Object> _record(String text) => (jsonDecode(text) as Map).cast<String, Object>();
 
 /// A guest circle in the host's record of a blend ([BlendHost]): the secret made for it when it was invited, and what it
 /// has said of itself since accepting (its name, colour, owner's key and who moderates it). [joined] is 0 until then.
 @immutable
 class BlendCircle {
-  const BlendCircle({required this.secret, this.name = '', this.hue = 'indigo', this.owner = '', this.joined = 0, this.mods = const [], this.made = 0, this.to = ''});
+  const BlendCircle({
+    required this.secret,
+    this.name = '',
+    this.hue = 'indigo',
+    this.owner = '',
+    this.joined = 0,
+    this.mods = const [],
+    this.made = 0,
+    this.to = '',
+  });
 
   final String secret;
   final String name;
@@ -89,27 +95,29 @@ class BlendCircle {
   /// The days left before it lapses, at [now], to the nearest: 7 as it is made, 0 on its last half day.
   int daysLeft(int now) => core.blendInviteAge(made: made, joined: joined, now: now).left;
 
-  Map<String, Object> toJson() =>
-      {'x': secret, if (name.isNotEmpty) 'n': name, 'h': hue, if (owner.isNotEmpty) 'o': owner, if (joined > 0) 'j': joined, if (mods.isNotEmpty) 'm': mods, if (made > 0) 't': made, if (to.isNotEmpty) 'to': to};
+  core.BlendSeat get row => (secret: secret, name: name, hue: hue, owner: owner, joined: joined, mods: mods, made: made, to: to);
+
+  BlendCircle.of(core.BlendSeat it)
+    : this(secret: it.secret, name: it.name, hue: it.hue, owner: it.owner, joined: it.joined, mods: it.mods, made: it.made, to: it.to);
+
+  Map<String, Object> toJson() => _record(core.blendSeatWrite(row));
 
   static BlendCircle? fromJson(Object? j) {
-    if (j is! Map || !_isHex(j['x'], 64)) return null;
-    final name = j['n'] is String ? (j['n'] as String).trim() : '';
-    return BlendCircle(
-      secret: j['x'] as String,
-      name: name.length > 100 ? name.substring(0, 100) : name,
-      hue: j['h'] is String && circleHues.contains(j['h']) ? j['h'] as String : 'indigo',
-      owner: j['o'] is String && RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(j['o'] as String) ? j['o'] as String : '',
-      joined: j['j'] is int ? j['j'] as int : 0,
-      mods: _ids(j['m']).take(40).toList(),
-      made: j['t'] is int ? j['t'] as int : 0,
-      to: j['to'] is String ? ((j['to'] as String).trim().length > 60 ? (j['to'] as String).trim().substring(0, 60) : (j['to'] as String).trim()) : '',
-    );
+    final it = core.blendSeatRead(jsonEncode(j));
+    return it == null ? null : BlendCircle.of(it);
   }
 
   @override
   bool operator ==(Object other) =>
-      other is BlendCircle && other.secret == secret && other.name == name && other.hue == hue && other.owner == owner && other.joined == joined && listEquals(other.mods, mods) && other.made == made && other.to == to;
+      other is BlendCircle &&
+      other.secret == secret &&
+      other.name == name &&
+      other.hue == hue &&
+      other.owner == owner &&
+      other.joined == joined &&
+      listEquals(other.mods, mods) &&
+      other.made == made &&
+      other.to == to;
 
   @override
   int get hashCode => Object.hash(secret, name, hue, owner, joined, Object.hashAll(mods), made, to);
@@ -127,34 +135,20 @@ class BlendHost {
   final String key;
   final List<BlendCircle> circles;
 
-  /// Those that have accepted.
-  List<BlendCircle> get joined => [for (final c in circles) if (!c.pending) c];
+  List<core.BlendSeat> get _rows => circles.map((c) => c.row).toList();
+  List<BlendCircle> get joined => core.blendSeated(_rows, false).map(BlendCircle.of).toList();
+  List<BlendCircle> get waiting => core.blendSeated(_rows, true).map(BlendCircle.of).toList();
 
-  /// The invites nobody has taken up yet.
-  List<BlendCircle> get waiting => [for (final c in circles) if (c.pending) c];
-
-  /// How many more circles may be invited.
-  int get room => (blendCirclesMax - 1 - circles.length).clamp(0, blendCirclesMax);
-
-  /// Whether another circle may be invited: every invite, taken up or not, counts, with the host.
-  bool get roomForMore => circles.length + 1 < blendCirclesMax;
+  int get room => core.blendRoomLeft(circles.length);
+  bool get roomForMore => room > 0;
 
   BlendCircle? byId(String id) => circles.where((c) => c.id == id).firstOrNull;
 
-  Map<String, Object> toJson() => {'e': epoch, 'k': key, 'c': [for (final c in circles) c.toJson()]};
+  Map<String, Object> toJson() => _record(core.blendHomeWrite((epoch: epoch, key: key, circles: _rows)));
 
   static BlendHost? fromJson(Object? j) {
-    if (j is! Map || j['e'] is! int || (j['e'] as int) < 1 || !_isHex(j['k'], 64)) return null;
-    final seen = <String>{};
-    BlendCircle? first(Object? row) {
-      final c = BlendCircle.fromJson(row);
-      return c != null && seen.add(c.secret) ? c : null;
-    }
-    return BlendHost(
-      epoch: j['e'] as int,
-      key: j['k'] as String,
-      circles: [for (final c in (j['c'] is List ? j['c'] as List : const []).take(blendCirclesMax - 1)) ?first(c)],
-    );
+    final it = core.blendHomeRead(jsonEncode(j));
+    return it == null ? null : BlendHost(epoch: it.epoch, key: it.key, circles: it.circles.map(BlendCircle.of).toList());
   }
 
   @override
@@ -177,21 +171,16 @@ class BlendGuest {
 
   String get id => blendIdOf(secret);
 
-  Map<String, Object> toJson() => {'x': secret, 'ho': hostOwner, 'hn': hostName, 'hh': hostHue};
+  Map<String, Object> toJson() => _record(core.blendVisitorWrite((secret: secret, owner: hostOwner, name: hostName, hue: hostHue)));
 
-  static BlendGuest? fromJson(Object? j) {
-    if (j is! Map || !_isHex(j['x'], 64) || j['ho'] is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(j['ho'] as String)) return null;
-    final name = j['hn'] is String && (j['hn'] as String).trim().isNotEmpty ? (j['hn'] as String).trim() : 'Circle';
-    return BlendGuest(
-      secret: j['x'] as String,
-      hostOwner: j['ho'] as String,
-      hostName: name.length > 100 ? name.substring(0, 100) : name,
-      hostHue: j['hh'] is String && circleHues.contains(j['hh']) ? j['hh'] as String : 'indigo',
-    );
+  static BlendGuest? fromJson(Object? j, {Object? host}) {
+    final it = core.blendVisitorRead(jsonEncode(j), jsonEncode(host));
+    return it == null ? null : BlendGuest(secret: it.secret, hostOwner: it.owner, hostName: it.name, hostHue: it.hue);
   }
 
   @override
-  bool operator ==(Object other) => other is BlendGuest && other.secret == secret && other.hostOwner == hostOwner && other.hostName == hostName && other.hostHue == hostHue;
+  bool operator ==(Object other) =>
+      other is BlendGuest && other.secret == secret && other.hostOwner == hostOwner && other.hostName == hostName && other.hostHue == hostHue;
 
   @override
   int get hashCode => Object.hash(secret, hostOwner, hostName, hostHue);
@@ -203,7 +192,7 @@ extension SpaceBlend on CircleSpace {
   BlendHost? get blendHost => BlendHost.fromJson(extra['bl']);
 
   /// The guest's record, where this circle is a guest in it.
-  BlendGuest? get blendGuest => blendHost == null ? BlendGuest.fromJson(extra['bg']) : null;
+  BlendGuest? get blendGuest => BlendGuest.fromJson(extra['bg'], host: extra['bl']);
 
   bool get isBlend => said.blend;
 
@@ -223,7 +212,16 @@ extension SpaceBlend on CircleSpace {
 /// was base64url of a JSON object (`{"s":…}`), which is still read. website/public/join/voice.js reads both, the same way.
 @immutable
 class BlendInvite {
-  const BlendInvite({required this.seed, required this.secret, required this.hostOwner, required this.hostName, required this.hostHue, required this.name, required this.kind, this.made = 0});
+  const BlendInvite({
+    required this.seed,
+    required this.secret,
+    required this.hostOwner,
+    required this.hostName,
+    required this.hostHue,
+    required this.name,
+    required this.kind,
+    this.made = 0,
+  });
 
   final String seed;
   final String secret;
@@ -241,10 +239,18 @@ class BlendInvite {
   /// Whether nobody took it up in [blendInviteLasts], at [now] (ms): the host has taken it back, or is about to.
   bool lapsed(int now) => core.blendInviteAge(made: made, joined: 0, now: now).lapsed;
 
-  String get link => core.blendLinkMake((
-    seed: seed, secret: secret, owner: hostOwner, hostName: hostName, hostHue: hostHue,
-    name: name, kind: core.SpaceKind.values.byName(kind.name), made: made,
-  ), LinkRelay.here?.call());
+  core.BlendLink get row => (
+    seed: seed,
+    secret: secret,
+    owner: hostOwner,
+    hostName: hostName,
+    hostHue: hostHue,
+    name: name,
+    kind: core.SpaceKind.values.byName(kind.name),
+    made: made,
+  );
+
+  String get link => core.blendLinkMake(row, LinkRelay.here?.call());
 
   /// What goes with the link by a text or the share sheet.
   String get words => '$hostName invites your circle into $name, a blend on Uplink: $link';
@@ -252,14 +258,20 @@ class BlendInvite {
   static bool isIn(String? text) => text != null && parse(text) != null;
   static String? linkIn(String? text) => text == null ? null : core.blendLinkIn(text);
 
-  static BlendInvite? parse(String text) {
-    final it = core.blendLinkRead(text);
-    if (it == null) return null;
-    return BlendInvite(
-      seed: it.seed, secret: it.secret, hostOwner: it.owner, hostName: it.hostName, hostHue: it.hostHue,
-      name: it.name, kind: SpaceKind.values.byName(it.kind.name), made: it.made,
-    );
-  }
+  static BlendInvite? parse(String text) => of(core.blendLinkRead(text));
+
+  static BlendInvite? of(core.BlendLink? it) => it == null
+      ? null
+      : BlendInvite(
+          seed: it.seed,
+          secret: it.secret,
+          hostOwner: it.owner,
+          hostName: it.hostName,
+          hostHue: it.hostHue,
+          name: it.name,
+          kind: SpaceKind.values.byName(it.kind.name),
+          made: it.made,
+        );
 }
 
 /// A blend's invite offered to this device and not yet answered: a friend sent it in the app (CircleBlends.sendInvite),
@@ -285,15 +297,23 @@ class BlendOffer {
 
   String get id => invite.id;
 
-  BlendOffer copyWith({bool? later, bool? fresh}) => BlendOffer(link: link, invite: invite, from: from, at: at, later: later ?? this.later, fresh: fresh ?? this.fresh);
+  BlendOffer copyWith({bool? later, bool? fresh}) =>
+      BlendOffer(link: link, invite: invite, from: from, at: at, later: later ?? this.later, fresh: fresh ?? this.fresh);
 
-  Map<String, Object?> toJson() => {'l': link, 'f': from, 'at': at.millisecondsSinceEpoch, if (later) 'lt': 1};
+  Map<String, Object?> toJson() =>
+      _record(core.blendWaitingWrite((link: link, invite: invite.row, from: from, at: at.millisecondsSinceEpoch, later: later)));
 
   static BlendOffer? fromJson(Object? j) {
-    if (j is! Map || j['l'] is! String) return null;
-    final inv = BlendInvite.parse(j['l'] as String);
-    if (inv == null) return null;
-    return BlendOffer(link: j['l'] as String, invite: inv, from: j['f'] is String ? j['f'] as String : '', at: DateTime.fromMillisecondsSinceEpoch(j['at'] is int ? j['at'] as int : 0), later: j['lt'] == 1);
+    final it = core.blendWaitingRead(jsonEncode(j));
+    return it == null
+        ? null
+        : BlendOffer(
+            link: it.link,
+            invite: BlendInvite.of(it.invite)!,
+            from: it.from,
+            at: DateTime.fromMillisecondsSinceEpoch(it.at),
+            later: it.later,
+          );
   }
 }
 
@@ -306,14 +326,9 @@ class BlendTag {
   final String name;
   final String hue;
 
-  Map<String, Object> toJson() => {'i': id, 'n': name, 'h': hue};
+  Map<String, Object> toJson() => _record(core.blendPlaceWrite((id: id, name: name, hue: hue, mods: <String>[], joined: 0)));
 
-  static BlendTag? fromJson(Object? j) {
-    if (j is! Map || j['i'] is! String || (j['i'] as String).length > 16 || j['n'] is! String) return null;
-    final name = (j['n'] as String).trim();
-    if (name.isEmpty) return null;
-    return BlendTag(id: j['i'] as String, name: name.length > 40 ? name.substring(0, 40) : name, hue: j['h'] is String && circleHues.contains(j['h']) ? j['h'] as String : 'indigo');
-  }
+  static BlendTag? fromJson(Object? j) => BlendMember.fromJson(j)?.tag;
 
   @override
   bool operator ==(Object other) => other is BlendTag && other.id == id && other.name == name && other.hue == hue;
@@ -337,13 +352,13 @@ class BlendMember {
 
   BlendTag get tag => BlendTag(id: id, name: name, hue: hue);
 
-  Map<String, Object> toJson() => {'i': id, 'n': name, 'h': hue, if (mods.isNotEmpty) 'm': mods, if (joined > 0) 'j': joined};
+  BlendMember.of(core.BlendPlace p) : this(id: p.id, name: p.name, hue: p.hue, mods: p.mods, joined: p.joined);
+
+  Map<String, Object> toJson() => _record(core.blendPlaceWrite((id: id, name: name, hue: hue, mods: mods, joined: joined)));
 
   static BlendMember? fromJson(Object? j) {
-    final t = BlendTag.fromJson(j);
-    if (t == null) return null;
-    final at = (j as Map)['j'];
-    return BlendMember(id: t.id, name: t.name, hue: t.hue, mods: _ids(j['m']).take(40).toList(), joined: at is int && at > 0 ? at : 0);
+    final it = core.blendPlaceRead(jsonEncode(j));
+    return it == null ? null : BlendMember.of(it);
   }
 }
 
@@ -352,7 +367,19 @@ class BlendMember {
 /// the owner's grant (`g`), so a guest's device believes it on the host owner's key alone.
 @immutable
 class BlendRoster {
-  const BlendRoster({required this.seed, required this.epoch, required this.at, required this.members, required this.boxes, required this.raw, this.by, this.byKey, this.grant, this.sig, this.version = 0});
+  const BlendRoster({
+    required this.seed,
+    required this.epoch,
+    required this.at,
+    required this.members,
+    required this.boxes,
+    required this.raw,
+    this.by,
+    this.byKey,
+    this.grant,
+    this.sig,
+    this.version = 0,
+  });
 
   final String seed;
   final int epoch;
@@ -375,36 +402,25 @@ class BlendRoster {
   BlendMember? member(String id) => members.where((m) => m.id == id).firstOrNull;
   BlendMember get host => members.first;
 
-  Map<String, Object?> toJson() => {'b': raw, 'by': by, 'k': byKey, 'g': ?grant, 's': sig};
+  Map<String, Object?> toJson() => jsonDecode(core.blendRosterWrite(raw: raw, by: by, key: byKey, grant: grant, sig: sig));
 
   static BlendRoster? fromJson(Object? j) {
-    if (j is! Map || j['b'] is! String || (j['b'] as String).length > 30000) return null;
-    for (final f in ['by', 'k', 'g', 's']) {
-      if (j[f] != null && j[f] is! String) return null;
-    }
-    final Object? b;
-    try {
-      b = jsonDecode(j['b'] as String);
-    } catch (_) {
-      return null;
-    }
-    if (b is! Map || !_isHex(b['s'], 64) || b['e'] is! int || (b['e'] as int) < 1 || b['at'] is! int || b['c'] is! List) return null;
-    final members = [for (final m in (b['c'] as List).take(blendCirclesMax)) ?BlendMember.fromJson(m)];
-    if (members.isEmpty || members.first.id != blendHostId) return null;
-    final x = b['x'] is Map ? b['x'] as Map : const {};
-    return BlendRoster(
-      seed: b['s'] as String,
-      epoch: b['e'] as int,
-      at: b['at'] as int,
-      members: members,
-      boxes: {for (final e in x.entries) if (e.value is String) '${e.key}': e.value as String},
-      raw: j['b'] as String,
-      by: j['by'] as String?,
-      byKey: j['k'] as String?,
-      grant: j['g'] as String?,
-      sig: j['s'] as String?,
-      version: b['v'] is int && (b['v'] as int) > 0 ? b['v'] as int : 0,
-    );
+    final it = core.blendRosterRead(jsonEncode(j));
+    return it == null
+        ? null
+        : BlendRoster(
+            seed: it.seed,
+            epoch: it.epoch,
+            at: it.at,
+            members: it.members.map(BlendMember.of).toList(),
+            boxes: {for (final box in it.boxes) box.id: box.sealed},
+            raw: it.raw,
+            by: it.by,
+            byKey: it.key,
+            grant: it.grant,
+            sig: it.sig,
+            version: it.version,
+          );
   }
 }
 
@@ -422,8 +438,9 @@ class BlendKeys {
   /// The app's own (Circles keeps them with its choices); a test may set its own.
   static BlendKeys app = BlendKeys();
 
-  final Map<String, Map<int, Uint8List>> _keys = {};
-  final Map<String, int> _newestAt = {};
+  // A read-only snapshot for synchronous calls by sockets and players.
+  String _text = '{}';
+  Map<String, core.BlendRing> _rows = const {};
 
   /// How long after a new key came something under the one before is still taken: what was on its way.
   static const grace = Duration(minutes: 2);
@@ -441,154 +458,92 @@ class BlendKeys {
   void Function(String seed)? onSettled;
 
   /// The newest epoch held for [seed]; 0 for none.
-  int newest(String seed) {
-    final k = _keys[seed];
-    if (k == null || k.isEmpty) return 0;
-    return k.keys.reduce((a, b) => a > b ? a : b);
-  }
+  int newest(String seed) => _rows[seed]?.newest ?? 0;
+  bool has(String seed) => _rows.containsKey(seed);
 
-  /// Whether a key is held for [seed].
-  bool has(String seed) => newest(seed) > 0;
-
-  /// The keys of this space alone, and when its newest came.
   ({List<int> epochs, List<Uint8List> keys, int newestAt}) forCall(String seed) {
-    final keys = _keys[seed];
-    return (epochs: [...?keys?.keys], keys: [...?keys?.values], newestAt: _newestAt[seed] ?? 0);
+    final row = _rows[seed];
+    return (epochs: [...?row?.epochs], keys: [...?row?.keys], newestAt: row?.newestAt ?? 0);
   }
 
-  /// The key of [epoch] for [seed], where held.
-  Uint8List? keyOf(String seed, int epoch) => _keys[seed]?[epoch];
-
-  /// The blends whose key for an epoch was replaced by the one the host's record names ([take] with `settle`), until
-  /// their chat has said again what this device said under the one it had ([settled]). Kept with the keys, so a
-  /// restart before the chat opens loses nothing.
-  final Set<String> _settled = {};
-
-  /// Whether [seed]'s key was replaced since its chat last said again what this device said under the old one; asking
-  /// clears it (HangoutRoom does, once in its room).
-  bool settled(String seed) {
-    if (!_settled.remove(seed)) return false;
-    onSettled?.call(seed);
-    onChange?.call();
-    return true;
+  Uint8List? keyOf(String seed, int epoch) {
+    final row = _rows[seed];
+    final i = row?.epochs.indexOf(epoch) ?? -1;
+    return i < 0 ? null : row!.keys[i];
   }
 
-  /// Told of each blend whose key was replaced ([take] with `settle`).
   final _replaced = StreamController<String>.broadcast();
   Stream<String> get replaced => _replaced.stream;
 
-  /// Takes [key] as [seed]'s for [epoch]; true where it was new. A key for an epoch already held is replaced only where
-  /// [settle] says the key comes from the host's own record (its circle's manifest, or a list the host signed): two of
-  /// the host's devices making a new key at once each held their own under the same epoch, the circle's record kept one
-  /// of them, and the other device sealed under the one it had for good, heard by nobody.
-  bool take(String seed, int epoch, List<int> key, {bool settle = false}) {
-    if (epoch < 1 || key.length != 32) return false;
-    final held = _keys.putIfAbsent(seed, () => {});
-    final had = held[epoch];
-    if (had != null) {
-      if (!settle || _same(had, key)) return false;
-      held[epoch] = Uint8List.fromList(key);
-      _settled.add(seed);
+  bool _edit(
+    core.BlendEdit edit,
+    String seed, {
+    int epoch = 0,
+    List<int> key = const [],
+    bool settle = false,
+    Object? incoming,
+    Map<String, int>? learned,
+  }) {
+    final changes = core.blendEditKeys(
+      kept: _text,
+      edit: edit,
+      seed: seed,
+      epoch: epoch,
+      key: _bytes(key),
+      settle: settle,
+      now: clock(),
+      incoming: jsonEncode(incoming),
+      learned: learned == null
+          ? [for (final row in _rows.values) (seed: row.seed, at: row.newestAt)]
+          : [for (final e in learned.entries) (seed: e.key, at: e.value)],
+    );
+    _text = changes.text;
+    _rows = {for (final row in changes.rows) row.seed: row};
+    if (changes.changed) {
+      if (edit == core.BlendEdit.settled) onSettled?.call(seed);
       onChange?.call();
-      _replaced.add(seed);
-      _taken.add(seed);
-      return true;
     }
-    final wasNewest = newest(seed);
-    held[epoch] = Uint8List.fromList(key);
-    // Older ones beyond a few are let go: what was said under them was said again under the newest.
-    while (held.length > 6) {
-      held.remove(held.keys.reduce((a, b) => a < b ? a : b));
-    }
-    if (epoch > wasNewest) _newestAt[seed] = clock();
-    onChange?.call();
-    _taken.add(seed);
-    return true;
+    changes.replaced.forEach(_replaced.add);
+    changes.taken.forEach(_taken.add);
+    return changes.changed;
   }
 
-  static bool _same(List<int> a, List<int> b) {
-    if (a.length != b.length) return false;
-    var d = 0;
-    for (var i = 0; i < a.length; i++) {
-      d |= a[i] ^ b[i];
-    }
-    return d == 0;
-  }
+  bool settled(String seed) => _edit(core.BlendEdit.settled, seed);
+  bool take(String seed, int epoch, List<int> key, {bool settle = false}) => _edit(core.BlendEdit.take, seed, epoch: epoch, key: key, settle: settle);
+  void forget(String seed) => _edit(core.BlendEdit.forget, seed);
+  void show(Object? data, Map<String, int> learned) => _edit(core.BlendEdit.show, '', incoming: data, learned: learned);
 
-  /// Forgets [seed]'s keys (the space left, or no longer a blend).
-  void forget(String seed) {
-    final had = _keys.remove(seed) != null;
-    if (_settled.remove(seed) || had) onChange?.call();
-    _newestAt.remove(seed);
-  }
-
-  /// The room and player both need to see the new keys before their listeners run.
-  void show(Object? data, Map<String, int> learned) {
-    final latest = BlendKeys()..load(data);
-    final changed = <String>{};
-    final replaced = <String>{};
-    for (final entry in latest._keys.entries) {
-      final seed = entry.key;
-      _newestAt[seed] = learned[seed] ?? 0;
-      for (final e in entry.value.entries) {
-        final old = _keys[seed]?[e.key];
-        if (old == null || !_same(old, e.value)) {
-          changed.add(seed);
-          if (old != null) replaced.add(seed);
-        }
-      }
-    }
-    _keys..clear()..addAll(latest._keys);
-    _newestAt.removeWhere((seed, _) => !_keys.containsKey(seed));
-    _settled..clear()..addAll(latest._settled);
-    replaced.forEach(_replaced.add);
-    changed.forEach(_taken.add);
-  }
-
-  static const _purposes = {'space': core.CirclePurpose.space, 'files': core.CirclePurpose.files, 'web member': core.CirclePurpose.webMember, 'call': core.CirclePurpose.call};
+  static const _purposes = {
+    'space': core.CirclePurpose.space,
+    'files': core.CirclePurpose.files,
+    'web member': core.CirclePurpose.webMember,
+    'call': core.CirclePurpose.call,
+  };
   static Uint8List _bytes(List<int> it) => it is Uint8List ? it : Uint8List.fromList(it);
 
-  String _of(String seed) => jsonEncode({seed: {for (final e in _keys[seed]?.entries ?? const <MapEntry<int, Uint8List>>[]) '${e.key}': NetCrypto.hex(e.value)}});
+  String _of(String seed) => _rows[seed]?.text ?? '{}';
 
   Uint8List? seal(String seed, List<int> base, String purpose, List<int> clear) =>
       core.blendSeal(keys: _of(seed), seed: seed, base: _bytes(base), purpose: _purposes[purpose]!, clear: _bytes(clear));
 
-  ({Uint8List? clear, bool unknown, bool stale, bool plain}) open(String seed, List<int> base, String purpose, List<int> bytes) =>
-      core.blendOpen(keys: _of(seed), seed: seed, base: _bytes(base), purpose: _purposes[purpose]!, sealed: _bytes(bytes), now: clock(), newestAt: _newestAt[seed] ?? 0);
+  ({Uint8List? clear, bool unknown, bool stale, bool plain}) open(String seed, List<int> base, String purpose, List<int> bytes) => core.blendOpen(
+    keys: _of(seed),
+    seed: seed,
+    base: _bytes(base),
+    purpose: _purposes[purpose]!,
+    sealed: _bytes(bytes),
+    now: clock(),
+    newestAt: _rows[seed]?.newestAt ?? 0,
+  );
 
   /// Whether what is sealed under [epoch] of [seed] is too old to take: older than the newest, past the grace.
-  bool stale(String seed, int epoch) {
-    final n = newest(seed);
-    if (epoch >= n) return false;
-    return clock() - (_newestAt[seed] ?? 0) > grace.inMilliseconds;
-  }
+  bool stale(String seed, int epoch) =>
+      core.blendEpochStale(kept: _of(seed), seed: seed, epoch: epoch, now: clock(), newestAt: _rows[seed]?.newestAt ?? 0);
 
-  Map<String, Object> toJson() => {
-        for (final e in _keys.entries)
-          if (e.value.isNotEmpty) e.key: {for (final k in e.value.entries) '${k.key}': NetCrypto.hex(k.value)},
-        // Not a seed, so a build from before passes over it.
-        if (_settled.isNotEmpty) 'settled': [..._settled],
-      };
-
-  /// Takes back what [toJson] wrote; what can't be read is passed over. Nothing is told.
-  void load(Object? j) {
-    if (j is! Map) return;
-    final settled = j['settled'];
-    if (settled is List) _settled.addAll(settled.whereType<String>().where((x) => _isHex(x, 64)));
-    for (final e in j.entries) {
-      if (e.value is! Map || !_isHex(e.key, 64)) continue;
-      final held = _keys.putIfAbsent('${e.key}', () => {});
-      for (final k in (e.value as Map).entries) {
-        final epoch = int.tryParse('${k.key}');
-        if (epoch != null && epoch > 0 && _isHex(k.value, 64)) held[epoch] = NetCrypto.unhex(k.value as String);
-      }
-    }
-  }
-
-  /// Everything forgotten (signing out, and tests).
+  Map<String, Object> toJson() => _record(_text);
+  void load(Object? j) => _edit(core.BlendEdit.load, '', incoming: j);
   void clear() {
-    _keys.clear();
-    _newestAt.clear();
-    _settled.clear();
+    _rows = const {};
+    _text = '{}';
   }
 }

@@ -58,10 +58,12 @@ extension ActionWords on RoleAction {
   };
 }
 
-Iterable<CircleRole> destinations(Circle c, RoleAction action) sync* {
-  yield* action == RoleAction.promote ? c.manifest.roles.reversed : c.manifest.roles;
-  if (action == RoleAction.demote) yield const CircleRole(id: CircleManifest.everyoneId, name: '@everyone');
-}
+CircleRole commandRole(Circle c, String id) => id == CircleManifest.everyoneId
+    ? const CircleRole(id: CircleManifest.everyoneId, name: '@everyone')
+    : c.manifest.roles.firstWhere((r) => r.id == id);
+
+Iterable<CircleRole> destinations(Circle c, RoleAction action) =>
+    core.circleDestinations([for (final r in c.manifest.roles) r.id], action).map((id) => commandRole(c, id));
 
 void reviewRoles(
   BuildContext context,
@@ -79,9 +81,9 @@ void reviewRoles(
     return;
   }
   final lines = <String>[];
-  for (final p in people) {
-    final old = m.permsOf(p.id), now = after.permsOf(p.id);
-    final gains = now.difference(old), losses = old.difference(now);
+  final effects = core.circleEffects(before: m.said, after: after.said, ids: [for (final p in people) p.id]);
+  for (final (i, p) in people.indexed) {
+    final effect = effects[i], gains = CirclePerm.ofBits(effect.gains), losses = CirclePerm.ofBits(effect.losses);
     lines.add(
       [
         memberLabel(p),
@@ -89,9 +91,7 @@ void reviewRoles(
         if (gains.isNotEmpty) '+ ${gains.map((x) => x.label).join(', ')}',
         if (losses.isNotEmpty) '− ${losses.map((x) => x.label).join(', ')}',
         if (gains.isEmpty && losses.isEmpty) 'No change to circle permissions',
-        for (final s in c.spaces.where((s) => !s.isBlend && m.overrides.containsKey(s.seed)))
-          if (CirclePerm.inSpace(s.kind).any((n) => m.permsIn(p.id, s.seed).contains(n) != after.permsIn(p.id, s.seed).contains(n)))
-            '#${s.name} permissions change',
+        for (final name in effect.spaces) '#$name permissions change',
       ].join('\n'),
     );
   }
@@ -128,26 +128,22 @@ void chooseRole(BuildContext context, Circle c, List<CirclePerson> people, RoleA
   showChoices(context, title: action.label, choices: choices);
 }
 
-bool _allowed(CircleManifest m, String id, CircleSpace s, CirclePerm n) =>
-    m.permsIn(id, s.seed).contains(n) &&
-    (n != CirclePerm.write || !s.readOnly || m.canSign(id)) &&
-    (!Circles.instance.requiresPost(s, n) || _allowed(m, id, s, CirclePerm.write));
+core.CircleAnswer _answer(Circles circles, Circle c, CircleManifest m, String id, CircleSpace s, CirclePerm n) => core.circleExplain(
+  record: m.said, me: circles.signer?.id ?? '', id: id, seed: s.seed,
+  right: core.CircleRight.values[n.index], quick: circles.canQuickEdit(c, id),
+)!;
 
-String _why(CircleManifest m, String id, CircleSpace s, CirclePerm n) {
-  if (Circles.instance.requiresPost(s, n) && !_allowed(m, id, s, CirclePerm.write)) return 'Requires chat.write';
-  if (m.canSign(id)) return 'Admin access · circle permissions';
-  if (n == CirclePerm.voice && s.adminsOnly) return 'Admins-only call';
-  if (n == CirclePerm.write && s.readOnly) return 'Read-only space';
-  if (m.directAccess(id, s).contains(n)) return 'Direct grant';
-  final roles = m.rolesOf(id);
-  for (final state in [PermOverride.allow, PermOverride.deny]) {
-    final r = roles.where((r) => m.overrideOf(s.seed, r.id).of(n) == state).firstOrNull;
-    if (r != null) return 'Space override · ${r.name}';
-  }
-  if (m.overrideOf(s.seed, CircleManifest.everyoneId).of(n) != PermOverride.inherit) return 'Space override · @everyone';
-  if (m.everyone.contains(n)) return '@everyone';
-  return roles.where((r) => r.perms.contains(n)).firstOrNull?.name ?? 'No grant';
-}
+String _why(core.CircleAnswer answer) => switch (answer.basis) {
+  core.CircleBasis.post => 'Requires chat.write',
+  core.CircleBasis.admin => 'Admin access · circle permissions',
+  core.CircleBasis.call => 'Admins-only call',
+  core.CircleBasis.readOnly => 'Read-only space',
+  core.CircleBasis.direct => 'Direct grant',
+  core.CircleBasis.override => 'Space override · ${answer.role}',
+  core.CircleBasis.everyone => '@everyone',
+  core.CircleBasis.role => answer.role,
+  core.CircleBasis.missing => 'No grant',
+};
 
 void reviewNode(
   BuildContext context,
@@ -159,21 +155,21 @@ void reviewNode(
   String verb, {
   VoidCallback? done,
 }) {
-  final m = c.manifest, may = circles.spaceSteps(c, p.id)[space.seed];
+  final m = c.manifest, answer = _answer(circles, c, c.manifest, p.id, space, n);
   final title = '${memberLabel(p)} · #${space.name}';
-  final status = _allowed(m, p.id, space, n) ? 'Allowed' : 'Blocked';
-  final why = _why(m, p.id, space, n);
+  final status = answer.allowed ? 'Allowed' : 'Blocked';
+  final why = _why(answer);
   if (verb == 'check') {
     showChoices(
       context,
       title: title,
       choices: [
         Choice('${n.label} · $status', Lucide.shieldCheck, () {}, hint: why),
-        if ((status == 'Blocked' ? may?.give : may?.take)?.contains(n) ?? false)
+        if (answer.toggle case final give?)
           Choice(
-            status == 'Blocked' ? 'Grant permission' : 'Revoke direct grant',
+            give ? 'Grant permission' : 'Revoke direct grant',
             Lucide.slidersHorizontal,
-            () => reviewNode(context, circles, c, p, space, n, status == 'Blocked' ? 'grant' : 'revoke'),
+            () => reviewNode(context, circles, c, p, space, n, give ? 'grant' : 'revoke'),
           ),
       ],
     );
@@ -181,11 +177,12 @@ void reviewNode(
   }
   final give = verb == 'grant';
   final after = circles.afterNode(c, p.id, space.seed, n, give: give) ?? m;
-  final next = _allowed(after, p.id, space, n) ? 'Allowed' : 'Blocked';
+  final changed = _answer(circles, c, after, p.id, space, n);
+  final next = changed.allowed ? 'Allowed' : 'Blocked';
   reviewAccess(
     context,
     title,
-    '${n.node}\n$status · $why\n→ $next · ${_why(after, p.id, space, n)}\nOnly in #${space.name}.',
+    '${n.node}\n$status · $why\n→ $next · ${_why(changed)}\nOnly in #${space.name}.',
     give ? 'Grant permission' : 'Revoke direct grant',
     () => circles.changeNode(c, p.id, space.seed, n, give: give),
     done: done,
@@ -194,7 +191,7 @@ void reviewNode(
 
 void checkMember(BuildContext context, Circle c, CirclePerson p) {
   final circles = Circles.instance;
-  final m = c.manifest, may = circles.spaceSteps(c, p.id);
+  final m = c.manifest;
   final spaces = c.spaces.where((s) => !s.isBlend);
   if (spaces.isEmpty) return toast(context, 'No individual spaces to check.');
   showChoices(
@@ -208,23 +205,20 @@ void checkMember(BuildContext context, Circle c, CirclePerson p) {
             title: '${p.name} · #${s.name}',
             choices: [
               for (final n in CirclePerm.inSpace(s.kind))
-                Choice(n.label, _allowed(m, p.id, s, n) ? Lucide.check : Lucide.minus, () {
-                  final give = !m.directAccess(p.id, s).contains(n);
-                  reviewNode(
-                    context,
-                    circles,
-                    c,
-                    p,
-                    s,
-                    n,
-                    (give ? may[s.seed]?.give : may[s.seed]?.take)?.contains(n) ?? false ? (give ? 'grant' : 'revoke') : 'check',
-                  );
-                }, hint: '${_allowed(m, p.id, s, n) ? "Allowed" : "Blocked"} · ${_why(m, p.id, s, n)}'),
+                _permissionChoice(context, circles, c, p, s, n),
             ],
           );
         }, hint: m.directAccess(p.id, s).isEmpty ? null : '${m.directAccess(p.id, s).length} direct grants'),
     ],
   );
+}
+
+Choice _permissionChoice(BuildContext context, Circles circles, Circle c, CirclePerson p, CircleSpace s, CirclePerm n) {
+  final answer = _answer(circles, c, c.manifest, p.id, s, n);
+  final verb = switch (answer.offer) { true => 'grant', false => 'revoke', null => 'check' };
+  return Choice(n.label, answer.allowed ? Lucide.check : Lucide.minus, () {
+    reviewNode(context, circles, c, p, s, n, verb);
+  }, hint: '${answer.allowed ? "Allowed" : "Blocked"} · ${_why(answer)}');
 }
 
 List<Choice> memberAccessChoices(BuildContext context, Circle c, CirclePerson p) {

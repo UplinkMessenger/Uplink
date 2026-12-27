@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';
@@ -14,6 +13,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import '../support/space_store.dart';
 import '../support/circle_records.dart';
+import '../support/recorded_circle.dart';
 
 /// A circle's members: whoever added a file is one, and everyone once seen stays one after they have gone.
 void main() {
@@ -50,8 +50,13 @@ void main() {
       Voice.instance.clearHangouts();
       await circles.clear();
     });
-    final lounge = CircleSpace(seed: 'b' * 64, name: 'Lounge', kind: SpaceKind.text).withBlendHost(newBlend());
-    final blended = Circle(seed: 'a' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [lounge]));
+    final ended = recordedCircle();
+    final lounge = ended.spaces.single.withBlendHost(newBlend());
+    final blended = Circle(
+      seed: ended.seed,
+      owner: ended.owner,
+      manifest: CircleManifest(owner: ended.owner, version: 1, name: 'Night Owls', spaces: [lounge]),
+    );
     await circles.join(blended);
     final ch = blended.channels.single;
     expect(ch.blend, isTrue);
@@ -71,10 +76,11 @@ void main() {
 
     // An earlier build kept Ben as seen; then the blend ended, its messages kept, the space the host's alone again.
     circles.noteSeen(blended, {'ben1': 'Ben'});
-    final ended = Circle(seed: blended.seed, owner: '', manifest: CircleManifest(owner: '', version: 2, name: 'Night Owls', spaces: [lounge.withBlendHost(null)]));
     expect(ended.channels.single.blend, isFalse);
     await circles.fromAccount([ended.toJson()]);
     await circles.settled;
+    expect(circles.bySeed(ended.seed)!.manifest.version, ended.manifest.version);
+    expect(circles.bySeed(ended.seed)!.channels.single.blend, isFalse);
     final names = circlePeople(ended).map((p) => p.name);
     expect(names, contains('Ava'));
     expect(names, isNot(contains('Ben')), reason: 'the blend ended: no longer listed');

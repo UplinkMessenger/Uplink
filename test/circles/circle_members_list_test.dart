@@ -126,21 +126,25 @@ void main() {
     final channel = c.channels.single;
     final media = FakeMedia()..levels.value = {'maya': .5, 'sam': .8};
     final route = FakeRoute(FakeHub(), me.id);
-    final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore());
-    room.present.addAll({
-      owner.id: HangoutPerson(owner.id, name: 'Jordan Lee', status: 'Back at 3'),
-      'ella': const HangoutPerson('ella', name: 'Ella Brooks', status: 'On a walk'),
-      'maya': const HangoutPerson('maya', name: 'Maya Chen', status: 'In the studio'),
-      'sam': const HangoutPerson('sam', name: 'Sam Rivera'),
-      'zoe': const HangoutPerson('zoe', name: 'Zoe Ellis', status: 'Sketching icons'),
-    });
+    final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore(circles.seat));
+    for (final p in <HangoutPerson>[
+      HangoutPerson(owner.id, name: 'Jordan Lee', status: 'Back at 3'),
+      const HangoutPerson('ella', name: 'Ella Brooks', status: 'On a walk'),
+      const HangoutPerson('maya', name: 'Maya Chen', status: 'In the studio'),
+      const HangoutPerson('sam', name: 'Sam Rivera'),
+      const HangoutPerson('zoe', name: 'Zoe Ellis', status: 'Sketching icons'),
+    ]) {
+      await room.greets(p);
+    }
     circles.noteSeen(c, {'alex': 'Alex Kim', 'nina': 'Nina Patel'});
     final s = VoiceSession(channel: channel, route: route, media: media, name: 'Me')
       ..members['maya'] = const VoiceMember('maya')
       ..members['sam'] = const VoiceMember('sam', muted: true);
     final voice = Voice.instance
       ..putHangout(room)
-      ..session = s;
+      ..session = s
+      ..notifyListeners();
+    await circles.settled;
     addTearDown(() async {
       voice.session = null;
       voice.putLook(channel.room, []);
@@ -215,11 +219,13 @@ void main() {
     await settle(tester);
     voice.session = null;
     voice.putLook(channel.room, ['sam']);
+    await circles.settled;
     await tester.pump();
     expect(find.text('In Lounge'), findsOneWidget);
     expect(find.text('In the studio'), findsOneWidget);
     expect(byKey('circle-member-muted-sam'), findsNothing, reason: 'the relay only reports room membership');
     voice.putLook(channel.room, ['sam', 'alex']);
+    await circles.settled;
     await tester.pump();
     expect(find.descendant(of: offline, matching: find.text('1')), findsOneWidget);
     expect(tester.getTopLeft(find.text('Alex Kim')).dy, lessThan(tester.getTopLeft(offline).dy));

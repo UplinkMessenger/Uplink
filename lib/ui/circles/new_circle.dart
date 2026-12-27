@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../agents/agent.dart' show SpaceAgentMode;

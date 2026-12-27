@@ -21,11 +21,8 @@ class CircleRelays extends ChangeNotifier {
   final ValueNotifier<Map<String, CircleRelayStatus>> _statuses = ValueNotifier(const {});
 
   void _shown() {
-    final me = _c.signer?.id;
     _statuses.value = {
-      for (final c in _c.all)
-        for (final r in _of(c).values)
-          if (me != null && r.offer?.by == me) c.seed: r.state,
+      for (final c in _c.all) c.seed: ?_c._about[c.seed]?.offered,
     };
     notifyListeners();
   }
@@ -49,12 +46,12 @@ class CircleRelays extends ChangeNotifier {
 
   /// The offers that wait for an answer, the oldest first.
   List<CircleRelayOffer> waiting(Circle circle) =>
-      [for (final r in _of(circle).values) if (r.state == CircleRelayStatus.offered && r.offer != null) offerOf(circle, r.relay)!];
+      [for (final id in _c._about[circle.seed]?.waiting ?? const <String>[]) offerOf(circle, id)!];
 
   /// The relays that serve it now.
   List<CircleRelay> liveOf(Circle circle) => [
-    for (final r in _of(circle).values)
-      if (r.grant case final grant? when r.state == CircleRelayStatus.accepted) CircleRelay._of(r, grant),
+    for (final id in _c._about[circle.seed]?.serving ?? const <String>[])
+      CircleRelay._of(_of(circle)[id]!, _of(circle)[id]!.grant!),
   ];
 
   CircleRelayOffer? offerOf(Circle circle, String relay) => switch (_of(circle)[relay]?.offer) {

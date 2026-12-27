@@ -657,7 +657,7 @@ class VoiceSession extends ChangeNotifier {
   AppCore? _seat;
   rust.Core get _core => _seat!.running;
   late int _number;
-  ({rust.Core core, int call}) get deckHost => (core: _core, call: _number);
+  ({rust.Core core, int number}) get deckHost => (core: _core, number: _number);
   bool _own = false, _gone = false;
   final _subs = <StreamSubscription<Object?>>[];
   final _known = <String>{};

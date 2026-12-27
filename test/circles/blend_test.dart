@@ -311,6 +311,7 @@ void main() {
       final o = (await guest.blends.offer(link, from: 'Ava'))!;
       expect([o.from, o.invite.name, o.invite.hostName, o.fresh, guest.blends.offerNow?.id], ['Ava', 'Lounge', 'Night Owls', true, o.id]);
       guest.blends.laterOffer(o.id);
+      await guest.settled;
       expect([guest.blends.offerNow, guest.blends.offers.single.later], [null, true]);
       expect((await guest.blends.offer(link))!.from, 'Ava', reason: 'opened again as a link, it is still Ava\'s');
       expect(await guest.blends.accept(rockets, o.invite), isTrue);
@@ -343,8 +344,10 @@ void main() {
       final asOwls = host.bySeed(owls.seed)!.channelOf(host.bySeed(owls.seed)!.space(seed)!), asComets = host.bySeed(comets.seed)!.channelOf(listed);
       expect(host.blends.speaksFrom(seed)!.name, 'Night Owls', reason: 'the host\'s until another is chosen');
       host.blends.cameBy(asComets);
+      await host.settled;
       expect([host.blends.channelAs(asOwls).circle, host.blends.tagFor(host.blends.channelAs(asOwls))!.name], [comets.seed, 'Comets'], reason: 'whichever circle\'s list asks for the room');
       host.blends.speakFrom(host.bySeed(owls.seed)!, seed);
+      await host.settled;
       expect(host.blends.channelAs(asComets).circle, owls.seed);
 
       expect(await host.blends.bringIn(host.bySeed(owls.seed)!, seed, host.bySeed(comets.seed)!), isFalse, reason: 'in it already');

@@ -35,20 +35,24 @@ class ClaudeNotionTools {
   static String? idOf(String text) => core.circleBoardId(text, NotionLink.of(text.trim())?.id);
 
   Future<String> run(String name, Map<String, dynamic> input) async {
-    final question = (tool: name, input: jsonEncode(input), board: board, page: NotionLink.of('${input['page'] ?? ''}')?.id,
-        asker: asker, askerId: askerId, author: author, circle: circle);
-    String? first, second;
+    final question = (
+      tool: name,
+      input: jsonEncode(input),
+      board: board,
+      page: NotionLink.of('${input['page'] ?? ''}')?.id,
+      asker: asker,
+      askerId: askerId,
+      author: author,
+      circle: circle,
+    );
+    final replies = <String>[];
     try {
       while (true) {
-        final step = core.circleBoardTurn(question: question, first: first, second: second);
+        final step = core.circleBoardTurn(question, replies);
         if (step.answer case final words?) return words;
         final body = step.body == null ? null : jsonDecode(step.body!) as Map<String, Object?>;
         final response = jsonEncode(await notion.request(step.method, step.path, body: body));
-        if (first == null) {
-          first = response;
-        } else {
-          second = response;
-        }
+        replies.add(response);
       }
     } on NotionError catch (e) {
       return 'Notion: ${e.words}';

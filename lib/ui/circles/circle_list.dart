@@ -15,6 +15,7 @@ import 'dart:ui' as ui;
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 import '../chat/thread_aside.dart' show threadMenu;
 import '../people/profile_card.dart' show showProfile, ProfileSubject;
@@ -157,7 +158,7 @@ class _CirclePageState extends State<CirclePage> {
     final view = widget.view;
     final t = context.tokens;
     final c = view.circle;
-    final live = view.live.fold(0, (n, s) => n + s.inVoice.length);
+    final live = core.circleLiveCount([for (final s in view.live) s.inVoice.length]);
     // Over its banner's picture the header is white, shaded so it reads on any picture; over its colour, the page's ink.
     final pictured = !isBevelChrome(t) && c.banner != null;
     final ink = pictured ? const Color(0xFFFFFFFF) : t.color('app-ink');
@@ -289,7 +290,7 @@ class _CircleBannerState extends State<CircleBanner> {
     final c = widget.circle;
     final j = c.manifest.bannerFile;
     final f = j == null || !Sms.filesHere ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
-    if (f == null || f.size > 32 * 1024 * 1024) {
+    if (f == null || !core.circleBannerFits(f.size)) {
       _follow(null);
       _asked = null;
       _failed = null;
@@ -411,13 +412,25 @@ class CircleSpaceList extends StatelessWidget {
     // Dragged with a mouse into a new place, where this device may arrange the circle (GMFB-139).
     final place = view.onPlaceSpace, moveGrouping = view.onMoveGrouping;
     final drags = view.canEdit && place != null;
-    bool takesSpace(CircleDrag d, [String? not]) => d is CircleSpaceDrag && d.seed != not;
+    bool takes(CircleDrag d, {String? row, String? heading}) => core.circleDropAllowed(
+      space: d is CircleSpaceDrag ? d.seed : null,
+      group: d is CircleGroupingDrag ? d.name : null,
+      row: row,
+      heading: heading,
+      reorder: moveGrouping != null,
+    );
     final drawnFor = view.drawnFor ?? Object();
     final header = context.dependOnInheritedWidgetOfExactType<_CircleHeaderScope>()?.header;
     final padding = EdgeInsets.only(bottom: bevel ? t.space(2) : foot + t.space(4));
     final app = AppState.maybeOf(context);
     final folding = app == null ? null : SidebarGroupFolding.circle(app, view.circle.seed);
     final sections = view.sections;
+    String? anchor(CircleSection? group, {String? source, int? target, bool after = false}) => core.circleSpaceDrop(
+      rows: [for (final row in group?.spaces ?? const <CircleSpaceView>[]) row.seed],
+      source: source,
+      target: target,
+      after: after,
+    );
     final folded = {for (final g in sections) if (g.name != null && folding?.isFolded(g.name!) == true) g.name!};
     final rows = <Widget>[
         if (!view.replaying && view.circle.manifest.asksPay) MyAccessLink(circle: view.circle),
@@ -426,8 +439,8 @@ class CircleSpaceList extends StatelessWidget {
         CircleDropZone(
           key: const ValueKey('circle-drop-top'),
           halves: false,
-          takes: drags ? takesSpace : (_) => false,
-          onDrop: (d, {required after}) => place!((d as CircleSpaceDrag).seed, null, before: view.sections.where((g) => g.name == null).firstOrNull?.spaces.firstOrNull?.seed),
+          takes: drags ? takes : (_) => false,
+          onDrop: (d, {required after}) => place!((d as CircleSpaceDrag).seed, null, before: anchor(sections.where((g) => g.name == null).firstOrNull)),
           child: SizedBox(height: t.space(2)),
         ),
         for (final g in sections) ...[
@@ -437,17 +450,16 @@ class CircleSpaceList extends StatelessWidget {
               data: CircleGroupingDrag(g.name!),
               label: g.name!,
               child: CircleDropZone(
-                takes: drags ? (d) => d is CircleSpaceDrag || (d is CircleGroupingDrag && d.name != g.name && moveGrouping != null) : (_) => false,
+                takes: drags ? (d) => takes(d, heading: g.name) : (_) => false,
                 // A space dropped on a grouping's heading goes in at its top: the line under the heading says so.
                 afterFor: (d, lower) => d is CircleSpaceDrag || lower,
                 onDrop: (d, {required after}) {
                   switch (d) {
                     case CircleSpaceDrag():
-                      place!(d.seed, g.name, before: g.spaces.where((s) => s.seed != d.seed).firstOrNull?.seed);
+                      place!(d.seed, g.name, before: anchor(g, source: d.seed));
                     case CircleGroupingDrag():
-                      final rest = [for (final n in view.circle.groupings) if (n != d.name) n];
-                      final at = rest.indexOf(g.name!);
-                      if (at >= 0) moveGrouping!(d.name, at + (after ? 1 : 0));
+                      final at = core.circleGroupDrop(groups: view.circle.groupings, source: d.name, target: g.name!, after: after);
+                      if (at != null) moveGrouping!(d.name, at);
                   }
                 },
                 child: CircleSectionHeading(
@@ -464,7 +476,7 @@ class CircleSpaceList extends StatelessWidget {
               GlideRow(key: ValueKey('circle-fold-${s.seed}'), id: s.seed, child: Unfold(
                 from: Alignment.topCenter,
                 rise: 0,
-                child: folded.contains(g.name) && s.seed != view.selected && s.unread <= 0 && !s.live && !s.here ? null :
+                child: core.circleListHide(folded: folded.contains(g.name), selected: s.seed == view.selected, unread: s.unread, live: s.live, here: s.here) ? null :
               // The space, those in its call and its threads, drawn again only where something was said in it or the list
               // itself is made anew (CircleView.drawnFor).
               DrawnFor(
@@ -476,11 +488,10 @@ class CircleSpaceList extends StatelessWidget {
                     data: CircleSpaceDrag(s.seed, g.name),
                     label: s.name,
                     child: CircleDropZone(
-                      takes: drags ? (d) => takesSpace(d, s.seed) : (_) => false,
+                      takes: drags ? (d) => takes(d, row: s.seed) : (_) => false,
                       onDrop: (d, {required after}) {
                         final seed = (d as CircleSpaceDrag).seed;
-                        final next = g.spaces.skip(i + 1).where((x) => x.seed != seed).firstOrNull?.seed;
-                        place!(seed, g.name, before: after ? next : s.seed);
+                        place!(seed, g.name, before: anchor(g, source: seed, target: i, after: after));
                       },
                       child: CircleSpaceTile(space: s, selected: s.seed == view.selected, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
                     ),
@@ -637,15 +648,18 @@ String talkingAlone(String name) => name == 'You' ? 'You\'re talking' : '$name i
 /// Their names are left out of a call's line where they are listed under the space, each with a face
 /// ([CircleVoicePeople]): there the line says how many.
 String? circleSpaceLine(CircleSpaceView s) {
-  // A blend this circle is no longer in (lib/circles/blends.dart outOf).
-  if (s.blendOut) return 'No longer shared with this circle'.t;
-  if (s.live) {
-    final names = s.inVoice.take(3).join(', ');
-    if (s.inVoice.length == 1) return talkingAlone(names);
-    return s.people.isNotEmpty ? '${s.inVoice.length} talking' : '${s.inVoice.length} talking · $names';
-  }
-  if (s.kind == SpaceKind.files && s.files != null && (s.lastMessage == null || s.unread == 0)) return s.files == 0 ? 'No files yet' : '${s.files} ${s.files == 1 ? 'file' : 'files'}';
-  return s.lastMessage;
+  final line = core.circleRowLine(
+    unshared: s.blendOut, names: s.inVoice, listed: s.people.isNotEmpty,
+    files: s.kind == SpaceKind.files ? s.files : null, message: s.lastMessage != null, unread: s.unread,
+  );
+  return switch (line.kind) {
+    core.CircleLineKind.unshared => 'No longer shared with this circle'.t,
+    core.CircleLineKind.alone => talkingAlone(line.speakers),
+    core.CircleLineKind.counting => '${s.inVoice.length} talking',
+    core.CircleLineKind.talking => '${s.inVoice.length} talking · ${line.speakers}',
+    core.CircleLineKind.files => s.files == 0 ? 'No files yet' : '${s.files} ${s.files == 1 ? 'file' : 'files'}',
+    core.CircleLineKind.message => s.lastMessage,
+  };
 }
 
 /// Who is in a space's call, listed under the space in the circle's list: a face and a name each, as Discord lists who
@@ -846,7 +860,7 @@ class CircleThreadRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final summary = thread.root.summary.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final summary = core.circleThreadTitle(thread.root.summary);
     final title = summary.isEmpty ? 'Thread'.t : summary;
     final count = thread.count;
     final ink = t.color('app-ink-3');

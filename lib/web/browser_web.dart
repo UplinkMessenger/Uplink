@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'browser.dart';
 
 /// The browser this page is in (browser.dart): the one file of the app in a web page that speaks to JavaScript for
@@ -75,13 +76,15 @@ class _PageBrowser implements Browser {
     final channel = _talk;
     var going = false;
     channel.onmessage = ((web.MessageEvent e) {
-      if (!_mine || going || e.data.dartify() != 'yield') return;
+      final word = e.data.dartify();
+      final wait = core.pageYield(mine: _mine, going: going, word: word is String ? word : '');
+      if (wait == null) return;
       going = true;
       channel.postMessage('yielding'.toJS);
       final asked = _onAsked;
       // However long writing takes, the other tab waits (takeTab); ten seconds is far past any write, and a page that
       // can't finish by then lets go all the same rather than hold the app away from the other for ever.
-      (asked == null ? Future<void>.value() : asked()).timeout(const Duration(seconds: 10), onTimeout: () {}).catchError((Object _) {}).whenComplete(() {
+      (asked == null ? Future<void>.value() : asked()).timeout(Duration(milliseconds: wait), onTimeout: () {}).catchError((Object _) {}).whenComplete(() {
         _mine = false;
         _held?.complete(null);
         channel.postMessage('yielded'.toJS);
@@ -91,16 +94,17 @@ class _PageBrowser implements Browser {
   }
 
   /// Waits [wait] for another tab to say one of [words], having said [after].
-  Future<bool> _heard(Set<String> words, Duration wait, {required String after}) {
+  Future<bool> _heard(Duration wait) {
     final channel = _talk;
     final heard = Completer<bool>();
     void listener(web.Event e) {
-      if (words.contains((e as web.MessageEvent).data.dartify()) && !heard.isCompleted) heard.complete(true);
+      final word = (e as web.MessageEvent).data.dartify();
+      if (word is String && core.pageYielded(word) && !heard.isCompleted) heard.complete(true);
     }
 
     final js = listener.toJS;
     channel.addEventListener('message', js);
-    channel.postMessage(after.toJS);
+    channel.postMessage('yield'.toJS);
     return heard.future.timeout(wait, onTimeout: () => false).whenComplete(() => channel.removeEventListener('message', js));
   }
 
@@ -136,63 +140,75 @@ class _PageBrowser implements Browser {
         return held.future.toJS;
       }).toJS,
     );
-    asked.toDart.then((_) {}, onError: (Object _) {
-      giveUp?.cancel();
-      if (!got.isCompleted) {
-        // The wait ran out.
-        got.complete(false);
-      } else if (_mine) {
-        // Taken from this tab by another that heard nothing from it in time: nothing more is written here, and this page
-        // starts again, as the one that isn't it.
-        _mine = false;
-        _onTaken?.call();
-        reload();
-      }
-    });
+    asked.toDart.then(
+      (_) {},
+      onError: (Object _) {
+        giveUp?.cancel();
+        if (!got.isCompleted) {
+          // The wait ran out.
+          got.complete(false);
+        } else if (_mine) {
+          // Taken from this tab by another that heard nothing from it in time: nothing more is written here, and this page
+          // starts again, as the one that isn't it.
+          _mine = false;
+          _onTaken?.call();
+          reload();
+        }
+      },
+    );
     return got.future;
   }
 
   @override
-  Future<TabHold?> holdTab({required Future<void> Function() onAsked, void Function()? onTaken}) async {
-    _onAsked = onAsked;
-    _onTaken = onTaken;
-    if (!await _lock(free: true)) return null;
-    _mine = true;
-    _hear();
-    return _Held();
-  }
+  Future<TabHold?> holdTab({required Future<void> Function() onAsked, void Function()? onTaken}) => _acquire(false, onAsked, onTaken);
 
   @override
   Future<TabHold> takeTab({required Future<void> Function() onAsked, void Function()? onTaken}) async {
+    final hold = await _acquire(true, onAsked, onTaken);
+    if (hold == null) throw StateError('The browser did not give this tab the lock.');
+    return hold;
+  }
+
+  Future<TabHold?> _acquire(bool take, Future<void> Function() onAsked, void Function()? onTaken) async {
     _onAsked = onAsked;
     _onTaken = onTaken;
-    // Gone since this page said so: taken without asking anyone.
-    var got = await _lock(free: true);
-    if (!got) {
-      // Asked first: the tab that is it says so at once, shuts its routes down, writes what it has, and lets go, and
-      // this one waits for that, however long the writing takes. Taken from it only where it says nothing at all (it
-      // was closed, or the browser has put it to sleep and it isn't writing anything).
-      final answered = await _heard(const {'yielding', 'yielded'}, const Duration(milliseconds: 1500), after: 'yield');
-      if (answered) got = await _lock(within: const Duration(seconds: 15));
-      if (!got) got = await _lock(steal: true);
+    core.PageLock? after;
+    var ok = false;
+    while (true) {
+      final request = core.pageLock(after: after, ok: ok, take: take);
+      after = request.action;
+      final wait = Duration(milliseconds: request.waitMs);
+      switch (request.action) {
+        case core.PageLock.free:
+          ok = await _lock(free: true);
+        case core.PageLock.ask:
+          ok = await _heard(wait);
+        case core.PageLock.wait:
+          ok = await _lock(within: wait);
+        case core.PageLock.steal:
+          ok = await _lock(steal: true);
+        case core.PageLock.failed:
+          return null;
+        case core.PageLock.held:
+          _mine = true;
+          _hear();
+          return _Held();
+      }
     }
-    _mine = true;
-    _hear();
-    return _Held();
   }
 
   @override
   void reload({String? note}) {
     final here = web.window.location;
-    if (note != null && pageNotes.contains(note)) web.window.history.replaceState(null, '', '${here.pathname}${here.search}#$note');
+    if (note != null && core.pageNote(note) == note) web.window.history.replaceState(null, '', '${here.pathname}${here.search}#$note');
     here.reload();
   }
 
   @override
   String? takeNote() {
     final here = web.window.location;
-    final hash = here.hash.startsWith('#') ? here.hash.substring(1) : here.hash;
-    if (!pageNotes.contains(hash)) return null;
+    final hash = core.pageNote(here.hash);
+    if (hash == null) return null;
     web.window.history.replaceState(null, '', '${here.pathname}${here.search}');
     return hash;
   }
@@ -219,7 +235,7 @@ class _PageBrowser implements Browser {
   @override
   bool openTab(String url) {
     final uri = Uri.tryParse(url);
-    if (uri == null || url != url.trim() || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) return false;
+    if (uri == null || !core.pageOpenLink(url: url, scheme: uri.scheme, host: uri.host)) return false;
     // No way back to this page from the one opened, and it is not told where it was opened from.
     web.window.open(uri.toString(), '_blank', 'noopener,noreferrer');
     return true;
@@ -269,9 +285,8 @@ class _PageStore extends BrowserStore {
   /// a key the next had replaced). The browser makes a key asynchronously, and a transaction ends once nothing is
   /// asked of it, so a key is made first, and kept only where none is.
   static Future<web.CryptoKey> _keyOf(web.IDBDatabase db) async {
-    final made = (await web.window.crypto.subtle
-        .generateKey(_object({'name': 'AES-GCM'.toJS, 'length': 256.toJS}), false, ['encrypt'.toJS, 'decrypt'.toJS].toJS)
-        .toDart) as web.CryptoKey;
+    final made =
+        (await web.window.crypto.subtle.generateKey(_object({'name': 'AES-GCM'.toJS, 'length': 256.toJS}), false, ['encrypt'.toJS, 'decrypt'.toJS].toJS).toDart) as web.CryptoKey;
     final done = Completer<web.CryptoKey>();
     final tx = db.transaction(_records.toJS, 'readwrite');
     final store = tx.objectStore(_records);
@@ -337,8 +352,7 @@ class _PageStore extends BrowserStore {
   Future<void> delete(String name) => _write((s) => s.delete(name.toJS));
 
   /// AES-GCM under [nonce], with the record's own name bound in: one record's bytes put under another name don't open.
-  static JSObject _params(Uint8List nonce, String name) =>
-      _object({'name': 'AES-GCM'.toJS, 'iv': nonce.toJS, 'additionalData': Uint8List.fromList(utf8.encode('ghost-messaging kept v1|$name')).toJS});
+  static JSObject _params(Uint8List nonce, core.PageRecord record) => _object({'name': 'AES-GCM'.toJS, 'iv': nonce.toJS, 'additionalData': record.prefix.toJS});
 
   /// A plain JavaScript object of [fields], as the browser's sealing takes its settings.
   static JSObject _object(Map<String, JSAny?> fields) {
@@ -350,11 +364,12 @@ class _PageStore extends BrowserStore {
   @override
   Future<void> writeBytes(String name, Uint8List value) async {
     if (_closed) return;
-    final filled = _random(12);
-    final sealed = (await web.window.crypto.subtle.encrypt(_params(filled, name), _key, value.toJS).toDart) as JSArrayBuffer;
-    final out = Uint8List(12 + sealed.toDart.lengthInBytes)
-      ..setRange(0, 12, filled)
-      ..setRange(12, 12 + sealed.toDart.lengthInBytes, sealed.toDart.asUint8List());
+    final record = core.pageRecord(name, null);
+    final filled = _random(record.nonceBytes);
+    final sealed = (await web.window.crypto.subtle.encrypt(_params(filled, record), _key, value.toJS).toDart) as JSArrayBuffer;
+    final out = Uint8List(filled.length + sealed.toDart.lengthInBytes)
+      ..setAll(0, filled)
+      ..setAll(filled.length, sealed.toDart.asUint8List());
     await _write((s) => s.put(out.toJS, name.toJS));
   }
 
@@ -394,10 +409,15 @@ class _PageStore extends BrowserStore {
   Future<Uint8List> _opened(String name, JSAny got) async {
     if (!got.isA<JSUint8Array>()) _lost(name);
     final bytes = (got as JSUint8Array).toDart;
-    if (bytes.length < 12 + 16) _lost(name);
+    final record = core.pageRecord(name, bytes.length);
+    if (!record.valid) _lost(name);
     final JSArrayBuffer clear;
     try {
-      clear = (await web.window.crypto.subtle.decrypt(_params(Uint8List.sublistView(bytes, 0, 12), name), _key, Uint8List.sublistView(bytes, 12).toJS).toDart) as JSArrayBuffer;
+      clear =
+          (await web.window.crypto.subtle
+                  .decrypt(_params(Uint8List.sublistView(bytes, 0, record.nonceBytes), record), _key, Uint8List.sublistView(bytes, record.nonceBytes).toJS)
+                  .toDart)
+              as JSArrayBuffer;
     } catch (_) {
       // Sealed under another key, or changed: what this page kept can't be trusted, nor anything beside it.
       _lost(name);
@@ -411,6 +431,7 @@ class _PageStore extends BrowserStore {
     _gone = true;
     // This page's own connection first, or the deletion would wait on it.
     _db.close();
+    final waits = core.pageClear();
     final asked = web.window.indexedDB.deleteDatabase(_dbName);
     final done = Completer<void>();
     asked.onsuccess = ((web.Event _) {
@@ -421,17 +442,14 @@ class _PageStore extends BrowserStore {
     }).toJS;
     // Held up by a connection in another page (one that has not let go yet): that page is told (versionchange) and
     // closes its own, and the deletion goes on. Waited for, so the page doesn't start again with the database there.
-    await done.future.timeout(const Duration(seconds: 15), onTimeout: () {});
+    await done.future.timeout(Duration(milliseconds: waits.databaseMs), onTimeout: () {});
     // And the browser told, by the page's own address, to clear everything it keeps for it (services/relay/lib/web_app.dart,
     // app.satellite.im's block: `Clear-Site-Data: "storage"`, answered only where the browser says the asking came from
     // this very page, `Sec-Fetch-Site: same-origin`, which its fetch says by itself): Chromium leaves a deleted
     // database's bytes, its key among them, in the profile's files until it next tidies them, and this takes them away.
     // A server that doesn't answer it leaves them; what the app says of that is in lib/web/store.dart.
     try {
-      await web.window
-          .fetch('clear-site-data'.toJS, web.RequestInit(method: 'GET', cache: 'no-store', credentials: 'same-origin'))
-          .toDart
-          .timeout(const Duration(seconds: 10));
+      await web.window.fetch('clear-site-data'.toJS, web.RequestInit(method: 'GET', cache: 'no-store', credentials: 'same-origin')).toDart.timeout(Duration(milliseconds: waits.siteMs));
     } catch (_) {}
   }
 

@@ -147,7 +147,12 @@ void main() {
       sam = NetKeys.generate();
       mine = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id));
       c = (await mine.make(name: 'Book club'))!;
-      hers = Circles.forTest(signer: KeysSigner(maya), route: _Route(hub, maya.id));
+      // Calls open packets inside Maya's running core. Advance its clock
+      // together with the one used to open packets in her text spaces.
+      // The core also asks for the time while the fixture is still being constructed.
+      CircleKeys? clock;
+      hers = Circles.forTest(signer: KeysSigner(maya), route: _Route(hub, maya.id), seat: AppCore(now: () => clock?.clock() ?? DateTime.now()));
+      clock = hers.keys;
       his = Circles.forTest(signer: KeysSigner(sam), route: _Route(hub, sam.id));
       await hers.join(_copy(mine.bySeed(c.seed)!));
       await his.join(_copy(mine.bySeed(c.seed)!));

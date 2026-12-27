@@ -35,7 +35,7 @@ class ReadOnlyRoom {
   Map<String, Object?> get join => jsonDecode(_said) as Map<String, Object?>;
 
   /// What is said of it where the list of admins changes.
-  Map<String, Object?> get grantsJson => join..removeWhere((name, _) => name == 'base' || name == 'owner');
+  Map<String, Object?> get grantsJson => jsonDecode(core.circleGrantsJson(_said)!) as Map<String, Object?>;
 
   @override
   bool operator ==(Object other) => other is ReadOnlyRoom && other.room == room && other._said == _said;
@@ -114,13 +114,18 @@ class CircleSystemNote {
     };
   }
 
-  Map<String, Object?> toJson() => {'k': kind.wire, 'i': id, 'n': name, 'at': at, if (more.isNotEmpty) 'x': more};
+  Map<String, Object?> toJson() => jsonDecode(core.circleWriteNote((
+    news: core.CircleNews.values[kind.index], id: id, name: name, at: at, more: more,
+  ))) as Map<String, Object?>;
 
   static CircleSystemNote? fromJson(Object? j) {
-    if (j is! Map || j['i'] is! String || j['at'] is! int) return null;
-    final kind = SystemNoteKind.of(j['k']);
-    if (kind == null) return null;
-    return CircleSystemNote(kind: kind, id: j['i'] as String, name: j['n'] is String ? j['n'] as String : '', at: j['at'] as int, more: j['x'] is String ? j['x'] as String : '');
+    if (j is! Map) return null;
+    try {
+      final note = core.circleReadNote(jsonEncode(j));
+      return note == null ? null : CircleSystemNote.of(note);
+    } on JsonUnsupportedObjectError {
+      return null;
+    }
   }
 
   @override

@@ -12,7 +12,7 @@ import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../me/me.dart';
 import '../net/net.dart';
-import '../plugins/pack/pack.dart' show DevSource, InstalledPlugins, PackIssue, packAppStoreBuild, parsePack, registryIdOf;
+import '../plugins/pack/pack.dart' show DevSource, InstalledPlugins, PackIssue, packAppStoreBuild, parsePack;
 import '../plugins/plugin.dart';
 import '../plugins/registry.dart';
 import '../friends/presence.dart';
@@ -90,8 +90,9 @@ Map<String, Object?>? presenceJson(InboxPresence? p) => p == null ? null : {'net
 // --- small helpers ---------------------------------------------------------------------------------------------------
 
 // A parameter read as a whole number or as words; one missing, with no fallback, is a bad_params error.
-int _int(Map<String, Object?> p, String k, [int? fallback]) => (p[k] as num?)?.toInt() ?? fallback ?? (throw ApiError('bad_params', '"$k" is needed'));
-String _str(Map<String, Object?> p, String k) => (p[k] as String?) ?? (throw ApiError('bad_params', '"$k" is needed'));
+// Argument types, required fields and defaults have been checked by apiStart.
+int _int(Map<String, Object?> p, String k) => p[k] as int;
+String _str(Map<String, Object?> p, String k) => p[k] as String;
 
 /// The network a call names in "network", which must be signed in: an [ApiError] where it isn't one or isn't.
 InboxNetwork _network(Map<String, Object?> p) {
@@ -114,7 +115,12 @@ AppShellState _shell() => AppShellState.live ?? (throw const ApiError('failed', 
 List<ApiMethod> appMethods(AppState app) {
   final store = AppStore(app);
   final plugins = PluginRegistry.instance;
-  GhostPlugin plugin(String id) => plugins.plugins.where((x) => x.id == id).firstOrNull ?? (throw ApiError('not_found', 'No plugin called "$id". plugins.list gives them.'));
+  GhostPlugin plugin(String id) {
+    final found = plugins.plugins.where((x) => x.id == id).firstOrNull;
+    final refusal = core.apiCheckPlugin(id: id, dev: false, present: found != null);
+    if (refusal != null) _refused(refusal);
+    return found!;
+  }
 
   return [
     // --- the app -----------------------------------------------------------------------------------------------------
@@ -128,7 +134,7 @@ List<ApiMethod> appMethods(AppState app) {
           'osVersion': PlatformInfo.operatingSystemVersion,
           'defaultSms': status.usable,
           'username': Me.instance.username,
-          'networks': [for (final n in Inbox.instance.networks) if (!n.soon) {'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account}],
+          'networks': [for (final n in Inbox.instance.networks) {'soon': n.soon, 'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account}],
         };
       },
     ),
@@ -166,7 +172,7 @@ List<ApiMethod> appMethods(AppState app) {
     apiMethod(
       'conversations.list',
       run: (p) async {
-        final page = await Sms.instance.conversationsPage(limit: _int(p, 'limit', 50), offset: _int(p, 'offset', 0), archived: p['archived'] == true);
+        final page = await Sms.instance.conversationsPage(limit: _int(p, 'limit'), offset: _int(p, 'offset'), archived: p['archived'] == true);
         return {'items': [for (final c in page.items) conversationJson(c)], 'next': page.next};
       },
     ),
@@ -177,7 +183,7 @@ List<ApiMethod> appMethods(AppState app) {
         return c == null ? null : conversationJson(c);
       },
     ),
-    apiMethod('conversations.messages', run: (p) async => [for (final m in await Sms.instance.messages(_int(p, 'thread'), limit: _int(p, 'limit', 100))) messageJson(m)]),
+    apiMethod('conversations.messages', run: (p) async => [for (final m in await Sms.instance.messages(_int(p, 'thread'), limit: _int(p, 'limit'))) messageJson(m)]),
     apiMethod('conversations.threadFor', run: (p) async => Sms.instance.threadFor([for (final a in p['addresses'] as List) '$a'])),
     apiMethod(
       'conversations.markRead',
@@ -264,7 +270,7 @@ List<ApiMethod> appMethods(AppState app) {
       'filters.classify',
       run: (p) async {
         // A text someone sent (outgoing: false), so plugins from other developers see it as they would theirs.
-        final facts = MessageFacts(thread: 0, senders: [(p['from'] as String?) ?? '+15555550100'], text: _str(p, 'text'), contact: p['contact'] == true, outgoing: false);
+        final facts = MessageFacts(thread: 0, senders: [_str(p, 'from')], text: _str(p, 'text'), contact: p['contact'] == true, outgoing: false);
         final tags = plugins.classify(facts, store);
         return {'tags': {for (final n in tags.names) n: tags.detail(n)}, 'section': plugins.sectionOf(facts, tags, store)?.id};
       },
@@ -288,23 +294,19 @@ List<ApiMethod> appMethods(AppState app) {
           if (p['dryRun'] == true) {
             final parse = parsePack(bytes, appVersion: appVersion);
             final id = parse.pack?.id;
-            return {'ok': parse.ok, 'id': id, 'plugin': id == null ? null : registryIdOf(id), 'on': false, 'issues': issues(parse.issues)};
+            return {'ok': parse.ok, 'id': id, 'issues': issues(parse.issues)};
           }
           final wanted = p['on'] == true;
           final installed = InstalledPlugins.instance;
           final outcome = await installed.loadDev(bytes, const DevSource('api'), on: wanted);
-          // An invalid pack is not an error: what is wrong with it is the answer. Refused outright (developer mode,
-          // the caps), it is.
-          if (!outcome.ok && outcome.code != 'invalid') throw ApiError('failed', outcome.message);
+          final refusal = core.apiPackError(ok: outcome.ok, code: outcome.code ?? '', message: outcome.message, remove: false);
+          if (refusal != null) _refused(refusal);
           final plugin = outcome.plugin;
-          final on = plugin != null && plugins.isOn(plugin, store);
-          final id = plugin?.id.substring(1) ?? input['id'] as String?;
           return {
             'ok': outcome.ok,
-            'id': id,
-            'plugin': id == null ? null : registryIdOf(id),
-            'on': on,
-            if (wanted && plugin != null && !on) 'needs': 'consent on the phone',
+            'id': input['id'],
+            'loaded': plugin?.id,
+            'on': plugin != null && plugins.isOn(plugin, store),
             'issues': issues(outcome.issues),
           };
         },
@@ -316,9 +318,11 @@ List<ApiMethod> appMethods(AppState app) {
           if (plan.status != 200) _refused(plan);
           final id = _str(p, 'id');
           final installed = InstalledPlugins.instance;
-          if (installed.devOf(id) == null) throw ApiError('not_found', 'No plugin in development called "$id". plugins.list gives them, without their x.');
+          final refusal = core.apiCheckPlugin(id: id, dev: true, present: installed.devOf(id) != null);
+          if (refusal != null) _refused(refusal);
           final outcome = await installed.removeDev(id);
-          if (!outcome.ok) throw ApiError('failed', outcome.message);
+          final failed = core.apiPackError(ok: outcome.ok, code: outcome.code ?? '', message: outcome.message, remove: true);
+          if (failed != null) _refused(failed);
           return null;
         },
       ),
@@ -329,7 +333,7 @@ List<ApiMethod> appMethods(AppState app) {
       'networks.list',
       run: (_) async => [
         for (final n in Inbox.instance.networks)
-          if (!n.soon) {'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account, 'chats': n.state == InboxState.ready ? n.chats.length : 0},
+          {'soon': n.soon, 'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account, 'chats': n.chats.length},
       ],
     ),
     apiMethod(
@@ -562,14 +566,10 @@ LocalAgentRecord _resolveAgent(Map<String, Object?> p, AgentsManager mgr) {
   final authed = p[Api.authenticatedAgentParam];
   if (authed is LocalAgentRecord) return authed;
   final id = p['agentId'] as String?;
-  if (id == null || id.isEmpty) {
-    throw const ApiError('bad_params', 'Authenticate with an agent token or pass "agentId".');
-  }
-  final rec = mgr.byId(id);
-  if (rec == null || !rec.activeAt()) {
-    throw ApiError('unauthorized', 'No active delegated agent with id "$id".');
-  }
-  return rec;
+  final rec = id == null ? null : mgr.byId(id);
+  final refusal = core.apiCheckAgent(id, rec?.activeAt() ?? false);
+  if (refusal != null) _refused(refusal);
+  return rec!;
 }
 
 /// Core API methods for delegated agents (`agent.*`) and Circle agent management (`agents.*`, `circles.*`).
@@ -618,7 +618,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         final msgs = mgr().readMessages(
           rec,
           resolved,
-          limit: _int(p, 'limit', 50),
+          limit: _int(p, 'limit'),
           after: (p['after'] as num?)?.toInt(),
           afterId: p['afterId'] as String?,
           thread: p['thread'] as String?,
@@ -634,10 +634,10 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
       'agent.spaces.poll',
       run: (p) async {
         final rec = _resolveAgent(p, mgr());
-        final after = (p['after'] as num?)?.toInt() ?? 0;
+        final after = _int(p, 'after');
         final afterId = p['afterId'] as String?;
-        final cap = _int(p, 'limit', 50);
-        final excludeSelf = p['excludeSelf'] != false;
+        final cap = _int(p, 'limit');
+        final excludeSelf = p['excludeSelf'] as bool;
         final onlySpace = p['spaceId'] as String?;
         final targets = onlySpace != null && onlySpace.isNotEmpty
             ? [?mgr().resolveSpace(rec, spaceId: onlySpace)]
@@ -714,8 +714,8 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         try {
           final rec = await mgr().create(
             name: _str(p, 'name'),
-            kind: (p['kind'] as String?) ?? 'custom',
-            hue: (p['hue'] as String?) ?? 'purple',
+            kind: _str(p, 'kind'),
+            hue: _str(p, 'hue'),
             allCircles: allCircles,
             circlesScope: circlesScope,
             spacesScope: spacesScope,

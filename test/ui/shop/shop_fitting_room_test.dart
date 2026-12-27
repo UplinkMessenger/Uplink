@@ -1,3 +1,4 @@
+import 'package:ghost_messaging/stardust/stardust_v2.dart' show StardustSpent;
 // The shop's fitting room, where a whole look is tried on before it is bought. Covers phones,
 // computers, German and Arabic on a small screen, and the builds and devices where buying is not allowed.
 import 'dart:io';
@@ -29,20 +30,28 @@ Future<void> press(WidgetTester tester, String id) async {
 }
 
 void main() {
+  setUp(() async {
+    await Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    ShopPage.sampleCheckout = (item, _) async {
+      await Me.instance.buy(item);
+      return const StardustSpent(done: true);
+    };
+  });
   const out = '../build/shop';
-  tearDown(() {
+  tearDown(() async {
     StoreBuild.testAs(null);
     StardustHere.testAsIPhone(null);
+    ShopPage.sampleCheckout = null;
     Me.instance.asking = null;
-    Me.instance.forgetOwned();
-    Me.instance.seedSouls(0);
+    await Me.instance.forgetOwned();
+    await Me.instance.seedSouls(0);
   });
 
   for (final (platform, size) in [('desktop', const Size(1120, 800)), ('mobile', const Size(390, 844)), ('small', const Size(320, 640))]) {
     testWidgets('shop layout and reversible fitting on $platform', (tester) async {
       final h = await SpaceHarness.load(tester);
       final me = Me.instance;
-      me.seedSouls(7200);
+      await me.seedSouls(7200);
       final before = me.cosmetics;
       final requests = <String>[];
       me.asking = (what) async {
@@ -127,7 +136,7 @@ void main() {
 
   testWidgets('a five-piece look survives resizing and shows any shortfall before checkout', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(1000);
+    await Me.instance.seedSouls(1000);
     await h.shoot(tester, const ShopPage(), 'mixed', size: const Size(1120, 800), dark: true, dir: out);
     await press(tester, 'shop-try-d-orbit');
     await press(tester, 'shop-try-prism');
@@ -156,7 +165,7 @@ void main() {
     await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     final before = me.cosmetics;
-    me.seedSouls(3000);
+    await me.seedSouls(3000);
     final bought = <String>[];
     me.asking = (what) async {
       expect(what['dir'], 'shop-buy');
@@ -196,6 +205,7 @@ void main() {
       await press(tester, 'shop-review');
       await tester.tap(find.text('Buy Crystal Valley $label'));
       await settle(tester);
+      expect(bought, isNotEmpty);
       expect(bought.last, '$kind:crystal-valley');
       await tester.pump(const Duration(seconds: 4));
     }
@@ -214,7 +224,7 @@ void main() {
   testWidgets('review spends only the chosen ID and excludes owned items from the total', (tester) async {
     final h = await SpaceHarness.load(tester);
     final me = Me.instance;
-    me.seedSouls(8000);
+    await me.seedSouls(8000);
     final bought = <String>[];
     me.asking = (what) async {
       expect(what['dir'], 'shop-buy');

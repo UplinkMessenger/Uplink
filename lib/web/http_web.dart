@@ -2,6 +2,7 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// [method] to [url] with [headers] and [body], from the page (lib/web/http.dart): never with the page's cookies or
 /// its address as the referrer, no redirect followed, nothing kept in the browser's cache. Across addresses only where
@@ -25,13 +26,10 @@ Future<({int status, Map<String, String> headers, Uint8List body})> pageHttp(Str
         ),
       )
       .toDart;
-  final said = int.tryParse(res.headers.get('content-length') ?? '');
-  if (said != null && said > most) throw StateError('The answer is longer than $most bytes.');
+  if (!core.pageHttpAccept(res.headers.get('content-length') ?? '', most)) throw StateError('The answer is longer than $most bytes.');
   final bytes = (await res.arrayBuffer().toDart).toDart.asUint8List();
   // The three a caller reads (x-relay-pass: whether the relay passed a request on, lib/net/relay_web.dart); a page is
   // shown only the headers an answer across addresses lets it see anyway.
-  final got = <String, String>{
-    for (final name in const ['content-type', 'etag', 'x-relay-pass']) name: ?res.headers.get(name),
-  };
+  final got = <String, String>{for (final name in core.pageHttpHeaders()) name: ?res.headers.get(name)};
   return (status: res.status, headers: got, body: bytes);
 }

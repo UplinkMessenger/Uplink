@@ -412,6 +412,9 @@ bool _isOwner(Circle c) => c.manifest.ownerId.isNotEmpty && Circles.instance.sig
 /// A count in words: "1 space", "3 spaces"; [many] where the plural is not the word with an s.
 String _count(int n, String one, [String? many]) => '$n ${n == 1 ? one : (many ?? '${one}s')}';
 
+List<String> _nextAssignment(Circle current, CircleRole role, CirclePerson person, bool add) =>
+    core.circleAssignmentNext(held: current.manifest.roleAssignments[person.id] ?? const [], role: role.id, add: add);
+
 /// A section's page: its rows, centred and no wider than a reading line, in its own hue.
 class _Scroll extends StatelessWidget {
   const _Scroll({required this.hue, required this.children, this.width = 698});
@@ -964,7 +967,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
     }
 
     Future<void> setPerms(Set<CirclePerm> perms) async {
-      if (r != null && r.signs != perms.any((p) => p.signs)) {
+      if (r != null && core.circleSigningChanges(CirclePerm.bitsOf(r.perms), CirclePerm.bitsOf(perms))) {
         reviewAccess(context, 'Change admin access for ${r.name}?',
             '${_count(m.holdersOf(r.id), "member", "members")} · ${r.signs ? "Holders without another admin role lose signing authority." : "Holders gain admin signing authority."}',
             'Apply changes', () => circles.reviewedRole(c, r.copyWith(perms: perms)));
@@ -1052,26 +1055,32 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
         ],
       _RoleTab.members => () {
           final given = m.roleAssignments;
-          final people = [for (final p in circlePeople(c)) if (!p.owner && !p.guest) (person: p, fixed: !circles.canEditMember(c, p.id) || (!owner && p.admin))];
+          final role = r!, roster = circlePeople(c);
+          final choices = core.circleHolderChoices(
+            people: [for (final p in roster) (owner: p.owner, guest: p.guest, admin: p.admin, edit: circles.canEditMember(c, p.id))],
+            owner: owner, below: circles.mayManageRole(c, role.id), rights: CirclePerm.bitsOf(role.perms),
+          );
+          final people = [for (final row in choices) (person: roster[row.index], plan: row.plan)];
           return [
             PaneSection(
-              title: 'Who has it · ${m.holdersOf(r!.id)}',
+              title: 'Who has it · ${m.holdersOf(role.id)}',
               children: [
-                for (final (person: p, :fixed) in people)
+                for (final (person: p, :plan) in people)
                   SettingRow(
                     key: ValueKey('role-holder-${p.id}'),
                     label: p.name,
                     labelColor: circleRoleInk(t, p),
-                    disabledReason: fixed ? 'Protected member' : why ?? (r.signs && !owner ? 'Only the owner gives a role that changes the circle.' : null),
+                    disabledReason: plan.blocked == core.AssignmentBlock.protected
+                        ? 'Protected member'
+                        : why ?? (plan.blocked == core.AssignmentBlock.owner ? 'Only the owner gives a role that changes the circle.' : null),
                     control: GlacierSwitch(
-                      checked: given[p.id]?.contains(r.id) ?? false,
-                      disabled: why != null || fixed || (r.signs && !owner),
-                      ariaLabel: '${p.name} has ${r.name}',
+                      checked: given[p.id]?.contains(role.id) ?? false,
+                      disabled: why != null || plan.blocked != null,
+                      ariaLabel: '${p.name} has ${role.name}',
                       onCheckedChange: (on) async {
                         final now = circles.bySeed(c.seed) ?? c;
-                        final mine = [...?now.manifest.roleAssignments[p.id]];
-                        on ? mine.add(r.id) : mine.remove(r.id);
-                        if (r.signs || p.admin) {
+                        final mine = _nextAssignment(now, role, p, on);
+                        if (plan.review) {
                           _reviewAdminRoles(context, now, p, mine);
                           return;
                         }
@@ -1372,17 +1381,21 @@ class _SpacePermissionsState extends State<_SpacePermissions> {
     if (s == null) return const Center(child: Tr('This space is gone.'));
     final edit = circles.can(c, CirclePerm.spaces);
     final roles = m.roles;
-    if (_role != CircleManifest.everyoneId && !roles.any((r) => r.id == _role)) _role = CircleManifest.everyoneId;
-    final everyone = _role == CircleManifest.everyoneId;
-    final role = everyone ? null : roles.firstWhere((r) => r.id == _role);
+    final choice = core.circleSpaceRole(
+      roles: [for (final r in roles) (id: r.id, rights: CirclePerm.bitsOf(r.perms), below: circles.mayManageRole(c, r.id))],
+      selected: _role, everyone: CirclePerm.bitsOf(m.everyone), edit: edit,
+    );
+    _role = choice.id;
+    final everyone = choice.index == null;
+    final role = everyone ? null : roles[choice.index!];
     final o = m.overrideOf(s.seed, _role);
-    final mayChange = edit && (everyone || circles.mayManageRole(c, _role));
+    final mayChange = choice.change;
     final why = !edit ? 'Your roles don\'t let you manage spaces.' : (!mayChange ? '${role!.name} is at or above your own highest role.' : null);
     final per = m.overrides[s.seed] ?? const {};
     final gap = SizedBox(height: t.space(6));
 
     // What the circle alone gives, before this space says anything: everyone's for @everyone, and with the role's too.
-    final circleGives = everyone ? m.everyone : {...m.everyone, ...role!.perms};
+    final circleGives = CirclePerm.ofBits(choice.grants);
 
     final rows = _spaceRows(context, c, s);
     return _Scroll(hue: 'amber', children: [
@@ -1470,7 +1483,7 @@ class _MembersState extends State<_Members> {
 
   /// Everyone listed, with their roles in the circle's order and whether theirs may be changed here. Kept until the page
   /// is drawn anew: a letter of the search, a filter and a tick only choose among them.
-  List<({CirclePerson person, List<CircleRole> roles, bool editable})>? _all;
+  List<({CirclePerson person, List<CircleRole> roles, bool quick})>? _all;
 
   @override
   void didUpdateWidget(_Members old) {
@@ -1490,31 +1503,30 @@ class _MembersState extends State<_Members> {
     final c = widget.circle;
     final circles = Circles.instance;
     final m = c.manifest;
-    final manage = circles.can(c, CirclePerm.roles) || _isOwner(c);
-    final all = _all ??= () {
-      final roles = m.roles, given = m.roleAssignments;
-      return [
-        for (final p in circlePeople(c))
-          (person: p, roles: [for (final r in roles) if (given[p.id]?.contains(r.id) ?? false) r], editable: manage && circles.canQuickEdit(c, p.id)),
-      ];
-    }();
-    final q = _find.trim().toLowerCase();
-    // A list that fits a page needs no filters over it.
-    final filtered = all.length > 12;
-    final filter = filtered ? _filter : 'All';
-    final people = all.where((e) {
-      final p = e.person;
-      if (filter == 'Online' && !p.here) return false;
-      if (filter == 'No roles' && (p.roleId != null || p.owner || p.admin)) return false;
-      if (filter == 'Admins' && !(p.owner || p.admin)) return false;
-      return q.isEmpty || p.id.toLowerCase().startsWith(q) || p.name.toLowerCase().contains(q) || e.roles.any((r) => r.name.toLowerCase().contains(q));
-    }).toList();
-    final chosen = [for (final e in all) if (_selected.contains(e.person.id) && e.editable) e.person];
+    final all = _all ??= [
+      for (final p in circlePeople(c)) (person: p, roles: m.rolesOf(p.id), quick: circles.canQuickEdit(c, p.id)),
+    ];
+    final removed = m.removed.toList();
+    final matches = core.circleMemberMatches(
+      people: [
+        for (final (person: p, :roles, :quick) in all)
+          (id: p.id, name: p.name, owner: p.owner, admin: p.admin, here: p.here, ranked: p.roleId != null,
+           guest: p.guest, quick: quick, roles: [for (final r in roles) r.name]),
+      ],
+      chosen: _selected.toList(), banned: [for (final id in removed) (id: id, name: Voice.instance.nameOf(id))],
+      filter: _filter, query: _find, owner: _isOwner(c), roles: circles.can(c, CirclePerm.roles),
+    );
+    final filter = matches.filter;
+    final people = [
+      for (final row in matches.rows)
+        (person: all[row.index].person, roles: all[row.index].roles, editable: row.editable, open: row.open),
+    ];
+    final chosen = [for (final i in matches.chosen) all[i].person];
     void clear() => setState(() => _selected.clear());
-    final banned = m.removed.where((id) => q.isEmpty || id.toLowerCase().contains(q) || Voice.instance.nameOf(id).toLowerCase().contains(q)).toList();
+    final banned = [for (final i in matches.banned) removed[i]];
     return _Scroll(hue: widget.hue, children: [
       GlacierSearchField(key: const ValueKey('circle-members-search'), placeholder: 'Search members or roles'.t, value: _find, onValueChange: (v) => setState(() => _find = v)),
-      if (filtered) ...[
+      if (matches.filtered) ...[
         SizedBox(height: t.space(4)),
         GlacierSegmentedControl(
           ariaLabel: 'Filter members', fullWidth: true, value: filter,
@@ -1524,7 +1536,7 @@ class _MembersState extends State<_Members> {
       ],
       SizedBox(height: t.space(3)),
       // Its room kept while nobody is chosen: the first tick must not move the rows under the pointer.
-      if (all.any((e) => e.editable)) Visibility(
+      if (matches.selectable) Visibility(
         visible: chosen.isNotEmpty,
         maintainSize: true, maintainAnimation: true, maintainState: true,
         child: Wrap(spacing: 6, runSpacing: 6, children: [
@@ -1534,10 +1546,10 @@ class _MembersState extends State<_Members> {
         ]),
       ),
       PaneSection(
-        title: q.isEmpty && filter == 'All' ? _count(all.length, 'person', 'people') : '${people.length} of ${all.length}',
+        title: !matches.searching && filter == 'All' ? _count(all.length, 'person', 'people') : '${people.length} of ${all.length}',
         children: [
-          if (circles.can(c, CirclePerm.invite) && q.isEmpty) SettingRow(key: const ValueKey('circle-settings-invite'), icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showCircleInvite(context, c)),
-          for (final (person: p, :roles, :editable) in people)
+          if (circles.can(c, CirclePerm.invite) && !matches.searching) SettingRow(key: const ValueKey('circle-settings-invite'), icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showCircleInvite(context, c)),
+          for (final (person: p, :roles, :editable, :open) in people)
             SettingRow(
               key: ValueKey('circle-person-${p.id}'),
               icon: editable
@@ -1560,7 +1572,7 @@ class _MembersState extends State<_Members> {
                 IconTap(key: ValueKey('member-menu-${p.id}'), icon: Lucide.ellipsis, label: 'Actions for ${p.name}', box: 34, size: 18,
                     onPressed: () => circleMemberActions(context, c, p)),
               ]),
-              onPress: !p.owner && !p.guest && manage ? () => widget.onOpen((kind: 'person', id: p.id)) : () => circlePersonMenu(context, c, p),
+              onPress: open ? () => widget.onOpen((kind: 'person', id: p.id)) : () => circlePersonMenu(context, c, p),
               // Held, or pressed with a mouse's other button: their card and what may be done with them here, for
               // anyone, as the members' drawer has it.
               onMenu: () => circleMemberActions(context, c, p),
@@ -1631,7 +1643,16 @@ class _PersonRoles extends StatelessWidget {
         children: [
           for (final r in c.manifest.roles)
             () {
-              final off = !circles.canEditMember(c, person.id) || (!owner && person.admin) ? 'Protected member' : !circles.mayManageRole(c, r.id) ? 'At or above your own highest role' : (r.signs && !owner ? 'Only the owner gives a role that changes the circle' : null);
+              final plan = core.circleAssignment(
+                owner: owner, admin: person.admin, edit: circles.canEditMember(c, person.id),
+                below: circles.mayManageRole(c, r.id), rights: CirclePerm.bitsOf(r.perms),
+              );
+              final off = switch (plan.blocked) {
+                core.AssignmentBlock.protected => 'Protected member',
+                core.AssignmentBlock.rank => 'At or above your own highest role',
+                core.AssignmentBlock.owner => 'Only the owner gives a role that changes the circle',
+                null => null,
+              };
               return SettingRow(
                 key: ValueKey('person-role-${r.id}'),
                 icon: RoleDot(hue: r.hue, size: 14),
@@ -1644,9 +1665,8 @@ class _PersonRoles extends StatelessWidget {
                   ariaLabel: '${person.name} has ${r.name}',
                   onCheckedChange: (on) async {
                     final now = circles.bySeed(c.seed) ?? c;
-                    final next = [...?now.manifest.roleAssignments[person.id]];
-                    on ? next.add(r.id) : next.remove(r.id);
-                    if (r.signs || person.admin) {
+                    final next = _nextAssignment(now, r, person, on);
+                    if (plan.review) {
                       _reviewAdminRoles(context, now, person, next);
                       return;
                     }

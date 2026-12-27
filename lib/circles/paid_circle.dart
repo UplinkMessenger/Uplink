@@ -38,9 +38,9 @@ class CirclePay {
   int get periodDays => _it.days;
   final BigInt postPrice;
 
-  bool get sellsAccess => price > BigInt.zero;
-  bool get forever => periodDays == 0;
-  bool get billsPosts => postPrice > BigInt.zero;
+  bool get sellsAccess => _it.sellsAccess;
+  bool get forever => _it.forever;
+  bool get billsPosts => _it.billsPosts;
 
   @override
   bool operator ==(Object other) => other is CirclePay && other.text == text;
@@ -73,7 +73,7 @@ class PaidAccess extends ChangeNotifier {
       _part = core.CorePart(
         kept: {for (final name in const ['circles_paid_spent', 'circles_paid_seen', 'circles_paid_receipts']) name: app?.choice(name, '') ?? ''},
         keep: (name, value) => app?.keep(name, value),
-        begin: (_) => _asked.clear(),
+        begin: (it) => it.passViewsBegin().ignore(),
       ),
     );
     _hears = seat.running.passes().listen(_take);
@@ -107,13 +107,8 @@ class PaidAccess extends ChangeNotifier {
   /// The time, in seconds.
   int get now => (_seat?.now() ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
 
-  /// What was asked lately, and when: a screen asks each time it is drawn, and the core whether its answer is still good.
-  final _asked = <(String, String, String?), int>{};
-
+  /// The core coalesces repeated reads as the page is redrawn.
   void _ask(CirclePay pay, String id, [String? wallet]) {
-    final what = (pay._pass, id, wallet), at = now;
-    if (at - (_asked[what] ?? -60) < 60) return;
-    _asked[what] = at;
     unawaited(_core().running.passLook(number: 0, pay: pay.text, id: id, wallet: wallet, fresh: false));
   }
 

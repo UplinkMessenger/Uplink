@@ -257,11 +257,20 @@ class _MusicShown extends ChangeNotifier {
 /// The music in [channel]'s call: as the call says it where this device is in it ([here]), else as its DJ greeted the
 /// space. None where the circle has Spotify off.
 ({String song, String? cover})? _musicIn(VoiceChannel channel, {required bool here}) {
-  if (Circles.instance.pluginOnIn(channel, SpotifyPlugin.pluginId) != true) return null;
-  if (here) return _musicShown.now;
-  final song = Voice.instance.heldHangout(channel)?.musicInCall;
-  return song == null ? null : (song: song, cover: null);
+  final enabled = Circles.instance.pluginOnIn(channel, SpotifyPlugin.pluginId) == true;
+  switch (core.circleMusic(here, enabled)) {
+    case core.CircleMusic.silent:
+      return null;
+    case core.CircleMusic.local:
+      return _musicShown.now;
+    case core.CircleMusic.remote:
+      final song = Voice.instance.heldHangout(channel)?.musicInCall;
+      return song == null ? null : (song: song, cover: null);
+  }
 }
+
+String _author(HangoutMessage message, String? me) =>
+    core.circleAuthor(from: message.from, me: me, name: message.name, mine: 'You') ?? Voice.instance.nameOf(message.from);
 
 /// How many times [circleView] ran (test/ui/circles/perf_audit6_circleside_test.dart).
 @visibleForTesting
@@ -282,47 +291,59 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
     if (!loadingSpaces) for (final s in c.spaces)
       () {
         final channel = c.channelOf(s);
-        final here = voice.session?.channel.room == channel.room;
-        final ids = !channel.hasVoice ? const <String>[] : (here ? ['me', ...voice.session!.members.keys] : voice.inChannel(channel));
+        final session = voice.session;
         final room = voice.hangoutFor(channel);
-        final loading = gathering || voice.loadingHistory(channel);
-        final last = loading ? null : voice.lastMessage(channel);
-        final me = room?.me;
-        String who(HangoutMessage m) => m.from == me ? 'You' : (m.name.isNotEmpty ? m.name : voice.nameOf(m.from));
+        final preview = core.circleSpacePreview(
+          voice: channel.hasVoice,
+          joined: session?.channel.room == channel.room ? session!.members.keys.toList() : null,
+          nearby: voice.inChannel(channel),
+          stageMe: room != null && room.stage ? room.me : null,
+          gathering: gathering,
+          historyLoading: !gathering && voice.loadingHistory(channel),
+          kind: core.SpaceKind.values.byName(s.kind.name),
+          fileLoading: FilesStore.instance.loadingCount(channel),
+          files: FilesStore.instance.heldCount(channel),
+          blend: channel.blend,
+          removed: circles.blends.outOf(s.seed),
+        );
+        final last = preview.history ? voice.lastMessage(channel) : null;
+        final people = [
+          for (final person in preview.people)
+            () {
+              final shows = voice.pictureOf(channel, person.id);
+              final name = person.own ? 'You' : voice.nameOf(person.id);
+              return CircleVoicePerson(id: person.id, name: name, camera: shows.camera, screen: shows.screen);
+            }(),
+        ];
         return CircleSpaceView(
           space: s,
           channel: channel,
-          loadingPreview: loading || (s.kind == SpaceKind.files && FilesStore.instance.loadingCount(channel)),
-          blendOut: channel.blend && circles.blends.outOf(s.seed),
-          unread: loading ? 0 : voice.unreadIn(channel),
-          mentions: loading ? 0 : voice.mentionsIn(channel),
-          lastMessage: last == null ? null : '${who(last)}: ${last.summary}',
+          loadingPreview: preview.loading,
+          blendOut: preview.outside,
+          unread: preview.history ? voice.unreadIn(channel) : 0,
+          mentions: preview.history ? voice.mentionsIn(channel) : 0,
+          lastMessage: last == null ? null : '${_author(last, room?.me)}: ${last.summary}',
           lastAt: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last.at),
-          inVoice: [for (final id in ids) id == 'me' ? 'You' : voice.nameOf(id)],
-          people: [
-            for (final id in ids)
-              () {
-                final shows = voice.pictureOf(channel, id);
-                return CircleVoicePerson(id: id, name: id == 'me' ? 'You' : voice.nameOf(id), camera: shows.camera, screen: shows.screen);
-              }(),
-          ],
-          here: here,
-          // A stage with people in it: how many of them listen (GMFB-29). The space's roles say who, so it is known
-          // from outside the call too.
-          listening: room != null && room.stage && ids.isNotEmpty ? ids.where((id) => room.listens(id == 'me' ? room.me : id)).length : null,
-          music: ids.isEmpty ? null : _musicIn(channel, here: here),
-          files: s.kind == SpaceKind.files ? FilesStore.instance.heldCount(channel) : null,
-          threads: loading ? const [] : voice.threadsIn(channel),
+          inVoice: [for (final person in people) person.name],
+          people: people,
+          here: preview.here,
+          listening: core.circleListeners([for (final person in preview.people) if (person.listener case final id?) room!.listens(id)]),
+          music: people.isEmpty ? null : _musicIn(channel, here: preview.here),
+          files: preview.files,
+          threads: preview.history ? voice.threadsIn(channel) : const [],
         );
       }(),
   ];
   // As the circle's roles say (lib/circles: CirclePerm): its spaces, and inviting.
-  final canEdit = !loadingSpaces && circles.can(c, CirclePerm.spaces);
+  final options = core.circleScreenOptions(
+    wide: wide, showing: showing, selected: openCircleSpaceSeed.value, loading: loadingSpaces, edit: circles.can(c, CirclePerm.spaces),
+  );
+  final canEdit = options.edit;
   return CircleView(
     circle: c,
     replaying: loadingSpaces,
     spaces: spaces,
-    selected: wide && showing ? openCircleSpaceSeed.value : null,
+    selected: options.selected,
     wide: wide,
     canEdit: canEdit,
     online: circles.onlineIn(c),
@@ -401,10 +422,11 @@ void showCircleListMenu(BuildContext context, Circle c) {
 
 /// Asks the new grouping's name, and adds it to [c] at the end of its list.
 void askNewCircleGrouping(BuildContext context, Circle c) => askCircleWords(context, title: 'New grouping', then: (name) async {
-      if (name.trim().isEmpty) return;
       final circles = Circles.instance;
       final have = circles.bySeed(c.seed) ?? c;
-      if (have.groupings.contains(name.trim())) {
+      final check = core.circleGroupingName(name, have.groupings);
+      if (check == core.GroupingName.empty) return;
+      if (check == core.GroupingName.known) {
         toast(context, 'There\'s a grouping called $name already.');
         return;
       }
@@ -426,22 +448,24 @@ void showCircleGroupingMenu(BuildContext context, Circle c, String name) {
 /// and delete.
 void showCircleSpaceMenu(BuildContext context, Circle c, CircleSpaceView s) {
   final circles = Circles.instance;
-  final canEdit = circles.can(c, CirclePerm.spaces);
-  final host = s.space.blendHost;
+  final actions = core.circleSpaceActions(
+    edit: circles.can(c, CirclePerm.spaces), blend: s.space.isBlend, guest: s.space.blendGuest != null,
+    hostRoom: s.space.blendHost?.roomForMore, outside: s.blendOut,
+  );
   showChoices(context, title: '${s.name} · ${s.blend ? 'Blend' : spaceKindTitle(s.kind)}', choices: [
     Choice('Open', spaceKindIcon(s.kind), () => openCircleSpace(context, s.channel)),
     // This space alone read, where the circle's menu reads them all (GMFB-140).
     Choice('Mark as read', Lucide.checkCheck, () => Voice.instance.markRead(s.channel)),
     // Its own settings page: Admins only, to make a call private, is there.
-    if (canEdit && (!s.space.isBlend || host != null))
+    if (actions.settings)
       Choice('Settings', Lucide.settings, () => push<void>(context, (_) => SpaceSettingsPage(seed: c.seed, spaceSeed: s.seed)), hint: s.kind.hasVoice ? 'Make the call private, and more' : null),
     // A space this circle has opened to blend: one more circle invited (lib/ui/circles/blend_invite.dart), by a press
     // on one of this device's other circles, to a friend, or as a link.
-    if (canEdit && host != null && host.roomForMore)
+    if (actions.invite)
       Choice('Invite a circle', Lucide.plus, () => showInviteCircle(context, circles.bySeed(c.seed) ?? c, s.seed), mark: const BlendMark(size: 18), hint: 'Into this blend'),
     // Any space of this circle's own opened to other circles: what Open to blend in its settings does, and straight
     // on to who to invite. No invite is made until one is sent.
-    if (canEdit && !s.space.isBlend)
+    if (actions.share)
       Choice('Open to blend', Lucide.plus, () async {
         final ok = await circles.blends.enable(circles.bySeed(c.seed) ?? c, s.seed);
         if (!context.mounted) return;
@@ -449,11 +473,11 @@ void showCircleSpaceMenu(BuildContext context, Circle c, CircleSpaceView s) {
         unawaited(showInviteCircle(context, circles.bySeed(c.seed) ?? c, s.seed));
       }, mark: const BlendMark(size: 18), hint: 'Share it with other circles'),
     // A blend another circle hosts: this circle taken out of it, or, once it is out, the space taken off the list.
-    if (canEdit && s.space.blendGuest != null)
-      s.blendOut
-          ? Choice('Remove it from the list', Lucide.x, () => unawaited(leaveBlend(context, circles.bySeed(c.seed) ?? c, s.seed)), hint: 'No longer shared with this circle')
-          : Choice('Leave the blend', Lucide.logOut, () => confirmLeaveBlend(context, circles.bySeed(c.seed) ?? c, s.name, s.seed), danger: true),
-    if (canEdit) ...[
+    if (actions.discard)
+      Choice('Remove it from the list', Lucide.x, () => unawaited(leaveBlend(context, circles.bySeed(c.seed) ?? c, s.seed)), hint: 'No longer shared with this circle'),
+    if (actions.leave)
+      Choice('Leave the blend', Lucide.logOut, () => confirmLeaveBlend(context, circles.bySeed(c.seed) ?? c, s.name, s.seed), danger: true),
+    if (actions.edit) ...[
       Choice('Rename', Lucide.pencil, () => askCircleWords(context, title: 'Rename ${s.name}', initial: s.name, then: (name) => circles.updateSpace(c, s.seed, name: name))),
       Choice('Grouping', Lucide.listTree, () => askCircleWords(context, title: 'Grouping for ${s.name}', initial: s.section ?? '', hint: 'Spaces in the same grouping are listed together. Leave it empty for none.', then: (h) => circles.updateSpace(c, s.seed, section: h.isEmpty ? null : h, clearSection: h.isEmpty))),
       Choice('Arrange spaces', Lucide.gripVertical, () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed))),
@@ -488,30 +512,24 @@ class CircleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final circles = Circles.instance;
     final voice = Voice.instance;
-    var unread = 0;
-    var mentioned = false;
-    final inVoice = circles.inVoice(circle);
-    // The newest message in any of its spaces, and which space it was in.
-    HangoutMessage? newest;
-    VoiceChannel? where;
-    var loading = circles.loadingSpaces(circle);
-    for (final ch in circle.channels) {
-      if (voice.loadingHistory(ch)) {
-        loading = true;
-        continue;
-      }
-      unread += voice.unreadIn(ch);
-      mentioned |= voice.mentionsIn(ch) > 0;
-      final m = voice.lastMessage(ch);
-      if (m != null && (newest == null || m.at > newest.at)) (newest, where) = (m, ch);
+    final channels = circle.channels;
+    final rooms = <core.CircleHistory?>[];
+    final messages = <HangoutMessage?>[];
+    for (final ch in channels) {
+      final loading = voice.loadingHistory(ch);
+      final message = loading ? null : voice.lastMessage(ch);
+      messages.add(message);
+      rooms.add(loading ? null : (at: message?.at, unread: voice.unreadIn(ch), mentions: voice.mentionsIn(ch)));
     }
+    final summary = core.circleSummary(loading: circles.loadingSpaces(circle), voices: circles.inVoice(circle), rooms: rooms);
+    final where = switch (summary.newest) { final i? => channels[i], null => null };
+    final newest = switch (summary.newest) { final i? => messages[i], null => null };
     String line;
-    if (inVoice.isNotEmpty) {
-      final names = inVoice.take(3).map(voice.nameOf).join(', ');
-      line = inVoice.length == 1 ? talkingAlone(names) : '$names talking';
-    } else if (newest != null) {
-      final me = voice.hangoutFor(where!)?.me;
-      final who = newest.from == me ? 'You' : (newest.name.isNotEmpty ? newest.name : voice.nameOf(newest.from));
+    if (summary.live != null) {
+      final names = summary.speakers.map(voice.nameOf).join(', ');
+      line = summary.live == 1 ? talkingAlone(names) : '$names talking';
+    } else if (newest != null && where != null) {
+      final who = _author(newest, voice.hangoutFor(where)?.me);
       line = '${where.name} · $who: ${newest.summary}';
     } else {
       line = '${circle.spaces.length} ${circle.spaces.length == 1 ? 'space' : 'spaces'}';
@@ -522,16 +540,16 @@ class CircleRow extends StatelessWidget {
       people: [Person(address: 'circle:${circle.seed}', name: circle.name)],
       name: circle.name,
       snippet: line,
-      unread: unread > 0,
+      unread: summary.unread > 0,
       error: false,
       archived: false,
     );
     return ConversationRow(
       conversation: c,
-      loadingPreview: loading && newest == null && inVoice.isEmpty,
-      unreadCount: unread,
-      mentioned: mentioned,
-      live: inVoice.isEmpty ? null : inVoice.length,
+      loadingPreview: summary.pending,
+      unreadCount: summary.unread,
+      mentioned: summary.mentioned,
+      live: summary.live,
       timed: newest != null,
       selected: selected,
       face: (size) => CircleRowFace(circle: circle, size: size),

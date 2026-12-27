@@ -22,27 +22,29 @@ class CircleInviteTerms extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = invite.circle;
-    if (StoreBuild.on || (!c.manifest.asksPay && !c.awaitingManifest)) return const SizedBox.shrink();
-    final t = context.tokens;
     final cs = Circles.instance;
     final me = cs.signer?.id;
     final pay = c.manifest.pay;
-    final exempt = me != null && cs.paidExempt(c.manifest, me);
-    final known = pay != null && !c.awaitingManifest;
-    final price = c.awaitingManifest
-        ? 'Access terms will appear after you join.'.t
-        : exempt
-        ? 'You have free access'.t
-        : pay == null
-        ? 'Access terms could not be verified.'.t
-        : [_passPrice(pay), if (pay.billsPosts) _postPrice(pay)].join(' · ');
+    final mode = core.passInvite(
+      store: StoreBuild.on, asks: c.manifest.asksPay, waiting: c.awaitingManifest,
+      exempt: me != null && cs.paidExempt(c.manifest, me), known: pay != null,
+    );
+    if (mode == core.PassInvite.hidden) return const SizedBox.shrink();
+    final t = context.tokens;
+    final known = mode == core.PassInvite.price;
+    final price = switch (mode) {
+      core.PassInvite.waiting => 'Access terms will appear after you join.'.t,
+      core.PassInvite.exempt => 'You have free access'.t,
+      core.PassInvite.price => [_passPrice(pay!), if (pay.billsPosts) _postPrice(pay)].join(' · '),
+      _ => 'Access terms could not be verified.'.t,
+    };
     return Padding(
       padding: EdgeInsets.only(top: t.space(compact ? 1 : 3)),
       child: _TermsBox(
         title: price,
         compact: compact,
-        jewel: known && !exempt,
-        detail: !compact && known && !exempt ? ['Joining does not spend Stardust.'.t, if (pay.billsPosts) 'Announcement replies are free.'.t].join(' ') : null,
+        jewel: known,
+        detail: !compact && known ? ['Joining does not spend Stardust.'.t, if (pay!.billsPosts) 'Announcement replies are free.'.t].join(' ') : null,
       ),
     );
   }
@@ -97,26 +99,19 @@ class _MemberPass {
   _MemberPass(this.circle, this.circles, this.me, {VoiceChannel? channel}) {
     final p = pay, wallet = Wallet.instance.own?.address;
     final paid = circles.paid;
-    final until = <int?>[];
-    core.PassAccount? account;
-    String? price;
-    final bills = p != null && !exempt && p.billsPosts && (channel == null || circles.billsIn(channel, me) != null);
-    if (p != null && !exempt) {
-      if (p.sellsAccess) {
-        for (final id in {me, circles.sameAs(me)}) {
-          until.add(paid.until(p, id));
-        }
-      }
-      if (bills && wallet != null && paidCirclesHere) {
-        account = paid.account(p, me, wallet);
-        if (channel != null) price = paid.termsOf(p, me, wallet)?.postPrice;
-      }
-    }
+    final lookup = core.passLookup(
+      pay: p?.text, exempt: exempt, channel: channel != null,
+      charged: channel != null && circles.billsIn(channel, me) != null,
+      here: paidCirclesHere, wallet: wallet != null,
+    );
+    final until = <int?>[if (lookup.until) for (final id in {me, circles.sameAs(me)}) paid.until(p!, id)];
+    final account = lookup.account ? paid.account(p!, me, wallet!) : null;
+    final price = lookup.price ? paid.termsOf(p!, me, wallet!)?.postPrice : null;
     state = core.memberAccess((
       pay: p?.text,
       exempt: exempt,
       until: until,
-      bills: bills,
+      bills: lookup.bills,
       here: paidCirclesHere,
       wallet: wallet != null,
       account: account,
@@ -124,7 +119,8 @@ class _MemberPass {
       confirmed: price,
       now: paid.now * 1000,
     ));
-    left = account == null ? null : BigInt.parse(account.left);
+    view = core.passSummary(pay: p?.text, state: state, exempt: exempt, here: paidCirclesHere, wallet: wallet != null);
+    left = account?.left;
   }
 
   final Circle circle;
@@ -133,42 +129,39 @@ class _MemberPass {
   late final pay = circle.manifest.pay;
   late final exempt = circles.paidExempt(circle.manifest, me);
   late final core.MemberAccess state;
-  late final BigInt? left;
+  late final core.PassSummary view;
+  late final String? left;
   int? get until => state.until;
-  core.PassBack? get refund => state.refund;
-  bool get checkingPrice => state.checkingPrice;
-  bool get priceChanged => state.priceChanged;
   bool get checking => state.checking;
   bool get billed => state.billed;
   bool get leaving => state.leaving;
-  bool get canPost => state.canPost;
   bool get active => state.active;
   bool get reads => state.reads;
-  int get days => state.days;
-  bool get expiring => state.expiring;
-  BigInt? get posts => state.posts == null ? null : BigInt.parse(state.posts!);
   bool get needsAttention => state.attention;
 
-  String get reading {
-    if (exempt) return 'Free access'.t;
-    if (pay == null) return 'Access terms could not be verified.'.t;
-    if (!pay!.sellsAccess) return 'Free to read'.t;
-    if (checking) return 'Checking pass…'.t;
-    if (until == -1) return 'Lifetime pass'.t;
-    if (!active) return (until ?? 0) == 0 ? 'Pass required'.t : 'Pass expired'.t;
-    if (days == 1) return 'Less than a day left'.t;
-    return '{days} days left'.tf({'days': '$days'});
-  }
+  String get reading => switch (view.reading) {
+    core.PassReading.exempt => 'Free access'.t,
+    core.PassReading.unknown => 'Access terms could not be verified.'.t,
+    core.PassReading.free => 'Free to read'.t,
+    core.PassReading.checking => 'Checking pass…'.t,
+    core.PassReading.lifetime => 'Lifetime pass'.t,
+    core.PassReading.needed => 'Pass required'.t,
+    core.PassReading.expired => 'Pass expired'.t,
+    core.PassReading.today => 'Less than a day left'.t,
+    core.PassReading.days => '{days} days left'.tf({'days': state.days.toString()}),
+  };
 
-  String get posting {
-    if (leaving) return refund?.ready == true ? 'Ready to reclaim'.t : 'Posting paused'.t;
-    if (!paidCirclesHere) return 'Posting unavailable'.t;
-    if (Wallet.instance.own == null) return 'Wallet needed'.t;
-    if (checkingPrice) return 'Checking price…'.t;
-    if (priceChanged) return 'Price changed'.t;
-    if (posts == null) return 'Checking balance…'.t;
-    return posts == BigInt.one ? '1 post left'.t : '{n} posts left'.tf({'n': '$posts'});
-  }
+  String get posting => switch (view.posting) {
+    core.PassPosting.reclaim => 'Ready to reclaim'.t,
+    core.PassPosting.paused => 'Posting paused'.t,
+    core.PassPosting.unavailable => 'Posting unavailable'.t,
+    core.PassPosting.wallet => 'Wallet needed'.t,
+    core.PassPosting.checking => 'Checking price…'.t,
+    core.PassPosting.changed => 'Price changed'.t,
+    core.PassPosting.balance => 'Checking balance…'.t,
+    core.PassPosting.one => '1 post left'.t,
+    core.PassPosting.posts => '{n} posts left'.tf({'n': state.posts!}),
+  };
 
   String get summary => [reading, if (billed && reads) posting].join(' · ');
 }
@@ -223,29 +216,23 @@ class CircleChatAccess extends StatelessWidget {
       final pass = _MemberPass(circle, circles, me, channel: channel);
       final pay = pass.pay;
       if (pass.exempt) return composer(context);
-      final locked = !pass.reads || (pass.billed && !pass.canPost);
+      final locked = pass.view.locked;
       if (StoreBuild.on) {
         if (!locked) return composer(context);
         return Tr(pass.reads ? 'You do not have permission to post here.' : 'You do not have access to this circle.', style: pageText(t, t.fontSize('sm')));
       }
       final text = [
-        if (pay == null || pay.sellsAccess) pass.reading,
-        if (pay != null && pass.reads && pay.billsPosts)
-          if (pass.billed) ...[if (!pass.priceChanged && !pass.checkingPrice) _postPrice(pay), pass.posting] else 'Announcement replies are free.'.t,
+        if (pass.view.showReading) pass.reading,
+        if (pass.view.showPosts)
+          if (pass.billed) ...[if (pass.view.showPrice) _postPrice(pay!), pass.posting] else 'Announcement replies are free.'.t,
       ].join(' · ');
-      final action = pay == null || pass.checking || pass.checkingPrice || pass.priceChanged || !paidCirclesHere
-          ? 'Details'.t
-          : !pass.reads
-          ? 'View pass'.t
-          : pass.billed && (Wallet.instance.own == null || pass.leaving || pass.posts == null)
-          ? 'Manage'.t
-          : pass.billed && !pass.canPost
-          ? 'Add posts'.t
-          : pass.expiring
-          ? 'Extend pass'.t
-          : pass.billed
-          ? 'Add posts'.t
-          : 'Manage'.t;
+      final action = switch (pass.view.action) {
+        core.PassAction.details => 'Details'.t,
+        core.PassAction.view => 'View pass'.t,
+        core.PassAction.manage => 'Manage'.t,
+        core.PassAction.add => 'Add posts'.t,
+        core.PassAction.extend => 'Extend pass'.t,
+      };
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -362,19 +349,15 @@ class _MyAccessPageState extends State<MyAccessPage> {
             for (final c in cs.all)
               if (c.manifest.asksPay) _MemberPass(c, cs, me),
           ];
-          final due = all.where((p) => p.needsAttention).toList();
           final invites = cs.invites;
           void join(CircleInvite invite) {
             Navigator.of(context).pop();
             joinCircleInvite(context, invite);
           }
 
-          final visible = switch (filter) {
-            _Filter.all => all,
-            _Filter.attention => due,
-            _Filter.invites => const <_MemberPass>[],
-          };
-          final offered = filter == _Filter.attention ? const <CircleInvite>[] : invites;
+          final index = core.passIndex(attention: [for (final p in all) p.needsAttention], invites: invites.length, filter: filter.name);
+          final visible = [for (final i in index.visible) all[i]];
+          final offered = index.invites ? invites : const <CircleInvite>[];
           return _AccessList(
             children: [
               Wrap(
@@ -382,8 +365,8 @@ class _MyAccessPageState extends State<MyAccessPage> {
                 runSpacing: 6,
                 children: [
                   for (final (id, title, count) in [
-                    (_Filter.all, 'All'.t, all.length + invites.length),
-                    (_Filter.attention, 'Needs attention'.t, due.length),
+                    (_Filter.all, 'All'.t, index.total),
+                    (_Filter.attention, 'Needs attention'.t, index.attention),
                     (_Filter.invites, 'Invites'.t, invites.length),
                   ])
                     GlacierPressable(
@@ -498,15 +481,14 @@ class MemberPassPage extends StatelessWidget {
           if (c == null || me == null || StoreBuild.on) return const SizedBox.shrink();
           final status = _MemberPass(c, cs, me);
           final p = status.pay;
-          final owner = me == c.manifest.ownerId;
+          final owner = core.passOwner(c.manifest.ownerId, me);
           final own = Wallet.instance.own;
-          final verify =
-              p != null && !status.exempt && paidCirclesHere && own != null && (p.billsPosts || (status.until != -1 && (!status.active || !p.forever)));
-          final confirmed = verify ? cs.paid.termsOf(p, me, own.address) : null;
-          final changed =
-              confirmed != null &&
-              (!sameAddress(confirmed.payee, p!.owner) || confirmed.price != '${p.price}' || confirmed.postPrice != '${p.postPrice}' || confirmed.days != p.periodDays);
-          final canPay = !verify || (confirmed != null && !changed);
+          final verify = status.view.verify;
+          final confirmed = verify ? cs.paid.termsOf(p!, me, own!.address) : null;
+          final buttons = core.passButtons(
+            pay: p?.text ?? '', state: status.state, here: paidCirclesHere,
+            wallet: own != null, left: status.left, confirmed: confirmed,
+          );
           return _AccessList(
             children: [
               Row(
@@ -535,14 +517,14 @@ class MemberPassPage extends StatelessWidget {
                 ),
                 if (paidCirclesHere && own == null)
                   PairButton(label: 'Set up your Uplink wallet'.t, icon: LucideMore.wallet, onPressed: () => push<void>(context, (_) => const WalletScreen())),
-                if (verify && Wallet.instance.usingOwn) _PassBalance(key: ValueKey((own.address, status.until, status.left))),
-                if (!canPay) SettingsCallout(child: Text(changed ? 'The price has changed. Refresh access before paying.'.t : 'Checking price…'.t)),
-                if (!canPay || status.checking || (status.billed && status.left == null && own != null && paidCirclesHere))
+                if (verify && Wallet.instance.usingOwn) _PassBalance(key: ValueKey((own!.address, status.until, status.left))),
+                if (!buttons.allowed) SettingsCallout(child: Text(buttons.changed ? 'The price has changed. Refresh access before paying.'.t : 'Checking price…'.t)),
+                if (buttons.refresh)
                   _RefreshPass(pass: status),
-                if (canPay && (own != null || !paidCirclesHere) && p.sellsAccess && !status.checking && status.until != -1 && (!status.active || !p.forever))
+                if (buttons.access)
                   PaidCircleCard(key: ValueKey(('read', p, me)), circle: c, reading: false, renew: status.active),
-                if (canPay && status.reads && status.billed && (status.left != null || !paidCirclesHere))
-                  PaidCircleCard(key: ValueKey(('post', p, me)), circle: c, reading: true, add: status.left != BigInt.zero, leaving: status.leaving),
+                if (buttons.deposit)
+                  PaidCircleCard(key: ValueKey(('post', p, me)), circle: c, reading: true, add: buttons.add, leaving: status.leaving),
               ],
               if (p == null && c.manifest.asksPay) const SettingsCallout(child: Tr('Ask the owner to update the access terms.')),
               if (p != null && p.billsPosts) PostBalancesSection(seed: seed),

@@ -10,6 +10,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import '../support/circle_records.dart';
+import '../support/recorded_circle.dart';
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
 
@@ -128,6 +129,21 @@ void main() {
   });
 
   group('the phone and its computer', () {
+    test('a recorded phone update publishes the record and its roster together, once per change', () async {
+      final circles = Circles.forTest();
+      addTearDown(circles.clear);
+      await circles.settled;
+      final c = recordedCircle();
+      final phone = {'circles': [c.toJson()], 'circles_gone': <String>[]};
+      final events = <String?>[];
+      circles.addListener(() => events.add(circles.bySeed(c.seed)?.name));
+      await circles.fromPhone(phone);
+      await circles.fromPhone(phone);
+      await circles.fromPhone({'circles': const [], 'circles_gone': [c.seed]});
+      await circles.settled;
+      expect(events, [c.name, null]);
+    });
+
     test('a circle left and joined again on the phone comes back here, and a sync that changes nothing tells nobody', () async {
       final owner = NetKeys.generate();
       final circles = Circles.forTest(signer: KeysSigner(owner));

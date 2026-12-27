@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/sms.dart' show Sms, SmsCalls;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/spaces/open_space_view.dart';
@@ -58,6 +59,20 @@ Future<void> _end(WidgetTester tester) async {
   Voice.instance.putLook(_plaza.room, const []);
   await tester.pumpWidget(const SizedBox.shrink());
   if (s != null) await tester.runAsync(s.leave);
+}
+
+/// The paired phone sees the same packet whether the writer lives in Dart or Rust.
+class _Phone implements SmsCalls {
+  final added = <Map<String, Object?>>[];
+
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method == 'voice') {
+      final packet = Map<String, Object?>.from((arguments as Map)['what'] as Map);
+      if (packet['op'] == 'add') added.add(packet);
+    }
+    return null;
+  }
 }
 
 void main() {
@@ -196,7 +211,7 @@ void main() {
     }
   }
 
-  test('an open space\'s kind survives every way it travels: its link, as kept, a circle\'s list, and the phone\'s', () {
+  test('an open space\'s kind survives every way it travels: its link, as kept, a circle\'s list, and the phone\'s', () async {
     final c = VoiceChannel.make('Plaza', owner: '02${'a' * 64}', kind: SpaceKind.open);
     expect(c.link, endsWith('.open'));
     // The link was refused as no link at all (its pattern knew voice, text and files only).
@@ -206,10 +221,32 @@ void main() {
     final space = CircleSpace.make('Plaza', kind: SpaceKind.open, order: 0);
     expect(spaceOf(space.toJson()).kind, SpaceKind.open);
     expect(_circle.channelOf(_circle.manifest.spaces.first).kind, SpaceKind.open);
-    // What a computer paired with the phone sends it of a space it made (Voice._deskAdd) carries `k`, as the phone
-    // reads it back (VoiceChannel.fromJson).
-    final desk = File('lib/voice/channels.dart').readAsStringSync();
-    expect(desk, contains("if (c.kind != SpaceKind.voice) 'k': c.kind.wire};"));
+    // Check the actual wire fields and the phone's reader, including the legacy default.
+    final before = Sms.calls, alone = Sms.standalone, phone = _Phone();
+    Sms.calls = phone;
+    Sms.standalone = false;
+    try {
+      for (final kind in SpaceKind.values) {
+        final made = await Voice.instance.make('Plaza', kind: kind);
+        try {
+          final packet = phone.added.single;
+          expect(packet, {
+            'op': 'add',
+            's': made.seed,
+            'n': 'Plaza',
+            if (made.owner.isNotEmpty) 'o': made.owner,
+            if (kind != SpaceKind.voice) 'k': kind.wire,
+          });
+          expect(VoiceChannel.fromJson(packet)?.kind, kind);
+          phone.added.clear();
+        } finally {
+          await Voice.instance.forget(made);
+        }
+      }
+    } finally {
+      Sms.calls = before;
+      Sms.standalone = alone;
+    }
     // The browser's join page reads it too (test/site/join_page_test.dart).
   });
 

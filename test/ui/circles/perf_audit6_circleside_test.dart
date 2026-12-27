@@ -41,6 +41,7 @@ import '../../support/pass_chain.dart';
 import '../../support/still_clock.dart';
 import '../../support/wallet_harness.dart' show ownWallet;
 import '../../support/circle_records.dart';
+import '../../support/circle_rooms.dart';
 import '../../support/list_harness.dart';
 import '../../support/listed_friends.dart';
 import '../../support/open_space_fakes.dart';
@@ -126,12 +127,20 @@ Future<void> _caughtUp(WidgetTester tester, List<HangoutRoom> rooms) async {
 }
 
 /// This device on [hub], holding [circles]; everything put back after the test.
-Future<FakeRoute> _device(FakeHub hub, List<Circle> circles) async {
-  for (final c in circles) {
-    await Circles.instance.join(c);
-  }
+Future<FakeRoute> _device(FakeHub hub, List<Circle> circles, {bool sharedRooms = false}) async {
   final route = FakeRoute(hub, NetKeys.generate().id);
   Voice.instance.testRoute = route;
+  for (final c in circles) {
+    await Circles.instance.join(c);
+    if (sharedRooms) {
+      for (final ch in c.channels) {
+        final room = HangoutRoom(channel: ch, route: route, name: 'Me', store: MemoryHangoutStore(Circles.instance.seat));
+        Voice.instance.putHangout(room);
+        await room.debugHear(const []);
+      }
+    }
+  }
+  await Circles.instance.settled;
   addTearDown(() async {
     for (final c in circles) {
       for (final ch in c.channels) {
@@ -164,7 +173,7 @@ void main() {
       final hub = FakeHub();
       final busy = _circle('7', 'Night Owls', [for (final (i, n) in ['General', 'Lounge', 'Games', 'Music'].indexed) _space('7', i, n)]);
       final other = _circle('8', 'Runners', [_space('8', 0, 'Routes')]);
-      await _device(hub, [busy, other]);
+      await _device(hub, [busy, other], sharedRooms: true);
       _numbers(VerifiedNumbers(ask: (_, _) async => (ids: const <String>{}, names: const <String>{})));
       Circles.instance.noteSeen(busy, {for (var i = 0; i < 200; i++) 'person-$i': 'Person $i'});
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), AppState(), size: const Size(1400, 900), platform: 'desktop');
@@ -228,6 +237,7 @@ void main() {
 
       // Someone new, first by name: a row, a face over the space, and one more in both counts.
       final abe = await _comes(tester, w.hub, lounge.channel, 'Abe');
+      await Circles.instance.settled;
       await tester.pump();
       expect(row(abe.me, find.text('Abe')), findsOneWidget);
       expect(row(abe.me, find.text('Online')), findsNothing);
@@ -237,8 +247,8 @@ void main() {
 
       // What they say of themselves.
       Future<void> says(HangoutPerson p) async {
-        lounge.present[p.id] = p;
-        lounge.notifyListeners();
+        await lounge.greets(p);
+        await Circles.instance.settled;
         await tester.pump();
       }
 
@@ -277,13 +287,14 @@ void main() {
       const leads = CircleRole(id: 'leads', name: 'Leads', hue: 'rose');
       final m = w.busy.manifest;
       Circles.instance.all = [w.busy.copyWith(manifest: m.next(extra: m.withRoles(roles: [leads], assignments: {abe.me: [leads.id]}))), ...Circles.instance.all.skip(1)];
-      Circles.instance.notifyListeners();
+      await Circles.instance.settled;
       await tester.pump();
       expect(_key('circle-member-group-role-leads'), findsOneWidget);
       expect(ink(), isNot(plain));
 
       // Gone: offline, and still a member.
       await _does(tester, () => abe.close(), heard: () => !lounge.present.containsKey(abe.me));
+      await Circles.instance.settled;
       await tester.pump();
       expect(_key('circle-member-group-role-leads'), findsNothing);
       expect(over(), '202 members');
@@ -343,7 +354,8 @@ void main() {
       final circle = _circle('5', 'Night Owls', [_space('5', 0, 'General')]);
       final route = await _device(FakeHub(), [circle]);
       final room = _Asked(channel: circle.channels.single, route: route);
-      room.present['sam'] = const HangoutPerson('sam', name: 'Sam', pictureHash: 'abcdef');
+      await room.greets(const HangoutPerson('sam', name: 'Sam', pictureHash: 'abcdef'));
+      await Circles.instance.settled;
       Voice.instance.putHangout(room);
       final numbers = _Unanswered();
       _numbers(numbers);
@@ -360,7 +372,8 @@ void main() {
         expect([room.asked, numbers.asked], [again, again], reason: 'no answer yet: the next look asks');
       }
       // No picture any more: the number alone.
-      room.present['sam'] = const HangoutPerson('sam', name: 'Sam');
+      await room.greets(const HangoutPerson('sam', name: 'Sam'));
+      await Circles.instance.settled;
       for (var again = 5; again < 8; again++) {
         await look();
         expect([room.asked, numbers.asked], [4, again]);
@@ -426,19 +439,27 @@ void main() {
         Future<List<List<Object>>> read(String way, List<CirclePerson> Function(Circle c, {bool includeVoice}) of) async {
           circle = Circle(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('$way $round'))), owner: key, manifest: manifest);
           Voice.instance.clearHangouts();
+          await circles.clear();
+          final seat = CircleRoomSeat();
           circles
-            ..signerOverride = KeysSigner(me)
-            ..all = [circle];
+            ..seat = seat
+            ..signerOverride = KeysSigner(me);
+          // Build the same isolated device twice. Room events update the real core
+          // and the visible room that the old, exhaustive reference reads.
           for (final (i, ch) in circle.channels.indexed) {
-            final room = HangoutRoom(channel: ch, route: FakeRoute(FakeHub(), me.id), name: 'Me', store: MemoryHangoutStore()..keepMessages(ch.chatRoom, said[i]));
-            await pumpEventQueue();
-            Voice.instance.putHangout(
-              room
-                ..present.addAll(here[i])
-                ..blendTags.addAll(tags[i]),
-            );
+            final store = MemoryHangoutStore(seat)..keepMessages(ch.chatRoom, said[i]);
+            final room = HangoutRoom(channel: ch, route: FakeRoute(FakeHub(), me.id), name: 'Me', store: store);
+            await room.debugHear(const []);
+            Voice.instance.putHangout(room);
+            for (final id in {...here[i].keys, ...tags[i].keys}) {
+              final p = here[i][id];
+              await room.greets(HangoutPerson(id, name: p?.name ?? '', status: p?.status ?? '', circle: tags[i][id]));
+              if (p == null) await seat.went(room, id);
+            }
             Voice.instance.putLook(ch.room, ch.hasVoice ? [calls] : const []);
           }
+          circles.all = [circle];
+          await circles.settled;
           final channels = [for (final ch in circle.channels) ch.seed];
           List<Object> facts(CirclePerson p) => [p.id, p.name, p.owner, p.admin, p.guest, p.here, p.me, p.hue ?? '', p.roleId ?? '', p.roleName ?? '', p.status, p.nameplate, channels.indexOf(p.room?.channel.seed ?? ''), p.voice?.id ?? '', p.voice?.channel.seed ?? ''];
           return [
@@ -460,8 +481,10 @@ void main() {
         final room = Voice.instance.heldHangout(circle.channels.first)!;
         const fresh = HangoutMessage(id: 'x', from: 'someone-new', name: 'Nina', text: 'Hi', at: 9000);
         await room.says(fresh);
+        await circles.settled;
         expect(circlePeople(circle).map((p) => p.id), contains('someone-new'));
         await room.says(const HangoutMessage(id: 'y', from: 'another-new', name: 'Omar', text: 'Hi', at: 9001));
+        await circles.settled;
         expect(circlePeople(circle).map((p) => p.id), contains('another-new'));
         circles.forgetSeen(circle, ['another-new', 'someone-new']);
         await room.takesAway(room.messages.last);
@@ -776,7 +799,7 @@ void main() {
       final given = _Counted((extra['ra'] as Map).cast());
       final circle = Circle(seed: '7' * 64, owner: key, manifest: base.next(extra: {...extra, 'ra': given}), mine: true);
       final other = _circle('8', 'Runners', [_space('8', 0, 'Routes')]);
-      await _device(hub, [circle, other]);
+      await _device(hub, [circle, other], sharedRooms: true);
       Circles.instance.signerOverride = KeysSigner(owner);
       Circles.instance.noteSeen(circle, {for (var i = 0; i < people; i++) 'person-$i': 'Person $i'});
       final elsewhere = Voice.instance.hangoutFor(other.channels.single)!;
@@ -899,6 +922,7 @@ void main() {
       await _does(tester, () => general.open());
       await _caughtUp(tester, [general]);
       final abe = await _comes(tester, w.hub, general.channel, 'Abe');
+      await Circles.instance.settled;
       await tester.pump();
       expect(listed(), contains(abe.me));
       expect(find.text('14 PEOPLE'), findsOneWidget);
@@ -907,6 +931,7 @@ void main() {
       expect(listed(), contains(abe.me));
       expect(listed(), hasLength(2), reason: 'Abe and this device');
       await _does(tester, () => abe.close(), heard: () => !general.present.containsKey(abe.me));
+      await Circles.instance.settled;
       await tester.pump();
       expect(listed(), isNot(contains(abe.me)));
       await tester.tap(find.text('No roles'));
@@ -921,7 +946,7 @@ void main() {
         w.circle.copyWith(manifest: m.next(extra: m.withRoles(assignments: {...m.roleAssignments, 'person-1': [_roles[0].id], 'person-3': []}))),
         ...Circles.instance.all.skip(1),
       ];
-      Circles.instance.notifyListeners();
+      await Circles.instance.settled;
       await tester.pump();
       expect(chip('person-1', _roles[0]), findsOneWidget);
       expect(chip('person-1', _roles[1]), findsNothing);
@@ -1144,7 +1169,7 @@ class _Unanswered extends VerifiedNumbers {
 
 /// A space's room that is asked for pictures and never has one.
 class _Asked extends HangoutRoom {
-  _Asked({required super.channel, required super.route}) : super(name: 'Me', store: MemoryHangoutStore());
+  _Asked({required super.channel, required super.route}) : super(name: 'Me', store: MemoryHangoutStore(Circles.instance.seat));
   int asked = 0;
 
   @override
