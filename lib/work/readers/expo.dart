@@ -26,12 +26,6 @@ class ExpoReader extends WorkReader {
   @override
   String get tokenHelp => 'Make a personal access token. It opens the projects of every account you are in.'.t;
   @override
-  bool looksLikeToken(String s) => core.workToken('expo', s);
-
-  @override
-  WorkAsk ask(WorkSend send, String token) => WorkAsk(send, 'api.expo.dev', {'Authorization': 'Bearer $token'});
-
-  @override
   Future<WorkAccount> who(WorkAsk ask, String token) async {
     final me = workMap((await ask.graph('/graphql', 'query { meActor { id displayName accounts { id name } } }'))['meActor']);
     return identity(token, me, unavailable: WorkTrouble.signedOut);
@@ -56,33 +50,24 @@ class ExpoReader extends WorkReader {
     }
   }
 
-  static String _platform(Object? p) => core.workPlatforms(['$p']).firstOrNull ?? '';
-  static String _version(Map<String, Object?> b) => core.workVersion(jsonEncode(b));
-
   static WorkItem _build(WorkLink link, Map<String, Object?> b) {
-    if (b.isEmpty) throw const WorkError(WorkTrouble.hidden);
-    final status = b['status'], app = workMap(b['app']);
+    final card = core.workExpoCard('build', jsonEncode(b));
+    if (card == null) throw const WorkError(WorkTrouble.hidden);
+    final state = card.status, version = card.version, platform = card.platform;
+    final profile = card.profile, install = state.install, by = card.actor;
     final from = workTime(b['workerStartedAt']), to = workTime(b['completedAt']), made = workTime(b['createdAt']);
     final took = from != null && to != null && to.isAfter(from) ? workSpan(to.difference(from)) : '';
-    final wrong = workWords(workMap(b['error'])['message']);
-    final profile = workWords(b['buildProfile'], most: 40), place = (b['queuePosition'] as num?)?.toInt();
-    final state = core.workBuild('build', jsonEncode(b));
-    final version = _version(b), platform = _platform(b['platform']);
-    final by = workWords(workMap(b['initiatingActor'])['displayName'], most: 60);
-    // Built for the team to install, and the file is there.
-    final install = state.install;
-    final about = workWords(b['message']).isNotEmpty ? workWords(b['message']) : workWords(b['gitCommitMessage']);
     return WorkItem(
       link: link,
       title: version.isEmpty ? '{platform} build'.tf({'platform': platform}) : '{platform} build {version}'.tf({'platform': platform, 'version': version}),
-      where: workWords(app['name'], most: 60),
+      where: card.app,
       note: [
         if (profile.isNotEmpty) profile,
-        if (status == 'FINISHED' && took.isNotEmpty) 'built in {time}'.tf({'time': took}) else if (state.waiting && place != null && place > 0) '{n} in line'.tf({'n': place}) else if (status == 'ERRORED' && wrong.isNotEmpty) wrong,
+        if (card.finished && took.isNotEmpty) 'built in {time}'.tf({'time': took}) else if (card.queue case final n?) '{n} in line'.tf({'n': n}) else if (card.error.isNotEmpty) card.error,
       ].join(', '),
-      words: status == 'ERRORED' ? wrong : about,
+      words: card.words,
       state: WorkState(state.name, WorkTone.values.byName(state.tone)),
-      facts: [if (profile.isNotEmpty) profile, if (took.isNotEmpty && status == 'FINISHED') 'Built in {time}'.tf({'time': took})],
+      facts: [if (profile.isNotEmpty) profile, if (took.isNotEmpty && card.finished) 'Built in {time}'.tf({'time': took})],
       owner: by.isEmpty ? null : WorkPerson(by),
       at: to ?? made,
       moving: state.moving,
@@ -96,17 +81,15 @@ class ExpoReader extends WorkReader {
   }
 
   static WorkItem _submission(WorkLink link, Map<String, Object?> s) {
-    if (s.isEmpty) throw const WorkError(WorkTrouble.hidden);
-    final state = core.workBuild('submission', jsonEncode(s));
-    final status = s['status'], platform = _platform(s['platform']);
-    final wrong = workWords(workMap(s['error'])['message']), version = _version(workMap(s['submittedBuild']));
-    final by = workWords(workMap(s['initiatingActor'])['displayName'], most: 60);
+    final card = core.workExpoCard('submission', jsonEncode(s));
+    if (card == null) throw const WorkError(WorkTrouble.hidden);
+    final state = card.status, version = card.version, by = card.actor;
     return WorkItem(
       link: link,
-      title: platform == 'Android' ? 'Sent to Google Play'.t : 'Sent to the App Store'.t,
-      where: workWords(workMap(s['app'])['name'], most: 60),
-      note: status == 'ERRORED' && wrong.isNotEmpty ? wrong : version,
-      words: wrong,
+      title: card.platform == 'Android' ? 'Sent to Google Play'.t : 'Sent to the App Store'.t,
+      where: card.app,
+      note: card.note,
+      words: card.words,
       state: WorkState(state.name, WorkTone.values.byName(state.tone)),
       facts: [if (version.isNotEmpty) version],
       owner: by.isEmpty ? null : WorkPerson(by),

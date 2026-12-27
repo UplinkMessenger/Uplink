@@ -18,7 +18,6 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -48,15 +47,7 @@ class _Fail implements Exception {
 /// never one to this computer's own browser.
 class _Direct extends HttpOverrides {}
 
-class _Tab {
-  _Tab(this.id, this.target, this.session);
-  final String id, target;
-  String session;
-  String title = '', url = 'about:blank';
-  bool loading = false;
-
-  /// The isolated world its scripts run in; null until made, and again after a navigation.
-  int? world;
+class _Events {
   final Set<String> seen = {};
   final Map<String, List<Completer<void>>> waiting = {};
 
@@ -96,89 +87,56 @@ class ClaudeBrowser implements ClaudeBrowsing {
   /// The members this runs; the four optional ones stay off.
   static final members = Set<String>.unmodifiable(core.driverMembers());
 
+  static core.BrowserSettings _settings(Map<String, String> env) => core.driverSettings(
+    PlatformInfo.operatingSystem,
+    jsonEncode({
+      for (final key in ['CHROME_PATH', 'HOME', 'USERPROFILE', 'PATH', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA'])
+        key: ?env[key],
+    }),
+  );
+
   /// A Chrome, Chromium, Edge or Brave on this computer: CHROME_PATH where it is set, else the usual places; null where
   /// there is none.
   static String? find([Map<String, String>? environment]) {
-    final env = environment ?? PlatformInfo.environment;
-    final given = env['CHROME_PATH'];
-    if (given != null && given.isNotEmpty && File(given).existsSync()) return given;
-    final home = env['HOME'] ?? env['USERPROFILE'] ?? '';
-    final places = <String>[];
-    if (PlatformInfo.isMacOS) {
-      for (final apps in ['/Applications', '$home/Applications']) {
-        places.addAll([
-          '$apps/Google Chrome.app/Contents/MacOS/Google Chrome',
-          '$apps/Chromium.app/Contents/MacOS/Chromium',
-          '$apps/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-          '$apps/Brave Browser.app/Contents/MacOS/Brave Browser',
-          '$apps/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
-        ]);
-      }
-      // Playwright's, where it was installed for tests.
+    final settings = _settings(environment ?? PlatformInfo.environment);
+    if (settings.given case final path? when File(path).existsSync()) return path;
+    for (final path in settings.places) {
+      if (File(path).existsSync()) return path;
+    }
+    if (settings.cache case final cache?) {
       try {
-        final pw = Directory('$home/Library/Caches/ms-playwright');
-        if (pw.existsSync()) {
-          final dirs = pw.listSync().whereType<Directory>().where((d) => d.path.split('/').last.startsWith('chromium-')).toList()..sort((a, b) => b.path.compareTo(a.path));
-          for (final d in dirs) {
-            for (final sub in ['chrome-mac-arm64', 'chrome-mac', 'chrome-mac-x64']) {
-              places.add('${d.path}/$sub/Chromium.app/Contents/MacOS/Chromium');
-              places.add('${d.path}/$sub/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-            }
-          }
+        final dirs = Directory(cache).listSync().whereType<Directory>().map((d) => d.path).toList();
+        for (final path in core.driverCached(dirs)) {
+          if (File(path).existsSync()) return path;
         }
       } catch (_) {}
-    } else if (PlatformInfo.isWindows) {
-      for (final base in [env['PROGRAMFILES'], env['PROGRAMFILES(X86)'], env['LOCALAPPDATA']]) {
-        if (base == null) continue;
-        places.addAll([
-          '$base\\Google\\Chrome\\Application\\chrome.exe',
-          '$base\\Microsoft\\Edge\\Application\\msedge.exe',
-          '$base\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
-          '$base\\Chromium\\Application\\chrome.exe',
-        ]);
-      }
-    } else {
-      for (final dir in (env['PATH'] ?? '/usr/bin:/usr/local/bin').split(':')) {
-        for (final name in ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser']) {
-          places.add('$dir/$name');
-        }
-      }
-      places.add('/snap/bin/chromium');
-    }
-    for (final p in places) {
-      if (File(p).existsSync()) return p;
     }
     return null;
   }
 
+  late final _config = _settings(PlatformInfo.environment);
   Process? _process;
   Directory? _profile;
   WebSocket? _ws;
   int _id = 0;
   final _pending = <int, Completer<Map<String, Object?>>>{};
-  final _tabs = <_Tab>[];
-  _Tab? _active;
-  int _tabCount = 0;
+  final _events = <String, _Events>{};
+  core.BrowserRegistry _registry = core.driverReset(0);
   int _shots = 0;
   Future<void>? _starting;
   bool _closed = false;
 
-  /// Tabs a page opened since the last result that said so.
-  final _opened = <String>[];
-
-  /// What happened that Claude should hear on the next result: a dialog accepted.
-  final _notes = <String>[];
-
   @override
   Future<BrowserResult> call(String name, Map<String, Object?> input) async {
-    if (!members.contains(name)) return _error('Error: $name is not enabled in this environment.');
-    if (_closed) return _error('Error: The browser was closed.');
+    if (core.driverProblem(name, _closed) case final issue?) return _error(issue);
     try {
       await (_starting ??= _start());
       if (_closed) return _error('Error: The browser was closed.');
       await _sync();
-      final tab = await _tabOf(input);
-      return await _run(name, input, tab);
+      final encoded = jsonEncode(input);
+      final choice = core.driverChoose(_registry, encoded);
+      if (choice.error case final error?) throw _Fail(error);
+      return await _run(name, encoded, choice.page ?? await _newTab());
     } on _Fail catch (e) {
       return _error(e.message.startsWith('Error') ? e.message : 'Error: ${e.message}');
     } catch (e) {
@@ -213,12 +171,12 @@ class ClaudeBrowser implements ClaudeBrowsing {
     _profile = null;
     if (p != null) {
       // The browser lets go of its files as it ends.
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < _config.attempts; i++) {
         try {
           await p.delete(recursive: true);
           break;
         } catch (_) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
+          await Future<void>.delayed(Duration(milliseconds: _config.retry));
         }
       }
     }
@@ -234,8 +192,8 @@ class ClaudeBrowser implements ClaudeBrowsing {
       await _launch();
     } catch (_) {
       await _end();
-      _tabs.clear();
-      _active = null;
+      _registry = core.driverReset(_registry.count);
+      _events.clear();
       _starting = null;
       rethrow;
     }
@@ -251,24 +209,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
       throw const _Fail('Error: There is no Chrome, Chromium, Edge or Brave on this computer for the browser. Install Google Chrome (or set CHROME_PATH), then try again.');
     }
     final profile = _profile = await Directory.systemTemp.createTemp('uplink-claude-browser');
-    final args = [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      '--user-data-dir=${profile.path}',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-background-networking',
-      '--disable-extensions',
-      '--disable-sync',
-      '--disable-component-update',
-      '--disable-default-apps',
-      '--mute-audio',
-      '--hide-scrollbars',
-      '--window-size=$width,$height',
-      '--force-device-scale-factor=1',
-      if (PlatformInfo.isLinux && PlatformInfo.environment['USER'] == 'root') '--no-sandbox',
-      'about:blank',
-    ];
+    final args = core.driverArgs(profile: profile.path, os: PlatformInfo.operatingSystem, user: PlatformInfo.environment['USER']);
     final p = _process = await Process.start(exe, args);
     // Closed while it started: ended now ([_start]), not left running.
     if (_closed) throw const _Fail('Error: The browser was closed.');
@@ -277,21 +218,17 @@ class ClaudeBrowser implements ClaudeBrowsing {
     // Its port, written in the profile once it listens.
     final portFile = File('${profile.path}/DevToolsActivePort');
     final until = DateTime.now().add(startWait);
-    List<String>? lines;
+    String? url;
     while (!_closed && DateTime.now().isBefore(until)) {
       if (await portFile.exists()) {
-        final l = (await portFile.readAsString()).split('\n');
-        if (l.length >= 2 && int.tryParse(l[0].trim()) != null && l[1].trim().isNotEmpty) {
-          lines = l;
-          break;
-        }
+        url = core.driverEndpoint(await portFile.readAsString());
+        if (url != null) break;
       }
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(Duration(milliseconds: _config.interval));
     }
     if (_closed) throw const _Fail('Error: The browser was closed.');
-    if (lines == null) throw _Fail('Error: The browser ($exe) did not start within ${startWait.inSeconds} seconds.');
-    final url = 'ws://127.0.0.1:${lines[0].trim()}${lines[1].trim()}';
-    final ws = _ws = await WebSocket.connect(url, customClient: HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Direct())).timeout(const Duration(seconds: 10));
+    if (url == null) throw _Fail('Error: The browser ($exe) did not start within ${startWait.inSeconds} seconds.');
+    final ws = _ws = await WebSocket.connect(url, customClient: HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Direct())).timeout(Duration(milliseconds: _config.timeout));
     if (_closed) throw const _Fail('Error: The browser was closed.');
     ws.listen(_heard, onDone: () {
       _ws = null;
@@ -303,8 +240,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
       await _cdp('Browser.setDownloadBehavior', {'behavior': 'deny'});
     } catch (_) {}
     await _sync(adoptAsOpened: false);
-    if (_tabs.isEmpty) await _newTab();
-    _opened.clear();
+    if (_registry.pages.isEmpty) await _newTab();
   }
 
   Future<Map<String, Object?>> _cdp(String method, [Map<String, Object?> params = const {}, String? session, Duration timeout = const Duration(seconds: 30)]) async {
@@ -324,9 +260,10 @@ class ClaudeBrowser implements ClaudeBrowsing {
   }
 
   void _heard(dynamic data) {
+    if (data is! String) return;
     final Map j;
     try {
-      j = jsonDecode(data as String) as Map;
+      j = jsonDecode(data) as Map;
     } catch (_) {
       return;
     }
@@ -341,377 +278,125 @@ class ClaudeBrowser implements ClaudeBrowsing {
       }
       return;
     }
-    final params = (j['params'] as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
-    final session = j['sessionId'];
-    final tab = session is String ? _tabs.where((t) => t.session == session).firstOrNull : null;
-    switch (j['method']) {
-      case 'Page.lifecycleEvent' when tab != null && params['frameId'] == tab.target:
-        tab.saw('${params['loaderId']}:${params['name']}');
-      case 'Page.frameStartedLoading' when tab != null && params['frameId'] == tab.target:
-        tab.loading = true;
-      case 'Page.frameStoppedLoading' when tab != null && params['frameId'] == tab.target:
-        tab.loading = false;
-      case 'Page.frameNavigated' when tab != null:
-        final f = params['frame'];
-        if (f is Map && f['parentId'] == null) {
-          tab.world = null;
-          if (f['url'] is String) tab.url = f['url'] as String;
-        }
-      case 'Page.javascriptDialogOpening' when tab != null:
-        final type = '${params['type'] ?? 'alert'}';
-        _notes.add('The page in ${tab.id} showed ${type == 'alert' ? 'an alert' : 'a $type'} ("${_clip('${params['message'] ?? ''}', 200)}"), which was accepted.');
-        unawaited(_cdp('Page.handleJavaScriptDialog', {'accept': true, 'promptText': '${params['defaultPrompt'] ?? ''}'}, tab.session).then((_) {}, onError: (_) {}));
-      case 'Target.detachedFromTarget':
-        _tabs.removeWhere((t) => t.session == params['sessionId']);
-        if (_active != null && !_tabs.contains(_active)) _active = _tabs.lastOrNull;
+    final signal = core.driverSignal(_registry, data);
+    _registry = signal.registry;
+    if (signal.saw case final key?) _events.putIfAbsent(signal.session, _Events.new).saw(key);
+    if (signal.accept case final args?) {
+      unawaited(_cdp('Page.handleJavaScriptDialog', _map(args), signal.session).then((_) {}, onError: (_) {}));
     }
   }
 
-  static String _clip(String s, int most) => core.driverClip(s, most);
+  static Map<String, Object?> _map(String json) => jsonDecode(json) as Map<String, Object?>;
 
-  /// The tabs as the browser has them: one a page opened adopted (and said, where [adoptAsOpened]), one closed let go.
   Future<void> _sync({bool adoptAsOpened = true}) async {
     if (_ws == null) return;
-    final r = await _cdp('Target.getTargets');
-    final pages = [
-      for (final t in (r['targetInfos'] as List? ?? const []))
-        if (t is Map && t['type'] == 'page' && !'${t['url']}'.startsWith('devtools://') && !'${t['url']}'.startsWith('chrome-extension://')) t,
-    ];
-    final ids = {for (final t in pages) t['targetId']};
-    _tabs.removeWhere((t) => !ids.contains(t.target));
-    for (final t in pages) {
-      final had = _tabs.where((x) => x.target == t['targetId']).firstOrNull;
-      if (had != null) {
-        had.title = '${t['title'] ?? ''}';
-        had.url = '${t['url'] ?? ''}';
-        continue;
-      }
-      final tab = await _adopt('${t['targetId']}');
-      tab.title = '${t['title'] ?? ''}';
-      tab.url = '${t['url'] ?? ''}';
-      if (adoptAsOpened) {
-        _opened.add(tab.id);
-        // As a browser does: what a page opens comes to the front.
-        _active = tab;
-      }
+    final result = await _cdp('Target.getTargets');
+    final inventory = core.driverInventory(_registry, jsonEncode(result));
+    _registry = inventory.registry;
+    _events.removeWhere((session, _) => _page(session) == null);
+    for (final page in inventory.missing) {
+      await _adopt(page, adoptAsOpened);
     }
-    if (_active == null || !_tabs.contains(_active)) _active = _tabs.lastOrNull;
   }
 
-  Future<_Tab> _adopt(String target) async {
-    final a = await _cdp('Target.attachToTarget', {'targetId': target, 'flatten': true});
-    final session = '${a['sessionId']}';
-    final tab = _Tab('tab-${++_tabCount}', target, session);
-    _tabs.add(tab);
-    for (final (m, p) in [
-      ('Page.enable', const <String, Object?>{}),
-      ('Page.setLifecycleEventsEnabled', {'enabled': true}),
-      ('Emulation.setDeviceMetricsOverride', {'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': false}),
-      ('Emulation.setFocusEmulationEnabled', {'enabled': true}),
-    ]) {
+  Future<core.BrowserPage> _adopt(core.BrowserSource source, bool opened) async {
+    final reply = await _cdp('Target.attachToTarget', {'targetId': source.target, 'flatten': true});
+    final session = '${reply['sessionId']}';
+    _registry = core.driverAttach(registry: _registry, source: source, session: session, opened: opened);
+    final page = _registry.pages.last;
+    for (final command in core.driverEnable()) {
       try {
-        await _cdp(m, p, session);
+        await _cdp(command.method, _map(command.params), session);
       } catch (_) {}
     }
-    return tab;
+    return page;
   }
 
-  Future<_Tab> _newTab() async {
+  Future<core.BrowserPage> _newTab() async {
     final r = await _cdp('Target.createTarget', {'url': 'about:blank'});
-    final tab = await _adopt('${r['targetId']}');
-    _active = tab;
-    return tab;
+    return _adopt((target: '${r['targetId']}', title: '', url: 'about:blank'), false);
   }
 
-  Future<_Tab> _tabOf(Map<String, Object?> input) async {
-    final id = input['tab_id'];
-    if (id == null) {
-      final a = _active;
-      if (a != null) return a;
-      return _newTab();
-    }
-    final tab = _tabs.where((t) => t.id == id).firstOrNull;
-    if (tab == null) throw _Fail('Error: There is no tab $id. ${_tabs.isEmpty ? 'No tabs are open.' : 'Open tabs: ${_tabs.map((t) => t.id).join(', ')}.'}');
-    return tab;
-  }
+  core.BrowserPage? _page(String session) => _registry.pages.where((t) => t.session == session).firstOrNull;
 
-  /// The browser_state block: every tab, the active one marked, and the tabs pages opened since it was last said.
-  ///
-  /// A new_tab result says only the tab it opened ([opened]); list, switch and close say none ([changes] false), the
-  /// next result saying any a page opened meanwhile.
-  Map<String, Object?> _state({String? opened, bool changes = true}) {
-    final state = core.driverState(
-      tabs: [for (final tab in _tabs) (id: tab.id, title: tab.title, url: tab.url)],
-      active: _active?.id, pending: _opened, opened: opened, changes: changes,
-    );
-    _opened..clear()..addAll(state.pending);
-    return jsonDecode(state.block) as Map<String, Object?>;
-  }
-
-  /// A successful result: [blocks] (text, or an image and text), with what happened meanwhile and the tabs.
-  Future<BrowserResult> _ok(List<Map<String, Object?>> blocks) async {
-    try {
-      await _sync();
-    } catch (_) {}
-    final notes = List<String>.of(_notes);
-    _notes.clear();
-    return (
-      content: [
-        ...blocks,
-        if (notes.isNotEmpty) {'type': 'text', 'text': notes.join('\n')},
-        _state(),
-      ],
-      error: false,
-    );
-  }
-
-  Future<BrowserResult> _text(String text) => _ok([{'type': 'text', 'text': text}]);
-
-  Future<BrowserResult> _run(String name, Map<String, Object?> input, _Tab tab) async {
-    final action = core.driverInput(name, jsonEncode(input));
-    switch (name) {
-      case 'new_tab':
-        final t = await _newTab();
-        try {
-          await _sync(adoptAsOpened: true);
-        } catch (_) {}
-        _active = t;
-        return (content: [_state(opened: t.id)], error: false);
-      case 'list_tabs':
-        return (content: [_state(changes: false)], error: false);
-      case 'switch_tab':
-        if (input['tab_id'] == null) throw const _Fail('Error: switch_tab needs a tab_id.');
-        _active = tab;
-        try {
-          await _cdp('Page.bringToFront', const {}, tab.session);
-        } catch (_) {}
-        return (content: [_state(changes: false)], error: false);
-      case 'close_tab':
-        if (input['tab_id'] == null) throw const _Fail('Error: close_tab needs a tab_id.');
-        await _cdp('Target.closeTarget', {'targetId': tab.target});
-        _tabs.remove(tab);
-        if (identical(_active, tab)) _active = _tabs.lastOrNull;
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await _sync();
-        return (content: [_state(changes: false)], error: false);
-      case 'navigate':
-        return _navigate(tab, input);
-      case 'screenshot':
-        return _screenshot(tab);
-      case 'zoom':
-        return _zoom(tab, input);
-      case 'left_click' || 'right_click' || 'middle_click' || 'double_click' || 'triple_click':
-        final p = await _point(tab, input['target']);
-        final button = action.button, count = action.clicks;
-        final mods = action.modifiers;
-        await _move(tab, p.x, p.y, mods);
-        for (var c = 1; c <= count; c++) {
-          await _button(tab, 'mousePressed', p.x, p.y, button, c, mods);
-          await _button(tab, 'mouseReleased', p.x, p.y, button, c, mods);
-        }
-        await _settle(tab);
-        final verb = switch (name) { 'right_click' => 'Right-clicked', 'middle_click' => 'Middle-clicked', 'double_click' => 'Double-clicked', 'triple_click' => 'Triple-clicked', _ => 'Clicked' };
-        return _text('$verb ${p.what}.${p.over == null ? '' : ' Something else lies over its middle (${p.over}), so that is what got the click.'}');
-      case 'hover':
-        final p = await _point(tab, input['target']);
-        await _move(tab, p.x, p.y, 0);
-        await _settle(tab);
-        return _text('Hovered over ${p.what}.${p.over == null ? '' : ' Something else lies over its middle (${p.over}), so the pointer is over that.'}');
-      case 'mouse_move':
-        final p = await _point(tab, input['target'], refs: false);
-        await _move(tab, p.x, p.y, 0);
-        return _text('Moved the pointer to ${p.what}.');
-      case 'left_mouse_down' || 'left_mouse_up':
-        final p = await _point(tab, input['target'], refs: false);
-        await _move(tab, p.x, p.y, 0, buttons: name == 'left_mouse_up' ? 1 : 0);
-        await _button(tab, name == 'left_mouse_down' ? 'mousePressed' : 'mouseReleased', p.x, p.y, 'left', 1, 0);
-        if (name == 'left_mouse_up') await _settle(tab);
-        return _text('${name == 'left_mouse_down' ? 'Pressed' : 'Released'} the left button at ${p.what}.');
-      case 'left_click_drag':
-        final from = await _point(tab, input['from'], refs: false);
-        final to = await _point(tab, input['target'], refs: false);
-        await _move(tab, from.x, from.y, 0);
-        await _button(tab, 'mousePressed', from.x, from.y, 'left', 1, 0);
-        for (var i = 1; i <= 10; i++) {
-          await _move(tab, from.x + (to.x - from.x) * i / 10, from.y + (to.y - from.y) * i / 10, 0, buttons: 1);
-        }
-        await _button(tab, 'mouseReleased', to.x, to.y, 'left', 1, 0);
-        await _settle(tab);
-        return _text('Dragged from ${from.what} to ${to.what}.');
-      case 'scroll':
-        final p = await _point(tab, input['target'], refs: false);
-        final n = action.scroll;
-        final dir = '${input['scroll_direction'] ?? 'down'}';
-        if (!action.validDirection) throw _Fail('Error: scroll_direction must be up, down, left or right, not "$dir".');
-        final dx = action.dx, dy = action.dy;
-        await _move(tab, p.x, p.y, 0);
-        await _cdp('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': p.x, 'y': p.y, 'deltaX': dx, 'deltaY': dy, 'modifiers': 0}, tab.session);
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        final at = await _js(tab, '({x: Math.round(scrollX), y: Math.round(scrollY)})');
-        return _text('Scrolled $dir by $n at ${p.what}; the page is now scrolled to (${(at as Map?)?['x']}, ${at?['y']}).');
-      case 'scroll_to':
-        final ref = _refOf(input['target']);
-        final r = await _js(tab, 'U.get(${jsonEncode(ref)}) ? (U.get(${jsonEncode(ref)}).scrollIntoView({block: "center", inline: "nearest"}), true) : false');
-        if (r != true) throw _Fail(_stale(ref));
-        await _settle(tab);
-        return _text('Scrolled $ref into view.');
-      case 'type':
-        final text = '${input['text'] ?? ''}';
-        if (text.isEmpty) throw const _Fail('Error: No text was given to type.');
-        final parts = text.split('\n');
-        for (final (i, part) in parts.indexed) {
-          if (part.isNotEmpty) await _cdp('Input.insertText', {'text': part}, tab.session);
-          if (i < parts.length - 1) await _press(tab, 'Enter');
-        }
-        await _settle(tab);
-        return _text('Typed ${text.length} characters.');
-      case 'key':
-        final text = '${input['text'] ?? ''}'.trim();
-        if (text.isEmpty) throw const _Fail('Error: No key was given.');
-        final repeat = action.repeat;
-        for (var i = 0; i < repeat; i++) {
-          for (final chord in text.split(RegExp(r'\s+'))) {
-            await _press(tab, chord);
-          }
-        }
-        await _settle(tab);
-        return _text('Pressed $text${repeat > 1 ? ' $repeat times' : ''}.');
-      case 'hold_key':
-        final text = '${input['text'] ?? ''}'.trim();
-        final secs = action.seconds;
-        await _press(tab, text, holdFor: Duration(milliseconds: action.waitMs));
-        await _settle(tab);
-        return _text('Held $text for ${secs.toStringAsFixed(secs % 1 == 0 ? 0 : 1)} seconds.');
-      case 'wait':
-        final secs = action.seconds;
-        await Future<void>.delayed(Duration(milliseconds: action.waitMs));
-        return _text('Waited ${secs.toStringAsFixed(secs % 1 == 0 ? 0 : 1)} seconds.');
-      case 'read_page' || 'find':
-        final find = name == 'find';
-        final query = '${input['query'] ?? ''}'.trim();
-        if (find && query.isEmpty) throw const _Fail('Error: find needs a query.');
-        final filter = find ? 'all' : input['filter'];
-        final depth = action.depth;
-        final ref = find ? null : input['ref'];
-        final r = await _js(tab, '($_readJs)(${jsonEncode({'filter': filter, 'depth': depth, 'ref': ref, 'query': find ? query : null, 'most': 50000})})');
-        if (r is! Map) throw const _Fail('Error: The page could not be read.');
-        if (r['stale'] == true) throw _Fail(_stale('$ref'));
-        return _text('${r['text']}');
-      case 'get_page_text':
-        final r = await _js(tab, r'''(() => { const m = document.querySelector('main, [role=main], article'); const el = m && (m.innerText || '').trim().length > 200 ? m : document.body; return el ? el.innerText : ''; })()''');
-        var text = '$r'.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
-        if (text.length > 50000) text = '${text.substring(0, 50000)}\n\n(The text was cut at 50,000 characters.)';
-        return _text(text.isEmpty ? '(The page has no text.)' : text);
-      case 'form_input':
-        final ref = _refOf(input['target']);
-        final value = input['value'];
-        if (value is! String && value is! num && value is! bool) throw const _Fail('Error: value must be a string, a number or a boolean.');
-        final r = await _js(tab, '($_formJs)(${jsonEncode(ref)}, ${jsonEncode(value)})');
-        if (r is! Map) throw const _Fail('Error: The element could not be set.');
-        if (r['error'] == 'stale') throw _Fail(_stale(ref));
-        if (r['error'] != null) throw _Fail('Error: ${r['error']}');
-        await _settle(tab);
-        return _text('${r['ok']}');
-    }
-    throw _Fail('Error: $name is not enabled in this environment.');
-  }
-
-  static String _stale(String ref) => 'Error: $ref is stale or not found on the current page. Re-read the page to get fresh references.';
-
-  String _refOf(Object? target) {
-    if (target is Map && target['type'] == 'ref' && target['ref'] is String) return target['ref'] as String;
-    throw const _Fail('Error: This needs a target of {"type": "ref", "ref": "ref_N"} from read_page or find.');
-  }
-
-  /// Where [target] is, in viewport pixels: a coordinate as given, or the middle of a referenced element, scrolled
-  /// into view first.
-  ///
-  /// For a referenced element, [over] is what lies over its middle where something else does (a banner, a dialog),
-  /// which a click there reaches instead.
-  Future<({double x, double y, String what, String? over})> _point(_Tab tab, Object? target, {bool refs = true}) async {
-    if (target is Map && target['type'] == 'coordinate') {
-      final x = target['x'], y = target['y'];
-      if (x is! num || y is! num) throw const _Fail('Error: A coordinate target needs numbers x and y.');
-      if (x < 0 || y < 0 || x >= width || y >= height) throw _Fail('Error: ($x, $y) is outside the viewport, which is $width×$height pixels.');
-      return (x: x.toDouble(), y: y.toDouble(), what: '($x, $y)', over: null);
-    }
-    if (refs && target is Map && target['type'] == 'ref') {
-      final ref = _refOf(target);
-      final r = await _js(tab, '''(() => { const el = U.get(${jsonEncode(ref)}); if (!el) return null;
-        el.scrollIntoView({block: "center", inline: "center", behavior: "instant"});
-        const rs = Array.from(el.getClientRects()).filter(r => r.width > 0 && r.height > 0); const r = rs[0] || el.getBoundingClientRect();
-        const x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
-        let over = null;
-        if (hit && hit !== el && !el.contains(hit) && !hit.contains(el) && hit.control !== el) {
-          const t = String(hit.getAttribute('aria-label') || hit.innerText || hit.value || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
-          over = hit.tagName.toLowerCase() + (t ? ' "' + t + '"' : '');
-        }
-        return {x, y, w: r.width, h: r.height, over}; })()''');
-      if (r is! Map) throw _Fail(_stale(ref));
-      if (r['w'] == 0 && r['h'] == 0) throw _Fail('Error: $ref has no size on the page (it is hidden). Read the page again, or use a coordinate.');
-      final x = (r['x'] as num).toDouble().clamp(0.0, width - 1.0), y = (r['y'] as num).toDouble().clamp(0.0, height - 1.0);
-      return (x: x, y: y, what: 'element $ref', over: r['over'] is String ? r['over'] as String : null);
-    }
-    throw _Fail(refs
-        ? 'Error: target must be {"type": "coordinate", "x": …, "y": …} or {"type": "ref", "ref": "ref_N"}.'
-        : 'Error: target must be {"type": "coordinate", "x": …, "y": …} here.');
-  }
-
-  Future<void> _move(_Tab tab, double x, double y, int mods, {int buttons = 0}) async {
-    await _cdp('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x, 'y': y, 'modifiers': mods, 'buttons': buttons, if (buttons == 1) 'button': 'left'}, tab.session);
-  }
-
-  Future<void> _button(_Tab tab, String type, double x, double y, String button, int count, int mods) => _cdp(
-      'Input.dispatchMouseEvent',
-      {'type': type, 'x': x, 'y': y, 'button': button, 'buttons': type == 'mousePressed' ? switch (button) { 'right' => 2, 'middle' => 4, _ => 1 } : 0, 'clickCount': count, 'modifiers': mods},
-      tab.session);
-
-  /// After an action: a moment for the page to answer, and its loading done where it began to (10 seconds at most).
-  Future<void> _settle(_Tab tab) async {
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-    final end = DateTime.now().add(const Duration(seconds: 10));
-    while (tab.loading && DateTime.now().isBefore(end) && _ws != null) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-  }
-
-  Future<BrowserResult> _navigate(_Tab tab, Map<String, Object?> input) async {
-    final raw = '${input['url'] ?? ''}'.trim();
-    if (raw.isEmpty) throw const _Fail('Error: navigate needs a url.');
-    final word = raw.toLowerCase();
-    if (word == 'back' || word == 'forward') {
-      final h = await _cdp('Page.getNavigationHistory', const {}, tab.session);
-      final entries = h['entries'] as List? ?? const [];
-      final i = (h['currentIndex'] as num?)?.toInt() ?? 0;
-      final j = word == 'back' ? i - 1 : i + 1;
-      if (j < 0 || j >= entries.length) throw _Fail('Error: There is no page to go $word to in ${tab.id}.');
-      await _cdp('Page.navigateToHistoryEntry', {'entryId': (entries[j] as Map)['id']}, tab.session);
-      await _settle(tab);
-      await _sync();
-      return _text('Went $word to ${_clip(tab.url, 2000)}.');
-    }
-    if (word == 'reload') {
-      await _cdp('Page.reload', const {}, tab.session);
-      await _settle(tab);
-      return _text('Reloaded ${_clip(tab.url, 2000)}.');
-    }
-    final uri = urlOf(raw);
-    if (uri == null) throw const _Fail('Error: Navigation refused. Only http and https URLs are allowed.');
-    final r = await _cdp('Page.navigate', {'url': '$uri'}, tab.session);
-    final err = r['errorText'];
-    if (err is String && err.isNotEmpty) {
-      if (err.contains('ERR_ABORTED')) throw _Fail('Error: Navigation to $uri was stopped (it may be a download, which this browser does not keep).');
-      throw _Fail('Error: Navigation to $uri failed: $err.');
-    }
-    final loader = r['loaderId'];
-    if (loader is String) {
-      if (!await tab.until('$loader:DOMContentLoaded', const Duration(seconds: 30))) {
-        throw _Fail('Error: Navigation to $uri timed out after 30 seconds. The page may be unavailable.');
+  /// The core decides the tool's next operations and interprets each answer.
+  Future<BrowserResult> _run(String name, String input, core.BrowserPage page) async {
+    var phase = core.DriverPhase.begin;
+    var carry = '';
+    Object? reply;
+    while (true) {
+      final plan = core.driverPlan(
+        request: (name: name, input: input, carry: carry, tab: page.id, target: page.target,
+          url: _page(page.session)?.url ?? page.url, mac: PlatformInfo.isMacOS),
+        phase: phase,
+        reply: jsonEncode(reply),
+      );
+      for (final command in plan.commands) {
+        reply = await _execute(page.session, command);
       }
-      await tab.until('$loader:load', const Duration(seconds: 5));
+      if (plan.error case final error?) throw _Fail(error);
+      if (plan.next == core.DriverPhase.complete) {
+        if (plan.blocks != null) {
+          try {
+            await _sync();
+          } catch (_) {}
+        }
+        final result = core.driverFinish(registry: _registry, blocks: plan.blocks, opened: plan.opened, changes: plan.changes);
+        _registry = result.registry;
+        return (content: (jsonDecode(result.content) as List).cast<Map<String, Object?>>(), error: false);
+      }
+      phase = plan.next;
+      carry = plan.carry;
     }
-    await _settle(tab);
-    return _text('Navigated to $uri.');
+  }
+
+  Future<Object?> _execute(String session, core.DriverCommand op) async {
+    final delay = Duration(milliseconds: op.delay);
+    switch (op.op) {
+      case core.DriverOp.send:
+        return _cdp(op.method, _map(op.data), session);
+      case core.DriverOp.optional:
+        try {
+          return await _cdp(op.method, _map(op.data), session);
+        } catch (_) {}
+      case core.DriverOp.root:
+        return _cdp(op.method, _map(op.data));
+      case core.DriverOp.evaluate:
+        return _js(session, op.data);
+      case core.DriverOp.normalize:
+        return Uri.tryParse(op.data)?.toString();
+      case core.DriverOp.pause:
+        await Future<void>.delayed(delay);
+      case core.DriverOp.until:
+        return _events.putIfAbsent(session, _Events.new).until(op.data, delay);
+      case core.DriverOp.repeatKey:
+        final end = DateTime.now().add(Duration(milliseconds: op.limit));
+        await Future<void>.delayed(delay);
+        while (DateTime.now().isBefore(end) && _ws != null) {
+          await _cdp('Input.dispatchKeyEvent', _map(op.data), session);
+          await Future<void>.delayed(Duration(milliseconds: op.interval));
+        }
+      case core.DriverOp.settle:
+        await Future<void>.delayed(delay);
+        final end = DateTime.now().add(Duration(milliseconds: op.limit));
+        while (_page(session)?.loading == true && DateTime.now().isBefore(end) && _ws != null) {
+          await Future<void>.delayed(Duration(milliseconds: op.interval));
+        }
+      case core.DriverOp.sync:
+        await _sync();
+      case core.DriverOp.create:
+        final page = await _newTab();
+        try {
+          await _sync();
+        } catch (_) {}
+        return {'id': page.id};
+      case core.DriverOp.activate:
+      case core.DriverOp.forget:
+        _registry = core.driverChange(registry: _registry, tab: op.data, forget: op.op == core.DriverOp.forget);
+      case core.DriverOp.keep:
+        return _keep(base64Decode(op.data), op.method);
+    }
+    return null;
   }
 
   /// [raw] as a URL to open: https where it says no scheme (http for this computer's own addresses, a dev server's);
@@ -724,58 +409,20 @@ class ClaudeBrowser implements ClaudeBrowsing {
     return u;
   }
 
-  Future<BrowserResult> _screenshot(_Tab tab) async {
-    var r = await _cdp('Page.captureScreenshot', {'format': 'png'}, tab.session);
-    var data = '${r['data']}';
-    var png = true;
-    if (data.length > 1000000) {
-      // A page of photographs: as a JPEG, so the conversation stays small.
-      r = await _cdp('Page.captureScreenshot', {'format': 'jpeg', 'quality': 80}, tab.session);
-      data = '${r['data']}';
-      png = false;
-    }
-    final path = await _keep(base64Decode(data), png ? 'png' : 'jpg');
-    return _ok([
-      {'type': 'image', 'source': {'type': 'base64', 'media_type': png ? 'image/png' : 'image/jpeg', 'data': data}},
-      {'type': 'text', 'text': 'Screenshot of ${tab.id} ($width×$height).${path == null ? '' : ' Saved at $path (send_files can show it to the person).'}'},
-    ]);
-  }
-
-  Future<BrowserResult> _zoom(_Tab tab, Map<String, Object?> input) async {
-    final region = input['region'];
-    if (region is! List || region.length != 4 || region.any((v) => v is! num)) throw const _Fail('Error: region must be [x0, y0, x1, y1] in viewport pixels.');
-    final v = [for (final n in region) (n as num).toDouble()];
-    final zoom = core.driverZoom(v);
-    if (zoom == null) throw _Fail('Error: The region [${region.join(', ')}] is empty within the $width×$height viewport.');
-    final x0 = zoom.x, y0 = zoom.y, w = zoom.width, h = zoom.height, scale = zoom.scale;
-    final x1 = x0 + w, y1 = y0 + h;
-    // The clip is in the page's own coordinates: where the viewport is scrolled to, added.
-    final m = await _cdp('Page.getLayoutMetrics', const {}, tab.session);
-    final vp = (m['cssVisualViewport'] ?? m['visualViewport']) as Map? ?? const {};
-    final px = (vp['pageX'] as num?)?.toDouble() ?? 0, py = (vp['pageY'] as num?)?.toDouble() ?? 0;
-    final clip = {'x': x0 + px, 'y': y0 + py, 'width': w, 'height': h, 'scale': scale};
-    var r = await _cdp('Page.captureScreenshot', {'format': 'png', 'clip': clip}, tab.session);
-    var png = true;
-    if ('${r['data']}'.length > 1000000) {
-      r = await _cdp('Page.captureScreenshot', {'format': 'jpeg', 'quality': 85, 'clip': clip}, tab.session);
-      png = false;
-    }
-    return _ok([
-      {'type': 'image', 'source': {'type': 'base64', 'media_type': png ? 'image/png' : 'image/jpeg', 'data': '${r['data']}'}},
-      {'type': 'text', 'text': 'Zoomed into [${x0.round()}, ${y0.round()}, ${x1.round()}, ${y1.round()}] of ${tab.id}, ${scale.toStringAsFixed(1)}× larger.'},
-    ]);
-  }
-
   /// [bytes] kept in the task's folder; its path, or null where it can't be written. Only the newest 40 are kept.
   Future<String?> _keep(List<int> bytes, String ext) async {
     try {
       await saveDir.create(recursive: true);
-      final f = File('${saveDir.path}${PlatformInfo.pathSeparator}screenshot-${DateTime.now().millisecondsSinceEpoch}-${++_shots}.$ext');
+      final shot = core.driverShot(last: _shots, now: DateTime.now().millisecondsSinceEpoch, suffix: ext);
+      _shots = shot.number;
+      final f = File('${saveDir.path}${PlatformInfo.pathSeparator}${shot.name}');
       await f.writeAsBytes(bytes);
-      final shots = saveDir.listSync().whereType<File>().where((x) => x.path.split(PlatformInfo.pathSeparator).last.startsWith('screenshot-')).toList()
-        ..sort((a, b) => a.statSync().modified.compareTo(b.statSync().modified));
-      for (final old in shots.take(math.max(0, shots.length - 40))) {
-        old.deleteSync();
+      final files = [
+        for (final file in saveDir.listSync().whereType<File>())
+          (path: file.path, modified: file.statSync().modified.microsecondsSinceEpoch),
+      ];
+      for (final old in core.driverDiscard(files, PlatformInfo.pathSeparator)) {
+        File(old).deleteSync();
       }
       return f.path;
     } catch (_) {
@@ -783,386 +430,35 @@ class ClaudeBrowser implements ClaudeBrowsing {
     }
   }
 
-  /// [expression] run in the tab's own isolated world, where the page's scripts neither see nor change what it does,
-  /// with `U`, the tab's element references, in scope; its value.
-  Future<Object?> _js(_Tab tab, String expression) async {
-    for (var attempt = 0;; attempt++) {
-      final Map<String, Object?> r;
+  Future<Object?> _js(String session, String expression) async {
+    for (var attempt = 0; ; attempt++) {
+      String? failure;
+      Map<String, Object?>? answer;
       try {
-        final world = tab.world ??= await _world(tab);
-        r = await _cdp('Runtime.evaluate', {
-          'expression': '(() => { $_prelude\nreturn ($expression); })()',
+        final world = _page(session)?.world ?? await _world(session);
+        answer = await _cdp('Runtime.evaluate', {
+          'expression': expression,
           'contextId': world,
           'returnByValue': true,
           'awaitPromise': true,
-        }, tab.session);
+        }, session);
       } on _Fail catch (e) {
-        // Its world went with a navigation: once more, in a new one.
-        if (attempt == 0 && e.message.toLowerCase().contains('context')) {
-          tab.world = null;
-          continue;
-        }
-        rethrow;
+        failure = e.message;
       }
-      final ex = r['exceptionDetails'];
-      if (ex is Map) {
-        final d = (ex['exception'] as Map?)?['description'] ?? ex['text'];
-        throw _Fail('Error: The page could not be read: ${_clip('$d', 300)}');
-      }
-      return (r['result'] as Map?)?['value'];
+      final next = core.driverEvaluation(result: jsonEncode(answer), failure: failure, attempt: attempt);
+      if (next.error case final error?) throw _Fail(error);
+      if (!next.retry) return jsonDecode(next.value);
+      _registry = core.driverWorld(registry: _registry, session: session);
     }
   }
 
-  Future<int> _world(_Tab tab) async {
-    final tree = await _cdp('Page.getFrameTree', const {}, tab.session);
+  Future<int> _world(String session) async {
+    final tree = await _cdp('Page.getFrameTree', const {}, session);
     final frame = ((tree['frameTree'] as Map?)?['frame'] as Map?)?['id'];
-    final r = await _cdp('Page.createIsolatedWorld', {'frameId': frame, 'worldName': 'uplink'}, tab.session);
+    final r = await _cdp('Page.createIsolatedWorld', {'frameId': frame, 'worldName': 'uplink'}, session);
     final id = r['executionContextId'];
     if (id is! num) throw const _Fail('Error: The page could not be read.');
+    _registry = core.driverWorld(registry: _registry, session: session, world: id.toInt());
     return id.toInt();
   }
-
-  /// The tab's element references, kept in its isolated world: one element's the same until the tab navigates.
-  static const _prelude = r'''const U = window.__u || (window.__u = (() => {
-  let n = 0; const ids = new WeakMap(), els = new Map();
-  return {
-    ref(el) { let r = ids.get(el); if (!r) { r = 'ref_' + (++n); ids.set(el, r); els.set(r, new WeakRef(el)); } return r; },
-    get(r) { const w = els.get(r); const el = w && w.deref(); return el && el.isConnected ? el : null; },
-  };
-})());''';
-
-  /// Presses [chord] ("Enter", "ctrl+a", "shift+Tab", "a"), held for [holdFor] where given.
-  Future<void> _press(_Tab tab, String chord, {Duration? holdFor}) async {
-    final events = core.driverChord(chord, PlatformInfo.isMacOS);
-    if (events.error case final words?) throw _Fail(words);
-    Future<void> send(String event) async {
-      await _cdp('Input.dispatchKeyEvent', jsonDecode(event) as Map<String, Object?>, tab.session);
-    }
-    for (final event in events.down) {
-      await send(event);
-    }
-    if (holdFor != null && holdFor > Duration.zero && events.repeat != null) {
-      final end = DateTime.now().add(holdFor);
-      await Future<void>.delayed(holdFor < const Duration(milliseconds: 500) ? holdFor : const Duration(milliseconds: 500));
-      while (DateTime.now().isBefore(end) && _ws != null) {
-        await send(events.repeat!);
-        await Future<void>.delayed(const Duration(milliseconds: 33));
-      }
-    }
-    for (final event in events.up) {
-      await send(event);
-    }
-  }
-
-  /// The page as read_page and find give it: the elements it shows, each with its role, name and reference, nested as
-  /// they are; its loose words as text lines. Hidden elements, and what's hidden from screen readers, are left out.
-  static const _readJs = r'''(o) => {
-  const W = innerWidth, H = innerHeight, most = o.most || 50000;
-  const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE', 'BASE', 'DATALIST']);
-  const INTERACTIVE = new Set(['link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'option',
-    'slider', 'spinbutton', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'treeitem', 'clickable']);
-  const FROM_CONTENT = new Set(['link', 'button', 'heading', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option',
-    'cell', 'columnheader', 'rowheader', 'treeitem', 'switch', 'checkbox', 'radio', 'tooltip', 'clickable', 'paragraph',
-    'label', 'legend', 'caption', 'code', 'blockquote', 'term', 'definition', 'status', 'alert']);
-  const clean = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-  const q = (s) => JSON.stringify(s);
-  const textOf = (el) => clean(el.innerText !== undefined ? el.innerText : el.textContent, 300);
-  const byIds = (ids) => clean(ids.split(/\s+/).map((id) => { const e = document.getElementById(id); return e ? (e.innerText || e.textContent || '') : ''; }).join(' '), 300);
-  const landmark = (el) => !el.closest('article, aside, main, nav, section');
-  const tagRole = (el) => {
-    const t = el.localName;
-    switch (t) {
-      case 'a': case 'area': return el.hasAttribute('href') ? 'link' : null;
-      case 'button': case 'summary': return 'button';
-      case 'input': {
-        const ty = (el.getAttribute('type') || 'text').toLowerCase();
-        if (ty === 'hidden') return null;
-        return ({button: 'button', submit: 'button', reset: 'button', image: 'button', file: 'button', color: 'button',
-          checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', search: 'searchbox'})[ty] || (el.list ? 'combobox' : 'textbox');
-      }
-      case 'textarea': return 'textbox';
-      case 'select': return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
-      case 'option': return 'option';
-      case 'img': return el.getAttribute('alt') === '' ? null : 'img';
-      case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6': return 'heading';
-      case 'nav': return 'navigation';
-      case 'main': return 'main';
-      case 'header': return landmark(el) ? 'banner' : null;
-      case 'footer': return landmark(el) ? 'contentinfo' : null;
-      case 'aside': return 'complementary';
-      case 'form': return 'form';
-      case 'section': return el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') ? 'region' : null;
-      case 'article': return 'article';
-      case 'ul': case 'ol': case 'menu': return 'list';
-      case 'li': return 'listitem';
-      case 'dl': return 'list';
-      case 'dt': return 'term';
-      case 'dd': return 'definition';
-      case 'table': return 'table';
-      case 'caption': return 'caption';
-      case 'tr': return 'row';
-      case 'th': return el.closest('thead') || el.getAttribute('scope') === 'col' ? 'columnheader' : 'rowheader';
-      case 'td': return 'cell';
-      case 'dialog': return 'dialog';
-      case 'p': return 'paragraph';
-      case 'label': return 'label';
-      case 'legend': return 'legend';
-      case 'details': case 'fieldset': return 'group';
-      case 'figure': return 'figure';
-      case 'iframe': case 'frame': return 'iframe';
-      case 'video': return 'video';
-      case 'audio': return 'audio';
-      case 'canvas': return 'canvas';
-      case 'hr': return 'separator';
-      case 'blockquote': return 'blockquote';
-      case 'pre': return 'code';
-      case 'progress': return 'progressbar';
-      case 'meter': return 'meter';
-      case 'output': return 'status';
-      case 'svg': return el.getAttribute('aria-label') || el.querySelector(':scope > title') ? 'img' : null;
-    }
-    if (el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable)) return 'textbox';
-    return null;
-  };
-  const roleOf = (el) => {
-    const r = (el.getAttribute('role') || '').trim().split(/\s+/)[0].toLowerCase();
-    if (r === 'presentation' || r === 'none') return null;
-    if (r && r !== 'generic') return r;
-    return tagRole(el);
-  };
-  const nameOf = (el, role) => {
-    const al = el.getAttribute('aria-label');
-    if (al && al.trim()) return clean(al, 300);
-    const lb = el.getAttribute('aria-labelledby');
-    if (lb) { const n = byIds(lb); if (n) return n; }
-    const t = el.localName;
-    if (t === 'input' || t === 'textarea' || t === 'select') {
-      if (el.labels && el.labels.length) { const n = clean(Array.from(el.labels).map((l) => l.innerText).join(' '), 300); if (n) return n; }
-      const ty = (el.type || '').toLowerCase();
-      if (ty === 'submit' || ty === 'reset' || ty === 'button') return clean(el.value || (ty === 'submit' ? 'Submit' : ty === 'reset' ? 'Reset' : ''), 300);
-      if (ty === 'image') return clean(el.alt || el.value || 'Submit', 300);
-      const ph = el.getAttribute('placeholder');
-      if (ph && ph.trim()) return clean(ph, 300);
-    }
-    if ((t === 'img' || t === 'area') && el.alt) return clean(el.alt, 300);
-    if (t === 'svg') { const ti = el.querySelector(':scope > title'); if (ti) return clean(ti.textContent, 300); }
-    if (t === 'figure') { const c = el.querySelector(':scope > figcaption'); if (c) return textOf(c); }
-    if (t === 'table') { const c = el.querySelector(':scope > caption'); if (c) return textOf(c); }
-    if (t === 'fieldset') { const c = el.querySelector(':scope > legend'); if (c) return textOf(c); }
-    if (role && FROM_CONTENT.has(role)) { const n = textOf(el); if (n) return n; }
-    const ti = el.getAttribute('title');
-    if (ti && ti.trim()) return clean(ti, 300);
-    if (t === 'iframe' || t === 'frame') return clean(el.getAttribute('src') || '', 150);
-    return '';
-  };
-  const attrsOf = (el, role) => {
-    const a = [];
-    const t = el.localName;
-    if (role === 'heading') { const m = /^h([1-6])$/.exec(t); a.push('level=' + (m ? m[1] : (el.getAttribute('aria-level') || 2))); }
-    if (role === 'link' && el.href) a.push('href=' + q(clean(el.href, 200)));
-    if (t === 'input' || t === 'textarea') {
-      const ty = (el.type || '').toLowerCase();
-      if (ty === 'checkbox' || ty === 'radio') { if (el.checked) a.push('checked'); }
-      else if (ty === 'password') { if (el.value) a.push('value="••••"'); }
-      else if (!['submit', 'reset', 'button', 'image', 'file', 'color'].includes(ty)) {
-        if (el.value) a.push('value=' + q(clean(el.value, 200)));
-        // The placeholder, where it isn't the name already.
-        const ph = el.getAttribute('placeholder');
-        const named = (el.labels && el.labels.length) || el.getAttribute('aria-label') || el.getAttribute('aria-labelledby');
-        if (ph && ph.trim() && named) a.push('placeholder=' + q(clean(ph, 100)));
-      }
-      if (ty && ty !== 'text' && ty !== 'textarea' && role === 'textbox') a.push('type=' + ty);
-    }
-    if (t === 'select') {
-      const s = Array.from(el.selectedOptions || []).map((o) => clean(o.text, 100));
-      if (s.length) a.push('value=' + q(s.join(', ')));
-    }
-    if (t === 'option' && el.selected) a.push('selected');
-    if (role === 'textbox' && el.isContentEditable && t !== 'input' && t !== 'textarea') { const v = textOf(el); if (v) a.push('value=' + q(clean(v, 200))); }
-    const ac = el.getAttribute('aria-checked');
-    if (ac === 'true') a.push('checked'); else if (ac === 'mixed') a.push('mixed');
-    const ap = el.getAttribute('aria-pressed');
-    if (ap === 'true') a.push('pressed');
-    const as = el.getAttribute('aria-selected');
-    if (as === 'true') a.push('selected');
-    const ae = el.getAttribute('aria-expanded');
-    if (ae === 'true') a.push('expanded'); else if (ae === 'false') a.push('collapsed');
-    if (t === 'details') a.push(el.open ? 'expanded' : 'collapsed');
-    const vn = el.getAttribute('aria-valuenow');
-    if (vn !== null) a.push('value=' + q(clean(el.getAttribute('aria-valuetext') || vn, 50)));
-    else if (t === 'progress' || t === 'meter' || (t === 'input' && el.type === 'range')) a.push('value=' + q(String(el.value)));
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') a.push('disabled');
-    if (el.required || el.getAttribute('aria-required') === 'true') a.push('required');
-    if (el.readOnly && (t === 'input' || t === 'textarea')) a.push('readonly');
-    if (el.getAttribute('aria-invalid') === 'true') a.push('invalid');
-    if (el === (document.activeElement && (document.activeElement.shadowRoot ? document.activeElement.shadowRoot.activeElement || document.activeElement : document.activeElement))) a.push('focused');
-    return a;
-  };
-  const inView = (el) => {
-    for (const r of el.getClientRects()) {
-      if (r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < W && r.top < H) return true;
-    }
-    return false;
-  };
-  const hasBox = (el) => { for (const r of el.getClientRects()) if (r.width > 0 && r.height > 0) return true; return false; };
-  const childrenOf = (n) => {
-    if (n.shadowRoot) return Array.from(n.shadowRoot.childNodes);
-    if (n.localName === 'slot') { const a = n.assignedNodes({flatten: true}); return a.length ? a : Array.from(n.childNodes); }
-    if (n.localName === 'iframe' || n.localName === 'frame' || n.localName === 'select' || n.localName === 'svg') return [];
-    return Array.from(n.childNodes);
-  };
-  const all = o.filter === 'all' || (o.ref && !o.filter);
-  const onlyInteractive = o.filter === 'interactive';
-  const entries = [];
-  // Each entry: {el, role, name, attrs, level, text}; text entries are loose words.
-  const walk = (n, level, quiet, parentPointer) => {
-    if (entries.length > 20000) return;
-    if (n.nodeType === 3) {
-      if (onlyInteractive || quiet || level >= o.depth) return;
-      const s = clean(n.textContent, 300);
-      if (!s) return;
-      const p = n.parentElement;
-      if (p && getComputedStyle(p).visibility !== 'visible') return;
-      const range = document.createRange();
-      range.selectNodeContents(n);
-      const rs = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
-      if (!rs.length) return;
-      if (!all && !rs.some((r) => r.right > 0 && r.bottom > 0 && r.left < W && r.top < H)) return;
-      entries.push({text: s, level});
-      return;
-    }
-    if (n.nodeType !== 1 && n.nodeType !== 11) return;
-    if (n.nodeType === 11) { for (const c of n.childNodes) walk(c, level, quiet, parentPointer); return; }
-    const el = n;
-    if (SKIP.has(el.tagName)) return;
-    if (el.getAttribute('aria-hidden') === 'true' || el.inert) return;
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none') return;
-    if (el.localName === 'input' && (el.type || '').toLowerCase() === 'hidden') return;
-    const shown = cs.visibility !== 'hidden' && cs.visibility !== 'collapse' && cs.display !== 'contents' && hasBox(el);
-    let role = roleOf(el);
-    const pointer = cs.cursor === 'pointer';
-    if (!role && pointer && !parentPointer && el.localName !== 'label' && el.localName !== 'html' && el.localName !== 'body') role = 'clickable';
-    if (!role && (el.hasAttribute('onclick') || (el.hasAttribute('tabindex') && el.tabIndex >= 0 && el.localName !== 'body'))) role = 'clickable';
-    const interactive = !!role && (INTERACTIVE.has(role) || (pointer && !parentPointer));
-    const emit = shown && role && (!onlyInteractive || interactive) && (all || inView(el)) && level < o.depth;
-    let next = level;
-    let nextQuiet = quiet;
-    if (emit) {
-      const name = nameOf(el, role);
-      entries.push({el, role, name, attrs: attrsOf(el, role), level, interactive});
-      next = level + 1;
-      nextQuiet = !!name && FROM_CONTENT.has(role) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby');
-    }
-    if (next >= o.depth) return;
-    for (const c of childrenOf(el)) walk(c, next, nextQuiet, pointer);
-  };
-  let root = document.body || document.documentElement;
-  if (o.ref) { root = U.get(o.ref); if (!root) return {stale: true}; }
-  walk(root, 0, false, false);
-  const lineOf = (e, indent) => {
-    if (e.text !== undefined) return indent + 'text ' + q(e.text);
-    return indent + e.role + (e.name ? ' ' + q(e.name) : '') + ' [' + U.ref(e.el) + ']' + (e.attrs.length ? ' ' + e.attrs.join(' ') : '');
-  };
-  const se = document.scrollingElement || document.documentElement;
-  const head = 'Viewport ' + W + '×' + H + ', scrolled to (' + Math.round(scrollX) + ', ' + Math.round(scrollY) + ') of a page ' + se.scrollWidth + '×' + se.scrollHeight + '.';
-  if (o.query) {
-    const STOP = new Set(['the', 'a', 'an', 'of', 'to', 'for', 'in', 'on', 'with', 'and', 'or', 'at', 'by', 'that', 'this', 'its', 'it', 'is', 'element', 'one']);
-    const ROLE_WORDS = {
-      button: ['button', 'clickable'], btn: ['button', 'clickable'], link: ['link'], links: ['link'],
-      field: ['textbox', 'searchbox', 'combobox', 'spinbutton'], input: ['textbox', 'searchbox', 'combobox', 'spinbutton', 'checkbox', 'radio'],
-      box: ['textbox', 'searchbox', 'combobox', 'checkbox'], textbox: ['textbox', 'searchbox'], search: ['searchbox'],
-      checkbox: ['checkbox', 'switch'], check: ['checkbox'], toggle: ['switch', 'checkbox', 'button'], switch: ['switch'],
-      dropdown: ['combobox', 'listbox', 'button'], select: ['combobox', 'listbox'], menu: ['menu', 'menuitem', 'combobox', 'button'],
-      tab: ['tab'], tabs: ['tab'], heading: ['heading'], title: ['heading'], header: ['heading', 'banner'],
-      image: ['img'], picture: ['img'], photo: ['img'], logo: ['img', 'link'], icon: ['img', 'button'],
-      radio: ['radio'], option: ['option', 'radio'], slider: ['slider'], navigation: ['navigation'], nav: ['navigation'],
-      table: ['table'], row: ['row'], list: ['list'], item: ['listitem', 'menuitem', 'option'], dialog: ['dialog'], form: ['form'],
-      textarea: ['textbox'], paragraph: ['paragraph'], text: ['paragraph', 'textbox'],
-    };
-    const words = o.query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w));
-    const scored = [];
-    for (const e of entries) {
-      if (e.text !== undefined) continue;
-      const name = (e.name || '').toLowerCase();
-      const el = e.el;
-      const hay = [el.id, el.getAttribute('name'), typeof el.className === 'string' ? el.className : '', el.getAttribute('placeholder'),
-        el.getAttribute('title'), el.getAttribute('href'), el.getAttribute('data-testid'), el.getAttribute('type'), e.attrs.join(' ')].join(' ').toLowerCase();
-      let score = 0, hits = 0;
-      for (const w of words) {
-        let hit = false;
-        if (name.includes(w)) { score += name.split(/[^\p{L}\p{N}]+/u).includes(w) ? 4 : 2; hit = true; }
-        else if (hay.includes(w)) { score += 1.5; hit = true; }
-        const roles = ROLE_WORDS[w];
-        if (roles && roles.includes(e.role)) { score += 2; hit = true; }
-        if (hit) hits++;
-      }
-      if (!hits) continue;
-      score += hits / Math.max(1, words.length) * 3;
-      if (e.interactive) score += 1;
-      if (inView(el)) score += 0.5;
-      scored.push({e, score});
-    }
-    scored.sort((a, b) => b.score - a.score);
-    const top = scored.slice(0, 20);
-    if (!top.length) return {text: 'No element matched ' + q(o.query) + '. Read the page (read_page) to see what it holds, or try other words.'};
-    return {text: top.map((s) => lineOf(s.e, '')).join('\n')};
-  }
-  let out = head + (onlyInteractive ? ' Interactive elements' : ' Elements') + (all ? (o.ref ? ' of ' + o.ref + ', in view or not:' : ' of the whole page, in view or not:') : ' in view:');
-  let cut = false;
-  for (const e of entries) {
-    const line = lineOf(e, '  '.repeat(e.level));
-    if (out.length + line.length + 1 > most - 200) { cut = true; break; }
-    out += '\n' + line;
-  }
-  if (!entries.length) out += '\n(Nothing' + (onlyInteractive ? ' interactive' : '') + ' here' + (all ? '' : ' in view; try filter "all", or scroll') + '.)';
-  if (cut) out += '\n(Cut at ' + most.toLocaleString('en-US') + ' characters: read a part with ref, a smaller depth, or filter "interactive".)';
-  return {text: out};
-}''';
-
-  /// Sets a form field (form_input): a select's option by value or words, a checkbox or radio, a text field.
-  static const _formJs = r'''(ref, value) => {
-  const el = U.get(ref);
-  if (!el) return {error: 'stale'};
-  const fire = () => { el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); };
-  const t = el.localName;
-  const truth = (v) => typeof v === 'boolean' ? v : !/^(false|0|no|off|unchecked)?$/i.test(String(v).trim());
-  if (t === 'select') {
-    const want = String(value).trim(), low = want.toLowerCase();
-    const opts = Array.from(el.options);
-    const o = opts.find((o) => o.value === want) || opts.find((o) => o.text.trim() === want)
-      || opts.find((o) => o.text.trim().toLowerCase() === low) || opts.find((o) => low && o.text.toLowerCase().includes(low));
-    if (!o) return {error: ref + ' has no option ' + JSON.stringify(want) + '. Its options: ' + opts.slice(0, 30).map((o) => JSON.stringify(o.text.trim())).join(', ') + '.'};
-    if (el.multiple) o.selected = true; else el.value = o.value;
-    fire();
-    return {ok: 'Selected ' + JSON.stringify(o.text.trim()) + ' in ' + ref + '.'};
-  }
-  if (t === 'input' && (el.type === 'checkbox' || el.type === 'radio')) {
-    const want = truth(value);
-    if (el.checked !== want) { el.click(); if (el.checked !== want) { el.checked = want; fire(); } }
-    return {ok: (want ? 'Checked ' : 'Unchecked ') + ref + '.'};
-  }
-  if (t === 'input' && el.type === 'file') return {error: ref + ' is a file field, which form_input can\'t fill.'};
-  if (t === 'input' || t === 'textarea') {
-    if (el.disabled) return {error: ref + ' is disabled.'};
-    const set = Object.getOwnPropertyDescriptor(t === 'input' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, 'value').set;
-    el.focus();
-    set.call(el, String(value));
-    fire();
-    return {ok: 'Set ' + ref + ' to ' + JSON.stringify(String(el.value).slice(0, 200)) + '.'};
-  }
-  const role = (el.getAttribute('role') || '').toLowerCase();
-  if (role === 'checkbox' || role === 'switch' || role === 'radio') {
-    const want = truth(value);
-    if ((el.getAttribute('aria-checked') === 'true') !== want) el.click();
-    return {ok: (want ? 'Checked ' : 'Unchecked ') + ref + '.'};
-  }
-  if (el.isContentEditable) {
-    el.focus();
-    el.textContent = String(value);
-    el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: String(value)}));
-    return {ok: 'Set ' + ref + ' to ' + JSON.stringify(String(value).slice(0, 200)) + '.'};
-  }
-  return {error: ref + ' is not a form field (it is a ' + t + '); click it, or type into it, instead.'};
-}''';
 }

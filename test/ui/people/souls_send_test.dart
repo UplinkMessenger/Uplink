@@ -8,6 +8,8 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/wallet/money_host.dart' show MoneyFault;
+import 'package:uplink_core/uplink_core.dart' show MoneyNo;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
@@ -595,6 +597,16 @@ void main() {
       await ask(t);
       await confirm(t);
       expect(find.textContaining('nothing is sent twice'), findsOneWidget);
+      expect(chain.calls, hasLength(1));
+      expect(written, isEmpty);
+      // The running core reports the same lost wallet reply via the money host.
+      chain.failure = const MoneyFault(MoneyNo.stardust, 'unreachable');
+      await ask(t);
+      await confirm(t);
+      expect(find.textContaining('nothing is sent twice'), findsOneWidget);
+      expect(chain.calls, hasLength(2));
+      expect(chain.calls.last.id, chain.calls.first.id);
+      expect(written, isEmpty);
       chain.failure = const StardustSpendError('refused', 'Declined by the test provider.');
       await ask(t);
       await confirm(t);

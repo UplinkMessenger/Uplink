@@ -635,8 +635,8 @@ class LevelPanel extends StatelessWidget {
 }
 
 /// What a piece's choice is called, in the reader's language where it is one the app knows.
-String _choiceLabel(PieceChoice c) => switch (c.key) {
-      'wings' => 'Wings'.t,
-      'frame' => 'Frame'.t,
+String _choiceLabel(PieceChoice c) => switch (c.label) {
+      'Wings' => 'Wings'.t,
+      'Frame' => 'Frame'.t,
       _ => c.label,
     };

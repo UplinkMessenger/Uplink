@@ -17,7 +17,6 @@ import '../circles/blend.dart' show BlendKeys, BlendTag;
 import '../circles/circle_keys.dart';
 import '../circles/welcome.dart' show ReadOnlyRoom;
 import '../files/chat_uploads.dart';
-import '../files/file_kinds.dart';
 import '../files/files_model.dart';
 import '../games/game_activity.dart';
 import '../me/cosmetics.dart';
@@ -525,10 +524,22 @@ class HangoutRoom extends ChangeNotifier {
   AutomodRules automod = AutomodRules.defaults;
   String _rules = '{}';
 
+  // A room replaces its list on each change. The channel list asks for the same layout while drawing.
+  static final _layouts = Expando<({int length, core.SpaceLayout view})>();
+  static core.SpaceLayout layout(List<HangoutMessage> messages) {
+    final held = _layouts[messages];
+    if (held != null && held.length == messages.length) return held.view;
+    final view = core.spaceLayout([
+      for (final m in messages) (at: m.at, thread: m.thread, gathering: m.poll?.gathering != null),
+    ]);
+    _layouts[messages] = (length: messages.length, view: view);
+    return view;
+  }
+
   /// The chat with its threads, oldest first. Another list each time any of it changes.
   List<HangoutMessage> get messages => _messages;
   List<HangoutMessage> _messages = const [];
-  final _here = <String>{};
+  final _here = <String, HangoutMessage>{};
 
   /// Whether the core has told what is kept of the space.
   bool get isRead => _stranger != null;
@@ -572,16 +583,14 @@ class HangoutRoom extends ChangeNotifier {
     }
     if (messages.own) _ownSaid.say();
     if (!isFirst && messages.fresh.isNotEmpty) {
-      final circle = channel.circle, now = DateTime.now().millisecondsSinceEpoch;
-      if (circle != null && !channel.blend && !channel.webOpen && messages.fresh.any((it) => now - it.at < _justNow)) circleKeys?.noteSaid(circle);
+      final circle = channel.circle;
+      if (circle != null && !channel.blend && !channel.webOpen && messages.recent) circleKeys?.noteSaid(circle);
       onFresh?.call(messages.fresh);
     }
     if (news.roles != null || people.heard || had.out != _state.out) onRoster?.call(roster);
     if (_state.opened && (_state.reached || _state.dropped)) _isIn();
     if (_state.reached && !had.reached) onOpened?.call();
   }
-
-  static const _justNow = 60 * 60 * 1000;
 
   /// Whether anything of somebody is another thing now, whether messages are drawn with it, and whether it is who may be
   /// heard in the call.
@@ -616,80 +625,61 @@ class HangoutRoom extends ChangeNotifier {
 
   static void _set<T>(Map<String, T> all, String id, T? now) => now == null ? all.remove(id) : all[id] = now;
 
-  /// Whether any changed; whether that is more than words, for it changes who wrote here or what waits for a moderator;
-  /// whether some are gone, or some are this person's; and those that were not here before.
-  ({bool any, bool all, bool gone, bool own, List<HangoutMessage> fresh}) _takeMessages(core.RoomShows news) {
-    if (!news.whole && news.messages.isEmpty && news.gone.isEmpty) return (any: false, all: false, gone: false, own: false, fresh: const []);
-    final had = _held.length, changed = <String, HangoutMessage>{};
-    if (news.whole) _held.clear();
-    var waits = false;
-    for (final it in news.messages) {
-      final message = HangoutMessage.of(it);
-      if (it.held) {
-        _held[it.id] = HeldMessage(message, _rules, reviewable: it.reviewable);
-        waits = true;
+  core.SpaceFeedRow _row(HangoutMessage it) => (id: it.id, author: it.from, at: it.at, written: _written[it.from] ?? 0);
+
+  List<T> _ordered<T>(List<T> items, HangoutMessage Function(T) message) =>
+      [for (final i in core.spaceFeedOrder([for (final item in items) _row(message(item))])) items[i]];
+
+  ({bool any, bool all, bool gone, bool own, bool recent, List<HangoutMessage> fresh}) _takeMessages(core.RoomShows news) {
+    if (!news.whole && news.messages.isEmpty && news.gone.isEmpty) return (any: false, all: false, gone: false, own: false, recent: false, fresh: const []);
+    final incoming = news.messages.map(HangoutMessage.of).toList();
+    final ids = news.whole ? _here.keys : {...news.gone, for (final it in incoming) it.id};
+    final patch = core.spaceFeed(
+      whole: news.whole,
+      incoming: [
+        for (final (i, it) in news.messages.indexed) (row: _row(incoming[i]), held: it.held, elsewhere: it.heldElsewhere),
+      ],
+      gone: news.gone,
+      previous: [for (final id in ids) if (_here[id] case final message?) _row(message)],
+      last: _messages.isEmpty ? null : _row(_messages.last),
+      held: _held.keys.toList(), elsewhere: heldOwn.toList(), me: me, now: DateTime.now().millisecondsSinceEpoch,
+    );
+    final kept = patch.held.toSet();
+    _held.removeWhere((id, _) => !kept.contains(id));
+    heldOwn
+      ..clear()
+      ..addAll(patch.elsewhere);
+    for (final (i, it) in incoming.indexed) {
+      if (news.messages[i].held) {
+        _held[it.id] = HeldMessage(it, _rules, reviewable: news.messages[i].reviewable);
       } else {
-        waits = _held.remove(it.id) != null || waits;
-        changed[it.id] = message;
+        _here[it.id] = it;
       }
-      waits = (it.heldElsewhere ? heldOwn.add(it.id) : heldOwn.remove(it.id)) || waits;
     }
-    for (final id in news.gone) {
-      _held.remove(id);
-      heldOwn.remove(id);
-    }
-    final gone = {
-      ..._held.keys,
-      if (!news.whole) ...news.gone else
-        for (final it in _messages)
-          if (!changed.containsKey(it.id)) it.id,
-    };
-    // The rest is as it was once all that are here of these are found.
-    var left = gone.followedBy(changed.keys).where(_here.contains).length;
-    final next = <HangoutMessage>[], went = <HangoutMessage>[];
-    for (final (i, it) in _messages.indexed) {
-      if (left == 0) {
-        next.addAll(_messages.getRange(i, _messages.length));
-        break;
-      }
-      final goes = gone.contains(it.id), now = goes ? null : changed.remove(it.id);
-      if (goes || now != null) left--;
-      goes ? went.add(it) : next.add(now ?? it);
-    }
-    final fresh = [...changed.values];
-    for (final HangoutMessage(:id) in went) {
+    for (final id in patch.remove) {
       _here.remove(id);
       _said.remove(id);
       _changesOf.remove(id);
     }
-    _here.addAll(changed.keys);
-    final isInOrder = next.isEmpty || fresh.isEmpty || _order(next.last, fresh.first) < 0;
-    next.addAll(fresh);
-    if (!isInOrder) next.sort(_order);
-    _messages = next;
+    for (final it in patch.write) {
+      _set(_written, it.author, it.count == 0 ? null : it.count);
+    }
+    _messages = _here.values.toList();
+    if (patch.sort) {
+      _messages = _ordered(_messages, (it) => it);
+      _here
+        ..clear()
+        ..addEntries(_messages.map((it) => MapEntry(it.id, it)));
+    }
     _timeline = null;
     _gatherings = null;
     _threads = null;
-    var authors = false;
-    for (final it in fresh) {
-      authors = _written.update(it.from, (n) => n + 1, ifAbsent: () => 1) == 1 || authors;
-    }
-    for (final it in went) {
-      if (_written.update(it.from, (n) => n - 1) > 0) continue;
-      _written.remove(it.from);
-      authors = true;
-    }
-    _isGone = _isGone || went.isNotEmpty;
+    _isGone = _isGone || patch.remove.isNotEmpty;
     return (
-      any: true,
-      all: news.whole || authors || waits || had != _held.length,
-      gone: went.isNotEmpty,
-      own: fresh.followedBy(went).any((it) => it.from == me),
-      fresh: fresh,
+      any: true, all: patch.all, gone: patch.remove.isNotEmpty, own: patch.own, recent: patch.recent,
+      fresh: [for (final i in patch.fresh) incoming[i]],
     );
   }
-
-  static int _order(HangoutMessage a, HangoutMessage b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id);
 
   // --- who is told of what -------------------------------------------------------------------------------------------
 
@@ -812,29 +802,28 @@ class HangoutRoom extends ChangeNotifier {
   // --- the chat -------------------------------------------------------------------------------------------------------
 
   /// The chat itself: every message but those in a thread.
-  List<HangoutMessage> get timeline => _timeline ??= List.unmodifiable(messages.where((it) => it.thread == null));
+  List<HangoutMessage> get timeline => _timeline ??= List.unmodifiable([for (final i in layout(messages).main) messages[i]]);
   List<HangoutMessage>? _timeline;
 
   /// The messages in [root]'s thread, oldest first.
-  List<HangoutMessage> threadOf(String root) => [for (final it in messages) if (it.thread == root) it];
+  List<HangoutMessage> threadOf(String root) => [
+    for (final thread in layout(messages).threads)
+      if (thread.root == root)
+        for (final i in thread.rows) messages[i],
+  ];
 
-  /// How many are in each thread, by the message it hangs from, and the newest of each: for the line under it.
-  Map<String, ({int count, HangoutMessage last})> get threads {
-    if (_threads case final known?) return known;
-    final all = <String, ({int count, HangoutMessage last})>{};
-    for (final it in messages) {
-      if (it.thread case final root?) all[root] = (count: (all[root]?.count ?? 0) + 1, last: it);
-    }
-    return _threads = Map.unmodifiable(all);
-  }
-
+  Map<String, ({int count, HangoutMessage last})> get threads => _threads ??= Map.unmodifiable({
+    for (final it in layout(messages).threads) it.root: (count: it.rows.length, last: messages[it.rows.last]),
+  });
   Map<String, ({int count, HangoutMessage last})>? _threads;
 
   /// The polls that may still call people together, the newest first.
-  List<HangoutMessage> gatheringPolls(int now) => _gatherings ??= [
-    for (final it in messages.reversed.takeWhile((it) => it.at > now - PollSpec.maxWait.inMilliseconds))
-      if (it.thread == null && it.poll?.gathering != null) it,
-  ];
+  List<HangoutMessage> gatheringPolls(int now) {
+    if (_gatherings case final held?) return held;
+    final rows = layout(messages).gatherings;
+    final count = core.spaceRecentPolls(now, [for (final i in rows) messages[i].at]);
+    return _gatherings = [for (final i in rows.take(count)) messages[i]];
+  }
   List<HangoutMessage>? _gatherings;
 
   /// Whether [message] is from someone in the circle: always, but in a space open to websites, where it may be a page's.
@@ -877,18 +866,17 @@ class HangoutRoom extends ChangeNotifier {
   TipTally tipsOn(HangoutMessage message, {TipBook? book}) => (book ?? TipBook.instance).tally(tipsSaidOn(message.id), author: message.from, hashOf: (_) => tipHashInSpace(channel.chatRoom, message.id), same: samePerson);
 
   /// Whether [message] may be tipped by this person: someone else's, here where they may react.
-  bool mayTip(HangoutMessage message) => mayReact && !samePerson(message.from, me) && !outOfBlend && _has(message.id);
+  bool mayTip(HangoutMessage message) => _actions(message).tip;
+  bool canEdit(HangoutMessage message) => _actions(message).edit;
+  bool canDelete(HangoutMessage message) => _actions(message).delete;
+  bool _has(String id) => _here.containsKey(id);
 
-  bool _has(String id) => _here.contains(id);
-
-  /// Whether this device may change [message]'s words: its writer's, on any of their devices, and nobody else's.
-  bool canEdit(HangoutMessage message) => message.editable && samePerson(message.from, me) && mayWriteIn(message.thread);
-
-  /// Whether this device may delete [message]: its own, its delegated agent's, or as a moderator.
-  bool canDelete(HangoutMessage message) {
-    final agent = message.agent;
-    return message.from == me || (agent != null && samePerson(agent.principalId, me)) || (_person(message.from)?.deletable ?? false);
-  }
+  core.SpaceActions _actions(HangoutMessage message) => core.spaceActions(
+    react: mayReact, own: samePerson(message.from, me), out: outOfBlend, here: _has(message.id),
+    editable: message.editable, writable: mayWriteIn(message.thread), local: message.from == me,
+    delegated: message.agent != null && samePerson(message.agent!.principalId, me),
+    manages: _person(message.from)?.deletable ?? false,
+  );
 
   // --- what waits for a moderator ------------------------------------------------------------------------------------
 
@@ -896,7 +884,7 @@ class HangoutRoom extends ChangeNotifier {
   bool get hasHeld => _held.isNotEmpty;
 
   /// The held, oldest first, and those of them this device may let through or take away.
-  List<HeldMessage> get heldMessages => [..._held.values]..sort((a, b) => _order(a.message, b.message));
+  List<HeldMessage> get heldMessages => _ordered(_held.values.toList(), (it) => it.message);
   List<HeldMessage> get reviewable => [for (final it in heldMessages) if (it.reviewable) it];
   bool get mayReview => _state.reviews;
 
@@ -965,10 +953,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// When a message written now is said to be: after the last that is here, where that came in the same moment.
-  int nextMessageTime() {
-    final now = DateTime.now().millisecondsSinceEpoch, last = messages.lastOrNull?.at ?? 0;
-    return last >= now && last - now < 1000 ? last + 1 : now;
-  }
+  int nextMessageTime() => core.spaceMessageTime(DateTime.now().millisecondsSinceEpoch, messages.lastOrNull?.at ?? 0);
 
   /// In a paid circle where posts cost: the receipt for the post with an id, or nothing in it where that one is free; null
   /// where this device's balance doesn't hold one more. Null itself where there is nothing to pay.
@@ -986,48 +971,45 @@ class HangoutRoom extends ChangeNotifier {
   /// [cards]: as an app says them with the SDK (lib/voice/message_card.dart), which is how the core reads them.
   /// [agent]: signed delegation attribution when writing as a delegated agent (lib/agents/agent.dart).
   Future<bool> sendWith({String text = '', List<SpaceFile> files = const [], String? sticker, bool voice = false, VoiceShape? shape, String? id, int? at, List<Mention> mentions = const [], PluginChatNote? note, SpaceReply? reply, String? thread, String? byName, AgentAttribution? agent, List<Object?> cards = const [], PollSpec? poll}) async {
-    final words = text.trim(), hasMore = files.isNotEmpty || sticker != null || cards.isNotEmpty || poll != null;
-    if ((words.isEmpty && !hasMore) || (agent == null && !mayWriteIn(thread))) return false;
-    id ??= NetCrypto.hex(NetCrypto.randomBytes(8));
-    final alone = sticker == null && files.isEmpty, isVoice = voice && files.length == 1 && sticker == null;
-    final draft = {
-      'id': id,
-      'x': words,
-      'at': ?at,
+    final parts = core.spaceDraftParts(
+      text: text, files: files.length, sticker: sticker != null, voice: voice, cards: cards.isNotEmpty,
+      poll: poll != null, shown: poll?.shown ?? false, writable: mayWriteIn(thread), agent: agent != null,
+    );
+    if (parts == null) return false;
+    id ??= core.spaceMessageId();
+    final draft = core.spaceDraft(parts, jsonEncode({
+      'id': id, 'at': ?at,
       'n': ?byName ?? (agent == null ? null : AgentAttribution.fallbackDisplayName(agent.agentName, agent.principalName)),
-      if (hasMore) 'w': words,
-      if (files.isNotEmpty && sticker == null) 'a': [for (final it in files.take(HangoutMessage.mostFiles)) it.toJson()..remove('u')..remove('at')],
-      'st': ?sticker,
-      if (isVoice) 'vo': 1,
-      if (isVoice) 'wf': ?shape?.said,
-      if (mentions.isNotEmpty) 'mn': [for (final it in Mention.trimmed(mentions, text)) it.toJson()],
-      'pl': ?poll?.toJson(),
-      if (poll?.shown ?? false) 'pw': 1,
-      if (!hasMore) 'pn': ?note?.toJson(),
-      'rp': ?reply?.toJson(),
-      'th': ?thread,
-      if (alone && cards.isNotEmpty) 'em': cards,
-      'ag': ?agent?.toJson(),
-      'im': ?_keys.proof(id, me),
-    };
+      if (parts.files > 0) 'a': files.take(parts.files).toList(),
+      'st': ?sticker, if (parts.voice) 'wf': ?shape?.said,
+      if (mentions.isNotEmpty) 'mn': Mention.trimmed(mentions, text),
+      'pl': ?poll, if (!parts.more) 'pn': ?note,
+      'rp': ?reply, 'th': ?thread, if (parts.cards) 'em': cards, 'ag': ?agent, 'im': ?_keys.proof(id, me),
+    }));
+    if (draft == null) return false;
+    var sending = draft;
     if (stamp case final stamp? when facts().paid) {
       // A receipt counts as spent once it is made, so none is for what would not be said.
-      if (!await _does((core) => core.roomMaySay(_number, jsonEncode(draft)))) return false;
+      if (!await _does((core) => core.roomMaySay(_number, draft))) return false;
       final paid = await stamp(id);
       if (paid == null) return false;
-      if (paid.isNotEmpty) draft['pr'] = paid;
+      final paidDraft = core.spacePaidDraft(draft, jsonEncode(paid));
+      if (paidDraft == null) return false;
+      sending = paidDraft;
     }
-    final went = await _does((core) => core.roomSay(_number, jsonEncode(draft)));
+    final went = await _does((core) => core.roomSay(_number, sending));
     if (went && _facts.paid) tellFacts();
     return went;
   }
 
   /// Asks [question] with [poll]'s answers; false where this device may not write here or it is not a poll.
   Future<bool> sendPoll(String question, PollSpec poll, {bool countMeIn = false}) async {
-    final asked = question.trim();
-    if (asked.isEmpty || poll.options.length < PollSpec.least || (countMeIn && (!mayComment || poll.gathering == null))) return false;
-    final id = NetCrypto.hex(NetCrypto.randomBytes(8));
-    if (!await sendWith(id: id, text: asked.length > PollSpec.questionMost ? asked.substring(0, PollSpec.questionMost) : asked, poll: poll)) return false;
+    final asked = core.spacePollQuestion(
+      question: question, answers: poll.options.length, attending: countMeIn, comment: mayComment, gathering: poll.gathering != null,
+    );
+    if (asked == null) return false;
+    final id = core.spaceMessageId();
+    if (!await sendWith(id: id, text: asked, poll: poll)) return false;
     if (countMeIn) await _vote(id, const [0]);
     return true;
   }
@@ -1228,21 +1210,22 @@ class HangoutRoom extends ChangeNotifier {
   /// this device may not write here or nothing could be read. [voice]: the one file is a voice message. [thread]: the
   /// message whose thread it goes in ([sendWith]).
   OutgoingMessage? sendFiles(List<({String path, bool owned})> picked, ChatUploads uploads, {String text = '', bool voice = false, VoiceShape? shape, List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
-    if (!mayWriteIn(thread)) return null;
+    final choices = core.spaceFilePicks(writable: mayWriteIn(thread), paths: [for (final p in picked) p.path], separator: PlatformInfo.pathSeparator);
     final files = <OutgoingFile>[];
-    for (final p in picked.take(HangoutMessage.mostFiles)) {
-      int size;
+    for (final (i, choice) in choices.indexed) {
+      final p = picked[i];
       try {
-        size = File(p.path).lengthSync();
+        files.add(OutgoingFile(path: p.path, name: choice.name, mime: choice.mime, size: File(p.path).lengthSync(), owned: p.owned));
       } catch (_) {
         continue;
       }
-      final cleaned = SpaceFile.cleanName(p.path.split(PlatformInfo.pathSeparator).last.split('/').last);
-      final name = cleaned.isEmpty ? 'File' : cleaned;
-      files.add(OutgoingFile(path: p.path, name: name, size: size, mime: FileKind.mimeOf(name), owned: p.owned));
     }
-    if (files.isEmpty) return null;
-    final o = OutgoingMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), text: text.trim(), files: files, at: DateTime.now().millisecondsSinceEpoch, voice: voice && files.length == 1, shape: shape, mentions: Mention.trimmed(mentions, text), reply: reply, thread: thread);
+    final draft = core.spaceOutgoing(count: files.length, voice: voice, text: text);
+    if (draft == null) return null;
+    final o = OutgoingMessage(
+      id: draft.id, text: draft.text, files: files, at: DateTime.now().millisecondsSinceEpoch, voice: draft.voice,
+      shape: shape, mentions: Mention.trimmed(mentions, text), reply: reply, thread: thread,
+    );
     outgoing.add(o);
     _tell();
     unawaited(_push(o, uploads));
@@ -1263,33 +1246,31 @@ class HangoutRoom extends ChangeNotifier {
   /// [o] not sent after all: its files stopped and let go of.
   void discard(OutgoingMessage o, ChatUploads uploads) {
     if (!outgoing.remove(o)) return;
-    for (final f in o.files) {
-      if (f.file == null) uploads.drop(f);
+    for (final i in _uploads(o).pending) {
+      uploads.drop(o.files[i]);
     }
     _tell();
   }
 
+  core.SpaceUploads _uploads(OutgoingMessage o) => core.spaceUploads(outgoing.contains(o), [for (final f in o.files) f.file != null]);
+
   /// Sends up each of [o]'s files not yet up, all at once, then the message itself once every one is there. A file
   /// that fails keeps its error for [retry]; nothing is sent where [o] was discarded meanwhile.
   Future<void> _push(OutgoingMessage o, ChatUploads uploads) async {
-    // Each file's small picture its share of what a message may carry: a few pictures each get a clear one, ten a
-    // smaller one each, and the message still goes in one packet ([fitted] lets go of any that would not).
-    final thumbMost = math.min(SpaceFile.maxThumb, (24 * 1024) ~/ o.files.length);
-    await Future.wait([
-      for (final f in o.files)
-        if (f.file == null)
-          () async {
-            try {
-              f.file = await uploads.uploadForChat(channel, f, byName: name, thumbMost: thumbMost, moved: o.moved);
-              f.error = null;
-              f.waiting = null;
-            } catch (e) {
-              f.error = e.toString().isEmpty ? 'It didn\'t go up.' : e.toString();
-            }
-            if (outgoing.contains(o)) _tell();
-          }(),
-    ]);
-    if (!outgoing.contains(o) || o.files.any((f) => f.file == null)) return;
+    final plan = _uploads(o);
+    Future<void> send(OutgoingFile f) async {
+      try {
+        f.file = await uploads.uploadForChat(channel, f, byName: name, thumbMost: plan.thumbnail, moved: o.moved);
+        f.error = null;
+        f.waiting = null;
+      } catch (e) {
+        f.error = e.toString().isEmpty ? "It didn't go up." : e.toString();
+      }
+      if (outgoing.contains(o)) _tell();
+    }
+
+    await Future.wait([for (final i in plan.pending) send(o.files[i])]);
+    if (!_uploads(o).send) return;
     if (await sendWith(id: o.id, text: o.text, files: [for (final f in o.files) f.file!], voice: o.voice, shape: o.shape, mentions: o.mentions, reply: o.reply, thread: o.thread)) {
       outgoing.remove(o);
     } else {

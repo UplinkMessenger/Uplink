@@ -601,8 +601,8 @@ void main() {
   test('the phone answers its computer: every channel with its group, a name to go by; and keeps one the computer made', () async {
     final v = Voice.instance;
     final mine = VoiceChannel.make('Friday hang');
-    v.own = [mine];
-    addTearDown(() => v.own = []);
+    addTearDown(v.clearTestSpaces);
+    await v.takeShared(mine);
     final list = await v.answerDesk({'op': 'list'}) as Map;
     expect([for (final c in list['channels'] as List) (c as Map)['s']], [mine.seed]);
     expect(((list['channels'] as List).first as Map)['m'], 1);
@@ -643,15 +643,15 @@ void main() {
   test('a computer that asks again is answered in a word while nothing has changed, and in full once something has', () async {
     final v = Voice.instance;
     final mine = VoiceChannel.make('Friday hang');
-    v.own = [mine];
-    addTearDown(() => v.own = []);
+    addTearDown(v.clearTestSpaces);
+    await v.takeShared(mine);
     final first = await v.answerDesk({'op': 'list'}) as Map;
     final stamp = first['stamp'] as String;
     expect(first['channels'], isNotEmpty);
     expect(await v.answerDesk({'op': 'list', 'have': stamp}), {'same': 1, 'stamp': stamp});
     // A space made on the phone since: the whole list, and a new mark.
     final more = VoiceChannel.make('Movie night');
-    v.own = [mine, more];
+    await v.takeShared(more);
     final after = await v.answerDesk({'op': 'list', 'have': stamp}) as Map;
     expect([for (final c in after['channels'] as List) (c as Map)['s']], [mine.seed, more.seed]);
     expect(after['stamp'], isNot(stamp));
@@ -662,8 +662,8 @@ void main() {
   test('a channel removed on the phone stays removed: its computer is told, and cannot hand it back', () async {
     final v = Voice.instance;
     final hang = VoiceChannel.make('Friday hang');
-    v.own = [hang];
-    addTearDown(() => v.own = []);
+    addTearDown(v.clearTestSpaces);
+    await v.takeShared(hang);
     await v.forget(hang);
     expect(v.own, isEmpty);
     // The computer, which had it and had not heard, offers it to the phone again: refused.

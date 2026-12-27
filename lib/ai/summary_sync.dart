@@ -76,6 +76,10 @@ class SummarySync extends ChangeNotifier {
   final String? Function() _account;
   final Future<bool> Function(Envelope) _send;
   AppState? _app;
+
+  /// The app whose account database backs this feed, if it has been started.
+  AppState? get boundApp => _app;
+
   AppCore? _seat;
   bool _own = false;
   core.CorePart? _part;

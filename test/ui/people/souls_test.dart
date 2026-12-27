@@ -16,11 +16,14 @@ import 'package:ghost_messaging/ui/people/special_badges.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart' show loadSheet, pumpScreen, settle;
+import '../../support/profile_fixture.dart';
 import '../../support/space_call_harness.dart';
 
 /// Souls and special badges.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final profile = ProfileFixture();
+  tearDownAll(profile.close);
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
   // GMFB-25: souls are counted by each relay apart, and nothing said whose count was shown on a relay of one's own.
@@ -40,15 +43,17 @@ void main() {
     expect(soulsCount(250000), '250k');
   });
 
-  test('what the relay says of souls and badges is kept, and a gift is told', () {
+  test('what the relay says of souls and badges is kept, and a gift is told', () async {
     final me = Me.forTest();
-    me.hear({'dir': 'hello', 'ways': <String, String>{}, 'links': <Object>[], 'souls': 40, 'special': ['alpha']});
+    await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    addTearDown(me.seat.end);
+    await me.hear({'dir': 'hello', 'ways': <String, String>{}, 'links': <Object>[], 'souls': 40, 'special': ['alpha']});
     expect(me.souls, 40);
     expect(me.special, ['alpha']);
-    me.hear({'dir': 'souls', 'n': 65, 'special': ['alpha'], 'got': 25, 'why': 'Found the Windows crash'});
+    await me.hear({'dir': 'souls', 'n': 65, 'special': ['alpha'], 'got': 25, 'why': 'Found the Windows crash'});
     expect(me.souls, 65);
     expect((me.gifts.value.last.souls, me.gifts.value.last.why), (25, 'Found the Windows crash'));
-    me.hear({'dir': 'souls', 'n': 65, 'special': ['alpha', 'bughunter'], 'badge': 'bughunter'});
+    await me.hear({'dir': 'souls', 'n': 65, 'special': ['alpha', 'bughunter'], 'badge': 'bughunter'});
     expect(me.gifts.value.last.badge, 'bughunter');
     expect(specialBadgesOf(me.special).map((b) => b.name), ['Bug hunter', 'Alpha tester'], reason: 'in the order they are drawn');
   });
@@ -78,16 +83,18 @@ void main() {
 
   for (final action in ['invite', 'feedback', 'relay', 'chain']) {
     testWidgets('the Stardust drawer shows the correct $action action for this account', (t) async {
+      await profile.start();
       final previous = Net.homeHub;
       final originalAsk = Me.instance.asking;
       addTearDown(() {
         Net.homeHub = previous;
         Me.instance.asking = originalAsk;
-        Me.instance.hear({'dir': 'souls', 'n': 0});
       });
-      Me.instance.asking = (_) async => {'dir': 'referral', 'code': 'FORTESTS', 'friends': const []};
+      await Me.instance.followPhone((what) async => what['dir'] == 'state'
+          ? {'ready': true, 'links': {}, 'ways': {}, 'listed': false}
+          : {'dir': 'referral', 'code': 'FORTESTS', 'friends': const []});
       if (action == 'relay') Net.homeHub = 'wss://chosen.example/hub';
-      Me.instance.hear({
+      await Me.instance.hear({
         'dir': 'souls',
         'n': 42,
         if (action == 'chain')
@@ -135,7 +142,8 @@ void main() {
 
   testWidgets('the flame and the count in the top bar; a press shows the count and its small icon buttons, no badges', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(1250, ['bughunter', 'alpha']);
+    await profile.start();
+    await Me.instance.seedSouls(1250, ['bughunter', 'alpha']);
     await h.shoot(
       tester,
       GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand()),
@@ -157,7 +165,7 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('souls-shop'))).height, lessThan(90), reason: 'a small button, not a wide card');
     await h.again(tester, 'souls-chip');
     // A gift while the app is open is said.
-    Me.instance.hear({'dir': 'souls', 'n': 1275, 'got': 25, 'why': 'Found the crash'});
+    await Me.instance.hear({'dir': 'souls', 'n': 1275, 'got': 25, 'why': 'Found the crash'});
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('You got 25 stardust: Found the crash'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
@@ -170,16 +178,17 @@ void main() {
     }
     expect(find.byKey(const ValueKey('shop-page')), findsOneWidget);
     expect(find.byKey(const ValueKey('souls-sheet')), findsNothing);
-    Me.instance.seedSouls(0);
   });
 
   // Matt, 2026-11-21: "add the ability to notify a user when they have recieved souls wiht a description for why like
   // "bug bounty" etc it should notify them next time they connect to the app (or immediatly if they're connected in
   // real time)".
-  test('gifts are kept until shown, said once each however often the relay says them, and the relay is told they were shown', () {
+  test('gifts are kept until shown, said once each however often the relay says them, and the relay is told they were shown', () async {
     final me = Me.forTest();
-    me.hear({'dir': 'souls', 'n': 40, 'got': 40, 'why': 'Bug bounty', 'gift': 'g1'});
-    me.hear({'dir': 'souls-gifts', 'n': 40, 'list': [{'g': 'g1', 'souls': 40, 'why': 'Bug bounty'}, {'g': 'g2', 'badge': 'bughunter'}]});
+    await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    addTearDown(me.seat.end);
+    await me.hear({'dir': 'souls', 'n': 40, 'got': 40, 'why': 'Bug bounty', 'gift': 'g1'});
+    await me.hear({'dir': 'souls-gifts', 'n': 40, 'list': [{'g': 'g1', 'souls': 40, 'why': 'Bug bounty'}, {'g': 'g2', 'badge': 'bughunter'}]});
     expect([for (final g in me.gifts.value) (g.id, g.away)], [('g1', false), ('g2', true)]);
     final shown = me.takeGifts();
     expect(shown, hasLength(2));
@@ -190,8 +199,9 @@ void main() {
 
   testWidgets('given while away: a card on opening, each with why, and a way to the souls', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(140);
-    Me.instance.hear({
+    await profile.start();
+    await Me.instance.seedSouls(140);
+    await Me.instance.hear({
       'dir': 'souls-gifts',
       'n': 140,
       'list': [
@@ -210,25 +220,25 @@ void main() {
     expect(find.text('See your stardust'), findsOneWidget);
     expect(Me.instance.gifts.value, isEmpty, reason: 'taken, and the relay told');
     await h.again(tester, 'souls-away');
-    Me.instance.seedSouls(0);
   });
 
   testWidgets('stardust rests without focus and plays a balance increase on return', (tester) async {
     final h = await SpaceHarness.load(tester);
+    await profile.start();
     final front = AppSeen.front.value;
     addTearDown(() {
       AppSeen.front.value = front;
-      Me.instance.seedSouls(0);
     });
-    Me.instance.seedSouls(1250);
+    await Me.instance.seedSouls(1250);
     await h.shoot(tester, GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand()), 'souls-chip', dark: true);
     final mark = find.byType(SoulFlame);
+    expect(mark, findsOneWidget);
     double scale() => tester.widget<Transform>(find.descendant(of: mark, matching: find.byType(Transform)).last).transform.getMaxScaleOnAxis();
     AppSeen.front.value = false;
     await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(milliseconds: 450));
     expect(scale(), closeTo(1, 0.001));
-    Me.instance.seedSouls(1300);
+    await Me.instance.seedSouls(1300);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(scale(), closeTo(1, 0.001));
@@ -250,7 +260,8 @@ void main() {
 
   testWidgets('the Jewel balance icon keeps its colours and twinkles on an increase', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(1250);
+    await profile.start();
+    await Me.instance.seedSouls(1250);
     await h.shoot(tester, GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand()), 'souls-chip', dark: true);
     final mark = find.byType(SoulFlame);
     expect(tester.widget<SoulFlame>(mark).size, 16);
@@ -273,23 +284,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(scale(), closeTo(1, 0.001));
     // And at once when the count goes up.
-    Me.instance.seedSouls(1300);
+    await Me.instance.seedSouls(1300);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(scale(), greaterThan(1.05));
     await tester.pump(const Duration(seconds: 1));
-    Me.instance.seedSouls(0);
   });
 
   testWidgets('stardust\'s mark keeps still where motion is turned down', (tester) async {
     final h = await SpaceHarness.load(tester);
-    Me.instance.seedSouls(40);
+    await profile.start();
+    await Me.instance.seedSouls(40);
     await h.shoot(tester, MediaQuery(data: const MediaQueryData(disableAnimations: true), child: GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand())), 'souls-chip-still');
     final mark = find.byType(SoulFlame);
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(seconds: 1));
       expect(tester.widget<Transform>(find.descendant(of: mark, matching: find.byType(Transform)).last).transform.getMaxScaleOnAxis(), closeTo(1, 0.001));
     }
-    Me.instance.seedSouls(0);
   });
 }

@@ -25,12 +25,6 @@ class VercelReader extends WorkReader {
   @override
   String get tokenHelp => 'Make a token for your account or for one team. It opens the deployments that it covers.'.t;
   @override
-  bool looksLikeToken(String s) => core.workToken('vercel', s);
-
-  @override
-  WorkAsk ask(WorkSend send, String token) => WorkAsk(send, 'api.vercel.com', {'Authorization': 'Bearer $token'});
-
-  @override
   Future<WorkAccount> who(WorkAsk ask, String token) async {
     // A token for one team may not say who made it, and one for a person may have no team: either is enough.
     var user = const <String, Object?>{};

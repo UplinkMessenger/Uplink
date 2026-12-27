@@ -505,7 +505,9 @@ class VoiceSession extends ChangeNotifier {
   final WhisperAudio? whisperAudio;
   final double Function(String id)? whisperVolume;
   late final whispers = Whispers._(this);
-  bool get roomMicOff => muted || deafened || locked || whispers.blocked;
+  bool get roomMicOff => rust.callMicOff(preview: _preview, locked: locked, blocked: whispers.blocked);
+
+  rust.CallPreview get _preview => (muted: muted, deafened: deafened, video: video, hand: hand, captions: wantsCaptions);
 
   /// What an admins-only call is joined with ([VoiceChannel.adminsOnlyBy]): its base, the owner's key, `only` and the
   /// circle's signed admin list, for the relay to check this device is one of them. Null for any other call.
@@ -667,7 +669,11 @@ class VoiceSession extends ChangeNotifier {
   rust.CorePart? _part;
 
   Future<void> join({bool withVideo = false}) async {
-    if (_leaving case final leaving?) await leaving;
+    if (_leaving case final leaving?) {
+      await leaving;
+      // This same media must not be reused until a late start has let go of it.
+      await _started;
+    }
     _leaving = _stopping = _started = _camera = null;
     _gone = false;
     final app = Net.instance.app;
@@ -721,14 +727,16 @@ class VoiceSession extends ChangeNotifier {
         },
       ),
     );
-    _subs.add(_core.callNews(_number).listen(_show, onError: _error));
     _blend();
     _tell();
-    if (muted) setMuted(true, quiet: true).ignore();
-    if (deafened) setDeafened(true).ignore();
-    if (wantsCaptions) setWantsCaptions(true).ignore();
-    if (hand) raiseHand(true).ignore();
-    _core.callEnter(call: _number, video: withVideo || video, moving: joinSound == UiSound.userMoved).catchError(_error);
+    final plan = rust.callAdmission(_preview, withVideo);
+    for (final action in plan.commands) {
+      _change(action, true).ignore();
+    }
+    _core.callEnter(call: _number, video: plan.video, moving: joinSound == UiSound.userMoved).catchError(_error);
+    // The first snapshot should show the microphone starting, with all the preview
+    // choices applied. The room was already shown before this session began.
+    _subs.add(_core.callNews(_number).listen(_show, onError: _error));
     try {
       await joined.future;
     } catch (_) {
@@ -745,7 +753,16 @@ class VoiceSession extends ChangeNotifier {
   Future<void> _start(int call) async {
     try {
       await media.start();
-      if (!_gone && call == _number) await _core.callStarted(call);
+      if (_gone) {
+        // The microphone can open after Leave already stopped the devices.
+        // Serialize the two stops, without making Leave wait for permission.
+        if (_stopping case final stopping?) {
+          await stopping;
+          await media.stop();
+        }
+      } else if (call == _number) {
+        await _core.callStarted(call);
+      }
     } catch (error, trace) {
       _error(error, trace);
     }
@@ -873,7 +890,7 @@ class VoiceSession extends ChangeNotifier {
   void act(rust.MediaStep what) {
     switch (what) {
       case rust.MediaStep.start:
-        _started = _start(_number);
+        if (!_gone) _started = _start(_number);
       case rust.MediaStep.stop:
         _stopping ??= _stop();
       case rust.MediaStep.enter:
@@ -1052,7 +1069,6 @@ class VoiceSession extends ChangeNotifier {
       peer(line, rust.PeerStep.close, '');
     }
     try {
-      await _started;
       await Future.wait([..._after.values]);
     } finally {
       await media.stop();
@@ -1089,9 +1105,16 @@ class VoiceSession extends ChangeNotifier {
   Future<void> leave() => _leaving ??= _leave();
   Future<void> _leave() async {
     _gone = true;
+    // Invalidate outstanding device prompts before waiting for media to stop,
+    // including a local preview which has no running core seat yet.
+    joined = reconnecting = screenSound = false;
     final seat = _seat;
     if (seat == null) {
-      await media.stop();
+      try {
+        await media.stop();
+      } finally {
+        if (hasListeners) notifyListeners();
+      }
       return;
     }
     final call = _number;
@@ -1113,8 +1136,7 @@ class VoiceSession extends ChangeNotifier {
       _silent.clear();
       members.clear();
       sharingSound.clear();
-      joined = reconnecting = screenSound = false;
-      if (_joining case final done? when !done.isCompleted) done.complete();
+      if (_joining case final done? when !done.isCompleted) done.complete(_started);
       if (hasListeners) notifyListeners();
     }
   }
@@ -1122,25 +1144,17 @@ class VoiceSession extends ChangeNotifier {
   Future<void> _change(rust.CallAction action, bool on) async {
     if (_gone) return;
     if (_seat != null) return _core.callChange(call: _number, action: action, on: on);
-    // The person may set up their microphone and camera before joining.
-    switch (action) {
-      case rust.CallAction.mute || rust.CallAction.quietMute:
-        if (!on && locked) return;
-        muted = on;
-        media.muted = roomMicOff;
-      case rust.CallAction.deafen:
-        media.deafened = deafened = on;
-        media.muted = roomMicOff;
-      case rust.CallAction.camera:
-        if (on && videoLocked) return;
-        await media.setVideo(video = on);
-      case rust.CallAction.raiseHand:
-        hand = on;
-      case rust.CallAction.captions:
-        wantsCaptions = on;
-      case rust.CallAction.away:
-        return;
-    }
+    final setup = rust.callPrepare(preview: _preview, action: action, on: on, locked: locked, noVideo: videoLocked, blocked: whispers.blocked);
+    if (setup == null) return;
+    final next = setup.preview;
+    muted = next.muted;
+    deafened = next.deafened;
+    video = next.video;
+    hand = next.hand;
+    wantsCaptions = next.captions;
+    if (setup.deafen case final on?) media.deafened = on;
+    if (setup.mute case final on?) media.muted = on;
+    if (setup.camera case final on?) await media.setVideo(on);
     notifyListeners();
   }
 
@@ -1167,10 +1181,11 @@ class VoiceSession extends ChangeNotifier {
   Future<bool> setScreen(bool on, {String? source, bool sound = false}) async {
     final m = media is ScreenMedia ? media as ScreenMedia : null;
     if (m == null || _gone) return false;
-    if (!on && !screen) return true;
-    if (on && (_seat == null ? videoLocked : !await _core.callShare(_number, sound))) return false;
+    final plan = rust.callSharePlan(on: on, current: screen, sound: sound, seated: _seat != null, locked: videoLocked);
+    if (plan.done case final result?) return result;
+    if (plan.check && (!await _core.callShare(_number, sound) || _gone)) return false;
     final withSound = media is ScreenSoundMedia ? media as ScreenSoundMedia : null;
-    withSound?.screenWithSound = on && sound;
+    withSound?.screenWithSound = plan.capture;
     var started = false, ended = false;
     try {
       started = await m.setScreen(
@@ -1183,9 +1198,9 @@ class VoiceSession extends ChangeNotifier {
       );
       return started;
     } finally {
-      final sharing = on && started && !ended, audio = sharing && withSound?.screenSound != null;
-      if (sharing && !screen) Analytics.instance.capture(UsageEvent.screenShared, {'sound': audio});
-      await _sharing(sharing, audio);
+      final result = rust.callShareResult(on: on, started: started, ended: ended, audio: withSound?.screenSound != null, current: screen);
+      if (result.announce) Analytics.instance.capture(UsageEvent.screenShared, {'sound': result.audio});
+      await _sharing(result.sharing, result.audio);
     }
   }
 

@@ -13,10 +13,7 @@ import '../../support/space_call_harness.dart';
 Finder _key(String k) => find.byKey(ValueKey(k));
 
 void main() {
-  tearDown(() {
-    Me.instance.seedSouls(0);
-    ionRastersClear();
-  });
+  tearDown(ionRastersClear);
 
   test('the Alpha pack: its pieces are offered to alpha testers alone, first; anyone else is offered the rest', () {
     final alphaNames = CosmeticCatalog.offered(CosmeticKind.name, const ['alpha']);
@@ -112,14 +109,18 @@ void main() {
 
   testWidgets('a pack the relay gives (to everyone, or to one person) is kept for good', (tester) async {
     await SpaceHarness.load(tester);
+    final me = Me.forTest();
+    await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    addTearDown(me.seat.end);
     // No badge at all; the relay says the Alpha pack is theirs.
-    Me.instance.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'packs': const ['alpha']});
-    expect(Me.instance.packs, contains('alpha'));
-    expect(CosmeticCatalog.offered(CosmeticKind.name, Me.instance.packs).first.id, 'ion-thruster');
+    await me.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'packs': const ['alpha']});
+    expect(me.packs, contains('alpha'));
+    expect(CosmeticCatalog.offered(CosmeticKind.name, me.packs).first.id, 'ion-thruster');
     // The relay stops giving it to everyone: it stays theirs.
-    Me.instance.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'packs': const <String>[]});
-    expect(Me.instance.packs, contains('alpha'));
-    Me.instance.forgetPacks();
+    await me.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'packs': const <String>[]});
+    expect(me.packs, contains('alpha'));
+    await me.forgetPacks();
+    expect(me.packs, isEmpty);
   });
 
   // The performance audit of 2026-12-11, finding 4: one moving piece on screen kept Uplink drawing thirty times a

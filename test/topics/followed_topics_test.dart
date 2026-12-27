@@ -145,6 +145,51 @@ void main() {
     return topics.all.single.change!;
   }
 
+  testWidgets('the local references, shared join and suggestions agree with the Dart recording', (tester) async {
+    final recorded = <Object?>[];
+    phone.messages[1]!.first['date'] = 1000;
+    final text = (await FollowedTopics.readText(1, 'sms:1'))!.ref;
+    final link = TopicSource.linked(signal, 'chat', InboxMessage(
+      id: 'm1', text: 'Show @ East gate, 7 PM', date: DateTime.fromMillisecondsSinceEpoch(2000),
+      mine: true, senderId: 'test', edited: true,
+    ))!.ref;
+    for (final ref in [text, link]) {
+      recorded.add([ref.toJson(), ref.id, ref.version]);
+    }
+    expect(await topics.attach('Shared', text), isTrue);
+    topics.take({'Shared': [link], 'Second': [link]}, {'Shared': false}, (_, _) => false);
+    recorded.add(topics.snapshot);
+    topics.take({}, {}, (name, ref) => name == 'Shared' && ref.id == link.id);
+    recorded.add(topics.snapshot);
+    topics.remove('Shared');
+    topics.remove('Second');
+    signal.edit = 'Friday show at 7 PM east gate';
+    expect(await topics.attach(_name, signal.source!.ref), isTrue);
+    final engine = TopicSuggestions.of(app)..attach();
+    addTearDown(engine.detach);
+    for (final next in [
+      'Friday show at 19:00 east gate',
+      'Friday show at 7 east gate',
+      'Friday show at 7 am east gate',
+      'Saturday show at 7 PM east gate',
+      'Friday show at 7 PM north gate',
+      'Friday show at 7:05 p.m. north gate',
+      'Maybe Friday show at 8 PM north gate?',
+      'Friday show has not moved to Saturday',
+      'Friday show cancelled',
+      'Friday show - never cancelled',
+      'Friday only',
+      'Friday show at   7 PM east  gate',
+    ]) {
+      telegram.edit = next;
+      telegram.change();
+      await settle(tester);
+      recorded.add([engine.changeCount, for (final hit in engine.forTopic(_name))
+        [hit.ref.provider, hit.score, hit.flag, hit.before?.provider]]);
+    }
+    expect(recorded, jsonDecode(File('test/topics/followed_topics_before.json').readAsStringSync()));
+  });
+
   test('private local Uplink and linked refs resolve in order without marking read or storing quotes', () async {
     final earlier = await FollowedTopics.readText(1, 'sms:1');
     final change = await confirm(earlier!.ref, telegram.source!.ref);

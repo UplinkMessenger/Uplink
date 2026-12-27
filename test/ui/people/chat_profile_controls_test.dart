@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:uplink_core/uplink_core.dart' show NameKind;
+import 'package:uplink_core/uplink_core.dart' show NameKind, friendCanVouch;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/own_links.dart';
@@ -20,6 +20,8 @@ class _OfflineVouches extends Fake implements Buddies {
   final attempted = <(String, bool)>[];
   @override
   bool get vouchesHere => true;
+  @override
+  bool canVouch(Buddy b) => friendCanVouch(paired: false, signs: vouchesHere, state: b.state);
   @override
   DateTime? vouchRunsOut(Buddy b) => null;
   @override

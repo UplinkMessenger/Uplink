@@ -235,9 +235,13 @@ class _Saying implements RemoteCallPort {
 /// A call here with the core's clock advanced one beat at a time. The two startup probes are held back.
 class _Call {
   _Call(_Here here, {RemoteCallPort? port}) {
-    seat = AppCore(now: () => DateTime.now().add(_elapsed), timer: (after, wake) {
+    seat = AppCore(now: () => _clock, timer: (after, wake) {
       if (after > const Duration(seconds: 1)) said = true;
-      return Timer(after, wake);
+      final due = _clock.add(after);
+      return Timer(after, () {
+        if (_clock.isBefore(due)) _clock = due;
+        wake();
+      });
     });
     call = RemoteCall(here: here, port: port, seat: seat, probe: false)..watch();
     addTearDown(seat.end);
@@ -246,10 +250,19 @@ class _Call {
   late final AppCore seat;
   late final RemoteCall call;
   bool said = false;
-  Duration _elapsed = Duration.zero;
-  Future<void> beat() {
-    _elapsed += const Duration(seconds: 20);
-    return seat.running.settled;
+  DateTime _clock = DateTime.now();
+
+  Future<void> beat({VoidCallback? justBefore}) async {
+    final next = _clock.add(const Duration(seconds: 20));
+    if (justBefore != null) {
+      // A notification queues a core turn. Deliver it while the beat is still in the future,
+      // within the 150 ms in which the call normally groups several changes.
+      _clock = next.subtract(const Duration(milliseconds: 1));
+      justBefore();
+      await seat.running.settled;
+    }
+    _clock = next;
+    await seat.running.settled;
   }
 }
 
@@ -698,8 +711,7 @@ void main() {
       port.said.clear();
       // Muted, and the beat comes before that has been said: it is what says so, to every device, and the change's own
       // word a moment after has nothing to add.
-      here.setMuted(true);
-      await call.beat();
+      await call.beat(justBefore: () => here.setMuted(true));
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 1, false)]);
       await Future<void>.delayed(const Duration(milliseconds: 300));
       await call.beat();

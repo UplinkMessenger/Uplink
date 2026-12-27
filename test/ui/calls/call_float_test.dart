@@ -1255,11 +1255,11 @@ void main() {
 
   group('call navigation and accessibility', () {
     final v = Voice.instance;
-    tearDown(() {
+    tearDown(() async {
       v.ringing = null;
       v.clearHangouts();
       v.viewing = null;
-      v.own = [];
+      await v.clearTestSpaces();
     });
     for (final voice in [false, true]) {
       testWidgets('the shell opens a new ${voice ? 'voice' : 'text'} space after saving', (tester) async {
@@ -1279,7 +1279,12 @@ void main() {
         expect(v.own.single.name, 'Trip');
         expect(v.own.single.hasVoice, voice);
         expect(find.byType(VoiceScreen), findsOneWidget);
-        expect(v.viewing, voice ? isNull : v.own.single);
+        if (voice) {
+          expect(v.viewing, isNull);
+        } else {
+          final saved = v.own.single;
+          expect((v.viewing!.wire, v.viewing!.web), (saved.wire, saved.web));
+        }
       });
     }
 

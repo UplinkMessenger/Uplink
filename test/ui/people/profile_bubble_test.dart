@@ -49,7 +49,7 @@ void main() {
       {Size size = _wide, Map<String, String> more = const {}, String platform = 'mobile', bool dark = false, TextDirection? direction}) async {
     final store = MemoryMeStore()..set('me_username', 'matt')..set('me_display', 'Matt');
     more.forEach(store.set);
-    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    await Me.instance.start(store, ValueNotifier(0), () => null);
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     state.set(NavStyle.pref, NavStyle.rail.name);
     state.setTheme(dark ? 'dark' : 'light');
@@ -349,6 +349,7 @@ void main() {
 
   testWidgets('the badge beside your name is chosen from a list hung from it, and the card stays open', (tester) async {
     await frame(tester, more: {'me_special': 'founder,alpha'});
+    expect(Me.instance.special, ['founder', 'alpha']);
     await tester.tap(_key('rail-profile'));
     await settle(tester);
     expect(_key('profile-peek-badge'), findsOneWidget);

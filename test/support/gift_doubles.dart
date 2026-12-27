@@ -31,7 +31,7 @@ SendSoulsScreen testGiftScreen({
           Me.instance.soulsNow(result.n);
           return (words: result.card.words, finalised: true);
         } on SoulsSendError catch (e) {
-          if (e.code == 'unreachable') throw SoulsSendError(e.code, '${e.message} Send again: nothing is sent twice.');
+          if (e.code == 'unreachable') rethrow;
           if (e.code != 'chain') {
             id = null;
             rethrow;

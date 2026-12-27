@@ -20,7 +20,6 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import '../account/own_things.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
-import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
 import 'package:uplink_crypto/packet.dart';
@@ -41,12 +40,7 @@ abstract class NotesPort {
 }
 
 class NotesDoc extends ChangeNotifier {
-  NotesDoc(this._port) {
-    final opened = core.noteOpen(_port.read());
-    _note = opened.note;
-    _foldedTo = opened.folded;
-    _outbox = opened.outbox;
-  }
+  NotesDoc(this._port) : _state = core.noteOpen(_port.read());
 
   static NotesDoc? _instance;
   static NotesDoc get instance => _instance ??= NotesDoc(AppNotesPort._unstarted());
@@ -70,30 +64,20 @@ class NotesDoc extends ChangeNotifier {
   }
 
   /// What a message about the note is sent as.
-  static const kind = 'note-mine';
+  static final kind = core.noteKind();
 
-  /// How long after the last letter typed a save is made.
-  static const saveAfter = Duration(milliseconds: 1500);
+  static final _delays = core.noteDelays();
+  static final saveAfter = Duration(milliseconds: _delays.save);
+  static final answerEvery = Duration(milliseconds: _delays.answer);
+  static final askRetry = Duration(milliseconds: _delays.ask);
 
-  /// The least time between two answers of the same version, and between two askings.
-  static const answerEvery = Duration(seconds: 30);
-
-  /// How soon an asking that could not be sent (the network not up yet, as the app starts) is tried again, and how
-  /// many times.
-  static const askRetry = Duration(seconds: 5);
   final NotesPort _port;
-  late core.NoteView _note;
-  late core.NoteOutbox _outbox;
-  int? _foldedTo;
-  core.NoteRequests _requests = (asked: null, failed: 0, greeted: const [], waiting: false);
-  final _answered = <String, int>{};
-
-  String get text => _typed ?? _note.text;
-  String? _typed;
-  bool get empty => _note.head == null && _typed == null;
+  core.NoteSession _state;
+  final _timers = <core.NoteClock, Timer>{};
   bool _disposed = false;
-  Timer? _saveTimer, _keepTimer, _askLater, _tellLater;
-  int? _due;
+
+  String get text => _state.editor.draft ?? _state.saved.text;
+  bool get empty => _state.editor.empty;
 
   void start() {
     final port = _port;
@@ -103,81 +87,23 @@ class NotesDoc extends ChangeNotifier {
 
   /// The note typed in: saved once typing stops.
   void edited(String words) {
-    if (words == text) return;
-    _typed = words;
-    _saveTimer?.cancel();
-    _saveTimer = Timer(saveAfter, flush);
-    notifyListeners();
-  }
-
-  /// Saves what was typed now: as the note is left, the app goes to the background, or typing stops.
-  void flush() {
-    _saveTimer?.cancel();
-    _saveTimer = null;
-    final words = _typed;
-    _typed = null;
-    if (words == null) return;
-    _apply(core.noteWrite(history: _note.history, text: words, at: _port.now(), id: _newId()));
-    // The app may be leaving the foreground, so keep the save immediately.
-    keepNow();
-  }
-
-  /// What was written in Notes to self (lib/chat/notes_to_self.dart), oldest first, with when each was written. Where the
-  /// note has nothing yet, all of it is folded into the note: each message a paragraph, a card of files its first line,
-  /// which names them. That version's name is made of its words, so two devices that fold the same messages make the
-  /// same version, and whatever is taken out of the note after on one is taken out of it on the other when they meet.
-  ///
-  /// Messages that come into the conversation after (from a device on a version before Notes was one note, or shared
-  /// into it) are put at the note's end the next time it is opened. Where the note was begun on another device, the
-  /// conversation as it is now is taken as in it already: that device folded the same conversation.
-  void fold(List<({String body, int at})> messages) {
-    final next = core.noteFold(folded: _foldedTo, text: empty ? null : text, messages: messages);
-    _foldedTo = next.folded;
-    final words = next.text;
-    if (words == null) return keepNow();
-    if (next.id case final id?) {
-      _apply(core.noteWrite(history: _note.history, text: words, at: 0, id: id));
-      keepNow();
-    } else {
-      edited(words);
-      flush();
+    final change = core.noteEdit(text, words);
+    if (change != null) {
+      unawaited(_run((state: (saved: _state.saved, editor: change.editor), actions: change.actions)));
     }
-    notifyListeners();
   }
+
+  /// Save immediately when the editor or the foreground is left.
+  void flush() => unawaited(_run(core.noteFlush(_state, _port.now())));
+
+  void fold(List<({String body, int at})> messages) =>
+      unawaited(_run(core.noteFold(state: _state, messages: messages, now: _port.now())));
 
   static String foldedText(List<String> messages) => core.noteParagraphs(messages);
 
-  Future<void> hello(String device) => _ask(device: device);
-  Future<void> ask() => _ask();
+  Future<void> hello(String device) => _run(core.noteAsk(state: _state, device: device, now: _port.now()));
+  Future<void> ask() => hello('');
 
-  Future<void> _ask({String device = '', bool? went}) async {
-    if (_disposed) return;
-    final now = _port.now();
-    final step = core.noteAsk(requests: _requests, head: _note.head, device: device, went: went, now: now);
-    _requests = step.requests;
-    if (step.after case final delay?) {
-      final due = now + delay;
-      if (_askLater == null || due < _due!) {
-        _askLater?.cancel();
-        _due = due;
-        _askLater = Timer(Duration(milliseconds: delay), () {
-          _askLater = null;
-          _due = null;
-          unawaited(ask());
-        });
-      }
-    }
-    if (step.send case final body?) {
-      _askLater?.cancel();
-      _askLater = null;
-      _due = null;
-      await _ask(went: await _send(body, keep: false));
-    } else if (went == true) {
-      _deliver();
-    }
-  }
-
-  /// Save outstanding typing only for a message the core can read. Then merge against the saved head.
   void heard(Map body) {
     final String message;
     try {
@@ -185,81 +111,55 @@ class NotesDoc extends ChangeNotifier {
     } catch (_) {
       return;
     }
-    var change = core.noteReceive(_note.history, message);
-    if (change == null) return;
-    if (_typed != null) {
-      flush();
-      change = core.noteReceive(_note.history, message);
-      if (change == null) return;
+    unawaited(_run(core.noteReceive(state: _state, message: message, now: _port.now())));
+  }
+
+  Future<void> _post(core.NotePost post) async {
+    final went = await _port.send(jsonDecode(post.body) as Map<String, Object?>, keep: post.keep);
+    await _run(core.notePosted(state: _state, post: post, went: went, now: _port.now()));
+  }
+
+  /// The core chooses each write, timer operation and message. Apply synchronous
+  /// work before returning, even when a network operation has yet to finish.
+  Future<void> _run(core.NoteWork work) {
+    _state = work.state;
+    if (_disposed) {
+      work.actions.writes.forEach(_port.write);
+      return Future.value();
     }
-    final before = _note.head;
-    _apply(change);
-    if (_note.head != before) {
-      _keepTimer?.cancel();
-      _keepTimer = Timer(const Duration(seconds: 2), keepNow);
+    for (final alarm in work.actions.alarms) {
+      _timers.remove(alarm.clock)?.cancel();
+      if (alarm.delay case final delay?) {
+        _timers[alarm.clock] = Timer(Duration(milliseconds: delay), () {
+          _timers.remove(alarm.clock);
+          unawaited(_run(core.noteAlarm(state: _state, clock: alarm.clock, now: _port.now())));
+        });
+      }
+    }
+    final going = [for (final post in work.actions.posts) _post(post)];
+    work.actions.writes.forEach(_port.write);
+    for (var i = 0; i < work.actions.notify; i++) {
       notifyListeners();
     }
-  }
-
-  Future<bool> _send(String body, {required bool keep}) => _port.send(jsonDecode(body) as Map<String, Object?>, keep: keep);
-
-  void _apply(core.NoteEdit edit) {
-    _note = edit.note;
-    if (edit.tell case final body?) {
-      if (_outbox.waiting.isNotEmpty) {
-        _deliver(body: body);
-      } else {
-        unawaited(_send(body, keep: true).then((sent) {
-          if (!sent) _deliver(body: body);
-        }));
-      }
-    }
-    if (edit.answer case final body?) {
-      final id = core.noteAnswerKey(body);
-      final now = _port.now();
-      _answered.removeWhere((_, at) => now - at >= answerEvery.inMilliseconds);
-      if (id != null && !_answered.containsKey(id)) {
-        _answered[id] = now;
-        unawaited(_send(body, keep: false));
-      }
-    }
-    if (edit.ask) unawaited(ask());
-  }
-
-  void _deliver({String? body, int? sent, bool went = false}) {
-    final plan = core.noteSend(outbox: _outbox, body: body, sent: sent, went: went, now: _port.now());
-    _outbox = plan.outbox;
-    if (body != null || went) keepNow();
-    if (_disposed) return;
-    if (plan.retry case final delay?) {
-      _tellLater?.cancel();
-      _tellLater = Timer(Duration(milliseconds: delay), _deliver);
-    }
-    if (plan.send case final item?) {
-      _tellLater?.cancel();
-      unawaited(_send(item.body, keep: true).then((sent) => _deliver(sent: item.number, went: sent)));
-    }
+    return Future.wait(going).then<void>((_) {});
   }
 
   @visibleForTesting
-  void keepNow() {
-    _keepTimer?.cancel();
-    _keepTimer = null;
-    _port.write(core.noteKeep(history: _note.history, folded: _foldedTo, outbox: _outbox));
-  }
+  void keepNow() => unawaited(_run(core.noteKeep(_state)));
 
-  static String _newId() => 's${NetCrypto.hex(NetCrypto.randomBytes(9))}';
 
   @visibleForTesting
-  ({String text, ({String id,})? head}) get history => (text: _note.text, head: _note.head == null ? null : (id: _note.head!,));
+  ({String text, ({String id,})? head}) get history {
+    final view = _state.saved;
+    return (text: view.text, head: view.head == null ? null : (id: view.head!,));
+  }
 
   @override
   void dispose() {
     _disposed = true;
-    _tellLater?.cancel();
-    _saveTimer?.cancel();
-    _keepTimer?.cancel();
-    _askLater?.cancel();
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
     super.dispose();
   }
 }
@@ -287,9 +187,10 @@ class AppNotesPort implements NotesPort {
   /// Only where this install runs the account's own network: a computer that follows its phone has none.
   @override
   Future<bool> send(Map<String, Object?> body, {required bool keep}) async {
-    if (app == null || !Sms.ownNetwork) return false;
+    final room = core.noteRoom(started: app != null, own: Sms.ownNetwork, keep: keep);
+    if (room == null) return false;
     try {
-      return (await Net.instance.sendMine(Envelope(kind: NotesDoc.kind, body: body), room: keep ? 'kept' : 'live')).sent;
+      return (await Net.instance.sendMine(Envelope(kind: NotesDoc.kind, body: body), room: room)).sent;
     } catch (_) {
       return false;
     }
@@ -298,14 +199,16 @@ class AppNotesPort implements NotesPort {
   /// What the account's other devices say of the note, and their saying they are here, which has the note asked for.
   void listen(NotesDoc doc) {
     Net.instance.listen((r) {
-      if (!r.sealed || !Sms.ownNetwork) return;
-      final me = Buddies.instance.me?.id;
-      if (me == null || r.peer.id != me) return;
-      if (r.envelope.kind == NotesDoc.kind) {
+      final device = r.envelope.body['d'];
+      final input = core.noteIncoming(
+        sealed: r.sealed, own: Sms.ownNetwork, me: Buddies.instance.me?.id, peer: r.peer.id,
+        kind: r.envelope.kind, hello: OwnRoom.helloKind, device: r.device, declared: device is String ? device : null,
+      );
+      if (input == null) return;
+      if (input.message) {
         doc.heard(r.envelope.body);
-      } else if (r.envelope.kind == OwnRoom.helloKind) {
-        final device = r.envelope.body['d'];
-        unawaited(doc.hello(r.device ?? (device is String ? device : '')));
+      } else {
+        unawaited(doc.hello(input.device));
       }
     });
   }

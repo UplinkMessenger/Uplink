@@ -49,11 +49,13 @@ class _Route implements VoiceRoute {
   final said = StreamController<RoomEvent>.broadcast();
 
   int joins = 0;
+  final joining = Completer<void>();
   final left = <String>[];
 
   @override
   Future<List<String>> join(String room, String token) async {
     joins++;
+    if (!joining.isCompleted) joining.complete();
     await hold?.future;
     return there;
   }
@@ -82,9 +84,13 @@ class _Media implements VoiceMedia {
 
   /// Held until the test lets the sound be let go of, as a Mac takes seconds to; null stops at once.
   Completer<void>? holdStop;
+  final starting = Completer<void>();
   int stops = 0;
   @override
-  Future<void> start() async => hold?.future;
+  Future<void> start() async {
+    if (!starting.isCompleted) starting.complete();
+    await hold?.future;
+  }
   @override
   Future<void> stop() async {
     stops++;
@@ -136,10 +142,12 @@ void main() {
       s.addListener(() => told++);
       expect(CallWait.of(s, joining: true), const CallWait('Connecting…', 'Reaching the relay server'), reason: 'before the chat\'s room is open');
       final coming = s.join();
+      await media.starting.future;
+      await s.deckHost.core.settled;
       expect(CallWait.of(s, joining: true), const CallWait('Connecting…', 'Starting the microphone'));
       expect(told, 1, reason: 'the screens are told at each step');
       media.hold!.complete();
-      await Future<void>.delayed(Duration.zero);
+      await route.joining.future;
       expect(CallWait.of(s, joining: true), const CallWait('Connecting…', 'Joining the call'));
       expect(told, 2);
       route.hold!.complete();
@@ -172,7 +180,9 @@ void main() {
       var media = _Media()..hold = Completer<void>();
       var s = VoiceSession(channel: lounge, route: route, media: media, name: 'Me');
       var coming = s.join();
+      await media.starting.future;
       await s.leave();
+      expect(media.stops, 1, reason: 'Leave stops the devices without waiting for microphone permission');
       media.hold!.complete();
       await coming;
       expect(s.joined, isFalse, reason: 'not in the call with nothing on the screen saying so');
@@ -183,7 +193,7 @@ void main() {
       media = _Media();
       s = VoiceSession(channel: lounge, route: route, media: media, name: 'Me');
       coming = s.join();
-      await Future<void>.delayed(Duration.zero);
+      await route.joining.future;
       await s.leave();
       route.hold!.complete();
       await coming;

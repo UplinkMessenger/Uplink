@@ -4,7 +4,6 @@
 library;
 
 import 'dart:async';
-import 'dart:collection';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -101,7 +100,7 @@ class ChatTopics extends ChangeNotifier {
       _soon?.cancel();
       _soon = null;
       // In-flight answers are discarded by the identity check in _work.
-      _chats.clear();
+      _adapters.clear();
       notifyListeners();
     });
   }
@@ -109,15 +108,17 @@ class ChatTopics extends ChangeNotifier {
 
   /// Short exchanges already fit in the preview. Keep longer ones within
   /// the input budget of one on-device summary.
-  static const int fewest = 4, most = 18;
-  static const briefMost = 220;
-  static const int pause = 20 * 60 * 1000;
+  static final _limits = core.chatMapLimits();
+  static int get fewest => _limits.least;
+  static int get most => _limits.most;
+  static int get briefMost => _limits.brief;
+  static int get pause => _limits.pause;
 
   /// The model only reads whole sections within the newest [reach] messages.
-  static const int reach = 400;
+  static int get reach => _limits.reach;
 
   /// Wait for a burst to settle before asking about it.
-  static const settle = Duration(milliseconds: 700);
+  static final settle = Duration(milliseconds: _limits.settle);
 
   /// Stands in for the person's choice and the model being here, in tests.
   static bool Function()? debugOn;
@@ -125,26 +126,32 @@ class ChatTopics extends ChangeNotifier {
   /// Desktop answers can be displayed even on a phone with no model.
   static bool get on => debugOn?.call() ?? instance._on;
 
-  static bool get canGenerate => debugOn?.call() ?? (Summaries.instance.topicsChosen && Summaries.instance.status == 'available');
-  bool get _on => canGenerate || (Summaries.instance.topicsChosen && SummarySync.instance.hasMap);
+  static bool get canGenerate => debugOn?.call() ?? _sources(false);
+  bool get _on => _sources(SummarySync.instance.hasMap);
+  static bool _sources(bool synced) => core.chatMapSources(
+    chosen: Summaries.instance.topicsChosen, available: Summaries.instance.status == 'available', synced: synced,
+  );
+
+  bool _hadMap = SummarySync.instance.hasMap;
 
   void _syncChanged() {
     final sync = SummarySync.instance;
-    for (final n in _chats.values) {
-      if (sync.sending) {
-        for (final e in n.answers.entries) {
-          if (n.keys.contains(e.key) || n.allowed?.call() == true) sync.publish(SummaryKind.chatMap, e.key, e.value);
+    final change = core.chatMapSync(previous: _hadMap, desktop: sync.hasMap, sending: sync.sending);
+    _hadMap = change.desktop;
+    if (!change.publish && !change.notify) return;
+    for (final adapter in _adapters.values) {
+      final result = core.chatMapSynced(adapter.panel, change);
+      adapter.panel = result.panel;
+      for (final answer in result.answers) {
+        if (answer.visible || adapter.allowed?.call() == true) {
+          sync.publish(SummaryKind.chatMap, answer.lines, answer.name);
         }
       }
-      if (n.keys.isNotEmpty) n.version++;
     }
-    notifyListeners();
+    if (change.notify) notifyListeners();
   }
 
-  static String? _desktopAnswer(TopicChunk chunk) {
-    final answer = SummarySync.instance.lookup(SummaryKind.chatMap, chunk.lines);
-    return answer == null ? null : recap(answer, chunk.lines);
-  }
+  static String? _lookup(String lines) => SummarySync.instance.lookup(SummaryKind.chatMap, lines);
 
   /// All loaded messages, oldest section first. The previous section keeps
   /// any events before the next opening. A new prompt in an assistant chat
@@ -170,12 +177,8 @@ class ChatTopics extends ChangeNotifier {
       for (final s in groups)
         (first: marks.length - 1 - s.oldest, end: marks.length - s.newest, count: s.count, group: s.group),
     ]);
-    List<int> said(ChatSection s) => [
-      for (var i = s.oldest; i >= s.newest; i--)
-        if (!marks[i].quiet && marks[i].summarize && marks[i].text.trim().isNotEmpty) i,
-    ];
     return [for (final c in chunks)
-      TopicChunk(section: groups[c.section], said: said(groups[c.section]), lines: c.text, worthSummarizing: c.worth),
+      TopicChunk(section: groups[c.section], said: c.said, lines: c.text, worthSummarizing: c.worth),
     ];
   }
 
@@ -196,61 +199,36 @@ class ChatTopics extends ChangeNotifier {
 
   // ---- Asking the model, off the chat's way --------------------------------------------------------------------------
 
-  /// Recent chats in order of last access.
-  final LinkedHashMap<String, _Named> _chats = LinkedHashMap();
-  // Room for the recent chats and reply threads prepared at startup, plus
-  // the reader's own history. Evict idle background entries first.
-  static const _keptChats = 96;
-
+  final _adapters = <String, _MapAdapter>{};
   Timer? _soon;
   bool _working = false;
+  int get _now => clock.now().millisecondsSinceEpoch;
 
-  _Named _of(String chat) {
-    final had = _chats.remove(chat);
-    final n = had ?? _Named();
-    _chats[chat] = n;
-    if (_chats.length > _keptChats) {
-      final idle = _chats.entries.where((e) => e.key != chat && e.value.keys.isEmpty && e.value.background.isEmpty);
-      _chats.remove(idle.firstOrNull?.key ?? _chats.keys.first);
-    }
-    return n;
-  }
+  List<core.ChatMapIdle> get _order => [
+    for (final view in _adapters.values)
+      (chat: view.panel.chat, active: view.panel.active, waiting: view.panel.waiting.isNotEmpty, background: view.panel.background.isNotEmpty),
+  ];
 
-  // A phone can start with synced summaries before a local model becomes
-  // available, or resume local work when desktop summaries are disabled.
-  (bool, bool) get _sources => (canGenerate, SummarySync.instance.hasMap);
-
-  /// A change of sources asks the rail to resubmit its visible sections.
   int versionOf(String chat) {
-    final n = _chats[chat];
-    return n == null || (n.sources != null && n.sources != _sources) ? 0 : n.version;
+    final panel = _adapters[chat]?.panel;
+    if (panel == null) return 0;
+    return core.chatMapVersion(
+      version: panel.version, generated: panel.local, synced: panel.desktop,
+      local: canGenerate, desktop: SummarySync.instance.hasMap,
+    );
   }
 
   List<RailTopic> topicsFor(String chat, List<RailMark> marks, {List<TopicChunk>? chunks}) {
-    final n = _chats[chat];
-    if (!on || n == null) return const [];
-    return topicsOf(marks, chunks ?? chunksOf(marks), (c) => _desktopAnswer(c) ?? n.answers[c.key]);
+    if (!on || !_adapters.containsKey(chat)) return const [];
+    final recent = chunks ?? chunksOf(marks);
+    final names = core.chatMapLabels(_adapters[chat]!.panel, [for (final c in recent) (lines: c.lines, saved: _lookup(c.lines))]);
+    var index = 0;
+    return topicsOf(marks, recent, (_) => names[index++]);
   }
 
-  /// Summarize the newest sections first, once a burst settles. Keep answers
-  /// only for the current window, even in a chat left open for days.
   void ask(String chat, List<RailMark> marks, {List<TopicChunk>? chunks, AppState? app}) {
     if (!on || chat.isEmpty) return;
-    final recent = chunks ?? chunksOf(marks);
-    final n = _of(chat);
-    n.sources = _sources;
-    n.background = const [];
-    n.warmKeys = const {};
-    n.allowed = null;
-    n.keys = {for (final c in recent) c.key};
-    n.prune();
-    n.restore(app, chat, recent);
-    n.waiting = [
-      for (final c in recent.reversed)
-        if (canGenerate && c.worthSummarizing && n.needsAnswer(c.key) && _desktopAnswer(c) == null) c,
-    ];
-    if (n.waiting.isEmpty) return;
-    _schedule();
+    _submit(chat, chunks ?? chunksOf(marks), app, null);
   }
 
   /// Prepare only whole sections inside the newest twenty messages. Use
@@ -261,17 +239,36 @@ class ChatTopics extends ChangeNotifier {
     final prep = ProfileSession.begin(ProfileTask.mapPrep);
     final sections = sectionsOf(marks, turns: turns, bookmarks: bookmarks,
         collapsed: app == null ? const {} : ChatMapStore.foldsFor(app, chat));
-    final window = [for (final s in sections) if (s.oldest < Summaries.most) s];
-    final recent = chunksOf(marks, sections: window).reversed.where((c) => c.worthSummarizing).toList();
+    final window = core.chatMapRecent([for (final s in sections) s.oldest]);
+    final recent = chunksOf(marks, sections: [for (final i in window) sections[i]]);
     prep?.end();
-    if (recent.isEmpty && !_chats.containsKey(chat)) return;
-    final n = _of(chat);
-    n.allowed = allowed;
-    n.warmKeys = {for (final c in recent) c.key};
-    n.prune();
-    n.restore(app, chat, recent);
-    n.background = [for (final c in recent) if (n.needsAnswer(c.key) && !n.keys.contains(c.key)) c];
-    if (n.background.isNotEmpty) _schedule();
+    _submit(chat, recent, app, allowed);
+  }
+
+  void _submit(String chat, List<TopicChunk> recent, AppState? app, bool Function()? allowed) {
+    final choice = core.chatMapSubmit(
+      prior: _adapters[chat]?.panel, chat: chat, local: canGenerate, desktop: SummarySync.instance.hasMap, now: _now,
+      background: allowed != null, rows: [for (final c in recent) (lines: c.lines, worth: c.worthSummarizing)],
+    );
+    if (choice == null) return;
+    final adapter = _adapters.remove(chat) ?? _MapAdapter();
+    adapter.panel = choice.panel;
+    adapter.app = app ?? adapter.app;
+    adapter.allowed = allowed;
+    _adapters[chat] = adapter;
+    if (core.chatMapEvict(_order) case final key?) _adapters.remove(key);
+    if (app != null) {
+      final found = <core.ChatMapLabel>[
+        for (final lines in choice.lookup)
+          if (ChatMapStore.summary(app, chat, lines) case final answer?) (lines: lines, saved: answer),
+      ];
+      adapter.panel = core.chatMapRestore(adapter.panel, found);
+      for (final row in found) {
+        ProfileSession.summaryEvent(SummaryEvent.savedMap);
+        SummarySync.instance.publish(SummaryKind.chatMap, row.lines, row.saved);
+      }
+    }
+    if (choice.schedule && core.chatMapNext(_order) != null) _schedule();
   }
 
   void _schedule() {
@@ -288,39 +285,36 @@ class ChatTopics extends ChangeNotifier {
     _working = true;
     try {
       while (on) {
-        // Prioritize the most recently opened chat. Background jobs are
-        // submitted in order of recency, with a channel before its replies.
-        final newest = _chats.entries.toList().reversed;
-        final entry = newest.where((e) => e.value.waiting.isNotEmpty).firstOrNull ??
-            _chats.entries.where((e) => e.value.background.isNotEmpty).firstOrNull;
-        if (entry == null) break;
-        final n = entry.value;
-        final background = n.waiting.isEmpty;
-        final c = (background ? n.background : n.waiting).removeAt(0);
-        if (background && n.allowed?.call() != true) {
-          n.background = const [];
+        final chat = core.chatMapNext(_order);
+        if (chat == null) break;
+        final adapter = _adapters[chat]!;
+        final next = core.chatMapPop(adapter.panel, _now);
+        adapter.panel = next.panel;
+        final request = next.request;
+        if (request == null) continue;
+        if (request.background && adapter.allowed?.call() != true) {
+          adapter.panel = core.chatMapDenied(adapter.panel);
           continue;
         }
-        if (!canGenerate || !n.needsAnswer(c.key) || _desktopAnswer(c) != null) continue;
-        bool wanted() => canGenerate && _chats[entry.key] == n && _desktopAnswer(c) == null &&
-            (n.keys.contains(c.key) || (background && n.warmKeys.contains(c.key) && n.allowed?.call() == true));
-        final response = await LocalAi.instance.summarize(c.lines, kind: SummaryKind.chatMap,
-            task: background ? ProfileTask.prefetch : ProfileTask.map, wanted: wanted);
+        bool wanted() => _adapters[chat] == adapter && core.chatMapWanted(
+          panel: adapter.panel, request: request, local: canGenerate,
+          desktop: recap(_lookup(request.lines), request.lines) != null,
+          allowed: !request.background || adapter.allowed?.call() == true,
+        );
         if (!wanted()) continue;
-        if (response == null) {
+        final response = await LocalAi.instance.summarize(request.lines, kind: SummaryKind.chatMap,
+            task: request.background ? ProfileTask.prefetch : ProfileTask.map, wanted: wanted);
+        if (!wanted()) continue;
+        final result = core.chatMapAnswer(panel: adapter.panel, request: request, answer: response, now: _now);
+        if (result == null) continue;
+        adapter.panel = result.panel;
+        if (result.failure) {
           ProfileSession.summaryEvent(SummaryEvent.mapFailure);
-          n.retryAfter[c.key] = clock.now().add(const Duration(minutes: 1));
           continue;
         }
-        n.retryAfter.remove(c.key);
-        // Keep intentional quality rejections in memory. A temporary provider
-        // failure can be retried when this section next appears after cooldown.
-        final name = recap(response, c.lines);
-        n.answers[c.key] = name;
-        SummarySync.instance.publish(SummaryKind.chatMap, c.lines, name);
-        final app = n.app;
-        if (app != null && name != null) ChatMapStore.saveSummary(app, entry.key, c.lines, name);
-        n.version++;
+        SummarySync.instance.publish(SummaryKind.chatMap, request.lines, result.name);
+        final app = _adapters[request.chat]?.app;
+        if (app != null && result.name != null) ChatMapStore.saveSummary(app, request.chat, request.lines, result.name!);
         notifyListeners();
       }
     } finally {
@@ -333,49 +327,13 @@ class ChatTopics extends ChangeNotifier {
   void debugReset() {
     _soon?.cancel();
     _soon = null;
-    _chats.clear();
+    _adapters.clear();
     _working = false;
   }
 }
 
-class _Named {
-  (bool, bool)? sources;
+class _MapAdapter {
+  late core.ChatMapPanel panel;
   AppState? app;
-  void restore(AppState? state, String chat, Iterable<TopicChunk> chunks) {
-    if (state == null) return;
-    app = state;
-    for (final c in chunks) {
-      if (!c.worthSummarizing || answers.containsKey(c.key)) continue;
-      final saved = ChatMapStore.summary(state, chat, c.lines);
-      if (saved != null) {
-        ProfileSession.summaryEvent(SummaryEvent.savedMap);
-        answers[c.key] = saved;
-        SummarySync.instance.publish(SummaryKind.chatMap, c.lines, saved);
-      }
-    }
-  }
-
-  final Map<String, String?> answers = {};
-
-  final retryAfter = <String, DateTime>{};
-
-  bool needsAnswer(String key) {
-    if (answers.containsKey(key)) return false;
-    final after = retryAfter[key];
-    return after == null || !clock.now().isBefore(after);
-  }
-
-  void prune() {
-    bool unused(String key, Object? _) => !keys.contains(key) && !warmKeys.contains(key);
-    answers.removeWhere(unused);
-    retryAfter.removeWhere(unused);
-  }
-
-  Set<String> keys = {};
-  Set<String> warmKeys = const {};
-  List<TopicChunk> waiting = [];
-  List<TopicChunk> background = const [];
   bool Function()? allowed;
-  // Zero means the map needs to submit its chunks again.
-  int version = 1;
 }

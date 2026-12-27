@@ -1273,8 +1273,10 @@ void main() {
       Snoozed.instance.start(app);
       var waits = 0;
       await runZoned(() async {
+        ChatMapWarmup.debugTasks = 0;
         warmup.start(app);
         await round(tester);
+        expect([ChatMapWarmup.debugTasks, asked.length, waits], [8, 8, 7]);
         expect(asked, isNotEmpty);
         ChatMapWarmup.debugTasks = waits = 0;
         asked.clear();

@@ -489,6 +489,12 @@ void main() {
     expect(s.pictured, isEmpty, reason: 'a yes to the voice is not one to the picture');
 
     await recorder.setRecording('rec-2', video: true, destination: 'Band › Takes › Recordings');
+    // The sender's turn ends before the recipient's packet and watch turn.
+    // First deliver the new question, then draw the frame it scheduled.
+    await tester.pump();
+    expect(s.unanswered, ['rec-2']);
+    expect(s.takesVideo('rec-2'), isTrue);
+    expect(s.pictured, isEmpty);
     await tester.pump();
     expect(find.textContaining('Include your voice and video?'), findsOneWidget);
     expect(find.textContaining('current and future circle members in Band › Takes › Recordings'), findsOneWidget);

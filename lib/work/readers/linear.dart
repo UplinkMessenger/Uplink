@@ -24,13 +24,6 @@ class LinearReader extends WorkReader {
   @override
   String get tokenHelp => 'Make a personal API key. Each key opens one workspace, so add another for each.'.t;
   @override
-  bool looksLikeToken(String s) => core.workToken('linear', s);
-
-  /// A personal key goes as it is, with no word before it.
-  @override
-  WorkAsk ask(WorkSend send, String token) => WorkAsk(send, 'api.linear.app', {'Authorization': token});
-
-  @override
   Future<WorkAccount> who(WorkAsk ask, String token) async {
     final d = await ask.graph('/graphql', 'query { viewer { id name displayName } organization { id name urlKey } }');
     return identity(token, d['viewer'], places: d['organization']);

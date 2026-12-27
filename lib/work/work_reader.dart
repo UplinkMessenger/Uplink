@@ -64,10 +64,17 @@ abstract class WorkReader {
   /// What to choose there, in a line or two.
   String get tokenHelp;
 
-  bool looksLikeToken(String s);
+  bool looksLikeToken(String s) => core.workToken(service.name, s);
 
   /// How it is asked with [token].
-  WorkAsk ask(WorkSend send, String token);
+  WorkAsk ask(WorkSend send, String token) {
+    final endpoint = core.workEndpoint(service.name);
+    if (endpoint == null) throw const WorkError(WorkTrouble.hidden);
+    return WorkAsk(send, endpoint.host, {
+      endpoint.header: '${endpoint.prefix}$token',
+      'Notion-Version': ?endpoint.version,
+    });
+  }
 
   /// Whose [token] is. Throws a [WorkError] where the app doesn't take it.
   Future<WorkAccount> who(WorkAsk ask, String token);

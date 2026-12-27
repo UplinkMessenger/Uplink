@@ -302,10 +302,7 @@ class ClonerRun extends ChangeNotifier {
   }
 
   int _temps = 0;
-  String _tempPath(String name) {
-    final clean = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-    return '${temp.path}/${++_temps}-${clean.length > 60 ? clean.substring(clean.length - 60) : clean}';
-  }
+  String _tempPath(String name) => '${temp.path}/${++_temps}-${core.cloneTempName(name)}';
 
   void _forget(String path) {
     try {

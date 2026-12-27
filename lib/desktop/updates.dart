@@ -274,22 +274,19 @@ class MacUpdates extends ChangeNotifier {
   static MacUpdates? fromEnvironment(Map<String, String> env, {bool windows = false, bool linux = false, LinuxUpdateHost? linuxHost}) {
     // A design build stays local even when opened from Finder without a shell
     // environment. Never let a runtime feed override the build's opt-out.
-    if (const String.fromEnvironment('GHOST_DESK_UPDATES') == 'off') return null;
-    final said = (env['GHOST_DESK_UPDATES'] ?? '').trim();
-    if (said == 'off') return null;
-    final given = said.isEmpty ? null : Uri.tryParse(said);
-    final feed = given != null && given.hasScheme && given.host.isNotEmpty
-        ? given
-        : windows
-            ? Uri.parse(windowsFeed)
-            : linux
-                ? Uri.parse(linuxFeed)
-                : null;
+    final setting = env['GHOST_DESK_UPDATES'] ?? '';
+    final given = Uri.tryParse(setting.trim());
+    final config = core.updateDesktopConfig(
+      disabled: const String.fromEnvironment('GHOST_DESK_UPDATES') == 'off',
+      setting: setting, valid: given != null && given.hasScheme && given.host.isNotEmpty,
+      fallback: windows ? windowsFeed : linux ? linuxFeed : macFeed, restart: env['GHOST_DESK_UPDATE_RESTART'] ?? '',
+    );
+    if (config == null) return null;
     final lin = linux ? (linuxHost ?? LinuxUpdateHost(env: env)) : null;
     return MacUpdates(
-      feed: feed,
+      feed: Uri.parse(config.feed),
       host: windows ? WindowsUpdateHost(env: env) : lin,
-      restartWhenReady: env['GHOST_DESK_UPDATE_RESTART'] == 'now',
+      restartWhenReady: config.restart,
       part: lin?.part,
       // A Mac takes the release made for its own processor, where the description has one.
       own: windows || linux ? null : macKind,
@@ -365,22 +362,18 @@ class MacUpdates extends ChangeNotifier {
   DateTime? _checked;
 
   /// Asks the Mac what is installed, looks once, and goes on looking.
-  Future<void> start() async {
-    _installed = await _host.installed();
-    if (_installed == null) return;
-    notifyListeners();
-    unawaited(check());
-    _timer = Timer.periodic(every, (_) => check());
-  }
+  Future<void> start() => _begin(wait: false);
 
-  /// As [start], with the first look waited for: the launch splash waits on it (lib/desktop/ui/launch_splash.dart),
-  /// and on the download where it finds one.
-  Future<void> startChecking() async {
+  Future<void> startChecking() => _begin(wait: true);
+
+  Future<void> _begin({required bool wait}) async {
     _installed = await _host.installed();
     if (_installed == null) return;
     notifyListeners();
+    _timer?.cancel();
     _timer = Timer.periodic(every, (_) => check());
-    await check();
+    final first = check();
+    if (wait) await first;
   }
 
   @override
@@ -437,7 +430,7 @@ class MacUpdates extends ChangeNotifier {
           final zip = await _fetch(item, here);
           final answer = await _host.install(zip.path, sha256: item.sha256, bytes: item.bytes);
           final decision = core.updateInstalled(state: _status, answer: answer, afterRestart: false);
-          if (decision.prune) _pruneOtherFiles(Directory(here.dir), keepPath: zip.path);
+          if (decision.prune) _cacheFiles(Directory(here.dir), zip.path, prune: true);
           _showDecision(decision);
         default:
           return;
@@ -481,18 +474,16 @@ class MacUpdates extends ChangeNotifier {
       // Read afresh each time: a description an hour old would hide a release.
       final request = await client.getUrl(feed.replace(queryParameters: {...feed.queryParameters, 't': '${DateTime.now().millisecondsSinceEpoch}'})).timeout(const Duration(seconds: 20));
       final response = await request.close().timeout(const Duration(seconds: 20));
-      if (response.statusCode == 404) {
+      final action = core.updateDesktopFeed(response.statusCode, 0);
+      if (action != core.DeskFeed.read) {
         await response.drain<void>();
-        return null;
-      }
-      if (response.statusCode != 200) {
-        await response.drain<void>();
+        if (action == core.DeskFeed.absent) return null;
         throw UpdateProblem('${feed.host} answered ${response.statusCode}');
       }
       final bytes = <int>[];
       await for (final chunk in response.timeout(const Duration(seconds: 20))) {
         bytes.addAll(chunk);
-        if (bytes.length > 64 * 1024) throw const UpdateProblem('The release\'s description is too long to be one');
+        if (core.updateDesktopFeed(response.statusCode, bytes.length) == core.DeskFeed.tooLong) throw const UpdateProblem('The release\'s description is too long to be one');
       }
       final found = MacRelease.parse(utf8.decode(bytes, allowMalformed: true), feed, part: part, own: own);
       if (found == null) throw const UpdateProblem('The release\'s description could not be read');
@@ -509,43 +500,19 @@ class MacUpdates extends ChangeNotifier {
     final dir = Directory(here.dir);
     dir.createSync(recursive: true);
     // Named as published, with the build before the extension: ghost-messaging-mac-500.zip, …-setup-36.exe.
-    final name = release.url.pathSegments.isEmpty || release.url.pathSegments.last.isEmpty ? 'update' : release.url.pathSegments.last;
-    final dot = name.lastIndexOf('.');
-    final file = File('${dir.path}${PlatformInfo.pathSeparator}${dot > 0 ? '${name.substring(0, dot)}-${release.build}${name.substring(dot)}' : '$name-${release.build}'}');
+    final name = core.updateDesktopName(release.url.pathSegments.lastOrNull ?? '', release.build);
+    final file = File('${dir.path}${PlatformInfo.pathSeparator}$name');
     final part = File('${file.path}.part');
-
-    // Collect candidate prior packages before removing anything, and tidy stale .part files.
-    final candidates = <File>[];
-    for (final entry in dir.listSync(followLinks: false)) {
-      if (entry is! File) {
-        try {
-          entry.deleteSync(recursive: true);
-        } catch (_) {}
-        continue;
-      }
-      if (entry.path.endsWith('.part')) {
-        try {
-          entry.deleteSync();
-        } catch (_) {}
-        continue;
-      }
-      if (entry.path == file.path) continue;
-      try {
-        final size = entry.lengthSync();
-        if (size > 0 && size <= MacRelease.largest) candidates.add(entry);
-      } catch (_) {}
-    }
-    candidates.sort((a, b) {
-      try {
-        return b.lastModifiedSync().compareTo(a.lastModifiedSync());
-      } catch (_) {
-        return 0;
-      }
-    });
-    final baseFiles = candidates.length > 2 ? candidates.sublist(0, 2) : candidates;
-
-    // If this exact verified release is already cached, reuse it without hitting the network.
-    if (file.existsSync() && file.lengthSync() == release.bytes && await shaOfFile(file.path) == release.sha256) {
+    final baseFiles = _cacheFiles(dir, file.path, prune: false);
+    final found = file.existsSync() ? file.lengthSync() : null;
+    final chunks = release.chunks;
+    core.DeskTransfer transfer({bool? matching, bool? assembled, bool noRanges = false}) => core.updateDesktopTransfer(
+      found: found, bytes: release.bytes, matching: matching, chunks: chunks != null,
+      bases: baseFiles.isNotEmpty, assembled: assembled, noRanges: noRanges,
+    );
+    var step = transfer();
+    if (step == core.DeskTransfer.verify) step = transfer(matching: await shaOfFile(file.path) == release.sha256);
+    if (step == core.DeskTransfer.cached) {
       _progress = 1;
       notifyListeners();
       return file;
@@ -553,17 +520,15 @@ class MacUpdates extends ChangeNotifier {
 
     var said = 0.0;
     void reportProgress(int got) {
-      _progress = got / release.bytes;
-      if (_progress - said >= 0.01) {
+      final next = core.updateDesktopProgress(got: got, bytes: release.bytes, said: said);
+      _progress = next.fraction;
+      if (next.announce) {
         said = _progress;
         notifyListeners();
       }
     }
 
-    var assembled = false;
-    var allowRanges = true;
-    final chunks = release.chunks;
-    if (chunks != null && baseFiles.isNotEmpty) {
+    if (step == core.DeskTransfer.incremental) {
       final incClient = _client()..connectionTimeout = const Duration(seconds: 15);
       try {
         final outcome = await downloadIncrementalUpdate(
@@ -571,19 +536,18 @@ class MacUpdates extends ChangeNotifier {
           artifactUrl: release.url,
           bytes: release.bytes,
           sha256: release.sha256,
-          chunks: chunks,
+          chunks: chunks!,
           baseFiles: baseFiles,
           outFile: part,
           onProgress: reportProgress,
         );
-        assembled = outcome.usedIncremental;
-        allowRanges = !outcome.retryWithoutRanges;
+        step = transfer(assembled: outcome.usedIncremental, noRanges: outcome.retryWithoutRanges);
       } catch (_) {
-        assembled = false;
+        step = transfer(assembled: false);
       } finally {
         incClient.close(force: true);
       }
-      if (!assembled) {
+      if (step != core.DeskTransfer.complete) {
         try {
           if (part.existsSync()) part.deleteSync();
         } catch (_) {}
@@ -592,12 +556,12 @@ class MacUpdates extends ChangeNotifier {
       }
     }
 
-    if (!assembled) {
+    if (step != core.DeskTransfer.complete) {
       final client = _client()..connectionTimeout = const Duration(seconds: 15);
       try {
         await downloadUpdate(
           client: client,
-          allowRanges: allowRanges,
+          allowRanges: step == core.DeskTransfer.ranges,
           url: release.url,
           bytes: release.bytes,
           file: part,
@@ -627,23 +591,58 @@ class MacUpdates extends ChangeNotifier {
     return file;
   }
 
-  static void _pruneOtherFiles(Directory dir, {required String keepPath}) {
+  static List<File> _cacheFiles(Directory dir, String keep, {required bool prune}) {
     final List<FileSystemEntity> entries;
     try {
       entries = dir.listSync(followLinks: false);
     } on FileSystemException {
-      return;
+      if (prune) return const [];
+      rethrow;
     }
-    for (final entry in entries) {
-      if (entry.path == keepPath) continue;
+    core.DeskEntry inspect(FileSystemEntity entry) {
+      int? bytes, modified;
+      if (!prune && entry is File) {
+        try {
+          final stat = entry.statSync();
+          bytes = stat.size;
+          modified = stat.modified.microsecondsSinceEpoch;
+        } on FileSystemException {
+          // A cache entry may disappear between enumeration and inspection.
+        }
+      }
+      return (path: entry.path, file: entry is File, bytes: bytes, modified: modified);
+    }
+    final plan = core.updateDesktopCache(entries: entries.map(inspect).toList(), keep: keep, prune: prune);
+    for (final i in plan.discard) {
       try {
-        entry.deleteSync(recursive: true);
-      } catch (_) {}
+        entries[i].deleteSync(recursive: true);
+      } on FileSystemException {
+        // Stale files can remain until the next cleanup.
+      }
     }
+    return [for (final i in plan.bases) entries[i] as File];
   }
 }
 
-/// Windows' half, in Dart alone: the installer is held to the size and SHA-256 its description gives, and Restart to
+Future<String?> _verifyPackage(String path, int bytes, String expected, String name) async {
+  final file = File(path);
+  final size = file.existsSync() ? file.lengthSync() : null;
+  core.DeskPackage check([String? digest]) => core.updateDesktopPackage(size: size, bytes: bytes, expected: expected, digest: digest);
+  var result = check();
+  if (result == core.DeskPackage.hash) result = check(await shaOfFile(file.path));
+  if (result == core.DeskPackage.accepted) return null;
+  if (result == core.DeskPackage.discard) {
+    try {
+      file.deleteSync();
+    } on FileSystemException {
+      // Reject this download even when the OS cannot remove it.
+    }
+    return 'The $name is not the one the release describes';
+  }
+  return 'The $name is not the size the release says';
+}
+
+/// The Windows installer is held to the size and SHA-256 its description gives, and Restart to
 /// update runs it silently with /RELAUNCH (windows/installer.iss reopens the app then) and quits this copy.
 ///
 /// What makes it believed is the release key's signature on that description ([UpdateSignature], checked by
@@ -679,30 +678,16 @@ class WindowsUpdateHost implements UpdateHost {
 
   /// Where the installer puts the app: `%LOCALAPPDATA%\Programs\Ghost Messaging` (the folder keeps the name the app
   /// had until 2026-11-27: an install is found there, windows/installer.iss).
-  bool get _installedByInstaller {
-    final local = _env['LOCALAPPDATA'];
-    if (local == null || local.isEmpty) return false;
-    final home = '$local\\Programs\\Ghost Messaging\\'.toLowerCase();
-    return _exe.toLowerCase().startsWith(home);
-  }
-
   @override
   Future<InstalledMac?> installed() async {
-    if (_build <= 0 || !_installedByInstaller) return null;
-    final base = _env['LOCALAPPDATA']!;
-    return InstalledMac(version: _version, build: _build, dir: '$base\\Ghost Messaging\\updates');
+    final dir = core.updateWindowsDir(root: _env['LOCALAPPDATA'] ?? '', exe: _exe, build: _build);
+    return dir == null ? null : InstalledMac(version: _version, build: _build, dir: dir);
   }
 
   @override
   Future<String> install(String path, {required String sha256, required int bytes}) async {
-    final file = File(path);
-    if (!file.existsSync() || file.lengthSync() != bytes) return 'The installer is not the size the release says';
-    if (await shaOfFile(file.path) != sha256.toLowerCase()) {
-      try {
-        file.deleteSync();
-      } catch (_) {}
-      return 'The installer is not the one the release describes';
-    }
+    final error = await _verifyPackage(path, bytes, sha256, 'installer');
+    if (error != null) return error;
     _installer = path;
     return 'ready';
   }
@@ -810,7 +795,7 @@ class LinuxUpdateHost implements UpdateHost {
 
   /// What installs the .deb at [deb] as root through [pkexec]: apt, by its whole path (pkexec gives what it runs a
   /// bare PATH), told yes to its one question.
-  static List<String> installAsRoot(String pkexec, String deb) => [pkexec, '/usr/bin/apt-get', 'install', '-y', deb];
+  static List<String> installAsRoot(String pkexec, String deb) => core.updateInstallArgs(pkexec, deb);
 
   static Future<int> _asRoot(List<String> command) async => (await Process.run(command.first, command.sublist(1))).exitCode;
 
@@ -823,16 +808,16 @@ class LinuxUpdateHost implements UpdateHost {
   /// How the copy at [exe] was installed: the .deb's where it runs from [debFolder]; else a folder, the person's own
   /// where a file can be made beside it.
   static LinuxInstall _kindOf(String exe) {
-    if (exe.startsWith('$debFolder/')) return LinuxInstall.deb;
+    if (core.updateLinuxLayout(exe, null) == core.DeskLayout.deb) return LinuxInstall.deb;
     final folder = File(exe).parent;
     try {
       // Writable here and beside it: a file made and removed in the folder that holds the app's.
       final probe = File('${folder.parent.path}/.ghost-messaging-write-test-$pid');
       probe.writeAsStringSync('');
       probe.deleteSync();
-      return LinuxInstall.folder;
+      return LinuxInstall.values.byName(core.updateLinuxLayout(exe, true).name);
     } catch (_) {
-      return LinuxInstall.readOnly;
+      return LinuxInstall.values.byName(core.updateLinuxLayout(exe, false).name);
     }
   }
 
@@ -850,21 +835,12 @@ class LinuxUpdateHost implements UpdateHost {
   }
 
   /// `sudo apt install` for a .deb at [path], quoted for a shell.
-  static String aptCommand(String path) => 'sudo apt install ${_quoted(path)}';
-
-  /// [s] as one word of a shell command: as it is where plain, else in single quotes.
-  static String _quoted(String s) => RegExp(r'^[A-Za-z0-9_./-]+$').hasMatch(s) ? s : "'${s.replaceAll("'", "'\\''")}'";
-
-  /// Where updates are brought down to: under the person's cache folder (XDG_CACHE_HOME, else ~/.cache).
-  String get _cache {
-    final xdg = _env['XDG_CACHE_HOME'];
-    final base = xdg != null && xdg.isNotEmpty ? xdg : '${_env['HOME'] ?? Directory.systemTemp.path}/.cache';
-    return '$base/ghost-messaging/updates';
-  }
+  static String aptCommand(String path) => core.updateAptCommand(path);
 
   @override
   Future<InstalledMac?> installed() async {
-    if (_build <= 0) return null;
+    final dir = core.updateLinuxDir(cache: _env['XDG_CACHE_HOME'] ?? '', home: _env['HOME'] ?? Directory.systemTemp.path, build: _build);
+    if (dir == null) return null;
     // What the last swap moved aside: this copy runs from the new folder now.
     if (kind == LinuxInstall.folder) {
       try {
@@ -872,19 +848,13 @@ class LinuxUpdateHost implements UpdateHost {
         if (old.existsSync()) old.deleteSync(recursive: true);
       } catch (_) {}
     }
-    return InstalledMac(version: _version, build: _build, dir: _cache);
+    return InstalledMac(version: _version, build: _build, dir: dir);
   }
 
   @override
   Future<String> install(String path, {required String sha256, required int bytes}) async {
-    final file = File(path);
-    if (!file.existsSync() || file.lengthSync() != bytes) return 'The download is not the size the release says';
-    if (await shaOfFile(file.path) != sha256.toLowerCase()) {
-      try {
-        file.deleteSync();
-      } catch (_) {}
-      return 'The download is not the one the release describes';
-    }
+    final error = await _verifyPackage(path, bytes, sha256, 'download');
+    if (error != null) return error;
     switch (kind) {
       case LinuxInstall.deb:
         command = aptCommand(path);
@@ -971,10 +941,10 @@ class LinuxUpdateHost implements UpdateHost {
     } catch (_) {
       code = -1;
     }
-    if (code != 0) {
+    final result = core.updateDebResult(code);
+    if (result != core.DeskDeb.launch) {
       _deb = null;
-      // 126 is pkexec's for a password window put away.
-      final why = code == 126 ? 'The password wasn\'t given, so it isn\'t installed yet.' : 'It couldn\'t be installed from here.';
+      final why = result == core.DeskDeb.cancelled ? 'The password wasn\'t given, so it isn\'t installed yet.' : 'It couldn\'t be installed from here.';
       return 'manual: $why To install it, run $command in a terminal, then open Uplink again.';
     }
     _deb = null;

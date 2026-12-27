@@ -37,10 +37,10 @@ void main() {
     await settle(tester);
   }
 
-  tearDown(() {
+  tearDown(() async {
     v.ringing = null;
     v.offers = [];
-    v.own = [];
+    await v.clearTestSpaces();
     v.clearHangouts();
     v.viewing = null;
     Buddies.instance.all = [];
@@ -58,7 +58,8 @@ void main() {
     expect(v.own.single.name, 'Planning');
     expect(v.own.single.kind, SpaceKind.text);
     expect(find.textContaining("couldn't reach Maya"), findsOneWidget);
-    expect(tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel, v.own.single);
+    final opened = tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel;
+    expect((opened.wire, opened.web), (v.own.single.wire, v.own.single.web));
     expect(v.session, isNull);
   });
 
@@ -72,7 +73,8 @@ void main() {
     expect(find.textContaining("Couldn't join"), findsOneWidget);
     expect(find.byType(VoiceScreen), findsOneWidget);
     await press(tester, find.text('Team'));
-    expect(tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel, v.own.single);
+    final opened = tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel;
+    expect((opened.wire, opened.web), (v.own.single.wire, v.own.single.web));
   });
 
   testWidgets('joining a group from Spaces reports a disconnected relay', (tester) async {
@@ -86,7 +88,7 @@ void main() {
 
   testWidgets('opening settings offline explains why, deleting a space requires confirmation', (tester) async {
     final c = VoiceChannel.make('Friday');
-    v.own = [c];
+    await v.takeShared(c);
     v.view(c);
     await show(
       tester,
@@ -105,7 +107,7 @@ void main() {
     await press(tester, tile, held: true);
     await press(tester, find.text('Delete space'));
     expect(find.textContaining('Delete Friday?'), findsOneWidget);
-    expect(v.own, [c]);
+    expect([for (final channel in v.own) (channel.wire, channel.web)], [(c.wire, c.web)]);
     await press(tester, find.text('Delete space'));
     expect(v.own, isEmpty);
     expect(v.viewing, isNull);
@@ -114,7 +116,7 @@ void main() {
 
   testWidgets('copying an invitation uses the shareable link, leaving only forgets the local copy', (tester) async {
     final c = VoiceChannel.make('Book club');
-    v.own = [c];
+    await v.takeShared(c);
     v.view(c);
     await show(
       tester,
@@ -143,7 +145,7 @@ void main() {
     expect(find.textContaining('Invite link copied'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await press(tester, find.text('Leave'));
-    expect(v.own, [c]);
+    expect([for (final channel in v.own) (channel.wire, channel.web)], [(c.wire, c.web)]);
     await press(tester, find.text('Leave space'));
     expect(v.own, isEmpty);
     expect(v.viewing, isNull);
@@ -165,7 +167,7 @@ void main() {
     await press(tester, find.byKey(const ValueKey('ring-answer')));
     expect(v.ringing, isNull);
     expect(v.offers, isEmpty);
-    expect(v.own, [c]);
+    expect([for (final channel in v.own) (channel.wire, channel.web)], [(c.wire, c.web)]);
     expect((v.own.single.wire, v.own.single.web), (offered.wire, offered.web));
     expect(v.session, isNull);
     expect(find.text('Join'), findsNothing);

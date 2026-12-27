@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show File;
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,28 @@ void _settle(List<(NotesDoc, _Port)> devices) {
 }
 
 void main() {
+  test('the first fold, answer and throttle agree with the Dart recording', () {
+    fakeAsync((async) {
+      final port = _Port();
+      final doc = NotesDoc(port);
+      doc.fold([(body: 'ideas', at: 123), (body: 'two', at: 456)]);
+      async.flushMicrotasks();
+      doc.keepNow();
+      final ask = _Port();
+      final other = NotesDoc(ask)..start();
+      async.flushMicrotasks();
+      for (final now in [1000, 30999, 31000]) {
+        port.clock = now;
+        doc.heard(ask.sent.first.body);
+        async.flushMicrotasks();
+      }
+      final recorded = [port.kept, for (final msg in [...ask.sent, ...port.sent]) [msg.body, msg.keep]];
+      expect(recorded, jsonDecode(File('test/notes/notes_before.json').readAsStringSync()));
+      doc.dispose();
+      other.dispose();
+    });
+  });
+
   test('typing is saved once it stops, as a version kept for the other devices', () {
     fakeAsync((async) {
       final port = _Port();

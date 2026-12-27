@@ -199,9 +199,12 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       setState(() {
         _sending = false;
         _problem = switch (e) {
+          SoulsSendError(code: 'unreachable') ||
+          StardustSpendError(code: 'unreachable') ||
+          MoneyFault(no: core.MoneyNo.stardust, said: 'unreachable') ||
+          MoneyFault(no: core.MoneyNo.silent) => "Couldn't reach the relay. Send again: nothing is sent twice.".t,
           SoulsSendError(:final message) || StardustSpendError(:final message) => message,
           MoneyFault(no: core.MoneyNo.changed) => 'The transfer details changed. Review them and confirm again.'.t,
-          MoneyFault(no: core.MoneyNo.silent) => "Couldn't reach the relay. Send again: nothing is sent twice.".t,
           MoneyFault(no: core.MoneyNo.stardust, :final said) => stardustSpendWords(said),
           _ => "Couldn't confirm the transfer. Check your balance before trying again.".t,
         };

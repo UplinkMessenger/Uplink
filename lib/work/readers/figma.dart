@@ -25,12 +25,6 @@ class FigmaReader extends WorkReader {
   @override
   String get tokenHelp => 'In Settings, open Security and make a personal access token that may read the current user, file content and file metadata.'.t;
   @override
-  bool looksLikeToken(String s) => core.workToken('figma', s);
-
-  @override
-  WorkAsk ask(WorkSend send, String token) => WorkAsk(send, 'api.figma.com', {'X-Figma-Token': token});
-
-  @override
   Future<WorkAccount> who(WorkAsk ask, String token) async {
     final Map<String, Object?> me;
     try {
@@ -50,12 +44,13 @@ class FigmaReader extends WorkReader {
       link.part.isEmpty ? Future.value(const <String, Object?>{}) : ask.map('GET', '/v1/images/${link.id}', query: {'ids': link.part, 'format': 'png', 'scale': '1'}).catchError((_) => const <String, Object?>{}),
     ]);
     final f = workMap(asked[0]['file']);
-    if (f.isEmpty) throw const WorkError(WorkTrouble.odd);
-    final picture = core.workImage(jsonEncode(f), workUrl(workMap(asked[1]['images'])[link.part]));
-    final by = workWords(workMap(f['last_touched_by'])['handle'], most: 60), folder = workWords(f['folder_name'], most: 60);
+    final frame = workMap(asked[1]['images'])[link.part];
+    final design = core.workDesign(jsonEncode(f), frame is String ? frame : '');
+    if (design == null) throw const WorkError(WorkTrouble.odd);
+    final picture = design.picture, by = design.author, folder = design.folder;
     return WorkItem(
       link: link,
-      title: workWords(f['name'], most: 200),
+      title: design.title,
       where: folder.isEmpty ? account.name : folder,
       note: by.isEmpty ? folder : 'changed by {name}'.tf({'name': by}),
       facts: [if (by.isNotEmpty) 'Changed by {name}'.tf({'name': by})],

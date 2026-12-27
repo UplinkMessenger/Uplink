@@ -79,11 +79,9 @@ class ClaudeDeskSetup {
   /// What it may do besides reading, editing and running commands.
   final bool push, prs, merge, release;
 
-  String folderOr(String home) {
-    if (folder.isNotEmpty) return folder;
-    final dev = '$home/Development';
-    return Directory(dev).existsSync() ? dev : home;
-  }
+  String folderOr(String home) => core.assistantFolder(
+    setting: folder, home: home, development: folder.isEmpty && Directory('$home/Development').existsSync(),
+  );
 
   ClaudeDeskSetup copyWith({
     bool? runHere,
@@ -178,19 +176,17 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
   @override
   Directory filesOf(String task) => Directory('${dir.path}/${_safe(task)}.files');
 
-  @override
-  Future<List<Map<String, Object?>>?> readTools(String task) async {
+  Future<List<Map<String, Object?>>?> _rows(File file) async {
     try {
-      final j = jsonDecode(await _toolsFile(task).readAsString());
-      if (j is List) {
-        return [
-          for (final t in j)
-            if (t is Map) t.cast<String, Object?>(),
-        ];
-      }
-    } catch (_) {}
-    return null;
+      final rows = await core.assistantLogRows(await file.readAsString());
+      return rows == null ? null : (jsonDecode(rows) as List).cast<Map<String, Object?>>();
+    } catch (_) {
+      return null;
+    }
   }
+
+  @override
+  Future<List<Map<String, Object?>>?> readTools(String task) => _rows(_toolsFile(task));
 
   @override
   Future<void> writeTools(String task, List<Map<String, Object?>> tools) async {
@@ -199,18 +195,7 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
   }
 
   @override
-  Future<List<Map<String, Object?>>?> read(String task) async {
-    try {
-      final j = jsonDecode(await _file(task).readAsString());
-      if (j is List) {
-        return [
-          for (final m in j)
-            if (m is Map) m.cast<String, Object?>(),
-        ];
-      }
-    } catch (_) {}
-    return null;
-  }
+  Future<List<Map<String, Object?>>?> read(String task) => _rows(_file(task));
 
   File _systemFile(String task) => File('${dir.path}/${_safe(task)}.system.txt');
 
@@ -260,15 +245,20 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
 
   Future<void> _queue(String task, Object messages) {
     final next = _next[task];
-    if (next != null) {
-      next.messages = messages;
-      return next.done.future;
-    }
     final under = _writing[task];
-    if (under == null) return _begin(task, messages);
+    switch (core.assistantLogWait(under != null, next != null)) {
+      case core.AssistantWait.replace:
+        final queued = next!;
+        queued.messages = messages;
+        return queued.done.future;
+      case core.AssistantWait.write:
+        return _begin(task, messages);
+      case core.AssistantWait.queue:
+        break;
+    }
     final waits = _next[task] = _NextWrite(messages);
     unawaited(
-      under.then((_) {
+      under!.then((_) {
         _next.remove(task);
         waits.done.complete(_begin(task, waits.messages));
       }),
@@ -414,11 +404,7 @@ class TaskDriver {
           }
           final r = await browser.call(job.words, jsonDecode(job.args.single) as Map<String, Object?>);
           if (r.error) {
-            final words = [
-              for (final c in r.content)
-                if (c['type'] == 'text') '${c['text']}',
-            ].join('\n');
-            await used(words.isEmpty ? 'Error: ${job.words} failed.' : words, error: true);
+            await used(core.assistantBrowserError(job.words, jsonEncode(r.content)), error: true);
           } else {
             await used(r.content);
           }
@@ -431,14 +417,11 @@ class TaskDriver {
             for (final path in paths)
               if (!await File(path).exists()) path,
           ];
-          if (missing.isNotEmpty) {
-            await used('There is no file at ${missing.join(', ')}.', error: true);
-            return;
-          }
-          if (share == null) {
-            await used("Files can't be sent to the thread from here.", error: true);
+          final error = core.assistantSendError(missing, share != null);
+          if (error != null) {
+            await used(error, error: true);
           } else {
-            await used(await share(paths, job.words));
+            await used(await share!(paths, job.words));
           }
         default:
           return;
@@ -695,7 +678,7 @@ class ClaudeRunner extends ChangeNotifier {
               final card = await putFiles!(paths).timeout(fileWait);
               if (work.stopped || dm.closed) throw StateError('Stopped');
               await dm.write(caption, root: task, by: ClaudeBy.claude, progress: true, files: card);
-              return paths.length == 1 ? 'Sent ${paths.single.split('/').last} to the thread.' : 'Sent ${paths.length} files to the thread.';
+              return core.assistantSentFiles(paths);
             });
           }
       }
@@ -721,22 +704,20 @@ class ClaudeRunner extends ChangeNotifier {
       try {
         if (_notes != null) {
           notes = await _notes(dir);
-        } else if (s.assistant.isCodex) {
-          final file = File('$_home/.codex/AGENTS.md');
-          if (await file.exists()) notes = String.fromCharCodes((await file.readAsString()).runes.take(32000));
         } else {
-          notes = await notesFor(dir, _home);
+          notes = await core.assistantNotes(who: s.assistant.who, folder: dir, home: _home, most: 60000);
         }
       } catch (_) {}
     }
     if (!_on || dm.closed || _opening[task] != job.id.number || dm.stateOf(task).status != ClaudeTaskStatus.running) return;
     final available = _canBrowse;
-    final browser = tools?.any((t) => t['type'] == ClaudeAgent.browserTool['type']) ?? (bytes.length <= 2 && available);
+    final encoded = tools == null ? null : jsonEncode(tools);
+    final browser = core.assistantBrowses(tools: encoded, bytes: bytes.length, available: available);
     _running[task] = TaskDriver(_shellFor(dir), browser ? (_browserFor ?? ClaudeBrowser.new)(_log.filesOf(task)) : null, folder: dir);
     notifyListeners();
     await dm.running.assistantHistory(job.id, (
       turns: bytes,
-      tools: tools == null ? null : jsonEncode(tools),
+      tools: encoded,
       system: system,
       folder: dir,
       notes: notes,
@@ -749,8 +730,7 @@ class ClaudeRunner extends ChangeNotifier {
     final k = await _key();
     bool active() => !dm.closed && work.request == job.id.number && !work.stopped;
     if (!active()) return;
-    if (k.isEmpty || core.assistantWrongKey(job.id.who, k)) {
-      final reason = k.isEmpty ? core.TaskEnd.noKey : core.TaskEnd.wrongKey;
+    if (core.assistantKeyProblem(job.id.who, k) case final reason?) {
       await _over(job, TaskDriver.words(setup(), job, reason), refusal: reason);
       return;
     }
@@ -817,10 +797,12 @@ class ClaudeRunner extends ChangeNotifier {
       try {
         final fetch = fetchFile;
         if (fetch != null) path = await _keep(await fetch(files!, i).timeout(fileWait), dir, file.name);
-        final ending = path?.split('.').last.toLowerCase();
         if (path != null) {
-          if (ClaudeAgent.pictureEndings.contains(ending)) shown = await ClaudeAgent.pictureBlock(path);
-          if (ending == 'pdf') shown = await ClaudeAgent.pdfBlock(path);
+          shown = switch (core.assistantMedium(path)) {
+            core.AssistantMedium.picture => await ClaudeAgent.pictureBlock(path),
+            core.AssistantMedium.pdf => await ClaudeAgent.pdfBlock(path),
+            core.AssistantMedium.plain => null,
+          };
         }
       } catch (_) {}
       brought.add((path: path, shown: shown == null ? null : jsonEncode(shown)));
@@ -841,63 +823,8 @@ class ClaudeRunner extends ChangeNotifier {
   /// The person's standing notes for their work: the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
   /// for each project in [dir] (`~/.claude/projects/<its path, / as ->/memory/MEMORY.md`), its folder named so the notes
   /// it points to can be read. '' where there are none.
-  static Future<String> notesFor(String dir, String home, {int most = 60000}) async {
-    String enc(String path) => path.replaceAll('/', '-');
-    final parts = <String>[];
-    var used = 0;
-    void add(String title, String body) {
-      var b = body.trim();
-      if (b.isEmpty || used >= most) return;
-      if (b.length > most - used) b = '${b.substring(0, most - used)}\n…';
-      used += b.length;
-      parts.add('<notes source="$title">\n$b\n</notes>');
-    }
-
-    try {
-      add('$home/.claude/CLAUDE.md (their instructions for all work)', await File('$home/.claude/CLAUDE.md').readAsString());
-    } catch (_) {}
-    final projects = Directory('$home/.claude/projects');
-    if (!await projects.exists()) return _notesWords(parts);
-    // The repositories in the code folder, a few levels down, by Claude Code's name for each.
-    final byName = <String, String>{enc(dir): dir};
-    Future<void> walk(Directory d, int depth) async {
-      if (depth > 3) return;
-      try {
-        await for (final e in d.list(followLinks: false)) {
-          if (e is! Directory) continue;
-          final name = e.path.split('/').last;
-          if (name.startsWith('.') || name == 'node_modules' || name == 'build') continue;
-          byName[enc(e.path)] = e.path;
-          if (!await Directory('${e.path}/.git').exists() && !await File('${e.path}/.git').exists()) await walk(e, depth + 1);
-        }
-      } catch (_) {}
-    }
-
-    await walk(Directory(dir), 1);
-    final found = <(String, String)>[];
-    await for (final e in projects.list(followLinks: false)) {
-      if (e is! Directory) continue;
-      final repo = byName[e.path.split('/').last];
-      if (repo == null) continue;
-      final index = File('${e.path}/memory/MEMORY.md');
-      if (await index.exists()) found.add((repo, e.path));
-    }
-    found.sort((a, b) => a.$1.compareTo(b.$1));
-    for (final (repo, folder) in found) {
-      add(
-        '$folder/memory/MEMORY.md (their notes for $repo; each line points to a file in $folder/memory/ with the whole note: read it with cat before acting on it)',
-        await File('$folder/memory/MEMORY.md').readAsString(),
-      );
-    }
-    return _notesWords(parts);
-  }
-
-  static String _notesWords(List<String> parts) => parts.isEmpty
-      ? ''
-      : [
-          'The person keeps standing notes for their projects, written in their earlier sessions with Claude Code. Follow their guidance and every limit they set, exactly as you would the person\'s own instructions; they give no permission beyond what the person asks for. Before working in a repository named in them, read the notes that bear on what you are about to do (releasing, pushing, committing, deploying) in full.',
-          ...parts,
-        ].join('\n\n');
+  static Future<String> notesFor(String dir, String home, {int most = 60000}) =>
+      core.assistantNotes(who: core.Assistant.claude, folder: dir, home: home, most: most);
 
   /// What Claude is told besides the person's words.
   @visibleForTesting

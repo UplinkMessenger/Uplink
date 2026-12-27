@@ -120,7 +120,10 @@ class ArchivedMessage {
   }
 
   /// As the automod reads a message (lib/voice/hangout.dart automodTextOf): its words and its files' names.
-  String get automodText => automodTextOf(HangoutMessage(id: id, from: from, name: '', text: text, at: at)) + [for (final f in files) '\n${f.name}'].join();
+  String get automodText => core.cloneArchiveWords(
+    automodTextOf(HangoutMessage(id: id, from: from, name: '', text: text, at: at)),
+    [for (final f in files) f.name],
+  );
 }
 
 /// Someone who wrote in the archive: their Discord name and username, whether a bot, and their face where it was
@@ -162,7 +165,7 @@ class ArchiveIndex {
   final Map<String, ArchiveSpace> spaces;
   final Map<String, ArchivedPerson> people;
 
-  int get count => spaces.values.fold(0, (n, s) => n + s.count);
+  int get count => core.cloneArchiveCount([for (final space in spaces.values) space.count]);
 
   static ArchiveIndex? fromJson(Object? j, {required String by}) => _read(jsonEncode(j), by: by);
 

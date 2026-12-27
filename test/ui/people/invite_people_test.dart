@@ -276,6 +276,7 @@ void main() {
 
     test('a space from a waiting invite is offered, not joined: not among the spaces until Join', () async {
       final v = Voice.instance;
+      addTearDown(v.clearTestSpaces);
       final c = VoiceChannel(seed: 'c' * 64, name: 'Stranger\'s room', kind: SpaceKind.text);
       final invite = WaitingInvite(kind: 'space', link: c.link, name: c.name, by: 'Mom');
       expect(await const AppInviteOffers().offer(invite), isTrue, reason: 'held here, so the relay\'s copy can go');
@@ -291,34 +292,35 @@ void main() {
       await v.acceptOffer(v.offers.single);
       expect(v.own.any((o) => o.seed == c.seed), isTrue);
       expect(v.offers, isEmpty);
-      v.own = [for (final o in v.own) if (o.seed != c.seed) o];
     });
 
     test('asked when the number is verified and the relay met, not before; not again within the hour', () async {
       final relay = _Relay(verified: hers);
-      final me = Me.forTest();
       final places = ValueNotifier(0);
       var clock = DateTime(2026, 11, 17, 12);
+      // Invites share the profile's running core and its clock once the account has started.
+      final me = Me.forTest()..curlNow = () => clock;
+      await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
+      addTearDown(me.seat.end);
       final p = PendingInvites(me: me, ask: relay.ask, offers: _Offers(), now: () => clock, waitFor: places);
       p.start();
       int asks() => relay.asked.where((a) => a['dir'] == 'invites').length;
-      me.ready = true;
-      me.setProfile();
-      await Future<void>.delayed(Duration.zero);
+      await me.followPhone((_) async => {'ready': true, 'links': const {}});
+      expect(me.ready, isTrue);
+      expect(me.number, isNull);
       expect(asks(), 0, reason: 'no number verified');
-      me.links = {'phone': hers};
-      me.setProfile();
-      await Future<void>.delayed(Duration.zero);
+      await me.followPhone((_) async => {'ready': true, 'links': {'phone': hers}});
+      expect(me.number, hers);
       expect(asks(), 0, reason: 'the circles and spaces have not started: an offer would be written over');
       places.value++;
-      await Future<void>.delayed(Duration.zero);
+      await me.seat.running.settled;
       expect(asks(), 1);
-      me.setProfile();
-      await Future<void>.delayed(Duration.zero);
+      await me.setProfile(status: 'Back');
+      await me.seat.running.settled;
       expect(asks(), 1, reason: 'not again within the hour');
       clock = clock.add(const Duration(minutes: 61));
-      me.setProfile();
-      await Future<void>.delayed(Duration.zero);
+      await me.setProfile(status: 'Away');
+      await me.seat.running.settled;
       expect(asks(), 2);
     });
   });

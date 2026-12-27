@@ -25,12 +25,6 @@ class SentryReader extends WorkReader {
   @override
   String get tokenHelp => 'Make a personal token that may read your organization and read and write issues and events. Without write, issues can be read here and not resolved.'.t;
   @override
-  bool looksLikeToken(String s) => core.workToken('sentry', s);
-
-  @override
-  WorkAsk ask(WorkSend send, String token) => WorkAsk(send, 'sentry.io', {'Authorization': 'Bearer $token'});
-
-  @override
   Future<WorkAccount> who(WorkAsk ask, String token) async {
     final orgs = workList(await ask.ask('GET', '/api/0/organizations/')).map(workMap).where((o) => o['slug'] is String).toList();
     if (orgs.isEmpty) throw const WorkError(WorkTrouble.hidden);
@@ -50,22 +44,17 @@ class SentryReader extends WorkReader {
     // Another organization's issue is not asked about with this account.
     if (!account.places.containsKey(link.place)) throw const WorkError(WorkTrouble.hidden);
     final i = await _there(ask, account, link).map('GET', _path(link));
-    final events = int.tryParse('${i['count'] ?? ''}') ?? 0, people = (i['userCount'] as num?)?.toInt() ?? 0;
-    final issue = core.workIssue(jsonEncode(i), account.whoId);
-    final to = workMap(i['assignedTo']);
-    final owner = to.isEmpty ? null : WorkPerson(workWords(to['name'], most: 60), id: '${to['id'] ?? ''}');
-    final open = issue.open;
+    final card = core.workIssueCard(body: jsonEncode(i), who: account.whoId, id: link.id);
+    final events = card.events, people = card.people, issue = card.status;
     final said = events == 1 ? '1 event'.t : '{n} events'.tf({'n': _short(events)});
     final whom = people == 1 ? '1 person'.t : '{n} people'.tf({'n': _short(people)});
-    final release = workMap(i['firstRelease']);
-    final version = workWords(release['shortVersion'] ?? release['version'], most: 40);
-    final url = workUrl(i['permalink']);
+    final version = card.version;
     return WorkItem(
-      link: url.isEmpty ? link : link.opening(url),
-      title: workWords(i['title'], most: 160).isEmpty ? link.id : workWords(i['title'], most: 160),
-      where: workWords(workMap(i['project'])['name'], most: 60),
+      link: link.opening(card.url),
+      title: card.title,
+      where: card.project,
       note: people > 0 ? '$said, $whom' : said,
-      code: workWords(i['culprit'], most: 140),
+      code: card.culprit,
       state: WorkState(issue.name, WorkTone.values.byName(issue.tone)),
       facts: [
         said,
@@ -73,12 +62,12 @@ class SentryReader extends WorkReader {
         if (version.isNotEmpty) 'Since {version}'.tf({'version': version}),
       ],
       bars: issue.bars,
-      owner: owner,
+      owner: card.owner == null ? null : WorkPerson(card.owner!, id: card.ownerId),
       ownable: true,
       at: workTime(i['lastSeen']),
       needs: issue.needs,
       acts: [
-        if (open)
+        if (issue.open)
           const WorkAct('resolve', label: 'Resolve', icon: Lucide.circleCheck, done: 'Resolved in Sentry')
         else
           const WorkAct('unresolve', label: 'Reopen', icon: Lucide.undo2, done: 'Open again in Sentry'),

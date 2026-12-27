@@ -11,41 +11,55 @@ import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/people/referral_page.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/profile_fixture.dart';
 import '../../support/settings_actions.dart';
 
 const _standing = <String, dynamic>{'dir': 'referral', 'code': 'K7PQ2MXR', 'canClaim': true, 'earned': 50, 'locked': 0};
 const _unverified = <String, dynamic>{'dir': 'referral', 'needPhone': true};
 
-Future<void> _signIn(WidgetTester tester) async {
-  Future<void> start(MemoryMeStore phone) async {
-    await tester.runAsync(() => Me.instance.start(phone, ValueNotifier(0), () => null));
-  }
-
-  await start(MemoryMeStore()..set('me_username', 'sky'));
-  addTearDown(() => start(MemoryMeStore()));
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final me = Me.instance;
+  final profile = ProfileFixture();
+  tearDownAll(profile.close);
   late ListPhone phone;
+  late Future<Map<String, dynamic>> Function(Map<String, Object?>) request;
+
+  // Verification changes have to reach the directory too. It compares the
+  // phone on an outstanding referral request with the one on its answer.
+  Future<void> phoneState({bool listed = false, bool verified = false}) => me.followPhone((what) async {
+    if (what['dir'] != 'state') return request(what);
+    return {
+      'ready': true,
+      'ways': <String, String>{},
+      'links': <String, String>{if (verified) 'phone': '+15550000001'},
+      'listed': listed,
+    };
+  });
+
+  Future<void> start({bool signedIn = false}) async {
+    final store = MemoryMeStore();
+    if (signedIn) store.set('me_username', 'sky');
+    await profile.start(store);
+    await phoneState();
+  }
+
   setUp(() {
     phone = ListPhone([])..install();
-    me.seed(links: {});
-    me.asking = (_) async => _standing;
+    request = (_) async => _standing;
     ReferralPage.forget();
   });
   tearDown(() {
     me.asking = null;
-    me.seed(links: {});
   });
 
   testWidgets('the retry action refreshes the referral status and handles a disabled relay', (tester) async {
     var requests = 0;
-    me.asking = (what) async {
+    request = (what) async {
       if (++requests == 1) throw StateError('offline');
       return {'dir': 'referral', 'off': true};
     };
+    await start();
     await drawSettings(tester, const ReferralPage());
     expect(find.text("The relay server can't be reached right now."), findsOneWidget);
     await press(tester, keyed('referral-loading'));
@@ -56,12 +70,13 @@ void main() {
 
   testWidgets('submitting from the keyboard trims the code and keeps the field for a retry after failure', (tester) async {
     final attempted = <String>[];
-    me.asking = (what) async {
+    request = (what) async {
       if (what['dir'] == 'referral?') return _standing;
       attempted.add(what['code'] as String);
       if (attempted.length == 1) throw StateError('offline');
       return {..._standing, 'claimed': false, 'err': attempted.length == 2 ? 'no_name' : 'new_error'};
     };
+    await start();
     await drawSettings(tester, const ReferralPage(initialCode: ' JANE2345 '));
     await tester.showKeyboard(keyed('referral-enter'));
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -76,20 +91,21 @@ void main() {
 
   testWidgets('only a change to phone verification reloads the invite pass', (tester) async {
     var reads = 0;
-    me.asking = (what) async {
+    request = (what) async {
       reads++;
       return me.number == null ? _unverified : _standing;
     };
+    await start();
     await drawSettings(tester, const ReferralPage());
     expect(keyed('referral-need-phone'), findsOneWidget);
-    me.seed(listed: true);
+    await phoneState(listed: true);
     await settle(tester);
     expect(reads, 1);
-    me.seed(links: {'phone': '+15550000001'});
+    await phoneState(verified: true);
     await settle(tester);
     expect(keyed('referral-need-phone'), findsNothing);
     expect(keyed('referral-code'), findsOneWidget);
-    me.seed(links: {});
+    await phoneState();
     await settle(tester);
     expect(keyed('referral-need-phone'), findsOneWidget);
     expect(reads, 3);
@@ -98,13 +114,14 @@ void main() {
   testWidgets('verification during an outstanding request cannot leave an obsolete pass on screen', (tester) async {
     var reads = 0;
     final old = Completer<Map<String, dynamic>>();
-    me.asking = (_) async {
+    request = (_) async {
       if (++reads == 1) return old.future;
       return _standing;
     };
+    await start();
     await drawSettings(tester, const ReferralPage());
     expect(keyed('referral-loading'), findsOneWidget);
-    me.seed(links: {'phone': '+15550000001'});
+    await phoneState(verified: true);
     old.complete(_unverified);
     await settle(tester);
     expect(keyed('referral-need-phone'), findsNothing);
@@ -113,7 +130,7 @@ void main() {
   });
 
   testWidgets('Friends loads the live card from the account, copies a link or code and opens the full pass', (tester) async {
-    await _signIn(tester);
+    await start(signedIn: true);
     await drawSettings(tester, const SingleChildScrollView(child: InviteCodeCard()));
     final link = referralLink('sky', 'K7PQ2MXR');
     expect(keyed('invite-card'), findsOneWidget);
@@ -126,10 +143,11 @@ void main() {
   });
 
   testWidgets('opened again, the page stands at once with what the relay said last, and is brought up to date', (tester) async {
+    await start();
     await drawSettings(tester, const ReferralPage());
     await tester.pumpWidget(const SizedBox());
     final answer = Completer<Map<String, dynamic>>();
-    me.asking = (_) => answer.future;
+    request = (_) => answer.future;
     await drawSettings(tester, const ReferralPage());
     expect(keyed('referral-loading'), findsNothing);
     expect(find.descendant(of: keyed('referral-earned'), matching: find.text('50')), findsOneWidget);
@@ -138,14 +156,14 @@ void main() {
     expect(find.descendant(of: keyed('referral-earned'), matching: find.text('250')), findsOneWidget);
     // One nobody answers keeps what it knows.
     await tester.pumpWidget(const SizedBox());
-    me.asking = (_) async => throw StateError('offline');
+    request = (_) async => throw StateError('offline');
     await drawSettings(tester, const ReferralPage());
     expect(keyed('referral-code'), findsOneWidget);
     // Another number has a standing of its own.
     await tester.pumpWidget(const SizedBox());
     final other = Completer<Map<String, dynamic>>();
-    me.asking = (_) => other.future;
-    me.seed(links: {'phone': '+15550000001'});
+    request = (_) => other.future;
+    await phoneState(verified: true);
     await drawSettings(tester, const ReferralPage());
     expect(keyed('referral-loading'), findsOneWidget);
     other.complete(_standing);
@@ -154,7 +172,7 @@ void main() {
   });
 
   testWidgets('opened from a smaller pass, its stars are carried to the page and nothing is asked for twice', (tester) async {
-    await _signIn(tester);
+    await start(signedIn: true);
     await drawSettings(tester, const SingleChildScrollView(child: InviteCodeCard()));
     final jewels = find.byWidgetPredicate((w) => w is StardustIcon && w.size > 60);
     final from = tester.getCenter(jewels);
@@ -174,7 +192,7 @@ void main() {
   });
 
   testWidgets('mobile invite uses the native share sheet and offers separate copy actions on failure', (tester) async {
-    await _signIn(tester);
+    await start(signedIn: true);
     final shared = <dynamic>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (c) async {
       if (c.method == 'shareText') {

@@ -18,7 +18,6 @@ import '../work_reader.dart';
 
 class NotionReader extends WorkReader {
   const NotionReader();
-  static const version = '2025-09-03';
 
   @override
   WorkService get service => WorkService.notion;
@@ -28,12 +27,6 @@ class NotionReader extends WorkReader {
   String get tokenStart => 'ntn_…';
   @override
   String get tokenHelp => 'Make a token for one workspace with the Notion API turned on. It opens what you can open there. Add another for each workspace.'.t;
-  @override
-  bool looksLikeToken(String s) => core.workToken('notion', s);
-
-  @override
-  WorkAsk ask(WorkSend send, String token) => WorkAsk(send, 'api.notion.com', {'Authorization': 'Bearer $token', 'Notion-Version': version});
-
   @override
   Future<WorkAccount> who(WorkAsk ask, String token) async {
     final me = await ask.map('GET', '/v1/users/me');

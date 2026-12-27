@@ -206,9 +206,11 @@ class _Device implements VoiceRoute, OneRoute {
   }
 }
 
-Future<(_Device, _Device, _Device)> _room(WidgetTester tester, {bool legacy = false}) async {
+Future<(_Device, _Device, _Device)> _room(WidgetTester tester, {bool legacy = false, bool needsLiveMic = true}) async {
   final all = <_Device>[];
   final a = _Device(all, 'Ada'), b = _Device(all, 'Ben', legacy: legacy), c = _Device(all, 'Cy');
+  // A platform capability is captured in CallSeat when this device joins.
+  a.audio.needsLiveMic = needsLiveMic;
   for (final d in [a, b, c]) {
     await d.call.join();
     await tester.pump();
@@ -390,38 +392,42 @@ void main() {
   });
 
   testWidgets('room and third-party routes stay closed while the previous player shuts down', (tester) async {
-    final (a, b, c) = await _room(tester);
-    a.audio.needsLiveMic = false;
-    final token = a.hold(b);
-    await _live(tester, a);
-    expect(a.media.muted, isTrue);
-    a.speak(934);
-    await tester.pump(tick);
-    expect(b.audio.heard.toSet(), {934});
-    b.audio.closing = Completer<void>();
-    a.w.release(token);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(b.w.blocked && b.audio.opened, isTrue);
-    final other = b.hold(c);
-    // The host closes immediately. The refusal arrives in the core's reply.
-    expect(b.w.blocked, isTrue);
-    expect(b.media.muted, isTrue);
-    b.speak(934);
-    expect(c.media.room, isNot(contains(934)));
-    await tester.pump();
-    expect(b.w.failed, isTrue);
-    b.speak(934);
-    b.w.release(other);
-    b.audio.closing!.complete();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
-    expect(b.w.blocked, isTrue);
-    b.speak(934);
-    await tester.pump(tick);
-    expect(b.w.blocked, isFalse);
-    expect(c.audio.heard, isEmpty);
-    expect(c.media.room, isNot(contains(934)));
-    await _end(a, b, c);
+    final (a, b, c) = await _room(tester, needsLiveMic: false);
+    try {
+      final token = a.hold(b);
+      await _live(tester, a);
+      expect(a.media.muted, isTrue);
+      a.speak(934);
+      await tester.pump(tick);
+      expect(b.audio.heard.toSet(), {934});
+      b.audio.closing = Completer<void>();
+      a.w.release(token);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(b.w.blocked && b.audio.opened, isTrue);
+      final other = b.hold(c);
+      // The host closes immediately. The refusal arrives in the core's reply.
+      expect(b.w.blocked, isTrue);
+      expect(b.media.muted, isTrue);
+      b.speak(934);
+      expect(c.media.room, isNot(contains(934)));
+      await tester.pump();
+      expect(b.w.failed, isTrue);
+      b.speak(934);
+      b.w.release(other);
+      b.audio.closing!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(b.w.blocked, isTrue);
+      b.speak(934);
+      await tester.pump(tick);
+      expect(b.w.blocked, isFalse);
+      expect(c.audio.heard, isEmpty);
+      expect(c.media.room, isNot(contains(934)));
+    } finally {
+      final closing = b.audio.closing;
+      if (closing != null && !closing.isCompleted) closing.complete();
+      await _end(a, b, c);
+    }
   });
 
   testWidgets('caption callbacks while whispering are neither shown nor published', (tester) async {
@@ -587,28 +593,33 @@ void main() {
 
   testWidgets('departure, relay disconnect and background stop capture without reopening a held mic', (tester) async {
     final (a, b, c) = await _room(tester);
-    var token = a.hold(b);
-    await _live(tester, a);
-    await b.call.leave();
-    await tester.pump();
-    expect(a.w.failed && a.media.muted, isTrue);
-    a.w.release(token);
-    token = a.hold(c);
-    await _live(tester, a);
-    a.w.didChangeAppLifecycleState(AppLifecycleState.paused);
-    await tester.pump(const Duration(seconds: 1));
-    expect(a.w.interrupted && a.media.muted, isTrue);
-    expect(c.audio.opened, isFalse);
-    a.w.didChangeAppLifecycleState(AppLifecycleState.resumed);
-    a.w.resumeRoom();
-    await tester.pump(const Duration(milliseconds: 300));
-    token = a.hold(c);
-    await _live(tester, a);
-    a.eventsIn.add(RoomEvent(_Device.channel.room, closed: true));
-    await tester.pump();
-    expect(a.w.failed && a.media.muted, isTrue);
-    a.w.release(token);
-    await _end(a, b, c);
+    try {
+      var token = a.hold(b);
+      await _live(tester, a);
+      await b.call.leave();
+      await tester.pump();
+      expect(a.w.failed && a.media.muted, isTrue);
+      a.w.release(token);
+      token = a.hold(c);
+      await _live(tester, a);
+      a.w.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 1));
+      expect(a.w.interrupted && a.media.muted, isTrue);
+      expect(c.audio.opened, isFalse);
+      a.w.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      a.w.resumeRoom();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(a.w.interrupted, isFalse);
+      expect(a.media.muted, isFalse);
+      token = a.hold(c);
+      await _live(tester, a);
+      a.eventsIn.add(RoomEvent(_Device.channel.room, closed: true));
+      await tester.pump();
+      expect(a.w.failed && a.media.muted, isTrue);
+      a.w.release(token);
+    } finally {
+      await _end(a, b, c);
+    }
   });
 
   testWidgets('Recycled whisper targets and a second finger both require an explicit return to room audio', (tester) async {

@@ -2,6 +2,7 @@
 // proof asked for one handle can't be used after it is edited.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -42,15 +43,25 @@ void main() {
   final requests = <Map<String, Object?>>[];
   final original = Sms.calls;
 
-  setUp(() async {
+  setUp(() {
     urls.clear();
     requests.clear();
     phone = ListPhone([])..install();
     app = AppState();
     model = SettingsModel(app);
+  });
+
+  // The profile stream and the screens must run on the same widget clock.
+  // Start with the real kept handles, so the directory (not just its view)
+  // knows which names can be imported, forgotten or unlinked.
+  Future<void> openProfile({Map<String, String> links = const {}, List<String> watch = const [], bool listed = false}) async {
+    final store = MemoryMeStore()
+      ..set('me_links', jsonEncode(links))
+      ..set('me_watch', jsonEncode(watch))
+      ..setFlag('me_listed', listed);
     final routes = ChangeNotifier();
     addTearDown(routes.dispose);
-    await me.start(MemoryMeStore(), routes, () => null);
+    await me.start(store, routes, () => null);
     me.ready = true;
     me.ways = {'phone': 'text', 'telegram': 'signin'};
     me.asking = (request) async {
@@ -66,7 +77,11 @@ void main() {
         _ => <String, dynamic>{},
       };
     };
-  });
+    await me.seat.running.settled;
+    await me.seat.running.settled;
+    expect(me.ready, isTrue);
+    expect(me.links, links);
+  }
 
   tearDown(() {
     model.dispose();
@@ -110,6 +125,7 @@ void main() {
   }
 
   testWidgets('a double press on the same proof starts only one verification', (tester) async {
+    await openProfile();
     await drawSettings(tester, const ProofScreen(network: github));
     await enter(tester, 'maya', submit: true);
     final result = Completer<Map<String, dynamic>>();
@@ -127,6 +143,7 @@ void main() {
     expect(find.text('Check unavailable'), findsOneWidget);
   });
   testWidgets('an old proof failure never replaces the current handle while verification is in flight', (tester) async {
+    await openProfile();
     await drawSettings(tester, const ProofScreen(network: github));
     await enter(tester, 'maya', submit: true);
     final result = Completer<Map<String, dynamic>>();
@@ -140,6 +157,7 @@ void main() {
   });
 
   testWidgets('a pending profile code cannot be applied to a newly edited handle', (tester) async {
+    await openProfile();
     final response = Completer<Map<String, dynamic>>();
     me.asking = (_) => response.future;
     await drawSettings(tester, const ProofScreen(network: github));
@@ -152,6 +170,7 @@ void main() {
   });
 
   testWidgets('profile proof validates, opens the right URL, copies and checks only the current code', (tester) async {
+    await openProfile();
     interceptUrls(tester);
     await drawSettings(tester, const Text('Home'));
     final nav = Navigator.of(tester.element(find.text('Home')));
@@ -183,6 +202,7 @@ void main() {
   });
 
   testWidgets('an SMS lookup started for a previous number cannot verify a replacement number', (tester) async {
+    await openProfile();
     final response = Completer<Map<String, dynamic>>();
     final server = me.asking;
     me.asking = (_) => response.future;
@@ -226,6 +246,7 @@ void main() {
     expect(me.number, '+15550100198');
   });
   testWidgets('a linked computer without an answer from the phone explains that linking must wait', (tester) async {
+    await openProfile();
     final response = Completer<void>();
     Sms.calls = _Phone(wait: response.future);
     me
@@ -238,6 +259,7 @@ void main() {
     expect(find.textContaining('Accounts are linked on your phone'), findsOneWidget);
   });
   testWidgets('editing a number while its request is pending does not show verification for the old number', (tester) async {
+    await openProfile();
     final response = Completer<Map<String, dynamic>>();
     me.asking = (_) => response.future;
     await drawSettings(tester, const NumberScreen());
@@ -250,6 +272,7 @@ void main() {
   });
 
   testWidgets('the keyboard submits a verification request and code, then the verified number can be copied and removed', (tester) async {
+    await openProfile();
     await pane(tester, profile: true);
     await selectText(tester, 'Number');
     expectPage(tester, NumberScreen, 'me/number');
@@ -276,6 +299,7 @@ void main() {
 
   for (final how in ['browser', 'blocked', 'unavailable']) {
     testWidgets('linking Telegram explains the result ($how)', (tester) async {
+      await openProfile();
       interceptUrls(tester, opened: how == 'browser');
       if (how == 'unavailable') me.asking = (_) async => throw MeError('Network unavailable');
       await pane(tester);
@@ -293,8 +317,8 @@ void main() {
   }
 
   testWidgets('linked handles can be copied, opened and unlinked without clearing other accounts', (tester) async {
+    await openProfile(links: {'telegram': 'mossy', 'discord': 'robin'});
     interceptUrls(tester);
-    me.links = {'telegram': 'mossy', 'discord': 'robin'};
     await pane(tester);
     for (final action in ['Open profile', 'Copy handle', 'Unlink']) {
       await selectText(tester, 'Telegram');
@@ -307,6 +331,7 @@ void main() {
   });
 
   testWidgets('pasted handles keep only valid, unique names and open their own watch list', (tester) async {
+    await openProfile();
     interceptUrls(tester);
     await pane(tester);
     await selectText(tester, 'Add handles');
@@ -329,6 +354,7 @@ void main() {
   });
 
   testWidgets('a long watch list says how many were left off the page', (tester) async {
+    await openProfile();
     me.watch = List.generate(407, (i) => Watched('telegram', 'handle$i'));
     await drawSettings(tester, WatchListScreen(network: networkOf('telegram')));
     await tester.fling(find.byType(ListView).first, const Offset(0, -50000), 10000);
@@ -337,6 +363,7 @@ void main() {
   });
 
   testWidgets('joined handles carry their network to the profile, clipboard and stop-watching menu', (tester) async {
+    await openProfile();
     interceptUrls(tester);
     me.watch = [const Watched('telegram', 'alice')];
     me.joined = [Joined('telegram', 'alice', DateTime.now())];
@@ -354,7 +381,7 @@ void main() {
   });
 
   testWidgets('importing follows handles an error, adds fresh names and deduplicates a second import', (tester) async {
-    me.links = {'github': 'dev'};
+    await openProfile(links: {'github': 'dev'});
     final original = me.asking;
     await pane(tester);
     me.asking = (_) async => throw MeError('Import failed');
@@ -371,9 +398,7 @@ void main() {
 
   for (final offline in [true, false]) {
     testWidgets('clearing linked details removes the local list even when offline ($offline)', (tester) async {
-      me.links = {'github': 'dev'};
-      me.watch = [const Watched('github', 'user')];
-      me.listed = true;
+      await openProfile(links: {'github': 'dev'}, watch: ['github:user'], listed: true);
       if (offline) me.asking = (_) async => throw MeError('Offline');
       await pane(tester);
       await selectText(tester, 'Clear linked details and watch list');
@@ -387,6 +412,7 @@ void main() {
   }
 
   testWidgets('a paired computer can retry a failed identity handover and points verification to the phone', (tester) async {
+    await openProfile();
     Sms.calls = _Phone();
     DeskHandover.state.value = (phase: 'failed', problem: 'No response');
     var retried = 0;
@@ -400,6 +426,7 @@ void main() {
 
   for (final incoming in [false, true]) {
     testWidgets('Me lists the right friend count and opens the friends page (incoming: $incoming)', (tester) async {
+      await openProfile();
       Buddies.instance.all = [Buddy(username: 'jo', id: 'ab' * 16, key: '', state: incoming ? 'invited' : 'yes')];
       await pane(tester, profile: true);
       expect(find.text(incoming ? '1 asked you' : '1 friend'), findsOneWidget);

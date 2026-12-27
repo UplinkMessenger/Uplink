@@ -67,12 +67,16 @@ class WorkAsk {
 
   Future<Map<String, Object?>> once(String what, Future<Map<String, Object?>> Function() read) {
     final had = memo[what];
-    if (had != null && DateTime.now().isBefore(had.until)) return had.answer;
-    if (memo.length >= 40) memo.remove(memo.keys.first);
+    final step = core.workMemo(
+      at: DateTime.now().microsecondsSinceEpoch, until: had?.until.microsecondsSinceEpoch,
+      size: memo.length, first: memo.keys.firstOrNull,
+    );
+    if (step.reuse) return had!.answer;
+    if (step.discard case final key?) memo.remove(key);
     final answer = read();
-    memo[what] = (until: DateTime.now().add(const Duration(minutes: 10)), answer: answer);
+    memo[what] = (until: DateTime.fromMicrosecondsSinceEpoch(step.until), answer: answer);
     answer.then((_) {}, onError: (_) {
-      memo.remove(what);
+      if (identical(memo[what]?.answer, answer)) memo.remove(what);
     });
     return answer;
   }
@@ -85,12 +89,12 @@ class WorkAsk {
   /// The answer to one request, read. [path] is under [host], its parts already held to the letters an app uses.
   Future<Object?> ask(String method, String path, {Map<String, String>? query, Object? body}) async {
     final url = Uri.https(host, path, query);
-    final out = {...headers, 'Accept': 'application/json', if (body != null) 'Content-Type': 'application/json'};
+    final out = {...headers, 'Accept': _network.accept, if (body != null) 'Content-Type': _network.accept};
     final text = body == null ? null : jsonEncode(body);
     for (var tried = 0;; tried++) {
       final WorkAnswer r;
       try {
-        r = await _send(method, url, out, text).timeout(const Duration(seconds: 20));
+        r = await _send(method, url, out, text).timeout(Duration(milliseconds: _network.timeout));
       } on WorkError {
         rethrow;
       } catch (_) {
@@ -125,35 +129,39 @@ class WorkAsk {
 class WorkTurns {
   WorkTurns(this.most);
   final int most;
-  int _on = 0;
-  final _waiting = <Completer<void>>[];
+  core.WorkGate? _gate;
+  final _waiting = <int, Completer<void>>{};
+
+  core.WorkPermit _turn(bool finished) {
+    final next = core.workPermit(state: _gate, limit: most, finished: finished);
+    _gate = next.gate;
+    return next;
+  }
 
   Future<T> run<T>(Future<T> Function() what) async {
-    if (_on >= most) {
-      final turn = Completer<void>();
-      _waiting.add(turn);
+    if (_turn(false).wait case final ticket?) {
+      final turn = _waiting[ticket] = Completer<void>();
       await turn.future;
-    } else {
-      _on++;
     }
     try {
       return await what();
     } finally {
-      // Its place goes straight to whoever waits longest.
-      _waiting.isEmpty ? _on-- : _waiting.removeAt(0).complete();
+      if (_turn(true).wake case final ticket?) _waiting.remove(ticket)!.complete();
     }
   }
 }
 
+final _network = core.workNetwork();
+
 /// The network's own way. Nothing of the person or of this app's use is in a request but the account's token.
 Future<WorkAnswer> workHttp(String method, Uri url, Map<String, String> headers, String? body) async {
-  const most = 4 << 20, timeout = Duration(seconds: 15);
+  final timeout = Duration(milliseconds: _network.socket);
   final client = HttpClient()..connectionTimeout = timeout;
   try {
     final req = await client.openUrl(method, url).timeout(timeout);
     // A token goes to the host it was made for and to no other, so nothing is followed elsewhere.
     req.followRedirects = false;
-    req.headers.set('User-Agent', 'Uplink');
+    req.headers.set('User-Agent', _network.agent);
     headers.forEach(req.headers.set);
     if (body != null) {
       final bytes = utf8.encode(body);
@@ -163,10 +171,10 @@ Future<WorkAnswer> workHttp(String method, Uri url, Map<String, String> headers,
     final res = await req.close().timeout(timeout);
     final read = BytesBuilder(copy: false);
     await for (final piece in res.timeout(timeout)) {
-      if (read.length + piece.length > most) throw const WorkError(WorkTrouble.odd);
+      if (read.length + piece.length > _network.maximum) throw const WorkError(WorkTrouble.odd);
       read.add(piece);
     }
-    final after = int.tryParse(res.headers.value('retry-after') ?? '');
+    final after = core.workRetrySeconds(res.headers.value('retry-after') ?? '');
     return (status: res.statusCode, body: utf8.decode(read.takeBytes(), allowMalformed: true), wait: after == null ? null : Duration(seconds: after));
   } on WorkError {
     rethrow;

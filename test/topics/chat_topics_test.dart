@@ -1,12 +1,14 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/topics/topics.dart';
 import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/sms.dart' show Message;
 import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 
+import '../ai/summary_storage.dart';
 import '../support/list_harness.dart';
 import '../support/topic_chat.dart';
 
@@ -301,6 +303,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       final pieces = ChatTopics.chunksOf(marks).where((c) => c.size >= ChatTopics.fewest).length;
       expect(asked, hasLength(pieces));
+      expect(asked.map((x) => x.length).toList(), [300, 455, 431, 577]);
       expect(kinds, everyElement('chatMap'));
       expect(asked.first, startsWith('You: ok back to the game'));
       expect(asked.first, isNot(contains('rent')));
@@ -429,6 +432,35 @@ void main() {
       expect(ChatMapStore.summary(app, 'first', 'words'), isNull);
       expect(ChatMapStore.folds('[["ok","end"],[3,null],[""],null]'), {'ok': ['ok', 'end']});
       expect(ChatMapStore.folds('{bad'), isEmpty);
+    });
+
+    testWidgets('an open account keeps its map in the database and rejects writes from a stale app', (tester) async {
+      ListPhone([]).install();
+      final app = AppState(), stale = AppState();
+      final storage = (await tester.runAsync(summaryStorage))!;
+      final sync = SummarySync(desktop: true, account: () => 'mine', send: (_) async => false, host: storage);
+      final prior = SummarySync.debugInstance;
+      SummarySync.debugInstance = sync;
+      addTearDown(() {
+        SummarySync.debugInstance = prior;
+        sync.dispose();
+      });
+      ChatMapStore.saveSummary(app, 'first', 'words', 'Old preference');
+      final bucket = app.withPrefix('map_summaries_').entries.single;
+      sync.start(app);
+      await sync.settled;
+      expect(app.choice(bucket.key, 'missing'), isEmpty);
+      app.keep(bucket.key, bucket.value);
+      expect(ChatMapStore.summary(app, 'first', 'words'), isNull);
+      ChatMapStore.saveSummary(app, 'first', 'words', 'In the account');
+      await sync.settled;
+      expect(app.choice(bucket.key, ''), bucket.value);
+      expect(ChatMapStore.summary(app, 'second', 'words'), 'In the account');
+      expect(ChatMapStore.summary(stale, 'first', 'words'), isNull);
+      ChatMapStore.saveSummary(stale, 'first', 'words', 'Stale');
+      await sync.settled;
+      expect(ChatMapStore.summary(app, 'first', 'words'), 'In the account');
+      expect(stale.withPrefix('map_summaries_'), isEmpty);
     });
 
     testWidgets('switching models invalidates unchanged map sections', (tester) async {

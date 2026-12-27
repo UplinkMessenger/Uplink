@@ -68,19 +68,16 @@ class AppClaudeDmPort implements ClaudeDmPort {
   @override
   Future<bool> send(String packetKind, Map<String, Object?> body, core.TaskWay way) async {
     if (assistant.isLocal) return true; // This chat never leaves this device.
-    if (app == null || OwnThings.turned || !Sms.ownNetwork) return false;
     try {
-      // A line reaches the devices in the room and any direct links. The relay covers a room that is down.
-      if (way == core.TaskWay.line) {
-        final line = Envelope(kind: packetKind, body: body, ack: false);
-        if ((await Net.instance.sendMine(line, room: 'live', relay: false)).sent) {
-          unawaited(_straight(line).then((_) {}, onError: (_) {}));
+      final routes = core.assistantRoutes(who: assistant.who, way: way, connected: app != null && !OwnThings.turned && Sms.ownNetwork);
+      for (final route in routes) {
+        final packet = Envelope(kind: packetKind, body: body, ack: route.relay);
+        if ((await Net.instance.sendMine(packet, room: route.room, relay: route.relay)).sent) {
+          if (route.straight) unawaited(_straight(packet).then((_) {}, onError: (_) {}));
           return true;
         }
       }
-      final relay = way != core.TaskWay.room;
-      final packet = Envelope(kind: packetKind, body: body, ack: relay);
-      return (await Net.instance.sendMine(packet, room: way == core.TaskWay.kept ? 'kept' : 'live', relay: relay)).sent;
+      return false;
     } catch (_) {
       return false;
     }
@@ -105,18 +102,19 @@ class AppClaudeDmPort implements ClaudeDmPort {
       if (Net.instance.hub?.state.value == CarrierState.up) unawaited(dm.retryOwed());
     });
     Net.instance.listen((r) {
-      if (dm.closed || OwnThings.turned || !r.sealed || !Sms.ownNetwork) return;
-      final me = Buddies.instance.me?.id;
-      if (me == null || r.peer.id != me) return;
+      final signal = r.envelope.body['t'];
+      final notice = core.assistantNotice((
+        who: assistant.who, kind: r.envelope.kind, hello: OwnRoom.helloKind,
+        signal: signal is String ? signal : null, sender: r.peer.id, me: Buddies.instance.me?.id,
+        sealed: r.sealed, connected: !dm.closed && !OwnThings.turned && Sms.ownNetwork,
+      ));
+      if (notice == core.AssistantNotice.ignore) return;
       unawaited(dm.retryOwed());
-      if (r.envelope.kind == kind || r.envelope.kind == liveKind) {
-        unawaited(dm.heard(r.envelope.body));
-      } else if (r.envelope.kind == OwnRoom.helloKind) {
-        unawaited(dm.ask());
-      } else if (r.envelope.kind == 'voice' && r.envelope.body['t'] == 'rcq') {
-        // A device that has just started, or has come back, asks the others after a call (lib/voice/remote_call.dart):
-        // it is told how the tasks at work here stand as well, not only at their next beat.
-        unawaited(dm.sayRunning());
+      switch (notice) {
+        case core.AssistantNotice.hear: unawaited(dm.heard(r.envelope.body));
+        case core.AssistantNotice.ask: unawaited(dm.ask());
+        case core.AssistantNotice.running: unawaited(dm.sayRunning());
+        case core.AssistantNotice.ignore || core.AssistantNotice.retry: break;
       }
     });
   }
@@ -194,19 +192,16 @@ class ClaudeNetwork extends InboxNetwork {
   static const address = '$networkId:$chatId';
 
   /// Whether [url] is one of the chat's own buttons.
-  static bool owns(String url) => Assistant.values.any((a) => url.startsWith('uplink-${a.name}:'));
-
-  String get _scheme => 'uplink-$id:';
+  static bool owns(String url) => core.assistantOwns(url);
 
   /// Does what one of the chat's own buttons says.
   void act(String url) {
-    if (!url.startsWith(_scheme)) return;
-    final parts = url.substring(_scheme.length).split('/');
-    if (parts.length != 2 || dm.message(parts.last)?.isTask != true) return;
-    switch (parts.first) {
-      case 'stop': stopTask(parts.last);
-      case 'archive': dm.archive(parts.last);
-      case 'unarchive': dm.archive(parts.last, on: false);
+    final link = core.assistantLink(assistant.who, url);
+    if (link == null || dm.message(link.task)?.isTask != true) return;
+    switch (link.action) {
+      case core.AssistantControl.stop: stopTask(link.task);
+      case core.AssistantControl.archive: dm.archive(link.task);
+      case core.AssistantControl.unarchive: dm.archive(link.task, on: false);
     }
   }
 
@@ -276,11 +271,8 @@ class ClaudeNetwork extends InboxNetwork {
 
   // --- the tasks by where they stand, and those put away
 
-  String get layout {
-    final saved = _app?.choice('${id}_layout', 'focus');
-    // The old Inbox and Focus choices now share the same view.
-    return saved == null || saved == 'inbox' ? 'focus' : saved;
-  }
+  core.AssistantView get _view => core.assistantView(_app?.choice('${id}_layout', 'focus') ?? 'focus', _app?.choice(_filterKey, '') ?? '');
+  String get layout => _view.layout;
 
   set layout(String value) {
     _app?.keep('${id}_layout', value);
@@ -291,10 +283,7 @@ class ClaudeNetwork extends InboxNetwork {
 
   @override
   String filterIn(String chatId) => chatId == id ? _filter : '';
-  String get _filter {
-    final f = _app?.choice(_filterKey, '') ?? '';
-    return const ['you', 'working', 'done', 'archived'].contains(f) ? f : 'all';
-  }
+  String get _filter => _view.filter;
 
   @override
   void setFilterIn(String chatId, String id) {
@@ -418,8 +407,11 @@ class ClaudeNetwork extends InboxNetwork {
 
   void _startOrStopRunner() {
     final app = _app;
+    final options = core.assistantOptions(
+      who: assistant.who, settings: app?.choice(_setupKey, '') ?? '', enabled: on(app, assistant), desktop: canRun,
+    );
     if (assistant.isLocal) {
-      if (on(app, assistant)) {
+      if (options.local) {
         _local ??= LocalRunner(dm, Ollama())..start();
       } else {
         _local?.stop();
@@ -427,7 +419,7 @@ class ClaudeNetwork extends InboxNetwork {
       }
       return;
     }
-    final want = app != null && canRun && on(app, assistant) && setup.runHere;
+    final want = options.run;
     if (want && runner == null) {
       final t = assistant.isCodex ? codexForTest : forTest;
       runner = ClaudeRunner(
@@ -661,24 +653,20 @@ class ClaudeNetwork extends InboxNetwork {
   /// Puts the files up, then writes them: a card carries five, so more go on in the task's thread, the words with the
   /// first so Claude reads them together.
   Future<void> _sendFiles(List<String> paths, String caption, {String? root}) async {
-    if (paths.isEmpty) return;
-    final groups = [for (var i = 0; i < paths.length; i += FileCard.mostFiles) paths.sublist(i, (i + FileCard.mostFiles).clamp(0, paths.length))];
-    final cards = [for (final g in groups) await ClaudeFiles.put(g)];
+    final upload = core.assistantUpload(paths: paths, caption: caption, root: root);
+    final cards = [for (final group in upload.groups) await ClaudeFiles.put(group.paths)];
     String? task = root;
     for (final (n, card) in cards.indexed) {
-      final id = await dm.write(n == 0 ? caption.trim() : '', root: task, files: card, model: pickedModel, effort: pickedEffort);
+      final group = upload.groups[n];
+      final id = await dm.write(group.caption, root: task, files: card, model: pickedModel, effort: pickedEffort);
       task ??= id;
-      // Drawn from where they are here at once, not brought back down.
-      for (final (i, p) in groups[n].indexed) {
-        if (!p.startsWith('content:')) _paths[_fileOf(id, i)] = p;
+      for (final i in group.cache) {
+        _paths[_fileOf(id, i)] = group.paths[i];
       }
     }
-    if (root == null) {
-      _revealNewTask();
-    } else {
-      if (dm.archived(root)) dm.archive(root, on: false);
-      if (caption.trim().toLowerCase() == 'stop') stopTask(root);
-    }
+    if (upload.reveal) _revealNewTask();
+    if (upload.unarchive) dm.archive(root!, on: false);
+    if (upload.stop) stopTask(root!);
   }
 
   @override
@@ -716,16 +704,20 @@ class ClaudeNetwork extends InboxNetwork {
       ClaudeTaskStatus.failed => ('Failed'.t, 0xD64545),
       ClaudeTaskStatus.stopped => ('Stopped'.t, 0x8A8F98),
     };
+    final card = core.assistantCard(
+      who: assistant.who, task: s.task, status: s.kind, doing: s.doing, away: dm.archived(s.task),
+    );
+    final action = switch (card.action) {
+      core.AssistantControl.stop => 'Stop'.t,
+      core.AssistantControl.archive => 'Archive'.t,
+      core.AssistantControl.unarchive => 'Unarchive'.t,
+    };
     return AssistantTaskCard(this,
       color: color,
       title: '$title$cost',
-      text: s.status == ClaudeTaskStatus.running && s.doing.isNotEmpty ? s.doing : '',
+      text: card.text,
       footer: s.runner.isEmpty ? '' : 'On {computer}'.tf({'computer': s.runner}),
-      buttons: s.status.open
-          ? [(text: 'Stop'.t, url: '${_scheme}stop/${s.task}')]
-          : dm.archived(s.task)
-              ? [(text: 'Unarchive'.t, url: '${_scheme}unarchive/${s.task}')]
-              : [(text: 'Archive'.t, url: '${_scheme}archive/${s.task}')],
+      buttons: [(text: action, url: card.url)],
     );
   }
 
@@ -733,41 +725,28 @@ class ClaudeNetwork extends InboxNetwork {
   @override
   ({String words, bool live})? busyIn(String chatId, {String? thread}) {
     if (chatId != id) return null;
-    if (thread == null) {
-      final n = dm.runningCount;
-      return n == 0 ? null : (words: n == 1 ? 'Working on 1 task'.t : 'Working on {n} tasks'.tf({'n': '$n'}), live: true);
-    }
-    final task = dm.message(thread)?.root ?? thread;
-    final s = dm.stateOf(task);
-    switch (s.status) {
-      case ClaudeTaskStatus.running:
-        final quiet = dm.quietFor(task);
-        if (quiet != null) {
-          return (words: 'No word from {computer} for {n} min · reply to carry it on'.tf({'computer': s.runner.isEmpty ? name : s.runner, 'n': '${quiet.inMinutes.clamp(1, 9999)}'}), live: false);
-        }
-        final doing = s.doing.trim();
-        return (
-          words: assistant.isLocal ? doing : doing.isEmpty
-              ? (assistant.isCodex ? 'Codex is working…'.t : 'Claude is working…'.t)
-              : doing == 'Thinking' || doing == 'Starting'
-                  ? (assistant.isCodex ? 'Codex is thinking…'.t : 'Claude is thinking…'.t)
-                  : assistant.isCodex ? 'Codex is working · {doing}'.tf({'doing': doing}) : 'Claude is working · {doing}'.tf({'doing': doing}),
-          live: true,
-        );
-      case ClaudeTaskStatus.waiting:
-        // Its turn comes after those written before it that wait too, and those that run now.
-        final ahead = dm.aheadOf(task) + dm.runningCount;
-        return (
-          words: ahead == 0
-              ? 'Waiting for a computer'.t
-              : ahead == 1
-                  ? 'In line behind 1 other task'.t
-                  : 'In line behind {n} other tasks'.tf({'n': '$ahead'}),
-          live: false,
-        );
-      case ClaudeTaskStatus.asking || ClaudeTaskStatus.done || ClaudeTaskStatus.failed || ClaudeTaskStatus.stopped:
-        return null;
-    }
+    final task = thread == null ? null : dm.message(thread)?.root ?? thread;
+    final state = task == null ? null : dm.stateOf(task);
+    final line = core.assistantLine(
+      who: assistant.who, status: state?.kind, doing: state?.doing ?? '', runner: state?.runner ?? '',
+      quiet: task == null ? null : dm.quietFor(task)?.inMilliseconds,
+      ahead: state?.status == ClaudeTaskStatus.waiting ? dm.aheadOf(task!) : 0,
+      running: dm.runningCount,
+    );
+    if (line == null) return null;
+    final n = line.count, doing = line.words;
+    final words = switch (line.activity) {
+      core.AssistantActivity.tasks => n == 1 ? 'Working on 1 task'.t : 'Working on {n} tasks'.tf({'n': '$n'}),
+      core.AssistantActivity.quiet => 'No word from {computer} for {n} min · reply to carry it on'.tf({'computer': doing.isEmpty ? name : doing, 'n': '$n'}),
+      core.AssistantActivity.local => doing,
+      core.AssistantActivity.working => assistant.isCodex ? 'Codex is working…'.t : 'Claude is working…'.t,
+      core.AssistantActivity.thinking => assistant.isCodex ? 'Codex is thinking…'.t : 'Claude is thinking…'.t,
+      core.AssistantActivity.doing => assistant.isCodex ? 'Codex is working · {doing}'.tf({'doing': doing}) : 'Claude is working · {doing}'.tf({'doing': doing}),
+      core.AssistantActivity.waiting => n == 0
+          ? 'Waiting for a computer'.t
+          : n == 1 ? 'In line behind 1 other task'.t : 'In line behind {n} other tasks'.tf({'n': '$n'}),
+    };
+    return (words: words, live: line.live);
   }
 
   @override
@@ -795,7 +774,7 @@ class ClaudeNetwork extends InboxNetwork {
 
   void _revealNewTask() {
     // A new task is seen where it is written: not under a view that leaves it out.
-    if (_filter == 'archived' || _filter == 'done' || _filter == 'you') setFilterIn(id, 'all');
+    if (_view.reveal) setFilterIn(id, 'all');
   }
 
   @override

@@ -25,6 +25,9 @@ class Whispers extends ChangeNotifier with WidgetsBindingObserver {
 
   void _show(rust.WhisperState state) {
     _state = state;
+    // An interruption ends the core's hold even if the platform never
+    // delivers pointer-up (for example when the app goes into the background).
+    if (state.interrupted) _press = null;
     if (state.blocked) _closingMic = false;
     notifyListeners();
   }

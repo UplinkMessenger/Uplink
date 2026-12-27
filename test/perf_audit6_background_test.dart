@@ -25,6 +25,7 @@ import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:uplink_crypto/packet.dart';
@@ -997,9 +998,13 @@ void main() {
       final time = StillClock(DateTime(2026)), world = VouchWorld(time);
       final port = VouchPort(world, 'maya', core: AppCore(now: async.getClock(DateTime(2026)).now))..fate = (_) => fate;
       VouchPort(world, 'sam');
+      // Backoff applies only while the same relay still holds the request. Attach the
+      // signed-in link as the account's relay, as the app does on startup.
+      final homes = Homes(signer: port.signer, read: port.recall, write: port.remember, dial: world.relay.dial, core: port.core)..attach(port.hub);
       late Buddies b;
       unawaited(port.start().then((it) => b = it));
       async.elapse(Duration.zero);
+      expect(port.hub.relayStartedAt, greaterThan(0));
       unawaited(b.add('sam'));
       async.elapse(const Duration(seconds: 1));
       expect(b.asked.single.username, 'sam');
@@ -1008,6 +1013,7 @@ void main() {
       port.went.clear();
       async.elapse(day);
       b.dispose();
+      homes.dispose();
       return port;
     }
 
@@ -1078,7 +1084,9 @@ void main() {
 
     /// Maya's friend request comes, saying [more] of her.
     Future<void> comes([Map<String, Object?> more = const {}]) async {
-      port.given(maya.keys, Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': maya.key, 'u': 'maya', 'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...more}));
+      // The first hello reaches someone who has no key for Maya yet. Her
+      // profile changes after acceptance still take the sealed route.
+      port.given(maya.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': maya.key, 'u': 'maya', 'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...more}));
       await pumpEventQueue();
     }
 

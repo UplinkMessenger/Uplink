@@ -108,7 +108,7 @@ class RelayHandover {
     }
     _held[f.absolute.path] = raf;
     holding = true;
-    await _writeJson(runnerName, {'v': 1, 'by': side.name, 'pid': pid, 'at': _now().millisecondsSinceEpoch});
+    await _writeJson(runnerName, core.hostingWriteRunner(side: side.name, pid: pid, at: _now().millisecondsSinceEpoch));
     return true;
   }
 
@@ -117,8 +117,9 @@ class RelayHandover {
     final end = _now().add(wait);
     while (true) {
       if (await take()) return true;
-      if (!_now().isBefore(end)) return false;
-      await Future<void>.delayed(every);
+      final delay = core.hostingLockRetry(deadline: end.microsecondsSinceEpoch, at: _now().microsecondsSinceEpoch, interval: every.inMicroseconds);
+      if (delay == null) return false;
+      await Future<void>.delayed(Duration(microseconds: delay));
     }
   }
 
@@ -162,23 +163,23 @@ class RelayHandover {
   Future<RelaySide?> runner() async {
     if (holding) return side;
     if (await free()) return null;
-    return RelaySide.parse((await _readJson(runnerName))?['by']) ?? side.other;
+    return RelaySide.parse((await _seat(runnerName)).runner) ?? side.other;
   }
 
   /// Which side the person wants the relay run by: Uplink, until they choose.
-  Future<RelaySide> home() async => RelaySide.parse((await _readJson(homeName))?['home']) ?? RelaySide.app;
+  Future<RelaySide> home() async => RelaySide.values.byName((await _seat(homeName)).home);
 
   /// When the person last chose where it runs: what a side that has handed its choices over remembers, so it hands
   /// them over once for each move.
-  Future<int> homeAt() async => ((await _readJson(homeName))?['at'] as num?)?.toInt() ?? 0;
+  Future<int> homeAt() async => (await _seat(homeName)).at ?? (throw const FormatException('Invalid relay handover time'));
 
-  Future<void> setHome(RelaySide home) => _writeJson(homeName, {'v': 1, 'home': home.name, 'at': _now().millisecondsSinceEpoch});
+  Future<void> setHome(RelaySide home) => _writeJson(homeName, core.hostingWriteHome(home.name, _now().millisecondsSinceEpoch));
 
   /// Hands [settings] and [pass] to the other side (handover.json), replacing anything handed before that it hasn't
   /// read.
   Future<void> give(Map<String, String> settings, String? pass) {
     final payload = core.hostingGive(side: side.name, at: _now().millisecondsSinceEpoch, settings: jsonEncode(settings), pass: pass)!;
-    return _writeJson(handedName, jsonDecode(payload) as Map<String, Object?>);
+    return _writeJson(handedName, payload);
   }
 
   /// Keep the transfer until the receiver has durably saved it. Invalid data
@@ -216,30 +217,28 @@ class RelayHandover {
 
   // --- files -------------------------------------------------------------------------------------------------------
 
-  Future<Map<String, dynamic>?> _readJson(String name) async {
+  Future<core.HostSeatRecord> _seat(String name) async {
     final f = await _file(name);
-    if (f == null) return null;
+    String? raw;
     try {
-      final j = jsonDecode(await f.readAsString());
-      return j is Map<String, dynamic> && j['v'] == 1 ? j : null;
-    } catch (_) {
-      return null;
-    }
+      raw = await f?.readAsString();
+    } catch (_) {}
+    return core.hostingSeat(raw ?? '');
   }
 
   int _writes = 0;
 
   /// Written whole beside it and moved into place: the other side never reads half of one.
-  Future<void> _writeJson(String name, Map<String, Object?> value) async {
+  Future<void> _writeJson(String name, String value) async {
     final f = await _file(name);
     if (f == null) return;
     if (name == handedName) {
-      await const PrivateFileWriter().writePrivateFile(f, jsonEncode(value));
+      await const PrivateFileWriter().writePrivateFile(f, value);
       return;
     }
     await f.parent.create(recursive: true);
     final tmp = File('${f.path}.$pid.${_writes++}.tmp');
-    await tmp.writeAsString(jsonEncode(value), flush: true);
+    await tmp.writeAsString(value, flush: true);
     await tmp.rename(f.path);
   }
 

@@ -14,6 +14,7 @@ import 'package:ghost_messaging/ui/people/profile.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/profile_actions.dart' show greetProfile;
 
 Finder key(String name) => find.byKey(ValueKey(name));
 Finder get input => find.descendant(of: key('username-field'), matching: find.byType(EditableText));
@@ -22,10 +23,11 @@ bool saveEnabled(WidgetTester tester) => tester.widget<GlacierPressable>(key('us
 void main() {
   final me = Me.instance;
   late List<Map<String, Object?>> requests;
+  late Future<Map<String, dynamic>> Function(Map<String, Object?>) change;
   setUp(() {
     ListPhone([]).install();
     requests = [];
-    me.asking = (request) async {
+    change = (request) async {
       requests.add(request);
       return {'ok': true};
     };
@@ -41,8 +43,8 @@ void main() {
       ..set('me_display', 'Maya Chen');
     if (named) store.set('me_username', 'maya');
     Account.instance.store = store;
-    await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null));
-    me.seed(ready: ready);
+    await me.start(store, ValueNotifier(0), () => null);
+    await greetProfile((request) => change(request), ready: ready);
     final screen = profile ? const ProfileScreen() : SettingsPaneScope(
       finder: SettingsFinder(),
       child: Builder(builder: (context) => ListView(padding: const EdgeInsets.all(26), children: [accountSection(context)])),
@@ -82,7 +84,7 @@ void main() {
 
   testWidgets('Profile rejects a taken name inline, allows correction and keeps the display name', (tester) async {
     await open(tester, profile: true);
-    me.asking = (request) async {
+    change = (request) async {
       requests.add(request);
       return request['name'] == 'taken' ? {'ok': false, 'err': 'taken'} : {'ok': true};
     };
@@ -107,7 +109,7 @@ void main() {
 
   testWidgets('A failed connection can retry the same draft', (tester) async {
     await open(tester);
-    me.asking = (request) async {
+    change = (request) async {
       requests.add(request);
       if (requests.length == 1) throw MeError('Connection lost');
       return {'ok': true};
@@ -136,7 +138,7 @@ void main() {
     await tester.pump();
     expect(saveEnabled(tester), isTrue);
     final reply = Completer<Map<String, dynamic>>();
-    me.asking = (request) {
+    change = (request) {
       requests.add(request);
       return reply.future;
     };

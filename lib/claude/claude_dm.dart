@@ -115,6 +115,7 @@ class ClaudeTaskState {
   /// The task's id: its message's.
   final String task;
   final ClaudeTaskStatus status;
+  core.TaskStatus get kind => core.TaskStatus.values[status.index];
 
   /// When this was said: the newest saying wins.
   final int at;
@@ -237,7 +238,8 @@ class ClaudeDm extends ChangeNotifier {
   }
 
   final _messages = <String, ClaudeMessage>{};
-  List<ClaudeMessage>? _ordered;
+  List<ClaudeMessage> _ordered = const [];
+  List<int> _waiting = const [];
   final _states = <String, ClaudeTaskState>{};
   final _views = <String, core.TaskView>{};
   int asking = 0, working = 0, unread = 0;
@@ -251,7 +253,6 @@ class ClaudeDm extends ChangeNotifier {
 
   void _show(core.AssistantRows change) {
     if (change.reset) {
-      _ordered = null;
       _messages.clear();
       _states.clear();
       _views.clear();
@@ -260,10 +261,8 @@ class ClaudeDm extends ChangeNotifier {
     for (final row in change.rows) {
       final id = row.id, m = row.message, s = row.state;
       if (row.removed) {
-        _ordered = null;
         _messages.remove(id);
       } else if (m != null) {
-        _ordered = null;
         _messages.putIfAbsent(
           id,
           () => ClaudeMessage(
@@ -304,6 +303,10 @@ class ClaudeDm extends ChangeNotifier {
         _views[id] = row.view;
       }
     }
+    if (change.order case final order?) {
+      _ordered = List.unmodifiable([for (final id in order) ?_messages[id]]);
+    }
+    _waiting = change.waiting;
     stats = change.stats;
     asking = change.asking;
     working = change.working;
@@ -313,7 +316,7 @@ class ClaudeDm extends ChangeNotifier {
   }
 
   bool archived(String task) => _views[task] == core.TaskView.archived;
-  bool inView(String task, String view) => view == 'all' ? !archived(task) : _views[task]?.name == view;
+  bool inView(String task, String view) => core.assistantInView(_views[task], view);
   Future<void> markRead() => running.assistantMark(who);
 
   Future<void> readElsewhere(int at) => running.changed(_part, '${who.name}_dm_read', '$at');
@@ -363,22 +366,21 @@ class ClaudeDm extends ChangeNotifier {
   /// How long nothing has been heard of a running task, where that is longer than [quietAfter]; null where it is not
   /// running, or its computer is heard from.
   Duration? quietFor(String task) {
-    final quiet = core.assistantQuiet(status: core.TaskStatus.values[stateOf(task).status.index], seen: _seenAt[task], now: port.now());
+    final quiet = core.assistantQuiet(status: stateOf(task).kind, seen: _seenAt[task], now: port.now());
     return quiet == null ? null : Duration(milliseconds: quiet);
   }
 
   /// How many tasks written before [task] wait for a computer too, or run: those ahead of it, while it waits.
   int aheadOf(String task) {
-    final at = _messages[task]?.at ?? 0;
-    return tasks.where((t) => t.id != task && t.at <= at && stateOf(t.id).status == ClaudeTaskStatus.waiting).length;
+    final message = _messages[task];
+    return core.assistantAhead(waiting: _waiting, at: message?.at ?? 0, own: message?.isTask == true && stateOf(task).status == ClaudeTaskStatus.waiting);
   }
 
   /// How many tasks run now, anywhere.
   int get runningCount => stats?.running ?? 0;
 
   /// Every message, oldest first.
-  List<ClaudeMessage> get messages =>
-      _ordered ??= List.unmodifiable(_messages.values.toList()..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id)));
+  List<ClaudeMessage> get messages => _ordered;
 
   /// The tasks, oldest first.
   List<ClaudeMessage> get tasks => messages.where((m) => m.isTask).toList();
