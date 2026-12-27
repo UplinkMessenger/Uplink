@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
@@ -1025,6 +1026,20 @@ void main() {
       },
     );
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    // The network and the Vault use the same core. Give its refresh and expiry
+    // alarms the widget clock before the network starts on the host clock.
+    final previousClock = AppCore.clock;
+    final start = previousClock(), clock = tester.binding.clock;
+    final origin = clock.now();
+    AppCore.clock = () => start.add(clock.now().difference(origin));
+    addTearDown(() => AppCore.clock = previousClock);
+    await AppCore.beforeStart(app).running.settled;
+    addTearDown(() async {
+      // A failed expectation must not leave the next contact on this route.
+      if (Net.instance.board != null && identical(Net.instance.app, app)) {
+        await Net.instance.shutdown();
+      }
+    });
     await tester.runAsync(() => Net.instance.start(app, carriers: [outbound]));
 
     expect(Net.instance.byId(friend.id)?.key, shared);

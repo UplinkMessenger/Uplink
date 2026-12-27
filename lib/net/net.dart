@@ -1427,11 +1427,11 @@ class Net extends ChangeNotifier implements PeerBook {
     rust.RelayDecision? answer;
     String? checked;
     while (true) {
-      final step = rust.networkRelayChoice(
+      final step = rust.networkRelayChoice((
         typed: typed, current: current, defaultHub: defaultHub, askFirst: askFirst != null, asked: asked,
         checked: check?.ok, asksPass: check?.asksPass ?? false, mine: checked != null && (_host?.isMine(checked) ?? false),
         decide: decide != null, confirm: confirm != null, answer: answer,
-      );
+      ));
       switch (step.step) {
         case .invalid:
           return (problem: notAddedWords(RelayNotAdded.noAddress, null, null), declined: false);

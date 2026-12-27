@@ -67,7 +67,7 @@ const agentKinds = ['claude', 'codex', 'custom'];
 /// explicitly via [allCircles].
 @immutable
 class AgentDelegation {
-  const AgentDelegation({
+  const AgentDelegation._(this.paper, {
     required this.agentId,
     required this.agentKey,
     required this.agentName,
@@ -76,13 +76,16 @@ class AgentDelegation {
     required this.principalName,
     required this.issuedAt,
     required this.sig,
-    this.kind = 'custom',
-    this.hue = 'purple',
-    this.allCircles = true,
-    this.circles = const [],
-    this.spaces = const [],
-    this.expiresAt,
+    required this.kind,
+    required this.hue,
+    required this.allCircles,
+    required this.circles,
+    required this.spaces,
+    required this.expiresAt,
   });
+
+  /// The core's complete signed document, including the original scope and defaults.
+  final String paper;
 
   /// Hub ID of the agent (`NetCrypto.idOf(unhex(agentKey))`).
   final String agentId;
@@ -169,7 +172,7 @@ class AgentDelegation {
     int? issuedAt,
     int? expiresAt,
   }) async {
-    final paper = core.agentIssue(
+    final draft = core.agentIssue((
       agentKey: agentPublicKey,
       personKey: signer.publicKey,
       name: agentName,
@@ -181,66 +184,53 @@ class AgentDelegation {
       spaces: spaces,
       at: issuedAt ?? DateTime.now().millisecondsSinceEpoch,
       ends: expiresAt,
-    );
-    if (paper == null) throw ArgumentError('Invalid agent delegation.');
-    final data = jsonDecode(paper.paper) as Map<String, dynamic>;
-    data['s'] = NetCrypto.hex(await signer.sign(paper.words));
-    return _read(data);
+    ));
+    if (draft == null) throw ArgumentError('Invalid agent delegation.');
+    final signed = core.agentSigned(draft.paper, await signer.sign(draft.words));
+    if (signed == null) throw ArgumentError('Invalid agent signature.');
+    return fromPaper(signed);
   }
 
   /// Whether this delegation is expired at [at] (defaults to now).
   bool isExpired({int? at}) => core.agentExpired(expiresAt, at ?? DateTime.now().millisecondsSinceEpoch);
 
-  bool covers({required String circleSeed, required String spaceSeed}) => core.agentCovers(text: jsonEncode(toJson()), circle: circleSeed, space: spaceSeed);
+  bool covers({required String circleSeed, required String spaceSeed}) => core.agentCovers(text: paper, circle: circleSeed, space: spaceSeed);
 
-  bool verify({int? at, bool checkTime = true}) => core.agentVerify(jsonEncode(toJson()), checkTime ? at ?? DateTime.now().millisecondsSinceEpoch : null);
+  bool verify({int? at, bool checkTime = true}) => core.agentVerify(paper, checkTime ? at ?? DateTime.now().millisecondsSinceEpoch : null);
 
-  Map<String, Object> toJson() => {
-    'aid': agentId,
-    'ak': agentKey,
-    'an': agentName,
-    if (kind != 'custom') 'k': kind,
-    if (hue != 'purple') 'h': hue,
-    'pid': principalId,
-    'pk': principalKey,
-    'pn': principalName,
-    if (allCircles) 'all': true,
-    if (circles.isNotEmpty) 'c': circles,
-    if (spaces.isNotEmpty) 'sp': spaces,
-    'at': issuedAt,
-    'ex': ?expiresAt,
-    's': sig,
-  };
+  Map<String, Object> toJson() => Map<String, Object>.from(jsonDecode(paper) as Map);
 
   static AgentDelegation? fromJson(Object? j) {
     if (j is! Map) return null;
     try {
       final paper = core.agentPaper(jsonEncode(j));
-      return paper == null ? null : _read(jsonDecode(paper));
+      return paper == null ? null : fromPaper(paper);
     } catch (_) {
       return null;
     }
   }
 
   /// A paper already read and checked by the core.
-  static AgentDelegation fromPaper(String text) => _read(jsonDecode(text) as Map<String, dynamic>);
-
-  static AgentDelegation _read(Map<String, dynamic> j) => AgentDelegation(
-    agentId: j['aid'],
-    agentKey: j['ak'],
-    agentName: j['an'],
-    kind: j['k'] ?? 'custom',
-    hue: j['h'] ?? 'purple',
-    principalId: j['pid'],
-    principalKey: j['pk'],
-    principalName: j['pn'],
-    allCircles: j['all'] == true,
-    circles: List<String>.from(j['c'] ?? const []),
-    spaces: List<String>.from(j['sp'] ?? const []),
-    issuedAt: j['at'],
-    expiresAt: j['ex'],
-    sig: j['s'],
-  );
+  static AgentDelegation fromPaper(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return AgentDelegation._(
+      text,
+      agentId: j['aid'],
+      agentKey: j['ak'],
+      agentName: j['an'],
+      kind: j['k'] ?? 'custom',
+      hue: j['h'] ?? 'purple',
+      principalId: j['pid'],
+      principalKey: j['pk'],
+      principalName: j['pn'],
+      allCircles: j['all'] == true,
+      circles: List<String>.unmodifiable(j['c'] ?? const []),
+      spaces: List<String>.unmodifiable(j['sp'] ?? const []),
+      issuedAt: j['at'],
+      expiresAt: j['ex'],
+      sig: j['s'],
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -290,7 +280,7 @@ class AgentAttribution {
   /// Canonical bytes signed by the agent's private key to bind this attribution
   /// to a specific message in a specific room.
   static Uint8List bindingBytes({required String chatRoom, required String messageId, required int at, required AgentDelegation delegation}) =>
-      core.agentWords(text: jsonEncode(delegation.toJson()), room: chatRoom, id: messageId, at: at)!;
+      core.agentWords(text: delegation.paper, room: chatRoom, id: messageId, at: at)!;
 
   /// Returns a copy of this attribution cryptographically bound to `(chatRoom, messageId, at)`
   /// using [signer] (which must be the agent's own signer).
@@ -309,8 +299,7 @@ class AgentAttribution {
   /// When [chatRoom] and [messageId] are supplied (live / history verification),
   /// also requires and verifies the agent's cryptographic message binding [msgSig].
   bool verifiedFor(String from, {required String circleSeed, required String spaceSeed, int? at, String? chatRoom, String? messageId, bool checkTime = true}) {
-    return core.agentSaid(
-      text: jsonEncode(toJson()),
+    return core.agentSaid(jsonEncode(toJson()), (
       by: from,
       circle: circleSeed,
       space: spaceSeed,
@@ -318,7 +307,7 @@ class AgentAttribution {
       room: chatRoom,
       id: messageId,
       now: checkTime ? at ?? DateTime.now().millisecondsSinceEpoch : null,
-    );
+    ));
   }
 
   Map<String, Object> toJson() => {'d': delegation.toJson(), 'ms': ?msgSig};
@@ -329,7 +318,7 @@ class AgentAttribution {
       final text = core.agentProof(jsonEncode(j));
       if (text == null) return null;
       final proof = jsonDecode(text);
-      return AgentAttribution(delegation: AgentDelegation._read(proof['d']), msgSig: proof['ms']);
+      return AgentAttribution(delegation: AgentDelegation.fromPaper(jsonEncode(proof['d'])), msgSig: proof['ms']);
     } catch (_) {
       return null;
     }

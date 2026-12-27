@@ -143,14 +143,16 @@ void main() {
   /// [envelope] comes by the relay, sealed with [from]'s key: only they could have sent it.
   void arrive(NetKeys from, Envelope envelope) => hub.take(Packet.wrap(from: from.id, sealed: true, payload: NetCrypto.seal(keyWith(from), envelope.encode())), from: from.id);
 
-  /// The words of each friend's text the relay was handed for [who], as only [who]'s key opens them.
-  List<String> textsTo(NetKeys who) => [
+  /// Every text packet, including retries. Only the intended recipient's key opens it.
+  List<Envelope> packetsTo(NetKeys who) => [
         for (final (i, to) in hub.to.indexed)
           if (to == who.id)
             if (Packet.parse(hub.carried[i]) case final p? when p.sealed && !p.fs)
               if (NetCrypto.open(keyWith(who), p.payload) case final clear?)
-                if (Envelope.decode(clear) case final e? when e.kind == 'text') '${e.body['t']}',
+                if (Envelope.decode(clear) case final e? when e.kind == 'text') e,
       ];
+
+  List<String> textsTo(NetKeys who) => [for (final e in packetsTo(who)) '${e.body['t']}'];
 
   /// What was said about being friends to [who], sealed for them alone.
   List<String> friendWordsTo(NetKeys who) => [
@@ -275,8 +277,18 @@ void main() {
       {'address': '@ben.5550002222', 'state': 'on', 'friend': 'yes', 'hasGhost': true, 'id': eve.id, 'others': <String>[]},
     ];
     await open();
-    expect(await friends.sendText(benNumber, 'For Ben only'), isTrue);
+    final sent = friends.sendText(benNumber, 'For Ben only');
     await until(() => textsTo(ben).isNotEmpty || textsTo(eve).isNotEmpty, 'sent');
+    expect(textsTo(ben), ['For Ben only']);
+    expect(textsTo(eve), isEmpty);
+    // PlainCarrier has no remote app. Have Ben acknowledge this exact packet before
+    // his next message, as the real peer does. An unanswered text is sent again
+    // when the routes or people change.
+    final packet = packetsTo(ben).single;
+    expect(packet.ack, isTrue);
+    arrive(ben, Envelope(kind: 'ack', body: {'i': packet.id}, ack: false));
+    expect(await sent, isTrue);
+    await until(() => rowStates.values.contains('delivered'), 'Ben confirmed the text');
     arrive(ben, Envelope(kind: 'text', body: {'t': 'Ben here'}));
     arrive(eve, Envelope(kind: 'text', body: {'t': 'The username'}));
     await until(() => textsIn().length >= 2, 'both kept');

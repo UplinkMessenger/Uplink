@@ -196,18 +196,18 @@ void main() {
     for (final sync in [phone, desk]) {
       sync.setEnabled(PortableTopic.connections, true);
       sync.setEnabled(PortableTopic.preferences, true);
-      await _until(() => sync.listings.length == 2 && !sync.pending);
+      await _until(() => sync.listings.length == 2 && !sync.pending, reason: 'both workspaces on each device');
     }
-    await _until(() => desk.listings.length == 2 && right.hidden('one') && bState.choice('plugin_translate_to', '') == 'it');
+    await _until(() => desk.listings.length == 2 && right.hidden('one') && bState.choice('plugin_translate_to', '') == 'it', reason: 'hidden workspace and translation preference');
     expect((phone.problem, desk.problem), (null, null));
     expect(desk.listings.map((r) => r.status), ['Ready here', 'Available on another device']);
     final one = phone.listings.first.id, two = phone.listings.last.id;
     phone.moveFirst(two);
-    await _until(() => desk.listings.first.id == two);
+    await _until(() => desk.listings.first.id == two, reason: 'workspace order');
     phone.rename(two, 'Work');
     desk.hide(one, true);
     desk.list(one, false);
-    await _until(() => phone.listings.singleWhere((r) => r.id == one).forgotten && desk.listings.any((r) => r.label.endsWith('Work')));
+    await _until(() => phone.listings.singleWhere((r) => r.id == one).forgotten && desk.listings.any((r) => r.label.endsWith('Work')), reason: 'concurrent rename and removal');
     expect(phone.listings.singleWhere((r) => r.id == one).hidden, isFalse);
     // A device that has it no more, and has it again, leaves it forgotten.
     right
@@ -215,7 +215,7 @@ void main() {
       ..notify()
       ..everyWorkspace = [beta, alpha]
       ..notify();
-    await _until(() => desk.listings.every((r) => r.status == 'Ready here'));
+    await _until(() => desk.listings.every((r) => r.status == 'Ready here'), reason: 'both workspaces locally ready');
     expect(desk.listings.singleWhere((r) => r.id == one).forgotten, isTrue);
     expect(left.state, InboxState.ready);
 
@@ -226,24 +226,51 @@ void main() {
     final draft = (await phone.saveDraft('room', 'phone text'))!;
     await desk.saveDraft('room', 'desk text');
     List<String> texts(PortableSync of) => [for (final d in of.draftsFor('room')) d.text]..sort();
-    await _until(() => texts(phone).length == 2 && texts(desk).length == 2);
+    await _until(() => texts(phone).length == 2 && texts(desk).length == 2, reason: 'both draft copies');
     expect(texts(phone), ['desk text', 'phone text']);
     expect(desk.draftsFor('other'), isEmpty);
     expect(desk.draftsFor('room', now: DateTime.now().add(const Duration(days: 8))), isEmpty);
     // Written on here and sent there: what was written since stays.
     await phone.saveDraft('room', 'phone edited', previous: draft);
     await desk.saveDraft('room', '', previous: draft);
-    await _until(() => texts(desk).contains('phone edited') && !phone.pending && !desk.pending);
+    await _until(() => texts(desk).contains('phone edited') && !phone.pending && !desk.pending, reason: 'edited draft');
     await desk.saveDraft('room', '', previous: desk.draftsFor('room').singleWhere((d) => d.text == 'phone edited'));
-    await _until(() => texts(phone).join() == 'desk text');
+    await _until(() => texts(phone).join() == 'desk text', reason: 'deleted draft');
 
-    const pack = PluginPack(id: 'mytest', version: '1.0.0', name: 'Test', tagline: '', description: '', hue: 'blue', shelf: 'tools', labels: [], settings: [
-      PackSetting(type: 'toggle', key: 'stars', label: 'Stars'),
-      PackSetting(type: 'words', key: 'secret', label: 'Local'),
-      PackSetting(type: 'choice', key: 'place', label: 'Position', options: [SettingOption('top', 'Top')], choice: 'top'),
-    ]);
-    final approval = PackApproval(plugin: pack.id, version: pack.version, sha256: 'a' * 64, key: '', sig: '', at: 1);
+    // The core shares settings only for installed, reviewed packs. The registry alone
+    // cannot vouch for one. Give both devices the same signed copy with no incoming rules.
+    final manifest = jsonDecode(File('test/fixtures/packs/bills.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
+    manifest['id'] = 'mytest';
+    manifest['permissions'] = ['sort', 'copy'];
+    manifest['rules'].remove('incoming');
+    manifest['rules']['tags'][0]['wordsFrom'] = 'secret';
+    manifest['settings'] = [
+      {'type': 'toggle', 'key': 'stars', 'label': 'Stars', 'default': false},
+      {'type': 'words', 'key': 'secret', 'label': 'Local'},
+      {
+        'type': 'choice', 'key': 'place', 'label': 'Position', 'default': 'top',
+        'options': [
+          {'value': 'top', 'label': 'Top'},
+          {'value': 'bottom', 'label': 'Bottom'},
+        ],
+      },
+    ];
+    final bytes = canonicalBytes(manifest);
+    final parsed = parsePack(bytes, appVersion: '0.16.6');
+    expect(parsed.ok, isTrue, reason: parsed.issues.toString());
+    final pack = parsed.pack!, reviewer = KeysSigner(NetKeys.generate());
+    final approval = await signApproval(reviewer, plugin: pack.id, version: pack.version, sha256: sha256Hex(bytes));
     final plugin = PackPlugin(pack, source: PluginSource.reviewed, approval: approval);
+    for (final seat in [a.seat, b.seat]) {
+      await seat.running.packsBegin((
+        app: '0.16.6', phone: false, store: true, drafts: false, services: true, developer: false,
+        keys: [base64Encode(reviewer.publicKey)], team: const [], revoked: '', unverified: '', floor: '', paused: '',
+        copies: [(id: pack.id, version: pack.version, package: bytes, approval: jsonEncode(approval.toJson()), listing: '', changed: 1)],
+        sources: const [],
+      ));
+      final choices = await seat.running.settingsPacks('shared').first;
+      expect(choices.map((c) => c.choice), unorderedEquals(['plugin_${plugin.id}_stars', 'plugin_${plugin.id}_place']));
+    }
     final beforeRegistry = PluginRegistry.instance;
     addTearDown(() => PluginRegistry.instance = beforeRegistry);
     PluginRegistry.instance = PluginRegistry([plugin]);
@@ -255,7 +282,7 @@ void main() {
       sync.setEnabled(PortableTopic.packs, true);
     }
     final copy = PluginRegistry.instance.prefsOf(plugin, AppStore(bState));
-    await _until(() => copy.get('stars') == 'on');
+    await _until(() => copy.get('stars') == 'on', reason: 'reviewed toggle');
     expect((copy.get('secret'), copy.get('place')), (null, null));
     final log = File('${dir.path}/sync.log').readAsStringSync();
     for (final words in ['phone text', 'Alpha', 'Work', 'plugin_translate_to']) {
@@ -265,7 +292,7 @@ void main() {
     bState.set('acct_address', 'different');
     expect(desk.draftsFor('room'), isEmpty);
     expect(desk.enabled(PortableTopic.connections), isFalse);
-    await _until(() => desk.listings.isEmpty);
+    await _until(() => desk.listings.isEmpty, reason: 'account changed');
   });
 
   test('Same person links cross the sealed account relay with independent install keys', () async {

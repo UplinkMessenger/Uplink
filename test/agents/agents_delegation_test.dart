@@ -204,6 +204,12 @@ void main() {
       // JSON round-trip preserves validity.
       final parsed = AgentDelegation.fromJson(jsonDecode(encoded))!;
       expect(parsed, del);
+      expect(parsed.paper, del.paper);
+      expect(jsonDecode(del.paper), del.toJson());
+      final detached = del.toJson();
+      (detached['c']! as List).clear();
+      expect(del.toJson()['c'], [AgentDelegation.circleHandle(circleSeed)]);
+      expect(() => del.spaces.clear(), throwsUnsupportedError);
       expect(parsed.verify(at: 150000), isTrue);
 
       // H2: Tampering with agentName OR principalName invalidates signature!

@@ -42,6 +42,18 @@ class RelayPort extends FakePort {
   @override
   void joins() {}
 
+  /// FakePort.states reconnects while the device is marked up. Stop it too,
+  /// or the next directory refresh brings a closed phone back into the room.
+  Future<void> away() async {
+    up = false;
+    await d.away();
+  }
+
+  Future<void> back() async {
+    up = true;
+    await d.back();
+  }
+
   /// Each device of the account is vouched for by its name on the hub, which is its number here.
   @override
   Future<String?> vouch(String device, String hub) async => device == hub ? 'Device $device' : null;
@@ -132,10 +144,8 @@ void main() {
     expect(await w.onMac.sendText('@ben', 'on my way'), isTrue);
     await holds(w.phone, 2, 'the copy of what the computer sent, on the phone');
     // The computer is closed; on the phone the talk goes on.
-    await w.macDev.away();
-    w.mac
-      ..up = false
-      ..bump();
+    await w.mac.away();
+    w.mac.bump();
     w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'bring the keys'}));
     expect(await w.onPhone.sendText('@ben', 'will do'), isTrue);
     await holds(w.phone, 4, 'the phone kept all four');
@@ -143,10 +153,8 @@ void main() {
     await Future<void>.delayed(const Duration(minutes: 11));
     // Opened again: the room hands over what it kept, and the computer asks for what it missed.
     final asks = w.mac.mineSent.where((e) => e.kind == Own.since).length, step = w.macApp.choice('since_by', '');
-    await w.macDev.back();
-    w.mac
-      ..up = true
-      ..bump();
+    await w.mac.back();
+    w.mac.bump();
     await holds(w.mac, 4, 'the computer has all four');
     await soon(() => w.mac.mineSent.where((e) => e.kind == Own.since).length > asks, 'the computer asked');
     await soon(() => w.macApp.choice('since_by', '') != step, 'the computer in step with the phone');
@@ -219,29 +227,32 @@ void main() {
     final w = await world();
     await soon(() => w.macApp.choice('since_by', '').contains('phone'), 'the computer in step with the phone');
     // Something the phone holds that never went to the computer as it was said: from before the room, say.
-    await w.phoneDev.away();
+    await w.phone.away();
     await w.phone.chats.textIn('@ben', 'from before the room', clock.now().millisecondsSinceEpoch - 60000, fresh: false, mid: 'old-1');
     // The computer asks while the phone is away, the room keeps the asking, and the computer is closed.
     await Future<void>.delayed(const Duration(minutes: 11));
+    expect(w.phoneDev.own.joined, isFalse);
     final asked = w.mac.mineSent.where((e) => e.kind == Own.since).length;
     w.mac.bump();
     await soon(() => w.mac.mineSent.where((e) => e.kind == Own.since).length > asked, 'the computer never asked');
     final n = w.mac.mineSent.lastWhere((e) => e.kind == Own.since).body['n'];
     await soon(() => w.macApp.choice('since_asks', '').contains('"st":"kept"'), 'the room never kept the asking');
-    await w.macDev.away();
+    await w.mac.away();
     // The phone opens, is handed the asking, answers it, and is closed before the computer opens again.
-    await w.phoneDev.back();
+    await w.phone.back();
+    expect(w.macDev.own.joined, isFalse);
     await soon(() => w.phone.mineSent.any((e) => e.kind == Own.end && e.body['n'] == n), 'the phone never answered');
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    await w.phoneDev.away();
+    await w.phone.away();
     // The computer opens: the room hands it the answer it kept.
-    await w.macDev.back();
+    await w.mac.back();
+    expect(w.phoneDev.own.joined, isFalse);
     await soon(() async => (await w.mac.said())['@ben']?.contains(('from before the room', false)) ?? false, 'the computer never had the answer');
   });
 
   timedTest('a copy the room could not keep is not let go: sent again, it reaches the computer once the room takes it', () async {
     final w = await world();
-    await w.macDev.away();
+    await w.mac.away();
     // What the phone puts in the room to be kept is lost on the way, and the rooms' relay is not heard from after it:
     // New Jersey's relay keeps the copy for the account's name, which the computer never opens.
     final pair = w.phoneDev.pair!;
@@ -254,7 +265,7 @@ void main() {
     pair
       ..dropToHub = null
       ..dropToApp = null;
-    await w.macDev.back();
+    await w.mac.back();
     w.phone.bump();
     await holds(w.mac, 1, 'the computer never had the copy');
     await soon(() => w.phoneApp.choice('copies_out', '').isEmpty, 'the copy let go of once it was kept');

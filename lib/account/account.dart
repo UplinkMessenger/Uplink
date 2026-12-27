@@ -268,7 +268,12 @@ class Account extends ChangeNotifier {
   /// The relay's questions and the proof it sees are made in the core.
   Future<AccountRestore> signInWithPassword(String username, String password, {String? number, String? code, bool approve = false, bool autoText = false}) async {
     final opened = await _run(
-      (core, work) => core.accountPassword(work: work, device: _device, username: username, code: code, number: number, approve: approve, text: autoText),
+      (core, work) => core.accountPassword(
+        work: work,
+        device: _device,
+        username: username,
+        verification: (code: code, number: number, approve: approve, text: autoText),
+      ),
       password: password,
     );
     return _opened(opened);
@@ -382,13 +387,9 @@ class Account extends ChangeNotifier {
       (core, work) => core.accountJoin(
         work: work,
         device: _device,
-        backup: jsonEncode(restore.backup.toJson()),
-        sealed: restore.sealed,
-        key: key,
+        copy: (backup: jsonEncode(restore.backup.toJson()), sealed: restore.sealed, key: key),
         was: was,
-        paired: Sms.paired,
-        friends: Buddies.instance.all.isNotEmpty,
-        moved: moved,
+        previous: (paired: Sms.paired, friends: Buddies.instance.all.isNotEmpty, moved: moved),
       ),
       restore: restore,
     );
@@ -641,12 +642,14 @@ class Account extends ChangeNotifier {
         if (!_in(address)) return;
         final result = rust.rosterCheck(
           said: jsonEncode(answer),
-          address: address,
-          number: number,
-          hub: hub,
-          joined: joinedAt,
-          browser: Sms.browser,
-          standalone: Sms.standalone,
+          here: (
+            address: address,
+            number: number,
+            hub: hub,
+            joined: joinedAt,
+            browser: Sms.browser,
+            standalone: Sms.standalone,
+          ),
           recovery: recovery,
         );
         switch (result.state) {

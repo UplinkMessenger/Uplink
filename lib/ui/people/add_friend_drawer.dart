@@ -97,7 +97,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   String? _pricedId;
   core.RequestChoice _choice(String name, {bool reading = false}) {
     final known = _buddies.all.where((b) => b.username == name).firstOrNull;
-    return core.friendRequestChoice(
+    return core.friendRequestChoice((
       found: _found?.name ?? '',
       known: known?.state,
       queued: known != null && _buddies.unreached(known),
@@ -106,7 +106,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       spends: StardustHere.spends,
       store: StoreBuild.on,
       holds: StardustV2.instance.on,
-    );
+    ));
   }
 
   Buddies get _buddies => widget.buddies ?? Buddies.instance;

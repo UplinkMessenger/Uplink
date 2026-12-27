@@ -54,6 +54,20 @@ class _Relay {
   }
 }
 
+/// The friends are fixtures, but the current relay itself announces whether it federates.
+class _RelayFriends extends ListedFriends implements BuddiesAcross {
+  _RelayFriends(Iterable<Buddy> list, String id) : super(list, 'alex', id);
+
+  @override
+  bool get relayTalks => Net.instance.hub?.relay?.fed ?? false;
+  @override
+  String? refusedWhy(String id) => Net.instance.hub?.refusedWhy[id];
+  @override
+  String recall(String key) => Net.instance.recall(key);
+  @override
+  void remember(String key, String value) => Net.instance.remember(key, value);
+}
+
 Future<void> _until(bool Function() ok, String what) async {
   for (var i = 0; i < 1000 && !ok(); i++) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -178,16 +192,17 @@ void main() {
     // Maya has since moved to another relay, as her record says; Anna lives on this one.
     final moved = (await homeRecord(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
     final here = (await homeRecord(anna, addresses: [one.url], count: 1)).toJson();
-    Buddies.instance = Buddies(ListedFriends([
+    Buddies.instance = Buddies(_RelayFriends([
       Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved),
       Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here),
-    ], 'alex', keys.id), seat: Net.instance.board!.core);
+    ], keys.id), seat: Net.instance.board!.core);
     addTearDown(() {
       Buddies.instance.dispose();
       Buddies.instance = null;
     });
     await Buddies.instance.start();
     await pumpEventQueue();
+    expect(Buddies.instance.relayTalks, isTrue);
     expect([for (final b in Buddies.instance.friends) Buddies.instance.elsewhere(b)], [true, false]);
     // Asked of the relay for both, as an app from before would: it says when it last saw each.
     Net.instance.watchToo([maya.id, anna.id]);

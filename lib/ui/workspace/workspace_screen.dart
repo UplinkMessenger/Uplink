@@ -297,18 +297,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   /// The list [_page] draws, as last worked out, and what it was worked out from.
   Future<_Listed>? _listed;
-  Object? _listedFrom;
+  List<Object?>? _listedFrom;
 
   /// The workspace's channels as they are arranged, and its direct messages: worked out again only where something it
   /// comes from is another, so the chat beside the list chosen, or a call joined, draws the page again from the same
-  /// list. Everything a network says raises its [InboxNetwork.stamp]; the chats archived, deleted or blocked in Uplink
-  /// are in [InboxNetwork.shownChats], the same list until they change.
+  /// list. A new participant picture raises [InboxNetwork.stamp] and redraws the voice row but changes no channel.
+  /// Use [InboxNetwork.changeCount] and the local visibility sets so getting a face never blanks the whole list.
   Future<_Listed> _listNow(InboxWorkspace ws, WorkspaceLayouts layouts) {
     final voiced = _voiceHelper?.voiceChannels(ws.id);
     final n = _n;
     final epoch = n is AccountHelper ? n.accessEpoch : null;
-    final from = (_owner, epoch, _w.hidden(ws.id), n.stamp, n.shownChats, _joined, voiced, ws.mutedNow, layouts, layouts.version);
-    if (_listed case final kept? when _listedFrom == from) return kept;
+    final from = <Object?>[
+      _owner, n.state, epoch, _w.hidden(ws.id), n.changeCount, n.heldIds,
+      for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list),
+      _joined, voiced, ws.mutedNow, layouts, layouts.version, ..._mutedChats(),
+    ];
+    if (_listed case final kept? when listEquals(_listedFrom, from)) return kept;
     _listedFrom = from;
     late final Future<_Listed> pending;
     pending = _arranged(ws, layouts, voiced).then((page) {

@@ -66,7 +66,7 @@ class StrangerDevices extends ChangeNotifier {
     bool look = false,
     String? paired,
     String? mine,
-  }) => core.siblingsSeen(
+  }) => core.siblingsSeen((
     here: here,
     kept: store.choice(keptName, ''),
     linked: store.choice(linkedName, ''),
@@ -77,7 +77,7 @@ class StrangerDevices extends ChangeNotifier {
     look: look,
     mine: mine,
     paired: paired,
-  );
+  ));
 
   void _read(core.SiblingsSeen result) => _warned = result.warned.map(Stranger._of).toList();
 

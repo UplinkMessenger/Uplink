@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show nodeOffered;
 import 'package:ghost_messaging/account/account.dart';
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -478,7 +479,8 @@ void main() {
     // The relay can't be reached. A friend's words come all the same (by whatever way), and are copied on.
     hub.state.value = CarrierState.down;
     final byRelay = hub.to.length;
-    final words_ = Envelope(kind: 'words', body: {'t': 'see you at 7'}, ack: false);
+    // The friends protocol sends a text. The transport's generic 'words' fixture does not go to friends.
+    final words_ = Envelope(kind: 'text', body: {'t': 'see you at 7'}, ack: false);
     hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(keyWith(sam), words_.encode())), from: sam.id);
     await _until(() => taken().isNotEmpty, 'the copy came straight to the other device');
     expect(ends.single.proved, isTrue, reason: 'this device proved it is the account\'s');
@@ -758,7 +760,10 @@ void main() {
     final url = 'ws://127.0.0.1:${await one.start(port: 0)}/hub';
     addTearDown(one.stop);
     Net.p2pNode = () => node;
-    await Net.instance.start(AppState()..set('net_hub', url));
+    final app = AppState()
+      ..set('net_hub', url)
+      ..set(P2p.helpersName, jsonEncode(['https://stale.example']));
+    await Net.instance.start(app);
     await _until(() => Net.instance.hub!.state.value == CarrierState.up, 'signed in to the relay');
     expect([Net.instance.relayHelpers, Net.instance.p2p], [['https://link.one.example'], null]);
     await Net.instance.setDirect(true);
@@ -767,6 +772,7 @@ void main() {
     expect(p2p.helpers, ['https://link.one.example'], reason: 'the relay names them only as the app signs in to it');
     await _until(() => p2p.loaded, 'read');
     await p2p.up();
+    expect(node.configs.first.helpers, ['https://link.one.example'], reason: 'the saved choices must not overwrite the welcome during startup');
     expect(node.config!.helpers, ['https://link.one.example']);
   });
 
@@ -915,7 +921,12 @@ void main() {
     }
     // These tests run on a computer whose builds carry it.
     expect(p2pCoreHere, isTrue);
-    expect(File('lib/net/p2p/node_factory.dart').readAsStringSync(), contains('PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux'));
+    for (final os in ['android', 'macos', 'windows', 'linux']) {
+      expect(nodeOffered(os), isTrue, reason: os);
+    }
+    for (final os in ['ios', 'web', 'unknown']) {
+      expect(nodeOffered(os), isFalse, reason: os);
+    }
     // The iPhone's project links no core (tool/build/build-p2p.sh ios makes one it does not use yet): no Direct offered there.
     for (final f in Directory('ios').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.pbxproj') || f.path.endsWith('Podfile'))) {
       expect(f.readAsStringSync(), isNot(anyOf(contains('GhostP2p'), contains('ghost_p2p'))), reason: f.path);

@@ -33,7 +33,7 @@ Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
 core.LoginOffer _offer(AccountHelper n) {
   final s = n.service;
-  return core.loginOffer(
+  return core.loginOffer((
     service: s.id,
     client: NativeClient.current.name,
     supportsCode: s.byCode,
@@ -44,7 +44,7 @@ core.LoginOffer _offer(AccountHelper n) {
     ownSession: n.ownSession,
     workspaces: s.workspaces,
     passcode: s.passcode,
-  );
+  ));
 }
 
 extension on core.LoginWay {

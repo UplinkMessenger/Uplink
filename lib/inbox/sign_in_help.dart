@@ -36,10 +36,10 @@ class SignInHelp {
     if (_disposed) return Future.value();
     final clock = _now().millisecondsSinceEpoch;
     final now = clock < _floor ? _floor : clock;
-    final result = core.signInStep(
+    final result = core.signInStep((
       memory: _memory, event: event, now: now, id: id, body: body, yes: yes, number: number, answer: answer,
       telegram: telegram?.call(), screen: screen?.call(), networks: networks?.call(),
-    );
+    ));
     _memory = result.memory;
     final at = result.wake;
     if (at != _wake) {

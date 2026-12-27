@@ -162,8 +162,7 @@ extension _EntryHost on Account {
           address: here,
           backup: jsonEncode(backup.toJson()),
           key: key.toJson(),
-          password: password,
-          lists: Me.instance.goodListsKey.isNotEmpty,
+          renewal: (password: password, lists: Me.instance.goodListsKey.isNotEmpty),
         ),
         active: here,
       );

@@ -313,7 +313,7 @@ class AgentsManager extends ChangeNotifier {
       await _secrets.write(_keyName(delegation.agentId), NetCrypto.hex(keys.scalar));
       await _secrets.write(_tokenName(delegation.agentId), token);
       _tokens[delegation.agentId] = token;
-      if (running != _core || !await running.agentAdd(jsonEncode(delegation.toJson()), token)) {
+      if (running != _core || !await running.agentAdd(delegation.paper, token)) {
         throw StateError('Could not keep the agent.');
       }
       return byId(delegation.agentId)!;
@@ -386,7 +386,7 @@ class AgentsManager extends ChangeNotifier {
     if (!agent.activeAt(now: ts) || isRevoked(agent.id, principalId: agent.delegation.principalId)) return const [];
     final principal = agent.delegation.principalId, all = circles.all;
     final allowed = core.agentSpaces(
-      text: jsonEncode(agent.delegation.toJson()),
+      text: agent.delegation.paper,
       now: ts,
       circles: [for (final c in all) (seed: c.seed, record: c.manifest.said, out: circles.isOut(c, principal) || circles.isOut(c, agent.id))],
     );

@@ -4,7 +4,7 @@ part of 'account_helper.dart';
 extension RecapHistory on AccountHelper {
   bool recapAllowed(String chat) {
     final team = _teamOf(chat), channel = _joined[chat];
-    return linkedSnapshotAllowed(
+    return linkedSnapshotAllowed((
       ready: !isDisposed && state == InboxState.ready,
       lost: accessRevoked(chat),
       synced: team == null || synced(team),
@@ -15,7 +15,7 @@ extension RecapHistory on AccountHelper {
       hidden: localList('archived').contains(chat),
       blocked: isBlocked(chat),
       held: heldIds.contains(chat),
-    );
+    ));
   }
 
   Stream<SnapshotPage> _recapPages(SnapshotKind kind, bool Function() active, {String? team, String? chat, DateTime? from, Set<String>? roots}) async* {

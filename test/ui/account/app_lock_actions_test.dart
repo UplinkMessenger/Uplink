@@ -132,24 +132,27 @@ void main() {
   testWidgets('hanging up from the lock screen leaves the app locked', (t) async {
     final session = VoiceSession(channel: VoiceChannel.make('Studio'), route: FakeRoute(FakeHub(), 'local'), media: FakeMedia(), name: 'local');
     final voice = Voice.instance;
-    addTearDown(() async {
+    // Keep the call's room and media startup on the same clock as the other voice fixtures.
+    try {
+      await t.runAsync(() => session.join());
+      expect(session.joined, isTrue);
+      voice.session = session;
+      final lock = await loadLock();
+      await lock.setPin('4821');
+      await lock.lockNow();
+      await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
+      await press(t, 'lock-call-leave');
+      expect(voice.session, isNull);
+      expect(session.joined, isFalse);
+      expect(find.byKey(const ValueKey('lock-call-leave')), findsNothing);
+      expect(lock.locked, isTrue);
+      expect(find.byType(AppLockScreen), findsOneWidget);
+      await close(t);
+    } finally {
+      // The Hang up button starts this future on the widget clock. Await it while that clock still runs.
       voice.session = null;
       await session.leave();
-    });
-    await session.join();
-    expect(session.joined, isTrue);
-    voice.session = session;
-    final lock = await loadLock();
-    await lock.setPin('4821');
-    await lock.lockNow();
-    await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
-    await press(t, 'lock-call-leave');
-    expect(voice.session, isNull);
-    expect(session.joined, isFalse);
-    expect(find.byKey(const ValueKey('lock-call-leave')), findsNothing);
-    expect(lock.locked, isTrue);
-    expect(find.byType(AppLockScreen), findsOneWidget);
-    await close(t);
+    }
   });
 
 

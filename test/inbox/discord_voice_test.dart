@@ -14,7 +14,7 @@ import 'package:ghost_messaging/sms.dart' show Sms, SmsCalls;
 import 'package:ghost_messaging/ui/common/common.dart' show Avatar, showChoices;
 import 'package:ghost_messaging/ui/calls/screen_share.dart' show discordGoLiveChoice, toggleScreenShare, ScreenChoices;
 import 'package:ghost_messaging/ui/shell/sidebar_voice.dart';
-import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen, workspaceListsMade;
 import 'package:ghost_messaging/voice/call_wait.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:uplink_voice/rtc.dart' show PeerLink;
@@ -458,11 +458,13 @@ void main() {
       }
       expect(find.text('Ann Lee'), findsNWidgets(2));
       expect(find.byType(SidebarVoicePeople), findsNWidgets(2));
+      final lists = workspaceListsMade;
       helper.event({'ev': 'voice_avatar', 'id': '11', 'avatar': '/tmp/ann.png'});
       await tester.pump();
       await tester.pump();
       final avatar = find.descendant(of: find.byKey(const ValueKey('workspace-voice-300-11')), matching: find.byType(Avatar));
       expect(tester.widget<Avatar>(avatar).people.single.photo, '/tmp/ann.png');
+      expect(workspaceListsMade, lists, reason: 'a new picture redraws the person without rearranging every channel');
       // Let the file lookup finish so the avatar's loading animation can stop.
       await tester.runAsync(settle);
       expect(find.text('2/2'), findsOneWidget, reason: 'how full a channel with a limit is');

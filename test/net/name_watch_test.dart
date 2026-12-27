@@ -35,12 +35,16 @@ void main() {
     await until(() => relay.hub.handles!.usernameOf(maya.id) == null, 'Maya never let go of it');
     mallory.hub.sayHandles({'dir': 'claim', 'name': 'maya'});
     await until(() => relay.hub.handles!.usernameOf(mallory.id) == 'maya', 'Mallory never got the username');
-    await alex.time.pass(day * 2);
+    // Compare the first warning to the list before the following day's repeat
+    // updates its receipt time. Only the first should have raised a notice.
+    await alex.time.pass(day);
     final (:friend, :change) = alex.buddies.names.value!.friends.single;
     expect((friend, change.username, change.other, change.kind), (maya.id, 'maya', mallory.id, NameKind.friend));
     await until(() => notices.isNotEmpty, 'she was never told');
     expect(notices.single, maya.buddies.names.value!.told.single);
     expect((notices.single.kind, notices.single.by, notices.single.other), (NameKind.told, alex.id, mallory.id));
+    await alex.time.pass(day);
+    expect(notices, hasLength(1));
     expect(alex.buddies.byId(maya.id)!.state, 'yes', reason: 'who she is to him is as it was');
 
     mallory.hub.sayHandles({'dir': 'release', 'name': 'maya'});
