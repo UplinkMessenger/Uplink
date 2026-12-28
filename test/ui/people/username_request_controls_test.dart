@@ -23,6 +23,9 @@ class _Profile extends Fake implements Me {
   final claimed = <String>[];
   Completer<void>? waiting;
   bool refused = false;
+  int wakes = 0;
+  @override
+  void wake() => wakes++;
   @override
   String? username;
   @override
@@ -135,6 +138,18 @@ void main() {
     expect(key('username-prompt'), findsNothing);
     await close(t);
   });
+  testWidgets('The username drawer requests a relay connection before the first claim', (t) async {
+    // A phone already able to text can reach this drawer without visiting the welcome page or Me.
+    await prompt(t);
+    expect(profile.wakes, 1);
+    expect(profile.claimed, isEmpty);
+    await t.enterText(find.byType(EditableText), 'Riley');
+    await tap(t, key('username-prompt-save'));
+    expect(profile.wakes, 1);
+    expect(profile.claimed, ['riley']);
+    await close(t);
+  });
+
   testWidgets('A refused username can be corrected and submitted from the keyboard', (t) async {
     profile.refused = true;
     await prompt(t);

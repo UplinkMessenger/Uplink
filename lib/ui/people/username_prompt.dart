@@ -90,6 +90,8 @@ class _UsernamePromptDrawerState extends State<UsernamePromptDrawer> {
   @override
   void initState() {
     super.initState();
+    // A phone already set up for texts can get here before anything has asked for the relay.
+    _me.wake();
     Analytics.instance.capture(UsageEvent.usernamePrompted);
     // What is typed shows as the username it would be, and takes away what was said of the last one tried.
     _field.addListener(() {
