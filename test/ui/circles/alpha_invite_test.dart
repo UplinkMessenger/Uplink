@@ -6,9 +6,13 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/circles/alpha_invite.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/shell/whats_new.dart' show changelogSeenKey;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
+import '../../support/list_harness.dart' show ListPhone, loadSheet, pumpScreen, settle;
 import '../../support/space_call_harness.dart';
 
 /// The banner asking someone new into the alpha testers' circle: who is new, which circle it is, and how it goes. Its
@@ -57,6 +61,59 @@ void main() {
     alphaInviteForNewInstall(walked);
     walked.set(changelogSeenKey, '0.12.68');
     expect(alphaInviteIsDue(walked), isTrue);
+  });
+
+  testWidgets('opening an invite on first launch keeps the new card above deferred invites and joined circles', (tester) async {
+    final circles = Circles.instance;
+    final later = Circle(seed: '4' * 64, owner: '', manifest: CircleManifest(owner: '', name: 'Climbing', hue: 'green'));
+    final now = Circle(seed: '5' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Film Night', hue: 'rose'));
+    await circles.join(alpha);
+    await circles.offerLink(later.link);
+    await circles.laterInvite(later.seed);
+    await circles.offer(now, from: 'Maya Chen');
+
+    final state = AppState()..set(NavStyle.pref, NavStyle.classic.name);
+    ListPhone(const []).install();
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const AppShell(), state);
+    expect(state.choice(alphaInviteKey, ''), alphaInviteDue);
+    expect(find.text('Maya Chen invited you to Film Night'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('circle-invite-banner-open')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('circle-invite-banner-open')), findsNothing);
+    double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    final deferred = top('circle-invite-row-${later.seed}');
+    expect(top('circle-invite-card-${now.seed}'), lessThan(deferred));
+    expect(top('circle-row-${alpha.seed}'), greaterThan(deferred));
+    expect(circles.all.map((c) => c.name), ['Alpha Testers']);
+  });
+
+  testWidgets('deciding and dismissing the invite leaves the rest of the app in place', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    var builds = 0;
+    late AppState state;
+    final page = Stack(children: [
+      Builder(builder: (context) {
+        state = AppState.of(context);
+        builds++;
+        return Text(state.theme);
+      }),
+      AlphaInviteBanner(resolve: (_) async => alpha.link, named: () => true),
+    ]);
+    await h.shoot(tester, page, 'alpha-invite-local', dir: '../build/shots');
+    expect(state.choice(alphaInviteKey, ''), alphaInviteDue);
+    expect(builds, 1);
+    await tester.tap(find.byKey(const ValueKey('alpha-invite-close')));
+    await tester.pump();
+    expect(state.choice(alphaInviteKey, ''), alphaInviteDone);
+    expect(find.byKey(const ValueKey('alpha-invite-banner')), findsNothing);
+    expect(builds, 1);
+
+    // A display preference is still observed by the sibling.
+    state.setTheme('dark');
+    await tester.pump();
+    expect(find.text('dark'), findsOneWidget);
+    expect(builds, 2);
   });
 
   testWidgets('the banner names the circle the word is, across the whole width; Join joins it, and it is not asked again', (tester) async {

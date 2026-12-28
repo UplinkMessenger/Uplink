@@ -80,7 +80,10 @@ class Transfers extends ChangeNotifier {
   final AppState app;
   final ValueChanged<String> alert;
   late final Timer _timer;
-  late final _core = AppCore.of(app).running;
+  // The shell subscribes to both inboxes even when no transfer is active.
+  // Those watches only need the device core. A real wire still attaches the
+  // account and relays in _wire, using the very same core.
+  late final _core = AppCore.beforeStart(app).running;
   final _watches = <StreamSubscription<List<core.DropItem>>>[];
   final _items = <Parcel>[];
   // Retain the original, revocable grant. Re-enabling a plugin never revives its old deliveries.

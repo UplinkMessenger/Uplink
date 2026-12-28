@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/ui/chat/composer_box.dart';
 import 'package:ghost_messaging/appearance/accent.dart';
@@ -60,6 +61,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/benchmark_channels.dart';
 import 'support/circle_records.dart';
 import 'ui/account/account_shots.dart';
 import 'support/circle_sample.dart';
@@ -535,8 +537,8 @@ final themeScreens = <ThemeScreen>[
   // A circle offered and not yet joined: its
   // banner over the conversations as it comes, and in the Circles tab a card for a new one and a row under Invites for
   // one put off with Not now.
-  ThemeScreen('circle-invite-banner', () => const AppShell(), before: _inviteToCircles, after: _leaveCircle),
-  ThemeScreen('circle-invites-tab', () => const AppShell(), before: _inviteToCircles, after: _leaveCircle, choices: (_) => _tapCirclesTabSoon()),
+  ThemeScreen('circle-invite-banner', () => const AppShell(), before: _inviteToCircles, after: _leaveOwnCircle),
+  ThemeScreen('circle-invites-tab', () => const AppShell(), before: _inviteToCircles, after: _leaveOwnCircle, choices: (_) => _tapCirclesTabSoon()),
   // Contacts with two friends on Uplink: All with the friends first under their heading and the Friends chip among
   // the filters, then that chip on.
   ThemeScreen('contacts', () => const ContactsScreen(), before: _twoFriends, after: _noFriends),
@@ -930,6 +932,7 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
         final block = round;
         testWidgets('${screen.name} block ${block + 1}', (tester) async {
           _answerChannel();
+          answerBenchmarkChannels();
           addTearDown(tester.view.reset);
           Inbox.instance = Inbox.of([_telegram()]);
           Voice.instance.own = [_space().channel];
@@ -957,6 +960,13 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
               expect(find.byKey(ValueKey('ghost-light-${screen.name}'), skipOffstage: false), findsOneWidget);
               // Confirm the expensive controls were present, not just the page key.
               switch (screen.name) {
+                case 'circle-invite':
+                  // An older fixture mounted a different sheet from the one
+                  // opened by the app. Keep the search field and code in view.
+                  expect(find.byType(InvitePeopleSheet), findsOneWidget);
+                  expect(find.byKey(const ValueKey('invite-search')), findsOneWidget);
+                  expect(find.byType(EditableText), findsOneWidget);
+                  expect(find.byType(QrView), findsOneWidget);
                 case 'account-signin-code':
                   expect(find.byKey(const ValueKey('sign-in-number')), findsOneWidget);
                 case 'account-confirm-typed':

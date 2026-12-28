@@ -221,7 +221,18 @@ class Roster {
     return saved[id] ??= rust.spaceRights(text: _encoded, actor: '', ids: [id]).single;
   }
 
-  Role roleOf(String id) => Role.fromJson(jsonDecode(_right(id).role))!;
+  Role roleOf(String id) => Role._of(rust.spaceRoleRead(_right(id).role)!);
+
+  /// A conversation has many names but usually only a few colours. Share
+  /// the colour by the exact role the core returned, including overrides.
+  /// Keep no mutable role or permission collections in this display cache.
+  static final _colors = Expando<Map<String, String?>>();
+  String? nameColorOf(String id) {
+    final role = _right(id).role;
+    final colors = _colors[this] ??= {};
+    return colors.putIfAbsent(role, () => Role._of(rust.spaceRoleRead(role)!).shownColor);
+  }
+
   bool isOwner(String id) => _right(id).owner;
   bool can(String id, Perm p) => _right(id).perms.contains(p.name);
   bool canManage(String id) => _right(id).manages;

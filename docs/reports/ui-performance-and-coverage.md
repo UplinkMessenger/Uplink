@@ -1,5 +1,7 @@
 # Screen timings and UI coverage after the Rust migration
 
+The [follow-up measurements](ui-performance-followup.md) trace the account pauses to retained test screens, revisit the four repeated slowdowns and compare the actual invite picker in both versions. The figures below record the earlier pass.
+
 [Release CI for 0.17.0](https://github.com/UplinkMessenger/Uplink/actions/runs/52181863255) flagged 25 screens against 0.16.6. In the local comparison, 23 of those 25 had a lower median after the changes than in 0.17.0. Across all 124 common screens, 35 crossed the single-block median threshold on 0.17.0 and 16 did on the revised build, both relative to 0.16.6. The clearest gain was desktop Files with 1,000 items. It fell from 24.96 ms to 13.82 ms, close to 0.16.6 at 13.68 ms.
 
 ## How to read the measurements

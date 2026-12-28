@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -9,6 +10,7 @@ import 'package:ghost_messaging/plugins/translate.dart';
 import 'package:ghost_messaging/ui/chat/translated_card.dart';
 
 import '../support/list_harness.dart';
+import '../support/startup_choices.dart';
 
 /// The Translate plugin (lib/plugins/translate.dart): which texts are worth asking about, what the card and the
 /// bubble say for each thing the phone can answer, that the person's own are never asked about, that an answer is
@@ -199,6 +201,34 @@ void main() {
   });
 
   group('kept while the words and the choices stand', () {
+    testWidgets('an early translation survives account startup without starting it during layout', (tester) async {
+      _quietChannel();
+      final app = StartupChoices()..set('plugin_translate', 'on');
+      final store = AppStore(app);
+      final device = AppCore.beforeStart(app);
+      final host = FakeHost({_hola: const DeviceTranslation('done', text: _hello, from: 'es')});
+      PluginRegistry.textHost = host;
+      final shown = ShownStore(registry: PluginRegistry([const TranslatePlugin()]));
+      try {
+        expect(shown.of(_from(_hola), store), isNull);
+        await tester.idle();
+        expect(shown.held('sms:1')?.text, _hello);
+        expect(app.starts, 0);
+        expect(AppCore.of(app), same(device));
+        expect(app.starts, 1);
+        expect(shown.of(_from(_hola), store)?.text, _hello);
+        await tester.idle();
+        expect(host.asked, hasLength(1));
+        final other = StartupChoices();
+        expect(shown.of(_from(_hola), AppStore(other)), isNull);
+        expect(shown.held('sms:1'), isNull);
+        await AppCore.beforeStart(other).end();
+      } finally {
+        shown.dispose();
+        await device.end();
+      }
+    });
+
     test('asked once however often it is drawn; asked again when the words change', () async {
       final host = FakeHost({
         _hola: const DeviceTranslation('done', text: _hello, from: 'es'),

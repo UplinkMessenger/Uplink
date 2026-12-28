@@ -40,7 +40,10 @@ class ShownStore extends ChangeNotifier {
   int _generation = 0;
 
   core.Core _connect(PluginStore store) {
-    final running = store is AppStore ? AppCore.of(store.app).running : (_local ??= AppCore().running);
+    // A bubble can be drawn before account startup. Local text rules need
+    // the device's tickets and watches, without attaching relay services
+    // during layout. Account startup later reuses this same device core.
+    final running = store is AppStore ? AppCore.beforeStart(store.app).running : (_local ??= AppCore().running);
     if (!identical(running, _running)) {
       unawaited(_watch?.cancel());
       _running = running;

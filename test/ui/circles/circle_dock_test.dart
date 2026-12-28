@@ -80,8 +80,16 @@ void main() {
       await Circles.instance.join(_circle);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: size);
+      void checkClearance(int count) {
+        final element = tester.element(find.byType(NavPill));
+        final pill = element.widget as NavPill;
+        expect(pill.items, hasLength(count));
+        final t = element.tokens;
+        expect(AppShell.pillRoom(element), pill.upright ? NavPill.railHeight(t, count) : NavPill.clearance(t));
+      }
       expect(_ring('messages'), findsOneWidget);
       expect(_ring('home'), findsNothing);
+      checkClearance(5);
 
       AppShellState.live!.openCircle(_circle);
       await settle(tester);
@@ -93,12 +101,14 @@ void main() {
       for (final id in ['new', 'messages', 'contacts', 'archive', 'settings', 'circle-new']) {
         expect(_ring(id), findsNothing, reason: id);
       }
+      checkClearance(4);
 
       await tester.tap(_ring('home'));
       await settle(tester);
       expect(AppShellState.live!.circleOpen, isFalse);
       expect(_ring('home'), findsNothing);
       expect(_ring('messages'), findsOneWidget);
+      checkClearance(5);
       expect(find.text('Lounge'), findsNothing, reason: 'the circle\'s list is gone from the list\'s place');
       expect(tester.takeException(), isNull);
     });

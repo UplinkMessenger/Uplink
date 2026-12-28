@@ -867,12 +867,14 @@ class HangoutRoom extends ChangeNotifier {
   TipTally tipsOn(HangoutMessage message, {TipBook? book}) => (book ?? TipBook.instance).tally(tipsSaidOn(message.id), author: message.from, hashOf: (_) => tipHashInSpace(channel.chatRoom, message.id), same: samePerson);
 
   /// Whether [message] may be tipped by this person: someone else's, here where they may react.
-  bool mayTip(HangoutMessage message) => _actions(message).tip;
-  bool canEdit(HangoutMessage message) => _actions(message).edit;
-  bool canDelete(HangoutMessage message) => _actions(message).delete;
+  bool mayTip(HangoutMessage message) => actionsFor(message).tip;
+  bool canEdit(HangoutMessage message) => actionsFor(message).edit;
+  bool canDelete(HangoutMessage message) => actionsFor(message).delete;
   bool _has(String id) => _here.containsKey(id);
 
-  core.SpaceActions _actions(HangoutMessage message) => core.spaceActions((
+  /// The controls on a message can share this answer. Ask again when opening
+  /// a menu, since the message or the viewer's role may have changed.
+  core.SpaceActions actionsFor(HangoutMessage message) => core.spaceActions((
     react: mayReact, own: samePerson(message.from, me), out: outOfBlend, here: _has(message.id),
     editable: message.editable, writable: mayWriteIn(message.thread), local: message.from == me,
     delegated: message.agent != null && samePerson(message.agent!.principalId, me),

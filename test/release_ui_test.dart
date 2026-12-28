@@ -31,6 +31,7 @@ import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/benchmark_channels.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 import 'themes_test.dart' show benchmarkThemeScreens;
@@ -56,6 +57,7 @@ void main() {
   for (final desktop in [false, true]) {
     final layout = desktop ? 'desktop' : 'phone-rtl';
     testWidgets('$layout core screens and available settings render with their controls', (tester) async {
+      answerBenchmarkChannels();
       final h = await SpaceHarness.load(tester);
       final emoji = (await tester.runAsync(EmojiData.load))!;
       ListPhone(const []).install();

@@ -806,12 +806,21 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The Mac's dock icon badge ([dockCount]). Sent only when the number changes: what it listens to (calls among
   /// them) tells of far more than unread counts.
   void _updateBadge() {
-    if (!PlatformInfo.isMacOS) return;
-    final n = dockCount;
-    if (n == _badgeShown) return;
-    _badgeShown = n;
-    unawaited(MacPlatform.setBadge(n));
+    if (!PlatformInfo.isMacOS || _badgePending) return;
+    // The frame picks the navigation and publishes several counts together. Read all the
+    // circle histories once for their final values, before the next frame.
+    _badgePending = true;
+    scheduleMicrotask(() {
+      _badgePending = false;
+      if (!mounted) return;
+      final n = dockCount;
+      if (n == _badgeShown) return;
+      _badgeShown = n;
+      unawaited(MacPlatform.setBadge(n));
+    });
   }
+
+  bool _badgePending = false;
 
   /// The number last put on the dock icon; null before the first.
   int? _badgeShown;
@@ -1986,68 +1995,66 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// The rail (NavStyle.rail): Home, the circles, New and Contacts under them, and at its foot your face and Settings,
   /// unless the profile panel is laid over its foot ([panel]), the room it leaves for that [footRoom].
-  Widget _rail({bool panel = false, double footRoom = 0}) => ValueListenableBuilder<int>(
-        valueListenable: archivedUnread,
-        builder: (context, _, _) => ListenableBuilder(
-          // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/shell/nav_rail.dart).
-          listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
-          builder: (context, _) {
-            _networkLook?.drawn();
-            final rings = _appRings(_archiveBadge);
-            final files = _railFiles;
-            return NavRail(
-              circles: Circles.instance.all,
-              openCircle: circleOpen ? _circleSeed : null,
-              home: _ring(rings, 'messages'),
-              // Not Archive: the archived ones are a
-              // row at the foot of Messages, with how many of them are unread (lib/ui/chat/conversations.dart). Open, they
-              // are in Messages' place, so Home is the ring lit, and pressing it goes back to Messages.
-              // My files under Contacts, as a folder, where it had been a row under the list's search; there only
-              // with an account signed in to and a build with Files, as the row was.
-              // The wallet under them, in its own page the whole window's (lib/ui/wallet/wallet_home.dart): not in
-              // the App Store build, which has no wallet (lib/store_build.dart).
-              items: [
-                // The other apps whose chats can come in: a ring of its own under More, never a row in More's menu
-                // (lib/ui/inbox/connect_apps.dart). It shows their logos, one after the other.
-                if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect', mark: ConnectLogos.new),
-                for (final r in rings)
-                  if (r.id != 'messages' && r.id != 'archive') ...[
-                    r,
-                    if (r.id == 'contacts') ...[
-                      ?files,
-                      if (!StoreBuild.on) _railWallet,
-                      if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
-                      if (!StoreBuild.on && AppState.of(context).flag('dev_mode', fallback: false)) const NavItem(id: 'shop', icon: Lucide.store, label: 'Shop'),
-                    ],
+  Widget _rail({bool panel = false, double footRoom = 0}) => ListenableBuilder(
+        // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/shell/nav_rail.dart).
+        listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
+        builder: (context, _) {
+          _networkLook?.drawn();
+          // The rail omits Archive. Its unread count belongs to the Messages list.
+          final rings = _appRings(0);
+          final files = _railFiles;
+          return NavRail(
+            circles: Circles.instance.all,
+            openCircle: circleOpen ? _circleSeed : null,
+            home: _ring(rings, 'messages'),
+            // Not Archive: the archived ones are a
+            // row at the foot of Messages, with how many of them are unread (lib/ui/chat/conversations.dart). Open, they
+            // are in Messages' place, so Home is the ring lit, and pressing it goes back to Messages.
+            // My files under Contacts, as a folder, where it had been a row under the list's search; there only
+            // with an account signed in to and a build with Files, as the row was.
+            // The wallet under them, in its own page the whole window's (lib/ui/wallet/wallet_home.dart): not in
+            // the App Store build, which has no wallet (lib/store_build.dart).
+            items: [
+              // The other apps whose chats can come in: a ring of its own under More, never a row in More's menu
+              // (lib/ui/inbox/connect_apps.dart). It shows their logos, one after the other.
+              if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect', mark: ConnectLogos.new),
+              for (final r in rings)
+                if (r.id != 'messages' && r.id != 'archive') ...[
+                  r,
+                  if (r.id == 'contacts') ...[
+                    ?files,
+                    if (!StoreBuild.on) _railWallet,
+                    if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
+                    if (!StoreBuild.on && AppState.of(context).flag('dev_mode', fallback: false)) const NavItem(id: 'shop', icon: Lucide.store, label: 'Shop'),
                   ],
-              ],
-              active: _activeRing == 'archive' ? 'messages' : (_activeRing == 'files:mine' ? 'files' : _activeRing),
-              onSelect: (id) => switch (id) {
-                'files' => _openMyFiles(),
-                'wallet' => openWallet(),
-                'connect' => unawaited(showConnect(context)),
-                _ => _dockGo(id),
-              },
-              onCircle: _railCircle,
-              onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
-              // The networks' workspaces after the circles (lib/inbox/workspaces.dart).
-              workspaces: [
-                for (final (n, ws, counts) in railWorkspaceCounts())
-                  RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions),
-              ],
-              openWorkspace: _workspace != null ? _workspaceKey : null,
-              onWorkspace: _railWorkspace,
-              onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
-              // In the person's own order, in folders as they made them.
-              order: RailOrder.of(AppState.of(context)),
-              // The whole profile, from the bubble's card: in a window of its own over the app (openProfileEditor).
-              onProfile: Sms.followsPhone ? null : () => unawaited(openProfileEditor(context)),
-              // Your face and Settings in the panel over the foot of the rail and the list.
-              foot: !panel,
-              footRoom: footRoom,
-            );
-          },
-        ),
+                ],
+            ],
+            active: _activeRing == 'archive' ? 'messages' : (_activeRing == 'files:mine' ? 'files' : _activeRing),
+            onSelect: (id) => switch (id) {
+              'files' => _openMyFiles(),
+              'wallet' => openWallet(),
+              'connect' => unawaited(showConnect(context)),
+              _ => _dockGo(id),
+            },
+            onCircle: _railCircle,
+            onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
+            // The networks' workspaces after the circles (lib/inbox/workspaces.dart).
+            workspaces: [
+              for (final (n, ws, counts) in railWorkspaceCounts())
+                RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions),
+            ],
+            openWorkspace: _workspace != null ? _workspaceKey : null,
+            onWorkspace: _railWorkspace,
+            onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
+            // In the person's own order, in folders as they made them.
+            order: RailOrder.of(AppState.of(context)),
+            // The whole profile, from the bubble's card: in a window of its own over the app (openProfileEditor).
+            onProfile: Sms.followsPhone ? null : () => unawaited(openProfileEditor(context)),
+            // Your face and Settings in the panel over the foot of the rail and the list.
+            foot: !panel,
+            footRoom: footRoom,
+          );
+        },
       );
 
   /// My files' ring on the rail (lib/files/ui/my_files.dart), or null where there is no drive to show (myFilesHere):
@@ -2103,7 +2110,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           key: const ValueKey('shell-profile-panel'),
           call: call,
           onOpenProfile: () => unawaited(openProfileEditor(context)),
-          settings: _ring(_appRings(_archiveBadge), 'settings'),
+          settings: _ring(_appRings(0), 'settings'),
           settingsShown: _activeRing == 'settings',
           onSettings: () => _dockGo('settings'),
         ),
@@ -2200,34 +2207,31 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// The way round: a new chat, the messages, the contacts, the archive with how many are in it, Settings with how
   /// many watched for have joined (Settings › Friends joining).
-  Widget _pill({required bool upright}) => ValueListenableBuilder<int>(
-        valueListenable: archivedUnread,
-        builder: (context, _, _) => ListenableBuilder(
-          // What is said in the spaces changes nothing here: the Messages ring's count is [messagesUnread].
-          listenable: _merged('pill', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
-          builder: (context, _) {
-            _networkLook?.drawn();
-            // A circle in the list's place: its own dock, Home first (lib/ui/circles/circle_dock.dart).
-            // Not where every page has the same navigation (NavStyle.unified): the app's own rings stay.
-            final circle = circleOpen && _circleSeed != null && !_style.unified ? Circles.instance.bySeed(_circleSeed!) : null;
-            if (circle != null) {
-              return NavPill(
-                key: const ValueKey('circle-dock'),
-                upright: upright,
-                hue: circle.hue,
-                active: _showing == CircleDock.settings || _showing == CircleDock.newSpace ? _showing! : CircleDock.spaces,
-                onSelect: _circleGo,
-                items: CircleDock.items(circle, canEdit: Circles.instance.can(circle, CirclePerm.spaces)),
-              );
-            }
+  Widget _pill({required bool upright}) => ListenableBuilder(
+        // What is said in the spaces changes nothing here: the Messages ring's count is [messagesUnread].
+        listenable: _merged('pill', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, archivedUnread]),
+        builder: (context, _) {
+          _networkLook?.drawn();
+          // A circle in the list's place: its own dock, Home first (lib/ui/circles/circle_dock.dart).
+          // Not where every page has the same navigation (NavStyle.unified): the app's own rings stay.
+          final circle = circleOpen && _circleSeed != null && !_style.unified ? Circles.instance.bySeed(_circleSeed!) : null;
+          if (circle != null) {
             return NavPill(
+              key: const ValueKey('circle-dock'),
+              upright: upright,
+              hue: circle.hue,
+              active: _showing == CircleDock.settings || _showing == CircleDock.newSpace ? _showing! : CircleDock.spaces,
+              onSelect: _circleGo,
+              items: CircleDock.items(circle, canEdit: Circles.instance.can(circle, CirclePerm.spaces)),
+            );
+          }
+          return NavPill(
             upright: upright,
             active: _activeRing,
             onSelect: _dockGo,
             items: _appRings(_archiveBadge),
           );
-          },
-        ),
+        },
       );
 
   /// How many rings the pill has: what a window must be tall enough for, to have it stood up. The most any dock has:
@@ -2238,7 +2242,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The rings on the pill now: a circle's while one is open, else the app's five.
   int get _dockRings {
     final c = circleOpen && _circleSeed != null && !_style.unified ? Circles.instance.bySeed(_circleSeed!) : null;
-    return c == null ? _appRings(0).length : CircleDock.items(c, canEdit: Circles.instance.can(c, CirclePerm.spaces)).length;
+    // The app's five rings have a fixed height, independent of their badge counts.
+    return c == null ? _rings : CircleDock.items(c, canEdit: Circles.instance.can(c, CirclePerm.spaces)).length;
   }
 
   static Widget _lightsIf(bool on, Widget child) => on ? TopBarLights(child: child) : child;
@@ -2392,7 +2397,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         thread: _open == null ? null : _thread,
         showing: _open == null ? null : _showing,
         aside: aside?.id,
-        rings: _dockRings,
+        rings: docked ? _dockRings : _rings,
         status: widget.status,
         child: _withFiles(ListenableBuilder(
           listenable: _backs,
