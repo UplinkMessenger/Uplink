@@ -19,5 +19,10 @@ uuid = { version = "1", features = ["v4"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr = "1.7"
 
+# The published 0.7.0 requires ringbuf 0.4. Use upstream's dependency fix
+# for RUSTSEC-2026-0293 until it is included in a crates.io release.
+[patch.crates-io]
+librqbit-utp = { git = "https://github.com/ikatson/librqbit-utp", rev = "f119a999657d66fe2c2322613428241ce8a69f23" }
+
 [profile.release]
 strip = true
