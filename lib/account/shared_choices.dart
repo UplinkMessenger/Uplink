@@ -6,7 +6,7 @@
 /// records at the relay, and says what is to be another here. It has some of the parts itself: the rail, friends, circles,
 /// the conversations' marks and whether vouches are shown. The others are read and written here as it asks.
 ///
-/// **What is never here.** Message text, sign-ins, keys, and what belongs to one device: its microphone, its window
+/// **What is never here.** Message text, plain sign-ins or keys, and what belongs to one device: its microphone, its window
 /// sizes, which folder is open, a lock.
 library;
 
@@ -46,7 +46,7 @@ abstract class SharedPart {
 
   /// Takes the account's lines, all of them, onto this device. A null value is a line taken away. What this device
   /// can't use (a circle it isn't in) is left out quietly: that is no change of the person's.
-  void apply(Map<String, Object?> lines);
+  FutureOr<void> apply(Map<String, Object?> lines);
 
   /// The names it can have, where they are a set list that a later version may add to; null where any name can come.
   Iterable<String>? get covers => null;
@@ -168,16 +168,18 @@ class SharedChoices implements RecordParts {
   }
 
   @override
-  void put(int slot, Map<String, Map<String, Object?>> lines) {
+  FutureOr<void> put(int slot, Map<String, Map<String, Object?>> lines) {
+    final writes = <Future<void>>[];
     for (final part in _of(slot)) {
       final next = lines[part.id];
       if (next == null) continue;
       try {
-        part.apply(next);
+        if (part.apply(next) case final Future<void> write) writes.add(write);
       } catch (e) {
         debugPrint('Shared choices: ${part.id} could not be taken in: ${e.runtimeType}');
       }
     }
+    if (writes.isNotEmpty) return Future.wait(writes).then<void>((_) {});
   }
 }
 

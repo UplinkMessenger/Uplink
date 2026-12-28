@@ -11,12 +11,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
+import 'package:ghost_messaging/github/github.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/main.dart' show ghostTypography;
+import 'package:ghost_messaging/notion/notion.dart';
+import 'package:ghost_messaging/platform_info_web.dart' as browser;
 import 'package:ghost_messaging/plugins/embeds.dart';
+import 'package:ghost_messaging/plugins/github.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
 import 'package:ghost_messaging/ui/chat/link_cards.dart';
+import 'package:ghost_messaging/ui/inbox/github_settings.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_cards.dart' show InboxCardView;
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/work/work_card.dart';
@@ -25,9 +30,12 @@ import 'package:ghost_messaging/ui/work/work_ledger.dart';
 import 'package:ghost_messaging/ui/work/work_parts.dart';
 import 'package:ghost_messaging/ui/work/work_prefs.dart';
 import 'package:ghost_messaging/ui/work/work_settings.dart';
+import 'package:ghost_messaging/ui/work/work_source.dart';
+import 'package:ghost_messaging/ui/work/work_watch.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsScreen;
 import 'package:ghost_messaging/work/work.dart';
 import 'package:ghost_messaging/work/work_link.dart';
+import 'package:ghost_messaging/work/work_net.dart';
 
 import '../../inbox/cards.dart';
 import '../../support/list_harness.dart';
@@ -198,6 +206,7 @@ void main() {
       PluginRegistry.instance = before;
       Work.sendOverride = null;
       await Work.leave('');
+      await GitHub.leave('');
     });
   });
 
@@ -283,8 +292,11 @@ void main() {
     expect(find.byType(WorkRun), findsNothing);
     expect(find.byType(WorkCard), findsNWidgets(6));
     expect(find.byType(InboxCardView), findsNothing);
-    app.set(WorkLook.key, 'ledger');
+    await t.longPress(find.text('The map page'));
     await settle(t);
+    await t.tap(find.text('Show as a ledger'));
+    await settle(t);
+    expect(WorkLook.of(app), WorkLook.ledger);
     expect(find.byType(WorkRun), findsOneWidget);
   });
 
@@ -413,6 +425,7 @@ void main() {
     await settle(t);
     final field = find.descendant(of: _key('work-token'), matching: find.byType(EditableText));
     expect(t.widget<EditableText>(field).obscureText, isTrue);
+    expect(find.textContaining('your devices sync it with end-to-end encryption'), findsOneWidget);
     await t.enterText(field, 'not a token');
     await settle(t);
     await t.tap(_key('work-connect-token'));
@@ -429,11 +442,211 @@ void main() {
     expect(vault.values.single, contains(_token));
     await t.tap(find.text('Sign out'));
     await settle(t);
+    expect(find.text('Remove Harbor from this device and your other synced devices?'), findsOneWidget);
     await t.tap(find.text('Sign out of Harbor'));
     await settle(t);
     expect(find.text('Sign out'), findsNothing);
     expect(vault.values.single, isEmpty);
     await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a copied working card opens its own account screen from the title bar', (t) async {
+    await chat(t, [_notion()], app: AppState()..set(WorkLook.key, 'card'));
+    await t.tap(_key('work-connect'));
+    await settle(t);
+    expect(t.widget<WorkAccountsPage>(find.byType(WorkAccountsPage)).service, WorkService.notion);
+    expect(_key('work-token'), findsOneWidget);
+  });
+
+  testWidgets('an inaccessible published page falls back to its plain preview, a private page offers another account', (t) async {
+    Work.sendOverride = _NotionApi().call;
+    await connect();
+    final public = WorkLink.parse('https://acme.notion.site/Plan-$_hexB')!;
+    final private = WorkLink.parse('https://www.notion.so/$_hexC')!;
+    await pumpScreen(t, await loadSheet(t), WorkEmbeds(
+      entries: [WorkEntry(public), WorkEntry(private)],
+      plain: (link) => Text('Preview ${link.source}'),
+    ), AppState());
+    expect(find.text('Preview ${public.source}'), findsOneWidget);
+    expect(find.text('Preview ${private.source}'), findsNothing);
+    await t.tap(find.text('Notion page'));
+    await settle(t);
+    await t.tap(_key('work-sign-in'));
+    await settle(t);
+    expect(find.text('Harbor'), findsOneWidget);
+    expect(find.text('ADD ANOTHER ACCOUNT'), findsOneWidget);
+  });
+
+  testWidgets('only a successful write acknowledges assigning a Notion page', (t) async {
+    final api = _NotionApi();
+    var denied = true;
+    Work.sendOverride = (method, url, headers, body) async {
+      if (method == 'PATCH' && denied) throw const WorkError(WorkTrouble.hidden);
+      return api.call(method, url, headers, body);
+    };
+    await connect();
+    await chat(t, [_notion()], app: AppState()..set(WorkLook.key, 'card'));
+    await t.tap(_key('work-act-assign'));
+    await settle(t);
+    expect(find.text('Notion didn’t take the change.'), findsOneWidget);
+    expect(find.text('Assigned to you'), findsNothing);
+    expect(api.sent, isEmpty);
+    denied = false;
+    await t.pump(const Duration(seconds: 6));
+    await t.tap(_key('work-act-assign'));
+    await settle(t);
+    expect(api.sent.single.$1, 'PATCH');
+    expect(api.sent.single.$2, '/v1/pages/$_id');
+    expect(jsonEncode(api.sent.single.$3), contains('"id":"u"'));
+    expect(find.text('Assigned to you'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('deploying a production build requires confirmation and reports a refused write', (t) async {
+    const id = 'dpl_7Hk2mQpXv9TzRb4LnWc8JdYf3s';
+    final link = WorkLink.parse('https://vercel.com/harbor/web/7Hk2mQpXv9TzRb4LnWc8JdYf3s')!;
+    final sent = <Object?>[];
+    Work.sendOverride = (method, url, headers, body) async {
+      if (method == 'POST') {
+        sent.add(jsonDecode(body!));
+        throw const WorkError(WorkTrouble.readOnly);
+      }
+      final data = switch (url.path) {
+        '/v2/user' => {'user': {'id': 'u1', 'username': 'jo', 'name': 'Jo'}},
+        '/v2/teams' => {'teams': [{'id': 'team_abcdefgh12', 'slug': 'harbor', 'name': 'Harbor'}]},
+        '/v13/deployments/$id' => {'id': id, 'name': 'web', 'readyState': 'ERROR', 'target': 'production', 'url': 'web-abc.vercel.app'},
+        _ => throw StateError('Unknown preview request'),
+      };
+      return (status: 200, body: jsonEncode(data), wait: null);
+    };
+    final work = Work.forUser('');
+    await work.connect(WorkService.vercel, 'v' * 24, current: () => true);
+    await pumpScreen(t, await loadSheet(t), Center(child: WorkCard(entry: WorkEntry(link))), AppState());
+    await t.tap(find.text('Deploy again'));
+    await settle(t);
+    expect(find.text('This deploys web to production, where everyone sees it.'), findsOneWidget);
+    expect(sent, isEmpty);
+    await t.tap(find.text('Deploy again').last);
+    await settle(t);
+    expect(sent.single, {'name': 'web', 'deploymentId': id, 'target': 'production'});
+    expect(find.text('This Vercel account may read this and not change it.'), findsOneWidget);
+    expect(find.text('Deploying again'), findsNothing);
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the browser still offers both looks and post redraws but directs sign-ins to the app', (t) async {
+    final app = AppState();
+    await pumpScreen(t, await loadSheet(t), Builder(builder: (context) => ListView(
+      children: workAppsPane(context, browser: browser.PlatformInfo.isWeb),
+    )), app, size: const Size(650, 1200));
+    expect(find.text('Connect them in the app'), findsOneWidget);
+    expect(_key('work-app-notion'), findsNothing);
+    expect(_key(WorkPrefs.edits), findsNothing);
+    expect(_key(WorkPrefs.posts), findsOneWidget);
+    await t.tap(find.text('Working card'));
+    await settle(t);
+    expect(WorkLook.of(app), WorkLook.card);
+  });
+
+  testWidgets('turning on GitHub enables public previews and takes the person to GitHub accounts', (t) async {
+    final app = AppState()..setFlag(PluginRegistry.switchKey(const GitHubPlugin()), false);
+    PluginRegistry.instance = PluginRegistry(const [GitHubPlugin()]);
+    await pumpScreen(t, await loadSheet(t), const WorkAppsPage(), app, size: const Size(620, 1550), platform: 'desktop');
+    expect(find.text('GitHub link previews are off.'), findsOneWidget);
+    await t.tap(find.text('Turn on'));
+    await settle(t);
+    expect(WorkHere.gitHub(app), isTrue);
+    expect(find.text('Public repositories only'), findsOneWidget);
+    await t.tap(_key('work-app-github'));
+    await settle(t);
+    final page = t.widget<GitHubAccountsPage>(find.byType(GitHubAccountsPage));
+    expect(page.active(), isTrue);
+    expect(page.github, same(GitHub.forUser('')));
+  });
+
+  testWidgets('an expired account can be renewed in place after a failed keyboard submission', (t) async {
+    final api = _NotionApi();
+    Work.sendOverride = api.call;
+    await connect();
+    final work = Work.forUser('');
+    api.signedIn = 401;
+    await expectLater(work.item(WorkLink.parse(_page)!), throwsA(isA<WorkError>()));
+    expect(work.expired(work.accounts.single), isTrue);
+    await pumpScreen(t, await loadSheet(t), const WorkAppsPage(), AppState(), size: const Size(620, 1500), platform: 'desktop');
+    expect(find.text('Sign in again'), findsOneWidget);
+    await t.tap(_key('work-app-notion'));
+    await settle(t);
+    await t.tap(find.text('Sign in again'));
+    await settle(t);
+    expect(find.text('SIGN IN TO HARBOR AGAIN'), findsOneWidget);
+    await t.tap(find.text('Make a token in Notion'));
+    await settle(t);
+    expect(opened.single, workReader(WorkService.notion)!.tokenPage);
+    final field = find.descendant(of: _key('work-token'), matching: find.byType(EditableText));
+    api.signedIn = 503;
+    await t.enterText(field, _token);
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(find.text('Asking Notion…'), findsOneWidget);
+    expect(_key('work-problem'), findsNothing);
+    // With no Retry-After, a busy server is asked once more after a second.
+    await t.pump(const Duration(seconds: 1));
+    await settle(t);
+    expect(_key('work-problem'), findsOneWidget);
+    expect(find.text('Notion is busy. Try again in a moment.'), findsOneWidget);
+    expect(work.expired(work.accounts.single), isTrue);
+    api.signedIn = 200;
+    await t.enterText(field, 'ntn_${'b' * 43}');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await settle(t);
+    expect(work.accounts.single.name, 'Harbor');
+    expect(work.expired(work.accounts.single), isFalse);
+    expect(find.text('Sign in again'), findsNothing);
+    expect(_key('work-problem'), findsNothing);
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('an app skipped in chat can offer to connect again from its account page', (t) async {
+    final app = AppState();
+    WorkPrefs.skip(app, WorkService.notion, true);
+    await pumpScreen(t, await loadSheet(t), const WorkAccountsPage(service: WorkService.notion), app);
+    expect(find.text('Under a link that Notion would open.'), findsOneWidget);
+    await t.tap(find.byType(GlacierSwitch));
+    await settle(t);
+    expect(WorkPrefs.skips(app, WorkService.notion), isFalse);
+    expect(find.text('Offer to connect in chats'), findsNothing);
+  });
+
+  testWidgets('a circle uses its Notion when my vault is unavailable or a page is unshared with me', (t) async {
+    final shared = _NotionApi(), personal = _NotionApi();
+    var sharedReads = 0;
+    final notion = Notion('circle', send: (method, url, headers, body) async {
+      sharedReads++;
+      final reply = await shared.call(method, url, headers, body);
+      return (status: reply.status, body: reply.body);
+    });
+    final link = WorkLink.parse(_page)!;
+    final broken = Work(read: () async => throw StateError('Vault closed'), write: (_) async {});
+    addTearDown(broken.dispose);
+    final backup = CircleWork(notion, MyWork(broken));
+    expect((await backup.read(link)).title, 'The map page');
+    expect(sharedReads, greaterThan(0));
+    Work.sendOverride = personal.call;
+    await connect();
+    final own = MyWork(Work.forUser(''));
+    final circle = CircleWork(notion, own);
+    final github = GitHubWork(GitHub.forUser(''));
+    final sources = {circle, own, github};
+    expect(sources.contains(MyWork(own.work)), isTrue);
+    expect(sources.contains(GitHubWork(github.github)), isTrue);
+    expect(sources.contains(CircleWork(notion, MyWork(own.work))), isTrue);
+    await github.prepare();
+    final before = sharedReads;
+    expect((await circle.read(link, fresh: true)).accountName, 'Harbor');
+    expect(sharedReads, before);
+    personal.signedIn = 404;
+    expect((await circle.read(link, fresh: true)).account, isEmpty);
+    expect(sharedReads, greaterThan(before));
   });
 
   testWidgets('it is a section of Settings', (t) async {

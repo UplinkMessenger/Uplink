@@ -1,9 +1,6 @@
-/// The apps a team works in, as one person has them connected: several accounts of each, kept on this device, and what
-/// was read with them of the links in their chats.
-///
-/// An account is a token its owner made in the app and pasted here. It is kept in the device's vault under the Uplink
-/// account's name, goes to that app and nowhere else, and is neither synced nor written in any message. What it opens is
-/// drawn for this person alone: whoever else is in the chat sees what their own accounts can open.
+/// Work accounts are kept in this device's vault. Other devices of the
+/// same Uplink account receive only sealed copies (work_sync.dart).
+/// A link in a chat contains neither the token nor a reader's results.
 library;
 
 import 'dart:async';
@@ -107,6 +104,19 @@ class Work extends ChangeNotifier {
   core.CorePart? _part;
   late Future<core.WorkVault?> _opening;
   String _kept = '';
+  String _copies = '';
+  VoidCallback? onAccountsSaved;
+  VoidCallback? onLeave;
+
+  // The last row has no service or token, so 0.17.0's reader skips it.
+  // Writing revision history and credentials together keeps a crash between
+  // a disconnect and network delivery from restoring the old token.
+  static const _metadata = '_uplinkWorkV1';
+  String _vault(String kept, String lines) {
+    if (lines.isEmpty || lines == '{}') return kept;
+    final tail = jsonEncode({_metadata: lines});
+    return kept.isEmpty ? '[$tail]' : '${kept.substring(0, kept.length - 1)},$tail]';
+  }
   bool _closed = false;
   bool get active => !_closed;
 
@@ -131,6 +141,9 @@ class Work extends ChangeNotifier {
 
   void _reset({bool notify = true}) {
     _closed = true;
+    onLeave?.call();
+    onLeave = null;
+    _copies = '';
     if (_core case final running?) {
       running.remove(_part!);
       running.workClose(_seat).whenComplete(() async => _own?.running.end()).ignore();
@@ -163,6 +176,14 @@ class Work extends ChangeNotifier {
     try {
       final kept = await _read() ?? '';
       if (_closed) return;
+      int? expected;
+      if (kept.contains(_metadata)) {
+        final rows = jsonDecode(kept) as List;
+        if (rows.lastOrNull case {_metadata: final String lines}) {
+          _copies = lines;
+          expected = rows.length - 1;
+        }
+      }
       _kept = kept;
       if (_part == null) {
         final app = Net.instance.app;
@@ -181,6 +202,11 @@ class Work extends ChangeNotifier {
       }
       final state = await _opening;
       if (state == null) throw const WorkError(WorkTrouble.storage);
+      // A row dropped by the tolerant legacy reader is not a deletion.
+      // A partial vault must never publish disconnects to other devices.
+      if (expected != null && expected != (state.kept.isEmpty ? 0 : (jsonDecode(state.kept) as List).length)) {
+        throw const WorkError(WorkTrouble.storage);
+      }
       if (!_closed) _show(state);
     } catch (_) {
       _loading = null;
@@ -202,15 +228,48 @@ class Work extends ChangeNotifier {
       final next = await _core!.workPrepare(seat: _seat, key: account.key, add: add);
       if (next == null) throw const WorkError(WorkTrouble.storage);
       if (_closed || !current()) throw const WorkError(WorkTrouble.cancelled);
-      await _write(next);
+      await _write(_vault(next, _copies));
       if (_closed) throw const WorkError(WorkTrouble.cancelled);
       final state = await _core!.workSaved(seat: _seat, key: account.key, add: add);
       if (_closed || state == null) throw const WorkError(WorkTrouble.cancelled);
       _show(state);
+      onAccountsSaved?.call();
     } on WorkError {
       rethrow;
     } catch (_) {
       throw const WorkError(WorkTrouble.storage);
+    } finally {
+      _saving = null;
+      finished.complete();
+    }
+  }
+
+  /// Serialize remote changes with connects and disconnects. A failed
+  /// vault write never changes the visible accounts or acknowledges a copy.
+  Future<String?> exchange(String owner, Uint8List key, String incoming, {required bool Function() current}) async {
+    await load();
+    while (_saving != null) {
+      await _saving;
+    }
+    if (_closed || !current()) return null;
+    final finished = Completer<void>();
+    _saving = finished.future;
+    try {
+      final next = core.workShare(mine: key, owner: owner, previous: _copies, kept: _kept, incoming: incoming);
+      if (next == null) return null;
+      if (next.lines == _copies && next.kept == _kept) return _copies;
+      if (next.lines == '{}' && _copies.isEmpty && next.kept == _kept) return '{}';
+      await _write(_vault(next.kept, next.lines));
+      if (_closed || !current()) return null;
+      if (_kept != next.kept) {
+        final state = await _core!.workOpen(seat: _seat, kept: next.kept, version: _version);
+        if (_closed || !current() || state == null) return null;
+        _copies = next.lines;
+        _show(state);
+      } else {
+        _copies = next.lines;
+      }
+      return _copies;
     } finally {
       _saving = null;
       finished.complete();

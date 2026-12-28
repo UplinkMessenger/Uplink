@@ -11,6 +11,8 @@ import 'package:ghost_messaging/account/shared_parts.dart';
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/work/work.dart';
+import 'package:ghost_messaging/work/work_sync.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart' show PortableTopic;
 import 'package:ghost_messaging/standalone/chats.dart';
@@ -32,6 +34,7 @@ class _Device {
   late final chats = UsernameChats(buddies: () => const [], seat: seat);
   late final Me me;
   late final SharedChoices shared;
+  late final Work work;
   String of(String key) => app.choice(key, '');
 }
 
@@ -67,7 +70,7 @@ void main() {
   });
 
   /// One of the account's devices, on the relay [hub] speaks to.
-  Future<_Device> open(String device, HubCarrier Function() hub, {Map<String, String> had = const {}}) async {
+  Future<_Device> open(String device, HubCarrier Function() hub, {Map<String, String> had = const {}, String? workVault}) async {
     HubCarrier.device = device;
     final carrier = hub();
     addTearDown(carrier.stop);
@@ -80,16 +83,45 @@ void main() {
     d.seat.keepAccount(d.store, of: d.me);
     await d.me.start(d.store, ChangeNotifier(), () => carrier, core: d.seat);
     await d.chats.open();
+    WorkSync? work;
+    if (workVault != null) {
+      d.work = Work(read: () async => workVault, write: (value) async => workVault = value);
+      addTearDown(d.work.dispose);
+      work = WorkSync(
+        owner: d.of('acct_address'), work: d.work, key: d.me.mineKey, current: () => true,
+        // Exercise the relay record with no help from direct messages.
+        send: (_, {required keep}) async => true,
+      );
+      await work.start();
+      expect(work.ready, isTrue);
+    }
     d.shared = SharedChoices(d.app, {
+      if (work != null) PortableTopic.connections: [work],
       PortableTopic.preferences: [WorkspacesPart(d.app, 'hidden', (w, id, on) => w.setHidden(id, on))],
       PortableTopic.packs: sharedLook(d.app),
     }, seat: d.seat)..start();
+    work?.changed.addListener(d.shared.touched);
     addTearDown(d.shared.stop);
     d.me.onSharedChoices = d.shared.soon;
     d.me.wake();
     await _until(() => d.me.syncV2, reason: 'the relay keeps synced records');
     return d;
   }
+
+  test('Work reconnects on a new computer through the sealed account record and forgets a disconnected token', () async {
+    final keys = NetKeys.generate();
+    HubCarrier here() => HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+    const account = '[{"service":"vercel","id":"one","name":"Example","token":"sample-only"}]';
+    final phone = await open('a' * 16, here, workVault: account);
+    final desk = await open('b' * 16, here, workVault: '');
+    await _until(() => desk.work.accounts.isNotEmpty, reason: 'the new computer restored the token');
+    expect(desk.work.accounts.single.token, 'sample-only');
+    expect(desk.store.choice('shared_connections', ''), isNot(contains('sample-only')));
+    await desk.work.disconnect(desk.work.accounts.single);
+    await _until(() => phone.work.accounts.isEmpty, reason: 'the phone applied the disconnect');
+    final third = await open('c' * 16, here, workVault: account);
+    await _until(() => third.work.accounts.isEmpty, reason: 'a stale vault did not revive the token');
+  });
 
   test('two devices of one account: a change on either is on the other within seconds, and a third finds it all', () async {
     final keys = NetKeys.generate();
